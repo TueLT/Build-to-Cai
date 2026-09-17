@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId, TaskItem } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
+import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
 
 interface SidebarProps {
@@ -83,30 +84,50 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="px-2 pb-2 text-[11px] font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
           {t('common.activePersona', 'Nhân vật hoạt động')}
         </div>
-        <div className="flex items-center gap-2.5 px-2 py-2 rounded-lg bg-[var(--secondary)]/60 border border-[var(--border)]">
-          <div className="w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs">
-            {currentPersona.initials}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-semibold truncate leading-tight">{currentPersona.full}</div>
-            <div className="text-[10px] text-[var(--muted-foreground)] leading-tight">{currentPersona.role}</div>
-          </div>
-          <div className="relative">
-            <select
-              value={currentPersona.id}
-              onChange={(e) => onSelectPersona(e.target.value as PersonaId)}
-              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+        <Dropdown<PersonaId>
+          options={Object.values(personas).map((p) => ({
+            value: p.id as PersonaId,
+            label: p.full,
+            badge: p.role,
+            icon: (
+              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
+                {p.initials}
+              </div>
+            ),
+          }))}
+          value={currentPersona.id}
+          onChange={onSelectPersona}
+          placement="top"
+          width="full"
+          aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
+          renderTrigger={({ isOpen, toggle }) => (
+            <button
+              type="button"
+              onClick={toggle}
               aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
+              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
             >
-              {Object.values(personas).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.full} ({p.role})
-                </option>
-              ))}
-            </select>
-            <MorphIcon icon={ChevronDown} size={14} className="text-[var(--muted-foreground)] pointer-events-none" />
-          </div>
-        </div>
+              <div className="w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
+                {currentPersona.initials}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
+                  {currentPersona.full}
+                </div>
+                <div className="text-[10px] text-[var(--muted-foreground)] leading-tight">
+                  {currentPersona.role}
+                </div>
+              </div>
+              <MorphIcon
+                icon={ChevronDown}
+                size={14}
+                className={`text-[var(--muted-foreground)] transition-transform duration-150 flex-none ${
+                  isOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          )}
+        />
       </div>
     </aside>
   );
