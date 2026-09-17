@@ -1,0 +1,26 @@
+[project]
+name = "cai-backend"
+version = "0.1.0"
+description = "Backend scaffold cho nền tảng cAI"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.141.1",
+    "langgraph==1.2.11",
+    "openai==3.14.1",
+    "pydantic==2.13.5",
+    "uvicorn==0.53.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["."]
+addopts = "-q"
+
+[dependency-groups]
+dev = [
+    "httpx==0.28.1",
+    "pytest==9.1.1",
+]

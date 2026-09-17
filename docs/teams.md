@@ -5,7 +5,7 @@
 | Vai trò/nhóm | Trách nhiệm đã xác nhận |
 | --- | --- |
 | Project Lead / Tech Lead | Người dùng giữ cả hai vai trò; duyệt tất cả tài liệu; cùng team lead duyệt mọi PR. |
-| FE | UI/UX, frontend React và API integration; đề xuất React tooling. |
+| FE | UI/UX, frontend React và API integration; React + TypeScript + Vite + npm; UI library/router vẫn chờ đề xuất. |
 | BE | Project skeleton, platform API và shared contract để các nhóm tích hợp module. |
 | AI | Harness/runtime, agent behavior, benchmarking và evaluation. |
 | DEVOPS | Real integration với BE hỗ trợ; CI/CD và deployment. |

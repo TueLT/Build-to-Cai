@@ -1,0 +1,41 @@
+name: Kiểm tra scaffold
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scaffold:
+    name: Build và test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          version: "0.9.26"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Cài dependency từ lockfile
+        run: |
+          npm ci
+          uv sync --directory backend --locked
+      - name: Type check và build FE
+        run: npm run build
+      - name: Test UI
+        run: npm test
+      - name: Test API và LangGraph
+        run: npm run test:api
+      - name: Cài browser cho E2E
+        run: npx playwright install --with-deps chromium
+      - name: Kiểm tra FE kết nối BE thật
+        run: npm run test:e2e

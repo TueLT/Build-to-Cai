@@ -1,6 +1,6 @@
 # Cấu trúc thư mục dự án
 
-> Cấu trúc đề xuất trong PR scaffold, chờ review. Đây là folder scaffold cho toàn bộ phạm vi platform, không phải application scaffold có thể chạy.
+> Cấu trúc để review cho toàn bộ platform. Application scaffold hiện chạy được ở apps/web, backend/api và harness smoke; các folder nghiệp vụ còn lại vẫn giữ chỗ.
 
 ## Cây thư mục mới
 
@@ -80,7 +80,7 @@ Các folder trống có `.gitkeep` để Git lưu lại. Cây dưới đây ch�
 
 | Đường dẫn | Mục đích |
 | --- | --- |
-| `apps/web/` | React app do FE phụ trách. Chưa chọn Vite, TypeScript, router, UI library hoặc cấu trúc source bên trong. |
+| `apps/web/` | React + TypeScript + Vite do FE phụ trách, dùng npm workspace. Chưa chọn router hoặc UI library. |
 | `backend/api/` | API boundary cho FastAPI; validation và chuyển request tới module phụ trách. |
 | `backend/task_services/` | Task, conversation/session, routine và human reply/approval intake. |
 | `backend/agents/` | Quản lý agent registry, cấu hình và team template ở tầng platform. |
@@ -94,7 +94,7 @@ Các folder trống có `.gitkeep` để Git lưu lại. Cây dưới đây ch�
 | `backend/governance/` | Framework dùng chung cho authorization, approval, audit và credential boundary; các module khác gọi framework này. |
 | `backend/observability/` | Instrumentation trong ứng dụng; tách khỏi cấu hình hạ tầng thu thập telemetry. |
 | `backend/persistence/`, `backend/migrations/` | Truy cập dữ liệu và database migration; chưa chọn ORM/migration tool. |
-| `backend/tests/unit/` | Unit test backend; FE tự tổ chức test bên trong app sau khi chọn tooling. |
+| `backend/tests/unit/` | pytest cho backend; Vitest + React Testing Library đặt cạnh source trong apps/web/src. |
 | `contracts/` | Nơi tổ chức contract API/event/tool. Trước khi thêm schema, BE và nhóm sử dụng phải chọn nguồn chính; không sửa tay nhiều bản schema trùng nhau. |
 | `configs/` | Prompt, agent/team template và skill configuration cần version trong repo; không thay database lưu trạng thái runtime. |
 | `evals/` | Dataset, case, grader và runner cho harness, prompt, team template, RAG và skill; chưa chọn evaluation framework. |
@@ -103,11 +103,11 @@ Các folder trống có `.gitkeep` để Git lưu lại. Cây dưới đây ch�
 | `infra/` | Môi trường, deployment và observability infrastructure. Chưa thêm Docker, Terraform hoặc cloud-specific config. |
 | `tools/` | Script setup, kiểm tra và chuẩn bị/reset demo khi được triển khai. |
 | `docs/architecture/`, `docs/ux/`, `docs/deployment/`, `docs/test-plans/` | Tài liệu chi tiết sau này; overview hiện có trong các file `docs/*.md` vẫn giữ nguyên. |
-| `.github/workflows/`, `.github/ISSUE_TEMPLATE/` | Chỗ đặt CI workflow và issue template khi có nội dung thực; `.gitkeep` không tạo workflow hoặc check giả. |
+| `.github/workflows/`, `.github/ISSUE_TEMPLATE/` | CI build/test trong workflows/ci.yml; ISSUE_TEMPLATE vẫn giữ chỗ. |
 
 ## Quy tắc sử dụng
 
-Folder là ranh giới trách nhiệm logic, không khẳng định mỗi folder là service/process hoặc Python package riêng. Chưa có dependency manifest, lockfile, `__init__.py`, application entrypoint, migration hay lệnh run/test.
+Folder là ranh giới trách nhiệm logic, không khẳng định mỗi folder là service/process hoặc Python package riêng. Đã có dependency manifest, lockfile, application entrypoint và lệnh run/test trong [Development](development.md). Chưa có database connection hoặc migration.
 
 BE phụ trách skeleton/API; AI phụ trách harness và evaluation; DEVOPS phụ trách integration và deployment; FE phụ trách frontend. Project Lead vẫn là primary owner của governance, RAG và memory/skills. Vị trí code trong `backend/` không chuyển ownership từ AI/DEVOPS sang BE. Xem [Teams](teams.md).
 

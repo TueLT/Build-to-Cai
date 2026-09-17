@@ -18,6 +18,8 @@ Repo cAI đang ở giai đoạn chuẩn bị; bộ tài liệu ban đầu chờ 
 
 ## Lệnh và kiểm chứng
 
-Hiện chưa có application scaffold hoặc lệnh build/test được xác nhận. Không bịa lệnh, không khẳng định check đã chạy nếu chưa chạy. Khi scaffold được duyệt, cập nhật README và Testing với lệnh thực tế.
+Scaffold: React + TypeScript + Vite + npm; Python + FastAPI + Pydantic + uv; LangGraph. Testing: Vitest + React Testing Library, pytest, Playwright. Không thêm ESLint/Prettier/Ruff hoặc lint/format gate.
+
+Từ root: `npm ci`, `uv sync --directory backend --locked`; `npm run build`, `npm test`, `npm run test:api`, `npm run test:e2e`. E2E cần browser và cổng 8000/5173 trống. Xem docs/development.md. Không khẳng định check đã chạy nếu chưa chạy; không coi health/smoke graph là feature nghiệp vụ đã hoàn thành.
 
 Báo cáo ngắn gọn: đã thay đổi gì, đã kiểm chứng gì và còn hạn chế nào. Tài liệu và trao đổi dự án dùng tiếng Việt; giữ nguyên thuật ngữ kỹ thuật, API, identifier và tên công nghệ.

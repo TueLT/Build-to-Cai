@@ -32,10 +32,10 @@ Các tài liệu local cũ như ARCHITECTURE_OVERVIEW.md, PROJECT_STRUCTURE_PLAN
 
 ## Những điểm không tự quyết
 
-Hero flow; acceptance theo feature/milestone; FE tooling; framework/model version; embedding model/vector storage; GitHub reviewer mapping và người thay thế khi reviewer là PR author; integration ngoài SharePoint; deployment và detailed permission policy.
+Hero flow; acceptance theo feature/milestone; UI library/router; model version; embedding model/vector storage; GitHub reviewer mapping và người thay thế khi reviewer là PR author; integration ngoài SharePoint; deployment và detailed permission policy.
 
 Các điểm này không ngăn review bộ tài liệu, nhưng phải được giải quyết trước phần implementation phụ thuộc.
 
 ## Trạng thái repo
 
-PR tài liệu không cấu hình branch protection, CI, member access hay deployment secret; không scaffold ứng dụng và không thay đổi visibility. Không thêm open-source LICENSE khi chưa có quyết định của công ty.
+Application scaffold bổ sung source tối thiểu và CI build/test để review. Chưa cấu hình branch protection, member access hoặc deployment secret; không thay đổi visibility. Không thêm open-source LICENSE khi chưa có quyết định của công ty.

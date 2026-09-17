@@ -1,0 +1,27 @@
+# Dependency và môi trường local
+node_modules/
+.venv/
+.uv-cache/
+.npm-cache/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+
+# Build và test output
+dist/
+coverage/
+.pytest_cache/
+*.tsbuildinfo
+test-results/
+playwright-report/
+blob-report/
+*.log
+
+# Dữ liệu và session local
+.local/
+.codex/
+.claude/
+.DS_Store
+Thumbs.db

@@ -16,7 +16,7 @@
 | Dữ liệu nền tảng | PostgreSQL |
 | Model provider | OpenAI |
 
-FE sẽ đề xuất React tooling. Chưa duyệt TypeScript, Vite hoặc starter template trong đợt reconfirm này. Không chọn PydanticAI chỉ vì đã chọn Pydantic.
+Cập nhật theo xác nhận tiếp theo: FE dùng TypeScript + Vite + npm; BE dùng uv. Testing gồm Vitest + React Testing Library, pytest và Playwright. Lint/formatter bị loại khỏi tooling hiện tại. UI library/router và starter template vẫn chưa chọn. Không chọn PydanticAI chỉ vì đã chọn Pydantic.
 
 ## Bối cảnh và lý do
 
@@ -26,7 +26,7 @@ Lập luận kiến trúc để review: FastAPI/Pydantic tạo ranh giới API/v
 
 ## Giới hạn và hệ quả
 
-Không suy ra microservices, queue, container, hosting provider, model cụ thể, vector extension hoặc schema. Pin version và lệnh run/test sẽ được bổ sung khi scaffold được duyệt.
+Không suy ra microservices, queue, container, hosting provider, model cụ thể, vector extension hoặc schema. Scaffold đề xuất version được pin và lệnh run/test trong [Development](../development.md); việc có code chưa thay thế approval của con người.
 
 Các lựa chọn bổ sung từng được thảo luận như MCP SDK, identity SDK, observability backend và deployment tooling cần được đối chiếu riêng; ADR này không tự reconfirm chúng.
 
