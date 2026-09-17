@@ -35,6 +35,6 @@ git clone https://github.com/HoangPhong210703/vsf-cAI-prj.git
 cd vsf-cAI-prj
 ```
 
-Repo hiện chứa tài liệu chuẩn bị dự án. Chưa có application scaffold, dependency manifest, lockfile, migration hoặc CI. Vì vậy chưa có lệnh install, run, build hay test ứng dụng hợp lệ để công bố.
+Repo hiện có tài liệu và folder scaffold cho toàn bộ platform. Xem [cấu trúc thư mục](docs/repository-layout.md). Các folder dùng `.gitkeep` để được lưu trong Git; chưa có application scaffold có thể chạy, dependency manifest, lockfile, migration hoặc CI. Vì vậy chưa có lệnh install, run, build hay test ứng dụng hợp lệ để công bố.
 
 BE sẽ bổ sung lệnh cho backend khi tạo skeleton; FE bổ sung lệnh frontend sau khi đề xuất tooling được duyệt; DEVOPS bổ sung hướng dẫn môi trường và deployment. Chỉ ghi lệnh đã chạy kiểm chứng. Việc kiểm tra tài liệu không phải bằng chứng ứng dụng hoạt động.
