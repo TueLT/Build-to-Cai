@@ -38,7 +38,7 @@ Tách ba kiểm tra: **được dùng agent**, **được đọc/làm trên tài
 | `obligations[]` | Ràng buộc consumer phải thực thi; không hiểu obligation thì chặn |
 | `matched_policy` | Ref nội bộ tới grant/role/condition đã quyết định; đi vào audit, không trả ra ngoài (bổ sung 18/09, chưa duyệt) |
 
-Authorization deny → không đọc/gọi model với dữ liệu đó; có thể tạo access-help request cho human, nhưng không biến thành executable approval. Lỗi evaluator/thiếu context → fail closed. Quyền hiện hành được kiểm lại trước effect/resume; policy cache/SLA chưa chọn.
+Authorization deny → không đọc/gọi model với dữ liệu đó; có thể tạo access-help request cho human, nhưng không biến thành executable approval. Lỗi evaluator/thiếu context → fail closed. Quyền hiện hành được kiểm lại trước effect/resume; policy cache/SLA chưa chọn. Kiểm lại chốt theo thảo luận 18/09, **chưa duyệt** (chi tiết tại [review P05](../reviews/spec005-p05-review-2026-09-18.md) mục 9): ba thời điểm cụ thể, không quét tổng — mọi fetch re-authorize tại thời điểm fetch (không cache verdict); effect dispatch qua hai gate binding + authorization (mục 5); resume sau access-help re-run đúng check đã fail, không re-scan toàn bộ task scope. Access-help request là notification cho requester + `wait_reason = access` ([003](003-execution-state.md) mục 3) — không phải proposal, không có decision command, không có nút approve vượt deny; thiếu trusted context/evaluator lỗi giữ nguyên fail-closed với `policy.context_unresolved`/`policy.evaluator_error`, không thêm reason code.
 
 Semantics contract đã chốt theo thảo luận 18/09, **chưa duyệt** (chi tiết tại [review P05](../reviews/spec005-p05-review-2026-09-18.md) mục 6):
 
@@ -85,6 +85,8 @@ Binding approval chốt theo thảo luận 18/09, **chưa duyệt** (chi tiết 
 - Registry condition (không hardcode, theo mục 3): `approval.decide` luôn `approval: not_required` — chống vòng lặp duyệt chính việc duyệt; `task.create`/`notification.create` của `CreateHRHandoff` không yêu cầu approval mới — condition "có proposal approved khớp binding".
 - Decision chỉ nhận từ actor = `approver_ref` hiện hành tại thời điểm quyết; chuỗi giao việc đổi thì resolve lại; một proposal một approver, không quorum.
 
+Recipient access chốt theo thảo luận 18/09, **chưa duyệt** — chọn phương án **(a) approval/handoff không cấp quyền mới**: HR chỉ đọc được những gì đã có quyền theo matrix; handoff check bằng context HR trên từng ref, ref nào thiếu quyền thì cả handoff fail trước transaction (all-or-nothing) → access-help cho requester; không có trạng thái "chạy nửa". Hệ quả: approved payload chứa nội dung tóm tắt đủ cho HR xử lý, không chỉ refs; source refs trong HR task chỉ render khi matrix cho phép — ngược lại ẩn với HR nhưng còn trong audit; `source_task_id` không tự cho quyền đọc task nguồn ([004](004-api-events.md) mục 2); không copy conversation.
+
 Human trực tiếp giao task được nhận request nhưng chỉ quyết định nếu đủ quyền. Human chủ động yêu cầu mới chuyển approval lên cấp trên; không có tự động escalation theo timeout trong baseline đã chốt. Tạm chưa thiết kế cấp thêm quyền, vắng mặt, tự duyệt, quorum hoặc break-glass. Thời hạn wait là configuration cần chọn, không hardcode sample.
 
 ## 6. Matrix cần có để chạy demo
@@ -92,3 +94,5 @@ Human trực tiếp giao task được nhận request nhưng chỉ quyết đị
 Owner điền **resource scope cụ thể** cho: Giám đốc vận hành, human nhân lực, routine creator, Agent 1, coordinator, hai specialist và identity ingestion/connector. Cần xác định conversation/task/report nào HR đọc được, site/docs nào mỗi principal được đọc, ai được `approval.decide`. Đây là cấu hình demo, không phải catalog role toàn doanh nghiệp.
 
 Kiểm: requester deny dù agent allow; agent deny dù requester allow; deny trước context; agent không approve; human sai quyền/revision không resume; approve không cấp thêm access; recipient không nhận nguồn ngoài quyền. Audit gồm IDs/action/resource-ref/version/verdict và correlation; lọc payload nhạy cảm. Allowed implementation: `backend/governance/` và enforcement callsites theo task owner, không rải rule nghiệp vụ riêng ở từng feature.
+
+Matrix demo là phần demo-matrix của policy document versioned (mục 3) — đổi matrix cũng bump `policy_version`; mọi grant liệt kê subject/action/resource cụ thể, **không wildcard "toàn phòng ban"/"toàn workspace"** (chốt 18/09, chưa duyệt). Owner điền giá trị, chain review ký trên giá trị; matrix không chứa role hierarchy/catalog doanh nghiệp — ngoài tuần 1.
