@@ -36,7 +36,7 @@ Review: BE + FE + AI + DEVOPS, Project Lead duyệt. Nguồn: [Spec 004](docs/sp
 - [ ] **P02.1** Duyệt HTTP routes, command/response fields, enums và error contract v1 trong Spec 004 cho messages, tasks, runs, approvals, notifications.
 - [ ] **P02.2** Pydantic backend là nguồn schema; sinh OpenAPI/JSON Schema cho consumers, không duy trì bản schema thứ hai bằng tay. Chốt công cụ 18/09, chưa duyệt: script FastAPI native xuất `contracts/openapi.json` (event schemas qua `app.webhooks`), FE dùng `openapi-typescript` types-only.
 - [ ] **P02.3** Mutation dùng `Idempotency-Key`; cùng key khác payload trả conflict. Version/revision ngăn ghi đè và áp dụng approval cũ.
-- [ ] **P02.4** Async request trả `202 Accepted`; UI phân biệt đã nhận request với đã hoàn thành effect.
+- [ ] **P02.4** Async request trả `202 Accepted`; UI phân biệt đã nhận request với đã hoàn thành effect. Tuần 1: phân biệt bằng event/record xuất hiện sau (không có field trạng thái trên receipt); không có event failure — UI giữ "đang áp dụng" đến khi resnapshot.
 - [ ] **P02.5** Tuần 1 dùng SSE cho cập nhật UI: một stream theo viewer, server lọc quyền, bootstrap snapshot rồi subscribe; snapshot GET giữ làm fallback, không polling nền; WebSocket/broker ngoài scope. Auth stream chốt trước khi triển khai.
 - [ ] **P02.6** Envelope event v1 là wire format của SSE tuần 1: strip `org_id` trên wire, payload refs-only (`approval.decided` kèm `choice`), sequence per-aggregate để phát hiện gap; không event store/replay tuần 1 — reconnect luôn resnapshot. Chưa chọn broker.
 
