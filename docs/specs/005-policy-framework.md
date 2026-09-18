@@ -74,6 +74,17 @@ Owner callsite (nhắc 18/09, chốt lại theo [teams](../teams.md) khi duyệt
 
 Proposal state proposal: `pending → approved|rejected|superseded`; revision được duyệt phải khớp target/payload. `revise` lưu decision và supersede revision cũ, agent sửa rồi submit revision mới; không tự chạy draft vừa sửa. Approval service lưu `decision_id`; Coordination resume cùng run/wait; effect dispatcher re-check rồi gọi Task Services. `approved` không đồng nghĩa `applied`.
 
+Binding approval chốt theo thảo luận 18/09, **chưa duyệt** (chi tiết tại [review P05](../reviews/spec005-p05-review-2026-09-18.md) mục 8):
+
+- Approval bind trên bộ (proposal_id, revision, payload_digest, recipient); recipient là field của canonical payload nên digest phủ — đổi recipient = nội dung đổi = revision mới. Mismatch lúc dispatch (revision/digest/recipient/hạn) là condition của grant → deny `policy.missing_grant`, không thêm reason code.
+- Approver đọc đủ canonical payload qua `approval.read` với condition `actor = approver_ref`; `payload_summary` chỉ cho notification/feed — vẫn không lộ transcript conversation.
+- Chỉ Runtime tạo revision mới, tuần 1 chỉ sau decision `revise` (comment là feedback); human không sửa payload trực tiếp. Approve revision cũ không carry-over sang revision mới; `approval.requested` phát lại mỗi revision; decision append-only.
+- Proposal có `expires_at` (mặc định là cấu hình, chưa chọn con số); binding gate kiểm còn hạn khi dispatch. Tuần 1 không có revoke chủ động sau approve — hạn chế đã chấp nhận, cần thì quyết định riêng.
+- Không thêm state `applied` vào proposal: "đã áp dụng" đọc từ pending-effect record có receipt liên kết proposal/revision qua `effect_key` ([003](003-execution-state.md) mục 2); UI hiển thị theo `task.created` + `notification.created` khớp correlation ([004](004-api-events.md) mục 3/5).
+- Effect dispatch qua hai gate độc lập, đều fail-closed: binding gate — đang `approved`, revision/digest/recipient/hạn khớp, governance recompute digest từ `approved_payload_ref`; authorization gate — `authorize` re-check `task.create` + `notification.create` bằng context HR (P05.5).
+- Registry condition (không hardcode, theo mục 3): `approval.decide` luôn `approval: not_required` — chống vòng lặp duyệt chính việc duyệt; `task.create`/`notification.create` của `CreateHRHandoff` không yêu cầu approval mới — condition "có proposal approved khớp binding".
+- Decision chỉ nhận từ actor = `approver_ref` hiện hành tại thời điểm quyết; chuỗi giao việc đổi thì resolve lại; một proposal một approver, không quorum.
+
 Human trực tiếp giao task được nhận request nhưng chỉ quyết định nếu đủ quyền. Human chủ động yêu cầu mới chuyển approval lên cấp trên; không có tự động escalation theo timeout trong baseline đã chốt. Tạm chưa thiết kế cấp thêm quyền, vắng mặt, tự duyệt, quorum hoặc break-glass. Thời hạn wait là configuration cần chọn, không hardcode sample.
 
 ## 6. Matrix cần có để chạy demo
