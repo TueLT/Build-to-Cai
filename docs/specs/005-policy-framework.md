@@ -15,6 +15,8 @@
 
 Tách decision khỏi enforcement giúp feature mới dùng cùng policy interface. Đây là nguyên tắc được mô tả trong [OPA architecture](https://www.openpolicyagent.org/docs/deploy), **không phải quyết định dùng OPA**. Có thể implement evaluator bằng Python đã chọn nếu đáp ứng contract và được review.
 
+Hiện thực tuần 1 (chốt theo thảo luận 18/09, chưa duyệt): cả sáu phần trong bảng trên là Python module in-process trong `backend/governance/` — không tách policy service, không thêm dependency; evaluator tự viết mỏng sau contract `authorize` (mục 3), thiết kế swap-sang được, tuần 1 không dùng OPA/Cedar/OpenFGA và không decision cache/epoch. Từ attachment RBAC cũ (Proposed, ngoài repo) chỉ giữ bốn hành vi đã có ở trên: fail-closed, `reason_code` an toàn, audit không payload, prompt/persona/văn xuôi không sinh quyền; system mode, timeout tự escalate, delegation time-boxed, deny-wins/grant precedence, role catalog toàn workspace và epoch/revocation SLA đều ngoài tuần 1 — khôi phục chỉ qua quyết định/ADR riêng. Audit ghi thất bại có chặn action hay không chưa chốt (T08). Chi tiết tại [review P05](../reviews/spec005-p05-review-2026-09-18.md).
+
 ## 2. Trusted execution context đề xuất
 
 `ExecutionContext`: `context_id`, `org_id`, `initiator_user_id`, `actor_agent_id?`, `actor_chain[]`, `task_id?`, `run_id`, `conversation_id?`, `task_scope_ref`, `config_version`. Context do backend giữ và lookup bằng ref; không cần đưa mọi metadata nhạy cảm vào model prompt.

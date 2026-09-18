@@ -74,7 +74,7 @@ Review: Project Lead + FE + BE + DEVOPS. Nguồn: [Spec 002](docs/specs/002-gsm-
 
 Review: Project Lead + BE + AI + DEVOPS. Nguồn: [Spec 005](docs/specs/005-policy-framework.md), [quyết định policy đã chốt](docs/decisions/policy-framework-decisions.md).
 
-- [ ] **P05.1** Tách trusted context resolver, policy repository, evaluator, enforcement points, approval service và audit theo boundary Spec 005.
+- [ ] **P05.1** Tách trusted context resolver, policy repository, evaluator, enforcement points, approval service và audit theo boundary Spec 005. Chốt hiện thực 18/09, chưa duyệt: sáu thành phần là Python module in-process trong `backend/governance/`, evaluator tự viết mỏng swap-sang được, không policy engine và không decision cache tuần 1; từ attachment RBAC cũ chỉ nhập bốn hành vi, phần còn lại loại trừ tường minh.
 - [ ] **P05.2** Dùng interface chung `authorize(context_ref, action, resource_ref, payload_digest?)`; trả authorization, approval requirement, reason, obligations và policy version.
 - [ ] **P05.3** Duyệt ExecutionContext/action names và enforcement points tại API, admission/delegation, context, SharePoint/KB, output/effect, approval/HR handoff.
 - [ ] **P05.4** Approval bind đúng payload, recipient và revision; sửa nội dung tạo revision mới và xin duyệt lại. `approved` khác `applied`.
