@@ -21,6 +21,7 @@
 | `GET /approvals/{id}` | Proposal ID | 200 `ApprovalView` và nội dung đủ quyền xem, không lộ toàn bộ transcript |
 | `POST /approvals/{id}/decisions` | `proposal_revision`, `expected_version`, `choice: approve|reject|revise`, `comment?` | 202 `DecisionReceipt`; lưu decision + wakeup intent. `revise` cần comment; chưa khẳng định action đã chạy |
 | `GET /notifications?after_sequence=…` | Cursor riêng recipient | 200 `items: NotificationView[]`, `next_sequence`; backend tự chọn recipient từ identity |
+| `GET /stream` | SSE một kết nối theo viewer; auth cùng cơ chế REST (fetch-based SSE) hoặc one-time stream ticket nếu dùng EventSource gốc — chốt một trong hai trước khi triển khai; không nhận token trong query param; resume theo sequence per-aggregate | Stream envelope mục 5, server lọc quyền trước khi đẩy; GET snapshot giữ vai trò bootstrap/fallback, không polling nền |
 
 Task/routine creation và registry configuration APIs toàn platform nằm ngoài bộ route tuần 1 này; demo setup dùng cấu hình/seed task riêng được duyệt, không tạo inline credentials hoặc bypass policy. Không mở public endpoint tuỳ ý run routine bằng cách giả creator.
 
@@ -76,8 +77,14 @@ Event envelope v1: `event_id`, `schema_version`, `org_id`, `aggregate_type`, `ag
 
 Event ghi/publish sau durable mutation, at-least-once; consumer dedupe `event_id`, không chạy effect lại vì UI nhận event lặp. Worker mất event phải đọc/reconcile pending work; không cần chọn broker chỉ để có event contract.
 
-P02 đề xuất FE polling resource/notification snapshot trước; không trộn cursor per-run thành cursor conversation. Poll interval/cursor lifetime chưa chốt; invalid cursor → lỗi rõ và đọc snapshot lại. Nếu chọn SSE sau review, dùng cùng payload và quyền, thêm replay contract riêng. Không coi client connect lại là yêu cầu rerun task.
+P02 (điều chỉnh 18/09, chưa duyệt): tuần 1 dùng SSE làm kênh cập nhật UI thay polling định kỳ; WebSocket và broker vẫn ngoài scope. Contract:
+
+- FE mở một kết nối `GET /stream` duy nhất; server lọc theo quyền viewer trước khi đẩy, cùng payload và quyền với REST; không per-resource connection. Envelope ở trên là payload trực tiếp của stream, nên P02.6 chốt cùng vòng hoặc trước P02.5.
+- Auth stream: mặc định fetch-based SSE dùng cùng Authorization header với REST; nếu dùng EventSource gốc thì thêm one-time stream ticket TTL ngắn; không nhận token trong query param. Chốt một trong hai trước khi triển khai.
+- Bootstrap đọc snapshot GET hiện tại lấy cursor rồi subscribe; gap sequence trong cùng aggregate → đọc lại snapshot. Không trộn cursor per-run thành cursor conversation; invalid cursor → lỗi rõ và đọc snapshot lại.
+- Delivery at-least-once; FE dedupe `event_id`, resume reconnect theo per-aggregate sequence; client connect lại không phải yêu cầu rerun task và duplicate event không chạy effect nào.
+- Heartbeat, reconnect backoff, chống proxy buffering là cấu hình (T08). Stream fail → đọc lại snapshot/refresh, không polling nền định kỳ. Payload stream serialize từ cùng Pydantic models (mục 1), không schema thứ hai.
 
 ## 6. Bàn giao và kiểm chứng
 
-Review cùng FE/AI/DEVOPS trước implementation. Sinh client/schema từ nguồn backend, validate ví dụ và contract tests sau khi schema được duyệt. Kiểm duplicate key cùng/khác payload, wrong actor, wrong revision, org/resource mismatch, refresh đọc đúng state và decision 202 không bị hiển thị thành effect success. Không thay code hoặc bổ sung route khi chỉ cập nhật tài liệu này.
+Review cùng FE/AI/DEVOPS trước implementation. Sinh client/schema từ nguồn backend, validate ví dụ và contract tests sau khi schema được duyệt. Kiểm duplicate key cùng/khác payload, wrong actor, wrong revision, org/resource mismatch, refresh đọc đúng state và decision 202 không bị hiển thị thành effect success. Riêng SSE: kiểm bootstrap snapshot→stream, reconnect sau khi mất event (gap → resnapshot), stream từ chối token hết hạn, không nhận event ngoài quyền viewer và fallback đọc lại snapshot khi stream fail; E2E assert trên UI state cuối, không assert frame stream. Không thay code hoặc bổ sung route khi chỉ cập nhật tài liệu này.

@@ -37,10 +37,10 @@ Review: BE + FE + AI + DEVOPS, Project Lead duyệt. Nguồn: [Spec 004](docs/sp
 - [ ] **P02.2** Pydantic backend là nguồn schema; sinh OpenAPI/JSON Schema cho consumers, không duy trì bản schema thứ hai bằng tay. Công cụ generate cụ thể cần chọn khi triển khai.
 - [ ] **P02.3** Mutation dùng `Idempotency-Key`; cùng key khác payload trả conflict. Version/revision ngăn ghi đè và áp dụng approval cũ.
 - [ ] **P02.4** Async request trả `202 Accepted`; UI phân biệt đã nhận request với đã hoàn thành effect.
-- [ ] **P02.5** Tuần 1 dùng polling snapshot/notification; SSE/WebSocket chưa là dependency của hero flow.
+- [ ] **P02.5** Tuần 1 dùng SSE cho cập nhật UI: một stream theo viewer, server lọc quyền, bootstrap snapshot rồi subscribe; snapshot GET giữ làm fallback, không polling nền; WebSocket/broker ngoài scope. Auth stream chốt trước khi triển khai.
 - [ ] **P02.6** Event v1 có event ID, schema version, correlation/causation và sequence theo aggregate; phát sau durable mutation, consumer xử lý duplicate. Chưa chọn broker.
 
-Trade-off cần review: polling dễ triển khai nhưng có độ trễ cập nhật và thêm request; interval chưa chốt.
+Trade-off cần review: SSE cho UI live ở hero flow nhưng thêm auth stream, replay/reconnect và rủi ro proxy trước deadline 22/09; fallback snapshot bắt buộc. Heartbeat/backoff/cursor lifetime chưa chốt (T08).
 
 ## P03 — Harness state, checkpoint và effect
 
@@ -112,7 +112,7 @@ Các mã T dưới đây chỉ dùng trong checklist này, không thay Q01–Q12
 | [ ] | T05 | SSO setup; SharePoint tenant/site/library/allowlist, delegated hay app-only, scopes/consent/grants và kiểm access thực tế | BE + DEVOPS | Kết nối môi trường thật |
 | [ ] | T06 | Model/config/version, embedding model/version/dimension; parser, file format, chunking và vector backend | AI + BE/DEVOPS | Model call và RAG ingestion |
 | [ ] | T07 | SQL driver/ORM/migration, worker deployment/claim/lease, PostgreSQL setup, artifact/raw trace storage và env/runbook | BE + AI/DEVOPS | Persistence và chạy tích hợp |
-| [ ] | T08 | Budget, model/tool/run timeout, retry, approval wait, polling interval; lease TTL, retention, dedupe/cursor lifetime theo cơ chế được chọn | BE + AI/DEVOPS | Chạy và kiểm failure/recovery |
+| [ ] | T08 | Budget, model/tool/run timeout, retry, approval wait, SSE heartbeat/reconnect backoff; lease TTL, retention, dedupe/cursor lifetime theo cơ chế được chọn | BE + AI/DEVOPS | Chạy và kiểm failure/recovery |
 | [ ] | T09 | Dataset/reference, graders, số lần chạy và pass thresholds cho harness, prompt/team template, retrieval và grounded answer | AI + TESTING | Báo cáo eval/acceptance |
 | [ ] | T10 | Khi một specialist thất bại/thiếu evidence: dừng điều tra hay cho human review báo cáo chưa đầy đủ; có cho chuyển HR không | Project Lead + AI/BE | Nhánh thiếu dữ liệu |
 
