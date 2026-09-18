@@ -2,6 +2,10 @@
 
 > Bản nháp chờ Project Lead duyệt. Danh mục tổng hợp từ trao đổi để review; không phải xác nhận đã triển khai hoặc kiểm thử.
 
+## Liên kết với roadmap
+
+[Roadmap](../roadmap.md) bổ sung danh mục F01–F34 và kế hoạch đến demo cuối để review. Deadline tuần 1 đã xác nhận là **22/09/2026**; ưu tiên số 1 là hoàn thiện tài liệu scope cho toàn bộ feature. Danh mục dưới đây là overview, chưa thay thế đặc tả hành vi từng Fxx. Bổ sung behavior, boundary, permission, dependency, acceptance và câu hỏi mở theo checklist trong roadmap; chi tiết kỹ thuật liên kết qua spec. Không tự coi mọi chi tiết trong bản nháp là đã được duyệt.
+
 ## Mục tiêu
 
 Xây dựng nền tảng dùng chung cho nhóm trong doanh nghiệp: người dùng giao việc cho agent, agent phối hợp trong phạm vi quyền được cấp, dùng knowledge và integration, yêu cầu con người tham gia khi cần, trả kết quả có thể kiểm tra.
