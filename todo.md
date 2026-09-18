@@ -42,7 +42,7 @@ Review: BE + FE + AI + DEVOPS, Project Lead duyệt. Nguồn: [Spec 004](docs/sp
 
 Trade-off cần review: polling dễ triển khai nhưng có độ trễ cập nhật và thêm request; interval chưa chốt.
 
-[Review P02.1](docs/reviews/spec004-p02-review-2026-09-18.md) ngày 18/09 giữ hướng chung nhưng ghi gap G01–G05 (cần xử lý) và G06–G09 (chỉnh nhỏ) phải được sửa trong [Spec 004](docs/specs/004-api-events.md) trước khi tick P02.1; enum run/task status trong view khóa cùng lúc P03.3/P03.9.
+[Review P02.1](docs/reviews/spec004-p02-review-2026-09-18.md) ngày 18/09 giữ hướng chung nhưng ghi gap G01–G05 (cần xử lý) và G06–G09 (chỉnh nhỏ) phải được sửa trong [Spec 004](docs/specs/004-api-events.md) trước khi tick P02.1; enum run/task status trong view khóa cùng lúc P03.3/P03.9. Cùng review ghi gap H04–H08 cho P02.3: chọn một cơ chế dedupe cho POST messages (H04), digest canonical (H05), quy tắc giữ idempotency key sau 202 — retention thuộc T08 (H06), 409 kèm `code` phân biệt nguyên nhân — giá trị chốt cùng G01 (H07), pin semantics `expected_version`/`proposal_revision` và map route/command tuần 1 (H08); phải sửa trong Spec 004 trước khi tick P02.3.
 
 ## P03 — Harness state, checkpoint và effect
 

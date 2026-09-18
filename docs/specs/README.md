@@ -19,7 +19,7 @@
 | ID | Proposal cụ thể trong bộ spec | Ai chốt / phần bị chặn |
 | --- | --- | --- |
 | P01 | Run có `task_id` nullable; một run cho mỗi agent execution, child run cho delegation; một active top-level turn/conversation | Project Lead + BE/AI; schema và lifecycle |
-| P02 | Bộ field/enum, HTTP paths, JSON event v1; frontend đọc snapshot/polling trước, không yêu cầu SSE/WS tuần 1. [Review P02.1](../reviews/spec004-p02-review-2026-09-18.md) ghi gap G01–G09 cần xử lý trong spec trước khi duyệt | BE + FE/AI, Project Lead review; contract client/server |
+| P02 | Bộ field/enum, HTTP paths, JSON event v1; frontend đọc snapshot/polling trước, không yêu cầu SSE/WS tuần 1. [Review P02.1/P02.3](../reviews/spec004-p02-review-2026-09-18.md) ghi gap G01–G09 (P02.1) và H04–H08 (P02.3) cần xử lý trong spec trước khi duyệt | BE + FE/AI, Project Lead review; contract client/server |
 | P03 | `thread_id = run_id`, PostgreSQL checkpoint; durable pending dispatch, effect key và notification record | AI + BE; persistence, resume, idempotency |
 | P04 | Fixture headline adapter; Web app làm kênh showcase tuần 1; thao tác kích routine để rehearsal dùng cùng execution path | Project Lead + FE/BE/DEVOPS; intake/UI demo. Teams vẫn trong scope platform |
 | P05 | Policy evaluator interface v1 và một permission matrix chỉ cho các actor/tài nguyên demo | Project Lead + BE/DEVOPS; integration/context/approval. Không chọn OPA hay policy engine mới |

@@ -1,6 +1,6 @@
 # SPEC 004 — API, event và contract liên module tuần 1
 
-> Draft v0.1 · BE dẫn, FE/AI/DEVOPS review · P02/P03 chưa duyệt. Tên route/field dưới đây là **proposal**, không phải API đã triển khai. Hiện chỉ `/api/health` tồn tại. [Review P02.1](../reviews/spec004-p02-review-2026-09-18.md) ngày 18/09 ghi các gap G01–G09 cần xử lý trước khi duyệt P02.1.
+> Draft v0.1 · BE dẫn, FE/AI/DEVOPS review · P02/P03 chưa duyệt. Tên route/field dưới đây là **proposal**, không phải API đã triển khai. Hiện chỉ `/api/health` tồn tại. [Review P02.1/P02.3](../reviews/spec004-p02-review-2026-09-18.md) ngày 18/09 ghi gap G01–G09 và H04–H08 cần xử lý trước khi duyệt.
 
 ## 1. Quy ước v1
 
@@ -82,9 +82,9 @@ P02 đề xuất FE polling resource/notification snapshot trước; không tr�
 
 Review cùng FE/AI/DEVOPS trước implementation. Sinh client/schema từ nguồn backend, validate ví dụ và contract tests sau khi schema được duyệt. Kiểm duplicate key cùng/khác payload, wrong actor, wrong revision, org/resource mismatch, refresh đọc đúng state và decision 202 không bị hiển thị thành effect success. Không thay code hoặc bổ sung route khi chỉ cập nhật tài liệu này.
 
-## 7. Vấn đề mở từ review P02.1
+## 7. Vấn đề mở từ review P02.1 và P02.3
 
-[Review ngày 18/09/2026](../reviews/spec004-p02-review-2026-09-18.md) giữ hướng chung nhưng ghi nhận các gap cần xử lý trong spec này trước khi P02.1 được duyệt. G01–G05 phải xử lý; G06–G09 là chỉnh nhỏ gộp cùng vòng sửa.
+[Review ngày 18/09/2026](../reviews/spec004-p02-review-2026-09-18.md) giữ hướng chung nhưng ghi nhận các gap cần xử lý trong spec này trước khi P02.1 được duyệt. G01–G05 phải xử lý; G06–G09 là chỉnh nhỏ gộp cùng vòng sửa. Bổ sung cùng ngày sau thảo luận P02.3: H04–H08 (H04/H08 đào sâu G04/G05 dưới góc độ idempotency và concurrency) phải được xử lý — trừ H05 là chỉnh nhỏ gộp chung — trước khi P02.3 được duyệt.
 
 | Mã | Vấn đề | Cần chốt |
 | --- | --- | --- |
@@ -97,5 +97,10 @@ Review cùng FE/AI/DEVOPS trước implementation. Sinh client/schema từ ngu�
 | G07 | `attachment_refs[]` request vs `source_refs[]` response | Thống nhất theo `SourceRef` của [006](006-demo-data.md) |
 | G08 | Cursor: chưa ghi hành vi thiếu `after_sequence` và page size default | Bổ sung quy ước §1 |
 | G09 | `AcceptedTurn.status` là enum một giá trị | Bỏ field hoặc ghi extensibility |
+| H04 | Hai cơ chế dedupe song song trên POST messages (G04 dưới góc độ P02.3) | Chọn một cơ chế; một phương án bỏ `client_message_id`, dùng header cho mọi mutation (chưa duyệt) |
+| H05 | “Cùng payload” chưa định nghĩa digest trên canonical form | Một câu quy ước digest trong §1 |
+| H06 | Chưa có quy tắc idempotency key được giữ từ khi nào | Chỉ giữ key sau durable-accepted 202; reject không đốt key; retention reference T08 |
+| H07 | 409 che nhiều nguyên nhân idempotency/version/revision — nguyên tắc thuộc P02.3 | Mọi 409 kèm `code` phân biệt; giá trị chốt cùng G01 |
+| H08 | `expected_version`/`proposal_revision` chưa pin semantics và map route/command (G05) | Định nghĩa hai token; map tuần 1; tách bạch HTTP key với `effect_key` |
 
 Không giá trị nào trong bảng được coi là đã chọn; không implement phần phụ thuộc trước khi có approval theo [todo](../../todo.md).

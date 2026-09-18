@@ -17,7 +17,7 @@ Final PoC hướng đến toàn bộ nền tảng với các tính năng đượ
 | Thuật ngữ và dữ liệu nền tảng — draft | [Domain model](docs/domain-model.md) |
 | Ranh giới module và contract chung — draft | [Module contracts](docs/module-contracts.md) |
 | Review hai proposal API/database ngày 18/09 | [Review](docs/reviews/api-database-review-2026-09-18.md) |
-| Review Spec 004 / P02.1 — routes, fields, enums, error contract | [Review](docs/reviews/spec004-p02-review-2026-09-18.md) |
+| Review Spec 004 / P02.1 + P02.3 — routes, fields, enums, error contract, idempotency/version | [Review](docs/reviews/spec004-p02-review-2026-09-18.md) |
 | Trách nhiệm module và luồng chính | [Architecture](docs/architecture.md) |
 | Trách nhiệm các nhóm | [Teams](docs/teams.md) |
 | Branch, PR, review và điều kiện hoàn thành | [CONTRIBUTING](CONTRIBUTING.md) |
