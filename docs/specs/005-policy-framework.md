@@ -23,7 +23,7 @@ Hiện thực tuần 1 (chốt theo thảo luận 18/09, chưa duyệt): cả s�
 
 Routine resolve creator đang active tại thời điểm chạy. Child run giữ nguyên initiator và task scope hoặc thu hẹp; append actor chain, không lấy quyền của coordinator thay requester. Approver là human trực tiếp giao task trong chuỗi; không suy từ chức danh cao nhất. Nếu không resolve được human hợp lệ thì chặn và báo cấu hình thiếu, không tự broadcast.
 
-Tách ba kiểm tra: **được dùng agent**, **được đọc/làm trên tài nguyên thực tế**, **được nhận kết quả**. `agent.execute` không thay `source.read`. Recipient HR chỉ nhận payload/evidence phù hợp access; việc Giám đốc approve không tự cho HR đọc mọi nguồn. Audience cụ thể phải có trong matrix demo, không tự mở toàn phòng ban.
+Tách ba kiểm tra: **được dùng agent**, **được đọc/làm trên tài nguyên thực tế**, **được nhận kết quả**. `agent.execute` không thay `source.read`. Ràng buộc giữa hai kiểm tra đầu đã chốt theo thảo luận 18/09 (chưa duyệt): **không được xem thì không được gọi** — thiếu quyền `source.read` trên tài nguyên (của requester theo task scope hoặc của agent trên tài nguyên thực tế) thì `agent.execute`/tool call liên quan tài nguyên đó bị chặn ngay tại enforcement trước khi chạy; "được gọi nhưng không được xem" không phải trạng thái hợp lệ, không có phương án chạy xong mới chặn ở bước nhận kết quả. Thiếu quyền xem → access-help request cho human, phần việc liên quan dừng (xem mục 3). Ràng buộc trên áp cho caller; kiểm tra "được nhận kết quả" giữ nguyên semantics. Recipient HR chỉ nhận payload/evidence phù hợp access; việc Giám đốc approve không tự cho HR đọc mọi nguồn. Audience cụ thể phải có trong matrix demo, không tự mở toàn phòng ban.
 
 ## 3. Interface đề xuất
 
