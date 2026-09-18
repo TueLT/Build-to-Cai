@@ -1,6 +1,6 @@
 # SPEC 004 — API, event và contract liên module tuần 1
 
-> Draft v0.1 · BE dẫn, FE/AI/DEVOPS review · P02/P03 chưa duyệt. Tên route/field dưới đây là **proposal**, không phải API đã triển khai. Hiện chỉ `/api/health` tồn tại.
+> Draft v0.1 · BE dẫn, FE/AI/DEVOPS review · P02/P03 chưa duyệt. Tên route/field dưới đây là **proposal**, không phải API đã triển khai. Hiện chỉ `/api/health` tồn tại. [Review P02.1](../reviews/spec004-p02-review-2026-09-18.md) ngày 18/09 ghi các gap G01–G09 cần xử lý trước khi duyệt P02.1.
 
 ## 1. Quy ước v1
 
@@ -81,3 +81,21 @@ P02 đề xuất FE polling resource/notification snapshot trước; không tr�
 ## 6. Bàn giao và kiểm chứng
 
 Review cùng FE/AI/DEVOPS trước implementation. Sinh client/schema từ nguồn backend, validate ví dụ và contract tests sau khi schema được duyệt. Kiểm duplicate key cùng/khác payload, wrong actor, wrong revision, org/resource mismatch, refresh đọc đúng state và decision 202 không bị hiển thị thành effect success. Không thay code hoặc bổ sung route khi chỉ cập nhật tài liệu này.
+
+## 7. Vấn đề mở từ review P02.1
+
+[Review ngày 18/09/2026](../reviews/spec004-p02-review-2026-09-18.md) giữ hướng chung nhưng ghi nhận các gap cần xử lý trong spec này trước khi P02.1 được duyệt. G01–G05 phải xử lý; G06–G09 là chỉnh nhỏ gộp cùng vòng sửa.
+
+| Mã | Vấn đề | Cần chốt |
+| --- | --- | --- |
+| G01 | Error `code` chưa có giá trị; 409 che nhiều nguyên nhân (idempotency, version/revision, active turn) | Danh sách `code` v1 trong §1 |
+| G02 | Thiếu route/quy tắc discovery: conversation demo, approval pending, task list | Thêm route tối thiểu hoặc ghi rõ seed/notification là kênh duy nhất tuần 1 |
+| G03 | `NotificationView.read_at?` không có mutation nào set | Bỏ field khỏi v1 hoặc thêm route mark-read |
+| G04 | `client_message_id` trùng vai trò với `Idempotency-Key` trên cùng route | Chọn một cơ chế dedupe |
+| G05 | Enum status trong view theo 003 chưa duyệt; `expected_version` vs `proposal_revision` chưa pin semantics | Khóa cùng P03.3/P03.9; một câu định nghĩa hai token |
+| G06 | `resume_status: not_required` chưa định nghĩa | Semantics khớp P03.9 |
+| G07 | `attachment_refs[]` request vs `source_refs[]` response | Thống nhất theo `SourceRef` của [006](006-demo-data.md) |
+| G08 | Cursor: chưa ghi hành vi thiếu `after_sequence` và page size default | Bổ sung quy ước §1 |
+| G09 | `AcceptedTurn.status` là enum một giá trị | Bỏ field hoặc ghi extensibility |
+
+Không giá trị nào trong bảng được coi là đã chọn; không implement phần phụ thuộc trước khi có approval theo [todo](../../todo.md).
