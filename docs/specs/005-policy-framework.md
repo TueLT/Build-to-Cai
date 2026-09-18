@@ -19,7 +19,7 @@ Hiện thực tuần 1 (chốt theo thảo luận 18/09, chưa duyệt): cả s�
 
 ## 2. Trusted execution context đề xuất
 
-`ExecutionContext`: `context_id`, `org_id`, `initiator_user_id`, `actor_agent_id?`, `actor_chain[]`, `task_id?`, `run_id`, `conversation_id?`, `task_scope_ref`, `config_version`. Context do backend giữ và lookup bằng ref; không cần đưa mọi metadata nhạy cảm vào model prompt.
+`ExecutionContext`: `context_id`, `org_id`, `initiator_user_id`, `actor_agent_id?`, `actor_chain[]`, `task_id?`, `run_id?`, `conversation_id?`, `task_scope_ref`, `config_version?`. Mọi context luôn có `context_id`/`org_id`/`initiator_user_id`; `task_id`/`run_id`/`conversation_id`/`config_version` chỉ khi gắn run/task; `actor_chain[]` rỗng cho request human thuần — HR đọc notification/approval không cần run (điều chỉnh 18/09, chưa duyệt). `task_scope_ref` là ref tới scope record của task; child run giữ task_scope_ref gốc — "thu hẹp" nằm ở assignment qua allowed input/evidence refs, evaluator check nguồn cụ thể theo assignment khi specialist fetch (điều chỉnh 18/09, chưa duyệt). Context không có bảng riêng tuần 1 — construct per-request từ verified identity và task/run/assignment records; `context_ref` là handle in-process bọc `context_id` (chi tiết [review P05](../reviews/spec005-p05-review-2026-09-18.md) mục 6–7). Context do backend giữ và lookup bằng ref; không cần đưa mọi metadata nhạy cảm vào model prompt.
 
 Routine resolve creator đang active tại thời điểm chạy. Child run giữ nguyên initiator và task scope hoặc thu hẹp; append actor chain, không lấy quyền của coordinator thay requester. Approver là human trực tiếp giao task trong chuỗi; không suy từ chức danh cao nhất. Nếu không resolve được human hợp lệ thì chặn và báo cấu hình thiếu, không tự broadcast.
 
@@ -51,18 +51,22 @@ Semantics contract đã chốt theo thảo luận 18/09, **chưa duyệt** (chi 
 - Consumer không cache verdict: decision chỉ có giá trị tại `evaluated_at`; effect/resume luôn gọi lại. FE không gọi `authorize` — chỉ nhận view đã lọc hoặc 403 theo [Spec 004](004-api-events.md).
 - Audit ghi bền mọi decision; với effect action, decision evidence ghi cùng transaction với effect intent trước khi effect chạy. Chi tiết đường read-path gắn T08.
 
-Action names proposal cho tuần 1: `conversation.read/write`, `agent.execute`, `task.read/create`, `source.read`, `knowledge.retrieve`, `report.publish`, `approval.read/decide`, `notification.read/create`. Tool thực tế map sang action/resource cụ thể qua backend registry; LLM không được tự khai tool là harmless. Không áp mặc định deny thắng/grant precedence phức tạp từ attachment khi chưa review semantics role.
+Action names tuần 1: `conversation.read/write`, `agent.execute`, `task.read/create`, `source.read`, `knowledge.retrieve`, `report.publish`, `approval.read/decide`, `notification.read/create` (11 action). Classification effect/read và mapping callsite chốt theo thảo luận 18/09, **chưa duyệt** (bảng đầy đủ tại [review P05](../reviews/spec005-p05-review-2026-09-18.md) mục 7): effect set = `conversation.write`, `agent.execute`, `report.publish`, `approval.decide`, `task.create`, `notification.create` — digest bắt buộc theo quy tắc phía trên; `GET /runs/{id}` không có action riêng, kế thừa `task.read` nếu run có task, ngược lại `conversation.read` trên conversation của run; `GET /stream` không có action riêng, từng event lọc bằng action read của aggregate; `RequestApproval` không cần action vì chỉ chạy sau decision `approval: required`; reply thường của agent nằm trong scope `agent.execute` đã authorize tại admission, chỉ final report đi qua `report.publish`. Resource types tuần 1: conversation, task, agent, source, knowledge, proposal, notification, user (cho recipient check — `CreateHRHandoff` check bằng context HR trên từng ref trong approved payload).
+
+Registry gồm definitions action/resource, classification, conditions và matrix demo — **một policy document versioned duy nhất**; `policy_version` trong Decision trỏ đúng nó, đổi registry cũng bump version (chưa duyệt). Quy tắc cấu trúc — "specialist chỉ qua coordinator", "approver là human trực tiếp giao task" — là condition trong registry, không hardcode ở admission. Tool thực tế map sang action/resource cụ thể qua backend registry; LLM không được tự khai tool là harmless. Không áp mặc định deny thắng/grant precedence phức tạp từ attachment khi chưa review semantics role.
 
 ## 4. Điểm enforce tối thiểu
 
 | Boundary | Check |
 | --- | --- |
-| API intake/read | Identity, conversation participation, target agent/task/notification access |
+| API intake/read | Identity, conversation participation, target agent/task/notification access; `GET /stream` không có action riêng — từng event lọc bằng action read của aggregate (điều chỉnh 18/09, chưa duyệt) |
 | Admission/delegation | Initiator + caller agent + target agent + task scope; specialist chỉ qua coordinator |
 | Context Builder | History/config/source/memory refs thuộc scope; nguồn không đáng tin là evidence, không phải instruction cấp quyền |
 | SharePoint/KB | Quyền source hiện hành trước passage vào model; app credential đọc được chưa đủ chứng minh user được đọc |
 | Model output/effect | Schema + action/resource/args; report recipient và tool target phù hợp scope |
 | Approval/HR handoff | Human authority + proposal revision/digest + current authorization + recipient access |
+
+Owner callsite (nhắc 18/09, chốt lại theo [teams](../teams.md) khi duyệt): API intake/read — BE; admission/delegation — Coordination (AI+BE); Context Builder — Agent Runtime (AI); SharePoint/KB — Integrations (DEVOPS+BE); output/effect — Runtime + effect dispatcher (AI+BE); approval/HR handoff — Governance + Task Services (BE).
 
 ## 5. Approval contract và mặc định
 
