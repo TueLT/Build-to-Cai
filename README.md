@@ -12,6 +12,7 @@ Final PoC hướng đến toàn bộ nền tảng với các tính năng đượ
 
 | Nội dung | Tài liệu |
 | --- | --- |
+| Roadmap đến demo cuối, danh mục feature và deadline tuần 1 | [Roadmap](roadmap.md) |
 | Phạm vi tính năng và phần loại trừ | [Scope](docs/scope.md) |
 | Trách nhiệm module và luồng chính | [Architecture](docs/architecture.md) |
 | Trách nhiệm các nhóm | [Teams](docs/teams.md) |

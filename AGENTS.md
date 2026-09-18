@@ -4,6 +4,8 @@ Repo cAI đang ở giai đoạn chuẩn bị; bộ tài liệu ban đầu chờ 
 
 ## Trước khi thực hiện task
 
+Đọc [roadmap](roadmap.md) để xác định mã feature, milestone và câu hỏi mở; kiểm tra trạng thái duyệt trước khi thực hiện. Deadline tuần 1 là 22/09/2026; lịch và phân bổ tuần sau còn chờ xác nhận. Mỗi task cần mã feature/spec, allowed paths, dependency và acceptance; không coi roadmap là lệnh triển khai mọi feature.
+
 Đọc [scope](docs/scope.md), [architecture](docs/architecture.md), [team ownership](docs/teams.md), [CONTRIBUTING](CONTRIBUTING.md) và các ADR liên quan. Phân biệt quyết định đã xác nhận, đề xuất và phần còn mở. Hỏi khi thiếu thông tin ảnh hưởng thiết kế hoặc phạm vi; không tự chốt.
 
 ## Giới hạn công việc
