@@ -36,8 +36,20 @@ Tách ba kiểm tra: **được dùng agent**, **được đọc/làm trên tài
 | `approval: not_required|required` | Điều kiện human bổ sung; chỉ có hiệu lực khi authorization allow |
 | `reason_code` | Lý do an toàn; không lộ tên/nội dung resource bị cấm cho caller |
 | `obligations[]` | Ràng buộc consumer phải thực thi; không hiểu obligation thì chặn |
+| `matched_policy` | Ref nội bộ tới grant/role/condition đã quyết định; đi vào audit, không trả ra ngoài (bổ sung 18/09, chưa duyệt) |
 
 Authorization deny → không đọc/gọi model với dữ liệu đó; có thể tạo access-help request cho human, nhưng không biến thành executable approval. Lỗi evaluator/thiếu context → fail closed. Quyền hiện hành được kiểm lại trước effect/resume; policy cache/SLA chưa chọn.
+
+Semantics contract đã chốt theo thảo luận 18/09, **chưa duyệt** (chi tiết tại [review P05](../reviews/spec005-p05-review-2026-09-18.md) mục 6):
+
+- `context_ref` là handle nội bộ do trusted context resolver tạo sau khi verify identity, sống theo request/turn, không serialize ra wire; `authorize` resolve qua resolver; ref unknown/expired → deny `policy.context_unresolved`. Contract không có tham số principal và không bổ sung sau — danh tính chỉ đến từ context; đổi là đổi contract qua ADR.
+- `payload_digest?` bắt buộc khi action được registry phân loại là effect (đề xuất hiện tại: `report.publish`, `notification.create`, `task.create`), thiếu → deny `policy.digest_required`; action read kèm digest → deny `policy.unexpected_digest`. Digest tính trên canonical form — parse bằng Pydantic rồi serialize theo field order trước khi hash. Evaluator chỉ ghi digest vào decision làm bằng chứng; khớp revision/payload là việc của approval service (mục 5).
+- `approval: required` không phải obligation — caller nhận `required` thì mở proposal qua approval service, không tự thực thi. `obligations[]` là `{type, params}` typed; supported-set khởi điểm rỗng, evaluator chỉ phát type thuộc supported-set, consumer gặp type lạ phải chặn. Deny thì `approval` luôn `not_required`.
+- `matched_policy` chỉ đi vào audit; `reason_code` là giá trị duy nhất caller nhận, từ enum đóng namespace `policy.*`: `denied`, `missing_grant`, `context_unresolved`, `unknown_resource`, `digest_required`, `unexpected_digest`, `obligation_unsupported`, `evaluator_error` (tên cụ thể do BE chốt khi review, danh sách chưa phải lựa chọn đã duyệt). `authorize` không throw qua ranh giới contract — mọi đường lỗi trả deny kèm `reason_code`.
+- `resource_ref` là `(resource_type, resource_id)` theo registry; `resource_type` ngoài registry → deny `policy.unknown_resource`. Một action/resource mỗi lần gọi, không batch check.
+- Mỗi kiểm tra ở mục 2 là một lần `authorize` riêng với `context_ref` của subject tương ứng — caller-side dùng context requester qua actor chain, recipient-side dùng context của recipient; không có check gộp. `authorize` là check đơn tài nguyên; nhu cầu filter/expand theo scope là operation riêng, thêm khi có consumer thật.
+- Consumer không cache verdict: decision chỉ có giá trị tại `evaluated_at`; effect/resume luôn gọi lại. FE không gọi `authorize` — chỉ nhận view đã lọc hoặc 403 theo [Spec 004](004-api-events.md).
+- Audit ghi bền mọi decision; với effect action, decision evidence ghi cùng transaction với effect intent trước khi effect chạy. Chi tiết đường read-path gắn T08.
 
 Action names proposal cho tuần 1: `conversation.read/write`, `agent.execute`, `task.read/create`, `source.read`, `knowledge.retrieve`, `report.publish`, `approval.read/decide`, `notification.read/create`. Tool thực tế map sang action/resource cụ thể qua backend registry; LLM không được tự khai tool là harmless. Không áp mặc định deny thắng/grant precedence phức tạp từ attachment khi chưa review semantics role.
 
