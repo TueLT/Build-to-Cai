@@ -5,7 +5,7 @@
 ## 1. Quy ước v1
 
 - Prefix proposal `/api/v1`; ID là opaque string, timestamp RFC3339 UTC; timezone lịch là IANA name trong routine config. `?` trong bảng = nullable, `[]` = array; field không đánh `?` bắt buộc. JSON unknown fields trong command bị reject. Không dùng payload ví dụ làm permission.
-- BE sở hữu Pydantic command/response/event models ở backend theo module; xuất OpenAPI/JSON Schema vào `contracts/` bằng công cụ được chọn sau review. FE không sửa tay schema thứ hai. [OpenAPI](https://spec.openapis.org/oas/v3.1.1.html).
+- BE sở hữu Pydantic command/response/event models ở backend theo module; xuất OpenAPI/JSON Schema vào `contracts/` bằng script FastAPI native — `app.openapi()` cho routes, schema event/envelope gài qua `app.webhooks` để nằm chung `openapi.json` (fallback `model_json_schema()` nếu webhooks không phủ đủ); FE sinh types bằng `openapi-typescript` types-only, client runtime để mở; artifact sinh ra commit vào `contracts/` (điều chỉnh 18/09, chưa duyệt). FE không sửa tay schema thứ hai. [OpenAPI](https://spec.openapis.org/oas/v3.1.1.html).
 - Mọi request protected xác minh identity/audience/org/resource; server tạo `initiator_id`, `org_id`, actor chain. Client/model không được gửi trusted policy decision hoặc tự khai user có quyền.
 - Mutation nhận `Idempotency-Key`; key scope theo [003](003-execution-state.md), payload digest conflict → 409. Gửi lại cùng payload trả cùng logical result. Revision dùng `expected_version`/`proposal_revision`, không silently overwrite.
 - Error body: `code`, `message`, `correlation_id`, `retryable`; status 401 identity, 403 không đủ quyền (hoặc 404 che existence theo disclosure), 404 absent, 409 conflict, 422 schema, 503 dependency. Model không tự xử lý lỗi bằng nâng quyền.

@@ -34,7 +34,7 @@ Trade-off cần review: giới hạn một turn giúp state đơn giản nhưng 
 Review: BE + FE + AI + DEVOPS, Project Lead duyệt. Nguồn: [Spec 004](docs/specs/004-api-events.md).
 
 - [ ] **P02.1** Duyệt HTTP routes, command/response fields, enums và error contract v1 trong Spec 004 cho messages, tasks, runs, approvals, notifications.
-- [ ] **P02.2** Pydantic backend là nguồn schema; sinh OpenAPI/JSON Schema cho consumers, không duy trì bản schema thứ hai bằng tay. Công cụ generate cụ thể cần chọn khi triển khai.
+- [ ] **P02.2** Pydantic backend là nguồn schema; sinh OpenAPI/JSON Schema cho consumers, không duy trì bản schema thứ hai bằng tay. Chốt công cụ 18/09, chưa duyệt: script FastAPI native xuất `contracts/openapi.json` (event schemas qua `app.webhooks`), FE dùng `openapi-typescript` types-only.
 - [ ] **P02.3** Mutation dùng `Idempotency-Key`; cùng key khác payload trả conflict. Version/revision ngăn ghi đè và áp dụng approval cũ.
 - [ ] **P02.4** Async request trả `202 Accepted`; UI phân biệt đã nhận request với đã hoàn thành effect.
 - [ ] **P02.5** Tuần 1 dùng SSE cho cập nhật UI: một stream theo viewer, server lọc quyền, bootstrap snapshot rồi subscribe; snapshot GET giữ làm fallback, không polling nền; WebSocket/broker ngoài scope. Auth stream chốt trước khi triển khai.
