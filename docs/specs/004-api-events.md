@@ -64,25 +64,28 @@ Mọi command nội bộ có `contract_version`, `command_id`, `correlation_id`,
 
 ## 5. Event và UI updates
 
-Event envelope v1: `event_id`, `schema_version`, `org_id`, `aggregate_type`, `aggregate_id`, `sequence`, `event_type`, `occurred_at`, `correlation_id`, `causation_id`, `payload`. `org_id` chỉ internal; API filter theo viewer. Sequence chỉ có nghĩa trong cùng aggregate, không phải global order.
+Event envelope v1 (record nội bộ): `event_id`, `schema_version`, `org_id`, `aggregate_type`, `aggregate_id`, `sequence`, `event_type`, `occurred_at`, `correlation_id`, `causation_id`, `payload`. Trên wire SSE, `data:` serialize envelope **không `org_id`** — org ngầm theo viewer đã xác thực; frame không dùng SSE `id:`/`Last-Event-ID`, FE tự track sequence per-aggregate từ envelope (điều chỉnh 18/09, chưa duyệt). Sequence chỉ có nghĩa trong cùng aggregate, không phải global order; tuần 1 sequence chỉ dùng để phát hiện gap → resnapshot, không dùng replay. `event_id` là UUID unique toàn cục, không tái sử dụng; `schema_version` là version payload của từng event type; FE ignore unknown `event_type`.
 
 | Event | Producer | Payload tối thiểu |
 | --- | --- | --- |
 | `run.status_changed` | Coordination | `run_id, status, wait_reason?, version` |
 | `assignment.completed` | Coordination | `assignment_id, child_run_id, outcome_ref` |
-| `approval.requested/decided` | Governance | `proposal_id, revision, decision_id?` |
+| `approval.requested` | Governance | `proposal_id, revision`; phát lại cho mỗi revision mới khi revise |
+| `approval.decided` | Governance | `proposal_id, revision, decision_id, choice: approve|reject|revise` |
 | `message.created` | Task Services | `conversation_id, message_id, sequence` |
 | `task.created` | Task Services | `task_id, source_task_id?` |
 | `notification.created` | Task Services | `notification_id, recipient_id, target_ref` |
 
-Event ghi/publish sau durable mutation, at-least-once; consumer dedupe `event_id`, không chạy effect lại vì UI nhận event lặp. Worker mất event phải đọc/reconcile pending work; không cần chọn broker chỉ để có event contract.
+Event ghi/publish sau durable mutation, at-least-once; consumer dedupe `event_id`, không chạy effect lại vì UI nhận event lặp. Worker mất event phải đọc/reconcile pending work; không cần chọn broker chỉ để có event contract. Payload event là refs + đủ để route; nội dung UI luôn fetch lại qua GET đã lọc quyền — event không phải enforcement surface mới (điều chỉnh 18/09, chưa duyệt).
+
+Tuần 1 không có event store/replay: stream bắn từ thời điểm subscribe, reconnect luôn đọc lại snapshot rồi subscribe lại; sequence per-aggregate do producer cấp khi publish, chỉ dùng phát hiện gap. Nếu cần replay/audit, bổ sung bảng outbox (thuộc persistence) và sửa contract này cùng retention ở T08 — không làm ngầm. Aggregate mapping tuần 1: `run.status_changed` → `run/{run_id}`; `assignment.completed` → `run/{parent_run_id}`; `approval.requested/decided` → `proposal/{proposal_id}`; `message.created` → `conversation/{conversation_id}` (sequence conversation); `task.created` → `task/{task_id}`; `notification.created` → `recipient/{recipient_id}` (sequence notification theo recipient trong [003](003-execution-state.md)). `correlation_id` chung một top-level turn như `AcceptedTurn`; `causation_id` là event/command ngay trước; `task.created` và `notification.created` mang `correlation_id` của turn gốc để FE liên kết decision với HR effect. Tuần 1 không có event riêng cho task status và handoff outcome: sau decision, UI hiển thị "đang áp dụng" đến khi `task.created` + `notification.created` khớp correlation xuất hiện; failure tuần 1 kiểm bằng record, không bằng event.
 
 P02 (điều chỉnh 18/09, chưa duyệt): tuần 1 dùng SSE làm kênh cập nhật UI thay polling định kỳ; WebSocket và broker vẫn ngoài scope. Contract:
 
-- FE mở một kết nối `GET /stream` duy nhất; server lọc theo quyền viewer trước khi đẩy, cùng payload và quyền với REST; không per-resource connection. Envelope ở trên là payload trực tiếp của stream, nên P02.6 chốt cùng vòng hoặc trước P02.5.
+- FE mở một kết nối `GET /stream` duy nhất; server lọc theo quyền viewer trước khi đẩy, cùng payload và quyền với REST; không per-resource connection. Envelope ở trên (không `org_id` trên wire) là payload trực tiếp của stream, nên P02.6 chốt cùng vòng hoặc trước P02.5.
 - Auth stream: mặc định fetch-based SSE dùng cùng Authorization header với REST; nếu dùng EventSource gốc thì thêm one-time stream ticket TTL ngắn; không nhận token trong query param. Chốt một trong hai trước khi triển khai.
 - Bootstrap đọc snapshot GET hiện tại lấy cursor rồi subscribe; gap sequence trong cùng aggregate → đọc lại snapshot. Không trộn cursor per-run thành cursor conversation; invalid cursor → lỗi rõ và đọc snapshot lại.
-- Delivery at-least-once; FE dedupe `event_id`, resume reconnect theo per-aggregate sequence; client connect lại không phải yêu cầu rerun task và duplicate event không chạy effect nào.
+- Delivery at-least-once; FE dedupe `event_id` và track sequence per-aggregate để phát hiện gap; reconnect không replay — luôn resnapshot rồi subscribe lại; client connect lại không phải yêu cầu rerun task và duplicate event không chạy effect nào.
 - Heartbeat, reconnect backoff, chống proxy buffering là cấu hình (T08). Stream fail → đọc lại snapshot/refresh, không polling nền định kỳ. Payload stream serialize từ cùng Pydantic models (mục 1), không schema thứ hai.
 
 ## 6. Bàn giao và kiểm chứng

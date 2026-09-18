@@ -38,7 +38,7 @@ Review: BE + FE + AI + DEVOPS, Project Lead duyệt. Nguồn: [Spec 004](docs/sp
 - [ ] **P02.3** Mutation dùng `Idempotency-Key`; cùng key khác payload trả conflict. Version/revision ngăn ghi đè và áp dụng approval cũ.
 - [ ] **P02.4** Async request trả `202 Accepted`; UI phân biệt đã nhận request với đã hoàn thành effect.
 - [ ] **P02.5** Tuần 1 dùng SSE cho cập nhật UI: một stream theo viewer, server lọc quyền, bootstrap snapshot rồi subscribe; snapshot GET giữ làm fallback, không polling nền; WebSocket/broker ngoài scope. Auth stream chốt trước khi triển khai.
-- [ ] **P02.6** Event v1 có event ID, schema version, correlation/causation và sequence theo aggregate; phát sau durable mutation, consumer xử lý duplicate. Chưa chọn broker.
+- [ ] **P02.6** Envelope event v1 là wire format của SSE tuần 1: strip `org_id` trên wire, payload refs-only (`approval.decided` kèm `choice`), sequence per-aggregate để phát hiện gap; không event store/replay tuần 1 — reconnect luôn resnapshot. Chưa chọn broker.
 
 Trade-off cần review: SSE cho UI live ở hero flow nhưng thêm auth stream, replay/reconnect và rủi ro proxy trước deadline 22/09; fallback snapshot bắt buộc. Heartbeat/backoff/cursor lifetime chưa chốt (T08).
 
