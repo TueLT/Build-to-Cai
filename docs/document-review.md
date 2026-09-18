@@ -45,4 +45,4 @@ Application scaffold bổ sung source tối thiểu và CI build/test để revi
 
 ## Bộ spec tuần 1 bổ sung
 
-[Spec 002–006](specs/README.md) cụ thể hóa hero GSM và năm khoảng trống kỹ thuật đã review: task/run/conversation, harness state, API/event, policy interface, source/data. Tất cả còn Draft; P01–P06 có owner và ảnh hưởng rõ. Không coi proposal trong spec là thay đổi đã duyệt của các quyết định cũ; không đóng Q chỉ vì đã có văn bản. Ngày 18/09 có thêm [review P02.1 và P02.3 của Spec 004](reviews/spec004-p02-review-2026-09-18.md) ghi gap G01–G09 và H04–H08 cần xử lý trước khi duyệt; không thay đổi trạng thái duyệt của bộ spec.
+[Spec 002–006](specs/README.md) cụ thể hóa hero GSM và năm khoảng trống kỹ thuật đã review: task/run/conversation, harness state, API/event, policy interface, source/data. Tất cả còn Draft; P01–P06 có owner và ảnh hưởng rõ. Không coi proposal trong spec là thay đổi đã duyệt của các quyết định cũ; không đóng Q chỉ vì đã có văn bản.
