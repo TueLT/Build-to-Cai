@@ -26,16 +26,23 @@ Các quyết định trong hội thoại có thể đã xác nhận, trong khi t
 | Skill synthesis chỉ đang cân nhắc | Có cả dùng skill sẵn và synthesis từ trace, validation, human review. |
 | BE sở hữu harness hoặc connector là fake adapter | AI sở hữu harness; DEVOPS sở hữu real integration với BE hỗ trợ. |
 | Team lead hoặc Project Lead có thể duyệt riêng lẻ | Mọi PR cần cả hai. |
+| Hero flow chưa chọn | Đã chọn GSM tuần 1, dùng fixture, SharePoint số liệu và KB evidence; dừng sau approval → task/notification nhân lực. |
+| Agent mặc định dùng quyền độc lập hoặc agent được approve | Giới hạn requester/agent/task; chỉ human approve; routing theo chuỗi giao việc. Chi tiết còn mở trong policy decisions. |
 | Tài liệu/diagram có nghĩa đã có runtime hoạt động | Tài liệu là thiết kế; implementation và evidence được kiểm chứng riêng. |
 
 Các tài liệu local cũ như ARCHITECTURE_OVERVIEW.md, PROJECT_STRUCTURE_PLAN.md, C1/C2/C6, C3/C4/C5 và các bản HTML chưa bị sửa hay tải lên trong PR này. Một số phần vẫn hữu ích, nhưng cần đối chiếu trước khi dùng làm yêu cầu. Bảng này không tự chuyển trạng thái của chúng.
 
 ## Những điểm không tự quyết
 
-Hero flow; acceptance theo feature/milestone; UI library/router; model version; embedding model/vector storage; GitHub reviewer mapping và người thay thế khi reviewer là PR author; integration ngoài SharePoint; deployment và detailed permission policy.
+Chỉ số/fixture contract và acceptance chi tiết cho hero GSM đã chọn; acceptance theo feature/milestone; UI library/router; model version; embedding model/vector storage; GitHub reviewer mapping và người thay thế khi reviewer là PR author; integration ngoài SharePoint; deployment và detailed permission policy.
 
 Các điểm này không ngăn review bộ tài liệu, nhưng phải được giải quyết trước phần implementation phụ thuộc.
 
 ## Trạng thái repo
 
 Application scaffold bổ sung source tối thiểu và CI build/test để review. Chưa cấu hình branch protection, member access hoặc deployment secret; không thay đổi visibility. Không thêm open-source LICENSE khi chưa có quyết định của công ty.
+
+
+## Bộ spec tuần 1 bổ sung
+
+[Spec 002–006](specs/README.md) cụ thể hóa hero GSM và năm khoảng trống kỹ thuật đã review: task/run/conversation, harness state, API/event, policy interface, source/data. Tất cả còn Draft; P01–P06 có owner và ảnh hưởng rõ. Không coi proposal trong spec là thay đổi đã duyệt của các quyết định cũ; không đóng Q chỉ vì đã có văn bản.

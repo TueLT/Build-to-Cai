@@ -1,0 +1,38 @@
+# Ghi nhận quyết định về policy framework
+
+Ngày: 18/09/2026. Đây là ghi nhận các quyết định đã xác nhận trong hội thoại, chưa phải policy đầy đủ, ADR được duyệt hay lệnh triển khai. Người dùng yêu cầu ưu tiên framework; tạm hoãn role matrix, edge case và policy chi tiết.
+
+## Nguyên tắc đã xác nhận
+
+- Quyền thực thi bị giới hạn bởi quyền hiện tại của người giao task, quyền agent và phạm vi task. Agent không được đọc dữ liệu ngoài quyền người giao việc để tổng hợp lại cho họ.
+- Delegation giữ người khởi tạo ban đầu và không mở rộng quyền. Specialist cần specialist khác phải qua coordinator.
+- Kiểm tra access trước khi dữ liệu vào context/model, áp dụng với retrieval, tools, memory và conversation. Routine bị giới hạn bởi quyền hiện tại của người tạo.
+- Chỉ human được approve. Coordinator agent có thể chuyển tiếp yêu cầu, không được tự approve.
+- Approval chuyển về human trực tiếp giao task qua chuỗi giao việc. Chỉ escalate lên cấp trên khi human đó chủ động yêu cầu; chức vụ hoặc việc giao task không tự sinh quyền duyệt.
+- Khi thiếu quyền, agent tạm dừng phần công việc bị chặn và yêu cầu human xử lý. Approval không tự vượt quyền dữ liệu. Cơ chế cấp quyền bổ sung còn mở, chưa chọn quy trình riêng hay integration cấp quyền.
+
+## Mặc định đã đồng ý — đầu vào cho policy sau này
+
+- Đọc/tìm kiếm dữ liệu đã có quyền, phân tích và tạo bản nháp: tự thực hiện.
+- Delegation trong phạm vi được phép: tự thực hiện.
+- Ghi/sửa/xóa dữ liệu hệ thống ngoài hoặc gửi nội dung ra ngoài: cần approval.
+- Publish skill/template hoặc áp dụng thay đổi cấu hình agent: cần approval.
+- Người giao task có thể yêu cầu thêm điểm duyệt, ví dụ duyệt kế hoạch.
+- Human có thể yêu cầu chỉnh sửa để agent sửa và xin duyệt lại, hoặc từ chối và dừng phần việc đó. Agent không tự thử đường khác để thực hiện cùng hành động đã bị từ chối.
+
+## Đề xuất cũ đã bị thay thế
+
+- Routing đến nhóm approver và một người nhận xử lý đã được thay bằng routing theo chuỗi giao việc. Không coi timeout tự escalate là đã chốt cho cơ chế mới.
+- POLICY.md trong Downloads là Proposed; cơ chế agent dùng quyền độc lập ở system mode không phù hợp quyết định mới. Kiểm tra initiator có EXECUTE agent thôi chưa đủ chứng minh quyền trên dữ liệu/tool action.
+- Chưa sửa hoặc phê duyệt toàn bộ POLICY.md và các D1–D6/ADR mà attachment dẫn chiếu.
+
+## Chưa chốt / tạm hoãn
+
+- Quyền xem conversation/task/result, group audience và access mặc định của quản lý: câu hỏi chưa được trả lời.
+- Danh mục role/action/resource cụ thể; mapping human approver và chuỗi giao việc; timeout, người vắng mặt, tự duyệt và ngoại lệ.
+- Cơ chế cấp thêm quyền và enforcement tại nguồn ngoài.
+- SLA thu hồi, policy engine/library, schema, endpoint và chi tiết triển khai.
+
+## Hướng làm việc tiếp theo
+
+Thiết kế framework cho trusted execution context, khai báo action/resource, policy evaluation, enforcement tại module boundary, approval routing/lifecycle và audit/versioning. Đây là phân rã đề xuất để review, không phải lựa chọn công nghệ hoặc service topology. Giữ rule nghiệp vụ là cấu hình riêng; không tiếp tục hỏi từng edge case trước khi thống nhất framework.

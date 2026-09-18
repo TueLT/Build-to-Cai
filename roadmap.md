@@ -9,13 +9,13 @@
 | Ưu tiên | Công việc | Deliverable để review |
 | --- | --- | --- |
 | 1 | Hoàn thiện và duyệt scope đầy đủ | Danh mục F01–F34 bên dưới được đối chiếu; `docs/scope.md` mô tả rõ hành vi, giới hạn và câu hỏi mở của từng feature; không còn feature chỉ được biết qua lịch sử chat. |
-| 2 | Chốt hero flow cho iteration đầu | Một spec có actor, input, bước xử lý, source, output, permission/approval và acceptance; xác định các mã feature tham gia. **Kịch bản nghiệp vụ hiện chưa chọn.** |
+| 2 | Chốt hero flow cho iteration đầu | Một spec có actor, input, bước xử lý, source, output, permission/approval và acceptance; xác định các mã feature tham gia. **Đã chọn kịch bản GSM**: headline fixture → SharePoint + KB qua coordinator → approval → task/notification nhân lực; [chi tiết và phần còn mở](docs/decisions/week1-gsm-demo-reminders.md). Đã có [Spec 002–006](docs/specs/README.md) cho flow/acceptance và contract để review; chỉ số nghiệp vụ và P01–P06 cần chốt trước code phụ thuộc. |
 | 3 | Chia task và contract cho các nhóm | Owner cụ thể, dependency, API/event/tool contract cần thiết, allowed paths và expected result cho từng task của hero flow. |
-| 4 | Làm một flow end-to-end có thể review | FE → Task Services → Harness → nguồn/tool cần thiết → kết quả. Dùng model/connector thật ở những bước spec yêu cầu; dữ liệu demo tổng hợp. Không tự thêm delegation/RAG/approval vào flow nếu chưa chọn, nhưng vẫn thiết kế các feature đó trong scope chung. |
+| 4 | Làm một flow end-to-end có thể review | FE → Task Services → Harness → nguồn/tool cần thiết → kết quả. Dùng model/connector thật ở những bước spec yêu cầu; dữ liệu demo tổng hợp. Hero GSM đã gồm delegation qua coordinator, RAG và human approval; tạo task/notification nhân lực sau approve rồi dừng. Không mở rộng sang nhân lực xử lý tiếp hoặc thêm crawler chưa chốt. |
 | 5 | Bắt đầu harness và template eval cùng implementation | Case, input, expected behavior, version prompt/config và báo cáo baseline. Bao gồm cả prompt template và agent/team template; ngưỡng đạt chờ duyệt. |
 | 6 | Chuẩn bị bản review đầu | Hướng dẫn chạy, dữ liệu demo, kết quả test/eval, limitation và danh sách việc còn thiếu. Không trình bày scaffold/placeholder như feature đã chạy. |
 
-**Điều kiện review tuần 1 đề xuất:** scope không thiếu nhóm tính năng; hero flow đã được duyệt và có bản chạy cùng evidence; các task đang triển khai truy ngược được về feature/spec. Nếu hero flow hoặc dependency chưa chốt kịp, ghi rõ phần bị chặn và tác động đến 22/09, không tự chọn một nghiệp vụ khác.
+**Điều kiện review tuần 1 đề xuất:** scope không thiếu nhóm tính năng; hero flow đã được duyệt và có bản chạy cùng evidence; các task đang triển khai truy ngược được về feature/spec. Nếu chi tiết spec/acceptance hoặc dependency chưa chốt kịp, ghi rõ phần bị chặn và tác động đến 22/09, không tự chọn một nghiệp vụ khác.
 
 ## 2. Mục tiêu và cách sử dụng tài liệu
 
@@ -76,7 +76,7 @@ F01–F34 phân rã các nhóm đã trao đổi và ghi trong scope hiện có; 
 | F22 | **SharePoint connector thật:** kết nối site demo và đọc nội dung phục vụ F19; dữ liệu tổng hợp, không fake connector trong demo. | Fetch nội dung từ site thật theo quyền. Upload/write hoặc nguồn SQL/ERP chỉ triển khai khi action cụ thể được duyệt. |
 | F23 | **Teams gateway:** gửi prompt và nhận phản hồi qua Microsoft Teams vào cùng Task Services/harness. | Liên hệ được danh tính, conversation và task; kiểm quyền tương ứng. Không bao gồm monitoring group chat. |
 | F24 | **SSO và Settings/Access:** đăng nhập doanh nghiệp, mapping danh tính và quản lý access theo quyền. | Backend xác minh identity; có hành vi từ chối và cấu hình quyền quản trị. Identity setup/role matrix cần chốt cho demo. |
-| F25 | **RBAC framework và agent permissions:** enforcement dùng chung tại API, admission, data retrieval, tool/action và delegation; UI phản ánh quyền. | Case allowed/denied xuyên flow; agent/approval không tự làm tăng quyền requester. Policy kết hợp quyền và disclosure cần được duyệt. |
+| F25 | **RBAC framework và agent permissions:** enforcement dùng chung tại API, admission, data retrieval, tool/action và delegation; UI phản ánh quyền. | Case allowed/denied xuyên flow; agent/approval không tự làm tăng quyền requester. Giới hạn requester ∩ agent ∩ task đã chốt; role matrix và disclosure chi tiết còn mở. |
 | F26 | **Human approval/input:** cấu hình khi nào cần con người; có thể duyệt plan, delegation, output, memory/skill hoặc action theo policy, không giới hạn tool execution. | Tạo request, thông báo, chờ và xử lý approve/reject/reply đúng run; kiểm quyền người duyệt và xử lý request hết hiệu lực. |
 | F27 | **Audit và credential controls:** ghi ai/agent nào làm gì, quyết định quyền/approval và action liên quan; giữ credentials ngoài prompt/log/source. | Truy vết được một task và quyết định của con người; kiểm tra không ghi credential vào evidence. |
 
@@ -153,10 +153,10 @@ Giữ [phân công hiện có](docs/teams.md): FE chịu UI/UX và frontend inte
 
 | Điểm còn mở | Cần chốt để làm gì? |
 | --- | --- |
-| Hero flow, actor và kết quả review 22/09 | Chọn subset implementation tuần 1 và acceptance; không tự chọn finance/fleet từ ví dụ trước. |
+| Hero flow, actor và kết quả review 22/09 | Đã chọn hero flow GSM; cần chốt định nghĩa chỉ số, fixture contract và acceptance chi tiết. Không coi ví dụ trong attachment cũ là spec đã duyệt. |
 | Ngày final demo và deadline tuần 2–3 | Phê duyệt kế hoạch giao hàng và điều chỉnh theo năng lực thực tế. |
 | Hành vi chi tiết của F01–F34 | Hoàn thiện doc scope ưu tiên số 1, rồi chia task có thể code/kiểm chứng. |
-| Role/permission matrix, delegation disclosure, memory scope, approval policy | Chặn implementation bảo mật phụ thuộc; framework có sẵn không có nghĩa policy đã được chốt. |
+| Role/permission matrix, delegation disclosure, memory scope, approval policy | Nguyên tắc authority và human-only approval/routing đã chốt; xem policy decisions. Thiết kế framework trước; role matrix, disclosure và ngoại lệ còn mở. |
 | Site, synthetic documents, tài khoản/quyền SharePoint và Teams | Chuẩn bị real integration và dataset demo. |
 | Model/version, embedding/vector storage, database/migration và môi trường demo | Chốt thiết kế phụ thuộc; không tự thêm công nghệ từ roadmap. |
 | Dataset, grader, acceptance threshold cho eval | Có tiêu chí đánh giá harness và cả hai loại template; không tự đặt con số đạt. |

@@ -6,7 +6,7 @@ cAI giúp các nhóm trong doanh nghiệp giao việc cho AI agent, phối hợp
 
 ## Phạm vi và thứ tự triển khai
 
-Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Hero flow sẽ được lựa chọn riêng.
+Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Tuần 1 đã chọn hero flow GSM: routine headline fixture → hỏi tiếp → coordinator và hai specialist SharePoint/KB → human approval → task/notification nhân lực rồi dừng. Mốc review 22/09/2026; chỉ số và acceptance chi tiết còn cần chốt.
 
 ## Đọc từ đâu
 
@@ -14,12 +14,18 @@ Final PoC hướng đến toàn bộ nền tảng với các tính năng đượ
 | --- | --- |
 | Roadmap đến demo cuối, danh mục feature và deadline tuần 1 | [Roadmap](roadmap.md) |
 | Phạm vi tính năng và phần loại trừ | [Scope](docs/scope.md) |
+| Thuật ngữ và dữ liệu nền tảng — draft | [Domain model](docs/domain-model.md) |
+| Ranh giới module và contract chung — draft | [Module contracts](docs/module-contracts.md) |
+| Review hai proposal API/database ngày 18/09 | [Review](docs/reviews/api-database-review-2026-09-18.md) |
 | Trách nhiệm module và luồng chính | [Architecture](docs/architecture.md) |
 | Trách nhiệm các nhóm | [Teams](docs/teams.md) |
 | Branch, PR, review và điều kiện hoàn thành | [CONTRIBUTING](CONTRIBUTING.md) |
 | Kiểm thử và evaluation | [Testing](docs/testing.md) |
 | Quy ước cần thống nhất | [Conventions](docs/conventions.md) |
 | Các quyết định kỹ thuật | [ADR](docs/decisions/README.md) |
+| Quyết định policy framework đã xác nhận | [Policy framework](docs/decisions/policy-framework-decisions.md) |
+| Hero flow GSM, nguồn fixture và lưu ý trước khi làm | [Demo tuần 1](docs/decisions/week1-gsm-demo-reminders.md) |
+| Spec demo GSM và bộ contract kỹ thuật tuần 1 — draft review | [Spec 002–006](docs/specs/README.md) |
 | Mẫu mô tả công việc | [Spec template](docs/specs/template.md) |
 | Trạng thái duyệt và xử lý tài liệu cũ | [Document review](docs/document-review.md) |
 
