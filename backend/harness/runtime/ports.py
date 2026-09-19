@@ -1,0 +1,42 @@
+"""Port inject vào graph; adapter thật (OpenAI, SharePoint, KB, Task Services) thuộc task khác."""
+
+from typing import Protocol
+
+from harness.runtime.types import (
+    HandoffReceipt,
+    HandoffRequest,
+    KnowledgeQuery,
+    KnowledgeResult,
+    MetricQuery,
+    MetricsResult,
+    ModelContext,
+    Outcome,
+)
+
+
+class ModelPort(Protocol):
+    """Nhận context giới hạn, trả một outcome có cấu trúc theo outcome_kind."""
+
+    def decide(self, context: ModelContext) -> Outcome: ...
+
+
+class MetricsPort(Protocol):
+    """ReadMetrics; adapter tự authorize theo scope_ref, không tin quyền do model khai."""
+
+    def read_metrics(self, query: MetricQuery, *, scope_ref: str) -> MetricsResult: ...
+
+
+class KnowledgePort(Protocol):
+    """RetrieveEvidence; kiểm access trước khi đưa excerpt vào context."""
+
+    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult: ...
+
+
+class HandoffPort(Protocol):
+    """CreateHRHandoff; bắt buộc idempotent theo effect_key.
+
+    Cùng effect_key phải trả lại receipt đã commit, không tạo task/notification
+    thứ hai. Ba gate binding/caller/recipient (Spec 003 §5) thuộc adapter.
+    """
+
+    def create_hr_handoff(self, request: HandoffRequest) -> HandoffReceipt: ...

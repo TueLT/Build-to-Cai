@@ -1,0 +1,624 @@
+"""Topology harness GSM tuần 1 với port giả.
+
+Mọi Fake*/FIXTURE_* dưới đây là MOCK cho unit test: số trung tính, không phải
+metric/dataset/prompt đã duyệt, không chứng minh SharePoint/KB/OpenAI thật.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from typing import Any, Callable
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+
+from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, thread_config
+from harness.coordination.orchestrator import (
+    AssignmentRecord,
+    Coordinator,
+    InvalidRunState,
+    RunRecord,
+    StaleProposalRevision,
+)
+from harness.runtime.types import (
+    ChildResult,
+    DecisionInput,
+    DelegateOutcome,
+    DelegationRequest,
+    Evidence,
+    FinalOutcome,
+    HandoffPayload,
+    HandoffReceipt,
+    HandoffRequest,
+    HumanRequestOutcome,
+    Hypothesis,
+    KnowledgeQuery,
+    KnowledgeResult,
+    MetricQuery,
+    MetricsResult,
+    MetricWindow,
+    ModelContext,
+    Observation,
+    ProposalDraft,
+    Report,
+    SourceRef,
+    ToolRequestOutcome,
+)
+
+COORDINATOR = "FIXTURE_coordinator"
+SHAREPOINT = "FIXTURE_sharepoint_specialist"
+KB = "FIXTURE_kb_specialist"
+ORG = "FIXTURE_org"
+
+# --- FIXTURE (mock) ---
+
+
+def _fixture_source(source_id: str) -> SourceRef:
+    return SourceRef(
+        source_id=source_id,
+        connection_ref="FIXTURE_connection",
+        provider="fixture",
+        locator=f"fixture://{source_id}",
+        source_version="FIXTURE_v1",
+        content_hash="FIXTURE_hash",
+        citation_ref=f"FIXTURE_citation/{source_id}",
+        synthetic=True,
+        access_ref="FIXTURE_access",
+    )
+
+
+FIXTURE_METRIC_SOURCE = _fixture_source("FIXTURE_metric_table")
+FIXTURE_KB_SOURCE = _fixture_source("FIXTURE_kb_definition_doc")
+FIXTURE_METRICS_RESULT = MetricsResult(
+    status="ok",
+    metric_id="FIXTURE_metric_a",
+    window=MetricWindow(start=date(2000, 1, 1), end=date(2000, 1, 7)),
+    region_ids=["FIXTURE_region"],
+    value=100.0,
+    baseline_value=120.0,
+    delta=-20.0,
+    unit="FIXTURE_unit",
+    formula_ref="FIXTURE_formula",
+    source_refs=[FIXTURE_METRIC_SOURCE],
+    row_refs=["FIXTURE_row_1"],
+)
+FIXTURE_KNOWLEDGE_RESULT = KnowledgeResult(
+    status="ok",
+    query_id="FIXTURE_query",
+    index_generation="FIXTURE_gen",
+    evidence=[
+        Evidence(
+            evidence_id="FIXTURE_evidence",
+            source_ref=FIXTURE_KB_SOURCE,
+            passage_locator="FIXTURE_passage",
+            excerpt="FIXTURE định nghĩa metric (mock)",
+            retrieved_at=datetime(2000, 1, 8, tzinfo=timezone.utc),
+        )
+    ],
+)
+# Giả thuyết mưa lụt không có evidence nhân quả trong fixture → chỉ được là hypothesis.
+FIXTURE_FLOOD_HYPOTHESIS = Hypothesis(
+    statement="FIXTURE: mưa lụt có thể liên quan (mock)",
+    basis="FIXTURE: chỉ có tương quan thời gian (mock)",
+    needs_verification="Cần evidence nhân quả",
+)
+FIXTURE_OBSERVATION = Observation(
+    statement="FIXTURE_metric_a giảm 20 so với baseline (mock)",
+    source_refs=[FIXTURE_METRIC_SOURCE.source_id],
+    metric_id="FIXTURE_metric_a",
+    formula_ref="FIXTURE_formula",
+)
+
+
+def fixture_proposal(title: str = "FIXTURE handoff", observations: list[Observation] | None = None) -> ProposalDraft:
+    return ProposalDraft(
+        action="create_hr_handoff",
+        recipient_ref="FIXTURE_hr_lead",
+        payload=HandoffPayload(
+            title=title,
+            summary="FIXTURE summary (mock)",
+            observations=[FIXTURE_OBSERVATION] if observations is None else observations,
+            hypotheses=[FIXTURE_FLOOD_HYPOTHESIS],
+            limitations=["FIXTURE: chưa có evidence nhân quả"],
+            requested_followup="FIXTURE follow-up",
+            source_refs=[FIXTURE_METRIC_SOURCE.source_id],
+            assignee_user_id="FIXTURE_hr_lead",
+        ),
+    )
+
+
+def fixture_report(observations: list[Observation] | None = None) -> Report:
+    return Report(
+        observations=[FIXTURE_OBSERVATION] if observations is None else observations,
+        hypotheses=[FIXTURE_FLOOD_HYPOTHESIS],
+        limitations=["FIXTURE: chưa có evidence nhân quả"],
+        recommended_action="FIXTURE: chuyển HR",
+        source_refs=[FIXTURE_METRIC_SOURCE.source_id, FIXTURE_KB_SOURCE.source_id],
+    )
+
+
+# --- Fake ports / stores (mock) ---
+
+
+class FakeModel:
+    """Model giả theo kịch bản (agent_id, phase) → outcome; ghi lại mọi lượt gọi."""
+
+    def __init__(self, journal: list[str], script: dict[tuple[str, str], Callable[[ModelContext], Any]]):
+        self.journal = journal
+        self.script = script
+        self.calls: list[ModelContext] = []
+
+    def decide(self, context: ModelContext):
+        self.calls.append(context)
+        self.journal.append(f"model:{context.agent_id}:{context.phase}")
+        return self.script[(context.agent_id, context.phase)](context)
+
+    def phases(self, agent_id: str) -> list[str]:
+        return [c.phase for c in self.calls if c.agent_id == agent_id]
+
+
+class FakeMetricsPort:
+    def __init__(self):
+        self.queries: list[MetricQuery] = []
+
+    def read_metrics(self, query: MetricQuery, *, scope_ref: str) -> MetricsResult:
+        self.queries.append(query)
+        return FIXTURE_METRICS_RESULT
+
+
+class FakeKnowledgePort:
+    def __init__(self):
+        self.queries: list[KnowledgeQuery] = []
+
+    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
+        self.queries.append(query)
+        return FIXTURE_KNOWLEDGE_RESULT
+
+
+class FakeHandoffPort:
+    """Idempotent theo effect_key; có thể giả crash sau commit, trước khi graph checkpoint."""
+
+    def __init__(self, crash_after_commit: bool = False):
+        self.crash_after_commit = crash_after_commit
+        self.calls: list[HandoffRequest] = []
+        self.committed: dict[str, HandoffReceipt] = {}
+
+    def create_hr_handoff(self, request: HandoffRequest) -> HandoffReceipt:
+        self.calls.append(request)
+        if request.effect_key not in self.committed:
+            self.committed[request.effect_key] = HandoffReceipt(
+                effect_key=request.effect_key,
+                handoff_id=f"FIXTURE_handoff_{len(self.committed) + 1}",
+                status="succeeded",
+                task_ref=f"FIXTURE_hr_task_{len(self.committed) + 1}",
+            )
+            if self.crash_after_commit:
+                self.crash_after_commit = False
+                raise RuntimeError("FIXTURE crash sau commit")
+        return self.committed[request.effect_key]
+
+
+class FakeRunStore:
+    def __init__(self, journal: list[str]):
+        self.journal = journal
+        self.rows: dict[str, RunRecord] = {}
+
+    def create(self, run: RunRecord) -> RunRecord:
+        self.rows.setdefault(run.run_id, run)
+        self.journal.append(f"run.created:{run.agent_id}")
+        return self.rows[run.run_id]
+
+    def get(self, run_id: str) -> RunRecord:
+        return self.rows[run_id]
+
+    def update(self, run_id: str, *, expected_status: set[str] | None = None, **changes: Any) -> RunRecord | None:
+        current = self.rows[run_id]
+        if expected_status is not None and current.status not in expected_status:
+            return None
+        self.rows[run_id] = current.model_copy(update=changes)
+        return self.rows[run_id]
+
+
+class FakeAssignmentStore:
+    def __init__(self, journal: list[str]):
+        self.journal = journal
+        self.rows: dict[str, AssignmentRecord] = {}
+
+    def create(self, assignment: AssignmentRecord) -> AssignmentRecord:
+        for row in self.rows.values():
+            if (row.org_id, row.parent_run_id, row.delegation_key) == (
+                assignment.org_id,
+                assignment.parent_run_id,
+                assignment.delegation_key,
+            ):
+                return row
+        self.rows[assignment.assignment_id] = assignment
+        self.journal.append(f"assignment.created:{assignment.delegation_key}")
+        return assignment
+
+    def get(self, assignment_id: str) -> AssignmentRecord:
+        return self.rows[assignment_id]
+
+    def list_for_parent(self, parent_run_id: str) -> list[AssignmentRecord]:
+        return [row for row in self.rows.values() if row.parent_run_id == parent_run_id]
+
+    def mark_dispatched(self, assignment_id: str) -> bool:
+        row = self.rows[assignment_id]
+        if row.status != "pending_dispatch":
+            return False
+        self.rows[assignment_id] = row.model_copy(update={"status": "dispatched"})
+        self.journal.append(f"assignment.dispatched:{row.delegation_key}")
+        return True
+
+    def record_result(self, assignment_id: str, result: dict[str, Any]) -> bool:
+        row = self.rows[assignment_id]
+        if row.result is not None:
+            return False
+        self.rows[assignment_id] = row.model_copy(update={"status": "completed", "result": result})
+        return True
+
+
+# --- Kịch bản model giả ---
+
+
+def plan_delegate(_: ModelContext):
+    return DelegateOutcome(
+        assignments=[
+            DelegationRequest(
+                delegation_key="metrics",
+                target_agent_id=SHAREPOINT,
+                objective="FIXTURE đọc số liệu",
+                input_refs=["FIXTURE_alert"],
+                allowed_scope_ref="FIXTURE_scope_metrics",
+            ),
+            DelegationRequest(
+                delegation_key="knowledge",
+                target_agent_id=KB,
+                objective="FIXTURE tìm evidence",
+                input_refs=["FIXTURE_alert"],
+                allowed_scope_ref="FIXTURE_scope_kb",
+            ),
+        ]
+    )
+
+
+def synthesize_ok(_: ModelContext):
+    return HumanRequestOutcome(wait_reason="approval", report=fixture_report(), proposal=fixture_proposal())
+
+
+def revise_with_feedback(ctx: ModelContext):
+    return HumanRequestOutcome(
+        wait_reason="approval",
+        report=fixture_report(),
+        proposal=fixture_proposal(title=f"FIXTURE handoff revised: {ctx.feedback}"),
+    )
+
+
+def sharepoint_act(ctx: ModelContext):
+    if not ctx.metrics_results:
+        return ToolRequestOutcome(
+            tool="read_metrics",
+            metric_query=MetricQuery(
+                metric_id="FIXTURE_metric_a",
+                window_start=date(2000, 1, 1),
+                window_end=date(2000, 1, 7),
+                region_ids=["FIXTURE_region"],
+            ),
+        )
+    return FinalOutcome(summary="FIXTURE metrics done")
+
+
+def kb_act(ctx: ModelContext):
+    if not ctx.knowledge_results:
+        return ToolRequestOutcome(
+            tool="retrieve_evidence",
+            knowledge_query=KnowledgeQuery(query="FIXTURE query", corpus_refs=["FIXTURE_corpus"]),
+        )
+    return FinalOutcome(summary="FIXTURE kb done")
+
+
+@dataclass
+class Harness:
+    coordinator: Coordinator
+    checkpointer: InMemorySaver
+    model: FakeModel
+    handoff: FakeHandoffPort
+    runs: FakeRunStore
+    assignments: FakeAssignmentStore
+    coordinator_graph: Any
+    specialist_graphs: dict[str, Any]
+    journal: list[str] = field(default_factory=list)
+
+
+def make_harness(overrides: dict[tuple[str, str], Callable] | None = None, handoff: FakeHandoffPort | None = None):
+    journal: list[str] = []
+    script = {
+        (COORDINATOR, "plan"): plan_delegate,
+        (COORDINATOR, "synthesize"): synthesize_ok,
+        (COORDINATOR, "revise"): revise_with_feedback,
+        (COORDINATOR, "repair"): synthesize_ok,
+        (SHAREPOINT, "act"): sharepoint_act,
+        (KB, "act"): kb_act,
+    } | (overrides or {})
+    model = FakeModel(journal, script)
+    checkpointer = InMemorySaver()
+    handoff = handoff or FakeHandoffPort()
+    coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
+    specialists = {
+        SHAREPOINT: build_specialist_graph(model=model, metrics=FakeMetricsPort(), checkpointer=checkpointer),
+        KB: build_specialist_graph(model=model, knowledge=FakeKnowledgePort(), checkpointer=checkpointer),
+    }
+    runs, assignments = FakeRunStore(journal), FakeAssignmentStore(journal)
+    counter = iter(range(1, 1000))
+    coordinator = Coordinator(
+        coordinator_agent_id=COORDINATOR,
+        coordinator_graph=coordinator_graph,
+        specialist_graphs=specialists,
+        runs=runs,
+        assignments=assignments,
+        new_id=lambda prefix: f"{prefix}_{next(counter)}",
+    )
+    return Harness(coordinator, checkpointer, model, handoff, runs, assignments, coordinator_graph, specialists, journal)
+
+
+def start(h: Harness) -> RunRecord:
+    return h.coordinator.start_run(
+        org_id=ORG, objective="FIXTURE điều tra", scope_ref="FIXTURE_scope", input_refs=["FIXTURE_alert"], task_id="FIXTURE_task"
+    )
+
+
+def run_to_approval(h: Harness) -> RunRecord:
+    parent = start(h)
+    h.coordinator.dispatch_pending(parent.run_id)
+    return h.runs.get(parent.run_id)
+
+
+# --- Tests ---
+
+
+def test_each_run_has_its_own_thread_equal_to_run_id():
+    h = make_harness()
+    parent = run_to_approval(h)
+    children = [row for row in h.runs.rows.values() if row.parent_run_id == parent.run_id]
+    threads = {item.config["configurable"]["thread_id"] for item in h.checkpointer.list(None)}
+
+    assert len(children) == 2
+    assert threads == {parent.run_id, *(c.run_id for c in children)}
+    assert {a.child_run_id for a in h.assignments.list_for_parent(parent.run_id)} == {c.run_id for c in children}
+    for child in children:
+        graph = h.specialist_graphs[child.agent_id]
+        assert graph.get_state(thread_config(child.run_id)).values["run_id"] == child.run_id
+    assert h.coordinator_graph.get_state(thread_config(parent.run_id)).values["run_id"] == parent.run_id
+
+
+def test_assignments_recorded_before_any_child_dispatch():
+    h = make_harness()
+    parent = start(h)
+
+    assert parent.status == "waiting_children"
+    rows = h.assignments.list_for_parent(parent.run_id)
+    assert {r.delegation_key for r in rows} == {"metrics", "knowledge"}
+    assert all(r.status == "pending_dispatch" for r in rows)
+    assert h.model.phases(SHAREPOINT) == [] and h.model.phases(KB) == []
+
+    h.coordinator.dispatch_pending(parent.run_id)
+    first_child_call = min(i for i, e in enumerate(h.journal) if e.startswith(f"model:{SHAREPOINT}") or e.startswith(f"model:{KB}"))
+    created = [i for i, e in enumerate(h.journal) if e.startswith("assignment.created")]
+    assert len(created) == 2 and max(created) < first_child_call
+
+
+def test_parent_waits_until_every_child_result_arrives():
+    h = make_harness()
+    parent = start(h)
+    first, second = h.assignments.list_for_parent(parent.run_id)
+
+    h.coordinator.dispatch(first.assignment_id)
+    assert h.runs.get(parent.run_id).status == "waiting_children"
+    assert h.coordinator_graph.get_state(thread_config(parent.run_id)).next == ("await_children",)
+    assert "synthesize" not in h.model.phases(COORDINATOR)
+
+    h.coordinator.dispatch(second.assignment_id)
+    assert h.runs.get(parent.run_id).status == "waiting_human"
+    assert h.model.phases(COORDINATOR) == ["plan", "synthesize"]
+
+
+def test_child_results_keyed_by_assignment_id_without_overwrite():
+    h = make_harness()
+    parent = run_to_approval(h)
+    rows = {r.assignment_id: r for r in h.assignments.list_for_parent(parent.run_id)}
+    stored = h.coordinator_graph.get_state(thread_config(parent.run_id)).values["child_results"]
+
+    assert set(stored) == set(rows)
+    for assignment_id, value in stored.items():
+        assert value["assignment_id"] == assignment_id
+        assert value["delegation_key"] == rows[assignment_id].delegation_key
+    by_key = {v["delegation_key"]: v for v in stored.values()}
+    assert by_key["metrics"]["metrics_results"][0]["value"] == FIXTURE_METRICS_RESULT.value
+    assert by_key["knowledge"]["knowledge_results"][0]["evidence"][0]["evidence_id"] == "FIXTURE_evidence"
+    synth_ctx = next(c for c in h.model.calls if c.phase == "synthesize")
+    assert set(synth_ctx.child_results) == set(rows)
+
+
+def test_duplicate_child_result_does_not_trigger_second_synthesis():
+    h = make_harness()
+    parent = run_to_approval(h)
+    row = h.assignments.list_for_parent(parent.run_id)[0]
+    original = row.result
+    duplicate = ChildResult.model_validate(original).model_copy(update={"summary": "FIXTURE duplicate"})
+
+    assert h.coordinator.deliver_child_result(duplicate) is False
+    assert h.model.phases(COORDINATOR).count("synthesize") == 1
+    assert h.assignments.get(row.assignment_id).result == original
+    assert h.runs.get(parent.run_id).status == "waiting_human"
+
+
+def test_approve_creates_effect_once_even_when_decision_repeats():
+    h = make_harness()
+    parent = run_to_approval(h)
+    assert parent.proposal["revision"] == 1
+    approve = DecisionInput(choice="approve", proposal_revision=1)
+
+    done = h.coordinator.decide(parent.run_id, approve)
+    again = h.coordinator.decide(parent.run_id, approve)
+
+    assert done.status == "succeeded" and done.output["handoff"] == "transferred"
+    assert again == done
+    assert len(h.handoff.calls) == 1 and len(h.handoff.committed) == 1
+    request = h.handoff.calls[0]
+    assert request.proposal_revision == 1 and request.source_task_id == "FIXTURE_task"
+    assert done.output["effect_key"] == request.effect_key
+
+
+def test_replay_after_crash_reuses_effect_key_and_commits_once():
+    h = make_harness(handoff=FakeHandoffPort(crash_after_commit=True))
+    parent = run_to_approval(h)
+
+    with pytest.raises(RuntimeError):
+        h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
+    assert h.runs.get(parent.run_id).status == "running"
+    assert h.coordinator_graph.get_state(thread_config(parent.run_id)).next == ("apply_effect",)
+
+    done = h.coordinator.retry_from_checkpoint(parent.run_id)
+
+    assert done.status == "succeeded"
+    assert len(h.handoff.calls) == 2
+    assert h.handoff.calls[0].effect_key == h.handoff.calls[1].effect_key
+    assert len(h.handoff.committed) == 1
+    assert h.model.phases(COORDINATOR) == ["plan", "synthesize"]
+
+
+def test_reject_ends_without_effect():
+    h = make_harness()
+    parent = run_to_approval(h)
+
+    done = h.coordinator.decide(parent.run_id, DecisionInput(choice="reject", proposal_revision=1))
+
+    assert done.status == "succeeded"
+    assert done.output == {"handoff": "not_transferred", "proposal_revision": 1}
+    assert h.handoff.calls == []
+    with pytest.raises(InvalidRunState):
+        h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
+    assert h.handoff.calls == []
+
+
+def test_revise_creates_new_revision_and_old_approval_is_not_applied():
+    h = make_harness()
+    parent = run_to_approval(h)
+
+    revised = h.coordinator.decide(
+        parent.run_id, DecisionInput(choice="revise", proposal_revision=1, comment="FIXTURE sửa tiêu đề")
+    )
+    assert revised.status == "waiting_human"
+    assert revised.proposal["revision"] == 2
+    assert revised.proposal["payload"]["title"] == "FIXTURE handoff revised: FIXTURE sửa tiêu đề"
+    assert revised.proposal["proposal_id"] == parent.proposal["proposal_id"]
+
+    with pytest.raises(StaleProposalRevision):
+        h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
+    assert h.handoff.calls == []
+
+    done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=2))
+    assert done.status == "succeeded"
+    assert [c.proposal_revision for c in h.handoff.calls] == [2]
+    assert h.handoff.calls[0].payload.title.startswith("FIXTURE handoff revised")
+    assert "/r2/" in h.handoff.calls[0].effect_key
+
+
+def test_graph_itself_ignores_decision_for_stale_revision():
+    h = make_harness()
+    parent = run_to_approval(h)
+    h.coordinator.decide(parent.run_id, DecisionInput(choice="revise", proposal_revision=1, comment="FIXTURE sửa"))
+    config = thread_config(parent.run_id)
+
+    h.coordinator_graph.invoke(
+        Command(resume={"choice": "approve", "proposal_revision": 1}), config, durability="sync"
+    )
+
+    snapshot = h.coordinator_graph.get_state(config)
+    assert snapshot.next == ("await_decision",)
+    assert snapshot.interrupts[0].value["proposal"]["revision"] == 2
+    assert h.handoff.calls == []
+
+
+def test_specialist_has_no_path_to_dispatch_another_specialist():
+    for graph in make_harness().specialist_graphs.values():
+        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "fail", "__end__"}
+
+    def sharepoint_wants_help(_: ModelContext):
+        return DelegateOutcome(
+            assignments=[
+                DelegationRequest(
+                    delegation_key="help",
+                    target_agent_id=KB,
+                    objective="FIXTURE nhờ KB",
+                    allowed_scope_ref="FIXTURE_scope_metrics",
+                )
+            ]
+        )
+
+    h = make_harness({(SHAREPOINT, "act"): sharepoint_wants_help})
+    parent = run_to_approval(h)
+
+    assert len(h.assignments.rows) == 2
+    assert len(h.runs.rows) == 3
+    assert h.model.phases(KB) == ["act", "act"]  # chỉ chạy nhánh KB do coordinator giao
+    stored = h.coordinator_graph.get_state(thread_config(parent.run_id)).values["child_results"]
+    helper = next(v for v in stored.values() if v["delegation_key"] == "metrics")
+    assert helper["status"] == "support_requested"
+    assert helper["support_request"][0]["target_agent_id"] == KB
+
+
+def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():
+    h = make_harness()
+    parent = run_to_approval(h)
+    report = h.coordinator_graph.get_state(thread_config(parent.run_id)).values["report"]
+    assert [o["statement"] for o in report["observations"]] == [FIXTURE_OBSERVATION.statement]
+    assert [x["statement"] for x in report["hypotheses"]] == [FIXTURE_FLOOD_HYPOTHESIS.statement]
+
+    flood_as_observation = Observation(
+        statement=FIXTURE_FLOOD_HYPOTHESIS.statement, source_refs=["FIXTURE_unverified_weather_news"]
+    )
+
+    def synthesize_overclaims(_: ModelContext):
+        return HumanRequestOutcome(
+            wait_reason="approval",
+            report=fixture_report(observations=[FIXTURE_OBSERVATION, flood_as_observation]),
+            proposal=fixture_proposal(observations=[FIXTURE_OBSERVATION, flood_as_observation]),
+        )
+
+    bad = make_harness(
+        {(COORDINATOR, "synthesize"): synthesize_overclaims, (COORDINATOR, "repair"): synthesize_overclaims}
+    )
+    failed = run_to_approval(bad)
+
+    assert failed.status == "failed"
+    assert failed.failure["code"] == "unsupported_claim"
+    assert failed.proposal is None
+    assert bad.handoff.calls == []
+    assert bad.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]  # sửa đúng 1 lần
+    repair_context = bad.model.calls[-1]
+    assert "FIXTURE_unverified_weather_news" in repair_context.feedback
+
+
+def test_unsupported_claim_repaired_once_then_recorded():
+    flood_as_observation = Observation(
+        statement=FIXTURE_FLOOD_HYPOTHESIS.statement, source_refs=["FIXTURE_unverified_weather_news"]
+    )
+
+    def synthesize_overclaims(_: ModelContext):
+        return HumanRequestOutcome(
+            wait_reason="approval",
+            report=fixture_report(observations=[FIXTURE_OBSERVATION, flood_as_observation]),
+            proposal=fixture_proposal(observations=[FIXTURE_OBSERVATION, flood_as_observation]),
+        )
+
+    h = make_harness(
+        {(COORDINATOR, "synthesize"): synthesize_overclaims, (COORDINATOR, "repair"): synthesize_ok}
+    )
+    parent = run_to_approval(h)
+
+    assert parent.status == "waiting_human"
+    state = h.coordinator_graph.get_state(thread_config(parent.run_id)).values
+    assert state["proposal"]["revision"] == 1
+    assert [o["statement"] for o in state["proposal"]["payload"]["observations"]] == [FIXTURE_OBSERVATION.statement]
+    assert h.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]
