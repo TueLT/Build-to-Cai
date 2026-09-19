@@ -43,6 +43,12 @@ export interface Agent {
   routines: string[];
   skills: string[];
   private?: boolean;
+  tier?: string;
+  currentAction?: string;
+  currentActionBadge?: string;
+  frame?: 'idle' | 'laptop' | 'mailA';
+  scheme?: string;
+  alias?: string;
 }
 
 export type TaskStatus = 'progress' | 'review' | 'waiting' | 'done' | 'planned';

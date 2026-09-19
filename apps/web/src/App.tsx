@@ -128,8 +128,10 @@ export default function App() {
     setTheme(nextTheme);
     if (nextTheme === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark');
+      document.documentElement.classList.add('dark');
     } else {
       document.documentElement.removeAttribute('data-theme');
+      document.documentElement.classList.remove('dark');
     }
   };
 
@@ -293,7 +295,10 @@ export default function App() {
   };
 
   const activeTask = tasks.find((t) => t.id === selectedTaskId) || null;
-  const activeAgent = agents.find((a) => a.id === selectedAgentId) || null;
+  const activeAgent =
+    agents.find((a) => a.id === selectedAgentId) ||
+    agents.find((a) => a.alias === selectedAgentId) ||
+    null;
 
   return (
     <div className="app-shell">
@@ -332,15 +337,25 @@ export default function App() {
         />
 
         <div className="workspace-container">
-          <main id="main" className="p-6 md:p-8 flex-1 overflow-y-auto">
+          <main
+            id="main"
+            className={`flex-1 ${
+              currentPage === 'workspace'
+                ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
+                : 'p-6 md:p-8 overflow-y-auto'
+            }`}
+          >
             {currentPage === 'workspace' && (
               <WorkspaceView
                 currentPersona={currentPersona}
                 agents={agents}
                 tasks={tasks}
                 selectedAgentId={selectedAgentId}
+                theme={theme}
                 onSelectAgent={handleSelectAgent}
                 onSelectTask={handleSelectTask}
+                onApproveTask={handleApproveTask}
+                onResolveTask={handleResolveTask}
                 onViewAllTasks={() => setCurrentPage('tasks')}
                 onOpenStudio={() => setCurrentPage('studio')}
                 onOpenNewTask={() => setIsNewTaskModalOpen(true)}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Agent, TaskItem, SourceItem, Persona } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { X, CheckCircle2, Circle, Clock, ShieldCheck } from 'lucide';
+import { PixelMascotAvatar } from './PixelMascotSvgNode';
 
 interface InspectorProps {
   selectedAgent: Agent | null;
@@ -194,18 +195,54 @@ export const Inspector: React.FC<InspectorProps> = ({
       </div>
 
       {/* Identity */}
-      <div className="flex items-center gap-3 mb-4">
-        <div className="w-10 h-10 rounded-xl bg-[var(--blue-soft)] text-[var(--blue)] font-bold flex items-center justify-center text-sm">
-          {selectedAgent.name.slice(0, 2).toUpperCase()}
+      <div className="flex items-center gap-3 mb-3">
+        {selectedAgent.scheme ? (
+          <PixelMascotAvatar
+            frame={selectedAgent.frame || 'idle'}
+            scheme={selectedAgent.scheme}
+            size={44}
+            className="shadow-xs"
+          />
+        ) : (
+          <div className="w-11 h-11 rounded-xl bg-[var(--blue-soft)] text-[var(--blue)] font-bold flex items-center justify-center text-sm shadow-xs">
+            {selectedAgent.name.slice(0, 2).toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold leading-tight truncate">{selectedAgent.name}</h2>
+          <p className="text-xs text-[var(--muted-foreground)] truncate">{selectedAgent.role}</p>
         </div>
-        <div>
-          <h2 className="text-base font-semibold leading-tight">{selectedAgent.name}</h2>
-          <p className="text-xs text-[var(--muted-foreground)]">{selectedAgent.role}</p>
-        </div>
-        <span className={`status ${selectedAgent.status} ml-auto`}>
+        <span className={`status ${selectedAgent.status} ml-auto flex-none`}>
           <span className="dot" />
           <span className="capitalize">{selectedAgent.status}</span>
         </span>
+      </div>
+
+      {/* Mascot Live Activity Card (Con mascot đang làm gì) */}
+      <div className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 mb-4 shadow-2xs">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
+            </span>
+            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
+              Mascot đang làm gì?
+            </span>
+          </div>
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 shadow-2xs shrink-0">
+            {selectedAgent.currentActionBadge || (selectedAgent.status === 'running' ? 'Đang thực thi' : 'Chờ lệnh')}
+          </span>
+        </div>
+        <p className="text-xs text-[var(--foreground)] leading-relaxed font-medium">
+          {selectedAgent.currentAction || selectedAgent.description}
+        </p>
+        {selectedAgent.tier && (
+          <div className="mt-2.5 pt-2 border-t border-blue-200/60 dark:border-blue-900/50 flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+            <span>Cấp bậc phân cấp:</span>
+            <span className="font-semibold text-blue-700 dark:text-blue-300">{selectedAgent.tier}</span>
+          </div>
+        )}
       </div>
 
       {/* Tabs */}
