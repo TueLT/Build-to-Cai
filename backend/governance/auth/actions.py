@@ -1,0 +1,113 @@
+"""Registry action/resource tuần 1 (Spec 005 §3); phân loại do code quyết, không tin LLM."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class ResourceType(StrEnum):
+    CONVERSATION = "conversation"
+    AGENT = "agent"
+    ROUTINE = "routine"
+    REQUEST = "request"
+    TASK = "task"
+    SOURCE = "source"
+    KNOWLEDGE = "knowledge"
+    REPORT = "report"
+    APPROVAL = "approval"
+    HANDOFF = "handoff"
+    NOTIFICATION = "notification"
+
+
+class ActionKind(StrEnum):
+    READ = "read"
+    # Chạy agent: kiểm requester ∩ agent ∩ scope nhưng không bind digest, vì không có
+    # nội dung nào được human duyệt trước; effect phía sau tự có digest (Project Lead 19/09).
+    EXECUTION = "execution"
+    EFFECT = "effect"
+
+
+class Action(StrEnum):
+    CONVERSATION_READ = "conversation.read"
+    CONVERSATION_CREATE = "conversation.create"
+    CONVERSATION_WRITE = "conversation.write"
+    AGENT_EXECUTE = "agent.execute"
+    AGENT_READ = "agent.read"
+    AGENT_CONFIGURE = "agent.configure"
+    ROUTINE_READ = "routine.read"
+    ROUTINE_CONFIGURE = "routine.configure"
+    ROUTINE_TRIGGER = "routine.trigger"
+    REQUEST_READ = "request.read"
+    REQUEST_CANCEL = "request.cancel"
+    REQUEST_REPLY = "request.reply"
+    TASK_READ = "task.read"
+    TASK_CREATE = "task.create"
+    SOURCE_READ = "source.read"
+    KNOWLEDGE_RETRIEVE = "knowledge.retrieve"
+    REPORT_PUBLISH = "report.publish"
+    APPROVAL_READ = "approval.read"
+    APPROVAL_DECIDE = "approval.decide"
+    HANDOFF_READ = "handoff.read"
+    NOTIFICATION_READ = "notification.read"
+    NOTIFICATION_CREATE = "notification.create"
+    NOTIFICATION_MARK_READ = "notification.mark_read"
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    resource_type: ResourceType
+    kind: ActionKind
+
+    @property
+    def requires_payload_digest(self) -> bool:
+        return self.kind is ActionKind.EFFECT
+
+
+_READ = ActionKind.READ
+_EXECUTION = ActionKind.EXECUTION
+_EFFECT = ActionKind.EFFECT
+
+ACTION_REGISTRY: dict[Action, ActionSpec] = {
+    Action.CONVERSATION_READ: ActionSpec(ResourceType.CONVERSATION, _READ),
+    Action.CONVERSATION_CREATE: ActionSpec(ResourceType.CONVERSATION, _EFFECT),
+    Action.CONVERSATION_WRITE: ActionSpec(ResourceType.CONVERSATION, _EFFECT),
+    Action.AGENT_EXECUTE: ActionSpec(ResourceType.AGENT, _EXECUTION),
+    Action.AGENT_READ: ActionSpec(ResourceType.AGENT, _READ),
+    Action.AGENT_CONFIGURE: ActionSpec(ResourceType.AGENT, _EFFECT),
+    Action.ROUTINE_READ: ActionSpec(ResourceType.ROUTINE, _READ),
+    Action.ROUTINE_CONFIGURE: ActionSpec(ResourceType.ROUTINE, _EFFECT),
+    Action.ROUTINE_TRIGGER: ActionSpec(ResourceType.ROUTINE, _EFFECT),
+    Action.REQUEST_READ: ActionSpec(ResourceType.REQUEST, _READ),
+    Action.REQUEST_CANCEL: ActionSpec(ResourceType.REQUEST, _EFFECT),
+    Action.REQUEST_REPLY: ActionSpec(ResourceType.REQUEST, _EFFECT),
+    Action.TASK_READ: ActionSpec(ResourceType.TASK, _READ),
+    Action.TASK_CREATE: ActionSpec(ResourceType.TASK, _EFFECT),
+    Action.SOURCE_READ: ActionSpec(ResourceType.SOURCE, _READ),
+    Action.KNOWLEDGE_RETRIEVE: ActionSpec(ResourceType.KNOWLEDGE, _READ),
+    Action.REPORT_PUBLISH: ActionSpec(ResourceType.REPORT, _EFFECT),
+    Action.APPROVAL_READ: ActionSpec(ResourceType.APPROVAL, _READ),
+    Action.APPROVAL_DECIDE: ActionSpec(ResourceType.APPROVAL, _EFFECT),
+    Action.HANDOFF_READ: ActionSpec(ResourceType.HANDOFF, _READ),
+    Action.NOTIFICATION_READ: ActionSpec(ResourceType.NOTIFICATION, _READ),
+    Action.NOTIFICATION_CREATE: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),
+    Action.NOTIFICATION_MARK_READ: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),
+}
+
+
+def lookup_action(value: object) -> tuple[Action, ActionSpec] | None:
+    """Trả None khi action không nằm trong registry; caller phải deny."""
+    try:
+        action = Action(value)
+    except (ValueError, TypeError):
+        return None
+    spec = ACTION_REGISTRY.get(action)
+    if spec is None:
+        return None
+    return action, spec
+
+
+def registry_snapshot() -> dict[str, dict[str, str]]:
+    """Dạng dữ liệu của registry để tính policy_version."""
+    return {
+        action.value: {"resource_type": spec.resource_type.value, "kind": spec.kind.value}
+        for action, spec in sorted(ACTION_REGISTRY.items())
+    }
