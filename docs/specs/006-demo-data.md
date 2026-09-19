@@ -63,8 +63,8 @@ Nội dung HR payload logic: `title`, `summary`, `observations`, `hypotheses`, `
 | Cần cấu hình/chốt | Owner đề xuất / kiểm chứng |
 | --- | --- |
 | SharePoint tenant/site/library, source allowlist, demo users, auth/token/consent/grant | DEVOPS + BE; fetch allow/deny thật |
-| OpenAI model/config và budget; embedding model/version/dimension | AI + Project Lead; config manifest, không tự chọn từ example |
-| PostgreSQL connection, checkpointer, SQL driver/migration; vector backend | BE + AI, Project Lead review; persistence/RAG smoke riêng |
+| OpenAI model/config và budget; embedding model/version/dimension | AI + Project Lead; config manifest, không tự chọn từ example. Pin snapshot ID và dimension theo [ADR 005](../decisions/005-persistence-and-rag-stack.md); tên cụ thể còn mở |
+| PostgreSQL connection, checkpointer, SQL driver/migration; vector backend | Đã chọn psycopg 3 + SQLAlchemy Core + Alembic + pgvector ([ADR 005](../decisions/005-persistence-and-rag-stack.md)); connection/setup còn mở. BE + AI; persistence/RAG smoke riêng |
 | Timezone routine, headline fixture adapter, seed và replay/reset | BE + DEVOPS; occurrence không lặp, dữ liệu có version |
 | UI/API/worker start commands, env variable names và readiness | DEVOPS + module owners; bổ sung runbook khi code tồn tại, không bịa lệnh |
 

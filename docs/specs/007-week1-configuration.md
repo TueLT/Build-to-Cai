@@ -6,7 +6,7 @@
 
 | Phần | Hành vi cần demo | Owner |
 | --- | --- | --- |
-| Agent | Xem/sửa tên, mô tả, role, instructions, skills và tools được phép | FE UI; BE registry; AI validate runtime config |
+| Agent | Xem/sửa tên, mô tả, role, instructions, `model_ref`, skills và tools được phép. `model_ref` chỉ chọn từ model catalog có pin snapshot trong `configs/`; đổi model tạo config version mới (Project Lead duyệt 19/09) | FE UI; BE registry; AI validate runtime config |
 | Delegation | Cấu hình coordinator/specialist hợp lệ; specialist không gọi ngang | FE/BE/AI + Governance |
 | Routine | Tạo/sửa lịch, timezone, nội dung task, agent; bật/tắt và chạy thử | FE/BE; DEVOPS môi trường |
 | Quan sát | Cấu hình đã lưu, version applied/pending, lần chạy trước/tiếp theo và kết quả | FE/BE; TESTING xác minh |

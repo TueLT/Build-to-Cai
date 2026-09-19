@@ -25,7 +25,7 @@ Review: Project Lead + BE + AI; FE tham gia hành vi chat. Nguồn: [Spec 003](d
 - [x] **P01.3** Delegation tạo assignment + child run, không tự tạo thêm task trên board.
 - [x] **P01.4** Sau approval tạo task HR riêng, liên kết task điều tra; task HR giữ `open`, không có run xử lý tiếp trong demo.
 - [x] **P01.5** Một top-level request active/conversation; request mới vào FIFO bền. Wait giữ slot; reply/approval hiện tại đi thẳng vào run. Terminal giải phóng slot; queued request có thể hủy, sửa bằng hủy/gửi mới.
-- [ ] **P01.6** Đã duyệt hướng backend/runtime phân loại command hoặc prompt thường; FE không bắt chọn chat/work. Command grammar, rule tạo task và ambiguity detail còn cần review; tool call không tự tạo board task.
+- [x] **P01.6** Đã duyệt hướng backend/runtime phân loại command hoặc prompt thường; FE không bắt chọn chat/work. **Tuần 1 (19/09):** task điều tra chỉ tạo khi agent top-level trả outcome `delegate`; chat thường là run không task; không cần command grammar. Grammar để sau. Tool call không tự tạo board task.
 
 Trade-off đã chọn: một top-level active giúp state rõ; request sau chờ FIFO kể cả khi request trước đang chờ human. Queue capacity/timeout vẫn cần cấu hình.
 
@@ -105,18 +105,27 @@ Các mã T dưới đây chỉ dùng trong checklist này, không thay Q01–Q12
 
 | Chốt | Mã | Cần quyết định/cung cấp | Nhóm chuẩn bị | Cần trước |
 | --- | --- | --- | --- | --- |
-| [ ] | T01 | Metric: nghỉ việc/nghỉ làm/không hoạt động; population, grain, đơn vị, vùng, date window, baseline, công thức, ngưỡng anomaly | Project Lead + TESTING | Dataset, prompt, expected answer |
-| [ ] | T02 | Mưa lụt chỉ là giả thuyết hay có fixture evidence đủ để kết luận; phạm vi claim được phép | Project Lead + AI/TESTING | KB corpus và eval |
-| [ ] | T03 | Timezone routine, cách rehearsal/reset, xử lý occurrence bị bỏ lỡ | BE + DEVOPS | Routine demo |
-| [ ] | T04 | Demo accounts, conversation/source/resource scope, approver và nội dung HR được nhận | Project Lead + BE/DEVOPS | Policy matrix và E2E |
+| [ ] | T01 | **Kịch bản demo, không chặn platform (19/09); Project Lead soạn sau.** Metric: nghỉ việc/nghỉ làm/không hoạt động; population, grain, đơn vị, vùng, date window, baseline, công thức, ngưỡng anomaly | Project Lead + TESTING | Dataset, prompt, expected answer |
+| [ ] | T02 | **Kịch bản demo, không chặn platform (19/09).** Mưa lụt chỉ là giả thuyết hay có fixture evidence đủ để kết luận; phạm vi claim được phép | Project Lead + AI/TESTING | KB corpus và eval |
+| [ ] | T03 | **Đã chốt 19/09:** timezone `Asia/Ho_Chi_Minh`; tập dượt bằng chạy thử (P04.3) cùng execution path; occurrence bị lỡ ghi `skipped`, không chạy bù. **Còn mở:** cách reset dữ liệu demo | BE + DEVOPS | Routine demo |
+| [ ] | T04 | **Platform-first (19/09):** không chặn platform; Project Lead tự setup tài khoản/agent/grant qua cấu hình khi platform chạy được. Demo accounts, conversation/source/resource scope, approver và nội dung HR được nhận | Project Lead + BE/DEVOPS | Policy matrix và E2E |
 | [ ] | T05 | SSO setup; SharePoint tenant/site/library/allowlist, delegated hay app-only, scopes/consent/grants và kiểm access thực tế | BE + DEVOPS | Kết nối môi trường thật |
-| [ ] | T06 | Model/config/version, embedding model/version/dimension; parser, file format, chunking và vector backend | AI + BE/DEVOPS | Model call và RAG ingestion |
-| [ ] | T07 | SQL driver/ORM/migration, worker deployment/claim/lease, PostgreSQL setup, artifact/raw trace storage và env/runbook | BE + AI/DEVOPS | Persistence và chạy tích hợp |
-| [ ] | T08 | Budget, model/tool/run timeout, retry, approval wait, queue capacity, SSE heartbeat/reconnect backoff/slow-client limits; lease TTL, outbox retention, dedupe/cursor lifetime theo cơ chế được chọn | BE + AI/DEVOPS | Chạy và kiểm failure/recovery |
+| [ ] | T06 | **Đã chốt 19/09 ([ADR 005](docs/decisions/005-persistence-and-rag-stack.md)):** vector backend pgvector; OpenAI chat/embedding pin snapshot ID + dimension trong config manifest. **Còn mở:** tên model/embedding cụ thể, parser, file format, chunking | AI + BE/DEVOPS | Model call và RAG ingestion |
+| [ ] | T07 | **Đã chốt 19/09 ([ADR 005](docs/decisions/005-persistence-and-rag-stack.md)):** psycopg 3, SQLAlchemy 2.0 Core, Alembic, claim bằng `FOR UPDATE SKIP LOCKED`, worker process riêng, artifact/trace tạm trong PostgreSQL. **Còn mở:** PostgreSQL setup, lease TTL, env/runbook | BE + AI/DEVOPS | Persistence và chạy tích hợp |
+| [ ] | T08 | **Đã chốt 19/09:** output có claim không nguồn → trả lỗi validation cho model sửa **1 lần**, vẫn sai thì run `failed` (`unsupported_claim`). **Còn mở:** budget, model/tool/run timeout, retry, approval wait, queue capacity, SSE heartbeat/reconnect backoff/slow-client limits; lease TTL, outbox retention, dedupe/cursor lifetime theo cơ chế được chọn | BE + AI/DEVOPS | Chạy và kiểm failure/recovery |
 | [ ] | T09 | Dataset/reference, graders, số lần chạy và pass thresholds cho harness, prompt/team template, retrieval và grounded answer | AI + TESTING | Báo cáo eval/acceptance |
-| [ ] | T10 | Khi một specialist thất bại/thiếu evidence: dừng điều tra hay cho human review báo cáo chưa đầy đủ; có cho chuyển HR không | Project Lead + AI/BE | Nhánh thiếu dữ liệu |
+| [x] | T10 | **Đã chốt 19/09:** thiếu nhánh số liệu (SharePoint) → không cho chuyển HR, chỉ báo lại requester; thiếu nhánh KB → vẫn cho duyệt, payload ghi rõ phần chưa xác minh trong `limitations[]` | Project Lead + AI/BE | Nhánh thiếu dữ liệu |
 
 Không cần giải quyết toàn bộ edge case production để bắt đầu. Chốt dependency của từng task, ghi blocker cho phần còn thiếu; không dùng mock/unit test thay bằng chứng SharePoint/RAG thật.
+
+## Ưu tiên và quyết định Project Lead ngày 19/09
+
+- Giữ nguyên phạm vi review 22/09; không dời SSE/queue/config sang tuần 2.
+- **Platform-first:** xây platform tổng quát trước; tài khoản, agent và kịch bản cụ thể do Project Lead cấu hình sau. T01/T02/T04 không chặn platform.
+- Tập trung **backend skeleton và harness**. UI do Project Lead làm riêng; PR #7 tạm hoãn, chưa chốt UI library.
+- Agent config có `model_ref` chọn từ model catalog có pin snapshot (Spec 007); đổi model tạo config version mới.
+- Kiểu dữ liệu dùng chung (`SourceRef`, `ProposalStatus`…) gom về một package domain chung sau khi merge contract/policy/harness; `harness` và `governance` không import từ `api`.
+- Canonical digest chuẩn hóa Unicode NFC trước khi tính (Project Lead duyệt 19/09) để cùng nội dung tiếng Việt luôn cùng digest. `agent.execute` là loại `execution`: kiểm requester ∩ agent ∩ scope, **không** cần digest vì không có nội dung được human duyệt trước; mọi effect phía sau (task, notification, report, config apply) vẫn bắt buộc digest (Project Lead duyệt 19/09).
 
 ## Cách ghi quyết định
 

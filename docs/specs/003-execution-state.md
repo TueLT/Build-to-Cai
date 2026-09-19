@@ -91,4 +91,4 @@ Stream cursor do server cấp trên durable delivery order của event đã comm
 
 Kiểm queue FIFO/restart/claim-vs-cancel, reply/approval vượt queue, terminal giải phóng slot, pin config và recheck quyền; duplicate child result/approval; crash commit-trước-publish; disconnect lúc HR effect hoàn tất; không duplicate report/task/notification. Không dùng scaffold smoke làm evidence.
 
-BE/AI rà field/constraints, SQL driver/migration, worker claim/lease, cursor ordering, canonical serializer và config limits trước implementation. Queue capacity, timeout/retry, expires_at, outbox retention và metric demo chưa có default. Allowed paths và owner theo task, không lấy spec làm quyền sửa toàn repo.
+Driver/migration/claim đã chọn ở [ADR 005](../decisions/005-persistence-and-rag-stack.md). BE/AI rà field/constraints, lease, cursor ordering, canonical serializer và config limits trước implementation. Queue capacity, timeout/retry, expires_at, outbox retention và metric demo chưa có default. Allowed paths và owner theo task, không lấy spec làm quyền sửa toàn repo.
