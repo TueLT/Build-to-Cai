@@ -15,3 +15,8 @@ Dùng [template](template.md) cho quyết định đáng kể về framework, bo
 - **Superseded:** đã có ADR thay thế được duyệt; liên kết hai chiều và giữ lý do cũ.
 
 Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý do lựa chọn của người dùng. Phân tích của tác giả phải được ghi rõ là lập luận để review.
+
+## Ghi nhận quyết định trước khi hoàn thiện ADR
+
+- [Policy framework](policy-framework-decisions.md): các quyết định đã xác nhận trong hội thoại; chưa phải bộ policy hoàn chỉnh. Ưu tiên thiết kế framework, tạm hoãn edge case và role matrix.
+- [Hero flow GSM tuần 1](week1-gsm-demo-reminders.md): flow đã chọn, fixture, phân chia SharePoint/KB, điểm dừng và câu hỏi cần raise trước khi làm dataset/prompt/eval.

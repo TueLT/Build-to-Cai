@@ -30,7 +30,7 @@ Task Services gửi request cùng danh tính và phạm vi → Coordination ki�
 
 Trước khi dispatch delegation, lưu liên kết và pending intent của công việc. Specialist cần hỗ trợ gửi về coordinator; coordinator đề xuất specialist phù hợp. Child run nhận mục tiêu và context cần thiết trong quyền được phép, không mặc định sao chép toàn bộ history hoặc hợp nhất quyền của các agent.
 
-Approval là điều kiện bổ sung, không cấp quyền truy cập còn thiếu. Cơ chế kết hợp quyền requester/agent/service và phạm vi công bố kết quả cần được thiết kế, review trước khi triển khai.
+Quyền thực thi đã chốt là giới hạn bởi quyền hiện tại của requester, agent và phạm vi task; delegation giữ initiator, không tăng quyền. Kiểm access trước context/model. Approval chỉ dành cho human, chuyển về human trực tiếp giao task qua chuỗi giao việc; chỉ escalate cấp trên khi human chủ động yêu cầu. Approval không tự cấp quyền còn thiếu. Cách enforce tại nguồn, role matrix và phạm vi công bố kết quả còn cần thiết kế; xem [policy decisions](decisions/policy-framework-decisions.md).
 
 ## Context và memory
 
@@ -53,3 +53,10 @@ Agent dùng retrieval khi cần tra cứu knowledge; không mặc định gọi 
 BE điều phối API/event/tool contract với các nhóm sử dụng. Đề xuất dùng một schema source chính và sinh biểu diễn khác khi phù hợp, tránh nhiều bản định nghĩa sửa tay. Database schema nội bộ không tự trở thành API contract.
 
 Framework đã xác nhận nằm trong [ADR 001](decisions/001-core-stack.md). Folder layout, queue/worker topology, identity setup, isolation và hosting cụ thể chưa được chốt bởi tài liệu này. Không có Shared VM hoặc teach-by-demo trong luồng hiện tại.
+
+## Lát cắt demo tuần 1
+
+[GSM — review 22/09](decisions/week1-gsm-demo-reminders.md): routine Agent 1 lúc 9h báo headline fixture → trưởng phòng hỏi trong conversation → Agent 1 chuyển coordinator → hai specialist lấy bảng số liệu SharePoint và evidence KB → coordinator tổng hợp và xin human approval → tạo task/notification nhân lực rồi dừng. Nhân lực không xử lý tiếp; task mới không được coi là hoàn thành. Dữ liệu mô phỏng nhưng SharePoint fetch và RAG ingest/embed/retrieve phải thật; cơ chế headline fixture, chỉ số và acceptance chi tiết còn mở. Không thay diagram hoặc giới hạn final PoC vào flow này.
+
+
+Chi tiết flow và contract để review nằm trong [Spec 002–006](specs/README.md): execution/state, API/event, policy interface và source/data. Đây là thiết kế mục tiêu dạng Markdown; không khẳng định implementation đã có và không tự chọn các proposal P01–P06.
