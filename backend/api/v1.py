@@ -1,0 +1,382 @@
+"""Router /api/v1 theo Spec 004 §2 và Spec 007 §3.
+
+Chỉ khóa route + schema; mọi handler trả 501 `not_implemented`, không trả dữ liệu
+giả, chưa có authentication/authorization/persistence.
+"""
+
+from typing import Annotated, Any
+from uuid import uuid4
+
+from fastapi import APIRouter, FastAPI, Header, Query, Request, status
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+
+from api.schemas.commands import (
+    CancelRequestCommand,
+    CreateConversationCommand,
+    DecisionCommand,
+    PostMessageCommand,
+    RunReplyCommand,
+)
+from api.schemas.common import Cursor, ErrorBody, OpaqueId, Revision, Sequence
+from api.schemas.configuration import (
+    AgentConfigurationRevisionView,
+    AgentConfigurationView,
+    AgentPage,
+    ApplyConfigurationCommand,
+    ConfigurationApplyReceipt,
+    CreateConfigurationRevisionCommand,
+    CreateRoutineCommand,
+    RoutinePage,
+    RoutineTriggerReceipt,
+    RoutineView,
+    UpdateRoutineCommand,
+)
+from api.schemas.views import (
+    AcceptedRequest,
+    ApprovalView,
+    ConversationPage,
+    ConversationView,
+    DecisionReceipt,
+    HandoffView,
+    MessagePage,
+    NotificationPage,
+    NotificationView,
+    ReplyReceipt,
+    RequestPage,
+    RequestView,
+    RunView,
+    TaskPage,
+    TaskView,
+)
+
+API_V1_PREFIX = "/api/v1"
+
+
+class NotImplementedRoute(Exception):
+    """Route đã khóa contract nhưng chưa có implementation."""
+
+
+async def _not_implemented_handler(_: Request, __: Exception) -> JSONResponse:
+    body = ErrorBody(
+        code="not_implemented",
+        message="Route đã khóa contract nhưng chưa được triển khai.",
+        correlation_id=uuid4().hex,
+        retryable=False,
+    )
+    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED, content=body.model_dump())
+
+
+def _operation_id(route: APIRoute) -> str:
+    return route.name
+
+
+# Header bắt buộc cho mọi mutation; thiếu → 422.
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
+# Pagination: default/max limit chưa chốt nên không đặt default hay maximum.
+PageCursor = Annotated[Cursor | None, Query()]
+PageLimit = Annotated[int | None, Query(ge=1)]
+
+_ERROR = {"model": ErrorBody}
+_READ_ERRORS: dict[int | str, dict[str, Any]] = {
+    401: _ERROR,
+    403: _ERROR,
+    404: _ERROR,
+    501: _ERROR,
+}
+_MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {**_READ_ERRORS, 409: _ERROR}
+
+router = APIRouter(prefix=API_V1_PREFIX, generate_unique_id_function=_operation_id)
+
+
+# --- Conversations / messages / requests ---
+
+
+@router.get(
+    "/conversations",
+    response_model=ConversationPage,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def list_conversations(cursor: PageCursor = None, limit: PageLimit = None) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/conversations",
+    response_model=ConversationView,
+    status_code=status.HTTP_201_CREATED,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def create_conversation(
+    body: CreateConversationCommand, idempotency_key: IdempotencyKey
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    response_model=AcceptedRequest,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def post_message(
+    conversation_id: OpaqueId, body: PostMessageCommand, idempotency_key: IdempotencyKey
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.get(
+    "/conversations/{conversation_id}/messages",
+    response_model=MessagePage,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def list_messages(
+    conversation_id: OpaqueId,
+    after_sequence: Annotated[Sequence | None, Query()] = None,
+    cursor: PageCursor = None,
+    limit: PageLimit = None,
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.get(
+    "/conversations/{conversation_id}/requests",
+    response_model=RequestPage,
+    responses=_READ_ERRORS,
+    tags=["requests"],
+)
+def list_requests(
+    conversation_id: OpaqueId, cursor: PageCursor = None, limit: PageLimit = None
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/requests/{request_id}/cancel",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def cancel_request(
+    request_id: OpaqueId, body: CancelRequestCommand, idempotency_key: IdempotencyKey
+) -> None:
+    raise NotImplementedRoute
+
+
+# --- Runs / tasks ---
+
+
+@router.post(
+    "/runs/{run_id}/replies",
+    response_model=ReplyReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["runs"],
+)
+def post_run_reply(
+    run_id: OpaqueId, body: RunReplyCommand, idempotency_key: IdempotencyKey
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.get("/runs/{run_id}", response_model=RunView, responses=_READ_ERRORS, tags=["runs"])
+def get_run(run_id: OpaqueId) -> None:
+    raise NotImplementedRoute
+
+
+@router.get("/tasks", response_model=TaskPage, responses=_READ_ERRORS, tags=["tasks"])
+def list_tasks(cursor: PageCursor = None, limit: PageLimit = None) -> None:
+    raise NotImplementedRoute
+
+
+@router.get("/tasks/{task_id}", response_model=TaskView, responses=_READ_ERRORS, tags=["tasks"])
+def get_task(task_id: OpaqueId) -> None:
+    raise NotImplementedRoute
+
+
+# --- Approvals / handoff ---
+
+
+@router.get(
+    "/approvals/{proposal_id}",
+    response_model=ApprovalView,
+    responses=_READ_ERRORS,
+    tags=["approvals"],
+)
+def get_approval(proposal_id: OpaqueId) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/approvals/{proposal_id}/decisions",
+    response_model=DecisionReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["approvals"],
+)
+def post_decision(
+    proposal_id: OpaqueId, body: DecisionCommand, idempotency_key: IdempotencyKey
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.get(
+    "/approvals/{proposal_id}/handoff",
+    response_model=HandoffView,
+    responses=_READ_ERRORS,
+    tags=["approvals"],
+)
+def get_handoff(proposal_id: OpaqueId, revision: Annotated[Revision, Query()]) -> None:
+    raise NotImplementedRoute
+
+
+# --- Notifications / stream ---
+
+
+@router.get(
+    "/notifications",
+    response_model=NotificationPage,
+    responses=_READ_ERRORS,
+    tags=["notifications"],
+)
+def list_notifications(cursor: PageCursor = None, limit: PageLimit = None) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationView,
+    responses=_MUTATION_ERRORS,
+    tags=["notifications"],
+)
+def mark_notification_read(notification_id: OpaqueId, idempotency_key: IdempotencyKey) -> None:
+    raise NotImplementedRoute
+
+
+@router.get(
+    "/stream",
+    responses={
+        200: {
+            "description": "Fetch-based SSE; schema event ở contracts/events/.",
+            "content": {"text/event-stream": {}},
+        },
+        **_READ_ERRORS,
+    },
+    tags=["stream"],
+)
+def open_stream(
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID", min_length=1)] = None,
+) -> None:
+    """Một SSE stream theo viewer; cursor reconnect gửi qua header."""
+    raise NotImplementedRoute
+
+
+# --- Agent configuration (Spec 007) ---
+
+
+@router.get("/agents", response_model=AgentPage, responses=_READ_ERRORS, tags=["agents"])
+def list_agents(cursor: PageCursor = None, limit: PageLimit = None) -> None:
+    raise NotImplementedRoute
+
+
+@router.get(
+    "/agents/{agent_id}/configuration",
+    response_model=AgentConfigurationView,
+    responses=_READ_ERRORS,
+    tags=["agents"],
+)
+def get_agent_configuration(agent_id: OpaqueId) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/agents/{agent_id}/configuration-revisions",
+    response_model=AgentConfigurationRevisionView,
+    status_code=status.HTTP_201_CREATED,
+    responses=_MUTATION_ERRORS,
+    tags=["agents"],
+)
+def create_configuration_revision(
+    agent_id: OpaqueId,
+    body: CreateConfigurationRevisionCommand,
+    idempotency_key: IdempotencyKey,
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/agents/{agent_id}/configuration-revisions/{revision}/apply",
+    response_model=ConfigurationApplyReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["agents"],
+)
+def apply_configuration_revision(
+    agent_id: OpaqueId,
+    revision: Revision,
+    body: ApplyConfigurationCommand,
+    idempotency_key: IdempotencyKey,
+) -> None:
+    raise NotImplementedRoute
+
+
+# --- Routines (Spec 007) ---
+
+
+@router.get("/routines", response_model=RoutinePage, responses=_READ_ERRORS, tags=["routines"])
+def list_routines(cursor: PageCursor = None, limit: PageLimit = None) -> None:
+    raise NotImplementedRoute
+
+
+@router.get(
+    "/routines/{routine_id}",
+    response_model=RoutineView,
+    responses=_READ_ERRORS,
+    tags=["routines"],
+)
+def get_routine(routine_id: OpaqueId) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/routines",
+    response_model=RoutineView,
+    status_code=status.HTTP_201_CREATED,
+    responses=_MUTATION_ERRORS,
+    tags=["routines"],
+)
+def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey) -> None:
+    raise NotImplementedRoute
+
+
+@router.patch(
+    "/routines/{routine_id}",
+    response_model=RoutineView,
+    responses=_MUTATION_ERRORS,
+    tags=["routines"],
+)
+def update_routine(
+    routine_id: OpaqueId, body: UpdateRoutineCommand, idempotency_key: IdempotencyKey
+) -> None:
+    raise NotImplementedRoute
+
+
+@router.post(
+    "/routines/{routine_id}/trigger",
+    response_model=RoutineTriggerReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["routines"],
+)
+def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey) -> None:
+    raise NotImplementedRoute
+
+
+def install(app: FastAPI) -> None:
+    """Gắn router /api/v1 và handler 501 vào app."""
+    app.include_router(router)
+    app.add_exception_handler(NotImplementedRoute, _not_implemented_handler)

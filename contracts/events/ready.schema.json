@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "Control frame: server xác nhận subscription ready ở cursor hợp lệ.",
+  "properties": {
+    "cursor": {
+      "minLength": 1,
+      "title": "Cursor",
+      "type": "string"
+    },
+    "frame_type": {
+      "const": "ready",
+      "title": "Frame Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "frame_type",
+    "cursor"
+  ],
+  "title": "StreamReadyFrame",
+  "type": "object"
+}

@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "Control frame: cursor unknown/expired hoặc quyền đổi; FE bootstrap lại.",
+  "properties": {
+    "frame_type": {
+      "const": "reset_required",
+      "title": "Frame Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "frame_type"
+  ],
+  "title": "StreamResetRequiredFrame",
+  "type": "object"
+}
