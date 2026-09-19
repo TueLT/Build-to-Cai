@@ -1,9 +1,11 @@
-"""API entrypoint local; chưa có endpoint nghiệp vụ hoặc authentication."""
+"""API entrypoint local; route /api/v1 mới khóa contract (trả 501), chưa có authentication."""
 
 from typing import Literal
 
 from fastapi import FastAPI
 from pydantic import BaseModel
+
+from api import v1
 
 
 class HealthResponse(BaseModel):
@@ -19,6 +21,7 @@ def create_app() -> FastAPI:
         """Liveness của API process, không xác nhận DB/model/integration sẵn sàng."""
         return HealthResponse()
 
+    v1.install(app)
     return app
 
 
