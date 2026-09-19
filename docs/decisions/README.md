@@ -20,3 +20,10 @@ Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý
 
 - [Policy framework](policy-framework-decisions.md): các quyết định đã xác nhận trong hội thoại; chưa phải bộ policy hoàn chỉnh. Ưu tiên thiết kế framework, tạm hoãn edge case và role matrix.
 - [Hero flow GSM tuần 1](week1-gsm-demo-reminders.md): flow đã chọn, fixture, phân chia SharePoint/KB, điểm dừng và câu hỏi cần raise trước khi làm dataset/prompt/eval.
+
+
+## Quyết định tuần 1 hiện hành — 19/09/2026
+
+- [ADR 004 — Đồng bộ contract](004-week1-contract-alignment.md): Accepted về hướng theo yêu cầu Project Lead cập nhật và approve PR #6; queue/config, SSE/outbox/replay, handoff status, caller/recipient scope, full approval payload và schema export.
+- [P01/P03/P04/P06 ngày 18/09](p01-p03-p04-p06-decisions.md): bản người dùng cung cấp được giữ nguyên; ADR 004 và Spec 002–007 là bản đồng bộ tiếp theo. Đoạn nói giữ nguyên spec trong bản lưu không áp dụng cho lần cập nhật được yêu cầu ngày 19/09.
+- Các phần chưa chọn vẫn ở todo T01–T10/P01.6; việc duyệt hướng không tự duyệt physical schema/matrix/parameter hay thay team-lead review.

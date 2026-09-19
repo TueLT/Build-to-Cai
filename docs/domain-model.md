@@ -64,11 +64,11 @@ Field dưới đây là **ý nghĩa cần có**, chưa chọn tên/type/nullabil
 
 ## 4. Quan hệ phải thống nhất trước khi chốt schema
 
-[Spec 003](specs/003-execution-state.md) đưa ra một mapping cụ thể và logical records cho tuần 1; P01/P03 chờ review. Các câu hỏi dưới đây có proposal để đánh giá, chưa có approval ngầm; đặc biệt nullable task và thread/run mapping chưa được áp vào database.
+[Spec 003](specs/003-execution-state.md) và [ADR 004](decisions/004-week1-contract-alignment.md) chốt logical mapping tuần 1; chưa áp vào database. Physical fields/constraints còn cần BE/AI rà. Hướng hiện hành thay các câu hỏi mapping cũ như sau:
 
-1. **Task–run:** đã đồng ý hướng chat thông thường không tự tạo task trên bảng nhưng vẫn ghi execution; giao việc cần theo dõi tạo task. Một task có thể có nhiều execution do retry/delegation; chưa chốt mọi chat run có task nội bộ hay task nullable. API cho chat không task và DB bắt `task_id NOT NULL` phải được giải thích bằng cùng một decision, không để FE/BE tự đoán (Q01).
-2. **Conversation–run:** lưu rõ message/correlation nào kích hoạt run và reply nào thuộc run nào. Không dùng “task đang mở của conversation” làm khóa duy nhất khi chưa cấm concurrent work (Q01/Q06).
-3. **Run–assignment–child run:** cần chọn mapping để một delegation không bị ghi thành hai công việc không liên hệ. Parent/result/wait và cancellation propagation cùng dùng mapping đó (Q01).
+1. **Task–run:** chat/routine alert có run với task_id nullable; cuộc điều tra tạo một task chung cho các run/assignment. HR task riêng sau approval. Retry terminal tạo linked run mới; resume cùng run.
+2. **Conversation–run:** một top-level request active; request mới FIFO bền. Wait giữ slot; human reply/approval đúng run đi ngoài queue mới; terminal giải phóng slot. Group-chat routing chi tiết vẫn Q06.
+3. **Run–assignment–child run:** assignment/child run cùng task điều tra; ghi intent trước dispatch, kết quả keyed theo assignment. Cancellation propagation cụ thể cần task spec, không tự suy từ queue cancel.
 4. **Approval–wait:** proposal/decision thuộc Governance, wait thuộc Coordination; decision phải trỏ đúng proposal version và wait. Chỉ human quyết định; agent chuyển tiếp về human trực tiếp giao task, escalation cấp trên do human chủ động yêu cầu. Cách mapping người nhận còn cần contract. ID chỉ unique theo proposal thì mọi consumer phải truyền đủ proposal + decision, hoặc chọn global decision ID (Q03).
 5. **Agent–config–skills/tools:** pin config phục vụ reproducibility, nhưng permission/credential hiện hành vẫn cần re-check. Không giữ quyền cũ chỉ vì config cũ vẫn hợp lệ (Q02).
 6. **Knowledge–memory–skills:** evidence từ source khác memory fact được đề xuất, và khác skill hướng dẫn. Promote giữa các loại phải có flow/policy, không chỉ insert sang một bảng khác (Q08).

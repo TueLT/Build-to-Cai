@@ -1,6 +1,6 @@
 # Hướng dẫn cho AI coding agent
 
-Repo cAI đang ở giai đoạn chuẩn bị; bộ tài liệu ban đầu chờ Project Lead duyệt. Không hiểu việc tồn tại một tài liệu hoặc template là đã được phép triển khai toàn bộ nội dung.
+Repo cAI đang ở giai đoạn chuẩn bị. Hướng kỹ thuật tuần 1 đã được Project Lead duyệt trong docs/decisions/004-week1-contract-alignment.md; phần ngoài quyết định và thông số còn mở vẫn chờ review. Không hiểu việc tồn tại một tài liệu hoặc template là đã được phép triển khai toàn bộ nội dung.
 
 ## Trước khi thực hiện task
 
@@ -30,7 +30,7 @@ Báo cáo ngắn gọn: đã thay đổi gì, đã kiểm chứng gì và còn h
 
 ## Hero flow GSM tuần 1 — lưu ý trước khi triển khai
 
-Project Lead đã đưa kịch bản GSM/VnExpress → coordinator → SharePoint + KB → human approval; chi tiết và acceptance còn mở. Trước khi làm dataset, prompt hoặc eval cho flow này, đọc [lưu ý demo](docs/decisions/week1-gsm-demo-reminders.md) và raise với Project Lead để phân biệt nghỉ việc/nghỉ làm/không hoạt động, cùng bằng chứng cho giả thuyết mưa lụt. Không tự biến số liệu không hoạt động thành số người nghỉ việc; không coi con số/citation minh họa là sự kiện thật. Đây là nhắc theo công việc, không định kỳ. Đã chốt dùng fixture, SharePoint cho số liệu và KB cho diễn giải/evidence; real connector và real RAG giữ nguyên. Demo dừng sau khi tạo task/notification nhân lực; chưa chốt spec/acceptance chi tiết.
+Project Lead đã đưa kịch bản GSM/VnExpress → coordinator → SharePoint + KB → human approval; chi tiết và acceptance còn mở. Trước khi làm dataset, prompt hoặc eval cho flow này, đọc [lưu ý demo](docs/decisions/week1-gsm-demo-reminders.md) và raise với Project Lead để phân biệt nghỉ việc/nghỉ làm/không hoạt động, cùng bằng chứng cho giả thuyết mưa lụt. Không tự biến số liệu không hoạt động thành số người nghỉ việc; không coi con số/citation minh họa là sự kiện thật. Đây là nhắc theo công việc, không định kỳ. Đã chốt dùng fixture, SharePoint cho số liệu và KB cho diễn giải/evidence; real connector và real RAG giữ nguyên. Demo dừng sau khi tạo task/notification nhân lực; A01–A06 đã duyệt; metric, fixture cụ thể và thông số còn mở.
 
 ## Policy framework — quyết định hiện hành
 
@@ -38,4 +38,4 @@ Project Lead đã đưa kịch bản GSM/VnExpress → coordinator → SharePoin
 
 ## Spec tuần 1 — context bắt buộc cho implementation
 
-Đọc [index spec 002–006](docs/specs/README.md) và [flow showcase GSM](docs/specs/002-gsm-week1.md) trước khi viết spec task hoặc code hero flow. Mapping execution/state, API/event, policy và source schemas đã có proposal chung; không tự thiết kế mỗi nhóm một contract. P01–P06 còn chờ review, không biến nullable task, polling, thread mapping, fixture adapter hoặc schema mẫu thành quyết định đã duyệt. Chỉ implement phần có approval/dependency sẵn sàng; phần khác ghi blocker. Lệnh/source hiện có chỉ chứng minh scaffold. Hai guide giao việc riêng vẫn ngoài commit theo yêu cầu; không dùng chúng làm dependency bắt buộc của doc public trong repo.
+Đọc [index spec 002–007](docs/specs/README.md) và [flow showcase GSM](docs/specs/002-gsm-week1.md) trước khi viết spec task hoặc code hero flow. Đọc [ADR 004](docs/decisions/004-week1-contract-alignment.md): queue FIFO thay conflict, SSE/outbox/replay, handoff status, caller/HR checks riêng, execution scope và config UI tuần 1 đã được Project Lead duyệt. Hai review 18/09 là lịch sử superseded. P01.6 còn command/rule chi tiết; T01–T10 và physical schema/field review chưa đóng. Không tự thiết kế contract khác hoặc dùng schema mẫu làm DDL đã duyệt. Chỉ implement phần có approval/dependency sẵn sàng; phần khác ghi blocker. Lệnh/source hiện có chỉ chứng minh scaffold. Hai guide giao việc riêng vẫn ngoài commit theo yêu cầu; không dùng chúng làm dependency bắt buộc của doc public trong repo.

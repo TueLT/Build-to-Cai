@@ -34,7 +34,7 @@ Các tài liệu local cũ như ARCHITECTURE_OVERVIEW.md, PROJECT_STRUCTURE_PLAN
 
 ## Những điểm không tự quyết
 
-Chỉ số/fixture contract và acceptance chi tiết cho hero GSM đã chọn; acceptance theo feature/milestone; UI library/router; model version; embedding model/vector storage; GitHub reviewer mapping và người thay thế khi reviewer là PR author; integration ngoài SharePoint; deployment và detailed permission policy.
+Chỉ số/fixture cụ thể và thông số implementation cho hero GSM (A01–A06 đã duyệt); acceptance theo feature/milestone; UI library/router; model version; embedding model/vector storage; GitHub reviewer mapping và người thay thế khi reviewer là PR author; integration ngoài SharePoint; deployment và detailed permission policy.
 
 Các điểm này không ngăn review bộ tài liệu, nhưng phải được giải quyết trước phần implementation phụ thuộc.
 
@@ -45,4 +45,4 @@ Application scaffold bổ sung source tối thiểu và CI build/test để revi
 
 ## Bộ spec tuần 1 bổ sung
 
-[Spec 002–006](specs/README.md) cụ thể hóa hero GSM và năm khoảng trống kỹ thuật đã review: task/run/conversation, harness state, API/event, policy interface, source/data. Tất cả còn Draft; P01–P06 có owner và ảnh hưởng rõ. Không coi proposal trong spec là thay đổi đã duyệt của các quyết định cũ; không đóng Q chỉ vì đã có văn bản.
+[Spec 002–007](specs/README.md) hiện hành theo [ADR 004](decisions/004-week1-contract-alignment.md), được Project Lead duyệt hướng sửa ngày 19/09. P01.6 chi tiết, physical schema và T01–T10 vẫn mở; không đóng toàn Q chỉ vì có hướng. Hai review P02/P05 ngày 18/09 được giữ dưới nhãn SUPERSEDED. Không ghi nhận team-lead approval hoặc runtime evidence chưa tồn tại.

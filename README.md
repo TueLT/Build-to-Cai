@@ -6,7 +6,7 @@ cAI giúp các nhóm trong doanh nghiệp giao việc cho AI agent, phối hợp
 
 ## Phạm vi và thứ tự triển khai
 
-Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Tuần 1 đã chọn hero flow GSM: routine headline fixture → hỏi tiếp → coordinator và hai specialist SharePoint/KB → human approval → task/notification nhân lực rồi dừng. Mốc review 22/09/2026; chỉ số và acceptance chi tiết còn cần chốt.
+Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Tuần 1 đã chọn hero flow GSM: routine headline fixture → hỏi tiếp → coordinator và hai specialist SharePoint/KB → human approval → task/notification nhân lực rồi dừng. Mốc review 22/09/2026; A01–A06 và hướng contract đã duyệt theo [ADR 004](docs/decisions/004-week1-contract-alignment.md); chỉ số, môi trường và thông số còn mở. Tuần 1 gồm UI/API cấu hình agent/delegation/routine theo [Spec 007](docs/specs/007-week1-configuration.md).
 
 ## Đọc từ đâu
 
