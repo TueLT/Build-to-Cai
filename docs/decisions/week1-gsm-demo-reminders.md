@@ -29,3 +29,8 @@ Trước khi thiết kế/seed dataset demo, viết prompt diễn giải tình h
 - KB: tài liệu nghiệp vụ định nghĩa trạng thái, hướng dẫn phân tích bất thường và chuyển việc cho nhân lực; có thể thêm bản tin vận hành/thời tiết fixture theo ngày/khu vực để tìm evidence cho giả thuyết. Specialist tìm ngữ nghĩa và trích nguồn; tài liệu về mưa lụt chưa chứng minh quan hệ nhân quả.
 - Coordinator kết hợp số liệu từ SharePoint và evidence từ KB; không hardcode kết luận 2.000 tài xế hoặc nguyên nhân mưa lụt vào prompt. Fixture phải hỗ trợ phép tính/kết luận được chọn sau khi chốt ngữ nghĩa.
 - SharePoint là nguồn lưu trữ; KB là lớp ingestion/index/retrieval. Tài liệu được index vào KB cũng có thể nằm trên SharePoint; hai nhánh khác cách truy xuất, không bắt buộc hai nơi lưu vật lý riêng.
+
+
+## Cập nhật hiệu lực 19/09/2026
+
+Theo [ADR 004](004-week1-contract-alignment.md), fixture headline adapter/Web app, A01–A06, queue FIFO và UI cấu hình agent/delegation/routine tuần 1 đã duyệt. Những câu lịch sử ở trên nói cách cấp fixture hoặc acceptance chưa chốt được thay ở phạm vi này. Metric/window/baseline/ngưỡng, bằng chứng mưa lụt, fixture list, timezone và thông số vẫn mở; tiếp tục raise trước dataset/prompt/eval. Không tự áp dụng ví dụ số liệu hoặc metric từ đề xuất nghiên cứu.

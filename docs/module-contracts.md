@@ -1,6 +1,6 @@
 # Ranh giới module và contract chung
 
-> Draft v0.1 — 18/09/2026 — chờ review. Đây là logical boundary/semantic contract, **chưa chốt HTTP paths, SQL schema, queue, Redis, WS/SSE hoặc service topology**. Liên quan: [Scope](scope.md), [Domain model](domain-model.md), [Architecture](architecture.md).
+> Cập nhật 19/09/2026. Đây là logical boundary; contract tuần 1 theo Spec 002–007 và ADR 004. Queue FIFO, SSE/outbox/replay đã chọn; physical SQL schema/worker topology còn cần review. Không tự thêm Redis. Liên quan: [Scope](scope.md), [Domain model](domain-model.md), [Architecture](architecture.md).
 
 ## 1. Hiện trạng và phạm vi
 
@@ -30,7 +30,7 @@ Harness gồm Coordination + Agent Runtime. Coordinator agent là một agent do
 
 ## 3. Contract tối thiểu giữa module — đề xuất
 
-Bản cụ thể cho hero GSM: [API/event](specs/004-api-events.md), [execution/state](specs/003-execution-state.md), [policy](specs/005-policy-framework.md), [source/data](specs/006-demo-data.md). Các field/route/state là proposal chung để review theo [P01–P06](specs/README.md), chưa thay code hoặc tạo contract đã được duyệt.
+Bản cụ thể cho hero GSM: [API/event](specs/004-api-events.md), [execution/state](specs/003-execution-state.md), [policy](specs/005-policy-framework.md), [source/data](specs/006-demo-data.md). Hướng [P01–P06](specs/README.md) đã được Project Lead duyệt theo ADR 004; field-level schema/enum phải được module owners khóa trước implementation. Chưa thay code.
 
 Tên dưới đây là semantic operation để thảo luận, không phải endpoint/schema đã duyệt. BE phối hợp với producer/consumer để chốt một schema source chính trước khi triển khai; không sửa tay hai bản API/database mâu thuẫn.
 
@@ -86,7 +86,7 @@ Unique constraint là một phần của dedupe, không thay payload comparison,
 - **Optimistic updates:** resource mutable cần expected version hoặc cơ chế serialization tương đương; contract trả conflict và hướng đọc lại. Không lạm dụng version làm idempotency key.
 - **Errors:** một shape thống nhất hoặc exception khai báo rõ, stable code, request correlation và message an toàn. Chốt validation/conflict/denial semantics; không gửi debug/policy internals cho mọi user.
 - **Events:** event ID, schema version, producer, resource/correlation, committed revision/cursor và safe payload. Consumer phải biết event là fact đã ghi hay command đang yêu cầu.
-- **Streaming:** chưa chọn WS hay SSE. Nếu hứa replay theo conversation/task/topic, phải có nguồn cursor bền tương ứng; sequence riêng từng run không tự trở thành total order của nhiều run. Ghi rõ live-only delta, durable events, retention/gap/snapshot và reconnect.
+- **Streaming:** fetch-based SSE + PostgreSQL outbox/replay theo Spec 004. Stream cursor là durable delivery order đã commit, khác aggregate version. Subscribe ready/buffer trước GET snapshot; current permission cả replay; không dùng SSE notification HR làm success gate cho requester.
 - **Content access:** cùng nội dung phải giữ cùng quyền ở history, live stream, replay, export, artifact download; mất quyền cần chặn đọc tiếp theo policy. Run metadata access không tự cấp transcript access.
 - **Versioning:** producer/consumer dùng cùng schema source; breaking changes cần migration/rollout plan, bao gồm stored event/continuation cũ. Pydantic có thể là source cho OpenAPI của public API đã chọn, không mặc định mọi internal contract phải có REST router.
 
@@ -110,6 +110,6 @@ Các case nền tảng đề xuất: duplicate cùng/khác payload; stale config
 
 ## 9. Những gì cần chốt tiếp
 
-Ưu tiên phần còn mở Q01–Q03 trong [Scope](scope.md): mapping task/run, cơ chế enforce authority đã chốt và approval contract. Hero GSM đã chọn: cần contract cho nguồn fixture, hai nhánh SharePoint/KB, human approval và tạo task/notification nhân lực. Thiết kế policy framework trước, chưa mở rộng role matrix/edge case. Model/embedding/vector/DB migration/artifact storage, stream transport và topology ở Q09/Q10; không lấy các default Redis/S3/Guacamole trong attachment làm quyết định triển khai.
+Ưu tiên phần còn mở Q01–Q03 trong [Scope](scope.md): mapping task/run, cơ chế enforce authority đã chốt và approval contract. Hero GSM đã chọn: cần contract cho nguồn fixture, hai nhánh SharePoint/KB, human approval và tạo task/notification nhân lực. Thiết kế policy framework trước, chưa mở rộng role matrix/edge case. Model/embedding/vector/DB migration/artifact storage, thông số stream và worker topology ở Q09/Q10; không lấy các default Redis/S3/Guacamole trong attachment làm quyết định triển khai.
 
 `API_DESIGN.md` và `DATABASE_DESIGN.md` được gửi để review, còn xung đột scope/constraint. Xem [bản review có line references](reviews/api-database-review-2026-09-18.md) trước khi dùng chúng viết API/schema. Không tự áp dụng tên endpoint, enum, key hoặc policy “doc-pinned” mà thiếu decision hiện hành.

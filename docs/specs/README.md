@@ -1,38 +1,33 @@
 # Spec và contract tuần 1 — GSM
 
-> Draft v0.1 · 18/09/2026 · review 22/09/2026. Đây là gói thiết kế để review, chưa phải code hoặc approval cho mọi lựa chọn bên dưới.
+> Cập nhật 19/09/2026 · review demo 22/09/2026. Project Lead đã duyệt các hướng sửa qua yêu cầu cập nhật/approve PR #6. Approval thiết kế không chứng minh code đã chạy; field/parameter còn mở phải được owner chốt trước implementation phụ thuộc.
 
-## Đọc theo thứ tự
-
-| Tài liệu | Trả lời câu hỏi | Nhóm review |
+| Spec | Nội dung | Owner phối hợp |
 | --- | --- | --- |
-| [002 — Hero flow](002-gsm-week1.md) | Demo gì, human thấy gì, dừng ở đâu, kiểm thế nào? | Project Lead + tất cả leads |
-| [003 — Execution và state](003-execution-state.md) | Task/run/conversation nối thế nào, checkpoint và delegation vận hành ra sao? | AI + BE |
-| [004 — API và event](004-api-events.md) | FE/BE/AI truyền dữ liệu gì, lỗi và effect nào cần ghi nhận? | BE + FE + AI + DEVOPS |
-| [005 — Policy framework](005-policy-framework.md) | Check ở đâu, trusted context gồm gì, approval do ai xử lý? | Project Lead + BE + AI |
-| [006 — Source và dataset](006-demo-data.md) | SharePoint/KB cung cấp gì, schema và evidence nối ra sao? | Project Lead + DEVOPS + AI + TESTING |
+| [002](002-gsm-week1.md) | Hero flow GSM, A01–A06, điểm dừng HR | Project Lead + leads |
+| [003](003-execution-state.md) | Nullable task, queue FIFO, run/assignment, checkpoint, effect/outbox | BE + AI |
+| [004](004-api-events.md) | API/schema, queue/human reply, full approval payload, handoff status, SSE/replay | BE + FE + AI/DEVOPS |
+| [005](005-policy-framework.md) | Caller/recipient checks, execution scope, approval và derived-content access | Project Lead + BE/AI/DEVOPS |
+| [006](006-demo-data.md) | Source/result schemas, SharePoint compute và KB ingest/retrieve | AI + DEVOPS + BE/TESTING |
+| [007](007-week1-configuration.md) | Agent/delegation/routine configuration UI/API và C01–C04 | FE + BE + AI/DEVOPS/TESTING |
 
-**Nguồn quyết định:** [scope](../scope.md), [policy](../decisions/policy-framework-decisions.md), [demo](../decisions/week1-gsm-demo-reminders.md). Quyết định đã xác nhận không bị thay bằng proposal trong spec. [Spec 001](001-application-scaffold.md) chỉ chứng minh scaffold; chưa chứng minh flow này chạy.
+## Quyết định hiện hành
 
-## Những proposal phải review trước code phụ thuộc
+[ADR 004](../decisions/004-week1-contract-alignment.md) giải quyết xung đột PR #6; [file P01/P03/P04/P06](../decisions/p01-p03-p04-p06-decisions.md) giữ bằng chứng 18/09; [todo](../../todo.md) theo dõi phần còn mở. Hai review ngày 18/09 chỉ là lịch sử; đoạn chưa duyệt/polling/live-only/seed-only trong lịch sử không áp dụng thay spec hiện hành.
 
-| ID | Proposal cụ thể trong bộ spec | Ai chốt / phần bị chặn |
+| Nhóm | Đã duyệt hướng | Phần chưa đóng |
 | --- | --- | --- |
-| P01 | Run có `task_id` nullable; một run cho mỗi agent execution, child run cho delegation; một active top-level turn/conversation | Project Lead + BE/AI; schema và lifecycle |
-| P02 | Bộ field/enum, HTTP paths, JSON event v1; frontend đọc snapshot/polling trước, không yêu cầu SSE/WS tuần 1 | BE + FE/AI, Project Lead review; contract client/server |
-| P03 | `thread_id = run_id`, PostgreSQL checkpoint; durable pending dispatch, effect key và notification record | AI + BE; persistence, resume, idempotency |
-| P04 | Fixture headline adapter; Web app làm kênh showcase tuần 1; thao tác kích routine để rehearsal dùng cùng execution path | Project Lead + FE/BE/DEVOPS; intake/UI demo. Teams vẫn trong scope platform |
-| P05 | Policy evaluator interface v1 và một permission matrix chỉ cho các actor/tài nguyên demo | Project Lead + BE/DEVOPS; integration/context/approval. Không chọn OPA hay policy engine mới |
-| P06 | Dataset metric theo ngày/khu vực, source schemas và split ingestion/retrieval; định nghĩa chỉ số do Project Lead cung cấp | Project Lead + AI/DEVOPS/TESTING; fixture, tính toán và expected answer |
+| P01 | Nullable task, shared investigation task, child run, HR task riêng, FIFO | P01.6: backend phân loại đã chọn, command grammar/rule/ambiguity detail còn review |
+| P02 | Pydantic source, idempotency, discovery/mark-read, handoff API, SSE outbox/replay | Final schema/enum, cursor ordering, event typegen và T08 |
+| P03 | thread_id=run_id, PostgreSQL checkpoints, state/effect/receipt | BE/AI rà physical fields/constraints/worker/migration |
+| P04 | Web app/fixture adapter, A01–A06, config UI + routine tuần 1 | Field validation/timezone/catch-up; task contract Spec 007 |
+| P05 | Python framework in-process, current execution scope, human approval, caller/HR checks riêng | Matrix values, read audit failure, expiry/limits; không enterprise role catalog |
+| P06 | Aggregate ngày/khu vực/metric, source schemas, compute/RAG thật, corpus demo giới hạn | Metric/window/baseline/evidence, fixture list, parser/model/vector |
 
-**Thông tin vẫn cần cung cấp:** timezone/cách rehearsal 9h; tên tài khoản/site/connection; nghĩa chỉ số, baseline/ngưỡng; model và embedding/version, vector backend, SQL driver/migration, budget/timeouts và ngưỡng eval. Không bịa giá trị để đóng blocker. Quyền tiếp cận dữ liệu, SSO và credential setup phải có bằng chứng môi trường, không được thay bằng `authorized=true` từ frontend.
+## Thực hiện
 
-## Thứ tự bàn giao và thực hiện
+1. Giao task có Fxx + spec/version + owner/reviewer + allowed paths + dependency + acceptance. Finalize schema/enum/serializer của contract trước khi FE/BE/AI viết các bản riêng.
+2. BE/AI làm persistence/state; FE dùng generated types; DEVOPS chuẩn bị identity/source; TESTING chuẩn bị evidence. UI mock được ghi rõ, không thay real connector/RAG trong acceptance.
+3. Các T01–T10 chưa có giá trị không được đóng bằng default bịa. Raise nghĩa nghỉ việc/nghỉ làm/không hoạt động và bằng chứng mưa lụt trước dataset/prompt/eval. Không đóng toàn Q01–Q12 chỉ vì phần hero flow đã có hướng.
 
-1. Project Lead + leads review flow/acceptance, chốt P01–P06 theo phần cần triển khai; ghi người/ngày/PR phê duyệt. Không coi merge doc tự động duyệt mọi placeholder.
-2. BE/AI thống nhất contract/state; DEVOPS chuẩn bị source/identity; FE làm UI theo cùng payload. Khi contract được duyệt, có thể dùng fixture response để phát triển độc lập nhưng phải ghi rõ mock.
-3. Tích hợp nguồn thật, model và harness; TESTING kiểm từ UI đến durable effect, AI đánh giá prompt/team/harness. Không dùng health test hoặc output mẫu thay evidence.
-
-**Mỗi task:** Fxx + spec/phiên bản + owner/reviewer + allowed paths + dependency + acceptance + lệnh kiểm chứng thực tế. Owner/module theo [Teams](../teams.md), [Folder map](../repository-layout.md). Không sửa database/schema của module khác để né contract.
-
-Hai guide riêng AI + TESTING và DEVOPS không thuộc gói commit này theo yêu cầu. Bộ spec này tự đủ context, không phụ thuộc link tới file local chưa publish.
+[Spec 001](001-application-scaffold.md) chỉ là scaffold; các spec trên mô tả đích. Hai guide riêng AI+TESTING và DEVOPS vẫn không thuộc lần publish này và không là dependency để đọc bộ spec.

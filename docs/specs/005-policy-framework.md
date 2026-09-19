@@ -1,65 +1,76 @@
-# SPEC 005 — Policy framework cho flow tuần 1
+# SPEC 005 — Policy framework tuần 1
 
-> Draft v0.1 · Project Lead owner, BE/AI/DEVOPS review. Nguyên tắc trong [decision note](../decisions/policy-framework-decisions.md) đã xác nhận; interface/action names/P05 bên dưới là proposal. Không xây đầy đủ role matrix hoặc edge case production.
+> v0.2 · 19/09/2026 · Project Lead duyệt hướng sửa trong [ADR 004](../decisions/004-week1-contract-alignment.md). BE/AI/DEVOPS cụ thể hóa registry/matrix trước implementation. Nguyên tắc gốc: [policy decisions](../decisions/policy-framework-decisions.md).
 
-## 1. Boundary framework
+## 1. Boundary và engine
 
-| Phần | Trách nhiệm | Không được làm |
-| --- | --- | --- |
-| Trusted context resolver | Verify identity, resolve initiator/actor/org/task/config/chain | Tin `user_id`, role hoặc quyền do model/client tự khai |
-| Policy repository/registry | Versioned role grants, action/resource definition và condition | Dùng prompt/persona/chức danh làm grant |
-| Evaluator | Đánh giá policy trên principal/action/resource/context hiện hành | Gọi tool, thay state nghiệp vụ hay cấp quyền ngầm |
-| Enforcement point | Gọi evaluator và thực thi verdict trước read/effect/disclosure | Bỏ check vì trước đó admission đã allow |
-| Approval service | Resolve human, lưu proposal/revision/decision, báo wakeup | Cho agent approve hoặc coi approve là grant dữ liệu |
-| Audit | Ghi actor/target/decision/version/correlation an toàn | Ghi credential hoặc raw data vào log quyền |
+Sáu module in-process trong backend/governance/: trusted context resolver, policy repository/registry, evaluator, enforcement points, approval service, audit. Evaluator Python mỏng sau authorize; chưa cần OPA/Cedar/OpenFGA, decision cache, service riêng hoặc role catalog enterprise. Không import system mode quyền agent độc lập, timeout tự escalate hay break-glass từ attachment cũ.
 
-Tách decision khỏi enforcement giúp feature mới dùng cùng policy interface. Đây là nguyên tắc được mô tả trong [OPA architecture](https://www.openpolicyagent.org/docs/deploy), **không phải quyết định dùng OPA**. Có thể implement evaluator bằng Python đã chọn nếu đáp ứng contract và được review.
+Resolver xác minh identity và lookup record thật; registry giữ grant/action/resource/condition có version; evaluator chỉ quyết định; enforcement kiểm trước đọc/effect/disclosure; approval lưu human decision; audit lưu bằng chứng an toàn. Prompt/persona/chức danh không sinh quyền. Versioned policy document gồm registry và matrix demo, đổi cả hai đều bump policy_version.
 
-## 2. Trusted execution context đề xuất
+## 2. ExecutionContext và scope
 
-`ExecutionContext`: `context_id`, `org_id`, `initiator_user_id`, `actor_agent_id?`, `actor_chain[]`, `task_id?`, `run_id`, `conversation_id?`, `task_scope_ref`, `config_version`. Context do backend giữ và lookup bằng ref; không cần đưa mọi metadata nhạy cảm vào model prompt.
+Context có context_id, org_id, initiator_user_id, actor_agent_id?, actor_chain[], run_id?, task_id?, conversation_id?, config_version?, execution_scope_ref?. Resolver dựng per-request/activation từ identity và durable records; không cần bảng ExecutionContext riêng.
 
-Routine resolve creator đang active tại thời điểm chạy. Child run giữ nguyên initiator và task scope hoặc thu hẹp; append actor chain, không lấy quyền của coordinator thay requester. Approver là human trực tiếp giao task trong chuỗi; không suy từ chức danh cao nhất. Nếu không resolve được human hợp lệ thì chặn và báo cấu hình thiếu, không tự broadcast.
+execution_scope_ref bắt buộc cho agent execution/effect thuộc run, không phụ thuộc có task_id. Chat dùng request/conversation scope và agent được gọi; task dùng task scope; routine dùng routine scope cùng quyền creator hiện hành; child bằng hoặc hẹp hơn parent qua assignment. Child không hợp quyền của coordinator hoặc đổi initiator. Scope thiếu/không resolve → deny action cần scope, không coi null là unrestricted.
 
-Tách ba kiểm tra: **được dùng agent**, **được đọc/làm trên tài nguyên thực tế**, **được nhận kết quả**. `agent.execute` không thay `source.read`. Recipient HR chỉ nhận payload/evidence phù hợp access; việc Giám đốc approve không tự cho HR đọc mọi nguồn. Audience cụ thể phải có trong matrix demo, không tự mở toàn phòng ban.
+Human GET notification/task/approval có verified viewer context và resource cụ thể, không cần giả run/task/execution scope. Resource membership/ownership vẫn kiểm. Recipient check dựng context recipient chỉ phục vụ đọc/nhận nội dung, không giả rằng HR là người thực hiện create effect.
 
-## 3. Interface đề xuất
+context_ref là handle in-process không serialize ra wire hoặc checkpoint. Durable command giữ identity/run/scope refs được server attest; worker lookup records và resolve current context lại. Pin config không pin quyền; dequeue/resume kiểm quyền hiện hành. Routine resolve creator lúc chạy, không dùng system authority độc lập.
 
-`authorize(context_ref, action, resource_ref, payload_digest?) → Decision`
+## 3. authorize và enforcement
 
-| Decision field | Nghĩa |
+authorize(context_ref, action, resource_ref, payload_digest?) → Decision. Decision gồm decision_id, policy_version, evaluated_at, authorization allow/deny, approval not_required/required, reason_code an toàn, obligations[], matched_policy nội bộ cho audit.
+
+- Quyền caller = requester hiện tại ∩ agent ∩ execution scope. Human read không có agent chỉ dùng quyền viewer trên resource.
+- Một action/resource mỗi check; caller/recipient check riêng. authorization deny luôn chặn; approval không mở deny. Không hiểu obligation hoặc thiếu context/evaluator lỗi → fail closed.
+- Effect action yêu cầu digest canonical payload; read không dùng digest effect. Registry phân loại action, không tin LLM. Pin serializer theo Spec 004; approval service recompute digest để so binding.
+- Approval required là field riêng, không obligation; obligations khởi điểm rỗng. Không expose matched_policy hoặc Decision internals ra FE. Consumer không cache verdict như grant lâu dài.
+- Effect audit evidence + pending intent phải durable trong cùng transaction trước effect; audit failure chặn effect. Read-path audit failure semantics còn mở T08, phải chốt trước implementation tương ứng. Audit không raw data/credential.
+
+| Boundary | Enforcement |
 | --- | --- |
-| `decision_id`, `policy_version`, `evaluated_at` | Bằng chứng quyết định dùng để audit, không phải grant vĩnh viễn |
-| `authorization: allow|deny` | Có đủ quyền requester ∩ agent ∩ task scope theo resource/action hiện hành? |
-| `approval: not_required|required` | Điều kiện human bổ sung; chỉ có hiệu lực khi authorization allow |
-| `reason_code` | Lý do an toàn; không lộ tên/nội dung resource bị cấm cho caller |
-| `obligations[]` | Ràng buộc consumer phải thực thi; không hiểu obligation thì chặn |
+| API/discovery/queue | Identity, org, conversation/resource membership; enqueue/dequeue/cancel đúng caller; human reply đúng wait |
+| Admission/delegation | Initiator/caller/target agent/scope; specialist chỉ qua coordinator |
+| Context/SharePoint/KB | Current access trước evidence/history/memory vào model; credential connector rộng không chứng minh requester có quyền |
+| Model output/tool/report | Validate args/payload + quyền action/recipient, kể cả reply chứa derived data |
+| Human approval | Human có quyền, actor = current approver, đọc đủ payload; exact revision |
+| Handoff dispatch/read | Binding + caller create authority + recipient disclosure; recheck lúc đọc lại |
+| SSE live/replay | Current viewer access trước phát cả metadata; reconnect không phục hồi quyền cũ |
+| Agent/routine config | Quyền quản lý, tool/scope không vượt grant; apply config theo approval policy |
 
-Authorization deny → không đọc/gọi model với dữ liệu đó; có thể tạo access-help request cho human, nhưng không biến thành executable approval. Lỗi evaluator/thiếu context → fail closed. Quyền hiện hành được kiểm lại trước effect/resume; policy cache/SLA chưa chọn.
+Không được đọc nguồn ngoài quyền rồi summarize để gửi lại. Không được dùng admission allow làm quyền vĩnh viễn cho mọi tool/reply. Check data tại thời điểm sử dụng và trước disclosure; scope/config chưa resolve phải chặn phần phụ thuộc.
 
-Action names proposal cho tuần 1: `conversation.read/write`, `agent.execute`, `task.read/create`, `source.read`, `knowledge.retrieve`, `report.publish`, `approval.read/decide`, `notification.read/create`. Tool thực tế map sang action/resource cụ thể qua backend registry; LLM không được tự khai tool là harmless. Không áp mặc định deny thắng/grant precedence phức tạp từ attachment khi chưa review semantics role.
+Action/resource registry tuần 1 mở rộng cho consumer thật của Spec 004/007: conversation read/create/write, agent execute/read/configure, routine read/configure/trigger, request read/cancel/reply, task read/create, source read, knowledge retrieve, report publish, approval read/decide, handoff read, notification read/create/mark-read. Tên enum cuối/classification mapping do BE khóa trước generate schema, không giữ số lượng “11 action” cũ khi API đã mở rộng. GET run kế thừa task/conversation read phù hợp; stream dùng read của aggregate. Không thêm public authorize endpoint.
 
-## 4. Điểm enforce tối thiểu
+## 4. Approval binding và payload
 
-| Boundary | Check |
+Human-only; routing về human trực tiếp giao task theo actor chain. Human phải đủ quyền quyết định, không chỉ có tên trong approver_ref. Chỉ human chủ động yêu cầu mới escalate lên cấp trên; không broadcast hoặc tự escalate timeout.
+
+Proposal state pending → approved/rejected/superseded. Bind proposal_id + revision + digest + recipient + expires_at. Recipient nằm trong canonical payload. ApprovalView trả payload đầy đủ có quyền đọc, không chỉ summary. Runtime sửa sau revise rồi tạo revision mới; old approval không carry-over. Decision append-only, expected_version ngăn race.
+
+expires_at là cấu hình chưa chọn số; khi dispatch recompute digest từ immutable approved_payload_ref và kiểm binding/expiry. Approval approved khác effect succeeded; không thêm applied vào proposal chỉ để thay effect record. Chưa thêm revoke chủ động sau approve; current authorization vẫn kiểm lại, nên quyền bị thu hồi có thể chặn effect đã approve.
+
+approval.decide không yêu cầu approval cho chính nó. Effect có exact approved binding không mở thêm proposal trùng; caller authority vẫn phải allow. Read/search authorized, phân tích/draft/delegation trong scope tự thực hiện; external writes/send/publish skill-template/apply agent config cần approval theo baseline. Flow GSM luôn duyệt trước HR task/notification.
+
+## 5. Ba gate CreateHRHandoff
+
+| Gate | Context / điều kiện |
 | --- | --- |
-| API intake/read | Identity, conversation participation, target agent/task/notification access |
-| Admission/delegation | Initiator + caller agent + target agent + task scope; specialist chỉ qua coordinator |
-| Context Builder | History/config/source/memory refs thuộc scope; nguồn không đáng tin là evidence, không phải instruction cấp quyền |
-| SharePoint/KB | Quyền source hiện hành trước passage vào model; app credential đọc được chưa đủ chứng minh user được đọc |
-| Model output/effect | Schema + action/resource/args; report recipient và tool target phù hợp scope |
-| Approval/HR handoff | Human authority + proposal revision/digest + current authorization + recipient access |
+| Binding | Proposal approved, revision/digest/recipient/hạn khớp; không lấy summary thay payload |
+| Caller authority | Initiator + actor agent + execution_scope_ref của run: được task.create/notification.create cho target này ở thời điểm dispatch |
+| Recipient access | Context HR kiểm toàn bộ nội dung gửi và evidence provenance cần để hiểu nó; không kiểm quyền create thay caller |
 
-## 5. Approval contract và mặc định
+Thiếu caller/recipient access → handoff waiting_access + access-help cho human requester; không HR task/notification một phần. Approval không cấp grant. Access-help là notification + wait_reason access, không proposal có nút approve vượt deny. Resume sau cập nhật quyền thật dựng lại current contexts và chạy lại toàn bộ gate cần cho effect.
 
-Đọc/tìm kiếm dữ liệu đã có quyền, phân tích, draft và delegation trong scope: tự thực hiện. Ghi/sửa/xóa hệ thống ngoài, gửi nội dung ra ngoài, publish skill/template hoặc áp dụng agent config: cần approval. Human có thể thêm điểm duyệt. **Flow GSM luôn có điểm duyệt trước task/notification nhân lực**, dù đây là effect nội bộ cAI.
+Trước handoff: thiếu quyền nhận bất kỳ nội dung/evidence bắt buộc thì chặn toàn bộ. Không gửi summary rồi giấu source link. Nếu cần thay payload để bỏ nội dung bị hạn chế, Runtime tạo revision mới để duyệt lại. source_task_id chỉ provenance, không tự grant hoặc bắt HR đọc toàn task nguồn; kiểm nguồn thực sự hỗ trợ nội dung bàn giao, không mọi record nội bộ trong chuỗi trace.
 
-Proposal state proposal: `pending → approved|rejected|superseded`; revision được duyệt phải khớp target/payload. `revise` lưu decision và supersede revision cũ, agent sửa rồi submit revision mới; không tự chạy draft vừa sửa. Approval service lưu `decision_id`; Coordination resume cùng run/wait; effect dispatcher re-check rồi gọi Task Services. `approved` không đồng nghĩa `applied`.
+Sau handoff: task.read không tự cho quyền mọi embedded claim. Lưu provenance/access refs cho derived content và kiểm lại khi đọc. Nếu HR mất quyền nguồn bắt buộc của phần nội dung, chặn phần đó (hoặc toàn nội dung nếu không tách được an toàn); không chỉ ẩn link để lộ summary. Outbox/replay không phát payload nhạy cảm đã mất quyền. Đây là current access enforcement, không phải thiết kế SLA revoke toàn enterprise.
 
-Human trực tiếp giao task được nhận request nhưng chỉ quyết định nếu đủ quyền. Human chủ động yêu cầu mới chuyển approval lên cấp trên; không có tự động escalation theo timeout trong baseline đã chốt. Tạm chưa thiết kế cấp thêm quyền, vắng mặt, tự duyệt, quorum hoặc break-glass. Thời hạn wait là configuration cần chọn, không hardcode sample.
+Handoff status theo Spec 003/004 cung cấp receipt an toàn cho requester, không lộ notification riêng HR. Task/notification/receipt/outbox commit cùng transaction sau khi các gate pass. Khi trạng thái quyền nằm ở hệ thống ngoài DB, không khẳng định atomic authorization xuyên hệ thống; current read/disclosure checks vẫn bắt buộc.
 
-## 6. Matrix cần có để chạy demo
+## 6. Matrix và kiểm chứng
 
-Owner điền **resource scope cụ thể** cho: Giám đốc vận hành, human nhân lực, routine creator, Agent 1, coordinator, hai specialist và identity ingestion/connector. Cần xác định conversation/task/report nào HR đọc được, site/docs nào mỗi principal được đọc, ai được `approval.decide`. Đây là cấu hình demo, không phải catalog role toàn doanh nghiệp.
+Matrix demo phải điền actor/resource cụ thể: vận hành, HR, routine creator, Agent 1/coordinator/hai specialist, ingestion identity, người quản lý config. Grant versioned, không wildcard toàn workspace. Các giá trị, SSO/connector consent, approver authority và field scopes còn cần owner chốt; không tự tạo role/grant để demo pass.
 
-Kiểm: requester deny dù agent allow; agent deny dù requester allow; deny trước context; agent không approve; human sai quyền/revision không resume; approve không cấp thêm access; recipient không nhận nguồn ngoài quyền. Audit gồm IDs/action/resource-ref/version/verdict và correlation; lọc payload nhạy cảm. Allowed implementation: `backend/governance/` và enforcement callsites theo task owner, không rải rule nghiệp vụ riêng ở từng feature.
+Kiểm: requester deny dù agent allow; HR allow không bù caller deny; thu hồi quyền sau approve; sai revision/recipient/digest; human sai approver; source deny trước context; derived payload HR deny trước/sau handoff; audit failure effect; queued work re-authorize; config/tools không nâng quyền. Test implementation chưa chạy qua PR docs.
