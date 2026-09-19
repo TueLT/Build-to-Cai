@@ -1,4 +1,20 @@
-export type NavPage = 'workspace' | 'tasks' | 'agents' | 'studio' | 'tools' | 'settings';
+export type NavPage = 'workspace' | 'conversation' | 'tasks' | 'agents' | 'studio' | 'tools' | 'settings';
+
+export interface ChatMessage {
+  id: string;
+  sender: 'user' | 'agent';
+  agentId?: string;
+  agentName?: string;
+  agentRole?: string;
+  agentColor?: string;
+  text: string;
+  timestamp: string;
+  widget?: 'analytics_chart' | null;
+  widgetData?: {
+    defaultTab?: 'sales' | 'users' | 'overview';
+    selectedYear?: '2021' | '2022';
+  };
+}
 
 export type PersonaId = 'owner' | 'member' | 'reviewer';
 

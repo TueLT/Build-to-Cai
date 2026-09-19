@@ -30,6 +30,7 @@ export const en: Translations = {
   topbar: {
     titles: {
       workspace: 'Executive Workspace',
+      conversation: 'Agent Conversation & Live Workspace',
       tasks: 'Tasks & Delegations',
       agents: 'Agents & Fleet Templates',
       studio: 'Agent Studio & Hierarchy',
@@ -43,5 +44,9 @@ export const en: Translations = {
     failed: 'Cannot connect to API',
     retry: 'Retry',
     systemStatus: 'System Status',
+  },
+  conversation: {
+    placeholder: 'Ask anything or request metrics analysis (e.g. "Show me sales dynamics chart")…',
+    send: 'Send',
   },
 };

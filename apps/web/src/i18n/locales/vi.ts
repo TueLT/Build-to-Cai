@@ -14,7 +14,7 @@ export const vi = {
     expandInspector: 'Mở rộng thanh chi tiết',
     toggleInspector: 'Bật/tắt thanh chi tiết',
     language: 'Ngôn ngữ',
-    switchLanguage: 'Chuyển sang English',
+    switchLanguage: 'Chuyển sang tiếng Anh',
     currentLanguage: 'Tiếng Việt',
   },
   nav: {
@@ -27,12 +27,13 @@ export const vi = {
   },
   topbar: {
     titles: {
-      workspace: 'Không gian làm việc điều hành',
-      tasks: 'Nhiệm vụ & Ủy quyền',
+      workspace: 'Không gian làm việc',
+      conversation: 'Hội thoại Tác tử & Không gian trực tiếp',
+      tasks: 'Nhiệm vụ / Công việc',
       agents: 'Tác tử & Mẫu đội ngũ',
-      studio: 'Agent Studio & Cây phân cấp',
-      tools: 'Công cụ doanh nghiệp & Nguồn tri thức',
-      settings: 'Cài đặt & Quản trị hệ thống',
+      studio: 'Agent Studio',
+      tools: 'Công cụ & Nguồn tri thức',
+      settings: 'Cài đặt & Quyền truy cập',
     },
   },
   health: {
@@ -41,6 +42,10 @@ export const vi = {
     failed: 'Không kết nối được API',
     retry: 'Thử lại',
     systemStatus: 'Trạng thái hệ thống',
+  },
+  conversation: {
+    placeholder: 'Hỏi bất kỳ điều gì hoặc yêu cầu phân tích số liệu (ví dụ: "Cho tôi xem biểu đồ doanh số")…',
+    send: 'Gửi',
   },
 };
 
@@ -74,6 +79,7 @@ export interface Translations {
   topbar: {
     titles: {
       workspace: string;
+      conversation?: string;
       tasks: string;
       agents: string;
       studio: string;
@@ -87,5 +93,9 @@ export interface Translations {
     failed: string;
     retry: string;
     systemStatus: string;
+  };
+  conversation?: {
+    placeholder: string;
+    send: string;
   };
 }

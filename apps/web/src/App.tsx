@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavPage, PersonaId, TaskItem, Agent } from './types/cai-workspace';
+import { NavPage, PersonaId, TaskItem, Agent, ChatMessage } from './types/cai-workspace';
 import {
   initialAgents,
   initialTasks,
@@ -10,6 +10,8 @@ import {
 import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
+import { ConversationView } from './components/workspace/ConversationView';
+import { SAMPLE_CONVERSATIONS, ConversationItem } from './components/workspace/AgentSidebarSection';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { StudioView } from './components/workspace/StudioView';
@@ -27,12 +29,58 @@ export default function App() {
   const [currentPersonaId, setCurrentPersonaId] = useState<PersonaId>('owner');
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('nova');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [activeConversationId, setActiveConversationId] = useState<string>('working-group');
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
 
   const [agents, setAgents] = useState<Agent[]>(initialAgents);
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
+
+  const [conversationMessages, setConversationMessages] = useState<Record<string, ChatMessage[]>>({
+    'working-group': [
+      {
+        id: 'msg-1',
+        sender: 'agent',
+        agentId: 'nova',
+        agentName: 'Nova',
+        agentRole: 'Team Coordinator',
+        text: 'Chào bạn! Đội ngũ tác tử Nova, Atlas và Sage đã sẵn sàng. Bạn có thể yêu cầu phân tích số liệu kinh doanh, kiểm tra đơn hàng hoặc theo dõi biến động doanh số bất kỳ lúc nào.',
+        timestamp: '10:00 AM',
+      },
+      {
+        id: 'msg-2',
+        sender: 'user',
+        text: 'Cho tôi xem tổng quan số liệu doanh số và tăng trưởng người dùng tháng này.',
+        timestamp: '10:02 AM',
+      },
+      {
+        id: 'msg-3',
+        sender: 'agent',
+        agentId: 'atlas',
+        agentName: 'Atlas',
+        agentRole: 'Research Analyst',
+        text: 'Dựa trên báo cáo viễn trắc hệ thống mới nhất, doanh thu tháng 8/2022 đạt $128,430 (+18.5% MoM), vượt mục tiêu $120k. Tổng số người dùng hoạt động đạt 10,920 người với hơn 30.4k phiên làm việc.\n\nDưới đây là widget biểu đồ số liệu trực quan để bạn kiểm tra chi tiết:',
+        timestamp: '10:02 AM',
+        widget: 'analytics_chart',
+        widgetData: {
+          defaultTab: 'sales',
+          selectedYear: '2022',
+        },
+      },
+    ],
+    'atlas-comparison': [
+      {
+        id: 'msg-ac-1',
+        sender: 'agent',
+        agentId: 'atlas',
+        agentName: 'Atlas',
+        agentRole: 'Research Analyst',
+        text: 'Tôi đã tổng hợp các tiêu chí so sánh nhà cung cấp đám mây. Bạn có cần trích xuất số liệu chi phí hoặc ước tính hiệu suất không?',
+        timestamp: '09:30 AM',
+      },
+    ],
+  });
   const sources = initialSources;
   const personas = initialPersonas;
   const currentPersona = personas[currentPersonaId] || personas.owner;
@@ -102,12 +150,12 @@ export default function App() {
       prev.map((t) =>
         t.id === taskId
           ? {
-              ...t,
-              status: 'done',
-              approval: false,
-              doneSteps: t.steps.length,
-              step: 'Approved and published',
-            }
+            ...t,
+            status: 'done',
+            approval: false,
+            doneSteps: t.steps.length,
+            step: 'Approved and published',
+          }
           : t
       )
     );
@@ -123,7 +171,88 @@ export default function App() {
     );
   };
 
+  const isAnalyticsQuery = (text: string) => {
+    const lower = text.toLowerCase();
+    const keywords = [
+      'số liệu', 'doanh thu', 'doanh số', 'biểu đồ', 'chart', 'thống kê',
+      'người dùng', 'đơn hàng', 'khách hàng', 'tăng trưởng', 'kpi', 'báo cáo',
+      'analytics', 'metrics', 'revenue', 'sales', 'users', 'orders', 'growth', 'telemetry'
+    ];
+    return keywords.some((kw) => lower.includes(kw));
+  };
+
+  const handleSendMessage = (text: string, convId?: string) => {
+    const targetConvId = convId || activeConversationId;
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const userMsg: ChatMessage = {
+      id: `user-${Date.now()}`,
+      sender: 'user',
+      text,
+      timestamp: timeStr,
+    };
+
+    setConversationMessages((prev) => ({
+      ...prev,
+      [targetConvId]: [...(prev[targetConvId] || []), userMsg],
+    }));
+
+    // AI response
+    setTimeout(() => {
+      const isAnalytics = isAnalyticsQuery(text);
+      let aiMsg: ChatMessage;
+
+      if (isAnalytics) {
+        const lower = text.toLowerCase();
+        let defaultTab: 'sales' | 'users' | 'overview' = 'sales';
+        if (lower.includes('người dùng') || lower.includes('users') || lower.includes('phiên') || lower.includes('hoạt động')) {
+          defaultTab = 'users';
+        } else if (lower.includes('tổng quan') || lower.includes('kpi') || lower.includes('chỉ số') || lower.includes('tóm tắt')) {
+          defaultTab = 'overview';
+        }
+
+        aiMsg = {
+          id: `agent-${Date.now()}`,
+          sender: 'agent',
+          agentId: 'atlas',
+          agentName: 'Atlas',
+          agentRole: 'Research & Analytics Specialist',
+          text: `Dựa trên dữ liệu viễn trắc thời gian thực từ hệ thống tác tử, tôi đã tổng hợp báo cáo phân tích theo yêu cầu của bạn:\n\n• Doanh thu tháng hiện tại: $128,430 (+18.5% so với tháng trước)\n• Đơn hàng hoàn tất: 1,240 đơn hàng (tỷ lệ duyệt tự động 95.1%)\n• Người dùng hoạt động: 10,920 người dùng (~30,400 phiên làm việc)\n\nDưới đây là widget biểu đồ số liệu tương tác để bạn trực tiếp theo dõi các xu hướng:`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          widget: 'analytics_chart',
+          widgetData: {
+            defaultTab,
+            selectedYear: '2022',
+          },
+        };
+      } else {
+        aiMsg = {
+          id: `agent-${Date.now()}`,
+          sender: 'agent',
+          agentId: 'nova',
+          agentName: 'Nova',
+          agentRole: 'Team Coordinator',
+          text: `Tôi đã ghi nhận yêu cầu của bạn: "${text}". Tôi đang phối hợp với các tác tử chuyên môn để phân rã nhiệm vụ và tổng hợp kết quả. Nếu bạn cần trích xuất số liệu hay xem biểu đồ phân tích, chỉ cần hỏi tôi bất kỳ lúc nào!`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+      }
+
+      setConversationMessages((prev) => ({
+        ...prev,
+        [targetConvId]: [...(prev[targetConvId] || []), aiMsg],
+      }));
+    }, 400);
+  };
+
   const handleAssignWork = (prompt: string) => {
+    if (isAnalyticsQuery(prompt)) {
+      setActiveConversationId('working-group');
+      setCurrentPage('conversation');
+      handleSendMessage(prompt, 'working-group');
+      return;
+    }
+
     const newId = `CAI-${100 + tasks.length + 1}`;
     const newTask: TaskItem = {
       id: newId,
@@ -176,6 +305,11 @@ export default function App() {
         onSelectPersona={setCurrentPersonaId}
         personas={personas}
         tasks={tasks}
+        activeConversationId={activeConversationId}
+        onSelectConversation={(c) => {
+          setActiveConversationId(c.id);
+          setCurrentPage('conversation');
+        }}
       />
 
       {/* 2. Main Content Area */}
@@ -188,6 +322,13 @@ export default function App() {
           onToggleInspector={() => setIsInspectorOpen((v) => !v)}
           currentPersona={currentPersona}
           notificationCount={tasks.filter((t) => t.approval || t.input).length}
+          tasks={tasks}
+          agents={agents}
+          onSelectTask={(task) => {
+            setSelectedTaskId(task.id);
+            setIsInspectorOpen(true);
+          }}
+          onViewAllTasks={() => setCurrentPage('tasks')}
         />
 
         <div className="workspace-container">
@@ -204,6 +345,20 @@ export default function App() {
                 onOpenStudio={() => setCurrentPage('studio')}
                 onOpenNewTask={() => setIsNewTaskModalOpen(true)}
                 onAssignWork={handleAssignWork}
+              />
+            )}
+
+            {currentPage === 'conversation' && (
+              <ConversationView
+                conversation={
+                  SAMPLE_CONVERSATIONS.find((c) => c.id === activeConversationId) ||
+                  SAMPLE_CONVERSATIONS[0]
+                }
+                messages={conversationMessages[activeConversationId] || []}
+                onSendMessage={handleSendMessage}
+                currentPersona={currentPersona}
+                agents={agents}
+                theme={theme}
               />
             )}
 
@@ -268,13 +423,12 @@ export default function App() {
       >
         <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
           <span
-            className={`w-2 h-2 rounded-full ${
-              connection === 'ready'
+            className={`w-2 h-2 rounded-full ${connection === 'ready'
                 ? 'bg-emerald-400'
                 : connection === 'failed'
-                ? 'bg-rose-500'
-                : 'bg-amber-400 animate-pulse'
-            }`}
+                  ? 'bg-rose-500'
+                  : 'bg-amber-400 animate-pulse'
+              }`}
           />
           {connection === 'checking' && t('health.checking', 'Đang kiểm tra API…')}
           {connection === 'ready' && t('health.ready', 'API sẵn sàng')}

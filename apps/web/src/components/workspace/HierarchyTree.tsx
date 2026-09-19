@@ -1,7 +1,5 @@
 import React from 'react';
 import { Agent, TaskItem } from '../../types/cai-workspace';
-import { MorphIcon } from '../common/MorphIcon';
-import { Network, ExternalLink } from 'lucide';
 
 interface HierarchyTreeProps {
   agents: Agent[];
@@ -16,7 +14,7 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
   tasks,
   selectedAgentId,
   onSelectAgent,
-  onOpenStudio,
+  onOpenStudio: _onOpenStudio,
 }) => {
   // Preset layout coordinates mirroring the executive tree in cai-workspace.html
   const nodePositions: Record<string, { x: number; y: number }> = {
@@ -52,24 +50,6 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
 
   return (
     <section className="hierarchy-panel" aria-label="Agent hierarchy tree">
-      <div className="canvas-toolbar">
-        <div className="flex items-center gap-2">
-          <MorphIcon icon={Network} size={16} className="text-[var(--muted-foreground)]" />
-          <span className="text-sm font-semibold text-[var(--foreground)]">Multi-Agent Structure</span>
-          <span className="badge">{agents.length} active agents</span>
-        </div>
-        {onOpenStudio && (
-          <button
-            type="button"
-            onClick={onOpenStudio}
-            className="btn ghost text-xs flex items-center gap-1.5"
-          >
-            <span>Open Studio</span>
-            <MorphIcon icon={ExternalLink} size={14} />
-          </button>
-        )}
-      </div>
-
       <div className="canvas-scroll">
         <div
           className="tree"

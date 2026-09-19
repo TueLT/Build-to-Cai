@@ -20,6 +20,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "^17.0.14",
+    "recharts": "^3.10.1",
     "tailwind-merge": "^2.5.4"
   },
   "devDependencies": {

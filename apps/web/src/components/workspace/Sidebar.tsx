@@ -4,6 +4,7 @@ import { NavPage, Persona, PersonaId, TaskItem } from '../../types/cai-workspace
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
+import AgentSidebarSection, { ConversationItem } from './AgentSidebarSection';
 
 interface SidebarProps {
   currentPage: NavPage;
@@ -12,6 +13,8 @@ interface SidebarProps {
   onSelectPersona: (personaId: PersonaId) => void;
   personas: Record<string, Persona>;
   tasks: TaskItem[];
+  activeConversationId?: string | null;
+  onSelectConversation?: (c: ConversationItem) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -21,6 +24,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectPersona,
   personas,
   tasks,
+  activeConversationId,
+  onSelectConversation,
 }) => {
   const { t } = useTranslation();
   const pendingTasksCount = tasks.filter((t) => t.status === 'review' || t.status === 'waiting').length;
@@ -57,27 +62,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <kbd className="text-[10px] bg-[var(--secondary)] px-1 py-0.5 rounded border border-[var(--border)]">{t('common.searchKbd', 'Ctrl K')}</kbd>
       </button>
 
-      {/* Primary Navigation */}
-      <nav className="flex-1 space-y-0.5">
-        {navItems.map((item) => {
-          const isActive = currentPage === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => onSelectPage(item.id)}
-              className={`nav-item ${isActive ? 'active' : ''}`}
-            >
-              <span className={isActive ? 'text-[var(--blue)]' : ''}>{item.icon}</span>
-              <span className="flex-1 text-left">{item.label}</span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="count bg-[var(--amber-soft)] text-[var(--amber)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Primary Navigation & Agent Sections (Scrollable) */}
+      <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-3">
+        <nav className="space-y-0.5">
+          {navItems.map((item) => {
+            const isActive = currentPage === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => onSelectPage(item.id)}
+                className={`nav-item ${isActive ? 'active' : ''}`}
+              >
+                <span className={isActive ? 'text-[var(--blue)]' : ''}>{item.icon}</span>
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="count bg-[var(--amber-soft)] text-[var(--amber)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* 2 khối: Group chats & Agents & conversations */}
+        <div className="pt-2 border-t border-[var(--border)]">
+          <AgentSidebarSection
+            activeConversationId={activeConversationId}
+            defaultExpandedAgentIds={['atlas']}
+            onSelectConversation={(c) => {
+              if (onSelectConversation) {
+                onSelectConversation(c);
+              } else {
+                onSelectPage('conversation');
+              }
+            }}
+          />
+        </div>
+      </div>
 
       {/* Team / Organization info */}
       <div className="pt-3 border-t border-[var(--border)]">
