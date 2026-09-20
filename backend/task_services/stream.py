@@ -1,0 +1,228 @@
+"""Đọc outbox event cho một viewer cụ thể (Spec 004 §5, ADR 004 D02).
+
+Ba quy tắc chi phối file này:
+
+1. **Cursor không phải grant.** Cursor chỉ nói "đã xử lý tới delivery_seq nào"; mọi event, kể cả
+   metadata, vẫn phải qua kiểm quyền của viewer *hiện tại* ở cả live lẫn replay. Quyền đổi giữa
+   chừng thì lượt đọc kế tiếp áp dụng ngay vì mỗi lượt resolve lại context và policy.
+2. **Cursor ràng buộc viewer/org.** Cursor mang org_id + viewer_id; đưa cursor của người khác
+   (hay cursor sửa tay) thì không đọc được gì thêm, chỉ nhận `reset_required`.
+3. **Không hở khi chuyển replay → live.** Chỉ có một biến cursor: mỗi lô đọc `delivery_seq >
+   cursor` rồi đẩy cursor lên đúng seq lớn nhất *đã xét* (kể cả event bị lọc quyền), nên không
+   có khoảng nào bị bỏ qua và cũng không lặp vô hạn ở event bị deny.
+
+Event chỉ mang ref/identity; nội dung thật vẫn phải đọc lại bằng REST theo quyền hiện hành.
+"""
+
+import base64
+import binascii
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from governance.auth.actions import Action, ResourceType
+from governance.auth.context import ExecutionContext
+from persistence import outbox
+from task_services.platform import Denied, PlatformServices
+
+CURSOR_VERSION = "cai-stream-v1"
+_CURSOR_SEPARATOR = "|"
+
+AudienceKind = Literal["conversation", "user"]
+
+
+@dataclass(frozen=True)
+class EventAccess:
+    """Quyền cần có để *thấy* một loại event; phải khớp quyền đọc view tương ứng ở REST.
+
+    `action = None` nghĩa là chỉ cần đúng recipient, đúng như GET /notifications hiện tại.
+    Stream không được lỏng hơn REST, và cũng không nên chặt hơn (sẽ giấu event mà viewer đọc được).
+    """
+
+    audience_kind: AudienceKind
+    action: tuple[Action, ResourceType] | None = None
+
+
+# Audience của event nằm ở cột `audience`: {"conversation_id": ...} hoặc {"user_ids": [...]}.
+EVENT_ACCESS: dict[str, EventAccess] = {
+    "message.created": EventAccess("conversation"),
+    "request.status_changed": EventAccess("conversation"),
+    "run.status_changed": EventAccess("conversation"),
+    "assignment.completed": EventAccess("conversation"),
+    "approval.requested": EventAccess("user", (Action.APPROVAL_READ, ResourceType.APPROVAL)),
+    "approval.decided": EventAccess("user", (Action.APPROVAL_READ, ResourceType.APPROVAL)),
+    "handoff.status_changed": EventAccess("user", (Action.HANDOFF_READ, ResourceType.HANDOFF)),
+    "task.created": EventAccess("user", (Action.TASK_READ, ResourceType.TASK)),
+    "task.status_changed": EventAccess("user", (Action.TASK_READ, ResourceType.TASK)),
+    "notification.created": EventAccess("user"),
+}
+
+
+# --- Phần thuần: cursor và audience ---
+
+
+def encode_cursor(*, org_id: str, viewer_id: str, delivery_seq: int) -> str:
+    """Cursor opaque với FE nhưng server đọc được; không ký vì cursor không cấp quyền gì."""
+    raw = _CURSOR_SEPARATOR.join((CURSOR_VERSION, org_id, viewer_id, str(delivery_seq)))
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def decode_cursor(cursor: str, *, org_id: str, viewer_id: str) -> int | None:
+    """delivery_seq của cursor, hoặc None khi cursor hỏng/không thuộc viewer này."""
+    if not cursor:
+        return None
+    padding = "=" * (-len(cursor) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(cursor + padding).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+    parts = raw.split(_CURSOR_SEPARATOR)
+    if len(parts) != 4:
+        return None
+    version, cursor_org, cursor_viewer, seq = parts
+    if version != CURSOR_VERSION or cursor_org != org_id or cursor_viewer != viewer_id:
+        return None
+    if not seq.isdigit():
+        return None
+    return int(seq)
+
+
+def audience_subject(
+    audience: Mapping[str, Any] | None, *, viewer_id: str
+) -> tuple[AudienceKind, str] | None:
+    """Viewer nằm trong audience nào; None nghĩa là không thuộc audience (deny, fail closed)."""
+    if not isinstance(audience, Mapping):
+        return None
+    conversation_id = audience.get("conversation_id")
+    user_ids = audience.get("user_ids")
+    if isinstance(conversation_id, str) and conversation_id and user_ids is None:
+        return ("conversation", conversation_id)
+    if isinstance(user_ids, list) and conversation_id is None:
+        return ("user", viewer_id) if viewer_id in user_ids else None
+    return None
+
+
+@dataclass(frozen=True)
+class StartDecision:
+    """Quyết định thuần cho lúc subscribe: bắt đầu từ seq nào và có phải reset không."""
+
+    delivery_seq: int
+    reset_required: bool
+
+
+def start_decision(
+    raw_cursor: str | None,
+    *,
+    org_id: str,
+    viewer_id: str,
+    head_seq: int,
+    expired_below_seq: int,
+) -> StartDecision:
+    """Bootstrap (không cursor) bắt đầu ở head; cursor lạ/quá hạn/vượt head → reset_required."""
+    if raw_cursor is None:
+        return StartDecision(head_seq, reset_required=False)
+    seq = decode_cursor(raw_cursor, org_id=org_id, viewer_id=viewer_id)
+    if seq is None or seq > head_seq or seq < expired_below_seq:
+        return StartDecision(head_seq, reset_required=True)
+    return StartDecision(seq, reset_required=False)
+
+
+# --- Phần cần DB/policy ---
+
+
+@dataclass(frozen=True)
+class VisibleEvent:
+    delivery_seq: int
+    cursor: str
+    row: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class StreamStart:
+    cursor: str
+    delivery_seq: int
+    reset_required: bool
+
+
+@dataclass(frozen=True)
+class StreamBatch:
+    events: list[VisibleEvent]
+    cursor: str
+    delivery_seq: int
+
+
+class StreamService:
+    """Trả event mà viewer hiện tại được phép thấy, kèm cursor mới."""
+
+    def __init__(self, services: PlatformServices, *, retention: timedelta) -> None:
+        self._services = services
+        self._engine = services.engine
+        self._retention = retention
+
+    def start(self, verified_user_id: str, raw_cursor: str | None) -> StreamStart:
+        context = self._services.viewer(verified_user_id)
+        decision = start_decision(
+            raw_cursor,
+            org_id=context.org_id,
+            viewer_id=verified_user_id,
+            head_seq=outbox.stream_head(self._engine, org_id=context.org_id),
+            expired_below_seq=outbox.expired_below(
+                self._engine, org_id=context.org_id, cutoff=datetime.now(UTC) - self._retention
+            ),
+        )
+        return StreamStart(
+            cursor=encode_cursor(
+                org_id=context.org_id, viewer_id=verified_user_id, delivery_seq=decision.delivery_seq
+            ),
+            delivery_seq=decision.delivery_seq,
+            reset_required=decision.reset_required,
+        )
+
+    def next_batch(self, verified_user_id: str, *, after_seq: int, limit: int) -> StreamBatch:
+        """Kiểm lại danh tính và quyền mỗi lô: quyền bị thu hồi có hiệu lực ngay ở lô kế tiếp."""
+        context = self._services.viewer(verified_user_id)
+        rows = outbox.read_after(
+            self._engine, org_id=context.org_id, after_seq=after_seq, limit=limit
+        )
+        visible: list[VisibleEvent] = []
+        cursor_seq = after_seq
+        for row in rows:
+            cursor_seq = int(row.delivery_seq)
+            if not self._permits(context, verified_user_id, row):
+                continue  # event của người khác/đã mất quyền: không lộ cả metadata
+            visible.append(
+                VisibleEvent(
+                    delivery_seq=cursor_seq,
+                    cursor=encode_cursor(
+                        org_id=context.org_id, viewer_id=verified_user_id, delivery_seq=cursor_seq
+                    ),
+                    row=dict(row._mapping),
+                )
+            )
+        return StreamBatch(
+            events=visible,
+            cursor=encode_cursor(
+                org_id=context.org_id, viewer_id=verified_user_id, delivery_seq=cursor_seq
+            ),
+            delivery_seq=cursor_seq,
+        )
+
+    def _permits(self, context: ExecutionContext, viewer_id: str, row: Any) -> bool:
+        access = EVENT_ACCESS.get(row.event_type)
+        if access is None:
+            return False  # event_type lạ: deny, không đoán quyền
+        subject = audience_subject(row.audience, viewer_id=viewer_id)
+        if subject is None or subject[0] != access.audience_kind:
+            return False
+        kind, reference = subject
+        if kind == "conversation":
+            return self._services.is_conversation_member(context.org_id, reference, viewer_id)
+        if access.action is None:
+            return True  # recipient là chính viewer; tương đương GET /notifications
+        action, resource_type = access.action
+        try:
+            self._services.authorize(context, action, resource_type, reference)
+        except Denied:
+            return False
+        return True

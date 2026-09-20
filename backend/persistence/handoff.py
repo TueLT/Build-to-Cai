@@ -80,6 +80,7 @@ class PgHandoffPort:
 
             task_id, notification_id = _new_id("task"), _new_id("ntf")
             payload = request.payload
+            notification_seq = self._next_notification_seq(conn, org_id, request.recipient_ref)
             conn.execute(
                 insert(tasks).values(
                     task_id=task_id,
@@ -97,7 +98,7 @@ class PgHandoffPort:
                     notification_id=notification_id,
                     org_id=org_id,
                     recipient_id=request.recipient_ref,
-                    sequence=self._next_notification_seq(conn, org_id, request.recipient_ref),
+                    sequence=notification_seq,
                     kind="task.assigned",
                     target_ref=task_id,
                     summary=payload.title,
@@ -133,7 +134,8 @@ class PgHandoffPort:
                 aggregate_type="notification",
                 aggregate_id=notification_id,
                 event_type="notification.created",
-                payload={"notification_id": notification_id},
+                # notification dùng sequence thay aggregate_version trên wire (Spec 004 §5).
+                payload={"notification_id": notification_id, "sequence": notification_seq},
                 audience={"user_ids": [request.recipient_ref]},
                 correlation_id=correlation,
             )
