@@ -23,6 +23,7 @@ class RunRecord(BaseModel):
 
     run_id: str
     org_id: str
+    initiator_id: str
     agent_id: str
     objective: str
     scope_ref: str
@@ -80,6 +81,16 @@ class AssignmentStore(Protocol):
         ...
 
 
+class ProposalRecorder(Protocol):
+    """Ghi proposal bền cho governance trước khi run chờ approval (Spec 003 §5).
+
+    Idempotent theo (proposal_id, revision). Decision của human do tầng API ghi cùng identity
+    đã xác thực rồi mới gọi Coordinator.decide; orchestrator không tự nhận ai là approver.
+    """
+
+    def record_proposal(self, run: RunRecord, proposal: dict[str, Any]) -> None: ...
+
+
 class InvalidRunState(Exception):
     pass
 
@@ -107,6 +118,7 @@ class Coordinator:
         specialist_graphs: Mapping[str, Any],
         runs: RunStore,
         assignments: AssignmentStore,
+        proposals: ProposalRecorder | None = None,
         new_id: Callable[[str], str] = _new_id,
     ) -> None:
         self._agent_id = coordinator_agent_id
@@ -114,6 +126,7 @@ class Coordinator:
         self._specialists = dict(specialist_graphs)
         self._runs = runs
         self._assignments = assignments
+        self._proposals = proposals
         self._new_id = new_id
 
     # --- Parent run ---
@@ -122,6 +135,7 @@ class Coordinator:
         self,
         *,
         org_id: str,
+        initiator_id: str,
         objective: str,
         scope_ref: str,
         input_refs: list[str] | None = None,
@@ -131,6 +145,7 @@ class Coordinator:
             RunRecord(
                 run_id=self._new_id("run"),
                 org_id=org_id,
+                initiator_id=initiator_id,
                 agent_id=self._agent_id,
                 objective=objective,
                 scope_ref=scope_ref,
@@ -198,6 +213,7 @@ class Coordinator:
             RunRecord(
                 run_id=assignment.child_run_id,
                 org_id=assignment.org_id,
+                initiator_id=parent.initiator_id,  # child không đổi initiator (Spec 005 §2)
                 agent_id=assignment.target_agent_id,
                 objective=assignment.objective,
                 scope_ref=assignment.allowed_scope_ref,
@@ -270,6 +286,8 @@ class Coordinator:
                 return self._runs.update(run_id, status="waiting_children")
             if wait["wait"] == WAIT_HUMAN:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
+                if self._proposals is not None:
+                    self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 return self._runs.update(
                     run_id, status="waiting_human", wait_reason=wait["wait_reason"], proposal=wait["proposal"]
                 )

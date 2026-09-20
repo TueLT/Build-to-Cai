@@ -1,0 +1,24 @@
+# PostgreSQL + pgvector cho phát triển local (ADR 005). Chỉ dùng máy dev; không phải cấu hình deployment.
+# Cổng host 5433 để không đụng PostgreSQL cài sẵn trên máy (thường chiếm 5432).
+name: cai-local
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.6-pg17-bookworm
+    environment:
+      POSTGRES_USER: cai
+      POSTGRES_PASSWORD: cai-local-only
+      POSTGRES_DB: cai
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - cai-pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cai -d cai"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  cai-pgdata:

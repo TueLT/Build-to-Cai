@@ -48,6 +48,7 @@ from harness.runtime.types import (
 COORDINATOR = "FIXTURE_coordinator"
 SHAREPOINT = "FIXTURE_sharepoint_specialist"
 KB = "FIXTURE_kb_specialist"
+FIXTURE_INITIATOR = "FIXTURE_user_ops"
 ORG = "FIXTURE_org"
 
 # --- FIXTURE (mock) ---
@@ -330,7 +331,17 @@ class Harness:
     journal: list[str] = field(default_factory=list)
 
 
-def make_harness(overrides: dict[tuple[str, str], Callable] | None = None, handoff: FakeHandoffPort | None = None):
+def make_harness(
+    overrides: dict[tuple[str, str], Callable] | None = None,
+    handoff: FakeHandoffPort | None = None,
+    *,
+    runs: Any = None,
+    assignments: Any = None,
+    checkpointer: Any = None,
+    proposals: Any = None,
+    new_id: Callable[[str], str] | None = None,
+):
+    """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
     script = {
         (COORDINATOR, "plan"): plan_delegate,
@@ -341,14 +352,15 @@ def make_harness(overrides: dict[tuple[str, str], Callable] | None = None, hando
         (KB, "act"): kb_act,
     } | (overrides or {})
     model = FakeModel(journal, script)
-    checkpointer = InMemorySaver()
+    checkpointer = checkpointer if checkpointer is not None else InMemorySaver()
     handoff = handoff or FakeHandoffPort()
     coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
     specialists = {
         SHAREPOINT: build_specialist_graph(model=model, metrics=FakeMetricsPort(), checkpointer=checkpointer),
         KB: build_specialist_graph(model=model, knowledge=FakeKnowledgePort(), checkpointer=checkpointer),
     }
-    runs, assignments = FakeRunStore(journal), FakeAssignmentStore(journal)
+    runs = runs if runs is not None else FakeRunStore(journal)
+    assignments = assignments if assignments is not None else FakeAssignmentStore(journal)
     counter = iter(range(1, 1000))
     coordinator = Coordinator(
         coordinator_agent_id=COORDINATOR,
@@ -356,14 +368,20 @@ def make_harness(overrides: dict[tuple[str, str], Callable] | None = None, hando
         specialist_graphs=specialists,
         runs=runs,
         assignments=assignments,
-        new_id=lambda prefix: f"{prefix}_{next(counter)}",
+        proposals=proposals,
+        new_id=new_id or (lambda prefix: f"{prefix}_{next(counter)}"),
     )
     return Harness(coordinator, checkpointer, model, handoff, runs, assignments, coordinator_graph, specialists, journal)
 
 
 def start(h: Harness) -> RunRecord:
     return h.coordinator.start_run(
-        org_id=ORG, objective="FIXTURE điều tra", scope_ref="FIXTURE_scope", input_refs=["FIXTURE_alert"], task_id="FIXTURE_task"
+        org_id=ORG,
+        initiator_id=FIXTURE_INITIATOR,
+        objective="FIXTURE điều tra",
+        scope_ref="FIXTURE_scope",
+        input_refs=["FIXTURE_alert"],
+        task_id="FIXTURE_task",
     )
 
 

@@ -1,17 +1,9 @@
 """Record approval đã resolve mà gate và ApprovalStore dùng chung (Spec 003 §2, Spec 005 §4)."""
 
-from enum import StrEnum
-
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from domain.approval import ProposalStatus  # noqa: F401  (nguồn chung, re-export)
 from governance.auth.context import ConcreteId
-
-
-class ProposalStatus(StrEnum):
-    PENDING = "pending"
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    SUPERSEDED = "superseded"
 
 
 class ProposalRecord(BaseModel):
