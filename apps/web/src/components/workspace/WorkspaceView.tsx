@@ -1,68 +1,60 @@
 import React, { useState } from 'react';
-import { Agent, TaskItem } from '../../types/cai-workspace';
+import { ApiError, TaskView } from '../../api/client';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
-import { PixelMascotAvatar } from './PixelMascotSvgNode';
+import { AnalyticsChartWidget } from './AnalyticsChartWidget';
+import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { MockDataBadge, MockDataNotice } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
-import {
-  Sparkles,
-  ArrowRight,
-  ShieldCheck,
-  HelpCircle,
-  CheckCircle2,
-  Send,
-  MessageSquare,
-  Clock,
-  ChevronRight,
-} from 'lucide';
+import { Sparkles, ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 
 interface WorkspaceViewProps {
-  agents: Agent[];
-  tasks: TaskItem[];
+  /** Task thật từ GET /api/v1/tasks. */
+  tasks: TaskView[];
+  tasksLoading: boolean;
+  tasksError: ApiError | null;
+  onReloadTasks: () => void;
   selectedAgentId: string | null;
   theme?: 'light' | 'dark';
+  sending: boolean;
   onSelectAgent: (id: string) => void;
-  onSelectTask: (task: TaskItem) => void;
-  onApproveTask?: (taskId: string) => void;
+  onSelectTask: (task: TaskView) => void;
   onViewAllTasks: () => void;
   onAssignWork: (prompt: string) => void;
 }
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
-  agents,
   tasks,
+  tasksLoading,
+  tasksError,
+  onReloadTasks,
   selectedAgentId,
   theme,
+  sending,
   onSelectAgent,
   onSelectTask,
-  onApproveTask,
   onViewAllTasks,
   onAssignWork,
 }) => {
   const [promptText, setPromptText] = useState('');
 
-  // Lọc các công việc cần phê duyệt hoặc cần chỉ đạo từ người dùng
-  const pendingTasks = tasks.filter((t) => t.approval || t.status === 'review' || t.input);
+  // "Cần xử lý" theo contract: task chưa ai nhận (open) hoặc đang chờ người/quyền (waiting).
+  const pendingTasks = tasks.filter((task) => task.status === 'open' || task.status === 'waiting');
 
-  const getAgent = (agentId: string) => {
-    return agents.find((a) => a.id === agentId || a.alias === agentId);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!promptText.trim()) return;
-    onAssignWork(promptText);
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!promptText.trim() || sending) return;
+    onAssignWork(promptText.trim());
     setPromptText('');
-  };
-
-  const handleSuggestionClick = (suggestion: string) => {
-    setPromptText(suggestion);
-    onAssignWork(suggestion);
   };
 
   return (
     <div className="w-full h-full relative overflow-y-auto bg-[var(--background)] flex flex-col items-center justify-start p-3 sm:p-6 select-none space-y-6 pb-28">
-      {/* 1. Phần Sơ đồ kiến trúc 3 tầng Mascot (1-3-6) */}
-      <div className="w-full max-w-5xl flex flex-col items-center">
+      <div className="w-full max-w-5xl flex flex-col items-center space-y-2">
+        <MockDataNotice className="w-full">
+          Sơ đồ đội tác tử, mascot và cấp bậc bên dưới là <strong>dữ liệu mô phỏng</strong>:{' '}
+          <span className="mono">GET /api/v1/agents</span> còn trả 501 nên chưa có danh sách tác tử thật.
+        </MockDataNotice>
         <div className="w-full">
           <MultiAgentArchitectureDiagram
             onSelectAgent={onSelectAgent}
@@ -72,7 +64,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Phần Các việc cần Approve bên Task/Work */}
       <div className="w-full max-w-5xl flex flex-col space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2.5">
@@ -81,9 +72,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
             </span>
             <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase flex items-center gap-2">
-              <span>Việc cần phê duyệt & xử lý</span>
+              <span>Việc cần xử lý</span>
               <span className="text-xs normal-case font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                {pendingTasks.length} nhiệm vụ chờ
+                {pendingTasks.length} task
               </span>
             </h2>
           </div>
@@ -98,148 +89,107 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </button>
         </div>
 
-        {/* Danh sách các thẻ công việc cần duyệt */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {pendingTasks.length > 0 ? (
-            pendingTasks.map((task) => {
-              const assignedAgent = getAgent(task.agent);
+        {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
+        {tasksLoading && <ApiLoading label="Đang tải task từ API…" />}
 
-              return (
+        {!tasksLoading && !tasksError && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {pendingTasks.length > 0 ? (
+              pendingTasks.map((task) => (
                 <div
-                  key={task.id}
-                  className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-3 relative group"
+                  key={task.task_id}
+                  className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-3"
                 >
-                  {/* Card Header: Huy hiệu loại việc & Thời gian */}
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 ${
-                        task.approval
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50'
-                          : 'bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50'
-                      }`}
-                    >
-                      <MorphIcon
-                        icon={task.approval ? ShieldCheck : HelpCircle}
-                        size={13}
-                      />
-                      <span>{task.approval ? 'Chờ duyệt xuất bản' : 'Cần chỉ đạo quyết định'}</span>
+                    <span className={`status ${TASK_STATUS_TONE[task.status]}`}>
+                      <span className="dot" />
+                      <span>{TASK_STATUS_LABEL[task.status]}</span>
                     </span>
-
-                    <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1">
-                      <MorphIcon icon={Clock} size={12} />
-                      <span>{task.date}</span>
+                    <span className="text-[11px] text-[var(--muted-foreground)] mono">
+                      v{task.version}
                     </span>
                   </div>
 
-                  {/* Card Body: Tiêu đề, Tác tử phụ trách & Mô tả */}
                   <div className="space-y-1.5">
                     <h3
                       onClick={() => onSelectTask(task)}
-                      className="text-sm font-semibold text-[var(--foreground)] hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors leading-snug line-clamp-1"
+                      className="text-sm font-semibold text-[var(--foreground)] hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors leading-snug line-clamp-2"
                     >
-                      [{task.id}] {task.title}
+                      {task.objective}
                     </h3>
-                    <p className="text-xs text-[var(--muted-foreground)] line-clamp-2 leading-relaxed">
-                      {task.summary}
-                    </p>
+                    <p className="text-[11px] text-[var(--muted-foreground)] mono">{task.task_id}</p>
                   </div>
 
-                  {/* Card Footer: Tác tử xử lý & Các nút hành động */}
                   <div className="pt-2.5 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {assignedAgent?.scheme ? (
-                        <PixelMascotAvatar
-                          frame={assignedAgent.frame || 'idle'}
-                          scheme={assignedAgent.scheme}
-                          size={24}
-                          className="flex-none"
-                        />
-                      ) : (
-                        <div className="w-6 h-6 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-[10px] flex-none">
-                          {(assignedAgent?.name || task.agent).slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-                      <span className="text-xs font-medium text-[var(--foreground)] truncate">
-                        {assignedAgent?.name || task.agent}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-none">
-                      <button
-                        type="button"
-                        onClick={() => onSelectTask(task)}
-                        className="btn ghost !h-7 !px-2.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                      >
-                        <span>Chi tiết</span>
-                      </button>
-
-                      {task.approval && onApproveTask && (
-                        <button
-                          type="button"
-                          onClick={() => onApproveTask(task.id)}
-                          className="btn primary !h-7 !px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white border-transparent font-medium shadow-xs inline-flex items-center gap-1"
-                        >
-                          <MorphIcon icon={CheckCircle2} size={13} />
-                          <span>Duyệt</span>
-                        </button>
-                      )}
-
-                      {task.input && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectTask(task)}
-                          className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1"
-                        >
-                          <span>Chỉ đạo</span>
-                          <MorphIcon icon={ChevronRight} size={13} />
-                        </button>
-                      )}
-                    </div>
+                    <span className="text-xs text-[var(--muted-foreground)] truncate">
+                      Người nhận: <span className="mono">{task.assignee_ref}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTask(task)}
+                      className="btn ghost !h-7 !px-2.5 text-xs inline-flex items-center gap-1"
+                    >
+                      <span>Chi tiết</span>
+                      <MorphIcon icon={ChevronRight} size={13} />
+                    </button>
                   </div>
                 </div>
-              );
-            })
-          ) : (
-            <div className="col-span-full rounded-xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] p-6 text-center flex flex-col items-center justify-center space-y-1.5">
-              <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <MorphIcon icon={CheckCircle2} size={20} />
+              ))
+            ) : (
+              <div className="col-span-full rounded-xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] p-6 text-center flex flex-col items-center justify-center space-y-1.5">
+                <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <MorphIcon icon={CheckCircle2} size={20} />
+                </div>
+                <strong className="text-sm font-semibold text-[var(--foreground)]">
+                  Không có task nào đang chờ
+                </strong>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  API không trả task nào ở trạng thái chờ cho danh tính hiện tại.
+                </p>
               </div>
-              <strong className="text-sm font-semibold text-[var(--foreground)]">
-                Tất cả công việc đã được xử lý xong!
-              </strong>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                Không có yêu cầu phê duyệt hoặc chỉ đạo nào đang chờ xử lý lúc này.
-              </p>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
+
+        <p className="text-[11px] text-[var(--muted-foreground)]">
+          Phiếu duyệt gắn với proposal của run, không gắn trực tiếp vào task: mở từ hội thoại khi run
+          dừng ở trạng thái chờ duyệt.
+        </p>
       </div>
 
-      {/* 3. Phần Chat để gọi AI ở dưới */}
+      {/* Widget số liệu: giữ nguyên giao diện mockup, chưa có route analytics nên dữ liệu là mô phỏng. */}
+      <div className="w-full max-w-5xl flex flex-col space-y-2">
+        <div className="flex items-center gap-2 px-1">
+          <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
+            Biểu đồ số liệu
+          </h2>
+          <MockDataBadge reason="Chưa có route analytics trong contracts/openapi.json." />
+        </div>
+        <AnalyticsChartWidget theme={theme} />
+      </div>
+
       <div className="w-full max-w-5xl flex flex-col space-y-2.5 pt-1">
-        {/* Thanh gợi ý prompt nhanh */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs no-scrollbar">
           <span className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase flex items-center gap-1 flex-none">
             <MorphIcon icon={Sparkles} size={13} className="text-blue-500" />
-            Gợi ý gọi AI:
+            Gợi ý:
           </span>
           {[
-            'Phân tích tăng trưởng doanh số & người dùng',
-            'So sánh tính năng & chi phí các giải pháp',
-            'Phát lệnh truyền thư điều phối tuần mới',
-          ].map((suggestion, idx) => (
+            'Số tài xế không hoạt động tuần này thế nào?',
+            'Tổng hợp bằng chứng cho biến động tuần qua',
+          ].map((suggestion) => (
             <button
-              key={idx}
+              key={suggestion}
               type="button"
-              onClick={() => handleSuggestionClick(suggestion)}
-              className="px-3 py-1 rounded-full text-xs font-medium bg-slate-100 hover:bg-blue-50 hover:text-blue-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[var(--foreground)] border border-slate-200/80 dark:border-zinc-700/80 transition-all flex-none"
+              onClick={() => onAssignWork(suggestion)}
+              disabled={sending}
+              className="px-3 py-1 rounded-full text-xs font-medium bg-slate-100 hover:bg-blue-50 hover:text-blue-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[var(--foreground)] border border-slate-200/80 dark:border-zinc-700/80 transition-all flex-none disabled:opacity-40"
             >
               {suggestion}
             </button>
           ))}
         </div>
 
-        {/* Khung chat và gõ lệnh gọi AI */}
         <form
           onSubmit={handleSubmit}
           className="w-full rounded-2xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] shadow-md p-2 sm:p-2.5 flex items-center gap-2 focus-within:ring-2 focus-within:ring-blue-500/40 transition-all"
@@ -251,17 +201,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <input
             id="workspace-chat-prompt"
             value={promptText}
-            onChange={(e) => setPromptText(e.target.value)}
-            placeholder="Nhập yêu cầu để trò chuyện hoặc gọi đội ngũ tác tử AI thực thi..."
+            onChange={(event) => setPromptText(event.target.value)}
+            aria-label="Nội dung giao việc"
+            placeholder="Nhập yêu cầu để gửi cho đội tác tử (tạo hội thoại thật và gửi message)…"
             className="text-sm flex-1 bg-transparent border-none outline-none py-1.5 px-2 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
 
           <button
             type="submit"
-            disabled={!promptText.trim()}
+            disabled={!promptText.trim() || sending}
             className="btn primary !rounded-xl !h-9 !px-4 text-xs flex items-center gap-1.5 flex-none font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <span>Giao việc / Gửi lệnh</span>
+            <span>{sending ? 'Đang gửi…' : 'Giao việc / Gửi lệnh'}</span>
             <MorphIcon icon={Send} size={13} />
           </button>
         </form>

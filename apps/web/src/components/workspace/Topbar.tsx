@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavPage, TaskItem, Agent } from '../../types/cai-workspace';
+import { NavPage } from '../../types/cai-workspace';
+import { ApiError, NotificationView } from '../../api/client';
+import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
 import {
   Sun,
@@ -8,8 +10,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Bell,
-  ShieldAlert,
-  HelpCircle,
   CheckCircle2,
   Clock,
   ArrowRight,
@@ -23,10 +23,13 @@ interface TopbarProps {
   onToggleTheme: () => void;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
-  notificationCount?: number;
-  tasks?: TaskItem[];
-  agents?: Agent[];
-  onSelectTask?: (task: TaskItem) => void;
+  /** Dữ liệu thật từ GET /api/v1/notifications (recipient resolve từ X-Dev-User). */
+  notifications: NotificationView[];
+  notificationsLoading: boolean;
+  notificationsError: ApiError | null;
+  onReloadNotifications: () => void;
+  onMarkNotificationRead: (notificationId: string) => void;
+  onOpenNotificationTarget: (notification: NotificationView) => void;
   onViewAllTasks?: () => void;
 }
 
@@ -36,10 +39,12 @@ export const Topbar: React.FC<TopbarProps> = ({
   onToggleTheme,
   isInspectorOpen,
   onToggleInspector,
-  notificationCount,
-  tasks = [],
-  agents = [],
-  onSelectTask,
+  notifications,
+  notificationsLoading,
+  notificationsError,
+  onReloadNotifications,
+  onMarkNotificationRead,
+  onOpenNotificationTarget,
   onViewAllTasks,
 }) => {
   const { t, i18n } = useTranslation();
@@ -94,11 +99,8 @@ export const Topbar: React.FC<TopbarProps> = ({
     defaultValue: pageTitles[currentPage],
   });
 
-  // Calculate notifications list: pending attention tasks first, then recent tasks
-  const pendingTasks = tasks.filter((t) => t.approval || t.input);
-  const otherTasks = tasks.filter((t) => !t.approval && !t.input).slice(0, 3);
-  const notificationList = tasks.length > 0 ? [...pendingTasks, ...otherTasks] : [];
-  const effectiveCount = notificationCount !== undefined ? notificationCount : pendingTasks.length;
+  // Đếm theo thông báo chưa đọc thật (read_at == null), không suy từ dữ liệu mô phỏng.
+  const unreadCount = notifications.filter((item) => !item.read_at).length;
 
   return (
     <header className="topbar">
@@ -121,9 +123,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             aria-expanded={isNotificationsOpen}
           >
             <MorphIcon icon={Bell} size={16} />
-            {effectiveCount > 0 && (
-              <span className="bell-count">{effectiveCount}</span>
-            )}
+            {unreadCount > 0 && <span className="bell-count">{unreadCount}</span>}
           </button>
 
           {/* Popup Panel */}
@@ -140,12 +140,20 @@ export const Topbar: React.FC<TopbarProps> = ({
                   <span className="font-semibold text-sm text-[var(--foreground)]">
                     {t('common.notifications', 'Thông báo')}
                   </span>
-                  {effectiveCount > 0 && (
+                  {unreadCount > 0 && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
-                      {effectiveCount} {isVi ? 'cần chú ý' : 'needs attention'}
+                      {unreadCount} {isVi ? 'chưa đọc' : 'unread'}
                     </span>
                   )}
                 </div>
+                <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onReloadNotifications}
+                  className="p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer text-[11px] px-2"
+                >
+                  {isVi ? 'Tải lại' : 'Reload'}
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
@@ -154,85 +162,76 @@ export const Topbar: React.FC<TopbarProps> = ({
                 >
                   <MorphIcon icon={X} size={14} />
                 </button>
+                </div>
               </div>
 
-              {/* Notifications List */}
+              {/* Danh sách thông báo thật */}
               <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border)]">
-                {notificationList.length > 0 ? (
-                  notificationList.map((task) => {
-                    const isApproval = task.approval;
-                    const isInput = task.input;
-                    const isDone = task.status === 'done';
-                    const agentName = agents.find((a) => a.id === task.agent)?.name || task.agent;
-
-                    return (
-                      <div
-                        key={task.id}
-                        onClick={() => {
-                          onSelectTask?.(task);
-                          setIsNotificationsOpen(false);
-                        }}
-                        className="p-3 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors flex items-start gap-3 text-left group"
-                      >
-                        <div className="mt-0.5 flex-none">
-                          {isApproval ? (
-                            <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--amber-soft)] dark:bg-[var(--amber)]/20 text-[var(--amber)]">
-                              <MorphIcon icon={ShieldAlert} size={14} />
-                            </span>
-                          ) : isInput ? (
-                            <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--blue-soft)] dark:bg-[var(--blue)]/20 text-[var(--blue)]">
-                              <MorphIcon icon={HelpCircle} size={14} />
-                            </span>
-                          ) : isDone ? (
-                            <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--green-soft)] dark:bg-[var(--green)]/20 text-[var(--green)]">
-                              <MorphIcon icon={CheckCircle2} size={14} />
-                            </span>
-                          ) : (
-                            <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--secondary)] text-[var(--muted-foreground)]">
-                              <MorphIcon icon={Clock} size={14} />
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <span className="text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
-                              {task.title}
-                            </span>
-                            <span className="text-[10px] text-[var(--muted-foreground)] flex-none">
-                              {task.date}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-1 mb-1">
-                            {task.step}
-                          </p>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--secondary)] text-[var(--foreground)] font-medium border border-[var(--border)]">
-                              {agentName}
-                            </span>
-                            {isApproval && (
-                              <span className="text-[10px] font-medium text-[var(--amber)]">
-                                {isVi ? 'Yêu cầu phê duyệt' : 'Requires approval'}
-                              </span>
-                            )}
-                            {isInput && (
-                              <span className="text-[10px] font-medium text-[var(--blue)]">
-                                {isVi ? 'Cần nhập thông tin' : 'Input needed'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                {notificationsError && (
+                  <div className="p-3">
+                    <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />
+                  </div>
+                )}
+                {notificationsLoading && <ApiLoading label="Đang tải thông báo…" />}
+                {!notificationsLoading && !notificationsError && notifications.length > 0 &&
+                  notifications.map((item) => (
+                    <div
+                      key={item.notification_id}
+                      onClick={() => {
+                        onOpenNotificationTarget(item);
+                        setIsNotificationsOpen(false);
+                      }}
+                      className="p-3 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors flex items-start gap-3 text-left group"
+                    >
+                      <div className="mt-0.5 flex-none">
+                        <span
+                          className={`flex items-center justify-center w-7 h-7 rounded-lg ${
+                            item.read_at
+                              ? 'bg-[var(--green-soft)] dark:bg-[var(--green)]/20 text-[var(--green)]'
+                              : 'bg-[var(--amber-soft)] dark:bg-[var(--amber)]/20 text-[var(--amber)]'
+                          }`}
+                        >
+                          <MorphIcon icon={item.read_at ? CheckCircle2 : Clock} size={14} />
+                        </span>
                       </div>
-                    );
-                  })
-                ) : (
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1 mb-0.5">
+                          <span className="text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
+                            {item.summary}
+                          </span>
+                          <span className="text-[10px] text-[var(--muted-foreground)] flex-none mono">
+                            #{item.sequence}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-1 mb-1 mono">
+                          {item.kind} · {item.target_ref}
+                        </p>
+                        {!item.read_at && (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onMarkNotificationRead(item.notification_id);
+                            }}
+                            className="text-[10px] font-medium text-[var(--blue)] hover:underline"
+                          >
+                            {isVi ? 'Đánh dấu đã đọc' : 'Mark as read'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                {!notificationsLoading && !notificationsError && notifications.length === 0 && (
                   <div className="p-8 text-center text-[var(--muted-foreground)] text-xs">
                     <MorphIcon icon={Bell} size={28} className="mx-auto mb-2 opacity-40" />
                     <p className="font-medium text-[var(--foreground)]">
-                      {isVi ? 'Không có thông báo mới' : 'No notifications'}
+                      {isVi ? 'Không có thông báo' : 'No notifications'}
                     </p>
                     <p className="text-[11px] mt-1 text-[var(--muted-foreground)]">
-                      {isVi ? 'Các cập nhật và phê duyệt sẽ xuất hiện tại đây' : 'Updates and approvals will appear here'}
+                      {isVi
+                        ? 'API chưa trả thông báo nào cho danh tính hiện tại'
+                        : 'The API returned no notifications for this identity'}
                     </p>
                   </div>
                 )}

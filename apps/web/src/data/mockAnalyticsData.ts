@@ -1,3 +1,10 @@
+/**
+ * DỮ LIỆU MÔ PHỎNG cho widget biểu đồ.
+ *
+ * Contract hiện chưa có route analytics nào (xem contracts/openapi.json), nên các số liệu dưới đây
+ * là số minh họa, KHÔNG phải số thật của hệ thống. Mọi nơi hiển thị phải gắn nhãn "Dữ liệu mô phỏng".
+ */
+
 export interface MonthlyDataPoint {
   month: string;
   sales: number;

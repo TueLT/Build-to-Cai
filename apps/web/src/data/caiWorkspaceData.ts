@@ -1,12 +1,19 @@
-import { Agent, TaskItem, SourceItem, Persona } from '../types/cai-workspace';
+/**
+ * DỮ LIỆU MÔ PHỎNG (MOCK) CÒN LẠI CỦA GIAO DIỆN.
+ *
+ * Toàn bộ nội dung file này KHÔNG đến từ API. Nó chỉ phục vụ các màn chưa có route backend:
+ * danh sách/hồ sơ tác tử, Agent Studio, cây phân cấp, mascot và danh mục công cụ/nguồn tri thức
+ * (`GET /api/v1/agents`, `/routines`, `/conversations` hiện trả 501; không có route analytics/tools).
+ *
+ * Mọi chỗ dùng dữ liệu này phải gắn nhãn "Dữ liệu mô phỏng" trên UI (xem components/common/MockDataBadge).
+ * Khi route tương ứng có thật, xóa phần mock tương ứng thay vì trộn lẫn hai nguồn.
+ *
+ * Danh tính người dùng KHÔNG còn ở đây: xem src/api/identities.ts (header X-Dev-User).
+ */
 
-export const initialPersonas: Record<string, Persona> = {
-  owner: { id: 'owner', name: 'Phong', full: 'Hoang Phong', initials: 'HP', role: 'Owner' },
-  member: { id: 'member', name: 'Minh', full: 'Minh Tran', initials: 'MT', role: 'Member' },
-  reviewer: { id: 'reviewer', name: 'Lan', full: 'Lan Nguyen', initials: 'LN', role: 'Reviewer' },
-};
+import { Agent, TaskItem, SourceItem } from '../types/cai-workspace';
 
-export const initialAgents: Agent[] = [
+export const mockAgents: Agent[] = [
   // --- HỆ THỐNG 10 TÁC TỬ MASCOT ĐA TẦNG (1-3-6) ---
   {
     id: 'master-1',
@@ -344,7 +351,7 @@ export const initialAgents: Agent[] = [
   },
 ];
 
-export const initialTasks: TaskItem[] = [
+export const mockTasks: TaskItem[] = [
   {
     id: 'CAI-104',
     title: 'Prepare the vendor comparison',
@@ -445,7 +452,7 @@ export const initialTasks: TaskItem[] = [
   },
 ];
 
-export const initialSources: Record<string, SourceItem> = {
+export const mockSources: Record<string, SourceItem> = {
   requirements: {
     id: 'requirements',
     name: 'Team requirements',

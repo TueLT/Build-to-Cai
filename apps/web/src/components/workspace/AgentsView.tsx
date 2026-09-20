@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { Search, ChevronRight } from 'lucide';
+import { MockDataNotice } from '../common/MockDataBadge';
 
 interface AgentsViewProps {
   agents: Agent[];
@@ -29,6 +30,13 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ agents, onSelectAgent })
           </p>
         </div>
       </div>
+
+      <MockDataNotice>
+        Danh sách tác tử dưới đây là <strong>dữ liệu mô phỏng</strong>:{' '}
+        <span className="mono">GET /api/v1/agents</span> và{' '}
+        <span className="mono">/agents/&#123;id&#125;/configuration</span> còn trả 501 (Spec 007 chưa
+        triển khai), nên chưa có hồ sơ tác tử thật để hiển thị.
+      </MockDataNotice>
 
       {/* Search */}
       <div className="search-field flex items-center max-w-sm">

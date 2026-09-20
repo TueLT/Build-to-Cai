@@ -1,0 +1,320 @@
+/**
+ * Client REST mỏng cho `/api/v1`.
+ *
+ * - Type lấy từ `schema.d.ts` sinh bằng `npm run gen:types` (nguồn: contracts/openapi.json).
+ *   Không viết lại schema ở FE, không sửa tay file sinh. Bản `openapi-typescript` được pin chính xác
+ *   ở 6.7.6: nhánh 7.x khai peer `typescript@^5.x` trong khi repo đã pin `typescript@7.0.2` nên
+ *   `npm ci` sẽ fail; đổi lên 7.x khi peer range hỗ trợ TypeScript 7.
+ * - Mọi mutation tự gắn `Idempotency-Key` (UUID mới mỗi lần gọi) theo Spec 004 §1.
+ * - Danh tính tạm cho local đi qua header `X-Dev-User` (SSO còn chờ T05); caller phải truyền
+ *   `devUser` rõ ràng để không có state ẩn khi đổi persona.
+ * - Lỗi luôn được parse về `ErrorBody` (code, message, correlation_id, retryable) và ném ra
+ *   `ApiError` có phân biệt 401/403/404/409/503.
+ */
+
+import type { components } from './schema';
+
+type Schemas = components['schemas'];
+
+export type ErrorBody = Schemas['ErrorBody'];
+export type TaskView = Schemas['TaskView'];
+export type TaskPage = Schemas['TaskPage'];
+export type TaskStatus = Schemas['TaskStatus'];
+export type ConversationView = Schemas['ConversationView'];
+export type AcceptedRequest = Schemas['AcceptedRequest'];
+export type RequestView = Schemas['RequestView'];
+export type RequestPage = Schemas['RequestPage'];
+export type RunView = Schemas['RunView'];
+export type RunStatus = Schemas['RunStatus'];
+export type WaitReason = Schemas['WaitReason'];
+export type ApprovalView = Schemas['ApprovalView'];
+export type ProposalStatus = Schemas['ProposalStatus'];
+export type DecisionChoice = Schemas['DecisionChoice'];
+export type DecisionCommand = Schemas['DecisionCommand'];
+export type DecisionReceipt = Schemas['DecisionReceipt'];
+export type HandoffView = Schemas['HandoffView'];
+export type HandoffStatus = Schemas['HandoffStatus'];
+export type NotificationView = Schemas['NotificationView'];
+export type NotificationPage = Schemas['NotificationPage'];
+
+export const API_V1_PREFIX = '/api/v1';
+export const DEV_USER_HEADER = 'X-Dev-User';
+export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
+
+/**
+ * Nhịp polling tạm của FE. `GET /api/v1/stream` (SSE) chưa được triển khai, còn retention,
+ * heartbeat và backoff vẫn nằm ở T08 nên **con số này chưa được chốt**; đổi lại khi có SSE.
+ */
+export const POLL_INTERVAL_MS = 3000;
+
+/** Số lần poll tối đa trước khi UI dừng và hỏi người dùng, để không treo "đang xử lý" vô hạn. */
+export const POLL_MAX_ATTEMPTS = 40;
+
+export type ApiErrorKind =
+  | 'network'
+  | 'unauthenticated'
+  | 'forbidden'
+  | 'not_found'
+  | 'conflict'
+  | 'validation'
+  | 'not_implemented'
+  | 'unavailable'
+  | 'unknown';
+
+function kindForStatus(status: number): ApiErrorKind {
+  switch (status) {
+    case 0:
+      return 'network';
+    case 401:
+      return 'unauthenticated';
+    case 403:
+      return 'forbidden';
+    case 404:
+      return 'not_found';
+    case 409:
+      return 'conflict';
+    case 422:
+      return 'validation';
+    case 501:
+      return 'not_implemented';
+    case 503:
+      return 'unavailable';
+    default:
+      return 'unknown';
+  }
+}
+
+/** Lỗi API đã phân loại; giữ nguyên `correlation_id` để đối chiếu log backend. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly kind: ApiErrorKind;
+  readonly code: string;
+  readonly correlationId: string | null;
+  readonly retryable: boolean;
+
+  constructor(status: number, body: Partial<ErrorBody> & { message: string }) {
+    super(body.message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.kind = kindForStatus(status);
+    this.code = body.code ?? 'unknown';
+    this.correlationId = body.correlation_id ?? null;
+    this.retryable = body.retryable ?? false;
+  }
+}
+
+export function isApiError(value: unknown): value is ApiError {
+  return value instanceof ApiError;
+}
+
+/** Nhãn tiếng Việt cho lỗi; ưu tiên phân loại theo status vì enum `code` chưa được chốt. */
+export function describeApiError(error: ApiError): string {
+  switch (error.kind) {
+    case 'network':
+      return 'Không gọi được API (mất kết nối hoặc API chưa chạy).';
+    case 'unauthenticated':
+      return 'Chưa xác minh được danh tính. Local cần bật CAI_DEV_IDENTITY và gửi X-Dev-User hợp lệ.';
+    case 'forbidden':
+      return 'Không đủ quyền với danh tính đang chọn.';
+    case 'not_found':
+      return 'Không tìm thấy dữ liệu (hoặc danh tính hiện tại không được phép thấy).';
+    case 'conflict':
+      return 'Dữ liệu đã đổi phiên bản ở máy chủ. Hãy tải lại rồi thao tác trên bản mới.';
+    case 'validation':
+      return 'Dữ liệu gửi lên không hợp lệ theo schema.';
+    case 'not_implemented':
+      return 'Route này chưa được backend triển khai.';
+    case 'unavailable':
+      return 'Phụ thuộc chưa sẵn sàng (thường là chưa cấu hình database cho API).';
+    default:
+      return error.message || 'Lỗi không xác định từ API.';
+  }
+}
+
+function newIdempotencyKey(): string {
+  const webCrypto = globalThis.crypto;
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') {
+    return webCrypto.randomUUID();
+  }
+  // Fallback cho môi trường không có Web Crypto; chỉ dùng để dedupe request, không dùng cho bảo mật.
+  return `idem-${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+}
+
+export interface CallOptions {
+  /** Giá trị header X-Dev-User (danh tính tạm cho local). */
+  devUser: string;
+  signal?: AbortSignal;
+}
+
+interface RequestOptions extends CallOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  query?: Record<string, string | number | undefined>;
+}
+
+function buildUrl(path: string, query?: RequestOptions['query']): string {
+  const url = `${API_V1_PREFIX}${path}`;
+  if (!query) return url;
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return qs ? `${url}?${qs}` : url;
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  let body: Partial<ErrorBody> = {};
+  try {
+    const parsed: unknown = await response.json();
+    if (parsed && typeof parsed === 'object') body = parsed as Partial<ErrorBody>;
+  } catch {
+    // Response không phải JSON (ví dụ proxy trả HTML): giữ message mặc định bên dưới.
+  }
+  return new ApiError(response.status, {
+    ...body,
+    message: typeof body.message === 'string' && body.message ? body.message : `HTTP ${response.status}`,
+  });
+}
+
+async function request<T>(path: string, options: RequestOptions): Promise<T> {
+  const method = options.method ?? 'GET';
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    [DEV_USER_HEADER]: options.devUser,
+  };
+  if (method !== 'GET') {
+    headers['Content-Type'] = 'application/json';
+    // Mọi mutation đều phải có Idempotency-Key (Spec 004 §1); thiếu header là 422.
+    headers[IDEMPOTENCY_KEY_HEADER] = newIdempotencyKey();
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, options.query), {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
+    });
+  } catch (error) {
+    // Hủy request là hành vi bình thường của React effect, không phải lỗi API.
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, {
+      code: 'network_error',
+      message: error instanceof Error ? error.message : 'Không gọi được API.',
+      retryable: true,
+    });
+  }
+
+  if (!response.ok) throw await toApiError(response);
+  if (response.status === 204) return undefined as T;
+
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError(response.status, {
+      code: 'invalid_response',
+      message: 'Response không phải JSON hợp lệ.',
+    });
+  }
+}
+
+// --- Tasks ---
+
+export function listTasks(options: CallOptions): Promise<TaskPage> {
+  return request<TaskPage>('/tasks', options);
+}
+
+export function getTask(taskId: string, options: CallOptions): Promise<TaskView> {
+  return request<TaskView>(`/tasks/${encodeURIComponent(taskId)}`, options);
+}
+
+// --- Conversations / messages / requests / runs ---
+
+export function createConversation(targetAgentId: string, options: CallOptions): Promise<ConversationView> {
+  return request<ConversationView>('/conversations', {
+    ...options,
+    method: 'POST',
+    body: { target_agent_id: targetAgentId },
+  });
+}
+
+export function postMessage(
+  conversationId: string,
+  body: { text: string; target_agent_id: string },
+  options: CallOptions
+): Promise<AcceptedRequest> {
+  // 202: backend mới nhận request, chưa có kết quả; FE phải đọc lại request/run để biết trạng thái.
+  return request<AcceptedRequest>(`/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    ...options,
+    method: 'POST',
+    body,
+  });
+}
+
+export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
+  return request<RequestPage>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
+}
+
+export function getRun(runId: string, options: CallOptions): Promise<RunView> {
+  return request<RunView>(`/runs/${encodeURIComponent(runId)}`, options);
+}
+
+// --- Approvals / handoff ---
+
+export function getApproval(proposalId: string, options: CallOptions): Promise<ApprovalView> {
+  return request<ApprovalView>(`/approvals/${encodeURIComponent(proposalId)}`, options);
+}
+
+export function postDecision(
+  proposalId: string,
+  body: DecisionCommand,
+  options: CallOptions
+): Promise<DecisionReceipt> {
+  // 202: decision đã ghi nhận, effect do worker chạy sau nên accepted khác succeeded (Spec 004 §3).
+  return request<DecisionReceipt>(`/approvals/${encodeURIComponent(proposalId)}/decisions`, {
+    ...options,
+    method: 'POST',
+    body,
+  });
+}
+
+export function getHandoff(
+  proposalId: string,
+  revision: number,
+  options: CallOptions
+): Promise<HandoffView> {
+  return request<HandoffView>(`/approvals/${encodeURIComponent(proposalId)}/handoff`, {
+    ...options,
+    query: { revision },
+  });
+}
+
+// --- Notifications ---
+
+export function listNotifications(options: CallOptions): Promise<NotificationPage> {
+  return request<NotificationPage>('/notifications', options);
+}
+
+export function markNotificationRead(
+  notificationId: string,
+  options: CallOptions
+): Promise<NotificationView> {
+  return request<NotificationView>(`/notifications/${encodeURIComponent(notificationId)}/read`, {
+    ...options,
+    method: 'POST',
+    body: {},
+  });
+}
+
+/**
+ * Suy ra proposal_id từ run_id.
+ *
+ * Contract hiện chưa có route liệt kê proposal đang chờ duyệt và `RunView` cũng không trả
+ * `proposal_id`. Quy ước `<run_id>:proposal` lấy từ harness (backend/harness/coordination/graphs.py);
+ * đây là **cách hiểu tạm của FE**, cần thay khi contract có field/route chính thức.
+ */
+export function proposalIdForRun(runId: string): string {
+  return `${runId}:proposal`;
+}
