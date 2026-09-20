@@ -6,7 +6,7 @@ test('React kết nối FastAPI thật qua Vite proxy', async ({ page }) => {
   const response = page.waitForResponse((item) => item.url().endsWith('/api/health'));
   await page.goto('/');
   expect((await response).status()).toBe(200);
-  await expect(page.getByRole('heading', { name: 'Kết nối nền tảng' })).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('API sẵn sàng');
+  // Trạng thái health nằm ở topbar của workspace; neo theo role/aria, không theo nhãn hiển thị.
+  await expect(page.getByRole('status')).toContainText('API sẵn sàng');
   expect(errors).toEqual([]);
 });

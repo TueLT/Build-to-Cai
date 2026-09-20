@@ -12,7 +12,7 @@ Governance kiểm soát quyền và approval xuyên suốt. Platform storage lư
 
 | Phần | Trách nhiệm |
 | --- | --- |
-| Web app | Giao diện React cho workspace, task, conversation, agent và review. Tooling đã chốt: TypeScript + Vite + npm; chưa chọn UI library/router. |
+| Web app | Giao diện React cho workspace, task, conversation, agent và review. Tooling đã chốt: TypeScript + Vite + npm và UI library Tailwind (ADR 006); chưa chọn router. |
 | Task Services | API FastAPI; tiếp nhận request, routine và human reply/approval; quản lý task/conversation, agent configuration và contract dùng chung. |
 | Coordination | Auth Request và vòng đời Start/Resume/Wait; điều phối execution, checkpoint, delegation và recovery bằng LangGraph. |
 | Agent Runtime | Context Builder → Model Call → Check/Record/Route Output. Chạy cả coordinator agent và specialist agent. |

@@ -1,0 +1,156 @@
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { NavPage, Persona, PersonaId, TaskItem } from '../../types/cai-workspace';
+import { MorphIcon } from '../common/MorphIcon';
+import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
+import AgentSidebarSection, { ConversationItem } from './AgentSidebarSection';
+
+interface SidebarProps {
+  currentPage: NavPage;
+  onSelectPage: (page: NavPage) => void;
+  currentPersona: Persona;
+  onSelectPersona: (personaId: PersonaId) => void;
+  personas: Record<string, Persona>;
+  tasks: TaskItem[];
+  activeConversationId?: string | null;
+  onSelectConversation?: (c: ConversationItem) => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  currentPage,
+  onSelectPage,
+  currentPersona,
+  onSelectPersona,
+  personas,
+  tasks,
+  activeConversationId,
+  onSelectConversation,
+}) => {
+  const { t } = useTranslation();
+  const pendingTasksCount = tasks.filter((t) => t.status === 'review' || t.status === 'waiting').length;
+
+  const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'workspace', label: t('nav.workspace', 'Không gian làm việc'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
+    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ / Công việc'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTasksCount },
+    { id: 'agents', label: t('nav.agents', 'Tác tử & Mẫu đội ngũ'), icon: <MorphIcon icon={Users} size={16} /> },
+    { id: 'studio', label: t('nav.studio', 'Agent Studio'), icon: <MorphIcon icon={Cpu} size={16} /> },
+    { id: 'tools', label: t('nav.tools', 'Công cụ & Nguồn tri thức'), icon: <MorphIcon icon={Wrench} size={16} /> },
+    { id: 'settings', label: t('nav.settings', 'Cài đặt & Quyền truy cập'), icon: <MorphIcon icon={Settings} size={16} /> },
+  ];
+
+  return (
+    <aside className="sidebar">
+      {/* Brand Header */}
+      <div className="flex items-center gap-2.5 px-2 py-3 mb-2 font-semibold text-sm tracking-tight text-[var(--foreground)]">
+        <img
+          src="/logo-dark.svg"
+          alt="cAI Workspace"
+          className="w-7 h-7 flex-none rounded-lg bg-zinc-900 dark:bg-zinc-800 p-1"
+        />
+        <span className="flex-1 font-semibold">cAI Workspace</span>
+      </div>
+
+      {/* Quick Search trigger */}
+      <button
+        type="button"
+        className="flex items-center gap-2 w-full px-2.5 py-1.5 mb-4 text-xs text-[var(--muted-foreground)] bg-[var(--background)] border border-[var(--border)] rounded-md hover:border-[var(--connector)] transition-colors text-left"
+        onClick={() => onSelectPage('tasks')}
+      >
+        <MorphIcon icon={Search} size={14} />
+        <span className="flex-1">{t('common.search', 'Tìm kiếm không gian làm việc…')}</span>
+        <kbd className="text-[10px] bg-[var(--secondary)] px-1 py-0.5 rounded border border-[var(--border)]">{t('common.searchKbd', 'Ctrl K')}</kbd>
+      </button>
+
+      {/* Primary Navigation & Agent Sections (Scrollable) */}
+      <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-3">
+        <nav className="space-y-0.5">
+          {navItems.map((item) => {
+            const isActive = currentPage === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => onSelectPage(item.id)}
+                className={`nav-item ${isActive ? 'active' : ''}`}
+              >
+                <span className={isActive ? 'text-[var(--blue)]' : ''}>{item.icon}</span>
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="count bg-[var(--amber-soft)] text-[var(--amber)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* 2 khối: Group chats & Agents & conversations */}
+        <div className="pt-2 border-t border-[var(--border)]">
+          <AgentSidebarSection
+            activeConversationId={activeConversationId}
+            defaultExpandedAgentIds={['atlas']}
+            onSelectConversation={(c) => {
+              if (onSelectConversation) {
+                onSelectConversation(c);
+              } else {
+                onSelectPage('conversation');
+              }
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Team / Organization info */}
+      <div className="pt-3 border-t border-[var(--border)]">
+        <div className="px-2 pb-2 text-[11px] font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
+          {t('common.activePersona', 'Nhân vật hoạt động')}
+        </div>
+        <Dropdown<PersonaId>
+          options={Object.values(personas).map((p) => ({
+            value: p.id as PersonaId,
+            label: p.full,
+            badge: p.role,
+            icon: (
+              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
+                {p.initials}
+              </div>
+            ),
+          }))}
+          value={currentPersona.id}
+          onChange={onSelectPersona}
+          placement="top"
+          width="full"
+          aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
+          renderTrigger={({ isOpen, toggle }) => (
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
+              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+            >
+              <div className="w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
+                {currentPersona.initials}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
+                  {currentPersona.full}
+                </div>
+                <div className="text-[10px] text-[var(--muted-foreground)] leading-tight">
+                  {currentPersona.role}
+                </div>
+              </div>
+              <MorphIcon
+                icon={ChevronDown}
+                size={14}
+                className={`text-[var(--muted-foreground)] transition-transform duration-150 flex-none ${
+                  isOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          )}
+        />
+      </div>
+    </aside>
+  );
+};

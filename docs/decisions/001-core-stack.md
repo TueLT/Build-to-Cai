@@ -16,7 +16,7 @@
 | Dữ liệu nền tảng | PostgreSQL |
 | Model provider | OpenAI |
 
-Cập nhật theo xác nhận tiếp theo: FE dùng TypeScript + Vite + npm; BE dùng uv. Testing gồm Vitest + React Testing Library, pytest và Playwright. Lint/formatter bị loại khỏi tooling hiện tại. UI library/router và starter template vẫn chưa chọn. Không chọn PydanticAI chỉ vì đã chọn Pydantic.
+Cập nhật theo xác nhận tiếp theo: FE dùng TypeScript + Vite + npm; BE dùng uv. Testing gồm Vitest + React Testing Library, pytest và Playwright. Lint/formatter bị loại khỏi tooling hiện tại. UI library đã chọn ở [ADR 006](006-frontend-ui-stack.md); router và starter template vẫn chưa chọn. Không chọn PydanticAI chỉ vì đã chọn Pydantic.
 
 ## Bối cảnh và lý do
 

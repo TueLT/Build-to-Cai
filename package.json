@@ -11,6 +11,7 @@
     "apps/web"
   ],
   "scripts": {
+    "dev": "npm run dev:web",
     "dev:web": "npm run dev --workspace @cai/web",
     "dev:api": "uv run --directory backend uvicorn api.main:app --host 127.0.0.1 --port 8000 --reload",
     "build": "npm run build --workspace @cai/web",
