@@ -325,7 +325,6 @@ export default function App() {
           onToggleTheme={toggleTheme}
           isInspectorOpen={isInspectorOpen}
           onToggleInspector={() => setIsInspectorOpen((v) => !v)}
-          currentPersona={currentPersona}
           notificationCount={tasks.filter((t) => t.approval || t.input).length}
           tasks={tasks}
           agents={agents}
@@ -347,7 +346,6 @@ export default function App() {
           >
             {currentPage === 'workspace' && (
               <WorkspaceView
-                currentPersona={currentPersona}
                 agents={agents}
                 tasks={tasks}
                 selectedAgentId={selectedAgentId}
@@ -355,10 +353,7 @@ export default function App() {
                 onSelectAgent={handleSelectAgent}
                 onSelectTask={handleSelectTask}
                 onApproveTask={handleApproveTask}
-                onResolveTask={handleResolveTask}
                 onViewAllTasks={() => setCurrentPage('tasks')}
-                onOpenStudio={() => setCurrentPage('studio')}
-                onOpenNewTask={() => setIsNewTaskModalOpen(true)}
                 onAssignWork={handleAssignWork}
               />
             )}
@@ -415,7 +410,6 @@ export default function App() {
               allAgents={agents}
               allTasks={tasks}
               sources={sources}
-              currentPersona={currentPersona}
               onApproveTask={handleApproveTask}
               onResolveTask={handleResolveTask}
             />

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavPage, Persona, TaskItem, Agent } from '../../types/cai-workspace';
+import { NavPage, TaskItem, Agent } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import {
   Sun,
@@ -23,7 +23,6 @@ interface TopbarProps {
   onToggleTheme: () => void;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
-  currentPersona: Persona;
   notificationCount?: number;
   tasks?: TaskItem[];
   agents?: Agent[];

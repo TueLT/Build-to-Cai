@@ -8,12 +8,10 @@ import {
   Send,
   Sparkles,
   Bot,
-  User,
   TrendingUp,
   BarChart3,
   Users,
   CheckCircle2,
-  Paperclip,
 } from 'lucide';
 
 interface ConversationViewProps {

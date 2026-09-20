@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Agent, TaskItem, Persona } from '../../types/cai-workspace';
+import { Agent, TaskItem } from '../../types/cai-workspace';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { MorphIcon } from '../common/MorphIcon';
@@ -16,7 +16,6 @@ import {
 } from 'lucide';
 
 interface WorkspaceViewProps {
-  currentPersona: Persona;
   agents: Agent[];
   tasks: TaskItem[];
   selectedAgentId: string | null;
@@ -24,10 +23,7 @@ interface WorkspaceViewProps {
   onSelectAgent: (id: string) => void;
   onSelectTask: (task: TaskItem) => void;
   onApproveTask?: (taskId: string) => void;
-  onResolveTask?: (taskId: string) => void;
   onViewAllTasks: () => void;
-  onOpenStudio?: () => void;
-  onOpenNewTask?: () => void;
   onAssignWork: (prompt: string) => void;
 }
 

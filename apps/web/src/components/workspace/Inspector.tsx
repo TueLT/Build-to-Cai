@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Agent, TaskItem, SourceItem, Persona } from '../../types/cai-workspace';
+import { Agent, TaskItem, SourceItem } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { X, CheckCircle2, Circle, Clock, ShieldCheck } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
@@ -13,7 +13,6 @@ interface InspectorProps {
   allAgents: Agent[];
   allTasks: TaskItem[];
   sources: Record<string, SourceItem>;
-  currentPersona: Persona;
   onApproveTask?: (taskId: string) => void;
   onResolveTask?: (taskId: string) => void;
 }

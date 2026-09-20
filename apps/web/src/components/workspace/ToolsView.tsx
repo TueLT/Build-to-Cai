@@ -1,11 +1,10 @@
 import React from 'react';
 import { SourceItem } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
-import { Wrench, Database, FileText, Globe, CheckCircle2, Lock } from 'lucide';
+import { Database, FileText, Globe, CheckCircle2, Lock } from 'lucide';
 
 interface ToolsViewProps {
   sources: Record<string, SourceItem>;
-  onSelectSource?: (source: SourceItem) => void;
 }
 
 export const ToolsView: React.FC<ToolsViewProps> = ({ sources }) => {

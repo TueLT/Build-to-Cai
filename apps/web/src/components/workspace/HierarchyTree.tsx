@@ -6,7 +6,6 @@ interface HierarchyTreeProps {
   tasks: TaskItem[];
   selectedAgentId: string | null;
   onSelectAgent: (id: string) => void;
-  onOpenStudio?: () => void;
 }
 
 export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
@@ -14,7 +13,6 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
   tasks,
   selectedAgentId,
   onSelectAgent,
-  onOpenStudio: _onOpenStudio,
 }) => {
   // Preset layout coordinates mirroring the executive tree in cai-workspace.html
   const nodePositions: Record<string, { x: number; y: number }> = {
