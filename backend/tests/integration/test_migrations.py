@@ -18,6 +18,18 @@ def test_decisions_are_append_only(engine):
         conn.execute(text("INSERT INTO conversations VALUES ('c-ao', 'org-ao', 'u', 'a', now(), 0)"))
         conn.execute(
             text(
+                "INSERT INTO principals (principal_id, org_id, kind, display_name)"
+                " VALUES ('u', 'org-ao', 'user', 'u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO execution_scopes (scope_ref, org_id, initiator_user_id)"
+                " VALUES ('s', 'org-ao', 'u')"
+            )
+        )
+        conn.execute(
+            text(
                 "INSERT INTO runs (run_id, org_id, initiator_id, agent_id, execution_scope_ref, objective, status)"
                 " VALUES ('run-ao', 'org-ao', 'u', 'a', 's', 'o', 'waiting_human')"
             )

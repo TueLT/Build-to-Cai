@@ -1,0 +1,422 @@
+"""Service cho các route hero flow: kiểm quyền rồi mới đọc/ghi persistence.
+
+Mọi method nhận `verified_user_id` là danh tính ĐÃ được xác minh ở tầng API. Org lấy từ record
+principal, không lấy từ client. Không có method nào trả dữ liệu trước khi authorize.
+
+Hai tầng kiểm, cả hai đều bắt buộc (Spec 005 §2–§3):
+
+1. **Membership/ownership** đọc từ record: conversation của ai, task giao cho ai, proposal ai duyệt.
+   Resource tạo lúc chạy nên không thể có grant đặt trước cho từng ID.
+2. **Policy grant** trên resource mang ID của *người*: `task.read` trên `task:<user>` nghĩa là
+   "được đọc việc giao cho người này". Quy ước resource này là đề xuất, cần chốt cùng registry (T04).
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Engine, func, select, update
+
+from domain.canonical import proposal_content_digest
+from governance.auth.actions import Action, ResourceType
+from governance.auth.context import ExecutionContext, ResourceRef
+from governance.auth.decision import Authorization
+from governance.auth.evaluator import PolicyEvaluator
+from governance.auth.repository import FilePolicyRepository
+from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
+from persistence.approvals import ApprovalConflict, PgApprovalStore
+from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
+from persistence.queue import IdempotencyConflict, TurnQueue
+from persistence.schema import (
+    assignments,
+    conversations,
+    effects,
+    notifications,
+    proposals,
+    receipts,
+    runs,
+    tasks,
+    turn_requests,
+)
+
+
+class Denied(Exception):
+    """Authorization deny; API map sang 403 (hoặc 404 khi cần che sự tồn tại)."""
+
+    def __init__(self, reason_code: str) -> None:
+        super().__init__(reason_code)
+        self.reason_code = reason_code
+
+
+class NotFound(LookupError):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Enqueued:
+    request_id: str
+    message_id: str
+    conversation_id: str
+    correlation_id: str
+
+
+class PlatformServices:
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        policies: FilePolicyRepository,
+        resolver: PgContextResolver | None = None,
+        queue: TurnQueue | None = None,
+        approvals: PgApprovalStore | None = None,
+        identities: PgIdentityStore | None = None,
+    ) -> None:
+        self._engine = engine
+        self._policies = policies
+        self.resolver = resolver or PgContextResolver(engine)
+        self.queue = queue or TurnQueue(engine)
+        self.approvals = approvals or PgApprovalStore(engine)
+        self.identities = identities or PgIdentityStore(engine)
+
+    # --- Authorization ---
+
+    def _evaluator(self, org_id: str) -> PolicyEvaluator:
+        return PolicyEvaluator(self._policies.current_policy(org_id), self.resolver)
+
+    def viewer(self, verified_user_id: str) -> ExecutionContext:
+        try:
+            org_id = self.resolver.org_of_user(verified_user_id)
+        except UnknownPrincipal as exc:
+            raise Denied("principal_unknown") from exc
+        context = self.resolver.resolve_viewer_context(org_id, verified_user_id)
+        if context is None:
+            raise Denied("principal_unknown")
+        return context
+
+    def _authorize(
+        self,
+        context: ExecutionContext,
+        action: Action,
+        resource_type: ResourceType,
+        resource_id: str,
+        payload_digest: str | None = None,
+    ) -> None:
+        resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
+        decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
+        if decision.authorization is not Authorization.ALLOW:
+            raise Denied(decision.reason_code.value)
+
+    @staticmethod
+    def _require_member(is_member: bool, reason: str) -> None:
+        """Membership không thay policy: cả hai đều phải pass."""
+        if not is_member:
+            raise Denied(reason)
+
+    # --- Conversations và message ---
+
+    def create_conversation(self, verified_user_id: str, *, target_agent_id: str) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        # Mở conversation với agent nào thì cần quyền chạy agent đó; `conversation.create` trong
+        # registry gắn với resource conversation cụ thể nên chưa dùng được lúc chưa có conversation (T04).
+        self._authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        conversation_id = self.queue.create_conversation(
+            org_id=context.org_id, created_by=verified_user_id, target_agent_id=target_agent_id
+        )
+        return self._row(conversations, conversations.c.conversation_id == conversation_id)
+
+    def post_message(
+        self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str, idempotency_key: str
+    ) -> Enqueued:
+        context = self.viewer(verified_user_id)
+        conversation = self._conversation(context.org_id, conversation_id)
+        self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self._authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        correlation_id = uuid.uuid4().hex
+        digest = proposal_content_digest(
+            action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text}
+        )
+        try:
+            result = self.queue.enqueue(
+                org_id=context.org_id,
+                conversation_id=conversation["conversation_id"],
+                requester_id=verified_user_id,
+                idempotency_key=idempotency_key,
+                payload_digest=digest,
+                text_body=text,
+                target_agent_id=target_agent_id or conversation["target_agent_id"],
+                correlation_id=correlation_id,
+            )
+        except IdempotencyConflict as exc:
+            raise Conflict("idempotency_key đã dùng với payload khác") from exc
+        return Enqueued(result.request_id, result.message_id, result.conversation_id, correlation_id)
+
+    def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:
+        context = self.viewer(verified_user_id)
+        conversation = self._conversation(context.org_id, conversation_id)
+        self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(turn_requests)
+                .where(turn_requests.c.org_id == context.org_id, turn_requests.c.conversation_id == conversation_id)
+                .order_by(turn_requests.c.enqueue_sequence)
+            ).all()
+        return [dict(row._mapping) for row in rows]
+
+    def cancel_request(self, verified_user_id: str, *, request_id: str, expected_version: int) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+        self._require_member(request["requester_id"] == verified_user_id, "request_not_owner")
+        if not self.queue.cancel(
+            org_id=context.org_id, request_id=request_id, expected_version=expected_version
+        ):
+            raise Conflict("request không còn queued hoặc version khác")
+        return self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+
+    # --- Run và task ---
+
+    def get_run(self, verified_user_id: str, *, run_id: str) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
+        # GET run kế thừa quyền đọc conversation/task của nó (Spec 005 §3).
+        if run["conversation_id"]:
+            conversation = self._conversation(context.org_id, run["conversation_id"])
+            self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        elif run["task_id"]:
+            self._read_task(context, verified_user_id, run["task_id"])
+        else:
+            self._require_member(run["initiator_id"] == verified_user_id, "run_not_owner")
+        with self._engine.connect() as conn:
+            children = conn.execute(
+                select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id)
+            ).scalars()
+            run["child_refs"] = list(children)
+        return run
+
+    def get_task(self, verified_user_id: str, *, task_id: str) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        return self._read_task(context, verified_user_id, task_id)
+
+    def list_tasks(self, verified_user_id: str) -> list[dict[str, Any]]:
+        """Chỉ trả task mà viewer được phép đọc; không lộ task bị deny."""
+        context = self.viewer(verified_user_id)
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(tasks).where(tasks.c.org_id == context.org_id).order_by(tasks.c.created_at.desc())
+            ).all()
+        allowed = []
+        for row in rows:
+            try:
+                self._read_task(context, verified_user_id, row.task_id)
+            except Denied:
+                continue
+            allowed.append(dict(row._mapping))
+        return allowed
+
+    def _read_task(self, context: ExecutionContext, verified_user_id: str, task_id: str) -> dict[str, Any]:
+        task = self._row(tasks, tasks.c.task_id == task_id, org_id=context.org_id)
+        self._require_member(
+            verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
+        )
+        self._authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
+        return task
+
+    # --- Approval và handoff ---
+
+    def get_approval(self, verified_user_id: str, *, proposal_id: str, revision: int | None = None) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        proposal = self._latest_proposal(context.org_id, proposal_id, revision)
+        run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
+        self._require_member(
+            verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member"
+        )
+        self._authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
+        effect = self._effect_for(context.org_id, proposal_id)
+        proposal["effect_ref"] = effect["effect_key"] if effect else None
+        return proposal
+
+    def decide(
+        self,
+        verified_user_id: str,
+        *,
+        proposal_id: str,
+        proposal_revision: int,
+        expected_version: int,
+        choice: str,
+        comment: str | None,
+    ) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        proposal = self.approvals.get_proposal(context.org_id, proposal_id, proposal_revision)
+        if proposal is None:
+            raise NotFound(proposal_id)
+        # Có grant decide vẫn chưa đủ: phải đúng approver của proposal này (Spec 005 §4).
+        self._require_member(proposal.approver_ref == verified_user_id, "actor_not_approver")
+        # Decision là effect: bind với đúng nội dung proposal đang duyệt (Spec 005 §3).
+        self._authorize(
+            context,
+            Action.APPROVAL_DECIDE,
+            ResourceType.APPROVAL,
+            proposal.approver_ref,
+            payload_digest=proposal.content_digest,
+        )
+        try:
+            updated = self.approvals.append_decision(
+                context.org_id, proposal_id, proposal_revision, verified_user_id, choice, expected_version, comment
+            )
+        except ApprovalConflict as exc:
+            raise Conflict(str(exc)) from exc
+        return {
+            "decision_id": f"dec_{uuid.uuid4().hex}",
+            "proposal_id": proposal_id,
+            "proposal_revision": proposal_revision,
+            "choice": choice,
+            # Decision đã lưu; worker mới là nơi thực hiện effect (accepted ≠ succeeded).
+            "processing_status": "accepted",
+            "status": updated.status.value,
+        }
+
+    def get_handoff(self, verified_user_id: str, *, proposal_id: str, revision: int) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        proposal = self._latest_proposal(context.org_id, proposal_id, revision)
+        run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
+        # Requester đọc được trạng thái handoff mà không cần quyền notification của HR (Spec 004 §3).
+        self._require_member(
+            verified_user_id in {run["initiator_id"], proposal["approver_ref"]}, "handoff_not_member"
+        )
+        self._authorize(context, Action.HANDOFF_READ, ResourceType.HANDOFF, run["initiator_id"])
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(effects).where(
+                    effects.c.org_id == context.org_id,
+                    effects.c.proposal_id == proposal_id,
+                    effects.c.proposal_revision == revision,
+                )
+            ).one_or_none()
+            if row is None:
+                raise NotFound(proposal_id)
+            receipt = conn.execute(
+                select(receipts).where(receipts.c.effect_key == row.effect_key)
+            ).one_or_none()
+        return {
+            "handoff_id": row.handoff_id,
+            "proposal_id": proposal_id,
+            "proposal_revision": revision,
+            "status": row.status,
+            "version": row.version,
+            "reason": row.failure_code,
+            "task_ref": receipt.task_id if receipt else None,
+            "receipt_ref": row.effect_key if receipt else None,
+        }
+
+    # --- Notification ---
+
+    def list_notifications(self, verified_user_id: str) -> list[dict[str, Any]]:
+        context = self.viewer(verified_user_id)
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(notifications)
+                .where(
+                    notifications.c.org_id == context.org_id,
+                    notifications.c.recipient_id == verified_user_id,  # recipient resolve từ identity
+                )
+                .order_by(notifications.c.sequence)
+            ).all()
+        return [dict(row._mapping) for row in rows]
+
+    def mark_notification_read(self, verified_user_id: str, *, notification_id: str) -> dict[str, Any]:
+        context = self.viewer(verified_user_id)
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(notifications)
+                .where(
+                    notifications.c.org_id == context.org_id,
+                    notifications.c.notification_id == notification_id,
+                    notifications.c.recipient_id == verified_user_id,
+                    notifications.c.read_at.is_(None),
+                )
+                .values(read_at=func.now())
+                .returning(notifications)
+            ).one_or_none()
+            if row is None:  # đã đọc rồi hoặc không phải của mình
+                row = conn.execute(
+                    select(notifications).where(
+                        notifications.c.org_id == context.org_id,
+                        notifications.c.notification_id == notification_id,
+                        notifications.c.recipient_id == verified_user_id,
+                    )
+                ).one_or_none()
+                if row is None:
+                    raise NotFound(notification_id)
+        return dict(row._mapping)
+
+    # --- Setup demo ---
+
+    def prepare_execution_scope(self, *, org_id: str, requester_id: str, agent_id: str) -> str:
+        """Scope cho run: giao grant của requester và agent (xem governance.auth.scopes)."""
+        entries = derive_scope_entries(
+            self._policies.current_policy(org_id), requester_id=requester_id, agent_id=agent_id
+        )
+        return self.identities.create_scope(
+            org_id=org_id,
+            initiator_user_id=requester_id,
+            agent_id=agent_id,
+            entries=[(entry.action.value, entry.resource_type.value, entry.resource_id) for entry in entries],
+        )
+
+    def narrow_child_scope(self, parent_run: Any, *, target_agent_id: str) -> str:
+        """ChildScopeFactory: giao scope cha với grant của agent con (Spec 005 §2)."""
+        parent_scope = self.resolver.resolve_scope(parent_run.org_id, parent_run.scope_ref)
+        if parent_scope is None:
+            raise Denied("parent_scope_unresolved")
+        entries = narrow_scope_entries(
+            parent_scope, self._policies.current_policy(parent_run.org_id), agent_id=target_agent_id
+        )
+        return self.identities.create_scope(
+            org_id=parent_run.org_id,
+            initiator_user_id=parent_scope.initiator_user_id,
+            agent_id=target_agent_id,
+            parent_scope_ref=parent_scope.scope_ref,
+            entries=[(entry.action.value, entry.resource_type.value, entry.resource_id) for entry in entries],
+        )
+
+    # --- Helper ---
+
+    def _conversation(self, org_id: str, conversation_id: str) -> dict[str, Any]:
+        return self._row(conversations, conversations.c.conversation_id == conversation_id, org_id=org_id)
+
+    def _row(self, table, condition, org_id: str | None = None) -> dict[str, Any]:
+        with self._engine.connect() as conn:
+            statement = select(table).where(condition)
+            if org_id is not None:
+                statement = statement.where(table.c.org_id == org_id)
+            row = conn.execute(statement).one_or_none()
+        if row is None:
+            raise NotFound(str(condition))
+        return dict(row._mapping)
+
+    def _latest_proposal(self, org_id: str, proposal_id: str, revision: int | None) -> dict[str, Any]:
+        with self._engine.connect() as conn:
+            statement = select(proposals).where(
+                proposals.c.org_id == org_id, proposals.c.proposal_id == proposal_id
+            )
+            if revision is not None:
+                statement = statement.where(proposals.c.revision == revision)
+            row = conn.execute(statement.order_by(proposals.c.revision.desc())).first()
+        if row is None:
+            raise NotFound(proposal_id)
+        return dict(row._mapping)
+
+    def _effect_for(self, org_id: str, proposal_id: str) -> dict[str, Any] | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(effects).where(effects.c.org_id == org_id, effects.c.proposal_id == proposal_id)
+            ).first()
+        return dict(row._mapping) if row else None
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)

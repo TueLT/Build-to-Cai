@@ -125,6 +125,8 @@ Không cần giải quyết toàn bộ edge case production để bắt đầu. 
 - Tập trung **backend skeleton và harness**. UI do Project Lead làm riêng; PR #7 tạm hoãn, chưa chốt UI library.
 - Agent config có `model_ref` chọn từ model catalog có pin snapshot (Spec 007); đổi model tạo config version mới.
 - Kiểu dữ liệu dùng chung (`SourceRef`, `ProposalStatus`…) gom về một package domain chung sau khi merge contract/policy/harness; `harness` và `governance` không import từ `api`.
+- Nhận diện tạm cho local (`X-Dev-User`, chỉ khi `CAI_DEV_IDENTITY=1` và `CAI_ENV=local|test`) thay cho SSO đang chờ T05; Project Lead duyệt 20/09. Phải xóa khi có SSO thật.
+- Quy ước resource của grant (`task:<người nhận>`, `approval:<người duyệt>`) và cách dẫn xuất execution scope từ giao grant requester ∩ agent là **đề xuất**, cần chốt cùng registry ở T04.
 - Schema DB: migration đầu tiên là đề xuất schema, BE/AI review trong PR (cách B, Project Lead duyệt 19/09). Test cần PostgreSQL chạy local, không thêm vào CI; CD hoãn tới khi chọn nơi deploy.
 - `SourceRef` vẫn còn hai bản (`api` và `harness`); gom về `domain` khi thống nhất field `locator` giữa contract và harness.
 - Canonical digest chuẩn hóa Unicode NFC trước khi tính (Project Lead duyệt 19/09) để cùng nội dung tiếng Việt luôn cùng digest. `agent.execute` là loại `execution`: kiểm requester ∩ agent ∩ scope, **không** cần digest vì không có nội dung được human duyệt trước; mọi effect phía sau (task, notification, report, config apply) vẫn bắt buộc digest (Project Lead duyệt 19/09).

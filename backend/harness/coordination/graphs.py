@@ -40,12 +40,13 @@ def thread_config(run_id: str) -> dict[str, Any]:
 
 
 def proposal_id_for(run_id: str) -> str:
-    return f"{run_id}/proposal"
+    # Dấu ':' để ID dùng được trực tiếp trong path của URL (Spec 004: ID là opaque string).
+    return f"{run_id}:proposal"
 
 
 def effect_key_for(proposal: Proposal) -> str:
     """Khóa effect ổn định theo proposal/revision; không đổi khi node chạy lại."""
-    return f"{proposal.proposal_id}/r{proposal.revision}/{proposal.action}"
+    return f"{proposal.proposal_id}:r{proposal.revision}:{proposal.action}"
 
 
 def _call_model(model: ModelPort, context: ModelContext) -> dict[str, Any]:

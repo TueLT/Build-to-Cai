@@ -89,7 +89,7 @@ class PgHandoffPort:
                     objective=payload.title,
                     source_task_id=request.source_task_id,
                     status="open",
-                    result_ref={"handoff_payload": payload.model_dump(mode="json")},
+                    result_payload={"handoff_payload": payload.model_dump(mode="json")},
                 )
             )
             conn.execute(

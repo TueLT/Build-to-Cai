@@ -141,6 +141,7 @@ def proposal(**update):
         "action": ACTION,
         "content_digest": APPROVED_DIGEST,
         "recipient_ref": HR,
+        "approver_ref": OPS,
         "payload_ref": "payload-test-1",
         "expires_at": NOW + timedelta(hours=1),
         "version": 3,
