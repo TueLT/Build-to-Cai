@@ -27,4 +27,5 @@ Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý
 - [ADR 004 — Đồng bộ contract](004-week1-contract-alignment.md): Accepted về hướng theo yêu cầu Project Lead cập nhật và approve PR #6; queue/config, SSE/outbox/replay, handoff status, caller/recipient scope, full approval payload và schema export.
 - [P01/P03/P04/P06 ngày 18/09](p01-p03-p04-p06-decisions.md): bản người dùng cung cấp được giữ nguyên; ADR 004 và Spec 002–007 là bản đồng bộ tiếp theo. Đoạn nói giữ nguyên spec trong bản lưu không áp dụng cho lần cập nhật được yêu cầu ngày 19/09.
 - [ADR 005 — Persistence và RAG stack](005-persistence-and-rag-stack.md): Accepted 19/09; psycopg 3, SQLAlchemy Core, Alembic, SKIP LOCKED, pgvector, pin OpenAI snapshot. Tên model, parser/format, setup còn mở.
+- [ADR 006 — UI stack frontend](006-frontend-ui-stack.md): Accepted 20/09 khi duyệt PR #7; Tailwind 3, lucide, i18next, recharts, version pin cố định. Router vẫn chưa chọn.
 - Các phần chưa chọn vẫn ở todo T01–T10/P01.6; việc duyệt hướng không tự duyệt physical schema/matrix/parameter hay thay team-lead review.

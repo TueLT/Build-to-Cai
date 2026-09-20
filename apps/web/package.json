@@ -12,16 +12,16 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "clsx": "^2.1.1",
-    "i18next": "^26.4.2",
-    "lucide": "^0.453.0",
-    "lucide-react": "^0.453.0",
-    "morphicons": "^1.7.1",
+    "clsx": "2.1.1",
+    "i18next": "26.4.2",
+    "lucide": "0.453.0",
+    "lucide-react": "0.453.0",
+    "morphicons": "1.7.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-i18next": "^17.0.14",
-    "recharts": "^3.10.1",
-    "tailwind-merge": "^2.5.4"
+    "react-i18next": "17.0.14",
+    "recharts": "3.10.1",
+    "tailwind-merge": "2.6.1"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "7.0.1",
@@ -29,13 +29,13 @@
     "@types/node": "22.20.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "autoprefixer": "^10.4.20",
+    "@vitejs/plugin-react": "6.1.1",
+    "autoprefixer": "10.6.1",
     "jsdom": "29.1.1",
-    "postcss": "^8.4.47",
-    "tailwindcss": "^3.4.14",
+    "postcss": "8.5.28",
+    "tailwindcss": "3.4.19",
     "typescript": "7.0.2",
-    "vite": "^6.2.0",
-    "vitest": "^3.2.7"
+    "vite": "8.3.0",
+    "vitest": "5.0.1"
   }
 }
