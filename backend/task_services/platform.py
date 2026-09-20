@@ -141,7 +141,7 @@ class PlatformServices:
         là `created_by`. Không lộ conversation của người khác kể cả khi viewer có grant rộng.
         """
         context = self.viewer(verified_user_id)
-        self._authorize(context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, verified_user_id)
+        self.authorize(context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, verified_user_id)
         statement = select(conversations).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
@@ -310,7 +310,7 @@ class PlatformServices:
             recipient_ref=run_id,
             canonical_payload={"wait_id": wait_id, "wait_revision": wait_revision, "text": text},
         )
-        self._authorize(
+        self.authorize(
             context,
             Action.REQUEST_REPLY,
             ResourceType.REQUEST,
@@ -549,7 +549,7 @@ class PlatformServices:
         """Hai tầng kiểm cho đọc history: thành viên của record + grant `conversation.read`."""
         conversation = self._conversation(context.org_id, conversation_id)
         self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
-        self._authorize(
+        self.authorize(
             context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, conversation["created_by"]
         )
         return conversation

@@ -127,6 +127,9 @@ Không cần giải quyết toàn bộ edge case production để bắt đầu. 
 - Kiểu dữ liệu dùng chung (`SourceRef`, `ProposalStatus`…) gom về một package domain chung sau khi merge contract/policy/harness; `harness` và `governance` không import từ `api`.
 - Nhận diện tạm cho local (`X-Dev-User`, chỉ khi `CAI_DEV_IDENTITY=1` và `CAI_ENV=local|test`) thay cho SSO đang chờ T05; Project Lead duyệt 20/09. Phải xóa khi có SSO thật.
 - Quy ước resource của grant (`task:<người nhận>`, `approval:<người duyệt>`) và cách dẫn xuất execution scope từ giao grant requester ∩ agent là **đề xuất**, cần chốt cùng registry ở T04.
+- Chưa có vòng resume run sau khi human trả lời input wait (`POST /runs/{id}/replies` ghi bền nhưng worker mới chỉ resume approval); và graph chưa sinh được input wait. Cần task tiếp theo.
+- Pagination chưa có default/max nên `GET /conversations` và `GET /conversations/{id}/messages` không truyền `limit` sẽ trả toàn bộ phần viewer được phép đọc (lệch Spec 004 §2). Chốt con số ở T08 là xử lý được.
+- Bất đối xứng quyền: `POST /conversations/{id}/messages` và `GET /conversations/{id}/requests` chỉ kiểm membership, trong khi route mới kiểm cả membership lẫn policy grant. Cần đồng bộ (sẽ phải thêm grant vào policy demo).
 - Schema DB: migration đầu tiên là đề xuất schema, BE/AI review trong PR (cách B, Project Lead duyệt 19/09). Test cần PostgreSQL chạy local, không thêm vào CI; CD hoãn tới khi chọn nơi deploy.
 - `SourceRef` vẫn còn hai bản (`api` và `harness`); gom về `domain` khi thống nhất field `locator` giữa contract và harness.
 - Canonical digest chuẩn hóa Unicode NFC trước khi tính (Project Lead duyệt 19/09) để cùng nội dung tiếng Việt luôn cùng digest. `agent.execute` là loại `execution`: kiểm requester ∩ agent ∩ scope, **không** cần digest vì không có nội dung được human duyệt trước; mọi effect phía sau (task, notification, report, config apply) vẫn bắt buộc digest (Project Lead duyệt 19/09).
