@@ -1,0 +1,180 @@
+"""Worker: lấy request từ queue, chạy run, và resume run sau khi human quyết định.
+
+Worker là nơi duy nhất chạy execution; API chỉ ghi intent bền (request, decision). Mỗi vòng
+đều resolve lại context và kiểm quyền hiện hành, vì quyền có thể đã đổi sau khi request xếp hàng.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy import Engine, and_, select
+
+from governance.auth.actions import Action, ResourceType
+from governance.auth.context import ResourceRef
+from governance.auth.decision import Authorization
+from governance.auth.evaluator import PolicyEvaluator
+from governance.auth.repository import FilePolicyRepository
+from harness.coordination.orchestrator import Coordinator, InvalidRunState
+from harness.runtime.types import DecisionInput
+from persistence.identity import PgContextResolver
+from persistence.queue import ClaimedRequest, TurnQueue
+from persistence.schema import decisions, messages, proposals, runs
+from task_services.platform import PlatformServices
+
+CoordinatorFactory = Callable[[str], Coordinator]
+
+
+@dataclass(frozen=True)
+class Processed:
+    request_id: str
+    run_id: str | None
+    status: str
+
+
+class Worker:
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        services: PlatformServices,
+        policies: FilePolicyRepository,
+        coordinator_for_agent: CoordinatorFactory,
+        org_id: str | None = None,
+    ) -> None:
+        self._engine = engine
+        self._services = services
+        self._policies = policies
+        self._coordinator_for_agent = coordinator_for_agent
+        self._org_id = org_id
+        self._queue: TurnQueue = services.queue
+        self._resolver: PgContextResolver = services.resolver
+
+    # --- Vòng lặp chính ---
+
+    def poll_once(self) -> Processed | None:
+        """Claim một request và chạy tới điểm dừng đầu tiên (kết thúc hoặc chờ human)."""
+        claimed = self._queue.claim_next(org_id=self._org_id)
+        if claimed is None:
+            return None
+        return self._process(claimed)
+
+    def resume_decided_runs(self) -> list[Processed]:
+        """Resume run đang chờ approval mà human đã quyết định (decision lưu trước wakeup)."""
+        processed: list[Processed] = []
+        for run_id, proposal_id, revision, choice, comment in self._decided_waits():
+            coordinator = self._coordinator_for_agent(self._agent_of(run_id))
+            decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment)
+            try:
+                run = coordinator.decide(run_id, decision)
+            except InvalidRunState:
+                continue  # run đã được resume bởi vòng khác
+            processed.append(Processed(request_id=proposal_id, run_id=run_id, status=run.status))
+            self._release_request(run_id, run.status)
+        return processed
+
+    # --- Nội bộ ---
+
+    def _process(self, claimed: ClaimedRequest) -> Processed:
+        context = self._resolver.resolve_viewer_context(claimed.org_id, claimed.requester_id)
+        agent_resource = ResourceRef(
+            org_id=claimed.org_id, resource_type=ResourceType.AGENT, resource_id=claimed.target_agent_id
+        )
+        evaluator = PolicyEvaluator(self._policies.current_policy(claimed.org_id), self._resolver)
+        allowed = context is not None and (
+            evaluator.authorize(context, Action.AGENT_EXECUTE, agent_resource).authorization is Authorization.ALLOW
+        )
+        if not allowed:
+            # Quyền có thể đã bị thu hồi sau khi request xếp hàng: không chạy, giải phóng slot.
+            self._queue.finish(
+                org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version
+            )
+            return Processed(request_id=claimed.request_id, run_id=None, status="denied")
+
+        scope_ref = self._services.prepare_execution_scope(
+            org_id=claimed.org_id, requester_id=claimed.requester_id, agent_id=claimed.target_agent_id
+        )
+        coordinator = self._coordinator_for_agent(claimed.target_agent_id)
+        run = coordinator.start_run(
+            org_id=claimed.org_id,
+            initiator_id=claimed.requester_id,
+            objective=self._message_text(claimed.message_id),
+            scope_ref=scope_ref,
+            conversation_id=claimed.conversation_id,
+            request_id=claimed.request_id,
+        )
+        self._queue.attach_run(claimed.request_id, run.run_id)
+        coordinator.dispatch_pending(run.run_id)
+        status = self._runs_status(run.run_id)
+        if status in {"succeeded", "failed", "cancelled"}:
+            self._queue.finish(
+                org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version
+            )
+        return Processed(request_id=claimed.request_id, run_id=run.run_id, status=status)
+
+    def _decided_waits(self) -> list[tuple[str, str, int, str, str | None]]:
+        """Run waiting_human mà proposal của đúng revision đó đã có decision."""
+        statement = (
+            select(
+                runs.c.run_id,
+                proposals.c.proposal_id,
+                proposals.c.revision,
+                decisions.c.choice,
+                decisions.c.comment,
+            )
+            .select_from(
+                runs.join(
+                    proposals,
+                    and_(proposals.c.org_id == runs.c.org_id, proposals.c.run_id == runs.c.run_id),
+                ).join(
+                    decisions,
+                    and_(
+                        decisions.c.org_id == proposals.c.org_id,
+                        decisions.c.proposal_id == proposals.c.proposal_id,
+                        decisions.c.revision == proposals.c.revision,
+                    ),
+                )
+            )
+            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval")
+            .order_by(decisions.c.created_at)
+        )
+        if self._org_id is not None:
+            statement = statement.where(runs.c.org_id == self._org_id)
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement).all()
+        return [
+            (row.run_id, row.proposal_id, row.revision, row.choice, row.comment)
+            for row in rows
+            if self._current_revision(row.run_id) == row.revision
+        ]
+
+    def _current_revision(self, run_id: str) -> int | None:
+        with self._engine.connect() as conn:
+            proposal = conn.execute(select(runs.c.proposal).where(runs.c.run_id == run_id)).scalar()
+        return proposal["revision"] if proposal else None
+
+    def _release_request(self, run_id: str, status: str) -> None:
+        if status not in {"succeeded", "failed", "cancelled"}:
+            return
+        with self._engine.connect() as conn:
+            run = conn.execute(select(runs).where(runs.c.run_id == run_id)).one()
+        if run.request_id is None:
+            return
+        from persistence.schema import turn_requests
+
+        with self._engine.connect() as conn:
+            request = conn.execute(
+                select(turn_requests).where(turn_requests.c.request_id == run.request_id)
+            ).one()
+        self._queue.finish(org_id=run.org_id, request_id=run.request_id, expected_version=request.version)
+
+    def _agent_of(self, run_id: str) -> str:
+        with self._engine.connect() as conn:
+            return conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
+
+    def _runs_status(self, run_id: str) -> str:
+        with self._engine.connect() as conn:
+            return conn.execute(select(runs.c.status).where(runs.c.run_id == run_id)).scalar_one()
+
+    def _message_text(self, message_id: str) -> str:
+        with self._engine.connect() as conn:
+            return conn.execute(select(messages.c.text).where(messages.c.message_id == message_id)).scalar_one()

@@ -339,6 +339,7 @@ def make_harness(
     assignments: Any = None,
     checkpointer: Any = None,
     proposals: Any = None,
+    child_scopes: Any = None,
     new_id: Callable[[str], str] | None = None,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
@@ -369,6 +370,7 @@ def make_harness(
         runs=runs,
         assignments=assignments,
         proposals=proposals,
+        child_scopes=child_scopes,
         new_id=new_id or (lambda prefix: f"{prefix}_{next(counter)}"),
     )
     return Harness(coordinator, checkpointer, model, handoff, runs, assignments, coordinator_graph, specialists, journal)
@@ -539,7 +541,7 @@ def test_revise_creates_new_revision_and_old_approval_is_not_applied():
     assert done.status == "succeeded"
     assert [c.proposal_revision for c in h.handoff.calls] == [2]
     assert h.handoff.calls[0].payload.title.startswith("FIXTURE handoff revised")
-    assert "/r2/" in h.handoff.calls[0].effect_key
+    assert ":r2:" in h.handoff.calls[0].effect_key
 
 
 def test_graph_itself_ignores_decision_for_stale_revision():

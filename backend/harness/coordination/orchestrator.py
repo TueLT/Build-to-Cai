@@ -29,6 +29,8 @@ class RunRecord(BaseModel):
     scope_ref: str
     parent_run_id: str | None = None
     task_id: str | None = None
+    conversation_id: str | None = None
+    request_id: str | None = None
     status: RunState = "running"
     wait_reason: str | None = None
     proposal: dict[str, Any] | None = None
@@ -81,6 +83,14 @@ class AssignmentStore(Protocol):
         ...
 
 
+class ChildScopeFactory(Protocol):
+    """Dẫn xuất scope cho child run; scope KHÔNG được lấy theo giá trị model khai (Spec 005 §2)."""
+
+    def narrow(self, parent: RunRecord, *, target_agent_id: str) -> str:
+        """Trả scope_ref mới, bằng hoặc hẹp hơn scope của parent."""
+        ...
+
+
 class ProposalRecorder(Protocol):
     """Ghi proposal bền cho governance trước khi run chờ approval (Spec 003 §5).
 
@@ -119,6 +129,7 @@ class Coordinator:
         runs: RunStore,
         assignments: AssignmentStore,
         proposals: ProposalRecorder | None = None,
+        child_scopes: ChildScopeFactory | None = None,
         new_id: Callable[[str], str] = _new_id,
     ) -> None:
         self._agent_id = coordinator_agent_id
@@ -127,6 +138,7 @@ class Coordinator:
         self._runs = runs
         self._assignments = assignments
         self._proposals = proposals
+        self._child_scopes = child_scopes
         self._new_id = new_id
 
     # --- Parent run ---
@@ -140,6 +152,8 @@ class Coordinator:
         scope_ref: str,
         input_refs: list[str] | None = None,
         task_id: str | None = None,
+        conversation_id: str | None = None,
+        request_id: str | None = None,
     ) -> RunRecord:
         run = self._runs.create(
             RunRecord(
@@ -150,6 +164,8 @@ class Coordinator:
                 objective=objective,
                 scope_ref=scope_ref,
                 task_id=task_id,
+                conversation_id=conversation_id,
+                request_id=request_id,
             )
         )
         state = {
@@ -219,6 +235,7 @@ class Coordinator:
                 scope_ref=assignment.allowed_scope_ref,
                 parent_run_id=assignment.parent_run_id,
                 task_id=parent.task_id,
+                conversation_id=parent.conversation_id,
             )
         )
         config = thread_config(assignment.child_run_id)
@@ -301,6 +318,12 @@ class Coordinator:
         parent = self._runs.get(parent_run_id)
         for raw in delegations:
             item = DelegationRequest.model_validate(raw)
+            # Scope con do Coordination dẫn xuất; giá trị trong outcome của model chỉ là đề xuất.
+            allowed_scope_ref = (
+                self._child_scopes.narrow(parent, target_agent_id=item.target_agent_id)
+                if self._child_scopes is not None
+                else item.allowed_scope_ref
+            )
             self._assignments.create(
                 AssignmentRecord(
                     assignment_id=self._new_id("asg"),
@@ -311,6 +334,6 @@ class Coordinator:
                     target_agent_id=item.target_agent_id,
                     objective=item.objective,
                     input_refs=item.input_refs,
-                    allowed_scope_ref=item.allowed_scope_ref,
+                    allowed_scope_ref=allowed_scope_ref,
                 )
             )

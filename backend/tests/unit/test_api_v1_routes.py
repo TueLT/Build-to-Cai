@@ -91,22 +91,70 @@ MUTATIONS = [
     ("post", "/api/v1/routines/{routine_id}/trigger", "/api/v1/routines/rt1/trigger", None),
 ]
 
+# Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
+IMPLEMENTED = {
+    ("post", "/api/v1/conversations"),
+    ("post", "/api/v1/conversations/{conversation_id}/messages"),
+    ("get", "/api/v1/conversations/{conversation_id}/requests"),
+    ("post", "/api/v1/requests/{request_id}/cancel"),
+    ("get", "/api/v1/runs/{run_id}"),
+    ("get", "/api/v1/tasks"),
+    ("get", "/api/v1/tasks/{task_id}"),
+    ("get", "/api/v1/approvals/{proposal_id}"),
+    ("post", "/api/v1/approvals/{proposal_id}/decisions"),
+    ("get", "/api/v1/approvals/{proposal_id}/handoff"),
+    ("get", "/api/v1/notifications"),
+    ("post", "/api/v1/notifications/{notification_id}/read"),
+}
+
+# (template, request path)
 READ_REQUESTS = [
-    "/api/v1/conversations",
-    "/api/v1/conversations/c1/messages?after_sequence=3",
-    "/api/v1/conversations/c1/requests",
-    "/api/v1/tasks",
-    "/api/v1/tasks/t1",
-    "/api/v1/runs/run1",
-    "/api/v1/approvals/p1",
-    "/api/v1/approvals/p1/handoff?revision=1",
-    "/api/v1/notifications",
-    "/api/v1/stream",
-    "/api/v1/agents",
-    "/api/v1/agents/a1/configuration",
-    "/api/v1/routines",
-    "/api/v1/routines/rt1",
+    ("/api/v1/conversations", "/api/v1/conversations"),
+    ("/api/v1/conversations/{conversation_id}/messages", "/api/v1/conversations/c1/messages?after_sequence=3"),
+    ("/api/v1/conversations/{conversation_id}/requests", "/api/v1/conversations/c1/requests"),
+    ("/api/v1/tasks", "/api/v1/tasks"),
+    ("/api/v1/tasks/{task_id}", "/api/v1/tasks/t1"),
+    ("/api/v1/runs/{run_id}", "/api/v1/runs/run1"),
+    ("/api/v1/approvals/{proposal_id}", "/api/v1/approvals/p1"),
+    ("/api/v1/approvals/{proposal_id}/handoff", "/api/v1/approvals/p1/handoff?revision=1"),
+    ("/api/v1/notifications", "/api/v1/notifications"),
+    ("/api/v1/stream", "/api/v1/stream"),
+    ("/api/v1/agents", "/api/v1/agents"),
+    ("/api/v1/agents/{agent_id}/configuration", "/api/v1/agents/a1/configuration"),
+    ("/api/v1/routines", "/api/v1/routines"),
+    ("/api/v1/routines/{routine_id}", "/api/v1/routines/rt1"),
 ]
+
+PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]
+IMPLEMENTED_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) in IMPLEMENTED]
+PENDING_MUTATIONS = [item for item in MUTATIONS if (item[0], item[1]) not in IMPLEMENTED]
+IMPLEMENTED_MUTATIONS = [item for item in MUTATIONS if (item[0], item[1]) in IMPLEMENTED]
+
+
+@pytest.fixture
+def dev_identity(monkeypatch):
+    """Bật nhận diện tạm cho local và bỏ cấu hình DB để kiểm nhánh 503."""
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.delenv("CAI_DATABASE_URL", raising=False)
+    from api import deps
+
+    deps.reset_services_cache()
+    yield {"X-Dev-User": "user-test"}
+    deps.reset_services_cache()
+
+
+@pytest.fixture
+def stub_services(client, dev_identity):
+    """Service giả để kiểm validation của request mà không cần database."""
+
+    class Unused:
+        def __getattr__(self, name):
+            raise AssertionError(f"handler không được gọi service.{name} khi request sai")
+
+    client.app.state.services = Unused()
+    yield dev_identity
+    client.app.state.services = None
 
 
 @pytest.fixture(scope="module")
@@ -153,36 +201,76 @@ def test_mutation_declares_required_idempotency_key(openapi, method, template, _
     assert header and header[0]["required"] is True
 
 
-@pytest.mark.parametrize(("method", "_template", "path", "body"), MUTATIONS)
-def test_mutation_without_idempotency_key_is_422(client, method, _template, path, body):
+@pytest.mark.parametrize(("method", "_template", "path", "body"), PENDING_MUTATIONS)
+def test_pending_mutation_without_idempotency_key_is_422(client, method, _template, path, body):
     response = client.request(method.upper(), path, json=body)
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize(("method", "_template", "path", "body"), MUTATIONS)
-def test_mutation_returns_501_error_body(client, method, _template, path, body):
+@pytest.mark.parametrize(("method", "_template", "path", "body"), IMPLEMENTED_MUTATIONS)
+def test_mutation_without_idempotency_key_is_422(client, stub_services, method, _template, path, body):
+    response = client.request(method.upper(), path, json=body, headers=stub_services)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(("method", "_template", "path", "body"), PENDING_MUTATIONS)
+def test_pending_mutation_returns_501_error_body(client, method, _template, path, body):
     response = client.request(
         method.upper(), path, json=body, headers={"Idempotency-Key": "key-1"}
     )
     _assert_not_implemented(response)
 
 
-@pytest.mark.parametrize("path", READ_REQUESTS)
-def test_read_returns_501_error_body(client, path):
+@pytest.mark.parametrize(("_template", "path"), PENDING_READS)
+def test_pending_read_returns_501_error_body(client, _template, path):
     _assert_not_implemented(client.get(path))
 
 
-def test_unknown_body_field_is_422_before_handler(client):
+@pytest.mark.parametrize(("_template", "path"), IMPLEMENTED_READS)
+def test_implemented_read_requires_identity(client, _template, path):
+    response = client.get(path)
+    assert response.status_code == 401
+    assert response.json()["code"] == "unauthenticated"
+
+
+@pytest.mark.parametrize(("method", "_template", "path", "body"), IMPLEMENTED_MUTATIONS)
+def test_implemented_mutation_requires_identity(client, method, _template, path, body):
+    response = client.request(method.upper(), path, json=body, headers={"Idempotency-Key": "key-1"})
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(("_template", "path"), IMPLEMENTED_READS)
+def test_implemented_read_without_database_is_503(client, dev_identity, _template, path):
+    response = client.get(path, headers=dev_identity)
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "dependency_unavailable" and body["retryable"] is True
+
+
+def test_dev_identity_disabled_by_default(client):
+    """Mặc định không có authentication: route nghiệp vụ đóng, health vẫn mở."""
+    assert client.get("/api/v1/tasks", headers={"X-Dev-User": "user-test"}).status_code == 401
+    assert client.get("/api/health").status_code == 200
+
+
+def test_dev_identity_refused_outside_local(monkeypatch):
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "production")
+    with pytest.raises(RuntimeError, match="CAI_DEV_IDENTITY"):
+        create_app()
+
+
+def test_unknown_body_field_is_422_before_handler(client, stub_services):
     response = client.post(
         "/api/v1/conversations/c1/messages",
         json={"text": "hi", "target_agent_id": "a1", "client_message_id": "x"},
-        headers={"Idempotency-Key": "key-1"},
+        headers={"Idempotency-Key": "key-1", **stub_services},
     )
     assert response.status_code == 422
 
 
-def test_handoff_requires_revision_query(client):
-    assert client.get("/api/v1/approvals/p1/handoff").status_code == 422
+def test_handoff_requires_revision_query(client, stub_services):
+    assert client.get("/api/v1/approvals/p1/handoff", headers=stub_services).status_code == 422
 
 
 def test_health_behaviour_unchanged(client):

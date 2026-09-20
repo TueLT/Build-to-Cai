@@ -88,9 +88,34 @@ npm run db:migrate
 - Bảng checkpoint của LangGraph do `PostgresSaver.setup()` tự tạo, không thuộc migration platform.
 - `npm run test:api` (và CI) chỉ chạy `tests/unit`, không cần DB. Test integration chạy local theo quyết định Project Lead 19/09; `CAI_TEST_DATABASE_URL` đổi database test.
 
+## API nghiệp vụ và nhận diện tạm
+
+Nhóm route hero flow của `/api/v1` đã nối persistence + policy: tạo conversation, gửi message,
+xem request/run/task, đọc approval, ghi decision, xem handoff, đọc và đánh dấu notification.
+Các route còn lại vẫn trả 501.
+
+SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User`, chỉ hoạt động khi
+`CAI_DEV_IDENTITY=1` và `CAI_ENV` là `local` hoặc `test`. Ngoài hai môi trường đó, `create_app()`
+từ chối khởi động. Đây chỉ là bước authentication giả; authorize, approval, gate và audit phía sau
+vẫn chạy thật. **Xóa `backend/api/dev_identity.py` khi có SSO.**
+
+```powershell
+$env:CAI_DATABASE_URL = 'postgresql://cai:cai-local-only@127.0.0.1:5433/cai'
+$env:CAI_DEV_IDENTITY = '1'
+$env:CAI_POLICY_DIR = 'configs/policies'   # mặc định đã là thư mục này
+npm run dev:api
+```
+
+Chưa có policy document nào trong `configs/policies/` nên API sẽ từ chối mọi request cho tới khi
+org có file tương ứng; quy ước resource nằm trong README của thư mục đó. Worker (`harness/coordination/worker.py`)
+chạy được từ test, nhưng chưa có entrypoint chạy nền vì còn chờ adapter gọi model thật (T06).
+
 ## Phần chưa triển khai
 
-UI library/router chưa chọn. Đã có schema, store PostgreSQL, queue FIFO, outbox (ghi) và checkpoint bền; chưa có worker, API nghiệp vụ (route `/api/v1` trả 501), SSE/outbox dispatcher, SSO/RBAC, OpenAI call, real connector, SharePoint RAG hoặc skill synthesis. Các folder tương ứng được giữ lại cho team; không thêm implementation giả.
+UI library/router chưa chọn. Đã có schema, store PostgreSQL, queue FIFO, outbox (ghi), checkpoint bền,
+policy framework nối vào API và worker chạy run. Chưa có: SSO thật, entrypoint worker chạy nền,
+SSE/outbox dispatcher, gọi OpenAI, real connector, SharePoint RAG, skill synthesis, UI cấu hình.
+Các folder tương ứng được giữ lại cho team; không thêm implementation giả.
 
 CI chạy build và test, không lint/format. Required checks/branch protection là cấu hình riêng trên GitHub, chưa được tự bật bởi file workflow.
 

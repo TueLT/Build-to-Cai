@@ -72,6 +72,53 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
     return ForeignKeyConstraint(["org_id", *columns], [f"{table}.org_id", *(f"{table}.{c}" for c in ref_columns)])
 
 
+PRINCIPAL_KINDS = ("user", "agent", "service")
+PRINCIPAL_STATUSES = ("active", "disabled")
+
+# Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
+principals = Table(
+    "principals",
+    metadata,
+    Column("principal_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("display_name", Text, nullable=False),
+    Column("external_ref", Text),
+    Column("status", Text, nullable=False, server_default=text("'active'")),
+    _created(),
+    _version(),
+    UniqueConstraint("org_id", "principal_id"),
+    UniqueConstraint("org_id", "external_ref"),
+    CheckConstraint(_in("kind", PRINCIPAL_KINDS), name="kind"),
+    CheckConstraint(_in("status", PRINCIPAL_STATUSES), name="status"),
+)
+
+# Execution scope đã resolve (Spec 005 §2): child bằng hoặc hẹp hơn parent.
+execution_scopes = Table(
+    "execution_scopes",
+    metadata,
+    Column("scope_ref", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("initiator_user_id", Text, nullable=False),
+    Column("agent_id", Text),
+    Column("parent_scope_ref", Text),
+    _created(),
+    UniqueConstraint("org_id", "scope_ref"),
+    _same_org_fk(["initiator_user_id"], "principals", ["principal_id"]),
+    _same_org_fk(["parent_scope_ref"], "execution_scopes", ["scope_ref"]),
+)
+
+scope_entries = Table(
+    "scope_entries",
+    metadata,
+    Column("scope_ref", Text, primary_key=True),
+    Column("action", Text, primary_key=True),
+    Column("resource_type", Text, primary_key=True),
+    Column("resource_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    _same_org_fk(["scope_ref"], "execution_scopes", ["scope_ref"]),
+)
+
 conversations = Table(
     "conversations",
     metadata,
@@ -160,7 +207,9 @@ tasks = Table(
     Column("conversation_id", Text),
     Column("source_task_id", Text),
     Column("status", Text, nullable=False, server_default=text("'open'")),
-    Column("result_ref", JSONB()),
+    # result_ref là ID theo Spec 004; nội dung bàn giao nằm ở result_payload.
+    Column("result_ref", Text),
+    Column("result_payload", JSONB()),
     _created(),
     _updated(),
     _version(),
@@ -200,6 +249,8 @@ runs = Table(
     _same_org_fk(["task_id"], "tasks", ["task_id"]),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["parent_run_id"], "runs", ["run_id"]),
+    _same_org_fk(["initiator_id"], "principals", ["principal_id"]),
+    _same_org_fk(["execution_scope_ref"], "execution_scopes", ["scope_ref"]),
 )
 Index("ix_runs_parent", runs.c.parent_run_id)
 

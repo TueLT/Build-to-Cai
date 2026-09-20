@@ -2452,6 +2452,7 @@
     },
     "/api/v1/approvals/{proposal_id}": {
       "get": {
+        "description": "Trả canonical payload đầy đủ để người duyệt đọc đúng thứ sẽ được thực hiện.",
         "operationId": "get_approval",
         "parameters": [
           {
@@ -2462,6 +2463,22 @@
               "minLength": 1,
               "title": "Proposal Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2535,6 +2552,7 @@
     },
     "/api/v1/approvals/{proposal_id}/decisions": {
       "post": {
+        "description": "Ghi decision; effect do worker thực hiện sau nên accepted khác succeeded.",
         "operationId": "post_decision",
         "parameters": [
           {
@@ -2555,6 +2573,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2648,6 +2682,7 @@
     },
     "/api/v1/approvals/{proposal_id}/handoff": {
       "get": {
+        "description": "Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.",
         "operationId": "get_handoff",
         "parameters": [
           {
@@ -2668,6 +2703,22 @@
               "minimum": 0,
               "title": "Revision",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2856,6 +2907,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -3081,6 +3148,7 @@
         ]
       },
       "post": {
+        "description": "Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6).",
         "operationId": "post_message",
         "parameters": [
           {
@@ -3101,6 +3169,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -3239,6 +3323,22 @@
               ],
               "title": "Limit"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -3311,6 +3411,7 @@
     },
     "/api/v1/notifications": {
       "get": {
+        "description": "Recipient resolve từ identity, không nhận từ query.",
         "operationId": "list_notifications",
         "parameters": [
           {
@@ -3345,6 +3446,22 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -3418,6 +3535,7 @@
     },
     "/api/v1/notifications/{notification_id}/read": {
       "post": {
+        "description": "Idempotent: gọi lại giữ nguyên read_at lần đầu.",
         "operationId": "mark_notification_read",
         "parameters": [
           {
@@ -3438,6 +3556,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -3541,6 +3675,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4150,6 +4300,22 @@
               "title": "Run Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -4425,6 +4591,7 @@
     },
     "/api/v1/tasks": {
       "get": {
+        "description": "Chỉ trả task viewer được phép đọc; task bị deny không xuất hiện trong danh sách.",
         "operationId": "list_tasks",
         "parameters": [
           {
@@ -4459,6 +4626,22 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4542,6 +4725,22 @@
               "minLength": 1,
               "title": "Task Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],

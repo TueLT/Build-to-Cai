@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import func, insert, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 import test_harness_topology as topo  # noqa: E402
@@ -23,7 +24,14 @@ from persistence.approvals import PgApprovalStore, PgProposalRecorder  # noqa: E
 from persistence.checkpoint import postgres_checkpointer  # noqa: E402
 from persistence.handoff import GateVerdict, PgHandoffPort  # noqa: E402
 from persistence.harness_stores import PgAssignmentStore, PgRunStore  # noqa: E402
-from persistence.schema import conversations, effects, receipts, tasks  # noqa: E402
+from persistence.schema import (  # noqa: E402
+    conversations,
+    effects,
+    execution_scopes,
+    principals,
+    receipts,
+    tasks,
+)
 
 # Giá trị chỉ dùng trong test; approval TTL thật là cấu hình T08 chưa chốt.
 TEST_APPROVAL_TTL = timedelta(hours=1)
@@ -37,10 +45,29 @@ def checkpointer(database_url):
 
 @pytest.fixture(autouse=True)
 def fixture_task(engine):
-    # Run của test unit trỏ task_id="FIXTURE_task"; FK yêu cầu task tồn tại cùng org.
+    # Run của test unit trỏ task_id="FIXTURE_task" và các scope FIXTURE_*; FK yêu cầu chúng tồn tại.
     with engine.begin() as conn:
         if conn.execute(select(tasks.c.task_id).where(tasks.c.task_id == "FIXTURE_task")).first():
             return
+        for principal_id, kind in (
+            (topo.FIXTURE_INITIATOR, "user"),
+            (topo.COORDINATOR, "agent"),
+            (topo.SHAREPOINT, "agent"),
+            (topo.KB, "agent"),
+            ("user-hr", "user"),
+        ):
+            # ID principal là opaque toàn cục; module test khác có thể đã tạo cùng agent.
+            conn.execute(
+                pg_insert(principals)
+                .values(principal_id=principal_id, org_id=topo.ORG, kind=kind, display_name=principal_id)
+                .on_conflict_do_nothing(index_elements=["principal_id"])
+            )
+        for scope_ref in ("FIXTURE_scope", "FIXTURE_scope_metrics", "FIXTURE_scope_kb"):
+            conn.execute(
+                insert(execution_scopes).values(
+                    scope_ref=scope_ref, org_id=topo.ORG, initiator_user_id=topo.FIXTURE_INITIATOR
+                )
+            )
         conn.execute(
             insert(conversations).values(
                 conversation_id="FIXTURE_conv", org_id=topo.ORG, created_by="u", target_agent_id=topo.COORDINATOR

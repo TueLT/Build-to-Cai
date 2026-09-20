@@ -18,6 +18,7 @@ class ProposalRecord(BaseModel):
     action: str = Field(min_length=1)
     content_digest: ConcreteId
     recipient_ref: ConcreteId
+    approver_ref: ConcreteId
     payload_ref: ConcreteId
     expires_at: AwareDatetime
     version: int = Field(ge=0)

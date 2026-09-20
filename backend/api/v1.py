@@ -1,15 +1,22 @@
 """Router /api/v1 theo Spec 004 §2 và Spec 007 §3.
 
-Chỉ khóa route + schema; mọi handler trả 501 `not_implemented`, không trả dữ liệu
-giả, chưa có authentication/authorization/persistence.
+Nhóm route của hero flow đã nối persistence + policy; các route còn lại vẫn trả 501
+`not_implemented` và không trả dữ liệu giả. Danh tính đến từ dependency `verified_user_id`
+(hiện là nhận diện tạm cho local, xem api/dev_identity.py).
 """
 
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, FastAPI, Header, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+
+from api import mappers
+from api.deps import get_services
+from api.dev_identity import verified_user_id
+from api.errors import ApiError, api_error_handler, conflict, forbidden, not_found
+from task_services.platform import Conflict, Denied, NotFound
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -88,6 +95,10 @@ _MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {**_READ_ERRORS, 409: _ERROR
 
 router = APIRouter(prefix=API_V1_PREFIX, generate_unique_id_function=_operation_id)
 
+# Danh tính đã xác minh và service dùng chung cho mọi route nghiệp vụ.
+Caller = Annotated[str, Depends(verified_user_id)]
+Services = Annotated[Any, Depends(get_services)]
+
 
 # --- Conversations / messages / requests ---
 
@@ -110,9 +121,10 @@ def list_conversations(cursor: PageCursor = None, limit: PageLimit = None) -> No
     tags=["conversations"],
 )
 def create_conversation(
-    body: CreateConversationCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    body: CreateConversationCommand, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> ConversationView:
+    row = services.create_conversation(caller, target_agent_id=body.target_agent_id)
+    return mappers.conversation_view(row)
 
 
 @router.post(
@@ -123,9 +135,27 @@ def create_conversation(
     tags=["conversations"],
 )
 def post_message(
-    conversation_id: OpaqueId, body: PostMessageCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    conversation_id: OpaqueId,
+    body: PostMessageCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> AcceptedRequest:
+    """Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6)."""
+    accepted = services.post_message(
+        caller,
+        conversation_id=conversation_id,
+        text=body.text,
+        target_agent_id=body.target_agent_id,
+        idempotency_key=idempotency_key,
+    )
+    return AcceptedRequest(
+        request_id=accepted.request_id,
+        message_id=accepted.message_id,
+        conversation_id=accepted.conversation_id,
+        status="queued",
+        correlation_id=accepted.correlation_id,
+    )
 
 
 @router.get(
@@ -150,9 +180,14 @@ def list_messages(
     tags=["requests"],
 )
 def list_requests(
-    conversation_id: OpaqueId, cursor: PageCursor = None, limit: PageLimit = None
-) -> None:
-    raise NotImplementedRoute
+    conversation_id: OpaqueId,
+    caller: Caller,
+    services: Services,
+    cursor: PageCursor = None,
+    limit: PageLimit = None,
+) -> RequestPage:
+    rows = services.list_requests(caller, conversation_id=conversation_id)
+    return RequestPage(items=[mappers.request_view(row) for row in rows])
 
 
 @router.post(
@@ -162,9 +197,14 @@ def list_requests(
     tags=["requests"],
 )
 def cancel_request(
-    request_id: OpaqueId, body: CancelRequestCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    request_id: OpaqueId,
+    body: CancelRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    row = services.cancel_request(caller, request_id=request_id, expected_version=body.expected_version)
+    return mappers.request_view(row)
 
 
 # --- Runs / tasks ---
@@ -184,18 +224,21 @@ def post_run_reply(
 
 
 @router.get("/runs/{run_id}", response_model=RunView, responses=_READ_ERRORS, tags=["runs"])
-def get_run(run_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_run(run_id: OpaqueId, caller: Caller, services: Services) -> RunView:
+    return mappers.run_view(services.get_run(caller, run_id=run_id))
 
 
 @router.get("/tasks", response_model=TaskPage, responses=_READ_ERRORS, tags=["tasks"])
-def list_tasks(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_tasks(
+    caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+) -> TaskPage:
+    """Chỉ trả task viewer được phép đọc; task bị deny không xuất hiện trong danh sách."""
+    return TaskPage(items=[mappers.task_view(row) for row in services.list_tasks(caller)])
 
 
 @router.get("/tasks/{task_id}", response_model=TaskView, responses=_READ_ERRORS, tags=["tasks"])
-def get_task(task_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_task(task_id: OpaqueId, caller: Caller, services: Services) -> TaskView:
+    return mappers.task_view(services.get_task(caller, task_id=task_id))
 
 
 # --- Approvals / handoff ---
@@ -207,8 +250,9 @@ def get_task(task_id: OpaqueId) -> None:
     responses=_READ_ERRORS,
     tags=["approvals"],
 )
-def get_approval(proposal_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_approval(proposal_id: OpaqueId, caller: Caller, services: Services) -> ApprovalView:
+    """Trả canonical payload đầy đủ để người duyệt đọc đúng thứ sẽ được thực hiện."""
+    return mappers.approval_view(services.get_approval(caller, proposal_id=proposal_id))
 
 
 @router.post(
@@ -219,9 +263,28 @@ def get_approval(proposal_id: OpaqueId) -> None:
     tags=["approvals"],
 )
 def post_decision(
-    proposal_id: OpaqueId, body: DecisionCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    proposal_id: OpaqueId,
+    body: DecisionCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> DecisionReceipt:
+    """Ghi decision; effect do worker thực hiện sau nên accepted khác succeeded."""
+    receipt = services.decide(
+        caller,
+        proposal_id=proposal_id,
+        proposal_revision=body.proposal_revision,
+        expected_version=body.expected_version,
+        choice=body.choice.value,
+        comment=body.comment,
+    )
+    return DecisionReceipt(
+        decision_id=receipt["decision_id"],
+        proposal_id=receipt["proposal_id"],
+        proposal_revision=receipt["proposal_revision"],
+        choice=receipt["choice"],
+        processing_status=receipt["processing_status"],
+    )
 
 
 @router.get(
@@ -230,8 +293,11 @@ def post_decision(
     responses=_READ_ERRORS,
     tags=["approvals"],
 )
-def get_handoff(proposal_id: OpaqueId, revision: Annotated[Revision, Query()]) -> None:
-    raise NotImplementedRoute
+def get_handoff(
+    proposal_id: OpaqueId, revision: Annotated[Revision, Query()], caller: Caller, services: Services
+) -> HandoffView:
+    """Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR."""
+    return mappers.handoff_view(services.get_handoff(caller, proposal_id=proposal_id, revision=revision))
 
 
 # --- Notifications / stream ---
@@ -243,8 +309,13 @@ def get_handoff(proposal_id: OpaqueId, revision: Annotated[Revision, Query()]) -
     responses=_READ_ERRORS,
     tags=["notifications"],
 )
-def list_notifications(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_notifications(
+    caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+) -> NotificationPage:
+    """Recipient resolve từ identity, không nhận từ query."""
+    return NotificationPage(
+        items=[mappers.notification_view(row) for row in services.list_notifications(caller)]
+    )
 
 
 @router.post(
@@ -253,8 +324,11 @@ def list_notifications(cursor: PageCursor = None, limit: PageLimit = None) -> No
     responses=_MUTATION_ERRORS,
     tags=["notifications"],
 )
-def mark_notification_read(notification_id: OpaqueId, idempotency_key: IdempotencyKey) -> None:
-    raise NotImplementedRoute
+def mark_notification_read(
+    notification_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> NotificationView:
+    """Idempotent: gọi lại giữ nguyên read_at lần đầu."""
+    return mappers.notification_view(services.mark_notification_read(caller, notification_id=notification_id))
 
 
 @router.get(
@@ -376,7 +450,24 @@ def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey) -> No
     raise NotImplementedRoute
 
 
+async def _denied_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, Denied)
+    return await api_error_handler(request, forbidden(exc.reason_code))
+
+
+async def _not_found_handler(request: Request, _: Exception) -> JSONResponse:
+    return await api_error_handler(request, not_found())
+
+
+async def _conflict_handler(request: Request, exc: Exception) -> JSONResponse:
+    return await api_error_handler(request, conflict(str(exc)))
+
+
 def install(app: FastAPI) -> None:
-    """Gắn router /api/v1 và handler 501 vào app."""
+    """Gắn router /api/v1 cùng handler lỗi chung."""
     app.include_router(router)
     app.add_exception_handler(NotImplementedRoute, _not_implemented_handler)
+    app.add_exception_handler(ApiError, api_error_handler)
+    app.add_exception_handler(Denied, _denied_handler)
+    app.add_exception_handler(NotFound, _not_found_handler)
+    app.add_exception_handler(Conflict, _conflict_handler)
