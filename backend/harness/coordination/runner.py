@@ -1,0 +1,168 @@
+"""Dựng harness thật từ cấu hình và chạy worker: `python -m harness.coordination.runner`.
+
+Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval) đọc từ biến môi trường và
+KHÔNG có giá trị mặc định: các giá trị này thuộc T08 và phải được duyệt, không để code tự chọn.
+"""
+
+import logging
+import os
+import signal
+import time
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+
+from openai import OpenAI
+
+from agents.registry import FileAgentRegistry
+from governance.auth.repository import FilePolicyRepository
+from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
+from harness.coordination.orchestrator import Coordinator
+from harness.coordination.worker import Worker
+from harness.runtime.openai_model import OpenAIModelPort
+from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
+from persistence.approvals import PgApprovalStore, PgProposalRecorder
+from persistence.checkpoint import postgres_checkpointer
+from persistence.db import create_engine_from_env, database_url
+from persistence.handoff import PgHandoffPort
+from persistence.handoff_gates import PolicyHandoffGates
+from persistence.harness_stores import PgAssignmentStore, PgRunStore
+from persistence.identity import ScopeGuard
+from task_services.platform import PlatformServices
+
+logger = logging.getLogger("cai.worker")
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class MissingSetting(RuntimeError):
+    pass
+
+
+def _required(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise MissingSetting(f"Chưa đặt {name} (thông số vận hành chưa có default, xem T08)")
+    return value
+
+
+@dataclass(frozen=True)
+class RunnerSettings:
+    config_dir: Path
+    policy_dir: Path
+    org_id: str | None
+    poll_seconds: float
+    model_timeout_seconds: float
+    max_output_tokens: int
+    approval_ttl: timedelta
+
+    @classmethod
+    def from_env(cls) -> "RunnerSettings":
+        config_dir = Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs"))
+        return cls(
+            config_dir=config_dir,
+            policy_dir=Path(os.environ.get("CAI_POLICY_DIR", config_dir / "policies")),
+            org_id=os.environ.get("CAI_ORG_ID") or None,
+            poll_seconds=float(_required("CAI_WORKER_POLL_SECONDS")),
+            model_timeout_seconds=float(_required("CAI_MODEL_TIMEOUT_SECONDS")),
+            max_output_tokens=int(_required("CAI_MODEL_MAX_OUTPUT_TOKENS")),
+            approval_ttl=timedelta(hours=float(_required("CAI_APPROVAL_TTL_HOURS"))),
+        )
+
+
+class ChildScopes:
+    """ChildScopeFactory: scope con do Coordination dẫn xuất, không lấy theo lời model."""
+
+    def __init__(self, services: PlatformServices) -> None:
+        self._services = services
+
+    def narrow(self, parent, *, target_agent_id: str) -> str:
+        return self._services.narrow_child_scope(parent, target_agent_id=target_agent_id)
+
+
+def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
+    registry = FileAgentRegistry(settings.config_dir / "agents", settings.config_dir / "models.json")
+    policies = FilePolicyRepository(settings.policy_dir)
+    services = PlatformServices(engine, policies=policies)
+    model = OpenAIModelPort(
+        OpenAI(api_key=_required("OPENAI_API_KEY")),
+        registry,
+        max_output_tokens=settings.max_output_tokens,
+        request_timeout_seconds=settings.model_timeout_seconds,
+    )
+    fixtures = settings.config_dir / "fixtures"
+    guard = ScopeGuard(engine)
+    metrics = FixtureMetricsPort(fixtures / "metrics.json", guard.permits)
+    knowledge = FixtureKnowledgePort(fixtures / "knowledge.json", guard.permits)
+    handoff = PgHandoffPort(engine, gates=PolicyHandoffGates(engine, policies=policies))
+    approvals = PgApprovalStore(engine)
+
+    specialists = {
+        config.agent_id: build_specialist_graph(
+            model=model, checkpointer=checkpointer, metrics=metrics, knowledge=knowledge
+        )
+        for config in registry.agents().values()
+        if config.delegation_role == "specialist"
+    }
+    coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
+    coordinators = {
+        config.agent_id: Coordinator(
+            coordinator_agent_id=config.agent_id,
+            coordinator_graph=coordinator_graph,
+            specialist_graphs=specialists,
+            runs=PgRunStore(engine),
+            assignments=PgAssignmentStore(engine),
+            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
+            child_scopes=ChildScopes(services),
+        )
+        for config in registry.agents().values()
+        if config.delegation_role == "coordinator"
+    }
+
+    def coordinator_for_agent(agent_id: str) -> Coordinator:
+        if agent_id not in coordinators:
+            raise MissingSetting(f"agent {agent_id} không phải coordinator trong configs/agents")
+        return coordinators[agent_id]
+
+    return Worker(
+        engine,
+        services=services,
+        policies=policies,
+        coordinator_for_agent=coordinator_for_agent,
+        org_id=settings.org_id,
+    )
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    settings = RunnerSettings.from_env()
+    stopping = False
+
+    def request_stop(*_: object) -> None:
+        nonlocal stopping
+        stopping = True
+        logger.info("nhận tín hiệu dừng, kết thúc sau lượt hiện tại")
+
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+
+    engine = create_engine_from_env()
+    with postgres_checkpointer(database_url()) as checkpointer:
+        worker = build_worker(engine, checkpointer, settings)
+        logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
+        while not stopping:
+            try:
+                processed = worker.poll_once()
+                if processed is not None:
+                    logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
+                for resumed in worker.resume_decided_runs():
+                    logger.info("resume run %s -> %s", resumed.run_id, resumed.status)
+                if processed is None:
+                    time.sleep(settings.poll_seconds)
+            except Exception:  # một request lỗi không được làm chết worker
+                logger.exception("lỗi khi xử lý; thử lại ở lượt sau")
+                time.sleep(settings.poll_seconds)
+    engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

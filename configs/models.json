@@ -1,0 +1,15 @@
+{
+  "models": {
+    "model-coordinator": {
+      "provider": "openai",
+      "model": "gpt-5.6-luna",
+      "note": "Project Lead chọn 20/09 (T06). Pin snapshot cụ thể khi OpenAI công bố bản snapshot."
+    },
+    "model-specialist": {
+      "provider": "openai",
+      "model": "gpt-5.6-luna",
+      "note": "Dùng chung model với coordinator cho tuần 1; tách khi có số liệu chi phí."
+    }
+  },
+  "embeddings": {}
+}

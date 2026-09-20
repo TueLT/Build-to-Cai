@@ -77,9 +77,19 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-### 4. PostgreSQL local (khi làm phần persistence)
+### 4. PostgreSQL local và demo
 
-Cần Docker Desktop đang chạy. `npm run db:up` bật PostgreSQL + pgvector ở cổng 5433; `npm run test:db` chạy test trên DB thật. Chi tiết và biến môi trường ở [hướng dẫn local](docs/development.md#postgresql-local).
+Cần Docker Desktop đang chạy.
+
+```shell
+copy .env.example .env   # rồi điền OPENAI_API_KEY
+npm run db:up            # PostgreSQL + pgvector, cổng 5433
+npm run db:migrate
+npm run seed:demo        # principal demo cho org trong CAI_ORG_ID
+npm run test:db          # test integration trên DB thật
+```
+
+Chi tiết và cách chạy hero flow với model thật: [hướng dẫn local](docs/development.md#chạy-demo-với-model-thật).
 
 ### 5. Chạy ứng dụng
 

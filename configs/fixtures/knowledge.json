@@ -1,0 +1,25 @@
+{
+  "version": "2026-09-20.1",
+  "corpus_id": "fixture-corpus-nghiep-vu",
+  "note": "TÀI LIỆU MÔ PHỎNG. Không dùng làm bằng chứng thật; chưa qua ingest/embed/retrieval thật.",
+  "documents": [
+    {
+      "document_id": "fixture-dinh-nghia-trang-thai-tai-xe",
+      "title": "Định nghĩa trạng thái tài xế",
+      "locator": "muc-2",
+      "text": "Tài liệu mô phỏng. Tài xế không hoạt động là tài xế không có chuyến nào trong ngày. Trạng thái này khác nghỉ làm có phép và khác nghỉ việc; nghỉ việc chỉ được xác định qua hồ sơ nhân sự. Không suy ra số nghỉ việc từ số không hoạt động."
+    },
+    {
+      "document_id": "fixture-quy-trinh-chuyen-nhan-su",
+      "title": "Quy trình chuyển việc sang nhân sự",
+      "locator": "muc-1",
+      "text": "Tài liệu mô phỏng. Khi số tài xế không hoạt động tăng bất thường kéo dài, bộ phận vận hành lập báo cáo có số liệu và nguồn, rồi chuyển cho trưởng phòng nhân lực xem xét. Báo cáo phải tách phần quan sát được và phần còn là giả thuyết."
+    },
+    {
+      "document_id": "fixture-ban-tin-thoi-tiet",
+      "title": "Bản tin thời tiết khu vực",
+      "locator": "ngay-17-18",
+      "text": "Tài liệu mô phỏng. Ngày 17 và 18 tháng 9 có mưa lớn kéo dài tại khu vực A, nhiều tuyến đường ngập cục bộ. Bản tin này mô tả thời tiết, KHÔNG kết luận về nguyên nhân tài xế ngừng hoạt động."
+    }
+  ]
+}
