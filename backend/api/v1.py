@@ -9,10 +9,10 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from api import mappers
+from api import mappers, stream
 from api.deps import get_services
 from api.dev_identity import verified_user_id
 from api.errors import (
@@ -387,14 +387,22 @@ def mark_notification_read(
             "content": {"text/event-stream": {}},
         },
         **_READ_ERRORS,
+        503: _ERROR,
     },
     tags=["stream"],
 )
 def open_stream(
+    request: Request,
+    caller: Caller,
+    services: Services,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID", min_length=1)] = None,
-) -> None:
-    """Một SSE stream theo viewer; cursor reconnect gửi qua header."""
-    raise NotImplementedRoute
+) -> StreamingResponse:
+    """Một SSE stream theo viewer; cursor reconnect gửi qua header.
+
+    Cursor chỉ định vị trí trong stream, không cấp quyền: mọi event vẫn lọc theo quyền hiện
+    hành của viewer ở cả replay lẫn live (Spec 004 §5).
+    """
+    return stream.open_stream(request, services, caller, last_event_id)
 
 
 # --- Agent configuration (Spec 007) ---

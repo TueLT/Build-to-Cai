@@ -88,6 +88,11 @@ class PlatformServices:
         self.identities = identities or PgIdentityStore(engine)
         self.replies = replies or RunReplyStore(engine)
 
+    @property
+    def engine(self) -> Engine:
+        """Engine dùng chung cho service khác cùng tầng (ví dụ StreamService)."""
+        return self._engine
+
     # --- Authorization ---
 
     def _evaluator(self, org_id: str) -> PolicyEvaluator:
@@ -103,7 +108,7 @@ class PlatformServices:
             raise Denied("principal_unknown")
         return context
 
-    def _authorize(
+    def authorize(
         self,
         context: ExecutionContext,
         action: Action,
@@ -198,7 +203,7 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         # Mở conversation với agent nào thì cần quyền chạy agent đó; `conversation.create` trong
         # registry gắn với resource conversation cụ thể nên chưa dùng được lúc chưa có conversation (T04).
-        self._authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         conversation_id = self.queue.create_conversation(
             org_id=context.org_id, created_by=verified_user_id, target_agent_id=target_agent_id
         )
@@ -210,7 +215,7 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
         self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
-        self._authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
             action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text}
@@ -229,6 +234,14 @@ class PlatformServices:
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
         return Enqueued(result.request_id, result.message_id, result.conversation_id, correlation_id)
+
+    def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str) -> bool:
+        """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False."""
+        try:
+            conversation = self._conversation(org_id, conversation_id)
+        except NotFound:
+            return False
+        return conversation["created_by"] == verified_user_id
 
     def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
@@ -364,7 +377,7 @@ class PlatformServices:
         self._require_member(
             verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
         )
-        self._authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
+        self.authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
         return task
 
     # --- Approval và handoff ---
@@ -376,7 +389,7 @@ class PlatformServices:
         self._require_member(
             verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member"
         )
-        self._authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
+        self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
         effect = self._effect_for(context.org_id, proposal_id)
         proposal["effect_ref"] = effect["effect_key"] if effect else None
         return proposal
@@ -398,7 +411,7 @@ class PlatformServices:
         # Có grant decide vẫn chưa đủ: phải đúng approver của proposal này (Spec 005 §4).
         self._require_member(proposal.approver_ref == verified_user_id, "actor_not_approver")
         # Decision là effect: bind với đúng nội dung proposal đang duyệt (Spec 005 §3).
-        self._authorize(
+        self.authorize(
             context,
             Action.APPROVAL_DECIDE,
             ResourceType.APPROVAL,
@@ -429,7 +442,7 @@ class PlatformServices:
         self._require_member(
             verified_user_id in {run["initiator_id"], proposal["approver_ref"]}, "handoff_not_member"
         )
-        self._authorize(context, Action.HANDOFF_READ, ResourceType.HANDOFF, run["initiator_id"])
+        self.authorize(context, Action.HANDOFF_READ, ResourceType.HANDOFF, run["initiator_id"])
         with self._engine.connect() as conn:
             row = conn.execute(
                 select(effects).where(

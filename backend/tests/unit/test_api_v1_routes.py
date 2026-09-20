@@ -108,6 +108,8 @@ IMPLEMENTED = {
     ("get", "/api/v1/approvals/{proposal_id}/handoff"),
     ("get", "/api/v1/notifications"),
     ("post", "/api/v1/notifications/{notification_id}/read"),
+    # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
+    ("get", "/api/v1/stream"),
 }
 
 # (template, request path)
