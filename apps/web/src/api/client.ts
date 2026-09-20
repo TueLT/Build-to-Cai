@@ -13,6 +13,7 @@
  */
 
 import type { components } from './schema';
+import { runtimeConfig } from './runtimeConfig';
 
 type Schemas = components['schemas'];
 
@@ -41,14 +42,9 @@ export const API_V1_PREFIX = '/api/v1';
 export const DEV_USER_HEADER = 'X-Dev-User';
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 
-/**
- * Nhịp polling tạm của FE. `GET /api/v1/stream` (SSE) chưa được triển khai, còn retention,
- * heartbeat và backoff vẫn nằm ở T08 nên **con số này chưa được chốt**; đổi lại khi có SSE.
- */
-export const POLL_INTERVAL_MS = 3000;
-
-/** Số lần poll tối đa trước khi UI dừng và hỏi người dùng, để không treo "đang xử lý" vô hạn. */
-export const POLL_MAX_ATTEMPTS = 40;
+/** FE polling tạm; cấu hình công khai tại runtimeConfig, chờ task nối SSE. */
+export const POLL_INTERVAL_MS = runtimeConfig.pollIntervalMs;
+export const POLL_MAX_ATTEMPTS = runtimeConfig.pollMaxAttempts;
 
 export type ApiErrorKind =
   | 'network'
@@ -220,10 +216,31 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   }
 }
 
+/** Giữ hành vi danh sách hiện tại khi BE đã giới hạn từng trang.
+ * UI phân trang riêng có thể gọi request từng page trong task tiếp theo.
+ */
+async function listAllPages<T>(path: string, options: CallOptions): Promise<{ items: T[]; next_cursor: null }> {
+  const items: T[] = [];
+  const visited = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await request<{ items: T[]; next_cursor?: string | null }>(path, {
+      ...options, query: { cursor },
+    });
+    items.push(...page.items);
+    cursor = page.next_cursor ?? undefined;
+    if (cursor) {
+      if (visited.has(cursor)) throw new ApiError(502, { code: 'invalid_cursor', message: 'API trả cursor lặp.' });
+      visited.add(cursor);
+    }
+  } while (cursor);
+  return { items, next_cursor: null };
+}
+
 // --- Tasks ---
 
 export function listTasks(options: CallOptions): Promise<TaskPage> {
-  return request<TaskPage>('/tasks', options);
+  return listAllPages<TaskView>('/tasks', options);
 }
 
 export function getTask(taskId: string, options: CallOptions): Promise<TaskView> {
@@ -254,7 +271,7 @@ export function postMessage(
 }
 
 export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
-  return request<RequestPage>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
+  return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }
 
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
@@ -294,7 +311,7 @@ export function getHandoff(
 // --- Notifications ---
 
 export function listNotifications(options: CallOptions): Promise<NotificationPage> {
-  return request<NotificationPage>('/notifications', options);
+  return listAllPages<NotificationView>('/notifications', options);
 }
 
 export function markNotificationRead(

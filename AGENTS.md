@@ -39,3 +39,7 @@ Project Lead đã đưa kịch bản GSM/VnExpress → coordinator → SharePoin
 ## Spec tuần 1 — context bắt buộc cho implementation
 
 Đọc [index spec 002–007](docs/specs/README.md) và [flow showcase GSM](docs/specs/002-gsm-week1.md) trước khi viết spec task hoặc code hero flow. Đọc [ADR 004](docs/decisions/004-week1-contract-alignment.md): queue FIFO thay conflict, SSE/outbox/replay, handoff status, caller/HR checks riêng, execution scope và config UI tuần 1 đã được Project Lead duyệt. Hai review 18/09 là lịch sử superseded. P01.6 còn command/rule chi tiết; T01–T10 và physical schema/field review chưa đóng. Không tự thiết kế contract khác hoặc dùng schema mẫu làm DDL đã duyệt. Chỉ implement phần có approval/dependency sẵn sàng; phần khác ghi blocker. Lệnh/source hiện có chỉ chứng minh scaffold. Hai guide giao việc riêng vẫn ngoài commit theo yêu cầu; không dùng chúng làm dependency bắt buộc của doc public trong repo.
+
+## Config runtime/demo — 20/09/2026
+
+Đọc ADR 007: T08 được cấu hình bằng environment có validation; pagination 50/max100. T04 users/grants demo nằm trong config, có negative account không grant. Không hardcode role/secret vào app. T05 và T01/T02 vẫn pending; không áp proposal metric/tenant/SSO. SSE FE, audit failure và queue/lease limits chưa được config task này hoàn tất.

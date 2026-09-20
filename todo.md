@@ -139,3 +139,9 @@ Không cần giải quyết toàn bộ edge case production để bắt đầu. 
 Sau khi được duyệt, đánh dấu mục tương ứng và ghi: `Mã — lựa chọn cuối — người duyệt — ngày — link spec/ADR đã cập nhật`. Quyết định khác proposal phải sửa spec liên quan trước khi giao code; không chỉ tick checkbox.
 
 Nguồn duyệt đã ghi ở đầu file; checkbox không thay field review hoặc runtime evidence. Hai guide giao việc riêng AI + TESTING và DEVOPS không nằm trong lần publish này.
+
+## Cập nhật 20/09 — T08/T04 qua config
+
+- T08: Project Lead duyệt đưa thông số vào config. Đã thêm validation, pagination default 50/max 100, environment cho FE polling hiện tại; xem [ADR 007](docs/decisions/007-runtime-demo-config.md). SSE frontend/reconnect, audit/lease/queue limits vẫn là phần riêng chưa hoàn tất.
+- T04: đồng ý bộ demo theo đề xuất; users/grants giữ trong config để sửa. Tài khoản vận hành có grant đọc conversation; negative account không grant. Chưa coi model enterprise/group-chat/SSO là đã chốt; câu “nhưng vẫn để” còn cần người dùng nói rõ nếu có điều kiện bổ sung.
+- T05 và T01/T02: vẫn pending, không áp dụng số liệu hay lựa chọn tenant/site/SSO từ proposal.

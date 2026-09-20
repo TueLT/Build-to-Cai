@@ -29,3 +29,5 @@ Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý
 - [ADR 005 — Persistence và RAG stack](005-persistence-and-rag-stack.md): Accepted 19/09; psycopg 3, SQLAlchemy Core, Alembic, SKIP LOCKED, pgvector, pin OpenAI snapshot. Tên model, parser/format, setup còn mở.
 - [ADR 006 — UI stack frontend](006-frontend-ui-stack.md): Accepted 20/09 khi duyệt PR #7; Tailwind 3, lucide, i18next, recharts, version pin cố định. Router vẫn chưa chọn.
 - Các phần chưa chọn vẫn ở todo T01–T10/P01.6; việc duyệt hướng không tự duyệt physical schema/matrix/parameter hay thay team-lead review.
+
+- [ADR 007 — Config runtime/demo](007-runtime-demo-config.md): T08 qua environment, T04 demo users/grants; T05 và T01/T02 vẫn pending.

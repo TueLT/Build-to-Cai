@@ -162,3 +162,11 @@ CI chạy build và test, không lint/format. Required checks/branch protection 
 ## File đưa vào Git
 
 Chỉ commit source, cấu hình, test và manifest/lockfile. `node_modules/`, `.venv/`, `dist/` và test report bị loại bởi `.gitignore`. Build dùng để xác nhận code compile được; không đưa thư viện đã tải hoặc build output vào repo. Mỗi máy cài dependency bằng `npm ci` và `uv sync --directory backend --locked`.
+
+## Config T08/T04 — cập nhật 20/09
+
+Xem [ADR 007](decisions/007-runtime-demo-config.md) và `.env.example`. Không cần sửa source để đổi page limit/SSE/worker settings. Nếu đã có `.env`, bổ sung `CAI_PAGE_DEFAULT_LIMIT=50`, `CAI_PAGE_MAX_LIMIT=100`; cập nhật worker poll thành 1 giây nếu muốn dùng giá trị mới. Không ghi đè key/setting cá nhân bằng thao tác copy cả file.
+
+Restart API/worker sau khi đổi environment hoặc policy (policy được cache). `VITE_CAI_POLL_INTERVAL_MS`/`VITE_CAI_POLL_MAX_ATTEMPTS` đọc từ `.env` ở root repo; restart Vite/rebuild FE. Không đưa secret vào `VITE_*`. FE vẫn polling cho đến task SSE riêng.
+
+`npm run seed:demo` đọc users từ `configs/demo-users.json`; grant nằm trong `configs/policies/org-cai-demo.json`. Negative user tồn tại nhưng không có quyền. T04 config demo không thay việc kiểm membership/policy trong từng route. T05 và T01/T02 tiếp tục chờ quyết định.

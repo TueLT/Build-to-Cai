@@ -23,7 +23,9 @@ from api.errors import (
     invalid_cursor,
     not_found,
 )
-from task_services.pagination import InvalidCursor
+from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
+from runtime_config import ConfigurationError
+from api.errors import unavailable
 from task_services.platform import Conflict, Denied, NotFound
 
 from api.schemas.commands import (
@@ -88,9 +90,13 @@ def _operation_id(route: APIRoute) -> str:
 
 # Header bắt buộc cho mọi mutation; thiếu → 422.
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
-# Pagination: default/max limit chưa chốt nên không đặt default hay maximum.
+# Pagination: limit được resolve/validate theo config T08 ở mỗi request.
 PageCursor = Annotated[Cursor | None, Query()]
-PageLimit = Annotated[int | None, Query(ge=1)]
+def configured_page_limit(limit: Annotated[int | None, Query(ge=1)] = None) -> int:
+    return resolve_limit(limit)
+
+
+PageLimit = Annotated[int, Depends(configured_page_limit)]
 
 _ERROR = {"model": ErrorBody}
 _READ_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -213,7 +219,9 @@ def list_requests(
     limit: PageLimit = None,
 ) -> RequestPage:
     rows = services.list_requests(caller, conversation_id=conversation_id)
-    return RequestPage(items=[mappers.request_view(row) for row in rows])
+    page = paginate_authorized(rows, limit=limit, kind="requests", cursor=cursor,
+        key_of=lambda row: {"enqueue_sequence": row["enqueue_sequence"]})
+    return RequestPage(items=[mappers.request_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.post(
@@ -281,7 +289,9 @@ def list_tasks(
     caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
 ) -> TaskPage:
     """Chỉ trả task viewer được phép đọc; task bị deny không xuất hiện trong danh sách."""
-    return TaskPage(items=[mappers.task_view(row) for row in services.list_tasks(caller)])
+    page = paginate_authorized(services.list_tasks(caller), limit=limit, kind="tasks", cursor=cursor,
+        key_of=lambda row: {"created_at": row["created_at"].isoformat(), "task_id": row["task_id"]}, descending=True)
+    return TaskPage(items=[mappers.task_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskView, responses=_READ_ERRORS, tags=["tasks"])
@@ -361,9 +371,9 @@ def list_notifications(
     caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
 ) -> NotificationPage:
     """Recipient resolve từ identity, không nhận từ query."""
-    return NotificationPage(
-        items=[mappers.notification_view(row) for row in services.list_notifications(caller)]
-    )
+    page = paginate_authorized(services.list_notifications(caller), limit=limit, kind="notifications", cursor=cursor,
+        key_of=lambda row: {"sequence": row["sequence"]})
+    return NotificationPage(items=[mappers.notification_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.post(
@@ -523,6 +533,14 @@ async def _invalid_cursor_handler(request: Request, _: Exception) -> JSONRespons
     return await api_error_handler(request, invalid_cursor())
 
 
+async def _invalid_limit_handler(request: Request, exc: Exception) -> JSONResponse:
+    return await api_error_handler(request, ApiError(422, "invalid_limit", str(exc)))
+
+
+async def _configuration_handler(request: Request, exc: Exception) -> JSONResponse:
+    return await api_error_handler(request, unavailable(str(exc)))
+
+
 def install(app: FastAPI) -> None:
     """Gắn router /api/v1 cùng handler lỗi chung."""
     app.include_router(router)
@@ -532,3 +550,5 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(NotFound, _not_found_handler)
     app.add_exception_handler(Conflict, _conflict_handler)
     app.add_exception_handler(InvalidCursor, _invalid_cursor_handler)
+    app.add_exception_handler(InvalidLimit, _invalid_limit_handler)
+    app.add_exception_handler(ConfigurationError, _configuration_handler)

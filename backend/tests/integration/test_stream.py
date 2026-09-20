@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from api.main import create_app
 from governance.auth.policy import load_policy
@@ -393,7 +393,12 @@ def test_cursor_khong_hop_le_hoac_cua_nguoi_khac_yeu_cau_reset(client, engine, d
 def test_cursor_het_han_yeu_cau_reset(client, engine, dispatcher, monkeypatch):
     emit_handoff_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)
-    monkeypatch.setenv("CAI_STREAM_RETENTION_SECONDS", "0")  # mọi event đã ra khỏi retention
+    monkeypatch.setenv("CAI_STREAM_RETENTION_SECONDS", "60")
+    # Dùng timestamp hết hạn thật; config retention=0 giờ là không hợp lệ.
+    with engine.begin() as conn:
+        conn.execute(update(outbox_events).where(outbox_events.c.org_id == ORG).values(
+            dispatched_at=text("now() - interval '2 minutes'")
+        ))
 
     frames = open_stream(client, OPS, cursor=from_start(OPS))
 
