@@ -1,0 +1,396 @@
+"""Graph coordinator và specialist; mỗi run chạy trên thread riêng (thread_id = run_id).
+
+Node chứa interrupt không có side effect trước interrupt, vì LangGraph chạy lại
+node từ đầu khi resume. Model call và effect nằm ở node riêng. State chỉ giữ
+dict JSON để checkpoint không phụ thuộc class Python.
+"""
+
+from typing import Any, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+
+from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
+from harness.runtime.ports import HandoffPort, KnowledgePort, MetricsPort, ModelPort
+from harness.runtime.types import (
+    OUTCOME_ADAPTER,
+    ChildResult,
+    DecisionInput,
+    DelegateOutcome,
+    FinalOutcome,
+    HandoffRequest,
+    HumanRequestOutcome,
+    ModelContext,
+    Proposal,
+    ToolRequestOutcome,
+)
+
+RunStatus = Literal["running", "succeeded", "failed"]
+
+WAIT_CHILDREN = "waiting_children"
+WAIT_HUMAN = "waiting_human"
+
+# Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08).
+MAX_EVIDENCE_REPAIRS = 1
+
+
+def thread_config(run_id: str) -> dict[str, Any]:
+    """Mỗi run là một LangGraph thread riêng: thread_id = run_id (P03.1)."""
+    return {"configurable": {"thread_id": run_id}}
+
+
+def proposal_id_for(run_id: str) -> str:
+    # Dấu ':' để ID dùng được trực tiếp trong path của URL (Spec 004: ID là opaque string).
+    return f"{run_id}:proposal"
+
+
+def effect_key_for(proposal: Proposal) -> str:
+    """Khóa effect ổn định theo proposal/revision; không đổi khi node chạy lại."""
+    return f"{proposal.proposal_id}:r{proposal.revision}:{proposal.action}"
+
+
+def _call_model(model: ModelPort, context: ModelContext) -> dict[str, Any]:
+    outcome = OUTCOME_ADAPTER.validate_python(model.decide(context))
+    return outcome.model_dump(mode="json")
+
+
+def _failed(code: str, message: str) -> dict[str, Any]:
+    return {"status": "failed", "failure": {"code": code, "message": message}}
+
+
+# --- Coordinator ---
+
+
+class CoordinatorState(TypedDict, total=False):
+    run_id: str
+    agent_id: str
+    task_id: str | None
+    objective: str
+    input_refs: list[str]
+    scope_ref: str
+    last_outcome: dict[str, Any] | None
+    child_results: dict[str, dict[str, Any]]
+    report: dict[str, Any] | None
+    proposal: dict[str, Any] | None
+    decision: dict[str, Any] | None
+    receipt: dict[str, Any] | None
+    status: RunStatus
+    result: dict[str, Any] | None
+    failure: dict[str, Any] | None
+    evidence_repairs: int
+    repair_feedback: str | None
+
+
+def _repair_or_fail(state: CoordinatorState, violations: list[str]) -> dict[str, Any]:
+    message = "; ".join(violations)
+    used = state.get("evidence_repairs", 0)
+    if used < MAX_EVIDENCE_REPAIRS:
+        return {"repair_feedback": message, "evidence_repairs": used + 1}
+    return _failed("unsupported_claim", message)
+
+
+def _child_results(state: CoordinatorState) -> dict[str, ChildResult]:
+    return {
+        key: ChildResult.model_validate(value)
+        for key, value in state.get("child_results", {}).items()
+    }
+
+
+def _coordinator_context(
+    state: CoordinatorState, phase: Literal["plan", "synthesize", "revise", "repair"], feedback: str | None = None
+) -> ModelContext:
+    proposal = state.get("proposal")
+    return ModelContext(
+        run_id=state["run_id"],
+        agent_id=state["agent_id"],
+        phase=phase,
+        objective=state["objective"],
+        input_refs=state.get("input_refs", []),
+        scope_ref=state["scope_ref"],
+        child_results=_child_results(state),
+        proposal=Proposal.model_validate(proposal) if proposal else None,
+        feedback=feedback,
+    )
+
+
+def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpointer: Any):
+    """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist."""
+
+    def plan(state: CoordinatorState) -> dict[str, Any]:
+        return {"status": "running", "last_outcome": _call_model(model, _coordinator_context(state, "plan"))}
+
+    def await_children(state: CoordinatorState) -> dict[str, Any]:
+        outcome = DelegateOutcome.model_validate(state["last_outcome"])
+        expected = {item.delegation_key for item in outcome.assignments}
+        resumed = interrupt(
+            {
+                "wait": WAIT_CHILDREN,
+                "delegations": [item.model_dump(mode="json") for item in outcome.assignments],
+            }
+        )
+        results = {key: ChildResult.model_validate(value) for key, value in resumed.items()}
+        if any(key != result.assignment_id for key, result in results.items()):
+            raise ValueError("kết quả con phải keyed theo assignment_id")
+        received = {result.delegation_key for result in results.values()}
+        if not expected <= received:
+            raise ValueError(f"thiếu kết quả cho delegation {sorted(expected - received)}")
+        merged = dict(state.get("child_results", {}))
+        merged.update({key: value.model_dump(mode="json") for key, value in results.items()})
+        return {"child_results": merged}
+
+    def synthesize(state: CoordinatorState) -> dict[str, Any]:
+        return {"last_outcome": _call_model(model, _coordinator_context(state, "synthesize"))}
+
+    def record_proposal(state: CoordinatorState) -> dict[str, Any]:
+        outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
+        if outcome.wait_reason != "approval" or outcome.proposal is None:
+            return _failed("wait_reason_not_supported", f"harness chưa hỗ trợ wait_reason={outcome.wait_reason}")
+        known = collect_source_ids(_child_results(state).values())
+        payload = outcome.proposal.payload
+        violations = find_evidence_violations(
+            observations=payload.observations,
+            hypotheses=payload.hypotheses,
+            source_refs=payload.source_refs,
+            known_source_ids=known,
+        )
+        if outcome.report is not None:
+            violations += report_violations(outcome.report, known)
+        if violations:
+            return _repair_or_fail(state, violations)
+        previous = state.get("proposal")
+        proposal = Proposal(
+            proposal_id=proposal_id_for(state["run_id"]),
+            run_id=state["run_id"],
+            revision=(previous["revision"] + 1) if previous else 1,
+            action=outcome.proposal.action,
+            recipient_ref=outcome.proposal.recipient_ref,
+            payload=payload,
+        )
+        report = outcome.report.model_dump(mode="json") if outcome.report else state.get("report")
+        return {
+            "proposal": proposal.model_dump(mode="json"),
+            "report": report,
+            "decision": None,
+            "evidence_repairs": 0,
+        }
+
+    def await_decision(state: CoordinatorState) -> dict[str, Any]:
+        resumed = interrupt({"wait": WAIT_HUMAN, "wait_reason": "approval", "proposal": state["proposal"]})
+        return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
+
+    def apply_effect(state: CoordinatorState) -> dict[str, Any]:
+        proposal = Proposal.model_validate(state["proposal"])
+        receipt = handoff.create_hr_handoff(
+            HandoffRequest(
+                effect_key=effect_key_for(proposal),
+                proposal_id=proposal.proposal_id,
+                proposal_revision=proposal.revision,
+                run_id=state["run_id"],
+                source_task_id=state.get("task_id"),
+                recipient_ref=proposal.recipient_ref,
+                payload=proposal.payload,
+            )
+        )
+        update: dict[str, Any] = {"receipt": receipt.model_dump(mode="json")}
+        if receipt.status != "succeeded":
+            # waiting_access/retry của handoff (Spec 003 §5) chưa thuộc harness này.
+            return update | _failed("handoff_not_succeeded", f"handoff status={receipt.status}")
+        return update | {
+            "status": "succeeded",
+            "result": {
+                "handoff": "transferred",
+                "proposal_revision": proposal.revision,
+                "effect_key": receipt.effect_key,
+                "task_ref": receipt.task_ref,
+            },
+        }
+
+    def close_rejected(state: CoordinatorState) -> dict[str, Any]:
+        return {
+            "status": "succeeded",
+            "result": {"handoff": "not_transferred", "proposal_revision": state["proposal"]["revision"]},
+        }
+
+    def revise(state: CoordinatorState) -> dict[str, Any]:
+        feedback = state["decision"]["comment"]
+        return {
+            "last_outcome": _call_model(model, _coordinator_context(state, "revise", feedback)),
+            "evidence_repairs": 0,
+        }
+
+    def repair(state: CoordinatorState) -> dict[str, Any]:
+        """Trả vi phạm evidence cho model sửa; harness không tự sửa nội dung."""
+        context = _coordinator_context(state, "repair", state["repair_feedback"])
+        return {"last_outcome": _call_model(model, context), "repair_feedback": None}
+
+    def complete(state: CoordinatorState) -> dict[str, Any]:
+        outcome = FinalOutcome.model_validate(state["last_outcome"])
+        if outcome.report is not None:
+            violations = report_violations(outcome.report, collect_source_ids(_child_results(state).values()))
+            if violations:
+                return _repair_or_fail(state, violations)
+        return {
+            "status": "succeeded",
+            "report": outcome.report.model_dump(mode="json") if outcome.report else None,
+            "result": {"summary": outcome.summary},
+        }
+
+    def fail(state: CoordinatorState) -> dict[str, Any]:
+        outcome = state["last_outcome"]
+        if outcome["outcome_kind"] == "failure":
+            return _failed(outcome["code"], outcome["message"])
+        return _failed("outcome_not_allowed", f"coordinator không xử lý {outcome['outcome_kind']} ở bước này")
+
+    def route_outcome(state: CoordinatorState) -> str:
+        kind = state["last_outcome"]["outcome_kind"]
+        return {
+            "delegate": "await_children",
+            "human_request": "record_proposal",
+            "final": "complete",
+        }.get(kind, "fail")
+
+    def route_after_proposal(state: CoordinatorState) -> str:
+        if state.get("status") == "failed":
+            return END
+        return "repair" if state.get("repair_feedback") else "await_decision"
+
+    def route_after_complete(state: CoordinatorState) -> str:
+        return "repair" if state.get("repair_feedback") else END
+
+    def route_decision(state: CoordinatorState) -> str:
+        decision = state["decision"]
+        if decision["proposal_revision"] != state["proposal"]["revision"]:
+            # Approval/decision cho revision cũ không áp dụng; chờ tiếp.
+            return "await_decision"
+        return {"approve": "apply_effect", "reject": "close_rejected", "revise": "revise"}[decision["choice"]]
+
+    builder = StateGraph(CoordinatorState)
+    for name, node in [
+        ("plan", plan),
+        ("await_children", await_children),
+        ("synthesize", synthesize),
+        ("record_proposal", record_proposal),
+        ("await_decision", await_decision),
+        ("apply_effect", apply_effect),
+        ("close_rejected", close_rejected),
+        ("revise", revise),
+        ("repair", repair),
+        ("complete", complete),
+        ("fail", fail),
+    ]:
+        builder.add_node(name, node)
+    builder.add_edge(START, "plan")
+    model_routes = ["await_children", "record_proposal", "complete", "fail"]
+    builder.add_conditional_edges("plan", route_outcome, model_routes)
+    builder.add_edge("await_children", "synthesize")
+    builder.add_conditional_edges("synthesize", route_outcome, model_routes)
+    builder.add_conditional_edges("revise", route_outcome, model_routes)
+    builder.add_conditional_edges("repair", route_outcome, model_routes)
+    builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", END])
+    builder.add_conditional_edges("complete", route_after_complete, ["repair", END])
+    builder.add_conditional_edges(
+        "await_decision", route_decision, ["await_decision", "apply_effect", "close_rejected", "revise"]
+    )
+    for terminal in ("apply_effect", "close_rejected", "fail"):
+        builder.add_edge(terminal, END)
+    return builder.compile(checkpointer=checkpointer)
+
+
+# --- Specialist ---
+
+
+class SpecialistState(TypedDict, total=False):
+    run_id: str
+    agent_id: str
+    objective: str
+    input_refs: list[str]
+    scope_ref: str
+    metrics_results: list[dict[str, Any]]
+    knowledge_results: list[dict[str, Any]]
+    last_outcome: dict[str, Any] | None
+    status: RunStatus
+    result: dict[str, Any] | None
+    failure: dict[str, Any] | None
+
+
+def build_specialist_graph(
+    *,
+    model: ModelPort,
+    checkpointer: Any,
+    metrics: MetricsPort | None = None,
+    knowledge: KnowledgePort | None = None,
+):
+    """Builder chung cho specialist; tool khả dụng chỉ là port được inject.
+
+    Specialist không có đường dispatch run khác: outcome delegate được trả về
+    coordinator dưới dạng support_request.
+    """
+
+    def act(state: SpecialistState) -> dict[str, Any]:
+        context = ModelContext(
+            run_id=state["run_id"],
+            agent_id=state["agent_id"],
+            phase="act",
+            objective=state["objective"],
+            input_refs=state.get("input_refs", []),
+            scope_ref=state["scope_ref"],
+            metrics_results=state.get("metrics_results", []),
+            knowledge_results=state.get("knowledge_results", []),
+        )
+        return {"status": "running", "last_outcome": _call_model(model, context)}
+
+    def run_tool(state: SpecialistState) -> dict[str, Any]:
+        request = ToolRequestOutcome.model_validate(state["last_outcome"])
+        if request.tool == "read_metrics":
+            if metrics is None:
+                return _failed("tool_not_available", "specialist không có MetricsPort")
+            result = metrics.read_metrics(request.metric_query, scope_ref=state["scope_ref"])
+            return {"metrics_results": [*state.get("metrics_results", []), result.model_dump(mode="json")]}
+        if knowledge is None:
+            return _failed("tool_not_available", "specialist không có KnowledgePort")
+        result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"])
+        return {"knowledge_results": [*state.get("knowledge_results", []), result.model_dump(mode="json")]}
+
+    def finish(state: SpecialistState) -> dict[str, Any]:
+        outcome = FinalOutcome.model_validate(state["last_outcome"])
+        return {"status": "succeeded", "result": {"status": "succeeded", "summary": outcome.summary}}
+
+    def return_to_parent(state: SpecialistState) -> dict[str, Any]:
+        outcome = DelegateOutcome.model_validate(state["last_outcome"])
+        return {
+            "status": "succeeded",
+            "result": {
+                "status": "support_requested",
+                "support_request": [item.model_dump(mode="json") for item in outcome.assignments],
+            },
+        }
+
+    def fail(state: SpecialistState) -> dict[str, Any]:
+        outcome = state["last_outcome"]
+        if outcome["outcome_kind"] == "failure":
+            return _failed(outcome["code"], outcome["message"])
+        return _failed("outcome_not_allowed", f"specialist không xử lý {outcome['outcome_kind']}")
+
+    def route_outcome(state: SpecialistState) -> str:
+        kind = state["last_outcome"]["outcome_kind"]
+        return {
+            "tool_request": "run_tool",
+            "final": "finish",
+            "delegate": "return_to_parent",
+        }.get(kind, "fail")
+
+    def route_after_tool(state: SpecialistState) -> str:
+        return END if state.get("status") == "failed" else "act"
+
+    builder = StateGraph(SpecialistState)
+    builder.add_node("act", act)
+    builder.add_node("run_tool", run_tool)
+    builder.add_node("finish", finish)
+    builder.add_node("return_to_parent", return_to_parent)
+    builder.add_node("fail", fail)
+    builder.add_edge(START, "act")
+    builder.add_conditional_edges("act", route_outcome, ["run_tool", "finish", "return_to_parent", "fail"])
+    builder.add_conditional_edges("run_tool", route_after_tool, ["act", END])
+    for terminal in ("finish", "return_to_parent", "fail"):
+        builder.add_edge(terminal, END)
+    return builder.compile(checkpointer=checkpointer)

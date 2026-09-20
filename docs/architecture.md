@@ -56,7 +56,7 @@ Framework đã xác nhận nằm trong [ADR 001](decisions/001-core-stack.md). F
 
 ## Lát cắt demo tuần 1
 
-[GSM — review 22/09](decisions/week1-gsm-demo-reminders.md): routine Agent 1 lúc 9h báo headline fixture → trưởng phòng hỏi trong conversation → Agent 1 chuyển coordinator → hai specialist lấy bảng số liệu SharePoint và evidence KB → coordinator tổng hợp và xin human approval → tạo task/notification nhân lực rồi dừng. Nhân lực không xử lý tiếp; task mới không được coi là hoàn thành. Dữ liệu mô phỏng nhưng SharePoint fetch và RAG ingest/embed/retrieve phải thật; cơ chế headline fixture, chỉ số và acceptance chi tiết còn mở. Không thay diagram hoặc giới hạn final PoC vào flow này.
+[GSM — review 22/09](decisions/week1-gsm-demo-reminders.md): routine Agent 1 lúc 9h báo headline fixture → trưởng phòng hỏi trong conversation → Agent 1 chuyển coordinator → hai specialist lấy bảng số liệu SharePoint và evidence KB → coordinator tổng hợp và xin human approval → tạo task/notification nhân lực rồi dừng. Nhân lực không xử lý tiếp; task mới không được coi là hoàn thành. Dữ liệu mô phỏng nhưng SharePoint fetch và RAG ingest/embed/retrieve phải thật; fixture adapter và A01–A06 đã chốt; metric, fixture cụ thể và cấu hình môi trường còn mở. Không thay diagram hoặc giới hạn final PoC vào flow này.
 
 
-Chi tiết flow và contract để review nằm trong [Spec 002–006](specs/README.md): execution/state, API/event, policy interface và source/data. Đây là thiết kế mục tiêu dạng Markdown; không khẳng định implementation đã có và không tự chọn các proposal P01–P06.
+Chi tiết flow và contract hiện hành nằm trong [Spec 002–007](specs/README.md), theo [ADR 004](decisions/004-week1-contract-alignment.md). Hướng tuần 1: FIFO PostgreSQL, LangGraph checkpoint, durable effect/outbox và SSE replay; caller authority tách recipient access. UI/API cấu hình showcase thuộc tuần 1. Đây là thiết kế mục tiêu, chưa khẳng định implementation đã có; physical schema/worker và thông số còn mở.

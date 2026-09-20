@@ -1,0 +1,187 @@
+"""ApprovalStore của governance trên PostgreSQL (Spec 005 §4).
+
+Proposal mỗi revision immutable về nội dung; decision append-only (trigger DB) và
+expected_version ngăn hai decision đua nhau trên cùng revision.
+"""
+
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import Engine, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from domain.canonical import proposal_content_digest
+from governance.approvals.records import ProposalRecord, ProposalStatus
+from persistence.schema import decisions, proposals
+
+_STATUS_AFTER = {
+    "approve": ProposalStatus.APPROVED,
+    "reject": ProposalStatus.REJECTED,
+    "revise": ProposalStatus.SUPERSEDED,
+}
+
+
+class ApprovalConflict(Exception):
+    """Version lệch hoặc proposal không còn pending (HTTP 409)."""
+
+
+def _record(row: Any) -> ProposalRecord:
+    data = dict(row._mapping)
+    return ProposalRecord.model_validate({k: data[k] for k in ProposalRecord.model_fields})
+
+
+class PgApprovalStore:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def create_proposal(
+        self,
+        *,
+        org_id: str,
+        proposal_id: str,
+        revision: int,
+        run_id: str,
+        action: str,
+        recipient_ref: str,
+        approver_ref: str,
+        payload: Any,
+        content_digest: str,
+        expires_at: datetime,
+    ) -> ProposalRecord:
+        """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction."""
+        with self._engine.begin() as conn:
+            conn.execute(
+                update(proposals)
+                .where(
+                    proposals.c.org_id == org_id,
+                    proposals.c.proposal_id == proposal_id,
+                    proposals.c.revision < revision,
+                    proposals.c.status == ProposalStatus.PENDING.value,
+                )
+                .values(status=ProposalStatus.SUPERSEDED.value, version=proposals.c.version + 1)
+            )
+            row = conn.execute(
+                pg_insert(proposals)
+                .values(
+                    proposal_id=proposal_id,
+                    revision=revision,
+                    org_id=org_id,
+                    run_id=run_id,
+                    action=action,
+                    recipient_ref=recipient_ref,
+                    approver_ref=approver_ref,
+                    payload_ref=f"{proposal_id}/r{revision}",
+                    payload=payload,
+                    content_digest=content_digest,
+                    expires_at=expires_at,
+                )
+                .on_conflict_do_nothing(index_elements=["proposal_id", "revision"])
+                .returning(proposals)
+            ).one_or_none()
+            if row is None:  # revision đã ghi: idempotent nếu cùng nội dung, khác nội dung là conflict
+                row = conn.execute(
+                    select(proposals).where(proposals.c.proposal_id == proposal_id, proposals.c.revision == revision)
+                ).one()
+                if row.content_digest != content_digest or row.org_id != org_id:
+                    raise ApprovalConflict(f"{proposal_id} r{revision} đã có nội dung khác")
+        return _record(row)
+
+    def get_proposal(self, org_id: str, proposal_id: str, revision: int) -> ProposalRecord | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(proposals).where(
+                    proposals.c.org_id == org_id,
+                    proposals.c.proposal_id == proposal_id,
+                    proposals.c.revision == revision,
+                )
+            ).one_or_none()
+        return None if row is None else _record(row)
+
+    def load_approved_payload(self, org_id: str, payload_ref: str) -> Any:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(proposals.c.payload, proposals.c.status).where(
+                    proposals.c.org_id == org_id, proposals.c.payload_ref == payload_ref
+                )
+            ).one_or_none()
+        if row is None or row.status != ProposalStatus.APPROVED.value:
+            raise LookupError(f"không có payload đã approve cho {payload_ref}")
+        return row.payload
+
+    def append_decision(
+        self,
+        org_id: str,
+        proposal_id: str,
+        revision: int,
+        actor_id: str,
+        choice: str,
+        expected_version: int,
+        comment: str | None = None,
+    ) -> ProposalRecord:
+        if choice not in _STATUS_AFTER:
+            raise ValueError(f"choice không hợp lệ: {choice}")
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(proposals)
+                .where(
+                    proposals.c.org_id == org_id,
+                    proposals.c.proposal_id == proposal_id,
+                    proposals.c.revision == revision,
+                    proposals.c.status == ProposalStatus.PENDING.value,
+                    proposals.c.version == expected_version,
+                )
+                .values(status=_STATUS_AFTER[choice].value, version=proposals.c.version + 1)
+                .returning(proposals)
+            ).one_or_none()
+            if row is None:
+                raise ApprovalConflict(f"{proposal_id} r{revision}: không pending hoặc version khác {expected_version}")
+            conn.execute(
+                insert(decisions).values(
+                    decision_id=f"dec_{uuid.uuid4().hex}",
+                    org_id=org_id,
+                    proposal_id=proposal_id,
+                    revision=revision,
+                    actor_id=actor_id,
+                    choice=choice,
+                    comment=comment,
+                )
+            )
+        return _record(row)
+
+
+class PgProposalRecorder:
+    """ProposalRecorder của orchestrator: ghi proposal harness vào bảng proposals.
+
+    Approver là initiator của run (approval về human trực tiếp giao việc, policy 18/09).
+    approval_ttl là cấu hình bắt buộc, chưa có giá trị mặc định (T08).
+    """
+
+    def __init__(
+        self,
+        store: PgApprovalStore,
+        *,
+        approval_ttl: timedelta,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._store = store
+        self._ttl = approval_ttl
+        self._clock = clock
+
+    def record_proposal(self, run: Any, proposal: dict[str, Any]) -> None:
+        payload = proposal["payload"]
+        self._store.create_proposal(
+            org_id=run.org_id,
+            proposal_id=proposal["proposal_id"],
+            revision=proposal["revision"],
+            run_id=run.run_id,
+            action=proposal["action"],
+            recipient_ref=proposal["recipient_ref"],
+            approver_ref=run.initiator_id,
+            payload=payload,
+            content_digest=proposal_content_digest(
+                action=proposal["action"], recipient_ref=proposal["recipient_ref"], canonical_payload=payload
+            ),
+            expires_at=self._clock() + self._ttl,
+        )

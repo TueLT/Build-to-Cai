@@ -6,7 +6,7 @@ cAI giúp các nhóm trong doanh nghiệp giao việc cho AI agent, phối hợp
 
 ## Phạm vi và thứ tự triển khai
 
-Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Tuần 1 đã chọn hero flow GSM: routine headline fixture → hỏi tiếp → coordinator và hai specialist SharePoint/KB → human approval → task/notification nhân lực rồi dừng. Mốc review 22/09/2026; chỉ số và acceptance chi tiết còn cần chốt.
+Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Tuần 1 đã chọn hero flow GSM: routine headline fixture → hỏi tiếp → coordinator và hai specialist SharePoint/KB → human approval → task/notification nhân lực rồi dừng. Mốc review 22/09/2026; A01–A06 và hướng contract đã duyệt theo [ADR 004](docs/decisions/004-week1-contract-alignment.md); chỉ số, môi trường và thông số còn mở. Tuần 1 gồm UI/API cấu hình agent/delegation/routine theo [Spec 007](docs/specs/007-week1-configuration.md).
 
 ## Đọc từ đâu
 
@@ -31,27 +31,76 @@ Final PoC hướng đến toàn bộ nền tảng với các tính năng đượ
 
 ## Tech stack đã xác nhận
 
-React cho FE; Python + FastAPI + Pydantic cho BE; LangGraph cho harness; PostgreSQL cho dữ liệu nền tảng; OpenAI cho model provider. FE dùng TypeScript + Vite + npm; BE dùng uv. Testing: Vitest + React Testing Library, pytest và Playwright; không lint/formatter. Version thư viện được pin trong manifest/lockfile của scaffold; chưa chọn model cụ thể, embedding model hoặc vector storage.
+React cho FE; Python + FastAPI + Pydantic cho BE; LangGraph cho harness; PostgreSQL cho dữ liệu nền tảng; OpenAI cho model provider. FE dùng TypeScript + Vite + npm; BE dùng uv. Testing: Vitest + React Testing Library, pytest và Playwright; không lint/formatter. Version thư viện được pin trong manifest/lockfile. Persistence/RAG stack: psycopg 3, SQLAlchemy Core, Alembic, pgvector ([ADR 005](docs/decisions/005-persistence-and-rag-stack.md)); chưa chọn tên model/embedding cụ thể.
 
-## Chạy scaffold
+## Setup môi trường trước khi code
 
-Repo phải giữ private theo chính sách công ty. Sau khi có access:
+Repo phải giữ private theo chính sách công ty. Làm các bước dưới đây một lần trên mỗi máy. Lệnh chạy được trên PowerShell và bash; chạy từ root repo trừ khi ghi khác.
+
+### 1. Cài công cụ
+
+| Công cụ | Version | Cách cài / kiểm tra |
+| --- | --- | --- |
+| Git | bất kỳ bản gần đây | `git --version` |
+| Node.js | 24.14.1 (ghi trong `.node-version`) | Cài qua nodejs.org hoặc trình quản lý version (fnm, nvm-windows); `node -v` |
+| npm | 11.x | Đi kèm Node; `npm -v` |
+| uv | 0.9.26 (version CI dùng) | Windows: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/0.9.26/install.ps1 \| iex"`; macOS/Linux: `curl -LsSf https://astral.sh/uv/0.9.26/install.sh \| sh`; `uv --version` |
+| Python | 3.12 (ghi trong `backend/.python-version`) | Không cần cài riêng: `uv python install 3.12` |
+
+Không tự tạo venv bằng `python -m venv` và không cài package bằng `pip`: uv tự tạo và quản lý `backend/.venv`.
+
+### 2. Clone và cài dependency
 
 ```shell
 git clone https://github.com/HoangPhong210703/vsf-cAI-prj.git
 cd vsf-cAI-prj
-npm ci
 uv sync --directory backend --locked
+npm ci
 ```
 
-Mở hai terminal: `npm run dev:api` và `npm run dev:web`. UI tại http://127.0.0.1:5173 kiểm tra health của FastAPI thật. Xem [hướng dẫn local](docs/development.md) cho version, environment và test.
+- `uv sync … --locked` tạo `backend/.venv` và cài đúng version trong `backend/uv.lock`; báo lỗi nếu lockfile không khớp `pyproject.toml` thay vì tự đổi version.
+- `npm ci` tạo `node_modules/` đúng theo `package-lock.json`.
+- `uv.lock` và `package-lock.json` là file, không phải lệnh; không chạy trực tiếp. `.venv/` và `node_modules/` đã nằm trong `.gitignore`.
+
+### 3. Kiểm tra môi trường chạy được
 
 ```shell
-npm run build
-npm test
 npm run test:api
+npm test
+npm run build
+```
+
+Cả ba phải pass trước khi bắt đầu code. E2E cần thêm browser và cổng 8000/5173 trống:
+
+```shell
 npx playwright install chromium
 npm run test:e2e
 ```
+
+### 4. PostgreSQL local (khi làm phần persistence)
+
+Cần Docker Desktop đang chạy. `npm run db:up` bật PostgreSQL + pgvector ở cổng 5433; `npm run test:db` chạy test trên DB thật. Chi tiết và biến môi trường ở [hướng dẫn local](docs/development.md#postgresql-local).
+
+### 5. Chạy ứng dụng
+
+Mở hai terminal: `npm run dev:api` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs.
+
+### 6. Quy tắc khi code hằng ngày
+
+- **Không cần activate venv.** Chạy Python qua `uv run`, ví dụ `uv run --directory backend pytest` hoặc `npm run test:api`.
+- **Sau khi pull code mới:** chạy lại `uv sync --directory backend --locked` và `npm ci` nếu lockfile thay đổi.
+- **Thêm dependency Python phải pin version cố định:** `uv add --directory backend "ten-package==x.y.z"`. Không bỏ `==` (uv mặc định ghi `>=`). Commit cả `backend/pyproject.toml` và `backend/uv.lock` trong cùng PR.
+- **Thêm dependency npm cũng pin cố định:** `npm install --save-exact ten-package@x.y.z --workspace @cai/web`; commit `package.json` và `package-lock.json`.
+- Không commit `.venv/`, `node_modules/`, file `.env` hay secret.
+
+### 7. IDE (VS Code)
+
+Code Python nằm trong `backend/` nên IDE mở từ root sẽ báo "Import could not be resolved" dù test vẫn chạy. Sửa bằng cách chọn interpreter `backend/.venv` (`Python: Select Interpreter`; trên Windows là `backend\.venv\Scripts\python.exe`) và thêm vào `.vscode/settings.json` trên máy mình (không commit):
+
+```json
+{ "python.analysis.extraPaths": ["backend"] }
+```
+
+Xem [hướng dẫn local](docs/development.md) cho environment, proxy và cách chạy E2E bằng Edge khi không tải được Chromium.
 
 Scaffold có React/TypeScript/Vite, FastAPI/Pydantic, LangGraph smoke graph, npm/uv lockfile và CI build/test. Chưa có nghiệp vụ, DB connection, OpenAI call, SSO/RBAC hoặc SharePoint RAG. [Folder map](docs/repository-layout.md) vẫn bao phủ toàn bộ platform.

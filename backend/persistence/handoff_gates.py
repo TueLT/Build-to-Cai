@@ -1,0 +1,98 @@
+"""Nối 3 gate CreateHRHandoff (Spec 005 §5) với policy và dữ liệu thật.
+
+Quy ước resource (đề xuất, cần chốt cùng registry ở T04):
+- Quyền tạo việc cho người nhận: `task.create` và `notification.create` trên resource mang ID
+  của người nhận, nghĩa là "được giao việc cho người này".
+- Nội dung HR phải đọc được: task vừa tạo và mọi source được trích dẫn trong payload.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+from sqlalchemy import Engine
+
+from domain.canonical import content_digest, proposal_content_digest
+from governance.approvals.handoff_gates import AccessRequirement, GateOutcome, evaluate_hr_handoff_gates
+from governance.approvals.records import DispatchIntent
+from governance.auth.actions import Action, ResourceType
+from governance.auth.context import ResourceRef
+from governance.auth.evaluator import PolicyEvaluator
+from governance.auth.repository import FilePolicyRepository
+from persistence.approvals import PgApprovalStore
+from persistence.handoff import GateVerdict, HandoffContext
+from persistence.identity import PgContextResolver
+
+
+class PolicyHandoffGates:
+    """Callable dùng làm `gates` cho PgHandoffPort."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        policies: FilePolicyRepository,
+        approvals: PgApprovalStore | None = None,
+        resolver: PgContextResolver | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._policies = policies
+        self._approvals = approvals or PgApprovalStore(engine)
+        self._resolver = resolver or PgContextResolver(engine)
+        self._clock = clock
+
+    def __call__(self, conn, ctx: HandoffContext) -> GateVerdict:
+        request = ctx.request
+        proposal = self._approvals.get_proposal(ctx.org_id, request.proposal_id, request.proposal_revision)
+        if proposal is None:
+            return GateVerdict(passed=False, status="failed", reason="proposal_missing")
+        try:
+            approved_payload = self._approvals.load_approved_payload(ctx.org_id, proposal.payload_ref)
+        except LookupError:
+            return GateVerdict(passed=False, status="failed", reason="proposal_not_approved")
+
+        caller = self._resolver.resolve_run_context(ctx.org_id, request.run_id)
+        recipient = self._resolver.resolve_viewer_context(ctx.org_id, request.recipient_ref)
+        if caller is None or recipient is None:
+            return GateVerdict(passed=False, reason="context_unresolved")
+
+        authorizer = PolicyEvaluator(self._policies.current_policy(ctx.org_id), self._resolver)
+        payload_body = request.payload.model_dump(mode="json")
+        intent = DispatchIntent(
+            org_id=ctx.org_id,
+            proposal_id=request.proposal_id,
+            revision=request.proposal_revision,
+            payload_digest=proposal_content_digest(
+                action=proposal.action,
+                recipient_ref=request.recipient_ref,
+                canonical_payload=payload_body,
+            ),
+            recipient_ref=request.recipient_ref,
+        )
+        target = _ref(ctx.org_id, ResourceType.TASK, request.recipient_ref)
+        result = evaluate_hr_handoff_gates(
+            authorizer,
+            proposal=proposal,
+            intent=intent,
+            approved_payload=approved_payload,
+            digest=content_digest,
+            now=self._clock(),
+            caller=caller,
+            task_target=target,
+            notification_target=_ref(ctx.org_id, ResourceType.NOTIFICATION, request.recipient_ref),
+            recipient=recipient,
+            content=[AccessRequirement(action=Action.TASK_READ, resource=target)],
+            evidence=[
+                AccessRequirement(
+                    action=Action.SOURCE_READ, resource=_ref(ctx.org_id, ResourceType.SOURCE, source_id)
+                )
+                for source_id in payload_body.get("source_refs", [])
+            ],
+        )
+        if result.outcome is GateOutcome.PASS:
+            return GateVerdict(passed=True)
+        status = "failed" if result.outcome is GateOutcome.BINDING_FAILED else "waiting_access"
+        return GateVerdict(passed=False, status=status, reason=result.reason.value)
+
+
+def _ref(org_id: str, resource_type: ResourceType, resource_id: str) -> ResourceRef:
+    return ResourceRef(org_id=org_id, resource_type=resource_type, resource_id=resource_id)

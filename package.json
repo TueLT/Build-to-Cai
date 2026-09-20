@@ -18,6 +18,10 @@
     "typecheck": "npm run typecheck --workspace @cai/web",
     "test": "npm run test --workspace @cai/web",
     "test:api": "uv run --directory backend pytest",
+    "db:up": "docker compose -f infra/environments/local/compose.yaml up -d --wait",
+    "db:down": "docker compose -f infra/environments/local/compose.yaml down",
+    "db:migrate": "uv run --directory backend alembic upgrade head",
+    "test:db": "uv run --directory backend pytest tests/integration",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

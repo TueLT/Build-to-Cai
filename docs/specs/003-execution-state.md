@@ -1,78 +1,94 @@
 # SPEC 003 — Task, run và harness state
 
-> Draft v0.1 · AI + BE review · P01/P03 chưa được duyệt. Đây là một mapping cụ thể được đề xuất để các nhóm review chung, không phải schema đang chạy.
+> v0.2 · 19/09/2026 · hướng P01/P03 và chỉnh sửa đã được Project Lead duyệt theo [ADR 004](../decisions/004-week1-contract-alignment.md). BE/AI phải rà physical fields/constraints trước database. Chưa có implementation nghiệp vụ.
 
-## 1. Mapping đề xuất
+## 1. Mapping và conversation queue
 
-| Entity | Quy tắc v1 | Owner ghi |
+| Entity | Quy tắc | Owner ghi |
 | --- | --- | --- |
-| Conversation/message | Lưu history; một conversation có nhiều execution theo thời gian | Task Services |
-| Task | Công việc trên bảng; `conversation_id` có thể rỗng đối với HR task | Task Services |
-| Run | Một execution của một agent, chứa nhiều model/tool rounds; `task_id` nullable | Coordination |
-| Assignment | Liên kết parent run với child run/target agent; không tự tạo task trên bảng | Coordination |
-| Checkpoint | State của một run; đề xuất `thread_id = run_id`, tách namespace theo org | Coordination qua LangGraph persistence |
-| Proposal/decision | Nội dung được duyệt, revision và human decision | Governance |
-| Notification | Record dành cho recipient, trỏ message/task/approval; transport là cách báo record | Task Services |
+| Conversation/message | History theo quyền; nhiều request theo thời gian | Task Services |
+| Turn request | Intake bền, FIFO trong conversation; không đồng nhất với task/run | Task Services + Coordination |
+| Task | Work trên board; chat thường/routine alert không tự tạo task | Task Services |
+| Run | Execution của một agent, nhiều model/tool rounds; task_id nullable | Coordination |
+| Assignment | Parent-child run cùng task điều tra; không tạo task board mới | Coordination |
+| Checkpoint | thread_id = run_id, namespace theo org; PostgreSQL | Coordination/LangGraph |
+| Proposal/decision | Nội dung/revision được duyệt và human decision | Governance |
+| Handoff/effect receipt | Kết quả bền của việc chuyển HR, liên kết proposal/revision | Task Services |
 
-Routine alert tạo run không có task hiển thị. Follow-up điều tra tạo **một task điều tra**, run Agent 1 và các child run coordinator/SharePoint/KB cùng thuộc task đó. Sau approval, **một task HR mới** được tạo và liên kết `source_task_id` tới task điều tra; HR task không có run tự chạy. Chat thường có run với `task_id = null`. Đây là P01; không dùng lại constraint `run.task_id NOT NULL` từ attachment nếu chưa review mapping.
+Hero GSM: routine alert có run không task; follow-up điều tra tạo một task. Run Agent 1, coordinator, hai specialist cùng task điều tra. Approve chuyển HR tạo task HR riêng, source_task_id liên kết task điều tra; HR task giữ open và không có execution tiếp trong demo.
 
-Một top-level turn/conversation đang active: request khác nhận conflict trong proposal v1; child run và human decision không bị chặn bởi giới hạn này. Chưa đề xuất hàng đợi/concurrent turn phức tạp. Giới hạn này cần Project Lead/FE duyệt, không phải hành vi đã xác nhận.
+Mỗi conversation có một top-level request active. Request mới được nhận và lưu queue FIFO, không trả conflict chỉ vì conversation bận. Child run có thể song song; waiting_human/waiting_children giữ slot. Human reply có wait/run ref và approval decision đi thẳng vào run đang chờ, không xếp sau nó. Không tự đoán mọi tin nhắn mới là reply cho wait.
 
-## 2. Dữ liệu tối thiểu và invariants
+Terminal succeeded/failed/cancelled giải phóng slot để claim request kế tiếp. Retry terminal là request/run mới có liên kết, không phục hồi ngầm vị trí đã hoàn tất. Hủy queued request được authorize và serialize với claim; chỉ queued mới hủy bằng thao tác queue. Sửa queued request bằng hủy rồi gửi mới. Queue sống qua restart; worker không được claim hai top-level requests cùng conversation. Cơ chế lock/lease vật lý và queue limits thuộc implementation task.
 
-Mọi record có `org_id`, ID opaque, timestamp UTC và version khi cập nhật. Liên kết khác org bị từ chối. Các field dưới đây là logical schema, chưa chọn SQL types/ORM.
+Khi dequeue: kiểm lại quyền, resolve execution scope, pin config version và dựng context tại thời điểm chạy. Intake lưu request_id trước; chưa cần tạo run/config pin ngay lúc xếp hàng. Hướng phân loại chat/work do backend/runtime quyết định; ambiguity → hỏi human. Thời điểm resolve task/run cụ thể của intent thuộc task spec P01.6, không ép FE tự chọn intent.
 
-| Record | Field và khóa cần có |
+## 2. Logical records và protected invariants
+
+Mọi record có org_id, opaque ID, UTC timestamp; mutable records có version. Không liên kết record khác org. Đây chưa phải DDL/ORM.
+
+| Record | Dữ liệu cần có |
 | --- | --- |
-| Conversation/message | `conversation_id`, `message_id`, `sequence`, `author_ref`, `run_id?`, `content_ref`, `source_refs[]`; unique sequence trong conversation |
-| Task | `task_id`, `requester_id`, `assignee_ref`, `objective`, `conversation_id?`, `source_task_id?`, `status`, `result_ref?`, `version` |
-| Run | `run_id`, `task_id?`, `conversation_id?`, `initiator_id`, `agent_id`, `config_version`, `parent_run_id?`, `status`, `wait_reason?`, `checkpoint_ref?`, `version` |
-| Assignment | `assignment_id`, `parent_run_id`, `child_run_id`, `target_agent_id`, `objective`, `input_refs[]`, `status`; unique `(org_id,parent_run_id,delegation_key)` |
-| Proposal | `proposal_id`, `run_id`, `revision`, `content_digest`, `action`, `target_ref`, `payload_ref`, `approver_ref`, `status` |
-| Decision | `decision_id`, `proposal_id`, `revision`, `actor_id`, `choice`, `comment?`; một quyết định hiệu lực/revision |
-| Runtime outcome | `activation_id`, `run_id`, `outcome_kind`, `payload_digest`, `receipt_ref`; unique `(org_id,activation_id)`, cùng ID khác payload là conflict |
-| Pending effect | `effect_key`, `kind`, `payload_digest`, `status`, `receipt_ref?`; unique `(org_id,effect_key)` |
-| Notification | `notification_id`, `recipient_id`, `sequence`, `target_ref`, `source_effect_key`, `read_at?`; unique `(org_id,source_effect_key,recipient_id)` và `(org_id,recipient_id,sequence)` |
+| Message | message_id, conversation_id, sequence, author_ref, request_id?, run_id?, content_ref, source_refs |
+| Turn request | request_id, conversation_id, requester_id, enqueue_sequence, input_ref, target_agent_id, status, run_id?, version |
+| Task | task_id, requester_id, assignee_ref, objective, conversation_id?, source_task_id?, status, result_ref?, version |
+| Run | run_id, request_id?, task_id?, conversation_id?, initiator_id, agent_id, config_version, execution_scope_ref, parent_run_id?, status, wait_reason?, checkpoint_ref?, version |
+| Assignment | assignment_id, parent_run_id, child_run_id, target_agent_id, objective, input_refs, allowed_scope_ref, status, delegation_key |
+| Proposal | proposal_id, run_id, revision, content_digest, action, recipient_ref, payload_ref, approver_ref, status, expires_at, version |
+| Decision | decision_id, proposal_id, revision, actor_id, choice, comment?; append-only |
+| Runtime outcome | activation_id, run_id, outcome_kind, payload_digest, receipt_ref |
+| Pending effect / handoff | effect_key, handoff_id?, proposal_id?, proposal_revision?, requester/run refs, payload_digest, status, failure_code?, receipt_ref?, version |
+| Receipt | effect_key, proposal/revision refs, committed task/notification refs, committed_at |
+| Notification | notification_id, recipient_id, sequence, target_ref, source_effect_key, read_at? |
+| Outbox | event_id, aggregate identity/version, event_type, schema_version, payload refs, correlation/causation, audience/resource refs, dispatch metadata |
 
-Scope dedupe intake: `(org_id, requester_id, operation, idempotency_key)` + hash payload; routine dùng `(org_id,routine_id,scheduled_at)`. Root intake không dùng nullable parent làm unique key. Index cho lookup conversation/sequence, run/status, assignment/parent và notification/recipient cần migration task cụ thể.
+Dedupe: intake unique (org_id, requester_id, operation, Idempotency-Key); routine occurrence unique (org_id,routine_id,scheduled_at); assignment unique (org_id,parent_run_id,delegation_key); runtime outcome unique (org_id,activation_id); effect unique (org_id,effect_key). Notification unique (org_id,source_effect_key,recipient_id). Cùng key khác payload là conflict, không overwrite receipt. Rejected attempt không xóa key của accepted operation trước đó.
 
-## 3. Harness state đề xuất
+Một logical publication/revision và một HR effect/revision; duplicate event/decision/dispatch không tạo thêm task/notification. Source/task refs không tự cấp quyền đọc. Queue order, publication và stream cursor là ba thứ tự khác nhau.
 
-Một activation là một lần start/resume Runtime, kết thúc khi trả structured outcome cho Coordination; một run có nhiều activation/model/tool rounds. Coordination cấp activation ID; report lặp trả receipt cũ, không tạo outcome khác. Không dùng activation làm task ID.
+## 3. Run và task lifecycle
 
-`RunState` giữ: IDs/correlation; agent/config pin; objective và context refs; current model/tool messages; child assignment IDs/kết quả theo ID; pending proposal/effect refs; budget usage; lifecycle version. Không lưu credential, không coi role từ model là trusted context. Checkpoint không thay Task Services session hoặc Governance decision truth.
+| Run state | Nghĩa / tiếp tục |
+| --- | --- |
+| queued | Run đã được admit, chờ worker; không đồng nghĩa mọi queued request đã có run |
+| running | Context → model → check/record/route |
+| waiting_children | Assignment và pending dispatch đã lưu; chờ đủ kết quả theo assignment |
+| waiting_human | Wait/proposal đã lưu; wait_reason = approval, access hoặc input |
+| succeeded | Outcome/effect cần thiết đã được ghi nhận |
+| failed / cancelled | Terminal; retry chủ động tạo run mới có liên kết |
 
-| Trạng thái run | Trigger | Bước tiếp theo |
-| --- | --- | --- |
-| `queued` | Admission và durable dispatch đã ghi | Claim một worker → `running` |
-| `running` | Context → model → check/record/route | Tool loop, tạo child, tạo wait hoặc kết thúc |
-| `waiting_children` | Assignment + child dispatch đã ghi | Đủ child outcomes → tiếp tục tổng hợp; child fail không tự coi là thành công |
-| `waiting_human` | Proposal/wait bền đã ghi | Human approve/revise/reject đúng revision; kiểm lại quyền |
-| `succeeded` | Outcome và effect cần thiết đã được ghi nhận | Terminal; duplicate không chạy lại |
-| `failed` / `cancelled` | Lỗi không tiếp tục hoặc hủy được xác nhận | Terminal; retry chủ động tạo run mới có liên kết run cũ |
+Resume wait/crash dùng cùng run/thread. Access-help không có approve vượt deny; sau quyền thực sự đổi, resume kiểm lại quyền và scope trước đọc/effect. Checkpoint giữ execution state, không thay decision/session/effect truth. Retry/timeout/budget/cancel propagation cụ thể còn cần task owner chọn.
 
-`wait_reason` phân biệt `approval`, `access`, `input`. Thiếu access thì chờ xử lý quyền; không cho nút approve vượt deny. Sau khi quyền được cập nhật ngoài flow, resume kiểm lại access. Resume wait/crash phục hồi **cùng run/thread**; retry terminal tạo run mới. Cơ chế retry/budget cụ thể cần cấu hình đã review.
+Task: open → in_progress → waiting → completed|failed|cancelled; root workflow owner tổng hợp. Child hoàn tất không tự complete task chung. Reject chuyển HR kết thúc điều tra với kết quả “không chuyển việc”; không tạo HR task. Approval reject vẫn phải ghi kết quả và giải phóng wait/queue, không bỏ run treo.
 
-Task status proposal: `open → in_progress → waiting → completed|failed|cancelled`. Chỉ root workflow owner tổng hợp trạng thái; child complete không được tự complete task. Từ chối chuyển HR kết thúc task điều tra với kết quả “không chuyển việc”, không tạo HR task. HR task mới luôn `open` tại điểm dừng demo.
+## 4. Delegation và context
 
-## 4. Delegation, context và publication
+Ghi parent outcome/assignment/pending dispatch trước khi chạy child. Child nhận mục tiêu, relevant input/evidence refs, execution scope bằng hoặc hẹp hơn parent và config pin; không copy toàn transcript. Kết quả keyed theo assignment ID, không overwrite hai nhánh.
 
-Agent 1 → coordinator → hai specialist. **Ghi parent outcome/assignment/pending dispatch trước khi chạy child.** Parent chuyển `waiting_children`; child nhận mục tiêu, relevant input/evidence refs, giới hạn authority và pinned config, không sao chép toàn bộ transcript. Thu kết quả theo assignment ID để không ghi đè khi hai child cùng hoàn tất.
+Coordinator công bố report/request approval một lần theo publication key (run_id,output_revision,output_kind). Agent 1 nhận receipt, không đăng lại report. Revision mới sau human revise chạy tiếp cùng coordinator run; approval cũ không carry-over.
 
-Coordinator nhận hai kết quả, công bố report/request approval vào conversation được phép. Dùng publication key `(run_id, output_revision, output_kind)` để một report chỉ ghi một lần. Coordinator trả receipt về Agent 1; parent chỉ ghi trạng thái hoàn tất, không đăng lại report. Nếu cần sửa, coordinator tiếp tục trên cùng run và tạo proposal revision mới.
+Config pin bảo đảm tái lập, không pin quyền cũ. Execution scope dùng cho cả chat/routine/work; null task không đồng nghĩa scope toàn workspace. Memory/skill auto-update không là prerequisite hero flow.
 
-## 5. Checkpoint và effect bền
+## 5. Checkpoint, effect và handoff
 
-Checkpoint PostgreSQL hỗ trợ resume vị trí graph. LangGraph resume có thể chạy lại code trước interrupt; effect phải có dedupe/receipt riêng. Không coi checkpoint là transaction với API bên ngoài. [Persistence](https://docs.langchain.com/oss/python/langgraph/persistence), [Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts).
+PostgreSQL checkpointer phục hồi graph; effect cần intent/receipt riêng vì code có thể chạy lại quanh interrupt. [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence), [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts).
 
-Proposal P03 dùng durable pending-effect record và dispatcher trong backend (chưa chọn worker deployment/library). Ghi proposal + wait intent trước khi notify; decision được lưu trước wakeup. Nếu crash giữa checkpoint và application record, reconciler đọc pending record/receipt để hoàn tất hoặc resume, không làm lại effect theo phỏng đoán.
+Lưu wait/proposal trước notify, decision trước wakeup, assignment trước child dispatch. Reconciler đối chiếu checkpoint, pending records và receipts sau crash; không đoán effect chưa chạy chỉ vì không nhận response.
 
-`CreateHRHandoff` là một operation Task Services: kiểm decision/quyền/target revision → transaction tạo HR task + notification record + receipt theo effect key. Notification transport có thể gửi lại nhưng không tạo record logic thứ hai. Chỉ báo chuyển việc thành công sau commit; UI đọc lại record sau refresh. Không cần atomic transaction xuyên PostgreSQL và SharePoint vì flow này chỉ đọc SharePoint.
+Handoff status: pending → waiting_access|succeeded|failed; waiting_access có thể về pending sau quyền thực sự thay đổi và recheck. Failed là kết quả chắc chắn sau đối chiếu receipt; không kết luận failed chỉ vì timeout không rõ commit. Retry explicit của failed effect phải recheck binding/quyền và giữ cùng logical effect identity, tăng version/attempt; không tạo effect thứ hai cho cùng approved handoff.
 
-Worker claim dùng lifecycle revision/lease hoặc cơ chế tương đương phải được chọn trong implementation task; hai worker không được đồng thời commit cùng outcome. Savepoint cụ thể: accepted intake, child dispatch intent, tool receipt, human wait/decision, final publication/handoff receipt. Không hứa exactly-once external effect.
+Dispatch kiểm ba gate: approval binding (revision/digest/recipient/hạn), caller authority (requester ∩ agent ∩ execution scope), recipient access (HR với toàn payload/evidence cần thiết). Fail access → waiting_access + access-help; không tạo một phần HR effect. Chi tiết [005](005-policy-framework.md).
 
-## 6. Kiểm chứng và phần còn mở
+Transaction CreateHRHandoff: HR task + notification record + receipt + handoff succeeded + outbox events. UI chỉ báo thành công từ handoff state/receipt đã commit, không đợi xem notification riêng HR. Event không quyết định business success và không thực thi effect. source_task_id chỉ provenance.
 
-Kiểm duplicate intake/approval/child result, restart khi chờ human, child kết quả đến khác thứ tự, không duplicate publication/HR effect. Đây là yêu cầu correctness của mapping, không yêu cầu nghiên cứu toàn bộ recovery edge case tuần 1. Budget, timeout, lease TTL, retention và SQL driver/migration phải có cấu hình/task owner trước chạy; chưa có con số được duyệt.
+## 6. Outbox và stream ordering
 
-Allowed paths khi giao implementation: `backend/task_services/`, `backend/harness/`, `backend/persistence/`, `backend/migrations/` theo owner từng task; tests tương ứng. Không tự tạo hai schema source khác nhau cho [API](004-api-events.md).
+Business mutation và outbox append cùng PostgreSQL transaction. Dispatcher có thể retry publish; event_id giữ nguyên, consumer dedupe. Giữ durable event/delivery history trong retention để SSE replay; đánh dấu dispatched không đồng nghĩa xóa event hoặc mọi viewer đã nhận. Không thêm broker hay event sourcing toàn platform.
+
+Stream cursor do server cấp trên durable delivery order của event đã commit; không dùng max sequence/auto-increment cấp trước commit làm watermark vì transaction có thể commit đảo thứ tự. BE phải chọn và chứng minh cơ chế delivery-order/claim khi review physical schema. Cursor gắn scope stream, không phải quyền đọc; replay luôn re-authorize theo viewer hiện hành. Retention/dedupe window còn ở T08. [SSE contract](004-api-events.md).
+
+## 7. Kiểm chứng và phần mở
+
+Kiểm queue FIFO/restart/claim-vs-cancel, reply/approval vượt queue, terminal giải phóng slot, pin config và recheck quyền; duplicate child result/approval; crash commit-trước-publish; disconnect lúc HR effect hoàn tất; không duplicate report/task/notification. Không dùng scaffold smoke làm evidence.
+
+Driver/migration/claim đã chọn ở [ADR 005](../decisions/005-persistence-and-rag-stack.md). BE/AI rà field/constraints, lease, cursor ordering, canonical serializer và config limits trước implementation. Queue capacity, timeout/retry, expires_at, outbox retention và metric demo chưa có default. Allowed paths và owner theo task, không lấy spec làm quyền sửa toàn repo.

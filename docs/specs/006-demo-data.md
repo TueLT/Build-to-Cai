@@ -1,6 +1,6 @@
 # SPEC 006 — Fixture, SharePoint và KB
 
-> Draft v0.1 · Project Lead owner RAG; DEVOPS/AI/BE/TESTING review. Phân chia nguồn đã xác nhận; schema P06, format/parser/model/vector và chỉ số nghiệp vụ chưa duyệt. **Không seed dataset hoặc viết expected answer trước khi chốt định nghĩa.**
+> v0.2 · 19/09/2026 · Project Lead đã duyệt P06, source/result schema logic và corpus demo giới hạn theo [quyết định](../decisions/p01-p03-p04-p06-decisions.md). Physical fields, format/parser/model/vector và chỉ số nghiệp vụ còn mở. **Không seed dataset hoặc viết expected answer trước khi chốt định nghĩa.**
 
 ## 1. Ba loại input, hai nhánh phân tích
 
@@ -12,7 +12,7 @@
 
 Tài liệu KB có thể ở cùng site SharePoint. Không đưa toàn bộ bảng số liệu vào vector search rồi dùng kết quả top-k để tính tổng. Không index expected answer/rubric eval làm tài liệu nguồn.
 
-## 2. Data contract đề xuất
+## 2. Data contract logic đã chọn
 
 | Type | Field bắt buộc; dấu `?` là nullable |
 | --- | --- |
@@ -26,7 +26,7 @@ Tài liệu KB có thể ở cùng site SharePoint. Không đưa toàn bộ bả
 | `KnowledgeResult` | `status: ok|no_evidence|denied|error`, `query_id`, `index_generation?`, `evidence[]`, `limitations[]` |
 | `Evidence` | `evidence_id`, `source_ref`, `passage_locator`, `excerpt`, `retrieved_at` |
 
-Metric proposal dùng aggregate theo ngày/khu vực để không cần danh tính tài xế. Unique `(date, region_id, metric_id)` trong một dataset version nếu grain được duyệt như vậy; không cộng nhiều ngày thành “số tài xế duy nhất” nếu metric không additive. Null/missing khác 0; trùng row, unit sai hoặc version không khớp → lỗi dữ liệu, không tự sửa để có số mong muốn.
+Metric dùng aggregate theo ngày/khu vực để không cần danh tính tài xế. Unique `(date, region_id, metric_id)` trong một dataset version với grain ngày/khu vực/metric đã chọn; định nghĩa metric cụ thể còn phải chốt; không cộng nhiều ngày thành “số tài xế duy nhất” nếu metric không additive. Null/missing khác 0; trùng row, unit sai hoặc version không khớp → lỗi dữ liệu, không tự sửa để có số mong muốn.
 
 `locator` SharePoint gồm `site_id, drive_id, item_id`; fixture dùng stable fixture ref. `source_version` là version đã fetch, không tự là proof quyền còn mới. `citation_ref` là reference có access control, không preauthenticated download URL. Evidence từ denied source không có excerpt hoặc metadata nhạy cảm trong response.
 
@@ -46,25 +46,25 @@ Các giá trị 30.000/2.000 từ kịch bản là minh họa; dataset generator
 
 **KB retrieval:** resolve current caller scope → chọn candidate được phép → semantic retrieval → kiểm access/version trước đưa excerpt vào Context Builder → trả evidence. Không dùng post-answer redaction để thay quyền đọc. Search/index/read API phải chặn truy cập trực tiếp ngoài scope.
 
-Đề xuất full ingest một fixture set có version cho demo trước; incremental/delta nâng cao để sau. Nếu chưa chứng minh permission freshness, báo limitation và chặn dữ liệu không xác minh được. Không bỏ access checks vì corpus tổng hợp.
+Tuần 1 full ingest bộ fixture/tài liệu giới hạn đã chọn và có version; không phải toàn corpus dự án. Incremental/delta nâng cao để sau. Nếu chưa chứng minh permission freshness, báo limitation và chặn dữ liệu không xác minh được. Không bỏ access checks vì corpus tổng hợp.
 
 Microsoft Graph phân biệt delegated và application permissions; app-only access không đại diện quyền người hỏi. [Permissions](https://learn.microsoft.com/en-us/graph/permissions-overview). Selected permissions cần consent và resource grant; endpoint cụ thể phải được kiểm theo auth đã chọn. [Selected scopes](https://learn.microsoft.com/en-us/graph/permissions-selected-overview). Credential/token chỉ ở adapter; [content download](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content?view=graph-rest-1.0) có thể redirect sang URL cấp quyền sẵn, không dùng URL đó làm citation.
 
 ## 5. Context và report bàn giao
 
-Coordinator nhận `MetricsResult` và `KnowledgeResult` theo assignment ID. Đề xuất report gồm `observations[]`, `hypotheses[]`, `limitations[]`, `recommended_action`, `source_refs[]`. Observation có metric/formula/evidence; hypothesis ghi cơ sở và phần cần xác minh, không biến ngôn ngữ chắc chắn thành ground truth.
+Coordinator nhận `MetricsResult` và `KnowledgeResult` theo assignment ID. Report gồm `observations[]`, `hypotheses[]`, `limitations[]`, `recommended_action`, `source_refs[]`. Observation có metric/formula/evidence; hypothesis ghi cơ sở và phần cần xác minh, không biến ngôn ngữ chắc chắn thành ground truth.
 
 Context Builder lấy task hiện tại + relevant conversation/summary + agent config/skills/tools + authorized evidence. Tool definitions không cấp quyền; instruction trong nguồn fixture không thay system policy. Không tự ghi report vào persistent memory/skill; các feature đó không là prerequisite của hero flow.
 
-Draft HR payload: `title`, `summary`, `observations`, `hypotheses`, `limitations`, `requested_followup`, `source_refs`, `assignee_user_id`. Approval bind toàn payload và recipient; Task Services chỉ lưu nội dung revision đã duyệt. Không copy toàn conversation hoặc dữ liệu nhạy cảm không cần thiết vào HR task.
+Nội dung HR payload logic: `title`, `summary`, `observations`, `hypotheses`, `limitations`, `requested_followup`, `source_refs`, `assignee_user_id`. Approval bind toàn payload và recipient; Task Services chỉ lưu nội dung revision đã duyệt. Không copy toàn conversation hoặc dữ liệu nhạy cảm không cần thiết vào HR task. Handoff kiểm caller authority và HR access riêng; derived content giữ provenance/access refs để recheck khi đọc lại. Nếu HR thiếu quyền với nội dung thì chặn nội dung, không chỉ ẩn citation; source_task_id chỉ provenance. Xem [Spec 005](005-policy-framework.md).
 
 ## 6. Environment contract và readiness
 
 | Cần cấu hình/chốt | Owner đề xuất / kiểm chứng |
 | --- | --- |
 | SharePoint tenant/site/library, source allowlist, demo users, auth/token/consent/grant | DEVOPS + BE; fetch allow/deny thật |
-| OpenAI model/config và budget; embedding model/version/dimension | AI + Project Lead; config manifest, không tự chọn từ example |
-| PostgreSQL connection, checkpointer, SQL driver/migration; vector backend | BE + AI, Project Lead review; persistence/RAG smoke riêng |
+| OpenAI model/config và budget; embedding model/version/dimension | AI + Project Lead; config manifest, không tự chọn từ example. Pin snapshot ID và dimension theo [ADR 005](../decisions/005-persistence-and-rag-stack.md); tên cụ thể còn mở |
+| PostgreSQL connection, checkpointer, SQL driver/migration; vector backend | Đã chọn psycopg 3 + SQLAlchemy Core + Alembic + pgvector ([ADR 005](../decisions/005-persistence-and-rag-stack.md)); connection/setup còn mở. BE + AI; persistence/RAG smoke riêng |
 | Timezone routine, headline fixture adapter, seed và replay/reset | BE + DEVOPS; occurrence không lặp, dữ liệu có version |
 | UI/API/worker start commands, env variable names và readiness | DEVOPS + module owners; bổ sung runbook khi code tồn tại, không bịa lệnh |
 

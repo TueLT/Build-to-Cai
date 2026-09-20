@@ -1,0 +1,96 @@
+"""Đổi record persistence sang view của Spec 004; chỉ đọc field đã được authorize."""
+
+from typing import Any
+
+from api.schemas.views import (
+    ApprovalView,
+    ConversationView,
+    HandoffView,
+    NotificationView,
+    RequestView,
+    RunView,
+    TaskView,
+)
+
+
+def conversation_view(row: dict[str, Any]) -> ConversationView:
+    return ConversationView(
+        conversation_id=row["conversation_id"],
+        target_agent_id=row["target_agent_id"],
+        created_at=row["created_at"],
+        version=row["version"],
+    )
+
+
+def request_view(row: dict[str, Any]) -> RequestView:
+    return RequestView(
+        request_id=row["request_id"],
+        conversation_id=row["conversation_id"],
+        requester_id=row["requester_id"],
+        enqueue_sequence=row["enqueue_sequence"],
+        target_agent_id=row["target_agent_id"],
+        status=row["status"],
+        run_id=row["run_id"],
+        version=row["version"],
+    )
+
+
+def run_view(row: dict[str, Any]) -> RunView:
+    output = row.get("output") or {}
+    return RunView(
+        run_id=row["run_id"],
+        status=row["status"],
+        wait_reason=row["wait_reason"] if row["status"] == "waiting_human" else None,
+        agent_ref=row["agent_id"],
+        child_refs=row.get("child_refs", []),
+        output_refs=[value for key, value in output.items() if key.endswith("_ref") and isinstance(value, str)],
+        version=row["version"],
+    )
+
+
+def task_view(row: dict[str, Any]) -> TaskView:
+    return TaskView(
+        task_id=row["task_id"],
+        objective=row["objective"],
+        status=row["status"],
+        requester_ref=row["requester_id"],
+        assignee_ref=row["assignee_ref"],
+        conversation_id=row["conversation_id"],
+        source_task_id=row["source_task_id"],
+        result_ref=row["result_ref"],
+        version=row["version"],
+    )
+
+
+def approval_view(row: dict[str, Any]) -> ApprovalView:
+    return ApprovalView(
+        proposal_id=row["proposal_id"],
+        run_id=row["run_id"],
+        revision=row["revision"],
+        version=row["version"],
+        status=row["status"],
+        action=row["action"],
+        recipient_ref=row["recipient_ref"],
+        canonical_payload=row["payload"],
+        content_digest=row["content_digest"],
+        expires_at=row["expires_at"],
+        # SourceRef đầy đủ cần pipeline knowledge/metrics (Spec 006); payload hiện chỉ có ID nguồn.
+        source_refs=[],
+        approver_ref=row["approver_ref"],
+        effect_ref=row.get("effect_ref"),
+    )
+
+
+def handoff_view(row: dict[str, Any]) -> HandoffView:
+    return HandoffView(**row)
+
+
+def notification_view(row: dict[str, Any]) -> NotificationView:
+    return NotificationView(
+        notification_id=row["notification_id"],
+        sequence=row["sequence"],
+        kind=row["kind"],
+        target_ref=row["target_ref"],
+        summary=row["summary"],
+        read_at=row["read_at"],
+    )

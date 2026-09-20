@@ -1,0 +1,339 @@
+"""Coordination trong-process: start run, ghi assignment, dispatch child, resume parent.
+
+Store là Protocol; bản PostgreSQL, queue FIFO, authorization, SSE và
+timeout/retry/budget thuộc task khác (T08 còn mở).
+"""
+
+import uuid
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, Protocol
+
+from langgraph.types import Command
+from pydantic import BaseModel, ConfigDict
+
+from harness.coordination.graphs import WAIT_CHILDREN, WAIT_HUMAN, thread_config
+from harness.runtime.types import ChildResult, DecisionInput, DelegationRequest, FailureInfo
+
+RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed"]
+TERMINAL: frozenset[str] = frozenset({"succeeded", "failed"})
+
+
+class RunRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    org_id: str
+    initiator_id: str
+    agent_id: str
+    objective: str
+    scope_ref: str
+    parent_run_id: str | None = None
+    task_id: str | None = None
+    conversation_id: str | None = None
+    request_id: str | None = None
+    status: RunState = "running"
+    wait_reason: str | None = None
+    proposal: dict[str, Any] | None = None
+    last_decision: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None
+    failure: dict[str, Any] | None = None
+
+
+class AssignmentRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    assignment_id: str
+    org_id: str
+    parent_run_id: str
+    child_run_id: str
+    delegation_key: str
+    target_agent_id: str
+    objective: str
+    input_refs: list[str]
+    allowed_scope_ref: str
+    status: Literal["pending_dispatch", "dispatched", "completed"] = "pending_dispatch"
+    result: dict[str, Any] | None = None
+
+
+class RunStore(Protocol):
+    def create(self, run: RunRecord) -> RunRecord: ...
+
+    def get(self, run_id: str) -> RunRecord: ...
+
+    def update(self, run_id: str, *, expected_status: set[str] | None = None, **changes: Any) -> RunRecord | None:
+        """Compare-and-set: trả None nếu status hiện tại không nằm trong expected_status."""
+        ...
+
+
+class AssignmentStore(Protocol):
+    def create(self, assignment: AssignmentRecord) -> AssignmentRecord:
+        """Idempotent theo (org_id, parent_run_id, delegation_key): trả bản đã có."""
+        ...
+
+    def get(self, assignment_id: str) -> AssignmentRecord: ...
+
+    def list_for_parent(self, parent_run_id: str) -> list[AssignmentRecord]: ...
+
+    def mark_dispatched(self, assignment_id: str) -> bool:
+        """True nếu chuyển pending_dispatch → dispatched; False nếu đã dispatch."""
+        ...
+
+    def record_result(self, assignment_id: str, result: dict[str, Any]) -> bool:
+        """True nếu ghi lần đầu; kết quả trùng không ghi đè và trả False."""
+        ...
+
+
+class ChildScopeFactory(Protocol):
+    """Dẫn xuất scope cho child run; scope KHÔNG được lấy theo giá trị model khai (Spec 005 §2)."""
+
+    def narrow(self, parent: RunRecord, *, target_agent_id: str) -> str:
+        """Trả scope_ref mới, bằng hoặc hẹp hơn scope của parent."""
+        ...
+
+
+class ProposalRecorder(Protocol):
+    """Ghi proposal bền cho governance trước khi run chờ approval (Spec 003 §5).
+
+    Idempotent theo (proposal_id, revision). Decision của human do tầng API ghi cùng identity
+    đã xác thực rồi mới gọi Coordinator.decide; orchestrator không tự nhận ai là approver.
+    """
+
+    def record_proposal(self, run: RunRecord, proposal: dict[str, Any]) -> None: ...
+
+
+class InvalidRunState(Exception):
+    pass
+
+
+class StaleProposalRevision(Exception):
+    pass
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex}"
+
+
+class Coordinator:
+    """Điều phối run coordinator và child run của specialist.
+
+    Coordinator graph và specialist graph dùng chung checkpointer được inject,
+    nhưng mỗi run là một thread riêng.
+    """
+
+    def __init__(
+        self,
+        *,
+        coordinator_agent_id: str,
+        coordinator_graph: Any,
+        specialist_graphs: Mapping[str, Any],
+        runs: RunStore,
+        assignments: AssignmentStore,
+        proposals: ProposalRecorder | None = None,
+        child_scopes: ChildScopeFactory | None = None,
+        new_id: Callable[[str], str] = _new_id,
+    ) -> None:
+        self._agent_id = coordinator_agent_id
+        self._graph = coordinator_graph
+        self._specialists = dict(specialist_graphs)
+        self._runs = runs
+        self._assignments = assignments
+        self._proposals = proposals
+        self._child_scopes = child_scopes
+        self._new_id = new_id
+
+    # --- Parent run ---
+
+    def start_run(
+        self,
+        *,
+        org_id: str,
+        initiator_id: str,
+        objective: str,
+        scope_ref: str,
+        input_refs: list[str] | None = None,
+        task_id: str | None = None,
+        conversation_id: str | None = None,
+        request_id: str | None = None,
+    ) -> RunRecord:
+        run = self._runs.create(
+            RunRecord(
+                run_id=self._new_id("run"),
+                org_id=org_id,
+                initiator_id=initiator_id,
+                agent_id=self._agent_id,
+                objective=objective,
+                scope_ref=scope_ref,
+                task_id=task_id,
+                conversation_id=conversation_id,
+                request_id=request_id,
+            )
+        )
+        state = {
+            "run_id": run.run_id,
+            "agent_id": run.agent_id,
+            "task_id": task_id,
+            "objective": objective,
+            "input_refs": input_refs or [],
+            "scope_ref": scope_ref,
+        }
+        return self._advance(run.run_id, state)
+
+    def decide(self, run_id: str, decision: DecisionInput) -> RunRecord:
+        run = self._runs.get(run_id)
+        payload = decision.model_dump(mode="json")
+        if run.status in TERMINAL and run.last_decision == payload:
+            return run  # decision lặp: không resume, không effect mới
+        if run.status != "waiting_human" or run.wait_reason != "approval":
+            raise InvalidRunState(f"run {run_id} không chờ approval (status={run.status})")
+        if decision.proposal_revision != run.proposal["revision"]:
+            raise StaleProposalRevision(
+                f"decision cho revision {decision.proposal_revision}, hiện tại {run.proposal['revision']}"
+            )
+        claimed = self._runs.update(
+            run_id, expected_status={"waiting_human"}, status="running", wait_reason=None, last_decision=payload
+        )
+        if claimed is None:
+            raise InvalidRunState(f"run {run_id} đã được resume bởi decision khác")
+        return self._advance(run_id, Command(resume=payload))
+
+    def retry_from_checkpoint(self, run_id: str) -> RunRecord:
+        """Chạy tiếp run đang dở từ checkpoint cuối (ví dụ sau crash giữa node)."""
+        run = self._runs.get(run_id)
+        if run.status != "running":
+            raise InvalidRunState(f"run {run_id} không ở running (status={run.status})")
+        return self._advance(run_id, None)
+
+    # --- Child runs ---
+
+    def dispatch_pending(self, parent_run_id: str) -> None:
+        for assignment in self._assignments.list_for_parent(parent_run_id):
+            if assignment.status == "pending_dispatch":
+                self.dispatch(assignment.assignment_id)
+
+    def dispatch(self, assignment_id: str) -> None:
+        assignment = self._assignments.get(assignment_id)
+        if not self._assignments.mark_dispatched(assignment_id):
+            return
+        graph = self._specialists.get(assignment.target_agent_id)
+        if graph is None:
+            self.deliver_child_result(
+                self._child_result(
+                    assignment,
+                    status="failed",
+                    failure=FailureInfo(code="unknown_target_agent", message=assignment.target_agent_id),
+                )
+            )
+            return
+        parent = self._runs.get(assignment.parent_run_id)
+        self._runs.create(
+            RunRecord(
+                run_id=assignment.child_run_id,
+                org_id=assignment.org_id,
+                initiator_id=parent.initiator_id,  # child không đổi initiator (Spec 005 §2)
+                agent_id=assignment.target_agent_id,
+                objective=assignment.objective,
+                scope_ref=assignment.allowed_scope_ref,
+                parent_run_id=assignment.parent_run_id,
+                task_id=parent.task_id,
+                conversation_id=parent.conversation_id,
+            )
+        )
+        config = thread_config(assignment.child_run_id)
+        graph.invoke(
+            {
+                "run_id": assignment.child_run_id,
+                "agent_id": assignment.target_agent_id,
+                "objective": assignment.objective,
+                "input_refs": assignment.input_refs,
+                "scope_ref": assignment.allowed_scope_ref,
+            },
+            config,
+            durability="sync",
+        )
+        values = graph.get_state(config).values
+        self._runs.update(
+            assignment.child_run_id, status=values["status"], output=values.get("result"), failure=values.get("failure")
+        )
+        if values["status"] == "failed":
+            result = self._child_result(assignment, status="failed", failure=FailureInfo(**values["failure"]))
+        else:
+            body = values["result"]
+            result = self._child_result(
+                assignment,
+                status=body["status"],
+                summary=body.get("summary"),
+                metrics_results=values.get("metrics_results", []),
+                knowledge_results=values.get("knowledge_results", []),
+                support_request=[DelegationRequest(**item) for item in body.get("support_request", [])],
+            )
+        self.deliver_child_result(result)
+
+    def deliver_child_result(self, result: ChildResult) -> bool:
+        """Ghi kết quả theo assignment_id; chỉ resume parent khi đủ mọi assignment."""
+        if not self._assignments.record_result(result.assignment_id, result.model_dump(mode="json")):
+            return False
+        parent_run_id = self._assignments.get(result.assignment_id).parent_run_id
+        siblings = self._assignments.list_for_parent(parent_run_id)
+        if any(item.result is None for item in siblings):
+            return True
+        if self._runs.update(parent_run_id, expected_status={"waiting_children"}, status="running") is None:
+            return True  # parent đã được resume
+        self._advance(parent_run_id, Command(resume={item.assignment_id: item.result for item in siblings}))
+        return True
+
+    # --- Internal ---
+
+    def _child_result(self, assignment: AssignmentRecord, **fields: Any) -> ChildResult:
+        return ChildResult(
+            assignment_id=assignment.assignment_id,
+            delegation_key=assignment.delegation_key,
+            child_run_id=assignment.child_run_id,
+            agent_id=assignment.target_agent_id,
+            **fields,
+        )
+
+    def _advance(self, run_id: str, graph_input: Any) -> RunRecord:
+        config = thread_config(run_id)
+        self._graph.invoke(graph_input, config, durability="sync")
+        snapshot = self._graph.get_state(config)
+        if snapshot.interrupts:
+            wait = snapshot.interrupts[0].value
+            if wait["wait"] == WAIT_CHILDREN:
+                self._record_assignments(run_id, wait["delegations"])
+                return self._runs.update(run_id, status="waiting_children")
+            if wait["wait"] == WAIT_HUMAN:
+                # Lưu wait/proposal trước mọi notify (Spec 003 §5).
+                if self._proposals is not None:
+                    self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
+                return self._runs.update(
+                    run_id, status="waiting_human", wait_reason=wait["wait_reason"], proposal=wait["proposal"]
+                )
+            raise InvalidRunState(f"wait không rõ: {wait['wait']}")
+        values = snapshot.values
+        return self._runs.update(
+            run_id, status=values["status"], output=values.get("result"), failure=values.get("failure")
+        )
+
+    def _record_assignments(self, parent_run_id: str, delegations: list[dict[str, Any]]) -> None:
+        parent = self._runs.get(parent_run_id)
+        for raw in delegations:
+            item = DelegationRequest.model_validate(raw)
+            # Scope con do Coordination dẫn xuất; giá trị trong outcome của model chỉ là đề xuất.
+            allowed_scope_ref = (
+                self._child_scopes.narrow(parent, target_agent_id=item.target_agent_id)
+                if self._child_scopes is not None
+                else item.allowed_scope_ref
+            )
+            self._assignments.create(
+                AssignmentRecord(
+                    assignment_id=self._new_id("asg"),
+                    org_id=parent.org_id,
+                    parent_run_id=parent_run_id,
+                    child_run_id=self._new_id("run"),
+                    delegation_key=item.delegation_key,
+                    target_agent_id=item.target_agent_id,
+                    objective=item.objective,
+                    input_refs=item.input_refs,
+                    allowed_scope_ref=allowed_scope_ref,
+                )
+            )
