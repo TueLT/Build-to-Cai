@@ -9,13 +9,21 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from api import mappers
+from api import mappers, stream
 from api.deps import get_services
 from api.dev_identity import verified_user_id
-from api.errors import ApiError, api_error_handler, conflict, forbidden, not_found
+from api.errors import (
+    ApiError,
+    api_error_handler,
+    conflict,
+    forbidden,
+    invalid_cursor,
+    not_found,
+)
+from task_services.pagination import InvalidCursor
 from task_services.platform import Conflict, Denied, NotFound
 
 from api.schemas.commands import (
@@ -109,8 +117,14 @@ Services = Annotated[Any, Depends(get_services)]
     responses=_READ_ERRORS,
     tags=["conversations"],
 )
-def list_conversations(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_conversations(
+    caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+) -> ConversationPage:
+    """Chỉ trả conversation viewer là thành viên; mới nhất trước."""
+    page = services.list_conversations(caller, cursor=cursor, limit=limit)
+    return ConversationPage(
+        items=[mappers.conversation_view(row) for row in page.items], next_cursor=page.next_cursor
+    )
 
 
 @router.post(
@@ -166,11 +180,23 @@ def post_message(
 )
 def list_messages(
     conversation_id: OpaqueId,
+    caller: Caller,
+    services: Services,
     after_sequence: Annotated[Sequence | None, Query()] = None,
     cursor: PageCursor = None,
     limit: PageLimit = None,
-) -> None:
-    raise NotImplementedRoute
+) -> MessagePage:
+    """History theo quyền conversation; `after_sequence` dùng cho incremental fetch của FE."""
+    page = services.list_messages(
+        caller,
+        conversation_id=conversation_id,
+        after_sequence=after_sequence,
+        cursor=cursor,
+        limit=limit,
+    )
+    return MessagePage(
+        items=[mappers.message_view(row) for row in page.items], next_cursor=page.next_cursor
+    )
 
 
 @router.get(
@@ -218,9 +244,31 @@ def cancel_request(
     tags=["runs"],
 )
 def post_run_reply(
-    run_id: OpaqueId, body: RunReplyCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    run_id: OpaqueId,
+    body: RunReplyCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> ReplyReceipt:
+    """Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.
+
+    Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).
+    """
+    receipt = services.reply_to_run(
+        caller,
+        run_id=run_id,
+        wait_id=body.wait_id,
+        wait_revision=body.wait_revision,
+        text=body.text,
+        idempotency_key=idempotency_key,
+    )
+    return ReplyReceipt(
+        run_id=receipt["run_id"],
+        wait_id=receipt["wait_id"],
+        wait_revision=receipt["wait_revision"],
+        message_id=receipt["message_id"],
+        correlation_id=receipt["correlation_id"],
+    )
 
 
 @router.get("/runs/{run_id}", response_model=RunView, responses=_READ_ERRORS, tags=["runs"])
@@ -339,14 +387,22 @@ def mark_notification_read(
             "content": {"text/event-stream": {}},
         },
         **_READ_ERRORS,
+        503: _ERROR,
     },
     tags=["stream"],
 )
 def open_stream(
+    request: Request,
+    caller: Caller,
+    services: Services,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID", min_length=1)] = None,
-) -> None:
-    """Một SSE stream theo viewer; cursor reconnect gửi qua header."""
-    raise NotImplementedRoute
+) -> StreamingResponse:
+    """Một SSE stream theo viewer; cursor reconnect gửi qua header.
+
+    Cursor chỉ định vị trí trong stream, không cấp quyền: mọi event vẫn lọc theo quyền hiện
+    hành của viewer ở cả replay lẫn live (Spec 004 §5).
+    """
+    return stream.open_stream(request, services, caller, last_event_id)
 
 
 # --- Agent configuration (Spec 007) ---
@@ -463,6 +519,10 @@ async def _conflict_handler(request: Request, exc: Exception) -> JSONResponse:
     return await api_error_handler(request, conflict(str(exc)))
 
 
+async def _invalid_cursor_handler(request: Request, _: Exception) -> JSONResponse:
+    return await api_error_handler(request, invalid_cursor())
+
+
 def install(app: FastAPI) -> None:
     """Gắn router /api/v1 cùng handler lỗi chung."""
     app.include_router(router)
@@ -471,3 +531,4 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(Denied, _denied_handler)
     app.add_exception_handler(NotFound, _not_found_handler)
     app.add_exception_handler(Conflict, _conflict_handler)
+    app.add_exception_handler(InvalidCursor, _invalid_cursor_handler)

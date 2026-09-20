@@ -6,6 +6,7 @@ from api.schemas.views import (
     ApprovalView,
     ConversationView,
     HandoffView,
+    Message,
     NotificationView,
     RequestView,
     RunView,
@@ -19,6 +20,22 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         target_agent_id=row["target_agent_id"],
         created_at=row["created_at"],
         version=row["version"],
+    )
+
+
+def message_view(row: dict[str, Any]) -> Message:
+    """Message phải có text hoặc content_ref; DB đã ràng buộc bằng check constraint."""
+    return Message(
+        message_id=row["message_id"],
+        conversation_id=row["conversation_id"],
+        sequence=row["sequence"],
+        author_ref=row["author_ref"],
+        request_id=row["request_id"],
+        run_id=row["run_id"],
+        text=row["text"],
+        content_ref=row["content_ref"],
+        source_refs=row["source_refs"],
+        created_at=row["created_at"],
     )
 
 

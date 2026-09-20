@@ -129,8 +129,13 @@ qua `uv run --env-file`, nên không cần set biến thủ công.
 - Số liệu và tài liệu đến từ `configs/fixtures/` với `provider="fixture"`, `synthetic=true`. **Đây
   không phải SharePoint/RAG thật** (T05), và không thay được acceptance A03.
 - Thông số trong `.env` (`CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`,
-  `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`) là **giá trị tạm chưa được duyệt (T08)**;
-  code không có default cho chúng.
+  `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, và nhóm `CAI_STREAM_*` +
+  `CAI_OUTBOX_DISPATCH_BATCH`) là **giá trị tạm chưa được duyệt (T08)**; code không có default.
+  Thiếu biến `CAI_STREAM_*` thì `GET /api/v1/stream` trả 503; thiếu `CAI_OUTBOX_DISPATCH_BATCH`
+  thì worker không khởi động.
+- `GET /api/v1/stream` là SSE fetch-based: subscribe không cursor thì bắt đầu ở head; reconnect gửi
+  `Last-Event-ID` để replay rồi chuyển live. Worker gán `delivery_seq` cho event đã commit mỗi lượt,
+  nên **phải chạy worker thì stream mới có event**.
 
 Gọi thử bằng nhận diện tạm:
 

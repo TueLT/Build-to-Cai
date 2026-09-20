@@ -33,6 +33,9 @@ class RunRecord(BaseModel):
     request_id: str | None = None
     status: RunState = "running"
     wait_reason: str | None = None
+    # Danh tính lần chờ human hiện tại; API dùng để đối chiếu reply/decision đúng wait.
+    wait_id: str | None = None
+    wait_revision: int | None = None
     proposal: dict[str, Any] | None = None
     last_decision: dict[str, Any] | None = None
     output: dict[str, Any] | None = None
@@ -190,7 +193,13 @@ class Coordinator:
                 f"decision cho revision {decision.proposal_revision}, hiện tại {run.proposal['revision']}"
             )
         claimed = self._runs.update(
-            run_id, expected_status={"waiting_human"}, status="running", wait_reason=None, last_decision=payload
+            run_id,
+            expected_status={"waiting_human"},
+            status="running",
+            wait_reason=None,
+            wait_id=None,
+            wait_revision=None,
+            last_decision=payload,
         )
         if claimed is None:
             raise InvalidRunState(f"run {run_id} đã được resume bởi decision khác")
@@ -305,14 +314,34 @@ class Coordinator:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
                 if self._proposals is not None:
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
+                wait_id, wait_revision = self._wait_identity(run_id, wait)
                 return self._runs.update(
-                    run_id, status="waiting_human", wait_reason=wait["wait_reason"], proposal=wait["proposal"]
+                    run_id,
+                    status="waiting_human",
+                    wait_reason=wait["wait_reason"],
+                    wait_id=wait_id,
+                    wait_revision=wait_revision,
+                    proposal=wait["proposal"],
                 )
             raise InvalidRunState(f"wait không rõ: {wait['wait']}")
         values = snapshot.values
         return self._runs.update(
             run_id, status=values["status"], output=values.get("result"), failure=values.get("failure")
         )
+
+    def _wait_identity(self, run_id: str, wait: dict[str, Any]) -> tuple[str, int]:
+        """(wait_id, wait_revision) bền cho lần chờ human này.
+
+        Wait approval trùng với proposal đang chờ nên dùng luôn proposal_id/revision; wait khác
+        (ví dụ input) lấy ID từ interrupt nếu graph có khai, nếu không thì sinh mới. Giá trị này
+        chỉ để đối chiếu, không phải quyền: API vẫn kiểm membership + policy trước khi ghi.
+        """
+        proposal = wait.get("proposal")
+        if wait.get("wait_id"):
+            return str(wait["wait_id"]), int(wait.get("wait_revision", 1))
+        if proposal:
+            return str(proposal["proposal_id"]), int(proposal["revision"])
+        return self._new_id("wait"), 1
 
     def _record_assignments(self, parent_run_id: str, delegations: list[dict[str, Any]]) -> None:
         parent = self._runs.get(parent_run_id)

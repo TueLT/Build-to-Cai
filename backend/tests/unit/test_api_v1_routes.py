@@ -93,6 +93,9 @@ MUTATIONS = [
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
 IMPLEMENTED = {
+    ("get", "/api/v1/conversations"),
+    ("get", "/api/v1/conversations/{conversation_id}/messages"),
+    ("post", "/api/v1/runs/{run_id}/replies"),
     ("post", "/api/v1/conversations"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
@@ -105,6 +108,8 @@ IMPLEMENTED = {
     ("get", "/api/v1/approvals/{proposal_id}/handoff"),
     ("get", "/api/v1/notifications"),
     ("post", "/api/v1/notifications/{notification_id}/read"),
+    # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
+    ("get", "/api/v1/stream"),
 }
 
 # (template, request path)

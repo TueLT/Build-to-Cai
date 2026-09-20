@@ -235,6 +235,10 @@ runs = Table(
     Column("objective", Text, nullable=False),
     Column("status", Text, nullable=False),
     Column("wait_reason", Text),
+    # Danh tính của lần chờ human hiện tại: API đối chiếu reply với đúng wait (Spec 004 §2).
+    # Wait approval dùng proposal_id/revision làm wait_id/wait_revision; wait input có ID riêng.
+    Column("wait_id", Text),
+    Column("wait_revision", Integer),
     Column("proposal", JSONB()),
     Column("last_decision", JSONB()),
     Column("output", JSONB()),
@@ -245,6 +249,8 @@ runs = Table(
     UniqueConstraint("org_id", "run_id"),
     CheckConstraint(_in("status", RUN_STATUSES), name="status"),
     CheckConstraint(f"wait_reason IS NULL OR {_in('wait_reason', WAIT_REASONS)}", name="wait_reason"),
+    CheckConstraint("wait_id IS NULL OR wait_reason IS NOT NULL", name="wait_id_needs_reason"),
+    CheckConstraint("wait_revision IS NULL OR wait_revision >= 0", name="wait_revision_non_negative"),
     _same_org_fk(["request_id"], "turn_requests", ["request_id"]),
     _same_org_fk(["task_id"], "tasks", ["task_id"]),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
@@ -289,6 +295,26 @@ runtime_outcomes = Table(
     UniqueConstraint("org_id", "activation_id"),
     CheckConstraint(_in("outcome_kind", OUTCOME_KINDS), name="outcome_kind"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
+)
+
+# Human reply cho một input wait cụ thể (Spec 003 §5: lưu reply trước khi đánh thức run).
+# Unique theo (org, run, wait) nên một wait chỉ được trả lời một lần; worker resume sau.
+run_replies = Table(
+    "run_replies",
+    metadata,
+    Column("reply_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("wait_id", Text, nullable=False),
+    Column("wait_revision", Integer, nullable=False),
+    Column("actor_id", Text, nullable=False),
+    Column("message_id", Text, nullable=False),
+    _created(),
+    UniqueConstraint("org_id", "run_id", "wait_id", "wait_revision"),
+    CheckConstraint("wait_revision >= 0", name="wait_revision_non_negative"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["message_id"], "messages", ["message_id"]),
+    _same_org_fk(["actor_id"], "principals", ["principal_id"]),
 )
 
 proposals = Table(

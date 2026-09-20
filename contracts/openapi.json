@@ -2792,6 +2792,7 @@
     },
     "/api/v1/conversations": {
       "get": {
+        "description": "Chỉ trả conversation viewer là thành viên; mới nhất trước.",
         "operationId": "list_conversations",
         "parameters": [
           {
@@ -2826,6 +2827,22 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -3016,6 +3033,7 @@
     },
     "/api/v1/conversations/{conversation_id}/messages": {
       "get": {
+        "description": "History theo quyền conversation; `after_sequence` dùng cho incremental fetch của FE.",
         "operationId": "list_messages",
         "parameters": [
           {
@@ -3077,6 +3095,22 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4388,6 +4422,7 @@
     },
     "/api/v1/runs/{run_id}/replies": {
       "post": {
+        "description": "Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.\n\nReply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).",
         "operationId": "post_run_reply",
         "parameters": [
           {
@@ -4408,6 +4443,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4501,7 +4552,7 @@
     },
     "/api/v1/stream": {
       "get": {
-        "description": "Một SSE stream theo viewer; cursor reconnect gửi qua header.",
+        "description": "Một SSE stream theo viewer; cursor reconnect gửi qua header.\n\nCursor chỉ định vị trí trong stream, không cấp quyền: mọi event vẫn lọc theo quyền hiện\nhành của viewer ở cả replay lẫn live (Spec 004 §5).",
         "operationId": "open_stream",
         "parameters": [
           {
@@ -4519,6 +4570,22 @@
                 }
               ],
               "title": "Last-Event-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4581,6 +4648,16 @@
               }
             },
             "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Open Stream",

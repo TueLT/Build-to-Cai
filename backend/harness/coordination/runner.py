@@ -1,6 +1,9 @@
 """Dựng harness thật từ cấu hình và chạy worker: `python -m harness.coordination.runner`.
 
-Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval) đọc từ biến môi trường và
+Worker cũng là nơi chạy outbox dispatcher: mỗi lượt gán delivery_seq cho event đã commit để
+SSE replay có thứ tự bền (Spec 003 §6).
+
+Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 KHÔNG có giá trị mặc định: các giá trị này thuộc T08 và phải được duyệt, không để code tự chọn.
 """
 
@@ -28,6 +31,7 @@ from persistence.handoff import PgHandoffPort
 from persistence.handoff_gates import PolicyHandoffGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.identity import ScopeGuard
+from persistence.outbox import OutboxDispatcher
 from task_services.platform import PlatformServices
 
 logger = logging.getLogger("cai.worker")
@@ -54,6 +58,7 @@ class RunnerSettings:
     model_timeout_seconds: float
     max_output_tokens: int
     approval_ttl: timedelta
+    outbox_batch_size: int
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -66,6 +71,7 @@ class RunnerSettings:
             model_timeout_seconds=float(_required("CAI_MODEL_TIMEOUT_SECONDS")),
             max_output_tokens=int(_required("CAI_MODEL_MAX_OUTPUT_TOKENS")),
             approval_ttl=timedelta(hours=float(_required("CAI_APPROVAL_TTL_HOURS"))),
+            outbox_batch_size=int(_required("CAI_OUTBOX_DISPATCH_BATCH")),
         )
 
 
@@ -146,6 +152,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, request_stop)
 
     engine = create_engine_from_env()
+    dispatcher = OutboxDispatcher(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
@@ -156,7 +163,12 @@ def main() -> None:
                     logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
                 for resumed in worker.resume_decided_runs():
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)
-                if processed is None:
+                # Phát outbox sau mutation của lượt này; event commit trước mà chưa gán seq
+                # (worker chết giữa chừng) sẽ được gán ở lượt kế, không mất event.
+                dispatched = dispatcher.dispatch_once(batch_size=settings.outbox_batch_size)
+                if dispatched:
+                    logger.info("đã gán delivery_seq cho %s event", dispatched)
+                if processed is None and not dispatched:
                     time.sleep(settings.poll_seconds)
             except Exception:  # một request lỗi không được làm chết worker
                 logger.exception("lỗi khi xử lý; thử lại ở lượt sau")
