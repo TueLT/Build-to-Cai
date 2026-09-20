@@ -173,3 +173,26 @@ class PgIdentityStore:
             if rows:
                 conn.execute(insert(scope_entries), rows)
         return scope_ref
+
+
+class ScopeGuard:
+    """Kiểm một (action, resource) có nằm trong execution scope của run hay không.
+
+    Dùng cho adapter tool: scope đã là giao quyền requester ∩ agent, nên adapter không cần
+    dựng lại context. Đây là kiểm tra tối thiểu ở tầng tool, không thay enforcement của evaluator.
+    """
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def permits(self, scope_ref: str, action: str, resource_type: str, resource_id: str) -> bool:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(scope_entries.c.scope_ref).where(
+                    scope_entries.c.scope_ref == scope_ref,
+                    scope_entries.c.action == action,
+                    scope_entries.c.resource_type == resource_type,
+                    scope_entries.c.resource_id == resource_id,
+                )
+            ).first()
+        return row is not None

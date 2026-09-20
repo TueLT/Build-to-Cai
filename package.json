@@ -13,14 +13,16 @@
   "scripts": {
     "dev": "npm run dev:web",
     "dev:web": "npm run dev --workspace @cai/web",
-    "dev:api": "uv run --directory backend uvicorn api.main:app --host 127.0.0.1 --port 8000 --reload",
+    "dev:api": "uv run --env-file ../.env --directory backend uvicorn api.main:app --host 127.0.0.1 --port 8000 --reload",
+    "dev:worker": "uv run --env-file ../.env --directory backend python -m harness.coordination.runner",
+    "seed:demo": "uv run --env-file ../.env --directory backend python ../tools/setup/seed_demo.py",
     "build": "npm run build --workspace @cai/web",
     "typecheck": "npm run typecheck --workspace @cai/web",
     "test": "npm run test --workspace @cai/web",
     "test:api": "uv run --directory backend pytest",
     "db:up": "docker compose -f infra/environments/local/compose.yaml up -d --wait",
     "db:down": "docker compose -f infra/environments/local/compose.yaml down",
-    "db:migrate": "uv run --directory backend alembic upgrade head",
+    "db:migrate": "uv run --env-file ../.env --directory backend alembic upgrade head",
     "test:db": "uv run --directory backend pytest tests/integration",
     "test:e2e": "playwright test"
   },

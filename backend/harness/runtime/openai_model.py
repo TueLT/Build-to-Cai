@@ -1,0 +1,163 @@
+"""ModelPort gọi OpenAI thật (Spec 004 §4: outcome_kind).
+
+Model chỉ được trả một outcome có cấu trúc; mọi quyền, nguồn và effect do harness và policy
+quyết định, không lấy theo lời model. Output đi qua structured output rồi validate lại bằng
+`OUTCOME_ADAPTER`, nên outcome sai hình dạng thành `failure` chứ không chạy tiếp.
+"""
+
+import json
+from typing import Any, Literal, Protocol
+
+from openai import OpenAI
+from pydantic import BaseModel, ConfigDict
+
+from agents.registry import FileAgentRegistry
+from harness.runtime.types import (
+    OUTCOME_ADAPTER,
+    DelegationRequest,
+    FailureOutcome,
+    KnowledgeQuery,
+    MetricQuery,
+    ModelContext,
+    Outcome,
+    ProposalDraft,
+    Report,
+)
+
+
+class UsageSink(Protocol):
+    """Ghi usage/cost cho observability; lỗi ghi không được chặn execution."""
+
+    def record(self, *, run_id: str, agent_id: str, model: str, usage: dict[str, Any]) -> None: ...
+
+
+class _Decision(BaseModel):
+    """Envelope phẳng cho structured output; mọi field optional phải nullable để schema strict."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome_kind: Literal["tool_request", "delegate", "human_request", "final", "failure"]
+    delegations: list[DelegationRequest] | None
+    tool: Literal["read_metrics", "retrieve_evidence"] | None
+    metric_query: MetricQuery | None
+    knowledge_query: KnowledgeQuery | None
+    wait_reason: Literal["approval", "access", "input"] | None
+    report: Report | None
+    proposal: ProposalDraft | None
+    summary: str | None
+    failure_code: str | None
+    failure_message: str | None
+
+
+PHASE_GUIDE = {
+    "plan": "Chọn bước tiếp theo cho yêu cầu này.",
+    "synthesize": "Đã có kết quả của các nhánh con; tổng hợp và đề xuất bước tiếp theo.",
+    "revise": "Người duyệt yêu cầu sửa; tạo bản sửa theo phản hồi.",
+    "repair": "Output trước vi phạm quy tắc bằng chứng; sửa lại cho đúng.",
+    "act": "Thực hiện phần việc được giao.",
+}
+
+
+class OpenAIModelPort:
+    """ModelPort dùng Responses API với structured output."""
+
+    def __init__(
+        self,
+        client: OpenAI,
+        registry: FileAgentRegistry,
+        *,
+        max_output_tokens: int,
+        request_timeout_seconds: float,
+        usage_sink: UsageSink | None = None,
+    ) -> None:
+        self._client = client
+        self._registry = registry
+        # Budget/timeout chưa có giá trị chuẩn (T08) nên là tham số bắt buộc.
+        self._max_output_tokens = max_output_tokens
+        self._timeout = request_timeout_seconds
+        self._usage = usage_sink
+
+    def decide(self, context: ModelContext) -> Outcome:
+        config = self._registry.get(context.agent_id)
+        binding = self._registry.model_binding(config.model_ref)
+        try:
+            response = self._client.responses.parse(
+                model=binding.model,
+                instructions=self._instructions(config.instructions, context),
+                input=_context_payload(context),
+                text_format=_Decision,
+                max_output_tokens=self._max_output_tokens,
+                timeout=self._timeout,
+            )
+        except Exception as exc:  # lỗi provider không được làm sập run
+            return FailureOutcome(code="model_call_failed", message=type(exc).__name__)
+        self._record_usage(context, binding.model, response)
+        decision = response.output_parsed
+        if decision is None:
+            return FailureOutcome(code="model_output_missing", message="model không trả structured output")
+        try:
+            return OUTCOME_ADAPTER.validate_python(_to_outcome(decision))
+        except Exception as exc:
+            return FailureOutcome(code="model_output_invalid", message=str(exc)[:200])
+
+    def _instructions(self, agent_instructions: str, context: ModelContext) -> str:
+        guide = PHASE_GUIDE.get(context.phase, "")
+        delegates = ", ".join(self._registry.get(context.agent_id).delegate_agent_ids) or "không có"
+        return (
+            f"{agent_instructions}\n\n"
+            f"Bước hiện tại: {context.phase}. {guide}\n"
+            f"Agent được phép giao việc: {delegates}.\n"
+            "Trả đúng một outcome. Chỉ dùng dữ liệu trong input; không bịa nguồn, số liệu hay quyền."
+        )
+
+    def _record_usage(self, context: ModelContext, model: str, response: Any) -> None:
+        if self._usage is None:
+            return
+        usage = getattr(response, "usage", None)
+        try:
+            self._usage.record(
+                run_id=context.run_id,
+                agent_id=context.agent_id,
+                model=model,
+                usage=usage.model_dump() if usage is not None else {},
+            )
+        except Exception:  # observability không được chặn execution
+            pass
+
+
+def _context_payload(context: ModelContext) -> str:
+    """Chỉ gửi phần context của lượt này; không gửi toàn bộ history hay credential."""
+    body = context.model_dump(mode="json")
+    body.pop("scope_ref", None)  # scope là chuyện của policy, model không cần biết
+    return json.dumps(body, ensure_ascii=False)
+
+
+def _to_outcome(decision: _Decision) -> dict[str, Any]:
+    kind = decision.outcome_kind
+    if kind == "delegate":
+        return {"outcome_kind": kind, "assignments": [a.model_dump() for a in decision.delegations or []]}
+    if kind == "tool_request":
+        return {
+            "outcome_kind": kind,
+            "tool": decision.tool,
+            "metric_query": decision.metric_query.model_dump() if decision.metric_query else None,
+            "knowledge_query": decision.knowledge_query.model_dump() if decision.knowledge_query else None,
+        }
+    if kind == "human_request":
+        return {
+            "outcome_kind": kind,
+            "wait_reason": decision.wait_reason,
+            "report": decision.report.model_dump() if decision.report else None,
+            "proposal": decision.proposal.model_dump() if decision.proposal else None,
+        }
+    if kind == "final":
+        return {
+            "outcome_kind": kind,
+            "summary": decision.summary,
+            "report": decision.report.model_dump() if decision.report else None,
+        }
+    return {
+        "outcome_kind": "failure",
+        "code": decision.failure_code or "model_reported_failure",
+        "message": decision.failure_message or "",
+    }

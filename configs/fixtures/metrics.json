@@ -1,0 +1,22 @@
+{
+  "source_id": "fixture-bang-hoat-dong-tai-xe",
+  "version": "2026-09-20.1",
+  "note": "DỮ LIỆU MÔ PHỎNG. Chỉ số, ngưỡng và cách đếm chưa được Project Lead duyệt (T01).",
+  "definitions": {
+    "tai_xe_khong_hoat_dong": {
+      "unit": "tài xế-ngày",
+      "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay",
+      "baseline_value": null,
+      "note": "Đếm lượt tài xế-ngày, KHÔNG phải số tài xế nghỉ việc."
+    }
+  },
+  "rows": [
+    {"row_id": "r1", "date": "2026-09-14", "region_id": "khu-vuc-a", "metric_id": "tai_xe_khong_hoat_dong", "value": 120},
+    {"row_id": "r2", "date": "2026-09-15", "region_id": "khu-vuc-a", "metric_id": "tai_xe_khong_hoat_dong", "value": 118},
+    {"row_id": "r3", "date": "2026-09-16", "region_id": "khu-vuc-a", "metric_id": "tai_xe_khong_hoat_dong", "value": 131},
+    {"row_id": "r4", "date": "2026-09-17", "region_id": "khu-vuc-a", "metric_id": "tai_xe_khong_hoat_dong", "value": 260},
+    {"row_id": "r5", "date": "2026-09-18", "region_id": "khu-vuc-a", "metric_id": "tai_xe_khong_hoat_dong", "value": 275},
+    {"row_id": "r6", "date": "2026-09-14", "region_id": "khu-vuc-b", "metric_id": "tai_xe_khong_hoat_dong", "value": 64},
+    {"row_id": "r7", "date": "2026-09-17", "region_id": "khu-vuc-b", "metric_id": "tai_xe_khong_hoat_dong", "value": 69}
+  ]
+}
