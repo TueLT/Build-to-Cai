@@ -63,7 +63,7 @@ class RunStore(Protocol):
 
     def get(self, run_id: str) -> RunRecord: ...
 
-    def update(self, run_id: str, *, expected_status: set[str] | None = None, **changes: Any) -> RunRecord | None:
+    def update(self, run_id: str, *, expected_status: set[str] | None = None, expected_wait: tuple[str, int] | None = None, **changes: Any) -> RunRecord | None:
         """Compare-and-set: trả None nếu status hiện tại không nằm trong expected_status."""
         ...
 
@@ -157,6 +157,7 @@ class Coordinator:
         task_id: str | None = None,
         conversation_id: str | None = None,
         request_id: str | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> RunRecord:
         run = self._runs.create(
             RunRecord(
@@ -178,6 +179,7 @@ class Coordinator:
             "objective": objective,
             "input_refs": input_refs or [],
             "scope_ref": scope_ref,
+            "history": history or [],
         }
         return self._advance(run.run_id, state)
 
@@ -204,6 +206,20 @@ class Coordinator:
         if claimed is None:
             raise InvalidRunState(f"run {run_id} đã được resume bởi decision khác")
         return self._advance(run_id, Command(resume=payload))
+
+    def reply(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str, text: str) -> RunRecord:
+        """Worker gọi sau khi reply đã commit và kiểm lại quyền hiện hành."""
+        run = self._runs.get(run_id)
+        if run.status != "waiting_human" or run.wait_reason != "input" or (
+            run.wait_id, run.wait_revision
+        ) != (wait_id, wait_revision):
+            raise InvalidRunState("run không còn chờ input này")
+        claimed = self._runs.update(run_id, expected_status={"waiting_human"},
+            expected_wait=(wait_id, wait_revision), status="running", wait_reason=None,
+            wait_id=None, wait_revision=None, output=None)
+        if claimed is None:
+            raise InvalidRunState("input wait đã được worker khác resume")
+        return self._advance(run_id, Command(resume={"actor_id": actor_id, "text": text}))
 
     def retry_from_checkpoint(self, run_id: str) -> RunRecord:
         """Chạy tiếp run đang dở từ checkpoint cuối (ví dụ sau crash giữa node)."""
@@ -312,7 +328,7 @@ class Coordinator:
                 return self._runs.update(run_id, status="waiting_children")
             if wait["wait"] == WAIT_HUMAN:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
-                if self._proposals is not None:
+                if self._proposals is not None and wait.get("proposal"):
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 wait_id, wait_revision = self._wait_identity(run_id, wait)
                 return self._runs.update(
@@ -321,7 +337,8 @@ class Coordinator:
                     wait_reason=wait["wait_reason"],
                     wait_id=wait_id,
                     wait_revision=wait_revision,
-                    proposal=wait["proposal"],
+                    proposal=wait.get("proposal"),
+                    output={"question": wait["question"]} if wait.get("question") else None,
                 )
             raise InvalidRunState(f"wait không rõ: {wait['wait']}")
         values = snapshot.values

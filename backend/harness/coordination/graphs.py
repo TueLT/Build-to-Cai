@@ -68,6 +68,7 @@ class CoordinatorState(TypedDict, total=False):
     objective: str
     input_refs: list[str]
     scope_ref: str
+    history: list[dict[str, str]]
     last_outcome: dict[str, Any] | None
     child_results: dict[str, dict[str, Any]]
     report: dict[str, Any] | None
@@ -78,6 +79,8 @@ class CoordinatorState(TypedDict, total=False):
     result: dict[str, Any] | None
     failure: dict[str, Any] | None
     evidence_repairs: int
+    input_revision: int
+    input_question: str
     repair_feedback: str | None
 
 
@@ -108,6 +111,7 @@ def _coordinator_context(
         input_refs=state.get("input_refs", []),
         scope_ref=state["scope_ref"],
         child_results=_child_results(state),
+        history=state.get("history", []),
         proposal=Proposal.model_validate(proposal) if proposal else None,
         feedback=feedback,
     )
@@ -174,6 +178,20 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
             "evidence_repairs": 0,
         }
 
+    def prepare_input(state: CoordinatorState) -> dict[str, Any]:
+        outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
+        return {"input_revision": state.get("input_revision", 0) + 1,
+                "input_question": outcome.question}
+
+    def await_input(state: CoordinatorState) -> dict[str, Any]:
+        revision = state["input_revision"]
+        reply = interrupt({"wait": WAIT_HUMAN, "wait_reason": "input",
+                           "wait_id": f"{state['run_id']}:input:{revision}",
+                           "wait_revision": revision, "question": state["input_question"]})
+        return {"history": [*state.get("history", []),
+                {"author_ref": state["agent_id"], "text": state["input_question"]},
+                {"author_ref": reply["actor_id"], "text": reply["text"]}]}
+
     def await_decision(state: CoordinatorState) -> dict[str, Any]:
         resumed = interrupt({"wait": WAIT_HUMAN, "wait_reason": "approval", "proposal": state["proposal"]})
         return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
@@ -232,7 +250,7 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         return {
             "status": "succeeded",
             "report": outcome.report.model_dump(mode="json") if outcome.report else None,
-            "result": {"summary": outcome.summary},
+            "result": {"summary": outcome.summary, "report": outcome.report.model_dump(mode="json") if outcome.report else None},
         }
 
     def fail(state: CoordinatorState) -> dict[str, Any]:
@@ -243,6 +261,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
 
     def route_outcome(state: CoordinatorState) -> str:
         kind = state["last_outcome"]["outcome_kind"]
+        if kind == "human_request" and state["last_outcome"]["wait_reason"] == "input":
+            return "prepare_input"
         return {
             "delegate": "await_children",
             "human_request": "record_proposal",
@@ -270,6 +290,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         ("await_children", await_children),
         ("synthesize", synthesize),
         ("record_proposal", record_proposal),
+        ("prepare_input", prepare_input),
+        ("await_input", await_input),
         ("await_decision", await_decision),
         ("apply_effect", apply_effect),
         ("close_rejected", close_rejected),
@@ -280,7 +302,9 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     ]:
         builder.add_node(name, node)
     builder.add_edge(START, "plan")
-    model_routes = ["await_children", "record_proposal", "complete", "fail"]
+    builder.add_edge("prepare_input", "await_input")
+    builder.add_edge("await_input", "plan")
+    model_routes = ["await_children", "record_proposal", "prepare_input", "complete", "fail"]
     builder.add_conditional_edges("plan", route_outcome, model_routes)
     builder.add_edge("await_children", "synthesize")
     builder.add_conditional_edges("synthesize", route_outcome, model_routes)
@@ -307,6 +331,7 @@ class SpecialistState(TypedDict, total=False):
     scope_ref: str
     metrics_results: list[dict[str, Any]]
     knowledge_results: list[dict[str, Any]]
+    history: list[dict[str, str]]
     last_outcome: dict[str, Any] | None
     status: RunStatus
     result: dict[str, Any] | None
@@ -334,6 +359,7 @@ def build_specialist_graph(
             objective=state["objective"],
             input_refs=state.get("input_refs", []),
             scope_ref=state["scope_ref"],
+            history=state.get("history", []),
             metrics_results=state.get("metrics_results", []),
             knowledge_results=state.get("knowledge_results", []),
         )

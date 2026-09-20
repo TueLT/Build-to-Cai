@@ -163,7 +163,7 @@ def main() -> None:
                 processed = worker.poll_once()
                 if processed is not None:
                     logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
-                for resumed in worker.resume_decided_runs():
+                for resumed in [*worker.resume_decided_runs(), *worker.resume_replied_runs()]:
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)
                 # Phát outbox sau mutation của lượt này; event commit trước mà chưa gán seq
                 # (worker chết giữa chừng) sẽ được gán ở lượt kế, không mất event.

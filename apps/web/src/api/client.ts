@@ -22,6 +22,9 @@ export type TaskView = Schemas['TaskView'];
 export type TaskPage = Schemas['TaskPage'];
 export type TaskStatus = Schemas['TaskStatus'];
 export type ConversationView = Schemas['ConversationView'];
+export type ConversationPage = Schemas['ConversationPage'];
+export type Message = Schemas['Message'];
+export type MessagePage = Schemas['MessagePage'];
 export type AcceptedRequest = Schemas['AcceptedRequest'];
 export type RequestView = Schemas['RequestView'];
 export type RequestPage = Schemas['RequestPage'];
@@ -249,6 +252,14 @@ export function getTask(taskId: string, options: CallOptions): Promise<TaskView>
 
 // --- Conversations / messages / requests / runs ---
 
+export function listConversations(options: CallOptions): Promise<ConversationPage> {
+  return listAllPages<ConversationView>('/conversations', options);
+}
+
+export function listMessages(conversationId: string, options: CallOptions): Promise<MessagePage> {
+  return listAllPages<Message>(`/conversations/${encodeURIComponent(conversationId)}/messages`, options);
+}
+
 export function createConversation(targetAgentId: string, options: CallOptions): Promise<ConversationView> {
   return request<ConversationView>('/conversations', {
     ...options,
@@ -325,13 +336,6 @@ export function markNotificationRead(
   });
 }
 
-/**
- * Suy ra proposal_id từ run_id.
- *
- * Contract hiện chưa có route liệt kê proposal đang chờ duyệt và `RunView` cũng không trả
- * `proposal_id`. Quy ước `<run_id>:proposal` lấy từ harness (backend/harness/coordination/graphs.py);
- * đây là **cách hiểu tạm của FE**, cần thay khi contract có field/route chính thức.
- */
-export function proposalIdForRun(runId: string): string {
-  return `${runId}:proposal`;
+export function postRunReply(runId: string, body: Schemas['RunReplyCommand'], options: CallOptions): Promise<Schemas['ReplyReceipt']> {
+  return request(`/runs/${encodeURIComponent(runId)}/replies`, { ...options, method: 'POST', body });
 }

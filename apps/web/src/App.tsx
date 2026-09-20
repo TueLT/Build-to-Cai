@@ -5,28 +5,20 @@ import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
   ApiError,
   NotificationView,
-  POLL_INTERVAL_MS,
-  POLL_MAX_ATTEMPTS,
-  RequestView,
-  RunView,
   TaskView,
-  createConversation,
-  getRun,
   getTask,
   listNotifications,
-  listRequests,
   listTasks,
   markNotificationRead,
-  postMessage,
-  proposalIdForRun,
-  type ConversationView as ConversationResource,
 } from './api/client';
-import { DEFAULT_DEV_USER, DEFAULT_TARGET_AGENT_ID, DEV_PERSONAS } from './api/identities';
+import { DEFAULT_DEV_USER, DEV_PERSONAS } from './api/identities';
 import { useApiResource } from './api/useApiResource';
+import { useConversation } from './api/useConversation';
+import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
-import { ConversationView, type SentMessage } from './components/workspace/ConversationView';
+import { ConversationView } from './components/workspace/ConversationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { StudioView } from './components/workspace/StudioView';
@@ -35,7 +27,6 @@ import { SettingsView } from './components/workspace/SettingsView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
-import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from './components/workspace/apiLabels';
 
 type Connection = 'checking' | 'ready' | 'failed';
 
@@ -44,11 +35,15 @@ function toApiError(cause: unknown): ApiError {
 }
 
 export default function App() {
+  const [devUser, setDevUser] = useState<PersonaId>(DEFAULT_DEV_USER);
+  return <WorkspaceApp key={devUser} devUser={devUser} setDevUser={setDevUser} />;
+}
+
+function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser: (user: PersonaId) => void }) {
   const { t } = useTranslation();
 
   // --- Điều hướng và giao diện ---
   const [currentPage, setCurrentPage] = useState<NavPage>('workspace');
-  const [devUser, setDevUser] = useState<PersonaId>(DEFAULT_DEV_USER);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
@@ -114,140 +109,12 @@ export default function App() {
     [selectedTaskId, devUser]
   );
 
-  // --- Hội thoại thật ---
-  const [conversation, setConversation] = useState<ConversationResource | null>(null);
-  const [targetAgentId, setTargetAgentId] = useState(DEFAULT_TARGET_AGENT_ID);
-  const [outbox, setOutbox] = useState<SentMessage[]>([]);
-  const [requests, setRequests] = useState<RequestView[]>([]);
-  const [runs, setRuns] = useState<Record<string, RunView>>({});
-  const [sending, setSending] = useState(false);
-  const [conversationError, setConversationError] = useState<ApiError | null>(null);
-  const [polling, setPolling] = useState(false);
-  const [pollAttempt, setPollAttempt] = useState(0);
-  const [pollExhausted, setPollExhausted] = useState(false);
-
-  // Đổi danh tính là đổi quyền: bỏ hội thoại cũ thay vì hiển thị dữ liệu của người khác.
-  useEffect(() => {
-    setConversation(null);
-    setOutbox([]);
-    setRequests([]);
-    setRuns({});
-    setPolling(false);
-    setPollExhausted(false);
-    setSelectedTask(null);
-    setActiveProposalId(null);
-  }, [devUser]);
-
-  const startPolling = useCallback(() => {
-    setPollAttempt(0);
-    setPollExhausted(false);
-    setPolling(true);
-  }, []);
-
-  // Polling tạm thay cho SSE (chưa có GET /stream). Dừng khi mọi request/run đã ở trạng thái cuối
-  // hoặc đang chờ người xử lý, và dừng hẳn sau POLL_MAX_ATTEMPTS để UI không treo vô hạn.
-  useEffect(() => {
-    if (!polling || !conversation) return;
-    let active = true;
-    let timer = 0;
-    const controller = new AbortController();
-    const conversationId = conversation.conversation_id;
-
-    const poll = async () => {
-      try {
-        const page = await listRequests(conversationId, { devUser, signal: controller.signal });
-        if (!active) return;
-        setRequests(page.items);
-        setConversationError(null);
-
-        const runIds = page.items
-          .map((item) => item.run_id)
-          .filter((value): value is string => Boolean(value));
-        const runViews = await Promise.all(
-          runIds.map((runId) => getRun(runId, { devUser, signal: controller.signal }))
-        );
-        if (!active) return;
-        setRuns((previous) => {
-          const next = { ...previous };
-          for (const run of runViews) next[run.run_id] = run;
-          return next;
-        });
-
-        const settled =
-          page.items.every((item) => TERMINAL_REQUEST_STATUSES.includes(item.status)) &&
-          runViews.every(
-            (run) => TERMINAL_RUN_STATUSES.includes(run.status) || run.status === 'waiting_human'
-          );
-        if (settled) {
-          setPolling(false);
-          tasksResource.reload();
-          notificationsResource.reload();
-          return;
-        }
-      } catch (cause) {
-        if (!active || controller.signal.aborted) return;
-        setConversationError(toApiError(cause));
-        setPolling(false);
-        return;
-      }
-
-      if (!active) return;
-      if (pollAttempt + 1 >= POLL_MAX_ATTEMPTS) {
-        setPolling(false);
-        setPollExhausted(true);
-        return;
-      }
-      timer = window.setTimeout(() => {
-        if (active) setPollAttempt((value) => value + 1);
-      }, POLL_INTERVAL_MS);
-    };
-
-    void poll();
-    return () => {
-      active = false;
-      controller.abort();
-      if (timer) window.clearTimeout(timer);
-    };
-    // tasksResource/notificationsResource.reload là hàm ổn định của useApiResource.
-  }, [polling, pollAttempt, conversation, devUser]);
-
-  const sendMessage = useCallback(
-    async (text: string) => {
-      setSending(true);
-      setConversationError(null);
-      const localId = `local-${Date.now()}`;
-      const sentAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      setOutbox((previous) => [...previous, { localId, text, sentAt }]);
-
-      try {
-        let target = conversation;
-        if (!target) {
-          target = await createConversation(targetAgentId, { devUser });
-          setConversation(target);
-        }
-        const accepted = await postMessage(
-          target.conversation_id,
-          { text, target_agent_id: targetAgentId },
-          { devUser }
-        );
-        setOutbox((previous) =>
-          previous.map((item) =>
-            item.localId === localId ? { ...item, requestId: accepted.request_id } : item
-          )
-        );
-        startPolling();
-      } catch (cause) {
-        const error = toApiError(cause);
-        setConversationError(error);
-        setOutbox((previous) =>
-          previous.map((item) => (item.localId === localId ? { ...item, error } : item))
-        );
-      } finally {
-        setSending(false);
-      }
-    },
-    [conversation, devUser, startPolling, targetAgentId]
-  );
+  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser]);
+  const chat = useConversation(devUser, () => {
+    tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
+  });
+  const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
+    sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
   const handleAssignWork = useCallback(
     (prompt: string) => {
@@ -333,7 +200,12 @@ export default function App() {
         personas={DEV_PERSONAS}
         pendingTaskCount={pendingTaskCount}
         activeConversationId={conversation?.conversation_id ?? null}
-        onSelectConversation={() => setCurrentPage('conversation')}
+        conversations={conversationsResource.data?.items ?? []}
+        conversationsLoading={conversationsResource.loading}
+        conversationsError={conversationsResource.error}
+        onReloadConversations={conversationsResource.reload}
+        onNewConversation={() => { chat.openConversation(null); setCurrentPage('conversation'); }}
+        onSelectConversation={item => { chat.openConversation(item); setCurrentPage('conversation'); }}
       />
 
       <div className="app-body">
@@ -379,9 +251,12 @@ export default function App() {
 
             {currentPage === 'conversation' && (
               <ConversationView
+                key={conversation?.conversation_id ?? "new"}
+                replyPending={Boolean(chat.pendingWait)}
                 conversation={conversation}
                 targetAgentId={targetAgentId}
                 onChangeTargetAgent={setTargetAgentId}
+                history={history}
                 outbox={outbox}
                 requests={requests}
                 runs={runs}
@@ -391,7 +266,8 @@ export default function App() {
                 pollExhausted={pollExhausted}
                 onResumePolling={startPolling}
                 onSendMessage={(text) => void sendMessage(text)}
-                onOpenApproval={(runId) => setActiveProposalId(proposalIdForRun(runId))}
+                onOpenApproval={setActiveProposalId}
+                onReply={(run, text) => void chat.replyToRun(run, text)}
                 currentPersona={currentPersona}
               />
             )}
@@ -458,7 +334,9 @@ export default function App() {
 
       {activeProposalId && (
         <ApprovalPanel
+          key={activeProposalId}
           proposalId={activeProposalId}
+          onAccepted={chat.followDecision}
           devUser={devUser}
           onClose={() => {
             setActiveProposalId(null);

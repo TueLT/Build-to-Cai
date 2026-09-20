@@ -50,13 +50,19 @@ export interface paths {
     get: operations["get_handoff"];
   };
   "/api/v1/conversations": {
-    /** List Conversations */
+    /**
+     * List Conversations
+     * @description Chỉ trả conversation viewer là thành viên; mới nhất trước.
+     */
     get: operations["list_conversations"];
     /** Create Conversation */
     post: operations["create_conversation"];
   };
   "/api/v1/conversations/{conversation_id}/messages": {
-    /** List Messages */
+    /**
+     * List Messages
+     * @description History theo quyền conversation; `after_sequence` dùng cho incremental fetch của FE.
+     */
     get: operations["list_messages"];
     /**
      * Post Message
@@ -107,13 +113,21 @@ export interface paths {
     get: operations["get_run"];
   };
   "/api/v1/runs/{run_id}/replies": {
-    /** Post Run Reply */
+    /**
+     * Post Run Reply
+     * @description Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.
+     *
+     * Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).
+     */
     post: operations["post_run_reply"];
   };
   "/api/v1/stream": {
     /**
      * Open Stream
      * @description Một SSE stream theo viewer; cursor reconnect gửi qua header.
+     *
+     * Cursor chỉ định vị trí trong stream, không cấp quyền: mọi event vẫn lọc theo quyền hiện
+     * hành của viewer ở cả replay lẫn live (Spec 004 §5).
      */
     get: operations["open_stream"];
   };
@@ -676,12 +690,18 @@ export interface components {
       child_refs: string[];
       /** Output Refs */
       output_refs: string[];
+      /** Proposal Id */
+      proposal_id?: string | null;
       /** Run Id */
       run_id: string;
       status: components["schemas"]["RunStatus"];
       /** Version */
       version: number;
+      /** Wait Id */
+      wait_id?: string | null;
       wait_reason?: components["schemas"]["WaitReason"] | null;
+      /** Wait Revision */
+      wait_revision?: number | null;
     };
     /**
      * SharePointLocator
@@ -1207,12 +1227,18 @@ export interface operations {
       };
     };
   };
-  /** List Conversations */
+  /**
+   * List Conversations
+   * @description Chỉ trả conversation viewer là thành viên; mới nhất trước.
+   */
   list_conversations: {
     parameters: {
       query?: {
         cursor?: string | null;
         limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
       };
     };
     responses: {
@@ -1312,13 +1338,19 @@ export interface operations {
       };
     };
   };
-  /** List Messages */
+  /**
+   * List Messages
+   * @description History theo quyền conversation; `after_sequence` dùng cho incremental fetch của FE.
+   */
   list_messages: {
     parameters: {
       query?: {
         after_sequence?: number | null;
         cursor?: string | null;
         limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
       };
       path: {
         conversation_id: string;
@@ -1967,11 +1999,17 @@ export interface operations {
       };
     };
   };
-  /** Post Run Reply */
+  /**
+   * Post Run Reply
+   * @description Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.
+   *
+   * Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).
+   */
   post_run_reply: {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         run_id: string;
@@ -2030,11 +2068,15 @@ export interface operations {
   /**
    * Open Stream
    * @description Một SSE stream theo viewer; cursor reconnect gửi qua header.
+   *
+   * Cursor chỉ định vị trí trong stream, không cấp quyền: mọi event vẫn lọc theo quyền hiện
+   * hành của viewer ở cả replay lẫn live (Spec 004 §5).
    */
   open_stream: {
     parameters: {
       header?: {
         "Last-Event-ID"?: string | null;
+        "X-Dev-User"?: string | null;
       };
     };
     responses: {
@@ -2071,6 +2113,12 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

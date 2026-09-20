@@ -54,6 +54,8 @@ def policy_document():
     return {
         "org_id": ORG,
         "grants": [
+            grant("g-ops-read", OPS, "conversation.read", "conversation", OPS),
+            grant("g-ops-write", OPS, "conversation.write", "conversation", OPS),
             grant("g-ops-execute", OPS, "agent.execute", "agent", AGENT),
             grant("g-ops-handoff-read", OPS, "handoff.read", "handoff", OPS),
             grant("g-hr-task-read", HR, "task.read", "task", HR),

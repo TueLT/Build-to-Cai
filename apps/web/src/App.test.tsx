@@ -42,6 +42,7 @@ const NOTIFICATIONS = {
 
 /** Route mặc định: health ok, tasks/notifications trả payload thật theo contract. */
 function defaultRoutes(url: string): Response | undefined {
+  if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
   if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
   if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
   if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
@@ -125,7 +126,8 @@ describe('Danh sách task lấy từ API', () => {
 
   it('báo không đủ quyền khi API trả 403', async () => {
     stubFetch((url) => {
-      if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+      if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
+  if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
       if (url.includes('/api/v1/tasks')) {
         return errorResponse(403, 'forbidden', 'Không đủ quyền (task_read_denied).');
       }
@@ -140,7 +142,8 @@ describe('Danh sách task lấy từ API', () => {
 
   it('báo phụ thuộc chưa sẵn sàng khi API trả 503', async () => {
     stubFetch((url) => {
-      if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+      if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
+  if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
       if (url.includes('/api/v1/tasks')) {
         return errorResponse(503, 'dependency_unavailable', 'Chưa cấu hình database cho API.');
       }

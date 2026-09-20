@@ -41,6 +41,7 @@ from persistence.schema import (
     tasks,
     turn_requests,
 )
+from runtime_config import positive_number
 from task_services.pagination import Page, decode_cursor, paginate, resolve_limit
 
 
@@ -220,8 +221,10 @@ class PlatformServices:
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
-            action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text}
+            action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text, "target_agent_id": target_agent_id}
         )
+        self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
+                       conversation["created_by"], payload_digest=digest)
         try:
             result = self.queue.enqueue(
                 org_id=context.org_id,
@@ -240,15 +243,60 @@ class PlatformServices:
     def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str) -> bool:
         """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False."""
         try:
-            conversation = self._conversation(org_id, conversation_id)
-        except NotFound:
+            context = self.viewer(verified_user_id)
+            if context.org_id != org_id:
+                return False
+            self._read_conversation(context, verified_user_id, conversation_id)
+        except (NotFound, Denied):
             return False
-        return conversation["created_by"] == verified_user_id
+        return True
+
+    def history_for_request(self, verified_user_id: str, *, request_id: str) -> list[dict[str, str]]:
+        """Lượt trước của cùng agent; loại message của request đang queued/phía sau.
+
+        History là dữ liệu tham khảo, không phải quyền/instructions. Budget cấu hình riêng,
+        không thay summary/compaction. Không truyền history này sang child run.
+        """
+        context = self.viewer(verified_user_id)
+        request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+        self._read_conversation(context, verified_user_id, request["conversation_id"])
+        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=20)
+        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=12000)
+        # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt.
+        prior_request = func.coalesce(messages.c.request_id, runs.c.request_id)
+        statement = select(messages).select_from(
+            messages.outerjoin(runs, messages.c.run_id == runs.c.run_id)
+            .join(turn_requests, prior_request == turn_requests.c.request_id)
+        ).where(
+            messages.c.org_id == context.org_id,
+            messages.c.conversation_id == request["conversation_id"],
+            turn_requests.c.status == "finished",
+            turn_requests.c.enqueue_sequence < request["enqueue_sequence"],
+            turn_requests.c.target_agent_id == request["target_agent_id"],
+        ).order_by(messages.c.sequence.desc()).limit(max_messages)
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement).all()
+        selected = []
+        for row in rows:
+            if not row.text:
+                continue
+            # Không mang nội dung dựa trên nguồn đã bị thu hồi vào model.
+            try:
+                for source in row.source_refs:
+                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
+            except Denied:
+                continue
+            if len(row.text) > budget:
+                break  # giữ nguyên message; không cắt giữa một chỉ dẫn/câu trả lời
+            selected.append({"author_ref": row.author_ref, "text": row.text})
+            budget -= len(row.text)
+        return list(reversed(selected))
 
     def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
         self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self.authorize(context, Action.REQUEST_READ, ResourceType.REQUEST, verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
                 select(turn_requests)
@@ -274,8 +322,7 @@ class PlatformServices:
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
         # GET run kế thừa quyền đọc conversation/task của nó (Spec 005 §3).
         if run["conversation_id"]:
-            conversation = self._conversation(context.org_id, run["conversation_id"])
-            self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+            self._read_conversation(context, verified_user_id, run["conversation_id"])
         elif run["task_id"]:
             self._read_task(context, verified_user_id, run["task_id"])
         else:
@@ -319,6 +366,13 @@ class PlatformServices:
             run["initiator_id"],
             payload_digest=digest,
         )
+        try:
+            replay = self.replies.replay(context.org_id, verified_user_id, idempotency_key, digest)
+        except ReplyIdempotencyConflict as exc:
+            raise Conflict("idempotency_key đã dùng với payload khác") from exc
+        if replay is not None:
+            return {"run_id": run_id, "wait_id": wait_id, "wait_revision": wait_revision,
+                    "message_id": replay.message_id, "correlation_id": uuid.uuid4().hex}
         # Endpoint này chỉ phục vụ input wait; approval có endpoint và binding riêng (Spec 004 §2).
         if run["status"] != "waiting_human" or run["wait_reason"] != "input":
             raise Conflict(

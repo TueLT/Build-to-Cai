@@ -48,6 +48,10 @@ def grant(grant_id, principal_type, principal_id, action, resource_type, resourc
 def policy_document():
     """Matrix demo tối thiểu; giá trị thật do Project Lead chốt (T04)."""
     grants = [
+        grant("g-ops-conv-read", "user", OPS, "conversation.read", "conversation", OPS),
+        grant("g-ops-conv-write", "user", OPS, "conversation.write", "conversation", OPS),
+        grant("g-ops-request-read", "user", OPS, "request.read", "request", OPS),
+        grant("g-ops-request-reply", "user", OPS, "request.reply", "request", OPS),
         grant("g-ops-execute", "user", OPS, "agent.execute", "agent", topo.COORDINATOR),
         grant("g-ops-task-create", "user", OPS, "task.create", "task", HR),
         grant("g-ops-notify", "user", OPS, "notification.create", "notification", HR),

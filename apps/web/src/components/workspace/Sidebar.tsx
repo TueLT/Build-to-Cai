@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
-import { MockDataBadge } from '../common/MockDataBadge';
+import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import type { ConversationView, ApiError } from '../../api/client';
 import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
-import AgentSidebarSection, { ConversationItem } from './AgentSidebarSection';
+
 
 interface SidebarProps {
   currentPage: NavPage;
@@ -16,7 +17,12 @@ interface SidebarProps {
   /** Số task thật đang chờ (status open/waiting) của danh tính hiện tại. */
   pendingTaskCount: number;
   activeConversationId?: string | null;
-  onSelectConversation?: (c: ConversationItem) => void;
+  conversations: ConversationView[];
+  conversationsLoading: boolean;
+  conversationsError: ApiError | null;
+  onReloadConversations: () => void;
+  onNewConversation: () => void;
+  onSelectConversation: (c: ConversationView) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -27,7 +33,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   personas,
   pendingTaskCount,
   activeConversationId,
-  onSelectConversation,
+  onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
 }) => {
   const { t } = useTranslation();
 
@@ -86,23 +92,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {/* 2 khối: Group chats & Agents & conversations — chưa có GET /conversations nên còn mock */}
-        <div className="pt-2 border-t border-[var(--border)]">
-          <div className="px-2 pb-1">
-            <MockDataBadge reason="GET /api/v1/conversations chưa triển khai (501); danh sách hội thoại bên dưới là dữ liệu mô phỏng." />
+        <section aria-label="Danh sách hội thoại" className="pt-2 border-t border-[var(--border)] space-y-2">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-xs font-semibold">Hội thoại</span>
+            <button type="button" className="btn ghost text-xs" onClick={onNewConversation}>Chat mới</button>
           </div>
-          <AgentSidebarSection
-            activeConversationId={activeConversationId}
-            defaultExpandedAgentIds={['atlas']}
-            onSelectConversation={(c) => {
-              if (onSelectConversation) {
-                onSelectConversation(c);
-              } else {
-                onSelectPage('conversation');
-              }
-            }}
-          />
-        </div>
+          {conversationsLoading && <ApiLoading label="Đang tải hội thoại…" />}
+          {conversationsError && <ApiErrorBanner error={conversationsError} />}
+          <button type="button" className="btn ghost text-xs" onClick={onReloadConversations}>Tải lại hội thoại</button>
+          {!conversationsLoading && !conversationsError && conversations.length === 0 &&
+            <p className="px-2 text-xs text-[var(--muted-foreground)]">Chưa có hội thoại. Chọn Chat mới để bắt đầu.</p>}
+          {conversations.map(item => (
+            <button type="button" key={item.conversation_id} title={item.conversation_id}
+              aria-current={activeConversationId === item.conversation_id ? 'page' : undefined}
+              onClick={() => onSelectConversation(item)}
+              className={`nav-item w-full text-left ${activeConversationId === item.conversation_id ? 'active' : ''}`}>
+              <span className="min-w-0">
+                <span className="block truncate text-xs">{item.target_agent_id}</span>
+                <span className="block text-[11px] text-[var(--muted-foreground)]">
+                  {new Date(item.created_at).toLocaleString('vi-VN')}
+                </span>
+              </span>
+            </button>
+          ))}
+        </section>
       </div>
 
       {/* Team / Organization info */}

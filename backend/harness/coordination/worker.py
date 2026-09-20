@@ -18,8 +18,9 @@ from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import DecisionInput
 from persistence.identity import PgContextResolver
 from persistence.queue import ClaimedRequest, TurnQueue
-from persistence.schema import decisions, messages, proposals, runs
-from task_services.platform import PlatformServices
+from persistence.schema import decisions, messages, proposals, runs, run_replies
+from domain.canonical import proposal_content_digest
+from task_services.platform import Denied, PlatformServices
 
 CoordinatorFactory = Callable[[str], Coordinator]
 
@@ -72,6 +73,38 @@ class Worker:
             self._release_request(run_id, run.status)
         return processed
 
+    def resume_replied_runs(self) -> list[Processed]:
+        statement = select(run_replies, messages.c.text).select_from(
+            run_replies.join(runs, and_(
+                run_replies.c.run_id == runs.c.run_id, run_replies.c.org_id == runs.c.org_id,
+                run_replies.c.wait_id == runs.c.wait_id, run_replies.c.wait_revision == runs.c.wait_revision,
+            )).join(messages, run_replies.c.message_id == messages.c.message_id)
+        ).where(runs.c.status == "waiting_human", runs.c.wait_reason == "input")
+        if self._org_id is not None:
+            statement = statement.where(runs.c.org_id == self._org_id)
+        with self._engine.connect() as conn:
+            replies = conn.execute(statement).all()
+        processed = []
+        for reply in replies:
+            try:
+                run = self._services.get_run(reply.actor_id, run_id=reply.run_id)
+                context = self._services.viewer(reply.actor_id)
+                self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
+                digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
+                    canonical_payload={"wait_id": reply.wait_id, "wait_revision": reply.wait_revision, "text": reply.text})
+                self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
+                    reply.actor_id, payload_digest=digest)
+                coordinator = self._coordinator_for_agent(run["agent_id"])
+                resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
+                    wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text)
+            except (Denied, InvalidRunState):
+                continue
+            coordinator.dispatch_pending(resumed.run_id)
+            status = self._runs_status(resumed.run_id)
+            self._release_request(resumed.run_id, status)
+            processed.append(Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status))
+        return processed
+
     # --- Nội bộ ---
 
     def _process(self, claimed: ClaimedRequest) -> Processed:
@@ -90,6 +123,11 @@ class Worker:
             )
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
 
+        try:
+            history = self._services.history_for_request(claimed.requester_id, request_id=claimed.request_id)
+        except Denied:
+            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            return Processed(request_id=claimed.request_id, run_id=None, status="denied")
         scope_ref = self._services.prepare_execution_scope(
             org_id=claimed.org_id, requester_id=claimed.requester_id, agent_id=claimed.target_agent_id
         )
@@ -101,6 +139,7 @@ class Worker:
             scope_ref=scope_ref,
             conversation_id=claimed.conversation_id,
             request_id=claimed.request_id,
+            history=history,
         )
         self._queue.attach_run(claimed.request_id, run.run_id)
         coordinator.dispatch_pending(run.run_id)
