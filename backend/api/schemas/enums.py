@@ -2,6 +2,8 @@
 
 from enum import StrEnum
 
+from domain.approval import ProposalStatus  # noqa: F401  (nguồn chung, re-export)
+
 
 class RunStatus(StrEnum):
     """Spec 003 §3."""
@@ -49,15 +51,6 @@ class DecisionChoice(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
     REVISE = "revise"
-
-
-class ProposalStatus(StrEnum):
-    """Spec 005: pending → approved/rejected/superseded."""
-
-    PENDING = "pending"
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    SUPERSEDED = "superseded"
 
 
 class OutcomeKind(StrEnum):

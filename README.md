@@ -77,11 +77,15 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-### 4. Chạy ứng dụng
+### 4. PostgreSQL local (khi làm phần persistence)
+
+Cần Docker Desktop đang chạy. `npm run db:up` bật PostgreSQL + pgvector ở cổng 5433; `npm run test:db` chạy test trên DB thật. Chi tiết và biến môi trường ở [hướng dẫn local](docs/development.md#postgresql-local).
+
+### 5. Chạy ứng dụng
 
 Mở hai terminal: `npm run dev:api` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs.
 
-### 5. Quy tắc khi code hằng ngày
+### 6. Quy tắc khi code hằng ngày
 
 - **Không cần activate venv.** Chạy Python qua `uv run`, ví dụ `uv run --directory backend pytest` hoặc `npm run test:api`.
 - **Sau khi pull code mới:** chạy lại `uv sync --directory backend --locked` và `npm ci` nếu lockfile thay đổi.
@@ -89,7 +93,7 @@ Mở hai terminal: `npm run dev:api` và `npm run dev:web`. UI tại http://127.
 - **Thêm dependency npm cũng pin cố định:** `npm install --save-exact ten-package@x.y.z --workspace @cai/web`; commit `package.json` và `package-lock.json`.
 - Không commit `.venv/`, `node_modules/`, file `.env` hay secret.
 
-### 6. IDE (VS Code)
+### 7. IDE (VS Code)
 
 Code Python nằm trong `backend/` nên IDE mở từ root sẽ báo "Import could not be resolved" dù test vẫn chạy. Sửa bằng cách chọn interpreter `backend/.venv` (`Python: Select Interpreter`; trên Windows là `backend\.venv\Scripts\python.exe`) và thêm vào `.vscode/settings.json` trên máy mình (không commit):
 

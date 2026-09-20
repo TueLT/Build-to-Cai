@@ -1,0 +1,390 @@
+"""Schema PostgreSQL tuần 1 theo record logic Spec 003 §2 (SQLAlchemy Core).
+
+Đây là đề xuất schema để review trong PR (Project Lead chọn cách B ngày 19/09); migration
+`0001` sinh từ metadata này. Mọi record có org_id; khóa ngoại kèm org_id để DB từ chối
+liên kết khác org. Bảng checkpoint của LangGraph do PostgresSaver tự quản lý, không nằm ở đây.
+"""
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB as _PgJSONB
+from sqlalchemy.dialects.postgresql import TIMESTAMP
+
+from domain.approval import ProposalStatus
+
+
+def JSONB() -> _PgJSONB:
+    """Python None ghi thành SQL NULL (không phải JSON null) để `IS NULL` và CAS hoạt động đúng."""
+    return _PgJSONB(none_as_null=True)
+
+metadata = MetaData(
+    naming_convention={
+        "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
+        "pk": "pk_%(table_name)s",
+    }
+)
+
+RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled")
+WAIT_REASONS = ("approval", "access", "input")
+TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
+# Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
+REQUEST_STATUSES = ("queued", "active", "finished", "cancelled")
+ASSIGNMENT_STATUSES = ("pending_dispatch", "dispatched", "completed")
+PROPOSAL_STATUSES = tuple(status.value for status in ProposalStatus)
+DECISION_CHOICES = ("approve", "reject", "revise")
+HANDOFF_STATUSES = ("pending", "waiting_access", "succeeded", "failed")
+OUTCOME_KINDS = ("tool_request", "delegate", "human_request", "final", "failure")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+def _created() -> Column:
+    return Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+def _updated() -> Column:
+    return Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+def _version() -> Column:
+    return Column("version", Integer, nullable=False, server_default=text("0"))
+
+
+def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(["org_id", *columns], [f"{table}.org_id", *(f"{table}.{c}" for c in ref_columns)])
+
+
+conversations = Table(
+    "conversations",
+    metadata,
+    Column("conversation_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("created_by", Text, nullable=False),
+    Column("target_agent_id", Text, nullable=False),
+    _created(),
+    _version(),
+    UniqueConstraint("org_id", "conversation_id"),
+)
+
+messages = Table(
+    "messages",
+    metadata,
+    Column("message_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("conversation_id", Text, nullable=False),
+    Column("sequence", BigInteger, nullable=False),
+    Column("author_ref", Text, nullable=False),
+    Column("request_id", Text),
+    Column("run_id", Text),
+    Column("text", Text),
+    Column("content_ref", Text),
+    Column("source_refs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    _created(),
+    UniqueConstraint("org_id", "message_id"),
+    UniqueConstraint("org_id", "conversation_id", "sequence"),
+    CheckConstraint("text IS NOT NULL OR content_ref IS NOT NULL", name="has_content"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+)
+
+# Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
+idempotency_keys = Table(
+    "idempotency_keys",
+    metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("requester_id", Text, primary_key=True),
+    Column("operation", Text, primary_key=True),
+    Column("idempotency_key", Text, primary_key=True),
+    Column("payload_digest", Text, nullable=False),
+    Column("result_ref", JSONB(), nullable=False),
+    _created(),
+)
+
+turn_requests = Table(
+    "turn_requests",
+    metadata,
+    Column("request_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("conversation_id", Text, nullable=False),
+    Column("requester_id", Text, nullable=False),
+    Column("enqueue_sequence", BigInteger, nullable=False),
+    Column("message_id", Text, nullable=False),
+    Column("target_agent_id", Text, nullable=False),
+    Column("status", Text, nullable=False, server_default=text("'queued'")),
+    Column("run_id", Text),
+    Column("claimed_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _updated(),
+    _version(),
+    UniqueConstraint("org_id", "request_id"),
+    UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
+    CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    _same_org_fk(["message_id"], "messages", ["message_id"]),
+)
+# Bảo đảm ở mức DB: mỗi conversation tối đa một top-level request active (Spec 003 §1).
+Index(
+    "uq_turn_requests_one_active_per_conversation",
+    turn_requests.c.org_id,
+    turn_requests.c.conversation_id,
+    unique=True,
+    postgresql_where=text("status = 'active'"),
+)
+Index("ix_turn_requests_queued", turn_requests.c.status, turn_requests.c.created_at, postgresql_where=text("status = 'queued'"))
+
+tasks = Table(
+    "tasks",
+    metadata,
+    Column("task_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("requester_id", Text, nullable=False),
+    Column("assignee_ref", Text, nullable=False),
+    Column("objective", Text, nullable=False),
+    Column("conversation_id", Text),
+    Column("source_task_id", Text),
+    Column("status", Text, nullable=False, server_default=text("'open'")),
+    Column("result_ref", JSONB()),
+    _created(),
+    _updated(),
+    _version(),
+    UniqueConstraint("org_id", "task_id"),
+    CheckConstraint(_in("status", TASK_STATUSES), name="status"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    _same_org_fk(["source_task_id"], "tasks", ["task_id"]),
+)
+
+runs = Table(
+    "runs",
+    metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("request_id", Text),
+    Column("task_id", Text),
+    Column("conversation_id", Text),
+    Column("initiator_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("config_version", Text),
+    Column("execution_scope_ref", Text, nullable=False),
+    Column("parent_run_id", Text),
+    Column("objective", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("wait_reason", Text),
+    Column("proposal", JSONB()),
+    Column("last_decision", JSONB()),
+    Column("output", JSONB()),
+    Column("failure", JSONB()),
+    _created(),
+    _updated(),
+    _version(),
+    UniqueConstraint("org_id", "run_id"),
+    CheckConstraint(_in("status", RUN_STATUSES), name="status"),
+    CheckConstraint(f"wait_reason IS NULL OR {_in('wait_reason', WAIT_REASONS)}", name="wait_reason"),
+    _same_org_fk(["request_id"], "turn_requests", ["request_id"]),
+    _same_org_fk(["task_id"], "tasks", ["task_id"]),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    _same_org_fk(["parent_run_id"], "runs", ["run_id"]),
+)
+Index("ix_runs_parent", runs.c.parent_run_id)
+
+assignments = Table(
+    "assignments",
+    metadata,
+    Column("assignment_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("parent_run_id", Text, nullable=False),
+    # Child run được tạo lúc dispatch, sau assignment; không đặt FK để ghi assignment trước.
+    Column("child_run_id", Text, nullable=False, unique=True),
+    Column("delegation_key", Text, nullable=False),
+    Column("target_agent_id", Text, nullable=False),
+    Column("objective", Text, nullable=False),
+    Column("input_refs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("allowed_scope_ref", Text, nullable=False),
+    Column("status", Text, nullable=False, server_default=text("'pending_dispatch'")),
+    Column("result", JSONB()),
+    _created(),
+    _updated(),
+    UniqueConstraint("org_id", "parent_run_id", "delegation_key"),
+    CheckConstraint(_in("status", ASSIGNMENT_STATUSES), name="status"),
+    _same_org_fk(["parent_run_id"], "runs", ["run_id"]),
+)
+
+runtime_outcomes = Table(
+    "runtime_outcomes",
+    metadata,
+    Column("activation_id", Text, nullable=False),
+    Column("org_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("outcome_kind", Text, nullable=False),
+    Column("payload_digest", Text, nullable=False),
+    Column("receipt_ref", Text),
+    _created(),
+    UniqueConstraint("org_id", "activation_id"),
+    CheckConstraint(_in("outcome_kind", OUTCOME_KINDS), name="outcome_kind"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+)
+
+proposals = Table(
+    "proposals",
+    metadata,
+    Column("proposal_id", Text, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("action", Text, nullable=False),
+    Column("recipient_ref", Text, nullable=False),
+    Column("approver_ref", Text, nullable=False),
+    # Payload immutable của revision này; gate recompute digest từ đây (Spec 005 §4).
+    Column("payload_ref", Text, nullable=False, unique=True),
+    Column("payload", JSONB(), nullable=False),
+    Column("content_digest", Text, nullable=False),
+    Column("status", Text, nullable=False, server_default=text("'pending'")),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    _created(),
+    _version(),
+    UniqueConstraint("org_id", "proposal_id", "revision"),
+    CheckConstraint("revision >= 1", name="revision_positive"),
+    CheckConstraint(_in("status", PROPOSAL_STATUSES), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+)
+
+# Append-only: migration thêm trigger chặn UPDATE/DELETE.
+decisions = Table(
+    "decisions",
+    metadata,
+    Column("decision_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("proposal_id", Text, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("actor_id", Text, nullable=False),
+    Column("choice", Text, nullable=False),
+    Column("comment", Text),
+    _created(),
+    CheckConstraint(_in("choice", DECISION_CHOICES), name="choice"),
+    CheckConstraint("choice <> 'revise' OR (comment IS NOT NULL AND comment <> '')", name="revise_has_comment"),
+    _same_org_fk(["proposal_id", "revision"], "proposals", ["proposal_id", "revision"]),
+)
+
+effects = Table(
+    "effects",
+    metadata,
+    Column("effect_key", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("handoff_id", Text, unique=True),
+    Column("proposal_id", Text),
+    Column("proposal_revision", Integer),
+    Column("requester_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("payload_digest", Text, nullable=False),
+    Column("status", Text, nullable=False, server_default=text("'pending'")),
+    Column("failure_code", Text),
+    _created(),
+    _updated(),
+    _version(),
+    UniqueConstraint("org_id", "effect_key"),
+    CheckConstraint(_in("status", HANDOFF_STATUSES), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["proposal_id", "proposal_revision"], "proposals", ["proposal_id", "revision"]),
+)
+
+receipts = Table(
+    "receipts",
+    metadata,
+    Column("effect_key", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("proposal_id", Text),
+    Column("proposal_revision", Integer),
+    Column("task_id", Text, nullable=False),
+    Column("notification_id", Text, nullable=False),
+    Column("committed_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    _same_org_fk(["effect_key"], "effects", ["effect_key"]),
+    _same_org_fk(["task_id"], "tasks", ["task_id"]),
+)
+
+notifications = Table(
+    "notifications",
+    metadata,
+    Column("notification_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("recipient_id", Text, nullable=False),
+    Column("sequence", BigInteger, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("target_ref", Text, nullable=False),
+    Column("summary", Text, nullable=False),
+    Column("source_effect_key", Text),
+    Column("read_at", TIMESTAMP(timezone=True)),
+    _created(),
+    UniqueConstraint("org_id", "recipient_id", "sequence"),
+    UniqueConstraint("org_id", "source_effect_key", "recipient_id"),
+)
+
+routines = Table(
+    "routines",
+    metadata,
+    Column("routine_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("creator_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("task_content", Text, nullable=False),
+    # Grammar lịch chưa chốt (T03); timezone là IANA name, demo dùng Asia/Ho_Chi_Minh.
+    Column("schedule", Text, nullable=False),
+    Column("timezone", Text, nullable=False),
+    Column("enabled", Boolean, nullable=False, server_default=text("true")),
+    _created(),
+    _updated(),
+    _version(),
+    UniqueConstraint("org_id", "routine_id"),
+)
+
+routine_occurrences = Table(
+    "routine_occurrences",
+    metadata,
+    Column("occurrence_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("routine_id", Text, nullable=False),
+    Column("scheduled_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("request_id", Text),
+    _created(),
+    UniqueConstraint("org_id", "routine_id", "scheduled_at"),
+    CheckConstraint(_in("status", ("submitted", "skipped", "failed")), name="status"),
+    _same_org_fk(["routine_id"], "routines", ["routine_id"]),
+)
+
+# Outbox cùng transaction với business mutation (Spec 003 §5). delivery_seq do dispatcher gán
+# SAU khi event đã commit, nên thứ tự replay không bị lệch bởi transaction commit đảo thứ tự.
+outbox_events = Table(
+    "outbox_events",
+    metadata,
+    Column("event_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("aggregate_type", Text, nullable=False),
+    Column("aggregate_id", Text, nullable=False),
+    Column("aggregate_version", BigInteger),
+    Column("event_type", Text, nullable=False),
+    Column("schema_version", Text, nullable=False),
+    Column("payload", JSONB(), nullable=False),
+    Column("audience", JSONB(), nullable=False),
+    Column("correlation_id", Text, nullable=False),
+    Column("causation_id", Text),
+    Column("delivery_seq", BigInteger, unique=True),
+    Column("dispatched_at", TIMESTAMP(timezone=True)),
+    _created(),
+)
+Index("ix_outbox_events_undispatched", outbox_events.c.created_at, postgresql_where=text("delivery_seq IS NULL"))

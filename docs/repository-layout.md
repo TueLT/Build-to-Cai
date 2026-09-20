@@ -93,7 +93,8 @@ Các folder trống có `.gitkeep` để Git lưu lại. Cây dưới đây ch�
 | `backend/skills/` | Đọc/quản lý skill, synthesis từ trace và vòng đời validation/review/publication. |
 | `backend/governance/` | Framework dùng chung cho authorization, approval, audit và credential boundary; các module khác gọi framework này. |
 | `backend/observability/` | Instrumentation trong ứng dụng; tách khỏi cấu hình hạ tầng thu thập telemetry. |
-| `backend/persistence/`, `backend/migrations/` | Truy cập dữ liệu và database migration; chưa chọn ORM/migration tool. |
+| `backend/persistence/`, `backend/migrations/` | Truy cập dữ liệu (SQLAlchemy Core, psycopg 3) và migration Alembic theo ADR 005. |
+| `backend/domain/` | Kiểu dữ liệu và hàm thuần dùng chung (canonical digest, trạng thái proposal); không import module backend khác. |
 | `backend/tests/unit/` | pytest cho backend; Vitest + React Testing Library đặt cạnh source trong apps/web/src. |
 | `contracts/` | Nơi tổ chức contract API/event/tool. Trước khi thêm schema, BE và nhóm sử dụng phải chọn nguồn chính; không sửa tay nhiều bản schema trùng nhau. |
 | `configs/` | Prompt, agent/team template và skill configuration cần version trong repo; không thay database lưu trạng thái runtime. |
