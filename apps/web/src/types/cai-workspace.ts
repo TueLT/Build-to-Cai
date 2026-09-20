@@ -16,13 +16,18 @@ export interface ChatMessage {
   };
 }
 
-export type PersonaId = 'owner' | 'member' | 'reviewer';
+/**
+ * Danh tính tạm của môi trường local: giá trị dùng làm header `X-Dev-User`.
+ * Đây là principal thật của backend demo (configs/policies, seed_demo.py), không phải persona UI.
+ */
+export type PersonaId = 'user-van-hanh' | 'user-nhan-luc';
 
 export interface Persona {
   id: PersonaId;
   name: string;
   full: string;
   initials: string;
+  /** Hiển thị đúng giá trị X-Dev-User để người dùng biết đang gọi API bằng danh tính nào. */
   role: string;
 }
 
@@ -51,13 +56,18 @@ export interface Agent {
   alias?: string;
 }
 
-export type TaskStatus = 'progress' | 'review' | 'waiting' | 'done' | 'planned';
+/**
+ * Trạng thái của TaskItem **mô phỏng** (chỉ dùng cho Agent Studio / cây phân cấp).
+ * Trạng thái task thật lấy từ `TaskStatus` của contract (src/api/client.ts).
+ */
+export type MockTaskStatus = 'progress' | 'review' | 'waiting' | 'done' | 'planned';
 
+/** Task mô phỏng cho các màn chưa có route backend; task thật dùng `TaskView` của contract. */
 export interface TaskItem {
   id: string;
   title: string;
   agent: string;
-  status: TaskStatus;
+  status: MockTaskStatus;
   step: string;
   scope: string;
   date: string;

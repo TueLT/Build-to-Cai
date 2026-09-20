@@ -2,6 +2,7 @@ import React from 'react';
 import { SourceItem } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { Database, FileText, Globe, CheckCircle2, Lock } from 'lucide';
+import { MockDataNotice } from '../common/MockDataBadge';
 
 interface ToolsViewProps {
   sources: Record<string, SourceItem>;
@@ -50,6 +51,11 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ sources }) => {
           </p>
         </div>
       </div>
+
+      <MockDataNotice>
+        Danh mục công cụ và nguồn tri thức là <strong>dữ liệu mô phỏng</strong>: contract chưa có route
+        nào cho connector hay corpus. Trạng thái "Connected" bên dưới không phản ánh kết nối thật.
+      </MockDataNotice>
 
       {/* Integration Connectors */}
       <div>

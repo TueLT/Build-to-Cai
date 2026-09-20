@@ -4,6 +4,7 @@ import { HierarchyTree } from './HierarchyTree';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { MorphIcon } from '../common/MorphIcon';
 import { Cpu, Info, Sliders, Shield, Network, Sparkles } from 'lucide';
+import { MockDataNotice } from '../common/MockDataBadge';
 
 interface StudioViewProps {
   agents: Agent[];
@@ -59,6 +60,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
           </button>
         </div>
       </div>
+
+      <MockDataNotice>
+        Agent Studio đang chạy hoàn toàn trên <strong>dữ liệu mô phỏng</strong>: chưa có route cho
+        danh sách tác tử, cấu hình (<span className="mono">/agents</span>) hay routine
+        (<span className="mono">/routines</span>).
+      </MockDataNotice>
 
       {/* Info notice */}
       <div className="flex items-center gap-2 p-3 bg-[var(--blue-soft)] text-[var(--blue)] rounded-lg text-xs">

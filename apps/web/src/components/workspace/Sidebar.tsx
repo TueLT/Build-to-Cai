@@ -1,8 +1,9 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavPage, Persona, PersonaId, TaskItem } from '../../types/cai-workspace';
+import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
-import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { Dropdown } from '../common/Dropdown';
+import { MockDataBadge } from '../common/MockDataBadge';
 import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
 import AgentSidebarSection, { ConversationItem } from './AgentSidebarSection';
 
@@ -12,7 +13,8 @@ interface SidebarProps {
   currentPersona: Persona;
   onSelectPersona: (personaId: PersonaId) => void;
   personas: Record<string, Persona>;
-  tasks: TaskItem[];
+  /** Số task thật đang chờ (status open/waiting) của danh tính hiện tại. */
+  pendingTaskCount: number;
   activeConversationId?: string | null;
   onSelectConversation?: (c: ConversationItem) => void;
 }
@@ -23,16 +25,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentPersona,
   onSelectPersona,
   personas,
-  tasks,
+  pendingTaskCount,
   activeConversationId,
   onSelectConversation,
 }) => {
   const { t } = useTranslation();
-  const pendingTasksCount = tasks.filter((t) => t.status === 'review' || t.status === 'waiting').length;
 
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace', 'Không gian làm việc'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
-    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ / Công việc'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTasksCount },
+    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ / Công việc'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
     { id: 'agents', label: t('nav.agents', 'Tác tử & Mẫu đội ngũ'), icon: <MorphIcon icon={Users} size={16} /> },
     { id: 'studio', label: t('nav.studio', 'Agent Studio'), icon: <MorphIcon icon={Cpu} size={16} /> },
     { id: 'tools', label: t('nav.tools', 'Công cụ & Nguồn tri thức'), icon: <MorphIcon icon={Wrench} size={16} /> },
@@ -85,8 +86,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {/* 2 khối: Group chats & Agents & conversations */}
+        {/* 2 khối: Group chats & Agents & conversations — chưa có GET /conversations nên còn mock */}
         <div className="pt-2 border-t border-[var(--border)]">
+          <div className="px-2 pb-1">
+            <MockDataBadge reason="GET /api/v1/conversations chưa triển khai (501); danh sách hội thoại bên dưới là dữ liệu mô phỏng." />
+          </div>
           <AgentSidebarSection
             activeConversationId={activeConversationId}
             defaultExpandedAgentIds={['atlas']}
@@ -104,8 +108,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Team / Organization info */}
       <div className="pt-3 border-t border-[var(--border)]">
         <div className="px-2 pb-2 text-[11px] font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
-          {t('common.activePersona', 'Nhân vật hoạt động')}
+          {t('common.activePersona', 'Danh tính đang dùng')}
         </div>
+        <p className="px-2 pb-1.5 text-[10px] text-[var(--muted-foreground)] leading-snug">
+          Mọi request gửi kèm header <span className="mono">X-Dev-User</span> theo lựa chọn này (nhận
+          diện tạm cho local, chờ SSO).
+        </p>
         <Dropdown<PersonaId>
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,

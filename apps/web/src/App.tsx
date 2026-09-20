@@ -1,17 +1,32 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavPage, PersonaId, TaskItem, Agent, ChatMessage } from './types/cai-workspace';
+import { NavPage, PersonaId } from './types/cai-workspace';
+import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
-  initialAgents,
-  initialTasks,
-  initialSources,
-  initialPersonas,
-} from './data/caiWorkspaceData';
+  ApiError,
+  NotificationView,
+  POLL_INTERVAL_MS,
+  POLL_MAX_ATTEMPTS,
+  RequestView,
+  RunView,
+  TaskView,
+  createConversation,
+  getRun,
+  getTask,
+  listNotifications,
+  listRequests,
+  listTasks,
+  markNotificationRead,
+  postMessage,
+  proposalIdForRun,
+  type ConversationView as ConversationResource,
+} from './api/client';
+import { DEFAULT_DEV_USER, DEFAULT_TARGET_AGENT_ID, DEV_PERSONAS } from './api/identities';
+import { useApiResource } from './api/useApiResource';
 import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
-import { ConversationView } from './components/workspace/ConversationView';
-import { SAMPLE_CONVERSATIONS, ConversationItem } from './components/workspace/AgentSidebarSection';
+import { ConversationView, type SentMessage } from './components/workspace/ConversationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { StudioView } from './components/workspace/StudioView';
@@ -19,73 +34,31 @@ import { ToolsView } from './components/workspace/ToolsView';
 import { SettingsView } from './components/workspace/SettingsView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
+import { ApprovalPanel } from './components/workspace/ApprovalPanel';
+import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from './components/workspace/apiLabels';
 
 type Connection = 'checking' | 'ready' | 'failed';
 
+function toApiError(cause: unknown): ApiError {
+  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+}
+
 export default function App() {
   const { t } = useTranslation();
-  // Navigation & Data states
+
+  // --- Điều hướng và giao diện ---
   const [currentPage, setCurrentPage] = useState<NavPage>('workspace');
-  const [currentPersonaId, setCurrentPersonaId] = useState<PersonaId>('owner');
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>('nova');
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [activeConversationId, setActiveConversationId] = useState<string>('working-group');
+  const [devUser, setDevUser] = useState<PersonaId>(DEFAULT_DEV_USER);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
+  const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
 
-  const [agents, setAgents] = useState<Agent[]>(initialAgents);
-  const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
+  const currentPersona = DEV_PERSONAS[devUser];
 
-  const [conversationMessages, setConversationMessages] = useState<Record<string, ChatMessage[]>>({
-    'working-group': [
-      {
-        id: 'msg-1',
-        sender: 'agent',
-        agentId: 'nova',
-        agentName: 'Nova',
-        agentRole: 'Team Coordinator',
-        text: 'Chào bạn! Đội ngũ tác tử Nova, Atlas và Sage đã sẵn sàng. Bạn có thể yêu cầu phân tích số liệu kinh doanh, kiểm tra đơn hàng hoặc theo dõi biến động doanh số bất kỳ lúc nào.',
-        timestamp: '10:00 AM',
-      },
-      {
-        id: 'msg-2',
-        sender: 'user',
-        text: 'Cho tôi xem tổng quan số liệu doanh số và tăng trưởng người dùng tháng này.',
-        timestamp: '10:02 AM',
-      },
-      {
-        id: 'msg-3',
-        sender: 'agent',
-        agentId: 'atlas',
-        agentName: 'Atlas',
-        agentRole: 'Research Analyst',
-        text: 'Dựa trên báo cáo viễn trắc hệ thống mới nhất, doanh thu tháng 8/2022 đạt $128,430 (+18.5% MoM), vượt mục tiêu $120k. Tổng số người dùng hoạt động đạt 10,920 người với hơn 30.4k phiên làm việc.\n\nDưới đây là widget biểu đồ số liệu trực quan để bạn kiểm tra chi tiết:',
-        timestamp: '10:02 AM',
-        widget: 'analytics_chart',
-        widgetData: {
-          defaultTab: 'sales',
-          selectedYear: '2022',
-        },
-      },
-    ],
-    'atlas-comparison': [
-      {
-        id: 'msg-ac-1',
-        sender: 'agent',
-        agentId: 'atlas',
-        agentName: 'Atlas',
-        agentRole: 'Research Analyst',
-        text: 'Tôi đã tổng hợp các tiêu chí so sánh nhà cung cấp đám mây. Bạn có cần trích xuất số liệu chi phí hoặc ước tính hiệu suất không?',
-        timestamp: '09:30 AM',
-      },
-    ],
-  });
-  const sources = initialSources;
-  const personas = initialPersonas;
-  const currentPersona = personas[currentPersonaId] || personas.owner;
-
-  // API Health status (for backend connection contract)
+  // --- Health của API (giữ nguyên contract kiểm tra kết nối) ---
   const [connection, setConnection] = useState<Connection>('checking');
   const [attempt, setAttempt] = useState(0);
 
@@ -122,7 +95,201 @@ export default function App() {
     };
   }, [attempt]);
 
-  // Theme toggle
+  // --- Dữ liệu thật ---
+  const tasksResource = useApiResource(
+    (signal) => listTasks({ devUser, signal }),
+    [devUser]
+  );
+  const tasks: TaskView[] = tasksResource.data?.items ?? [];
+
+  const notificationsResource = useApiResource(
+    (signal) => listNotifications({ devUser, signal }),
+    [devUser]
+  );
+  const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
+
+  const selectedTaskId = selectedTask?.task_id ?? null;
+  const taskDetailResource = useApiResource<TaskView | null>(
+    (signal) => (selectedTaskId ? getTask(selectedTaskId, { devUser, signal }) : Promise.resolve(null)),
+    [selectedTaskId, devUser]
+  );
+
+  // --- Hội thoại thật ---
+  const [conversation, setConversation] = useState<ConversationResource | null>(null);
+  const [targetAgentId, setTargetAgentId] = useState(DEFAULT_TARGET_AGENT_ID);
+  const [outbox, setOutbox] = useState<SentMessage[]>([]);
+  const [requests, setRequests] = useState<RequestView[]>([]);
+  const [runs, setRuns] = useState<Record<string, RunView>>({});
+  const [sending, setSending] = useState(false);
+  const [conversationError, setConversationError] = useState<ApiError | null>(null);
+  const [polling, setPolling] = useState(false);
+  const [pollAttempt, setPollAttempt] = useState(0);
+  const [pollExhausted, setPollExhausted] = useState(false);
+
+  // Đổi danh tính là đổi quyền: bỏ hội thoại cũ thay vì hiển thị dữ liệu của người khác.
+  useEffect(() => {
+    setConversation(null);
+    setOutbox([]);
+    setRequests([]);
+    setRuns({});
+    setPolling(false);
+    setPollExhausted(false);
+    setSelectedTask(null);
+    setActiveProposalId(null);
+  }, [devUser]);
+
+  const startPolling = useCallback(() => {
+    setPollAttempt(0);
+    setPollExhausted(false);
+    setPolling(true);
+  }, []);
+
+  // Polling tạm thay cho SSE (chưa có GET /stream). Dừng khi mọi request/run đã ở trạng thái cuối
+  // hoặc đang chờ người xử lý, và dừng hẳn sau POLL_MAX_ATTEMPTS để UI không treo vô hạn.
+  useEffect(() => {
+    if (!polling || !conversation) return;
+    let active = true;
+    let timer = 0;
+    const controller = new AbortController();
+    const conversationId = conversation.conversation_id;
+
+    const poll = async () => {
+      try {
+        const page = await listRequests(conversationId, { devUser, signal: controller.signal });
+        if (!active) return;
+        setRequests(page.items);
+        setConversationError(null);
+
+        const runIds = page.items
+          .map((item) => item.run_id)
+          .filter((value): value is string => Boolean(value));
+        const runViews = await Promise.all(
+          runIds.map((runId) => getRun(runId, { devUser, signal: controller.signal }))
+        );
+        if (!active) return;
+        setRuns((previous) => {
+          const next = { ...previous };
+          for (const run of runViews) next[run.run_id] = run;
+          return next;
+        });
+
+        const settled =
+          page.items.every((item) => TERMINAL_REQUEST_STATUSES.includes(item.status)) &&
+          runViews.every(
+            (run) => TERMINAL_RUN_STATUSES.includes(run.status) || run.status === 'waiting_human'
+          );
+        if (settled) {
+          setPolling(false);
+          tasksResource.reload();
+          notificationsResource.reload();
+          return;
+        }
+      } catch (cause) {
+        if (!active || controller.signal.aborted) return;
+        setConversationError(toApiError(cause));
+        setPolling(false);
+        return;
+      }
+
+      if (!active) return;
+      if (pollAttempt + 1 >= POLL_MAX_ATTEMPTS) {
+        setPolling(false);
+        setPollExhausted(true);
+        return;
+      }
+      timer = window.setTimeout(() => {
+        if (active) setPollAttempt((value) => value + 1);
+      }, POLL_INTERVAL_MS);
+    };
+
+    void poll();
+    return () => {
+      active = false;
+      controller.abort();
+      if (timer) window.clearTimeout(timer);
+    };
+    // tasksResource/notificationsResource.reload là hàm ổn định của useApiResource.
+  }, [polling, pollAttempt, conversation, devUser]);
+
+  const sendMessage = useCallback(
+    async (text: string) => {
+      setSending(true);
+      setConversationError(null);
+      const localId = `local-${Date.now()}`;
+      const sentAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setOutbox((previous) => [...previous, { localId, text, sentAt }]);
+
+      try {
+        let target = conversation;
+        if (!target) {
+          target = await createConversation(targetAgentId, { devUser });
+          setConversation(target);
+        }
+        const accepted = await postMessage(
+          target.conversation_id,
+          { text, target_agent_id: targetAgentId },
+          { devUser }
+        );
+        setOutbox((previous) =>
+          previous.map((item) =>
+            item.localId === localId ? { ...item, requestId: accepted.request_id } : item
+          )
+        );
+        startPolling();
+      } catch (cause) {
+        const error = toApiError(cause);
+        setConversationError(error);
+        setOutbox((previous) =>
+          previous.map((item) => (item.localId === localId ? { ...item, error } : item))
+        );
+      } finally {
+        setSending(false);
+      }
+    },
+    [conversation, devUser, startPolling, targetAgentId]
+  );
+
+  const handleAssignWork = useCallback(
+    (prompt: string) => {
+      setCurrentPage('conversation');
+      void sendMessage(prompt);
+    },
+    [sendMessage]
+  );
+
+  const [notificationActionError, setNotificationActionError] = useState<ApiError | null>(null);
+
+  const handleMarkNotificationRead = useCallback(
+    async (notificationId: string) => {
+      setNotificationActionError(null);
+      try {
+        // Idempotent theo contract: gọi lại giữ nguyên read_at lần đầu.
+        await markNotificationRead(notificationId, { devUser });
+      } catch (cause) {
+        setNotificationActionError(toApiError(cause));
+      } finally {
+        notificationsResource.reload();
+      }
+    },
+    [devUser, notificationsResource]
+  );
+
+  const handleOpenNotificationTarget = useCallback(
+    (notification: NotificationView) => {
+      if (notification.kind.startsWith('approval')) {
+        setActiveProposalId(notification.target_ref);
+        return;
+      }
+      // kind "task.assigned" trỏ tới task_id; mở bảng task để đọc bằng quyền hiện tại.
+      const target = tasks.find((task) => task.task_id === notification.target_ref) ?? null;
+      setSelectedTask(target);
+      setCurrentPage('tasks');
+      setIsInspectorOpen(true);
+      if (!target) tasksResource.reload();
+    },
+    [tasks, tasksResource]
+  );
+
   const toggleTheme = () => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
     setTheme(nextTheme);
@@ -135,203 +302,53 @@ export default function App() {
     }
   };
 
-  // Selection handlers
   const handleSelectAgent = (agentId: string) => {
     setSelectedAgentId(agentId);
-    setSelectedTaskId(null);
+    setSelectedTask(null);
     setIsInspectorOpen(true);
   };
 
-  const handleSelectTask = (task: TaskItem) => {
-    setSelectedTaskId(task.id);
+  const handleSelectTask = (task: TaskView) => {
+    setSelectedTask(task);
     setIsInspectorOpen(true);
   };
 
-  const handleApproveTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-            ...t,
-            status: 'done',
-            approval: false,
-            doneSteps: t.steps.length,
-            step: 'Approved and published',
-          }
-          : t
-      )
-    );
-  };
+  const activeAgent = selectedTask
+    ? null
+    : mockAgents.find((agent) => agent.id === selectedAgentId) ??
+      mockAgents.find((agent) => agent.alias === selectedAgentId) ??
+      null;
 
-  const handleResolveTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? { ...t, status: 'progress', input: false, step: 'Proceeding with evaluation' }
-          : t
-      )
-    );
-  };
-
-  const isAnalyticsQuery = (text: string) => {
-    const lower = text.toLowerCase();
-    const keywords = [
-      'số liệu', 'doanh thu', 'doanh số', 'biểu đồ', 'chart', 'thống kê',
-      'người dùng', 'đơn hàng', 'khách hàng', 'tăng trưởng', 'kpi', 'báo cáo',
-      'analytics', 'metrics', 'revenue', 'sales', 'users', 'orders', 'growth', 'telemetry'
-    ];
-    return keywords.some((kw) => lower.includes(kw));
-  };
-
-  const handleSendMessage = (text: string, convId?: string) => {
-    const targetConvId = convId || activeConversationId;
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: 'user',
-      text,
-      timestamp: timeStr,
-    };
-
-    setConversationMessages((prev) => ({
-      ...prev,
-      [targetConvId]: [...(prev[targetConvId] || []), userMsg],
-    }));
-
-    // AI response
-    setTimeout(() => {
-      const isAnalytics = isAnalyticsQuery(text);
-      let aiMsg: ChatMessage;
-
-      if (isAnalytics) {
-        const lower = text.toLowerCase();
-        let defaultTab: 'sales' | 'users' | 'overview' = 'sales';
-        if (lower.includes('người dùng') || lower.includes('users') || lower.includes('phiên') || lower.includes('hoạt động')) {
-          defaultTab = 'users';
-        } else if (lower.includes('tổng quan') || lower.includes('kpi') || lower.includes('chỉ số') || lower.includes('tóm tắt')) {
-          defaultTab = 'overview';
-        }
-
-        aiMsg = {
-          id: `agent-${Date.now()}`,
-          sender: 'agent',
-          agentId: 'atlas',
-          agentName: 'Atlas',
-          agentRole: 'Research & Analytics Specialist',
-          text: `Dựa trên dữ liệu viễn trắc thời gian thực từ hệ thống tác tử, tôi đã tổng hợp báo cáo phân tích theo yêu cầu của bạn:\n\n• Doanh thu tháng hiện tại: $128,430 (+18.5% so với tháng trước)\n• Đơn hàng hoàn tất: 1,240 đơn hàng (tỷ lệ duyệt tự động 95.1%)\n• Người dùng hoạt động: 10,920 người dùng (~30,400 phiên làm việc)\n\nDưới đây là widget biểu đồ số liệu tương tác để bạn trực tiếp theo dõi các xu hướng:`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          widget: 'analytics_chart',
-          widgetData: {
-            defaultTab,
-            selectedYear: '2022',
-          },
-        };
-      } else {
-        aiMsg = {
-          id: `agent-${Date.now()}`,
-          sender: 'agent',
-          agentId: 'nova',
-          agentName: 'Nova',
-          agentRole: 'Team Coordinator',
-          text: `Tôi đã ghi nhận yêu cầu của bạn: "${text}". Tôi đang phối hợp với các tác tử chuyên môn để phân rã nhiệm vụ và tổng hợp kết quả. Nếu bạn cần trích xuất số liệu hay xem biểu đồ phân tích, chỉ cần hỏi tôi bất kỳ lúc nào!`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-      }
-
-      setConversationMessages((prev) => ({
-        ...prev,
-        [targetConvId]: [...(prev[targetConvId] || []), aiMsg],
-      }));
-    }, 400);
-  };
-
-  const handleAssignWork = (prompt: string) => {
-    if (isAnalyticsQuery(prompt)) {
-      setActiveConversationId('working-group');
-      setCurrentPage('conversation');
-      handleSendMessage(prompt, 'working-group');
-      return;
-    }
-
-    const newId = `CAI-${100 + tasks.length + 1}`;
-    const newTask: TaskItem = {
-      id: newId,
-      title: prompt,
-      agent: 'nova',
-      status: 'progress',
-      step: 'Decomposing plan and routing to specialists',
-      scope: 'Core team',
-      date: 'Just now',
-      sources: ['requirements'],
-      summary: prompt,
-      steps: ['Analyze executive intent', 'Assign subtasks', 'Synthesize outcome'],
-      doneSteps: 1,
-    };
-    setTasks((prev) => [newTask, ...prev]);
-    setSelectedTaskId(newId);
-    setIsInspectorOpen(true);
-  };
-
-  const handleCreateTask = (title: string, agentId: string, summary: string) => {
-    const newId = `CAI-${100 + tasks.length + 1}`;
-    const newTask: TaskItem = {
-      id: newId,
-      title,
-      agent: agentId,
-      status: 'progress',
-      step: 'Initiating execution',
-      scope: 'Core team',
-      date: 'Just now',
-      sources: ['requirements'],
-      summary: summary || title,
-      steps: ['Initialize task', 'Execute workflow', 'Deliver results'],
-      doneSteps: 1,
-    };
-    setTasks((prev) => [newTask, ...prev]);
-    setSelectedTaskId(newId);
-    setIsInspectorOpen(true);
-  };
-
-  const activeTask = tasks.find((t) => t.id === selectedTaskId) || null;
-  const activeAgent =
-    agents.find((a) => a.id === selectedAgentId) ||
-    agents.find((a) => a.alias === selectedAgentId) ||
-    null;
+  const pendingTaskCount = tasks.filter(
+    (task) => task.status === 'open' || task.status === 'waiting'
+  ).length;
 
   return (
     <div className="app-shell">
-      {/* 1. Left Minimalist Sidebar */}
       <Sidebar
         currentPage={currentPage}
         onSelectPage={setCurrentPage}
         currentPersona={currentPersona}
-        onSelectPersona={setCurrentPersonaId}
-        personas={personas}
-        tasks={tasks}
-        activeConversationId={activeConversationId}
-        onSelectConversation={(c) => {
-          setActiveConversationId(c.id);
-          setCurrentPage('conversation');
-        }}
+        onSelectPersona={setDevUser}
+        personas={DEV_PERSONAS}
+        pendingTaskCount={pendingTaskCount}
+        activeConversationId={conversation?.conversation_id ?? null}
+        onSelectConversation={() => setCurrentPage('conversation')}
       />
 
-      {/* 2. Main Content Area */}
       <div className="app-body">
         <Topbar
           currentPage={currentPage}
           theme={theme}
           onToggleTheme={toggleTheme}
           isInspectorOpen={isInspectorOpen}
-          onToggleInspector={() => setIsInspectorOpen((v) => !v)}
-          notificationCount={tasks.filter((t) => t.approval || t.input).length}
-          tasks={tasks}
-          agents={agents}
-          onSelectTask={(task) => {
-            setSelectedTaskId(task.id);
-            setIsInspectorOpen(true);
-          }}
+          onToggleInspector={() => setIsInspectorOpen((value) => !value)}
+          notifications={notifications}
+          notificationsLoading={notificationsResource.loading}
+          notificationsError={notificationsResource.error ?? notificationActionError}
+          onReloadNotifications={notificationsResource.reload}
+          onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
+          onOpenNotificationTarget={handleOpenNotificationTarget}
           onViewAllTasks={() => setCurrentPage('tasks')}
         />
 
@@ -346,13 +363,15 @@ export default function App() {
           >
             {currentPage === 'workspace' && (
               <WorkspaceView
-                agents={agents}
                 tasks={tasks}
+                tasksLoading={tasksResource.loading}
+                tasksError={tasksResource.error}
+                onReloadTasks={tasksResource.reload}
                 selectedAgentId={selectedAgentId}
                 theme={theme}
+                sending={sending}
                 onSelectAgent={handleSelectAgent}
                 onSelectTask={handleSelectTask}
-                onApproveTask={handleApproveTask}
                 onViewAllTasks={() => setCurrentPage('tasks')}
                 onAssignWork={handleAssignWork}
               />
@@ -360,70 +379,94 @@ export default function App() {
 
             {currentPage === 'conversation' && (
               <ConversationView
-                conversation={
-                  SAMPLE_CONVERSATIONS.find((c) => c.id === activeConversationId) ||
-                  SAMPLE_CONVERSATIONS[0]
-                }
-                messages={conversationMessages[activeConversationId] || []}
-                onSendMessage={handleSendMessage}
+                conversation={conversation}
+                targetAgentId={targetAgentId}
+                onChangeTargetAgent={setTargetAgentId}
+                outbox={outbox}
+                requests={requests}
+                runs={runs}
+                sending={sending}
+                error={conversationError}
+                polling={polling}
+                pollExhausted={pollExhausted}
+                onResumePolling={startPolling}
+                onSendMessage={(text) => void sendMessage(text)}
+                onOpenApproval={(runId) => setActiveProposalId(proposalIdForRun(runId))}
                 currentPersona={currentPersona}
-                agents={agents}
-                theme={theme}
               />
             )}
 
             {currentPage === 'tasks' && (
               <TasksView
                 tasks={tasks}
-                agents={agents}
+                loading={tasksResource.loading}
+                error={tasksResource.error}
+                onReload={tasksResource.reload}
                 onSelectTask={handleSelectTask}
                 onOpenNewTask={() => setIsNewTaskModalOpen(true)}
               />
             )}
 
             {currentPage === 'agents' && (
-              <AgentsView agents={agents} onSelectAgent={handleSelectAgent} />
+              <AgentsView agents={mockAgents} onSelectAgent={handleSelectAgent} />
             )}
 
             {currentPage === 'studio' && (
               <StudioView
-                agents={agents}
-                tasks={tasks}
+                agents={mockAgents}
+                tasks={mockTasks}
                 selectedAgentId={selectedAgentId}
                 onSelectAgent={handleSelectAgent}
               />
             )}
 
-            {currentPage === 'tools' && <ToolsView sources={sources} />}
+            {currentPage === 'tools' && <ToolsView sources={mockSources} />}
 
             {currentPage === 'settings' && <SettingsView currentPersona={currentPersona} />}
           </main>
 
-          {/* 3. Right-hand Context Inspector */}
           {isInspectorOpen && (
             <Inspector
-              selectedAgent={activeTask ? null : activeAgent}
-              selectedTask={activeTask}
+              selectedAgent={activeAgent}
+              selectedTask={selectedTask}
+              taskDetail={taskDetailResource.data}
+              taskDetailLoading={taskDetailResource.loading}
+              taskDetailError={taskDetailResource.error}
+              onReloadTaskDetail={taskDetailResource.reload}
               onClose={() => setIsInspectorOpen(false)}
               onSelectAgent={handleSelectAgent}
               onSelectTask={handleSelectTask}
-              allAgents={agents}
+              allAgents={mockAgents}
               allTasks={tasks}
-              sources={sources}
-              onApproveTask={handleApproveTask}
-              onResolveTask={handleResolveTask}
             />
           )}
         </div>
       </div>
 
-      {/* New Task Modal */}
       <NewTaskModal
         isOpen={isNewTaskModalOpen}
         onClose={() => setIsNewTaskModalOpen(false)}
-        agents={agents}
-        onCreateTask={handleCreateTask}
+        targetAgentId={targetAgentId}
+        onChangeTargetAgent={setTargetAgentId}
+        sending={sending}
+        error={conversationError}
+        onSubmit={(text) => {
+          setIsNewTaskModalOpen(false);
+          handleAssignWork(text);
+        }}
       />
+
+      {activeProposalId && (
+        <ApprovalPanel
+          proposalId={activeProposalId}
+          devUser={devUser}
+          onClose={() => {
+            setActiveProposalId(null);
+            tasksResource.reload();
+            notificationsResource.reload();
+          }}
+        />
+      )}
 
       {/* Floating System Health Bar */}
       <aside
@@ -446,7 +489,7 @@ export default function App() {
         {connection === 'failed' && (
           <button
             type="button"
-            onClick={() => setAttempt((v) => v + 1)}
+            onClick={() => setAttempt((value) => value + 1)}
             className="underline hover:text-blue-300 ml-1 text-[11px]"
           >
             {t('health.retry', 'Thử lại')}

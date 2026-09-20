@@ -2,6 +2,7 @@ import React from 'react';
 import { Persona } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { Shield, History } from 'lucide';
+import { MockDataNotice } from '../common/MockDataBadge';
 
 interface SettingsViewProps {
   currentPersona: Persona;
@@ -28,8 +29,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentPersona }) =>
             <h2 className="text-sm font-semibold">Role-Based Access Control (RBAC)</h2>
           </div>
           <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Current active session is authenticated as <strong>{currentPersona.full}</strong> with <strong>{currentPersona.role}</strong> authority.
+            Request đang được gửi với danh tính tạm <strong>{currentPersona.full}</strong> — header{' '}
+            <span className="mono">X-Dev-User: {currentPersona.id}</span>. Quyền thực tế do backend quyết
+            định theo configs/policies, không do giao diện.
           </p>
+
+          <MockDataNotice>
+            Ba dòng quyền bên dưới là <strong>dữ liệu mô phỏng</strong>: chưa có route đọc policy/grant
+            cho giao diện.
+          </MockDataNotice>
 
           <div className="divide-y divide-[var(--border)] text-xs">
             <div className="py-2.5 flex items-center justify-between">
@@ -62,6 +70,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentPersona }) =>
             <MorphIcon icon={History} size={16} className="text-[var(--purple)]" />
             <h2 className="text-sm font-semibold">Compliance & Audit Logging</h2>
           </div>
+          <MockDataNotice>
+            Khối audit bên dưới là <strong>dữ liệu mô phỏng</strong>: chưa có route đọc audit log.
+          </MockDataNotice>
           <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
             All agent execution traces, prompt templates, and tool calls are recorded in append-only storage for compliance verification.
           </p>

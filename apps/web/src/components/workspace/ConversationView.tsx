@@ -1,207 +1,228 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Agent, ChatMessage, Persona } from '../../types/cai-workspace';
-import { ConversationItem } from './AgentSidebarSection';
-import { AnalyticsChartWidget } from './AnalyticsChartWidget';
+import { Persona } from '../../types/cai-workspace';
+import type {
+  ApiError,
+  ConversationView as ConversationResource,
+  RequestView,
+  RunView,
+} from '../../api/client';
+import { TARGET_AGENTS } from '../../api/identities';
+import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
+import { Send, Sparkles, ShieldCheck } from 'lucide';
 import {
-  Send,
-  Sparkles,
-  Bot,
-  TrendingUp,
-  BarChart3,
-  Users,
-  CheckCircle2,
-} from 'lucide';
+  RUN_STATUS_LABEL,
+  RUN_STATUS_TONE,
+  WAIT_REASON_LABEL,
+  requestStatusLabel,
+} from './apiLabels';
+
+/** Tin nhắn người dùng đã gửi trong phiên hiện tại (local echo của POST /messages). */
+export interface SentMessage {
+  localId: string;
+  text: string;
+  sentAt: string;
+  requestId?: string;
+  error?: ApiError | null;
+}
 
 interface ConversationViewProps {
-  conversation: ConversationItem;
-  messages: ChatMessage[];
+  conversation: ConversationResource | null;
+  targetAgentId: string;
+  onChangeTargetAgent: (agentId: string) => void;
+  outbox: SentMessage[];
+  requests: RequestView[];
+  runs: Record<string, RunView>;
+  sending: boolean;
+  error: ApiError | null;
+  polling: boolean;
+  pollExhausted: boolean;
+  onResumePolling: () => void;
   onSendMessage: (text: string) => void;
+  onOpenApproval: (runId: string) => void;
   currentPersona: Persona;
-  agents: Agent[];
-  theme?: 'light' | 'dark';
 }
 
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
-  messages,
+  targetAgentId,
+  onChangeTargetAgent,
+  outbox,
+  requests,
+  runs,
+  sending,
+  error,
+  polling,
+  pollExhausted,
+  onResumePolling,
   onSendMessage,
+  onOpenApproval,
   currentPersona,
-  agents,
-  theme = 'light',
 }) => {
   const { t } = useTranslation();
   const [inputValue, setInputValue] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [outbox, requests, runs]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputValue.trim()) return;
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!inputValue.trim() || sending) return;
     onSendMessage(inputValue.trim());
     setInputValue('');
   };
 
-  const handleQuickPrompt = (prompt: string) => {
-    onSendMessage(prompt);
-  };
-
-  // Find participants
-  const participantAgents = agents.filter((a) => conversation.agents?.includes(a.id));
-
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height)-2rem)] max-w-5xl mx-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xs overflow-hidden">
-      {/* Conversation Header */}
-      <div className="px-5 py-3.5 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-bold text-sm">
+      <div className="px-5 py-3.5 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-bold text-sm flex-none">
             <MorphIcon icon={Sparkles} size={18} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-[var(--foreground)] tracking-tight">
-                {conversation.title}
-              </h2>
-              <span className="capitalize px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--border)]">
-                {conversation.kind}
-              </span>
-            </div>
-            <p className="text-xs text-[var(--muted-foreground)] flex items-center gap-1.5 mt-0.5">
-              <span>Đang kết nối:</span>
-              {participantAgents.length > 0 ? (
-                participantAgents.map((ag) => (
-                  <span key={ag.id} className="font-medium text-[var(--foreground)]">
-                    {ag.name} ({ag.role})
-                  </span>
-                ))
-              ) : (
-                <span className="font-medium text-[var(--foreground)]">Nova (Team Coordinator)</span>
-              )}
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-[var(--foreground)] tracking-tight truncate">
+              {conversation ? 'Hội thoại thật với đội tác tử' : 'Chưa có hội thoại'}
+            </h2>
+            <p className="text-[11px] text-[var(--muted-foreground)] truncate mono">
+              {conversation
+                ? `${conversation.conversation_id} · v${conversation.version}`
+                : 'Gửi tin nhắn đầu tiên sẽ tạo hội thoại bằng POST /api/v1/conversations'}
             </p>
           </div>
         </div>
 
-        {/* Live status badge */}
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-full font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Agent Active
-          </span>
-        </div>
+        <label className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)] flex-none">
+          <span>Agent đích</span>
+          <select
+            className="control"
+            aria-label="Chọn agent đích"
+            value={targetAgentId}
+            onChange={(event) => onChangeTargetAgent(event.target.value)}
+          >
+            {TARGET_AGENTS.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
-      {/* Messages Feed */}
       <div className="flex-1 p-4 md:p-6 overflow-y-auto space-y-4 bg-[var(--background)]">
-        {messages.map((msg) => {
-          const isUser = msg.sender === 'user';
-          return (
-            <div
-              key={msg.id}
-              className={`flex items-start gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
-            >
-              {/* Avatar */}
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center flex-none text-xs font-semibold ${
-                  isUser
-                    ? 'bg-[var(--blue)] text-white'
-                    : 'bg-zinc-800 text-white dark:bg-zinc-700'
-                }`}
-              >
-                {isUser ? currentPersona.initials : <MorphIcon icon={Bot} size={16} />}
-              </div>
+        <div
+          role="note"
+          className="text-[11px] leading-relaxed text-[var(--muted-foreground)] border border-[var(--border)] rounded-lg p-2.5 bg-[var(--sidebar)]"
+        >
+          <span className="mono">GET /api/v1/conversations/&#123;id&#125;/messages</span> còn trả 501 nên
+          nội dung trả lời của agent chưa đọc được. Phần dưới chỉ hiển thị tiến trình thật của request và
+          run; không dựng nội dung trả lời giả.
+        </div>
 
-              {/* Message Bubble */}
-              <div className={`max-w-[85%] ${isUser ? 'items-end' : 'items-start'}`}>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-medium text-[var(--foreground)]">
-                    {isUser ? currentPersona.name : msg.agentName || 'AI Agent'}
-                  </span>
-                  {msg.agentRole && (
-                    <span className="text-[10px] text-[var(--muted-foreground)]">
-                      • {msg.agentRole}
-                    </span>
-                  )}
-                  <span className="text-[10px] text-[var(--muted-foreground)]">
-                    {msg.timestamp}
-                  </span>
-                </div>
+        {error && <ApiErrorBanner error={error} />}
 
-                <div
-                  className={`p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
-                    isUser
-                      ? 'bg-[var(--blue)] text-white rounded-tr-xs shadow-xs'
-                      : 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-tl-xs shadow-xs'
-                  }`}
-                >
-                  <p className="whitespace-pre-line">{msg.text}</p>
-
-                  {/* Render Widget if message has analytics widget */}
-                  {msg.widget === 'analytics_chart' && (
-                    <AnalyticsChartWidget
-                      initialTab={msg.widgetData?.defaultTab || 'sales'}
-                      initialYear={msg.widgetData?.selectedYear || '2022'}
-                      theme={theme}
-                    />
-                  )}
-                </div>
-              </div>
+        {outbox.map((message) => (
+          <div key={message.localId} className="flex items-start gap-3 flex-row-reverse">
+            <div className="w-8 h-8 rounded-full flex items-center justify-center flex-none text-xs font-semibold bg-[var(--blue)] text-white">
+              {currentPersona.initials}
             </div>
-          );
-        })}
-        <div ref={messagesEndRef} />
+            <div className="max-w-[85%]">
+              <div className="flex items-center gap-2 mb-1 justify-end">
+                <span className="text-xs font-medium text-[var(--foreground)]">
+                  {currentPersona.full}
+                </span>
+                <span className="text-[10px] text-[var(--muted-foreground)]">{message.sentAt}</span>
+              </div>
+              <div className="p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed bg-[var(--blue)] text-white rounded-tr-xs shadow-xs">
+                <p className="whitespace-pre-line">{message.text}</p>
+              </div>
+              {message.requestId && (
+                <p className="text-[10px] text-[var(--muted-foreground)] mt-1 text-right mono">
+                  request {message.requestId}
+                </p>
+              )}
+              {message.error && (
+                <div className="mt-1">
+                  <ApiErrorBanner error={message.error} />
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {requests.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Hàng đợi request và run (dữ liệu thật)
+            </h3>
+            {requests.map((request) => {
+              const run = request.run_id ? runs[request.run_id] : undefined;
+              return (
+                <div
+                  key={request.request_id}
+                  className="p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mono text-[11px] text-[var(--muted-foreground)]">
+                      {request.request_id} · #{request.enqueue_sequence}
+                    </span>
+                    <span className="badge">{requestStatusLabel(request.status)}</span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[var(--muted-foreground)]">Agent đích:</span>
+                    <span className="mono">{request.target_agent_id}</span>
+                  </div>
+                  {run ? (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`status ${RUN_STATUS_TONE[run.status]}`}>
+                        <span className="dot" />
+                        <span>{RUN_STATUS_LABEL[run.status]}</span>
+                      </span>
+                      {run.wait_reason && <span>({WAIT_REASON_LABEL[run.wait_reason]})</span>}
+                      {run.output_refs.length > 0 && (
+                        <span className="text-[var(--muted-foreground)]">
+                          {run.output_refs.length} output_ref
+                        </span>
+                      )}
+                      {run.status === 'waiting_human' && run.wait_reason === 'approval' && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenApproval(run.run_id)}
+                          className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5 ml-auto"
+                        >
+                          <MorphIcon icon={ShieldCheck} size={13} />
+                          <span>Mở phiếu duyệt</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[var(--muted-foreground)]">
+                      Chưa có run: request mới chỉ nằm trong hàng đợi.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {polling && <ApiLoading label="Đang đọc lại trạng thái request/run…" />}
+        {pollExhausted && (
+          <div role="alert" className="text-[11px] text-[var(--amber)] flex items-center gap-2">
+            <span>
+              Đã dừng theo dõi vì chưa có trạng thái cuối sau nhiều lần đọc. Có thể worker chưa chạy.
+            </span>
+            <button type="button" className="btn ghost text-xs" onClick={onResumePolling}>
+              Tiếp tục theo dõi
+            </button>
+          </div>
+        )}
+
+        <div ref={feedEndRef} />
       </div>
 
-      {/* Quick Prompts Suggestions */}
-      <div className="px-4 py-2 bg-[var(--card)] border-t border-[var(--border)]/60 flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <span className="text-[11px] font-medium text-[var(--muted-foreground)] flex-none">
-          Gợi ý hỏi AI:
-        </span>
-        <button
-          type="button"
-          onClick={() => handleQuickPrompt('Cho tôi xem số liệu doanh thu và đơn hàng')}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--sidebar-accent)] border border-[var(--border)] transition-colors flex-none"
-        >
-          <MorphIcon icon={BarChart3} size={12} className="text-[var(--blue)]" />
-          <span>📊 Số liệu doanh thu & đơn hàng</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleQuickPrompt('Biểu đồ biến động doanh số qua các tháng')}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--sidebar-accent)] border border-[var(--border)] transition-colors flex-none"
-        >
-          <MorphIcon icon={TrendingUp} size={12} className="text-[var(--purple)]" />
-          <span>📈 Biến động doanh số</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleQuickPrompt('Thống kê hoạt động người dùng và các phiên làm việc')}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--sidebar-accent)] border border-[var(--border)] transition-colors flex-none"
-        >
-          <MorphIcon icon={Users} size={12} className="text-[var(--green)]" />
-          <span>👥 Hoạt động người dùng</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleQuickPrompt('Tổng quan các chỉ số KPI hiệu suất của đội ngũ')}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--sidebar-accent)] border border-[var(--border)] transition-colors flex-none"
-        >
-          <MorphIcon icon={CheckCircle2} size={12} className="text-[var(--amber)]" />
-          <span>📌 Tổng quan KPI</span>
-        </button>
-      </div>
-
-      {/* Input Composer Box */}
       <form
         onSubmit={handleSubmit}
         className="p-3 bg-[var(--sidebar)] border-t border-[var(--border)] flex items-center gap-2"
@@ -210,20 +231,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <input
             type="text"
             value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            placeholder={t(
-              'conversation.placeholder',
-              'Hỏi bất kỳ điều gì hoặc yêu cầu phân tích số liệu (ví dụ: "Cho tôi xem biểu đồ doanh số")…'
-            )}
+            onChange={(event) => setInputValue(event.target.value)}
+            aria-label={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử…')}
+            placeholder={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử…')}
             className="w-full pl-3.5 pr-10 py-2.5 text-xs sm:text-sm bg-[var(--background)] border border-[var(--border)] rounded-lg text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none focus:ring-1 focus:ring-[var(--blue)] focus:border-[var(--blue)] transition-colors"
           />
         </div>
         <button
           type="submit"
-          disabled={!inputValue.trim()}
+          disabled={!inputValue.trim() || sending}
           className="px-4 py-2.5 bg-[var(--blue)] text-white text-xs font-semibold rounded-lg hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 flex-none shadow-xs"
         >
-          <span>{t('conversation.send', 'Gửi')}</span>
+          <span>{sending ? 'Đang gửi…' : t('conversation.send', 'Gửi')}</span>
           <MorphIcon icon={Send} size={14} />
         </button>
       </form>
