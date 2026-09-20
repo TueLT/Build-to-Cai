@@ -93,6 +93,9 @@ MUTATIONS = [
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
 IMPLEMENTED = {
+    ("get", "/api/v1/conversations"),
+    ("get", "/api/v1/conversations/{conversation_id}/messages"),
+    ("post", "/api/v1/runs/{run_id}/replies"),
     ("post", "/api/v1/conversations"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),

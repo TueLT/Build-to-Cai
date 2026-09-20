@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Engine, func, select, tuple_, update
 
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
@@ -28,10 +28,12 @@ from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
 from persistence.queue import IdempotencyConflict, TurnQueue
+from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlreadyAnswered
 from persistence.schema import (
     assignments,
     conversations,
     effects,
+    messages,
     notifications,
     proposals,
     receipts,
@@ -39,6 +41,7 @@ from persistence.schema import (
     tasks,
     turn_requests,
 )
+from task_services.pagination import Page, decode_cursor, paginate
 
 
 class Denied(Exception):
@@ -75,6 +78,7 @@ class PlatformServices:
         queue: TurnQueue | None = None,
         approvals: PgApprovalStore | None = None,
         identities: PgIdentityStore | None = None,
+        replies: RunReplyStore | None = None,
     ) -> None:
         self._engine = engine
         self._policies = policies
@@ -82,6 +86,7 @@ class PlatformServices:
         self.queue = queue or TurnQueue(engine)
         self.approvals = approvals or PgApprovalStore(engine)
         self.identities = identities or PgIdentityStore(engine)
+        self.replies = replies or RunReplyStore(engine)
 
     # --- Authorization ---
 
@@ -118,6 +123,76 @@ class PlatformServices:
             raise Denied(reason)
 
     # --- Conversations và message ---
+
+    CONVERSATION_CURSOR = "conversations"
+    MESSAGE_CURSOR = "messages"
+
+    def list_conversations(
+        self, verified_user_id: str, *, cursor: str | None = None, limit: int | None = None
+    ) -> Page:
+        """Chỉ trả conversation viewer là thành viên; mới nhất trước.
+
+        Thành viên hiện tại chỉ có người tạo (schema chưa có bảng participant), nên membership
+        là `created_by`. Không lộ conversation của người khác kể cả khi viewer có grant rộng.
+        """
+        context = self.viewer(verified_user_id)
+        self._authorize(context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, verified_user_id)
+        statement = select(conversations).where(
+            conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
+        )
+        key = decode_cursor(self.CONVERSATION_CURSOR, cursor)
+        if key:
+            statement = statement.where(
+                tuple_(conversations.c.created_at, conversations.c.conversation_id)
+                < (datetime.fromisoformat(key["created_at"]), key["conversation_id"])
+            )
+        statement = statement.order_by(
+            conversations.c.created_at.desc(), conversations.c.conversation_id.desc()
+        )
+        if limit is not None:
+            statement = statement.limit(limit + 1)  # đọc dư 1 dòng để biết còn trang sau
+        with self._engine.connect() as conn:
+            rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+        return paginate(
+            rows,
+            limit=limit,
+            kind=self.CONVERSATION_CURSOR,
+            key_of=lambda row: {
+                "created_at": row["created_at"].isoformat(),
+                "conversation_id": row["conversation_id"],
+            },
+        )
+
+    def list_messages(
+        self,
+        verified_user_id: str,
+        *,
+        conversation_id: str,
+        after_sequence: int | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> Page:
+        """History của conversation theo quyền; `after_sequence` và cursor cùng chặn dưới sequence."""
+        context = self.viewer(verified_user_id)
+        self._read_conversation(context, verified_user_id, conversation_id)
+        key = decode_cursor(self.MESSAGE_CURSOR, cursor)
+        lower_bounds = [value for value in (after_sequence, key.get("sequence")) if value is not None]
+        statement = select(messages).where(
+            messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id
+        )
+        if lower_bounds:
+            statement = statement.where(messages.c.sequence > max(lower_bounds))
+        statement = statement.order_by(messages.c.sequence)
+        if limit is not None:
+            statement = statement.limit(limit + 1)
+        with self._engine.connect() as conn:
+            rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+        return paginate(
+            rows,
+            limit=limit,
+            kind=self.MESSAGE_CURSOR,
+            key_of=lambda row: {"sequence": row["sequence"]},
+        )
 
     def create_conversation(self, verified_user_id: str, *, target_agent_id: str) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
@@ -196,6 +271,73 @@ class PlatformServices:
             ).scalars()
             run["child_refs"] = list(children)
         return run
+
+    def reply_to_run(
+        self,
+        verified_user_id: str,
+        *,
+        run_id: str,
+        wait_id: str,
+        wait_revision: int,
+        text: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Ghi human reply cho đúng input wait đang mở; không resume run.
+
+        Resume là việc của worker (Spec 003 §5: lưu reply trước wakeup), giống cách
+        `decide` chỉ ghi decision. API không chạy execution.
+        """
+        context = self.viewer(verified_user_id)
+        run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
+        # Người được hỏi là người khởi tạo run; quyền đọc conversation không kéo theo quyền trả lời.
+        self._require_member(run["initiator_id"] == verified_user_id, "run_not_initiator")
+        # Reply là effect nên phải bind với đúng nội dung được ghi (Spec 005 §3).
+        digest = proposal_content_digest(
+            action="run.reply",
+            recipient_ref=run_id,
+            canonical_payload={"wait_id": wait_id, "wait_revision": wait_revision, "text": text},
+        )
+        self._authorize(
+            context,
+            Action.REQUEST_REPLY,
+            ResourceType.REQUEST,
+            run["initiator_id"],
+            payload_digest=digest,
+        )
+        # Endpoint này chỉ phục vụ input wait; approval có endpoint và binding riêng (Spec 004 §2).
+        if run["status"] != "waiting_human" or run["wait_reason"] != "input":
+            raise Conflict(
+                f"run không chờ input (status={run['status']}, wait_reason={run['wait_reason']})"
+            )
+        if (run["wait_id"], run["wait_revision"]) != (wait_id, wait_revision):
+            raise Conflict("wait_id/wait_revision không khớp wait hiện tại của run")
+        if run["conversation_id"] is None:
+            raise Conflict("run không thuộc conversation nào nên chưa nhận được reply")
+        correlation_id = uuid.uuid4().hex
+        try:
+            result = self.replies.record(
+                org_id=context.org_id,
+                run_id=run_id,
+                conversation_id=run["conversation_id"],
+                actor_id=verified_user_id,
+                wait_id=wait_id,
+                wait_revision=wait_revision,
+                text_body=text,
+                idempotency_key=idempotency_key,
+                payload_digest=digest,
+                correlation_id=correlation_id,
+            )
+        except WaitAlreadyAnswered as exc:
+            raise Conflict("wait này đã có reply") from exc
+        except ReplyIdempotencyConflict as exc:
+            raise Conflict("idempotency_key đã dùng với payload khác") from exc
+        return {
+            "run_id": run_id,
+            "wait_id": wait_id,
+            "wait_revision": wait_revision,
+            "message_id": result.message_id,
+            "correlation_id": correlation_id,
+        }
 
     def get_task(self, verified_user_id: str, *, task_id: str) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
@@ -387,6 +529,17 @@ class PlatformServices:
 
     def _conversation(self, org_id: str, conversation_id: str) -> dict[str, Any]:
         return self._row(conversations, conversations.c.conversation_id == conversation_id, org_id=org_id)
+
+    def _read_conversation(
+        self, context: ExecutionContext, verified_user_id: str, conversation_id: str
+    ) -> dict[str, Any]:
+        """Hai tầng kiểm cho đọc history: thành viên của record + grant `conversation.read`."""
+        conversation = self._conversation(context.org_id, conversation_id)
+        self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self._authorize(
+            context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, conversation["created_by"]
+        )
+        return conversation
 
     def _row(self, table, condition, org_id: str | None = None) -> dict[str, Any]:
         with self._engine.connect() as conn:

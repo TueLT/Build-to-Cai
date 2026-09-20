@@ -31,6 +31,11 @@ def not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "not_found", "Không tìm thấy resource.")
 
 
+def invalid_cursor() -> ApiError:
+    """Cursor hỏng/không thuộc danh sách này: lỗi schema của request, không phải deny."""
+    return ApiError(422, "invalid_cursor", "Cursor không hợp lệ cho danh sách này.")
+
+
 def conflict(message: str) -> ApiError:
     return ApiError(status.HTTP_409_CONFLICT, "conflict", message)
 
