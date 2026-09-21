@@ -145,3 +145,11 @@ Nguồn duyệt đã ghi ở đầu file; checkbox không thay field review ho�
 - T08: Project Lead duyệt đưa thông số vào config. Đã thêm validation, pagination default 50/max 100, environment cho FE polling hiện tại; xem [ADR 007](docs/decisions/007-runtime-demo-config.md). SSE frontend/reconnect, audit/lease/queue limits vẫn là phần riêng chưa hoàn tất.
 - T04: đồng ý bộ demo theo đề xuất; users/grants giữ trong config để sửa. Tài khoản vận hành có grant đọc conversation; negative account không grant. Chưa coi model enterprise/group-chat/SSO là đã chốt; câu “nhưng vẫn để” còn cần người dùng nói rõ nếu có điều kiện bổ sung.
 - T05 và T01/T02: vẫn pending, không áp dụng số liệu hay lựa chọn tenant/site/SSO từ proposal.
+
+## Cập nhật 21/09 — F03 tối ưu list task, evidence UI và task status
+
+- GET /api/v1/tasks đẩy membership (requester/assignee) + cursor vào SQL kèm 2 index (migration 0009); policy và source.read vẫn thẩm định từng row của trang, đúng ghi chú ADR 007 "cần tối ưu query khi tăng dữ liệu". Cursor giữ format/kind cũ; requests/notifications vẫn phân trang sau lọc quyền.
+- FE ngừng kéo toàn bộ trang mỗi lần SSE bump: `listTasksPage` đọc một trang (default 50/max 100), nút "Tải thêm" theo `next_cursor`. Badge số task chỉ đếm trên trang đã load.
+- `TaskDetailPanel` (UI nội dung bàn giao đã duyệt + source refs) được mount vào Inspector; 403/409 hiển thị trạng thái riêng thay vì lỗi kỹ thuật.
+- Producer `task.status_changed`: root run (có `task_id`, không phải child) điều phối task theo P03.9 trong cùng transaction qua `PgRunStore.update` + outbox. Task HR không có run nên giữ `open` (demo dừng ở đó); hiện chưa có loại task nào khác nên trigger tự nhiên chờ investigation task (P01.6).
+- Chi tiết: docs/implementation/tasks-tab-list-and-status.md. Chưa đụng: T01–T05, contract API, POST /tasks (không tồn tại), requests/notifications lists.
