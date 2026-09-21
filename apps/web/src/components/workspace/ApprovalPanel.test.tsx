@@ -52,6 +52,20 @@ function routes(url: string, init?: RequestInit): Response | undefined {
 }
 
 describe('Màn duyệt', () => {
+  it.each(['approved', 'rejected', 'superseded'])('không cho gửi lại phiếu %s', async (status) => {
+    stubFetch(url => url.includes('/approvals/') ? jsonResponse({ ...APPROVAL, status }) : undefined);
+    render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
+    await screen.findByLabelText('canonical payload');
+    expect(screen.queryByRole('button', { name: 'Gửi quyết định' })).not.toBeInTheDocument();
+  });
+
+  it('không cho gửi phiếu hết hạn', async () => {
+    stubFetch(url => url.includes('/approvals/') ? jsonResponse({ ...APPROVAL, expires_at: '2000-01-01T00:00:00Z' }) : undefined);
+    render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
+    await screen.findByLabelText('canonical payload');
+    expect(screen.queryByRole('button', { name: 'Gửi quyết định' })).not.toBeInTheDocument();
+  });
+
   it('hiển thị canonical payload đầy đủ, recipient, revision, digest và hạn duyệt', async () => {
     stubFetch(routes);
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);

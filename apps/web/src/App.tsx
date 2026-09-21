@@ -5,6 +5,7 @@ import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
   ApiError,
   NotificationView,
+  POLL_INTERVAL_MS,
   TaskView,
   getTask,
   listNotifications,
@@ -93,13 +94,13 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
   // --- Dữ liệu thật ---
   const tasksResource = useApiResource(
     (signal) => listTasks({ devUser, signal }),
-    [devUser]
+    [devUser], POLL_INTERVAL_MS
   );
   const tasks: TaskView[] = tasksResource.data?.items ?? [];
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser]
+    [devUser], POLL_INTERVAL_MS
   );
   const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
 

@@ -1,5 +1,9 @@
 # Hướng dẫn cho AI coding agent
 
+## Ưu tiên delivery — 21/09/2026
+
+Project Lead không yêu cầu đầu tư CI trong giai đoạn này; ưu tiên CD/redeploy khi update sau khi chốt deployment provider. Vẫn kiểm chứng trực tiếp flow thay đổi. Không tự thêm CI gate hoặc coi quyết định này là bỏ kiểm tra quyền/dữ liệu. PR #17/#18 đã được Project Lead yêu cầu merge; flow kế tiếp xem `docs/implementation/approval-handoff-flow.md`. SSE FE, real SharePoint/RAG và audit DB vẫn chưa hoàn tất.
+
 Repo cAI đang ở giai đoạn chuẩn bị. Hướng kỹ thuật tuần 1 đã được Project Lead duyệt trong docs/decisions/004-week1-contract-alignment.md; phần ngoài quyết định và thông số còn mở vẫn chờ review. Không hiểu việc tồn tại một tài liệu hoặc template là đã được phép triển khai toàn bộ nội dung.
 
 ## Trước khi thực hiện task

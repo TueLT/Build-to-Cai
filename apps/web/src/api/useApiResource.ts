@@ -16,7 +16,8 @@ export interface ApiResource<T> {
 
 export function useApiResource<T>(
   loader: (signal: AbortSignal) => Promise<T>,
-  deps: readonly unknown[]
+  deps: readonly unknown[],
+  refreshIntervalMs?: number
 ): ApiResource<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -29,14 +30,16 @@ export function useApiResource<T>(
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    let timer = 0;
     setLoading(true);
     setError(null);
 
-    loaderRef
+    const load = () => loaderRef
       .current(controller.signal)
       .then((result) => {
         if (!active) return;
         setData(result);
+        setError(null);
         setLoading(false);
       })
       .catch((cause: unknown) => {
@@ -44,13 +47,19 @@ export function useApiResource<T>(
         setData(null);
         setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
         setLoading(false);
+      })
+      .finally(() => {
+        // Chờ request hoàn tất rồi mới lên lịch; không chồng request khi API chậm.
+        if (active && refreshIntervalMs) timer = window.setTimeout(load, refreshIntervalMs);
       });
+    void load();
 
     return () => {
       active = false;
       controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [...deps, attempt]);
+  }, [...deps, attempt, refreshIntervalMs]);
 
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   return { data, error, loading, reload };
