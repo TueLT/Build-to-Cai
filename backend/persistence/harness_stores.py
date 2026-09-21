@@ -6,7 +6,8 @@ from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
-from persistence.schema import assignments, runs
+from persistence.schema import assignments, conversations, messages, runs
+from persistence.outbox import append_event
 
 # RunRecord.scope_ref ↔ cột execution_scope_ref; các field khác trùng tên cột.
 _RUN_FIELD_TO_COLUMN = {"scope_ref": "execution_scope_ref"}
@@ -43,7 +44,7 @@ class PgRunStore:
             raise KeyError(run_id)
         return _run_record(row)
 
-    def update(self, run_id: str, *, expected_status: set[str] | None = None, **changes: Any) -> RunRecord | None:
+    def update(self, run_id: str, *, expected_status: set[str] | None = None, expected_wait: tuple[str, int] | None = None, **changes: Any) -> RunRecord | None:
         """Compare-and-set trong một câu UPDATE; trả None nếu status không nằm trong expected_status."""
         statement = (
             update(runs)
@@ -52,13 +53,89 @@ class PgRunStore:
         )
         if expected_status is not None:
             statement = statement.where(runs.c.status.in_(sorted(expected_status)))
+        if expected_wait is not None:
+            statement = statement.where(runs.c.wait_id == expected_wait[0], runs.c.wait_revision == expected_wait[1])
         with self._engine.begin() as conn:
             row = conn.execute(statement.returning(runs)).one_or_none()
+            if row is not None and row.conversation_id and row.parent_run_id is None:
+                self._publish_message(conn, row)
+                append_event(
+                    conn, org_id=row.org_id, aggregate_type="run", aggregate_id=row.run_id,
+                    aggregate_version=row.version, event_type="run.status_changed",
+                    payload={"run_id": row.run_id, "version": row.version, "status": row.status,
+                             "wait_reason": row.wait_reason if row.status == "waiting_human" else None},
+                    audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id,
+                )
         if row is None:
             if expected_status is None:
                 raise KeyError(run_id)
             return None
         return _run_record(row)
+
+
+    @staticmethod
+    def _publish_message(conn, row) -> None:
+        """Message hiển thị và trạng thái run commit cùng transaction; replay không ghi trùng.
+
+        Chỉ publish root run. Kết quả child thuộc context nội bộ, không tự công bố vào chat.
+        """
+        output = row.output or {}
+        if row.status == "succeeded":
+            body = output.get("summary")
+            if output.get("handoff") == "transferred":
+                body = "Đã chuyển việc và gửi thông báo cho người nhận."
+            elif output.get("handoff") == "not_transferred":
+                body = "Đã ghi nhận từ chối. Không chuyển việc."
+            report = output.get("report")
+            if report:
+                parts = [body] if body else []
+                parts += [item["statement"] for item in report.get("observations", [])]
+                parts += ["Giả thuyết: " + item["statement"] for item in report.get("hypotheses", [])]
+                parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
+                body = "\n".join(parts)
+            key = "final"
+        elif row.status == "waiting_human" and row.wait_reason == "input":
+            body = output.get("question")
+            key = f"wait:{row.wait_id}:{row.wait_revision}"
+        else:
+            return
+        if not body:
+            return
+        message_id = f"msg:{row.run_id}:{key}"
+        conn.execute(select(conversations.c.conversation_id).where(
+            conversations.c.org_id == row.org_id,
+            conversations.c.conversation_id == row.conversation_id,
+        ).with_for_update()).one()
+        if conn.execute(select(messages.c.message_id).where(messages.c.message_id == message_id)).first():
+            return
+        sequence = (conn.execute(select(func.max(messages.c.sequence)).where(
+            messages.c.org_id == row.org_id, messages.c.conversation_id == row.conversation_id,
+        )).scalar() or 0) + 1
+        # Mang lineage của kết quả con để lần đọc context sau có thể kiểm lại source access.
+        source_refs = {}
+        def collect(value):
+            if isinstance(value, dict):
+                if {"source_id", "provider", "connection_ref", "access_ref"} <= value.keys():
+                    source_refs[value["source_id"]] = value
+                else:
+                    for child in value.values():
+                        collect(child)
+            elif isinstance(value, list):
+                for child in value:
+                    collect(child)
+        for result in conn.execute(select(assignments.c.result).where(
+            assignments.c.org_id == row.org_id, assignments.c.parent_run_id == row.run_id,
+        )).scalars():
+            collect(result)
+        conn.execute(insert(messages).values(
+            message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
+            sequence=sequence, author_ref=row.agent_id, request_id=row.request_id,
+            run_id=row.run_id, text=body, source_refs=list(source_refs.values()),
+        ))
+        append_event(conn, org_id=row.org_id, aggregate_type="message", aggregate_id=message_id,
+            event_type="message.created",
+            payload={"conversation_id": row.conversation_id, "message_id": message_id, "sequence": sequence},
+            audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id)
 
 
 class PgAssignmentStore:

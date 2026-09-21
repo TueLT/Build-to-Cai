@@ -44,6 +44,8 @@ def policy_document():
     OUTSIDER có grant trên resource của chính mình nên vẫn không chạm được dữ liệu của OWNER.
     """
     grants = [
+        grant("g-owner-write", OWNER, "conversation.write", "conversation", OWNER),
+        grant("g-owner-request-read", OWNER, "request.read", "request", OWNER),
         grant("g-owner-execute", OWNER, "agent.execute", "agent", AGENT),
         grant("g-owner-conversation-read", OWNER, "conversation.read", "conversation", OWNER),
         grant("g-owner-request-reply", OWNER, "request.reply", "request", OWNER),

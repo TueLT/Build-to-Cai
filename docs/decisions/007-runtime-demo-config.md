@@ -1,6 +1,6 @@
 # ADR 007 — Config vận hành và tài khoản demo
 
-> 20/09/2026. Project Lead: “t08 ok cho vào config”, “t04 ok làm theo suggestion”; T05 và T01/T02 vẫn đang quyết định. Phần câu T04 “nhưng vẫn để” chưa đầy đủ: chỉ triển khai bộ demo đã đề xuất, giữ khả năng chỉnh config; không suy ra policy enterprise mới.
+> 20/09/2026. Project Lead: “t08 ok cho vào config”, “t04 ok làm theo suggestion”; T05 và T01/T02 vẫn đang quyết định. Project Lead sau đó làm rõ T04: đề xuất bộ tài khoản/agent và giữ cấu hình dễ thay đổi. Bộ agent theo dõi tin tức mới vẫn là đề xuất, không tự thêm vào task config.
 
 ## T08 đã triển khai
 

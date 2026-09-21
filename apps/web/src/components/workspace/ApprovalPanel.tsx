@@ -25,6 +25,7 @@ interface ApprovalPanelProps {
   /** Giá trị X-Dev-User đang chọn; đổi persona phải đọc lại phiếu bằng quyền mới. */
   devUser: string;
   onClose: () => void;
+  onAccepted?: (runId: string, revision: number) => void;
 }
 
 const CHOICES: { value: DecisionChoice; label: string; hint: string }[] = [
@@ -43,7 +44,7 @@ function formatDateTime(value: string): string {
  * rồi ghi quyết định kèm proposal_revision + expected_version. Sau khi duyệt, theo dõi
  * `GET /approvals/{id}/handoff?revision=` vì "approved" chưa có nghĩa là đã chuyển việc xong.
  */
-export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUser, onClose }) => {
+export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUser, onClose, onAccepted }) => {
   const approval = useApiResource(
     (signal) => getApproval(proposalId, { devUser, signal }),
     [proposalId, devUser]
@@ -85,6 +86,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         { devUser }
       );
       setReceipt(result);
+      onAccepted?.(view.run_id, view.revision);
       if (choice === 'approve') {
         setHandoffPolling(true);
         setHandoffExhausted(false);
@@ -97,7 +99,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     } finally {
       setSubmitting(false);
     }
-  }, [choice, comment, devUser, proposalId, view]);
+  }, [choice, comment, devUser, proposalId, view, onAccepted]);
 
   // Theo dõi handoff sau khi duyệt: pending/waiting_access chưa phải thành công (Spec 004 §3).
   useEffect(() => {

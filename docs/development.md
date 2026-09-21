@@ -1,6 +1,6 @@
 # Chạy scaffold local
 
-Scaffold hiện có trang React kiểm tra FastAPI, health endpoint và LangGraph smoke graph. Đây là nền tảng phát triển, chưa phải hero flow hoặc platform hoàn chỉnh.
+Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Hero flow và platform vẫn chưa hoàn chỉnh.
 
 ## Môi trường
 
@@ -41,7 +41,7 @@ npm run dev:web
 
 Vite proxy chuyển `/api` sang FastAPI nên chưa cần mở CORS. Có thể tạo `apps/web/.env.local` từ `.env.example` nếu cần đổi proxy target. Không đưa secret vào biến `VITE_*`. Dev/preview proxy không thay cấu hình routing của deployment thật.
 
-`/api/health` chỉ xác nhận API process sống; không xác nhận PostgreSQL, OpenAI, SharePoint hoặc RAG sẵn sàng. Scaffold không cần API key và không tự gọi dịch vụ bên ngoài. Chưa có endpoint nghiệp vụ; server local bind vào loopback.
+`/api/health` chỉ xác nhận API process sống; không xác nhận PostgreSQL, OpenAI, SharePoint hoặc RAG sẵn sàng. Health check không cần API key; worker xử lý chat cần OPENAI_API_KEY. Các endpoint nghiệp vụ cần PostgreSQL, policy và danh tính local/test; server local bind vào loopback.
 
 ## Kiểm tra
 

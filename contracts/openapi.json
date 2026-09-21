@@ -1611,6 +1611,18 @@
             "title": "Output Refs",
             "type": "array"
           },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
           "run_id": {
             "minLength": 1,
             "title": "Run Id",
@@ -1624,6 +1636,18 @@
             "title": "Version",
             "type": "integer"
           },
+          "wait_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Id"
+          },
           "wait_reason": {
             "anyOf": [
               {
@@ -1633,6 +1657,18 @@
                 "type": "null"
               }
             ]
+          },
+          "wait_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Revision"
           }
         },
         "required": [

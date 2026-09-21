@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
   ApiError,
+  Message,
   ConversationView as ConversationResource,
   RequestView,
   RunView,
@@ -24,6 +25,7 @@ export interface SentMessage {
   text: string;
   sentAt: string;
   requestId?: string;
+  messageId?: string;
   error?: ApiError | null;
 }
 
@@ -31,16 +33,19 @@ interface ConversationViewProps {
   conversation: ConversationResource | null;
   targetAgentId: string;
   onChangeTargetAgent: (agentId: string) => void;
+  history: Message[];
   outbox: SentMessage[];
   requests: RequestView[];
   runs: Record<string, RunView>;
   sending: boolean;
+  replyPending: boolean;
   error: ApiError | null;
   polling: boolean;
   pollExhausted: boolean;
   onResumePolling: () => void;
   onSendMessage: (text: string) => void;
-  onOpenApproval: (runId: string) => void;
+  onOpenApproval: (proposalId: string) => void;
+  onReply: (run: RunView, text: string) => void;
   currentPersona: Persona;
 }
 
@@ -48,16 +53,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
   targetAgentId,
   onChangeTargetAgent,
+  history,
   outbox,
   requests,
   runs,
   sending,
+  replyPending,
   error,
   polling,
   pollExhausted,
   onResumePolling,
   onSendMessage,
   onOpenApproval,
+  onReply,
   currentPersona,
 }) => {
   const { t } = useTranslation();
@@ -66,12 +74,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [outbox, requests, runs]);
+  }, [history, outbox, requests, runs]);
+
+  const inputWait = Object.values(runs).find(run => run.status === "waiting_human" && run.wait_reason === "input");
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!inputValue.trim() || sending) return;
-    onSendMessage(inputValue.trim());
+    if (!inputValue.trim() || sending || replyPending) return;
+    if (inputWait) onReply(inputWait, inputValue.trim());
+    else onSendMessage(inputValue.trim());
     setInputValue('');
   };
 
@@ -99,6 +110,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <select
             className="control"
             aria-label="Chọn agent đích"
+            disabled={Boolean(conversation) || sending}
             value={targetAgentId}
             onChange={(event) => onChangeTargetAgent(event.target.value)}
           >
@@ -112,16 +124,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
 
       <div className="flex-1 p-4 md:p-6 overflow-y-auto space-y-4 bg-[var(--background)]">
-        <div
-          role="note"
-          className="text-[11px] leading-relaxed text-[var(--muted-foreground)] border border-[var(--border)] rounded-lg p-2.5 bg-[var(--sidebar)]"
-        >
-          <span className="mono">GET /api/v1/conversations/&#123;id&#125;/messages</span> còn trả 501 nên
-          nội dung trả lời của agent chưa đọc được. Phần dưới chỉ hiển thị tiến trình thật của request và
-          run; không dựng nội dung trả lời giả.
-        </div>
+        {history.length === 0 && outbox.length === 0 && !polling && !error &&
+          <p className="text-sm text-[var(--muted-foreground)]">Gửi tin nhắn để bắt đầu hội thoại.</p>}
+        {history.map(message => (
+          <article key={message.message_id} className="space-y-1" aria-label={`Tin nhắn từ ${message.author_ref}`}>
+            <div className="text-xs text-[var(--muted-foreground)]">
+              {message.author_ref === currentPersona.id ? currentPersona.full : message.author_ref}
+              {' · '}{new Date(message.created_at).toLocaleString('vi-VN')}
+            </div>
+            <p className="p-3 rounded-lg bg-[var(--card)] text-sm whitespace-pre-wrap break-words">{message.text ?? 'Nội dung đính kèm'}</p>
+          </article>
+        ))}
 
-        {error && <ApiErrorBanner error={error} />}
+        {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
 
         {outbox.map((message) => (
           <div key={message.localId} className="flex items-start gap-3 flex-row-reverse">
@@ -186,10 +201,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                           {run.output_refs.length} output_ref
                         </span>
                       )}
-                      {run.status === 'waiting_human' && run.wait_reason === 'approval' && (
+                      {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id && (
                         <button
                           type="button"
-                          onClick={() => onOpenApproval(run.run_id)}
+                          onClick={() => onOpenApproval(run.proposal_id!)}
                           className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5 ml-auto"
                         >
                           <MorphIcon icon={ShieldCheck} size={13} />
@@ -223,6 +238,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <div ref={feedEndRef} />
       </div>
 
+      {inputWait && <p role="status" className="px-4 py-2 text-sm bg-[var(--amber-soft)] text-[var(--foreground)]">
+        {replyPending ? "Đã nhận câu trả lời. Đang chờ agent tiếp tục…" : "Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ."}
+      </p>}
       <form
         onSubmit={handleSubmit}
         className="p-3 bg-[var(--sidebar)] border-t border-[var(--border)] flex items-center gap-2"
@@ -239,10 +257,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </div>
         <button
           type="submit"
-          disabled={!inputValue.trim() || sending}
+          disabled={!inputValue.trim() || sending || replyPending}
           className="px-4 py-2.5 bg-[var(--blue)] text-white text-xs font-semibold rounded-lg hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 flex-none shadow-xs"
         >
-          <span>{sending ? 'Đang gửi…' : t('conversation.send', 'Gửi')}</span>
+          <span>{sending ? 'Đang gửi…' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}</span>
           <MorphIcon icon={Send} size={14} />
         </button>
       </form>
