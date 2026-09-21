@@ -26,5 +26,6 @@ NOTES-*.md
 .local/
 .codex/
 .claude/
+.zcode/
 .DS_Store
 Thumbs.db
