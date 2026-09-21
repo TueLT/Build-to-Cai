@@ -4,8 +4,22 @@ import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { AnalyticsChartWidget } from './AnalyticsChartWidget';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
-import { Sparkles, ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
+import { ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+
+// Widget số liệu là mock, chưa nối analytics thật: chỉ hiện khi câu hỏi có vẻ liên quan số liệu,
+// tránh gây hiểu nhầm là biểu đồ luôn phản ánh nội dung đang hỏi.
+const DATA_QUERY_KEYWORDS = [
+  'số liệu', 'doanh số', 'doanh thu', 'chỉ số', 'thống kê', 'biểu đồ',
+  'báo cáo', 'phân tích', 'kpi', 'metric', 'dashboard', 'revenue',
+  'sales', 'analytics', 'report', 'chart',
+];
+
+function isDataQuery(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return false;
+  return DATA_QUERY_KEYWORDS.some((keyword) => normalized.includes(keyword));
+}
 
 interface WorkspaceViewProps {
   /** Task thật từ GET /api/v1/tasks. */
@@ -63,16 +77,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase flex items-center gap-2">
-              <span>Việc cần xử lý</span>
+              <span>Nhiệm vụ</span>
             </h2>
           </div>
 
           <button
             type="button"
             onClick={onViewAllTasks}
-            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 transition-colors"
+            className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1 transition-colors"
           >
-            <span>Xem tất cả công việc</span>
+            <span>Xem tất cả</span>
             <MorphIcon icon={ArrowRight} size={13} />
           </button>
         </div>
@@ -129,11 +143,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   <MorphIcon icon={CheckCircle2} size={20} />
                 </div>
                 <strong className="text-sm font-semibold text-[var(--foreground)]">
-                  Không có task nào đang chờ
+                  Không có công việc cần xử lý.
                 </strong>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  API không trả task nào ở trạng thái chờ cho danh tính hiện tại.
-                </p>
               </div>
             )}
           </div>
@@ -141,37 +152,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       </div>
 
       {/* Widget số liệu: giữ nguyên giao diện mockup, chưa có route analytics nên dữ liệu là mô phỏng. */}
-      <div className="w-full max-w-5xl flex flex-col space-y-2">
-        <div className="flex items-center gap-2 px-1">
-          <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
-            Biểu đồ số liệu
-          </h2>
+      {isDataQuery(promptText) && (
+        <div className="w-full max-w-5xl flex flex-col space-y-2">
+          <div className="flex items-center gap-2 px-1">
+            <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
+              Biểu đồ số liệu
+            </h2>
+          </div>
+          <AnalyticsChartWidget theme={theme} />
         </div>
-        <AnalyticsChartWidget theme={theme} />
-      </div>
+      )}
 
       <div className="w-full max-w-5xl flex flex-col space-y-2.5 pt-1">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs no-scrollbar">
-          <span className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase flex items-center gap-1 flex-none">
-            <MorphIcon icon={Sparkles} size={13} className="text-blue-500" />
-            Gợi ý:
-          </span>
-          {[
-            'Số tài xế không hoạt động tuần này thế nào?',
-            'Tổng hợp bằng chứng cho biến động tuần qua',
-          ].map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              onClick={() => onAssignWork(suggestion)}
-              disabled={sending}
-              className="px-3 py-1 rounded-full text-xs font-medium bg-slate-100 hover:bg-blue-50 hover:text-blue-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[var(--foreground)] border border-slate-200/80 dark:border-zinc-700/80 transition-all flex-none disabled:opacity-40"
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-
         <form
           onSubmit={handleSubmit}
           className="w-full rounded-2xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] shadow-md p-2 sm:p-2.5 flex items-center gap-2 focus-within:ring-2 focus-within:ring-blue-500/40 transition-all"

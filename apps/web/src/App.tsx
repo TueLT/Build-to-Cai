@@ -117,12 +117,18 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
+  // Đổi trang thì tự đóng Inspector — panel bên phải không nên "dính" sang tab khác.
+  const changePage = useCallback((page: NavPage) => {
+    setCurrentPage(page);
+    setIsInspectorOpen(false);
+  }, []);
+
   const handleAssignWork = useCallback(
     (prompt: string) => {
-      setCurrentPage('conversation');
+      changePage('conversation');
       void sendMessage(prompt);
     },
-    [sendMessage]
+    [sendMessage, changePage]
   );
 
   const [notificationActionError, setNotificationActionError] = useState<ApiError | null>(null);
@@ -148,9 +154,9 @@ function WorkspaceApp({
       const page = await listConversations({ devUser });
       const item = page.items.find(item => item.conversation_id === id);
       if (!item) throw new ApiError(404, { message: 'Không tìm thấy hội thoại được phép truy cập.' });
-      chat.openConversation(item); setCurrentPage('conversation'); conversationsResource.reload();
+      chat.openConversation(item); changePage('conversation'); conversationsResource.reload();
     } catch (cause) { setNotificationActionError(toApiError(cause)); }
-  }, [devUser, chat.openConversation, conversationsResource.reload]);
+  }, [devUser, chat.openConversation, conversationsResource.reload, changePage]);
 
   const handleOpenNotificationTarget = useCallback(
     (notification: NotificationView) => {
@@ -165,11 +171,11 @@ function WorkspaceApp({
       // kind "task.assigned" trỏ tới task_id; mở bảng task để đọc bằng quyền hiện tại.
       const target = tasks.find((task) => task.task_id === notification.target_ref) ?? null;
       setSelectedTask(target);
-      setCurrentPage('tasks');
+      changePage('tasks');
       setIsInspectorOpen(true);
       if (!target) tasksResource.reload();
     },
-    [tasks, tasksResource, openConversationById]
+    [tasks, tasksResource, openConversationById, changePage]
   );
 
   const toggleTheme = () => {
@@ -212,7 +218,7 @@ function WorkspaceApp({
       {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Không được phép mở luồng cập nhật. <button type="button" className="underline" onClick={stream.retry}>Thử lại</button></div>}
       <Sidebar
         currentPage={currentPage}
-        onSelectPage={setCurrentPage}
+        onSelectPage={changePage}
         currentPersona={currentPersona}
         onSelectPersona={setDevUser}
         onLogout={onLogout}
@@ -223,8 +229,8 @@ function WorkspaceApp({
         conversationsLoading={conversationsResource.loading}
         conversationsError={conversationsResource.error}
         onReloadConversations={conversationsResource.reload}
-        onNewConversation={() => { chat.openConversation(null); setCurrentPage('conversation'); }}
-        onSelectConversation={item => { chat.openConversation(item); setCurrentPage('conversation'); }}
+        onNewConversation={() => { chat.openConversation(null); changePage('conversation'); }}
+        onSelectConversation={item => { chat.openConversation(item); changePage('conversation'); }}
       />
 
       <div className="app-body">
@@ -240,7 +246,7 @@ function WorkspaceApp({
           onReloadNotifications={notificationsResource.reload}
           onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
           onOpenNotificationTarget={handleOpenNotificationTarget}
-          onViewAllTasks={() => setCurrentPage('tasks')}
+          onViewAllTasks={() => changePage('tasks')}
         />
 
         <div className="workspace-container">
@@ -263,7 +269,7 @@ function WorkspaceApp({
                 sending={sending}
                 onSelectAgent={handleSelectAgent}
                 onSelectTask={handleSelectTask}
-                onViewAllTasks={() => setCurrentPage('tasks')}
+                onViewAllTasks={() => changePage('tasks')}
                 onAssignWork={handleAssignWork}
               />
             )}
