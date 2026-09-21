@@ -1,10 +1,11 @@
 # ADR 008 — Google Drive/Docs/Sheets thay SharePoint làm demo source
 
-- Trạng thái: Proposed — chờ Project Lead duyệt
+- Trạng thái: Accepted
 - Ngày soạn: 21/09/2026
 - Decision owner: Project Lead
-- Quyết định trong hội thoại: đã xác nhận hướng Google thay SharePoint; văn bản này chưa được duyệt
-- Người/ngày phê duyệt: chưa có
+- Quyết định trong hội thoại: đã xác nhận hướng Google thay SharePoint
+- Người/ngày phê duyệt: Project Lead, 21/09/2026, trong hội thoại
+- Đã duyệt tường minh ba mục: đổi chủ thể F22 (SharePoint → Google), supersede ADR 002, và thêm giá trị `"google"` vào `SourceRef.provider`. Các mục khác trong "Phạm vi còn mở" vẫn chưa chốt.
 - Spec liên quan: [002](../specs/002-gsm-week1.md), [006](../specs/006-demo-data.md), [ADR 002](002-sharepoint-rag.md), [ADR 005](005-persistence-and-rag-stack.md), [todo T05/T06](../../todo.md)
 - Runbook kèm theo: [Google Workspace setup](../guides/google-workspace-setup.md)
 
@@ -171,9 +172,6 @@ A03 ([Spec 002](../specs/002-gsm-week1.md) dòng 52) được **mở khóa** khi
 
 | Câu hỏi | Ai quyết |
 | --- | --- |
-| Duyệt đổi chủ thể F22 (SharePoint → Google) | Project Lead |
-| Duyệt supersede ADR 002 | Project Lead |
-| Mở `SourceRef.provider` thêm giá trị `"google"` | Project Lead (thay đổi contract, Spec 006 §2) |
 | Chốt scope: `drive.readonly` (restricted) hay tổ hợp hẹp hơn | Project Lead + DEVOPS; xem đánh đổi trong [runbook](../guides/google-workspace-setup.md) |
 | Chốt giá trị T06 (parser, chunking, embedding model, dimension) | AI + Project Lead |
 | Chọn cách xử lý lệch quyền: đồng bộ lại / TTL / kiểm lại lúc đọc | Project Lead (ảnh hưởng chi phí retrieval) |
