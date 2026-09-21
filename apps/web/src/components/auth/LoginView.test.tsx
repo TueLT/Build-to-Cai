@@ -42,6 +42,24 @@ describe('LoginView', () => {
     expect(usernameInput).toHaveFocus();
   });
 
+  it.each(['user-van-hanh', 'user-nhan-luc'])('chọn demo %s mà không cần nhập form', principalId => {
+    const { onSuccess } = renderLogin();
+    const enterDemo = screen.getByRole('button', { name: 'Vào bằng tài khoản demo' });
+    expect(enterDemo).toBeDisabled();
+    fireEvent.click(enterDemo);
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Chọn tài khoản demo để test' }), {
+      target: { value: principalId },
+    });
+    fireEvent.click(enterDemo);
+
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(principalId);
+    expect(screen.getByLabelText('Tên đăng nhập')).toHaveValue('');
+    expect(screen.getByLabelText('Mật khẩu')).toHaveValue('');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('báo lỗi khi mật khẩu ngắn hơn 6 ký tự', () => {
     const { onSuccess } = renderLogin();
     submitForm('user-van-hanh', 'abc');

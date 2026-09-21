@@ -60,6 +60,13 @@ export const en: Translations = {
     submit: 'Sign in',
     or: 'or',
     google: 'Sign in with Google',
+    demoAccount: 'Choose a demo account to test',
+    demoPlaceholder: 'Choose an account…',
+    demoEnter: 'Continue with demo account',
+    demoNames: {
+      'user-van-hanh': 'Operations',
+      'user-nhan-luc': 'Human Resources',
+    },
     errorUsernameRequired: 'Please enter a username',
     errorPasswordTooShort: 'Password must be at least 6 characters',
     errorInvalidCredentials: 'Incorrect username or password',

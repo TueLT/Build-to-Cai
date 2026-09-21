@@ -36,12 +36,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
   const { t } = useTranslation();
   const usernameId = useId();
   const passwordId = useId();
+  const demoAccountId = useId();
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [demoAccount, setDemoAccount] = useState<PersonaId | ''>('');
   const [error, setError] = useState<{ field: ErrorField; message: string } | null>(null);
 
   const fail = (field: ErrorField, message: string) => {
@@ -166,6 +168,33 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           <GoogleMark />
           {t('auth.google', 'Đăng nhập với Google')}
         </button>
+
+        <div className="mt-5 pt-4 border-t border-[var(--border)]">
+          <label htmlFor={demoAccountId} className="block mb-2 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]">
+            {t('auth.demoAccount', 'Chọn tài khoản demo để test')}
+          </label>
+          <select
+            id={demoAccountId}
+            value={demoAccount}
+            onChange={event => setDemoAccount(event.target.value as PersonaId | '')}
+            className="w-full h-[38px] px-2.5 rounded-[var(--radius-md)] bg-[var(--background)] text-[var(--foreground)] border border-[var(--input)] focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+          >
+            <option value="">{t('auth.demoPlaceholder', 'Chọn một tài khoản…')}</option>
+            {Object.values(DEV_PERSONAS).map(persona => (
+              <option key={persona.id} value={persona.id}>
+                {t(`auth.demoNames.${persona.id}`)} — {persona.id}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn block mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={!demoAccount}
+            onClick={() => { if (demoAccount) onSuccess(demoAccount); }}
+          >
+            {t('auth.demoEnter', 'Vào bằng tài khoản demo')}
+          </button>
+        </div>
 
         <div
           role="note"

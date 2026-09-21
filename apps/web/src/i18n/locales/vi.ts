@@ -58,6 +58,13 @@ export const vi = {
     submit: 'Đăng nhập',
     or: 'hoặc',
     google: 'Đăng nhập với Google',
+    demoAccount: 'Chọn tài khoản demo để test',
+    demoPlaceholder: 'Chọn một tài khoản…',
+    demoEnter: 'Vào bằng tài khoản demo',
+    demoNames: {
+      'user-van-hanh': 'Vận hành',
+      'user-nhan-luc': 'Nhân lực',
+    },
     errorUsernameRequired: 'Vui lòng nhập tên đăng nhập',
     errorPasswordTooShort: 'Mật khẩu tối thiểu 6 ký tự',
     errorInvalidCredentials: 'Tên đăng nhập hoặc mật khẩu không đúng',
@@ -128,6 +135,13 @@ export interface Translations {
     submit: string;
     or: string;
     google: string;
+    demoAccount: string;
+    demoPlaceholder: string;
+    demoEnter: string;
+    demoNames: {
+      'user-van-hanh': string;
+      'user-nhan-luc': string;
+    };
     errorUsernameRequired: string;
     errorPasswordTooShort: string;
     errorInvalidCredentials: string;

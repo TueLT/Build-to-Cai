@@ -20,6 +20,23 @@ Project Lead xác nhận rằng một màn đăng nhập mô phỏng được ph
 
 ## Mục tiêu
 
+### Bổ sung theo yêu cầu người dùng — 21/09/2026
+
+Giữ nguyên form tên đăng nhập/mật khẩu và nút Google mô phỏng. Thêm mục riêng bên dưới Google:
+**Chọn tài khoản demo để test**, gồm dropdown hai tài khoản từ `DEV_PERSONAS` và nút
+**Vào bằng tài khoản demo**. Ban đầu chưa chọn tài khoản, nút bị disabled; chọn Vận hành hoặc
+Nhân lực rồi bấm nút sẽ gọi `onSuccess` với đúng principal, không cần điền form/mật khẩu.
+Lưu phiên, đăng xuất, chuyển persona và workspace dùng lại luồng hiện có; không đổi quyền,
+trang mở đầu hoặc cách xử lý lỗi 403. Backend vẫn kiểm quyền bằng contract hiện hành.
+
+Phạm vi bổ sung: `LoginView.tsx`, hai locale/type `auth`, test liên quan và spec này (các path
+đã liệt kê bên dưới). Dependency: `DEV_PERSONAS`, `PersonaId`, `onSuccess` và session hiện có.
+Acceptance bổ sung: chọn được đúng hai tài khoản; chưa chọn thì không vào được; mỗi lựa chọn
+vào bằng đúng danh tính và giữ phiên; form cũ/Google hoạt động như trước; đủ chuỗi vi/en.
+Đây là điều chỉnh UI được yêu cầu trong hội thoại, không xác nhận F24/T05 hay thay human review PR.
+
+### Mục tiêu ban đầu
+
 Người dùng mở ứng dụng thấy màn đăng nhập trước workspace, chọn được danh tính demo để vào làm
 việc, và đăng xuất được để quay lại màn đăng nhập.
 
