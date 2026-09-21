@@ -326,6 +326,7 @@ body {
 .badge.amber { color: var(--amber); background: var(--amber-soft); }
 .badge.green { color: var(--green); background: var(--green-soft); }
 .badge.purple { color: var(--purple); background: var(--purple-soft); }
+.badge.red { color: var(--red); background: var(--red-soft); }
 
 .avatar {
   width: 32px;

@@ -19,6 +19,9 @@ playwright-report/
 blob-report/
 *.log
 
+# Ghi chú cá nhân, không commit
+NOTES-*.md
+
 # Dữ liệu và session local
 .local/
 .codex/
