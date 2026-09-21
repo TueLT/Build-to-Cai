@@ -233,7 +233,6 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
   className = '',
 }) => {
   const [internalSelectedId, setInternalSelectedId] = useState<string>('master-1');
-  const [, setHoveredId] = useState<string | null>(null);
   const [transmissionKey, setTransmissionKey] = useState<number>(0);
 
   // Nhận diện Theme (Light / Dark) theo prop hoặc DOM data-theme
@@ -281,6 +280,18 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
     }
   };
 
+  const handleAgentKeyDown = (event: React.KeyboardEvent<SVGGElement>, id: string) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      handleAgentClick(id);
+    }
+  };
+
+  const getAgentLabel = (id: string) => {
+    const agent = AGENTS_DATA.find((a) => a.id === id);
+    return agent ? `${agent.name} — ${agent.role}` : id;
+  };
+
   const handleReplayTransmission = () => {
     setTransmissionKey((k) => k + 1);
   };
@@ -322,33 +333,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
         } px-1`}
       >
         <div className="flex items-center gap-2">
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`animate-ping absolute inline-flex h-full w-full rounded-full ${
-                isDark ? 'bg-cyan-400' : 'bg-blue-400'
-              } opacity-75`}
-            />
-            <span
-              className={`relative inline-flex rounded-full h-2 w-2 ${
-                isDark ? 'bg-cyan-500' : 'bg-blue-600'
-              }`}
-            />
-          </span>
           <span
             className={`text-xs font-semibold tracking-wide ${
               isDark ? 'text-slate-200' : 'text-slate-700'
             }`}
           >
-            Sơ đồ phân cấp 1-3-6 Multi-Agent
-          </span>
-          <span
-            className={`hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-full font-mono ${
-              isDark
-                ? 'bg-zinc-800/80 text-zinc-400 border border-zinc-700/50'
-                : 'bg-slate-100 text-slate-500 border border-slate-200/60'
-            }`}
-          >
-            {isDark ? 'Dark Mode' : 'Light Mode'}
+            Sơ đồ phân cấp Multi-Agent
           </span>
         </div>
 
@@ -510,10 +500,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
           {/* ========================================================= */}
           <g
             id="agent-node-master-1"
-            className="cursor-pointer"
+            className="cursor-pointer agent-mascot-node"
+            role="button"
+            tabIndex={0}
+            aria-label={getAgentLabel('master-1')}
             onClick={() => handleAgentClick('master-1')}
-            onMouseEnter={() => setHoveredId('master-1')}
-            onMouseLeave={() => setHoveredId(null)}
+            onKeyDown={(e) => handleAgentKeyDown(e, 'master-1')}
           >
             {/* Vòng viền đánh dấu mascot đang được chọn */}
             {isNodeSelected('master-1', 'nova') && (
@@ -548,10 +540,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
           {/* MANAGER 1 (TRÁI): ĐANG KHÔNG LÀM GÌ (STANDBY TĨNH) */}
           <g
             id="agent-node-manager-1"
-            className="cursor-pointer"
+            className="cursor-pointer agent-mascot-node"
+            role="button"
+            tabIndex={0}
+            aria-label={getAgentLabel('manager-1')}
             onClick={() => handleAgentClick('manager-1')}
-            onMouseEnter={() => setHoveredId('manager-1')}
-            onMouseLeave={() => setHoveredId(null)}
+            onKeyDown={(e) => handleAgentKeyDown(e, 'manager-1')}
           >
             {isNodeSelected('manager-1', 'atlas') && (
               <rect
@@ -581,10 +575,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
           {/* MANAGER 2 (GIỮA): ĐANG ON THE LAPTOP (TĨNH) */}
           <g
             id="agent-node-manager-2"
-            className="cursor-pointer"
+            className="cursor-pointer agent-mascot-node"
+            role="button"
+            tabIndex={0}
+            aria-label={getAgentLabel('manager-2')}
             onClick={() => handleAgentClick('manager-2')}
-            onMouseEnter={() => setHoveredId('manager-2')}
-            onMouseLeave={() => setHoveredId(null)}
+            onKeyDown={(e) => handleAgentKeyDown(e, 'manager-2')}
           >
             {isNodeSelected('manager-2', 'sage') && (
               <rect
@@ -614,10 +610,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
           {/* MANAGER 3 (PHẢI): ĐANG GỬI THƯ (DELIVERING MAIL TĨNH) */}
           <g
             id="agent-node-manager-3"
-            className="cursor-pointer"
+            className="cursor-pointer agent-mascot-node"
+            role="button"
+            tabIndex={0}
+            aria-label={getAgentLabel('manager-3')}
             onClick={() => handleAgentClick('manager-3')}
-            onMouseEnter={() => setHoveredId('manager-3')}
-            onMouseLeave={() => setHoveredId(null)}
+            onKeyDown={(e) => handleAgentKeyDown(e, 'manager-3')}
           >
             {isNodeSelected('manager-3', 'quill') && (
               <rect
@@ -654,10 +652,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               <g
                 key={worker.id}
                 id={`agent-node-${worker.id}`}
-                className="cursor-pointer"
+                className="cursor-pointer agent-mascot-node"
+                role="button"
+                tabIndex={0}
+                aria-label={getAgentLabel(worker.id)}
                 onClick={() => handleAgentClick(worker.id)}
-                onMouseEnter={() => setHoveredId(worker.id)}
-                onMouseLeave={() => setHoveredId(null)}
+                onKeyDown={(e) => handleAgentKeyDown(e, worker.id)}
               >
                 {selected && (
                   <rect

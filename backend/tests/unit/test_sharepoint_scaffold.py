@@ -2,6 +2,7 @@
 
 from datetime import date
 from unittest.mock import MagicMock
+import pytest
 
 from integrations.sharepoint.client import DriveItemContent, ItemMetadata, SharePointClient
 from integrations.sharepoint.metrics_port import SharePointMetricsPort
@@ -15,6 +16,12 @@ def test_sharepoint_client_auth_not_configured_raises():
         assert False, "Cần raise NotImplementedError khi thiếu secret"
     except NotImplementedError as err:
         assert "T05" in str(err)
+
+
+def test_sharepoint_scaffold_never_sends_placeholder_token():
+    client = SharePointClient("tenant", "client", "test-secret")
+    with pytest.raises(NotImplementedError, match="token exchange"):
+        client._get_token()
 
 
 def test_sharepoint_metrics_port_access_check_denied():

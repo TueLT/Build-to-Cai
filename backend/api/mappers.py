@@ -55,9 +55,14 @@ def request_view(row: dict[str, Any]) -> RequestView:
 def run_view(row: dict[str, Any]) -> RunView:
     output = row.get("output") or {}
     return RunView(
+        config_version=row.get("config_version"),
+        agent_config_revision=row.get("agent_config_revision"),
         run_id=row["run_id"],
         status=row["status"],
         wait_reason=row["wait_reason"] if row["status"] == "waiting_human" else None,
+        wait_id=row.get("wait_id") if row["status"] == "waiting_human" else None,
+        wait_revision=row.get("wait_revision") if row["status"] == "waiting_human" else None,
+        proposal_id=(row.get("proposal") or {}).get("proposal_id"),
         agent_ref=row["agent_id"],
         child_refs=row.get("child_refs", []),
         output_refs=[value for key, value in output.items() if key.endswith("_ref") and isinstance(value, str)],

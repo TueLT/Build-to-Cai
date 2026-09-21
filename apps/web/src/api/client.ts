@@ -13,6 +13,7 @@
  */
 
 import type { components } from './schema';
+import { runtimeConfig } from './runtimeConfig';
 
 type Schemas = components['schemas'];
 
@@ -21,6 +22,9 @@ export type TaskView = Schemas['TaskView'];
 export type TaskPage = Schemas['TaskPage'];
 export type TaskStatus = Schemas['TaskStatus'];
 export type ConversationView = Schemas['ConversationView'];
+export type ConversationPage = Schemas['ConversationPage'];
+export type Message = Schemas['Message'];
+export type MessagePage = Schemas['MessagePage'];
 export type AcceptedRequest = Schemas['AcceptedRequest'];
 export type RequestView = Schemas['RequestView'];
 export type RequestPage = Schemas['RequestPage'];
@@ -41,14 +45,9 @@ export const API_V1_PREFIX = '/api/v1';
 export const DEV_USER_HEADER = 'X-Dev-User';
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 
-/**
- * Nhịp polling tạm của FE. `GET /api/v1/stream` (SSE) chưa được triển khai, còn retention,
- * heartbeat và backoff vẫn nằm ở T08 nên **con số này chưa được chốt**; đổi lại khi có SSE.
- */
-export const POLL_INTERVAL_MS = 3000;
-
-/** Số lần poll tối đa trước khi UI dừng và hỏi người dùng, để không treo "đang xử lý" vô hạn. */
-export const POLL_MAX_ATTEMPTS = 40;
+/** FE polling tạm; cấu hình công khai tại runtimeConfig, chờ task nối SSE. */
+export const POLL_INTERVAL_MS = runtimeConfig.pollIntervalMs;
+export const POLL_MAX_ATTEMPTS = runtimeConfig.pollMaxAttempts;
 
 export type ApiErrorKind =
   | 'network'
@@ -147,7 +146,7 @@ export interface CallOptions {
 }
 
 interface RequestOptions extends CallOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
 }
@@ -220,10 +219,31 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   }
 }
 
+/** Giữ hành vi danh sách hiện tại khi BE đã giới hạn từng trang.
+ * UI phân trang riêng có thể gọi request từng page trong task tiếp theo.
+ */
+async function listAllPages<T>(path: string, options: CallOptions): Promise<{ items: T[]; next_cursor: null }> {
+  const items: T[] = [];
+  const visited = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await request<{ items: T[]; next_cursor?: string | null }>(path, {
+      ...options, query: { cursor },
+    });
+    items.push(...page.items);
+    cursor = page.next_cursor ?? undefined;
+    if (cursor) {
+      if (visited.has(cursor)) throw new ApiError(502, { code: 'invalid_cursor', message: 'API trả cursor lặp.' });
+      visited.add(cursor);
+    }
+  } while (cursor);
+  return { items, next_cursor: null };
+}
+
 // --- Tasks ---
 
 export function listTasks(options: CallOptions): Promise<TaskPage> {
-  return request<TaskPage>('/tasks', options);
+  return listAllPages<TaskView>('/tasks', options);
 }
 
 export function getTask(taskId: string, options: CallOptions): Promise<TaskView> {
@@ -231,6 +251,14 @@ export function getTask(taskId: string, options: CallOptions): Promise<TaskView>
 }
 
 // --- Conversations / messages / requests / runs ---
+
+export function listConversations(options: CallOptions): Promise<ConversationPage> {
+  return listAllPages<ConversationView>('/conversations', options);
+}
+
+export function listMessages(conversationId: string, options: CallOptions): Promise<MessagePage> {
+  return listAllPages<Message>(`/conversations/${encodeURIComponent(conversationId)}/messages`, options);
+}
 
 export function createConversation(targetAgentId: string, options: CallOptions): Promise<ConversationView> {
   return request<ConversationView>('/conversations', {
@@ -254,7 +282,7 @@ export function postMessage(
 }
 
 export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
-  return request<RequestPage>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
+  return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }
 
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
@@ -294,7 +322,7 @@ export function getHandoff(
 // --- Notifications ---
 
 export function listNotifications(options: CallOptions): Promise<NotificationPage> {
-  return request<NotificationPage>('/notifications', options);
+  return listAllPages<NotificationView>('/notifications', options);
 }
 
 export function markNotificationRead(
@@ -308,13 +336,58 @@ export function markNotificationRead(
   });
 }
 
-/**
- * Suy ra proposal_id từ run_id.
- *
- * Contract hiện chưa có route liệt kê proposal đang chờ duyệt và `RunView` cũng không trả
- * `proposal_id`. Quy ước `<run_id>:proposal` lấy từ harness (backend/harness/coordination/graphs.py);
- * đây là **cách hiểu tạm của FE**, cần thay khi contract có field/route chính thức.
- */
-export function proposalIdForRun(runId: string): string {
-  return `${runId}:proposal`;
+export function postRunReply(runId: string, body: Schemas['RunReplyCommand'], options: CallOptions): Promise<Schemas['ReplyReceipt']> {
+  return request(`/runs/${encodeURIComponent(runId)}/replies`, { ...options, method: 'POST', body });
 }
+
+// --- Routine: cấu hình và chạy thủ công ---
+export type RoutineView = Schemas['RoutineView'];
+export type CreateRoutineCommand = Schemas['CreateRoutineCommand'];
+export type UpdateRoutineCommand = Schemas['UpdateRoutineCommand'];
+export function listRoutines(options: CallOptions): Promise<Schemas['RoutinePage']> {
+  return listAllPages<RoutineView>('/routines', options);
+}
+export function createRoutine(body: CreateRoutineCommand, options: CallOptions): Promise<RoutineView> {
+  return request('/routines', { ...options, method: 'POST', body });
+}
+export function updateRoutine(id: string, body: UpdateRoutineCommand, options: CallOptions): Promise<RoutineView> {
+  return request(`/routines/${encodeURIComponent(id)}`, { ...options, method: 'PATCH', body });
+}
+export function triggerRoutine(id: string, options: CallOptions): Promise<Schemas['RoutineTriggerReceipt']> {
+  return request(`/routines/${encodeURIComponent(id)}/trigger`, { ...options, method: 'POST', body: {} });
+}
+
+/** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent. */
+export async function loadRunTree(rootIds: string[], options: CallOptions): Promise<RunView[]> {
+  const runs = new Map<string, RunView>();
+  let pending = [...new Set(rootIds)];
+  while (pending.length) {
+    const batch = await Promise.all(pending.map(id => getRun(id, options)));
+    for (const run of batch) runs.set(run.run_id, run);
+    pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
+  }
+  return [...runs.values()];
+}
+
+export type HeadlineView = Schemas['HeadlineView'];
+export function getHeadlineFixture(expectedHash: string, options: CallOptions): Promise<HeadlineView> {
+  return request('/demo/headline', { ...options, query: { expected_hash: expectedHash } });
+}
+
+// --- Nội dung bàn giao và evidence theo quyền hiện hành ---
+export type TaskDetailView = Schemas['TaskDetailView'];
+export type SourceContentView = Schemas['SourceContentView'];
+export function getTaskDetail(taskId: string, options: CallOptions): Promise<TaskDetailView> {
+  return request(`/tasks/${encodeURIComponent(taskId)}/detail`, options);
+}
+export function getSourceContent(sourceId: string, expectedHash: string, options: CallOptions): Promise<SourceContentView> {
+  return request(`/sources/${encodeURIComponent(sourceId)}`, { ...options, query: { expected_hash: expectedHash } });
+}
+
+
+export type AgentSummary = Schemas['AgentSummary'];
+export type AgentConfigurationView = Schemas['AgentConfigurationView'];
+export type CreateConfigurationRevisionCommand = Schemas['CreateConfigurationRevisionCommand'];
+export const listAgents = (options: CallOptions, cursor?: string) => request<Schemas['AgentPage']>('/agents', { ...options, query: { cursor } });
+export const getAgentConfiguration = (id: string, options: CallOptions) => request<AgentConfigurationView>(`/agents/${encodeURIComponent(id)}/configuration`, options);
+export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });

@@ -5,10 +5,7 @@ một cursor nên không hở ở ranh giới. Cursor lạ/quá hạn → `reset
 để FE bootstrap lại. Không WebSocket, không broker, không polling từ FE: vòng lặp poll DB nằm ở
 server trong chính kết nối này.
 
-**Thông số vận hành không có default.** Heartbeat, nhịp poll, thời gian tối đa một kết nối,
-retention (tuổi cursor còn dùng được) và số event mỗi lô thuộc T08, chưa được duyệt; thiếu biến
-môi trường thì route trả 503 chứ code không tự chọn giá trị (cùng cách làm với
-harness/coordination/runner.py).
+Thông số vận hành đọc từ environment theo .env.example; thiếu/sai config trả 503.
 """
 
 import asyncio
@@ -25,6 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
+from runtime_config import ConfigurationError, positive_number
 from api.errors import unavailable
 from api.schemas.events import EVENT_MODELS
 from task_services.platform import Denied, PlatformServices
@@ -42,15 +40,7 @@ RETENTION_ENV = "CAI_STREAM_RETENTION_SECONDS"
 BATCH_LIMIT_ENV = "CAI_STREAM_BATCH_LIMIT"
 
 
-class MissingStreamSetting(RuntimeError):
-    """Thiếu thông số vận hành của stream; không được thay bằng giá trị tự chọn."""
-
-
-def _required(name: str) -> str:
-    value = os.environ.get(name)
-    if not value:
-        raise MissingStreamSetting(f"Chưa đặt {name} (thông số vận hành chưa có default, xem T08)")
-    return value
+MissingStreamSetting = ConfigurationError
 
 
 @dataclass(frozen=True)
@@ -64,11 +54,11 @@ class StreamSettings:
     @classmethod
     def from_env(cls) -> "StreamSettings":
         return cls(
-            heartbeat_seconds=float(_required(HEARTBEAT_ENV)),
-            poll_seconds=float(_required(POLL_ENV)),
-            max_duration_seconds=float(_required(MAX_DURATION_ENV)),
-            retention=timedelta(seconds=float(_required(RETENTION_ENV))),
-            batch_limit=int(_required(BATCH_LIMIT_ENV)),
+            heartbeat_seconds=positive_number(HEARTBEAT_ENV),
+            poll_seconds=positive_number(POLL_ENV),
+            max_duration_seconds=positive_number(MAX_DURATION_ENV),
+            retention=timedelta(seconds=positive_number(RETENTION_ENV)),
+            batch_limit=positive_number(BATCH_LIMIT_ENV, integer=True),
         )
 
 

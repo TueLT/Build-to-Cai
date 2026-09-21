@@ -16,7 +16,7 @@ from sqlalchemy import Connection, Engine, func, insert, select
 from sqlalchemy.exc import IntegrityError
 
 from persistence.outbox import append_event
-from persistence.schema import idempotency_keys, messages, run_replies
+from persistence.schema import conversations, idempotency_keys, messages, run_replies, runs
 
 REPLY_OPERATION = "run.reply"
 
@@ -57,9 +57,19 @@ class RunReplyStore:
         """Ghi message + reply + outbox trong một transaction."""
         try:
             with self._engine.begin() as conn:
+                # Cùng lock order với RunStore: run → conversation. Chặn reply trễ trong transaction.
+                run = conn.execute(select(runs).where(runs.c.org_id == org_id, runs.c.run_id == run_id)
+                                   .with_for_update()).one()
+                conn.execute(select(conversations.c.conversation_id).where(
+                    conversations.c.org_id == org_id, conversations.c.conversation_id == conversation_id,
+                ).with_for_update()).one()
                 replay = self._replay(conn, org_id, actor_id, idempotency_key, payload_digest)
                 if replay is not None:
                     return replay
+                if run.status != "waiting_human" or run.wait_reason not in {"input", "access"} or (
+                    run.wait_id, run.wait_revision
+                ) != (wait_id, wait_revision):
+                    raise WaitAlreadyAnswered("run không còn chờ reply này")
                 sequence = self._next_sequence(conn, conversation_id)
                 message_id, reply_id = f"msg_{uuid.uuid4().hex}", f"rpl_{uuid.uuid4().hex}"
                 conn.execute(
@@ -112,6 +122,11 @@ class RunReplyStore:
             # Unique (org, run, wait) là chốt chặn cuối khi hai reply cùng wait chạy song song.
             raise WaitAlreadyAnswered(f"{run_id}:{wait_id}:r{wait_revision}") from exc
         return ReplyResult(reply_id, message_id, replayed=False)
+
+    def replay(self, org_id: str, actor_id: str, key: str, payload_digest: str) -> ReplyResult | None:
+        """Caller phải authorize trước; receipt accepted vẫn replay được sau resume."""
+        with self._engine.connect() as conn:
+            return self._replay(conn, org_id, actor_id, key, payload_digest)
 
     def existing_reply(self, org_id: str, run_id: str, wait_id: str, wait_revision: int) -> bool:
         with self._engine.connect() as conn:

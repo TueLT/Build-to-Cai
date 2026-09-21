@@ -9,6 +9,7 @@ import {
   YAxis,
   Tooltip,
   CartesianGrid,
+  type TooltipValueType,
 } from 'recharts';
 import {
   salesDynamicsData,
@@ -16,6 +17,7 @@ import {
   MonthlyDataPoint,
 } from '../../data/mockAnalyticsData';
 import { MorphIcon } from '../common/MorphIcon';
+import { MockDataBadge } from '../common/MockDataBadge';
 import {
   TrendingUp,
   BarChart3,
@@ -63,12 +65,10 @@ export const AnalyticsChartWidget: React.FC<AnalyticsChartWidgetProps> = ({
               <h4 className="text-xs font-semibold text-[var(--foreground)] tracking-tight">
                 Executive Analytics & Live Telemetry
               </h4>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                Live Data
-              </span>
+              <MockDataBadge reason="Chưa có route /api/v1/analytics; số liệu dưới đây là dữ liệu tĩnh minh hoạ." />
             </div>
             <p className="text-[11px] text-[var(--muted-foreground)]">
-              Dữ liệu tự động đồng bộ từ hệ thống tác tử
+              Dữ liệu minh hoạ cho bản demo, chưa nối API analytics thật.
             </p>
           </div>
         </div>
@@ -205,8 +205,8 @@ export const AnalyticsChartWidget: React.FC<AnalyticsChartWidgetProps> = ({
                     tickLine={false}
                   />
                   <Tooltip
-                    formatter={(val: any) => [val != null ? `$${Number(val).toLocaleString()}` : '$0', 'Doanh số']}
-                    labelFormatter={(label: any) => `Tháng: ${label} (${selectedYear})`}
+                    formatter={(val: TooltipValueType | undefined) => [val != null ? `$${Number(val).toLocaleString()}` : '$0', 'Doanh số']}
+                    labelFormatter={(label: React.ReactNode) => `Tháng: ${label} (${selectedYear})`}
                     contentStyle={{
                       backgroundColor: 'var(--card)',
                       borderColor: 'var(--border)',
@@ -258,11 +258,11 @@ export const AnalyticsChartWidget: React.FC<AnalyticsChartWidgetProps> = ({
                     tickLine={false}
                   />
                   <Tooltip
-                    formatter={(val: any, name: any) => [
+                    formatter={(val: TooltipValueType | undefined, name: string | number | undefined) => [
                       val != null ? Number(val).toLocaleString() : '0',
                       name === 'users' ? 'Người dùng hoạt động' : 'Số phiên làm việc',
                     ]}
-                    labelFormatter={(label: any) => `Tháng: ${label} (${selectedYear})`}
+                    labelFormatter={(label: React.ReactNode) => `Tháng: ${label} (${selectedYear})`}
                     contentStyle={{
                       backgroundColor: 'var(--card)',
                       borderColor: 'var(--border)',
@@ -330,7 +330,7 @@ export const AnalyticsChartWidget: React.FC<AnalyticsChartWidgetProps> = ({
       <div className="px-4 py-2 bg-[var(--sidebar)] border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
         <span className="flex items-center gap-1">
           <MorphIcon icon={Calendar} size={12} />
-          Cập nhật kỳ gần nhất: Tháng 8/2022
+          Dữ liệu minh hoạ, không phản ánh thời gian thực
         </span>
         <span className="font-medium text-[var(--foreground)]">
           Được tổng hợp bởi Tác tử Nova & Atlas

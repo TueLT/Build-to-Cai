@@ -1,32 +1,28 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
+import React, { useCallback, useState } from 'react';
 import { NavPage, PersonaId } from './types/cai-workspace';
 import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
   ApiError,
   NotificationView,
   POLL_INTERVAL_MS,
-  POLL_MAX_ATTEMPTS,
-  RequestView,
-  RunView,
   TaskView,
-  createConversation,
-  getRun,
   getTask,
+  createConversation,
   listNotifications,
-  listRequests,
   listTasks,
   markNotificationRead,
-  postMessage,
-  proposalIdForRun,
-  type ConversationView as ConversationResource,
 } from './api/client';
-import { DEFAULT_DEV_USER, DEFAULT_TARGET_AGENT_ID, DEV_PERSONAS } from './api/identities';
+import { DEV_PERSONAS } from './api/identities';
+import { clearSession, loadSession, saveSession } from './auth/session';
+import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
+import { useConversation } from './api/useConversation';
+import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
-import { ConversationView, type SentMessage } from './components/workspace/ConversationView';
+import { ConversationView } from './components/workspace/ConversationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { StudioView } from './components/workspace/StudioView';
@@ -35,219 +31,92 @@ import { SettingsView } from './components/workspace/SettingsView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
-import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from './components/workspace/apiLabels';
-
-type Connection = 'checking' | 'ready' | 'failed';
 
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
 export default function App() {
-  const { t } = useTranslation();
+  // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chờ T05.
+  const [session, setSession] = useState<PersonaId | null>(() => loadSession());
 
+  // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
+  const handleSelectUser = useCallback((principalId: PersonaId) => {
+    saveSession(principalId);
+    setSession(principalId);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    clearSession();
+    setSession(null);
+    // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
+  }, []);
+
+  if (session === null) {
+    return <LoginView onSuccess={handleSelectUser} />;
+  }
+
+  return (
+    <WorkspaceApp
+      key={session}
+      devUser={session}
+      setDevUser={handleSelectUser}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+function WorkspaceApp({
+  devUser,
+  setDevUser,
+  onLogout,
+}: {
+  devUser: PersonaId;
+  setDevUser: (user: PersonaId) => void;
+  onLogout: () => void;
+}) {
   // --- Điều hướng và giao diện ---
   const [currentPage, setCurrentPage] = useState<NavPage>('workspace');
-  const [devUser, setDevUser] = useState<PersonaId>(DEFAULT_DEV_USER);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
+  // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+  );
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
 
   const currentPersona = DEV_PERSONAS[devUser];
 
-  // --- Health của API (giữ nguyên contract kiểm tra kết nối) ---
-  const [connection, setConnection] = useState<Connection>('checking');
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    setConnection('checking');
-
-    async function checkHealth() {
-      try {
-        const response = await fetch('/api/health', { signal: controller.signal });
-        if (!response.ok) throw new Error('API không sẵn sàng');
-        const body: unknown = await response.json();
-        if (
-          !body ||
-          typeof body !== 'object' ||
-          !('status' in body) ||
-          body.status !== 'ok' ||
-          !('service' in body) ||
-          body.service !== 'cai-api'
-        ) {
-          throw new Error('Response không hợp lệ');
-        }
-        if (active) setConnection('ready');
-      } catch {
-        if (active) setConnection('failed');
-      }
-    }
-
-    void checkHealth();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [attempt]);
+  const stream = useWorkspaceStream(devUser);
 
   // --- Dữ liệu thật ---
   const tasksResource = useApiResource(
     (signal) => listTasks({ devUser, signal }),
-    [devUser]
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const tasks: TaskView[] = tasksResource.data?.items ?? [];
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser]
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
     (signal) => (selectedTaskId ? getTask(selectedTaskId, { devUser, signal }) : Promise.resolve(null)),
-    [selectedTaskId, devUser]
+    [selectedTaskId, devUser, stream.revision]
   );
 
-  // --- Hội thoại thật ---
-  const [conversation, setConversation] = useState<ConversationResource | null>(null);
-  const [targetAgentId, setTargetAgentId] = useState(DEFAULT_TARGET_AGENT_ID);
-  const [outbox, setOutbox] = useState<SentMessage[]>([]);
-  const [requests, setRequests] = useState<RequestView[]>([]);
-  const [runs, setRuns] = useState<Record<string, RunView>>({});
-  const [sending, setSending] = useState(false);
-  const [conversationError, setConversationError] = useState<ApiError | null>(null);
-  const [polling, setPolling] = useState(false);
-  const [pollAttempt, setPollAttempt] = useState(0);
-  const [pollExhausted, setPollExhausted] = useState(false);
-
-  // Đổi danh tính là đổi quyền: bỏ hội thoại cũ thay vì hiển thị dữ liệu của người khác.
-  useEffect(() => {
-    setConversation(null);
-    setOutbox([]);
-    setRequests([]);
-    setRuns({});
-    setPolling(false);
-    setPollExhausted(false);
-    setSelectedTask(null);
-    setActiveProposalId(null);
-  }, [devUser]);
-
-  const startPolling = useCallback(() => {
-    setPollAttempt(0);
-    setPollExhausted(false);
-    setPolling(true);
-  }, []);
-
-  // Polling tạm thay cho SSE (chưa có GET /stream). Dừng khi mọi request/run đã ở trạng thái cuối
-  // hoặc đang chờ người xử lý, và dừng hẳn sau POLL_MAX_ATTEMPTS để UI không treo vô hạn.
-  useEffect(() => {
-    if (!polling || !conversation) return;
-    let active = true;
-    let timer = 0;
-    const controller = new AbortController();
-    const conversationId = conversation.conversation_id;
-
-    const poll = async () => {
-      try {
-        const page = await listRequests(conversationId, { devUser, signal: controller.signal });
-        if (!active) return;
-        setRequests(page.items);
-        setConversationError(null);
-
-        const runIds = page.items
-          .map((item) => item.run_id)
-          .filter((value): value is string => Boolean(value));
-        const runViews = await Promise.all(
-          runIds.map((runId) => getRun(runId, { devUser, signal: controller.signal }))
-        );
-        if (!active) return;
-        setRuns((previous) => {
-          const next = { ...previous };
-          for (const run of runViews) next[run.run_id] = run;
-          return next;
-        });
-
-        const settled =
-          page.items.every((item) => TERMINAL_REQUEST_STATUSES.includes(item.status)) &&
-          runViews.every(
-            (run) => TERMINAL_RUN_STATUSES.includes(run.status) || run.status === 'waiting_human'
-          );
-        if (settled) {
-          setPolling(false);
-          tasksResource.reload();
-          notificationsResource.reload();
-          return;
-        }
-      } catch (cause) {
-        if (!active || controller.signal.aborted) return;
-        setConversationError(toApiError(cause));
-        setPolling(false);
-        return;
-      }
-
-      if (!active) return;
-      if (pollAttempt + 1 >= POLL_MAX_ATTEMPTS) {
-        setPolling(false);
-        setPollExhausted(true);
-        return;
-      }
-      timer = window.setTimeout(() => {
-        if (active) setPollAttempt((value) => value + 1);
-      }, POLL_INTERVAL_MS);
-    };
-
-    void poll();
-    return () => {
-      active = false;
-      controller.abort();
-      if (timer) window.clearTimeout(timer);
-    };
-    // tasksResource/notificationsResource.reload là hàm ổn định của useApiResource.
-  }, [polling, pollAttempt, conversation, devUser]);
-
-  const sendMessage = useCallback(
-    async (text: string) => {
-      setSending(true);
-      setConversationError(null);
-      const localId = `local-${Date.now()}`;
-      const sentAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      setOutbox((previous) => [...previous, { localId, text, sentAt }]);
-
-      try {
-        let target = conversation;
-        if (!target) {
-          target = await createConversation(targetAgentId, { devUser });
-          setConversation(target);
-        }
-        const accepted = await postMessage(
-          target.conversation_id,
-          { text, target_agent_id: targetAgentId },
-          { devUser }
-        );
-        setOutbox((previous) =>
-          previous.map((item) =>
-            item.localId === localId ? { ...item, requestId: accepted.request_id } : item
-          )
-        );
-        startPolling();
-      } catch (cause) {
-        const error = toApiError(cause);
-        setConversationError(error);
-        setOutbox((previous) =>
-          previous.map((item) => (item.localId === localId ? { ...item, error } : item))
-        );
-      } finally {
-        setSending(false);
-      }
-    },
-    [conversation, devUser, startPolling, targetAgentId]
-  );
+  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
+  const chat = useConversation(devUser, () => {
+    tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
+  }, { revision: stream.revision, fallback: stream.status === 'fallback' });
+  const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
+    sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
   const handleAssignWork = useCallback(
     (prompt: string) => {
@@ -274,8 +143,22 @@ export default function App() {
     [devUser, notificationsResource]
   );
 
+  const openConversationById = useCallback(async (id: string) => {
+    setNotificationActionError(null);
+    try {
+      const page = await listConversations({ devUser });
+      const item = page.items.find(item => item.conversation_id === id);
+      if (!item) throw new ApiError(404, { message: 'Không tìm thấy hội thoại được phép truy cập.' });
+      chat.openConversation(item); setCurrentPage('conversation'); conversationsResource.reload();
+    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+  }, [devUser, chat.openConversation, conversationsResource.reload]);
+
   const handleOpenNotificationTarget = useCallback(
     (notification: NotificationView) => {
+      if (['routine.alert', 'access.requested'].includes(notification.kind)) {
+        void openConversationById(notification.target_ref);
+        return;
+      }
       if (notification.kind.startsWith('approval')) {
         setActiveProposalId(notification.target_ref);
         return;
@@ -287,7 +170,7 @@ export default function App() {
       setIsInspectorOpen(true);
       if (!target) tasksResource.reload();
     },
-    [tasks, tasksResource]
+    [tasks, tasksResource, openConversationById]
   );
 
   const toggleTheme = () => {
@@ -324,16 +207,25 @@ export default function App() {
   ).length;
 
   return (
+    <WorkspaceStreamContext.Provider value={stream}>
     <div className="app-shell">
+      {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Cập nhật trực tiếp tạm ngắt; đang tải định kỳ. <button type="button" className="underline" onClick={stream.retry}>Kết nối lại</button></div>}
+      {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Không được phép mở luồng cập nhật. <button type="button" className="underline" onClick={stream.retry}>Thử lại</button></div>}
       <Sidebar
         currentPage={currentPage}
         onSelectPage={setCurrentPage}
         currentPersona={currentPersona}
         onSelectPersona={setDevUser}
+        onLogout={onLogout}
         personas={DEV_PERSONAS}
         pendingTaskCount={pendingTaskCount}
         activeConversationId={conversation?.conversation_id ?? null}
-        onSelectConversation={() => setCurrentPage('conversation')}
+        conversations={conversationsResource.data?.items ?? []}
+        conversationsLoading={conversationsResource.loading}
+        conversationsError={conversationsResource.error}
+        onReloadConversations={conversationsResource.reload}
+        onNewConversation={() => { chat.openConversation(null); setCurrentPage('conversation'); }}
+        onSelectConversation={item => { chat.openConversation(item); setCurrentPage('conversation'); }}
       />
 
       <div className="app-body">
@@ -341,7 +233,7 @@ export default function App() {
           currentPage={currentPage}
           theme={theme}
           onToggleTheme={toggleTheme}
-          isInspectorOpen={isInspectorOpen}
+          isInspectorOpen={isInspectorOpen && currentPage !== 'agents'}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
@@ -379,9 +271,12 @@ export default function App() {
 
             {currentPage === 'conversation' && (
               <ConversationView
+                key={conversation?.conversation_id ?? "new"}
+                replyPending={Boolean(chat.pendingWait)}
                 conversation={conversation}
                 targetAgentId={targetAgentId}
                 onChangeTargetAgent={setTargetAgentId}
+                history={history}
                 outbox={outbox}
                 requests={requests}
                 runs={runs}
@@ -391,7 +286,8 @@ export default function App() {
                 pollExhausted={pollExhausted}
                 onResumePolling={startPolling}
                 onSendMessage={(text) => void sendMessage(text)}
-                onOpenApproval={(runId) => setActiveProposalId(proposalIdForRun(runId))}
+                onOpenApproval={setActiveProposalId}
+                onReply={(run, text) => void chat.replyToRun(run, text)}
                 currentPersona={currentPersona}
               />
             )}
@@ -408,7 +304,12 @@ export default function App() {
             )}
 
             {currentPage === 'agents' && (
-              <AgentsView agents={mockAgents} onSelectAgent={handleSelectAgent} />
+              <AgentsView devUser={devUser} onTryAgent={async (id) => {
+                try {
+                  const conversation = await createConversation(id, { devUser });
+                  chat.openConversation(conversation); setCurrentPage('conversation'); conversationsResource.reload();
+                } catch (cause) { setNotificationActionError(toApiError(cause)); }
+              }} />
             )}
 
             {currentPage === 'studio' && (
@@ -425,8 +326,10 @@ export default function App() {
             {currentPage === 'settings' && <SettingsView currentPersona={currentPersona} />}
           </main>
 
-          {isInspectorOpen && (
+          {isInspectorOpen && currentPage !== 'agents' && (
             <Inspector
+              devUser={devUser}
+              onOpenConversation={id => void openConversationById(id)}
               selectedAgent={activeAgent}
               selectedTask={selectedTask}
               taskDetail={taskDetailResource.data}
@@ -458,7 +361,9 @@ export default function App() {
 
       {activeProposalId && (
         <ApprovalPanel
+          key={activeProposalId}
           proposalId={activeProposalId}
+          onAccepted={chat.followDecision}
           devUser={devUser}
           onClose={() => {
             setActiveProposalId(null);
@@ -467,35 +372,7 @@ export default function App() {
           }}
         />
       )}
-
-      {/* Floating System Health Bar */}
-      <aside
-        aria-label={t('health.systemStatus', 'Trạng thái hệ thống')}
-        className="fixed bottom-3 right-3 z-40 flex items-center gap-2 bg-zinc-900/90 text-white dark:bg-zinc-800/90 px-3 py-1.5 rounded-full text-xs shadow-md backdrop-blur border border-zinc-700/50"
-      >
-        <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
-          <span
-            className={`w-2 h-2 rounded-full ${connection === 'ready'
-                ? 'bg-emerald-400'
-                : connection === 'failed'
-                  ? 'bg-rose-500'
-                  : 'bg-amber-400 animate-pulse'
-              }`}
-          />
-          {connection === 'checking' && t('health.checking', 'Đang kiểm tra API…')}
-          {connection === 'ready' && t('health.ready', 'API sẵn sàng')}
-          {connection === 'failed' && t('health.failed', 'Không kết nối được API')}
-        </span>
-        {connection === 'failed' && (
-          <button
-            type="button"
-            onClick={() => setAttempt((value) => value + 1)}
-            className="underline hover:text-blue-300 ml-1 text-[11px]"
-          >
-            {t('health.retry', 'Thử lại')}
-          </button>
-        )}
-      </aside>
     </div>
+    </WorkspaceStreamContext.Provider>
   );
 }

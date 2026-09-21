@@ -4,10 +4,12 @@ import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'CAI_');
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+  const env = { ...loadEnv(mode, repoRoot, 'CAI_'), ...loadEnv(mode, process.cwd(), 'CAI_') };
   const proxy = { '/api': env.CAI_API_PROXY || 'http://127.0.0.1:8000' };
   return {
     plugins: [react()],
+    envDir: repoRoot,
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

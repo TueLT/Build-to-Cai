@@ -11,12 +11,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import Connection, Engine, func, insert, select, text, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.canonical import content_digest
 from harness.runtime.types import HandoffReceipt, HandoffRequest
+from persistence.audit import append_audit
 from persistence.outbox import append_event
+from persistence.notifications import next_notification_sequence
 from persistence.schema import effects, notifications, receipts, runs, tasks
 
 
@@ -74,13 +76,18 @@ class PgHandoffPort:
                 return self._receipt(conn, effect)
 
             verdict = self._gates(conn, HandoffContext(org_id, run.initiator_id, request))
+            append_audit(conn, org_id=org_id, actor_id=run.initiator_id,
+                event="handoff.intent", resource_type="handoff", resource_id=effect.effect_key,
+                decision="allow" if verdict.passed else "deny", run_id=request.run_id,
+                reason_code=verdict.reason or ("allowed" if verdict.passed else verdict.status),
+                payload_digest=effect.payload_digest)
             if not verdict.passed:
                 self._set_status(conn, effect, verdict.status, failure_code=verdict.reason or verdict.status)
                 return HandoffReceipt(effect_key=effect.effect_key, handoff_id=effect.handoff_id, status=verdict.status)
 
             task_id, notification_id = _new_id("task"), _new_id("ntf")
             payload = request.payload
-            notification_seq = self._next_notification_seq(conn, org_id, request.recipient_ref)
+            notification_seq = next_notification_sequence(conn, org_id, request.recipient_ref)
             conn.execute(
                 insert(tasks).values(
                     task_id=task_id,
@@ -176,14 +183,3 @@ class PgHandoffPort:
             .values(status=status, failure_code=failure_code, updated_at=func.now(), version=effects.c.version + 1)
             .returning(effects.c.version)
         ).scalar_one()
-
-    @staticmethod
-    def _next_notification_seq(conn: Connection, org_id: str, recipient_id: str) -> int:
-        # Serialize theo recipient để sequence không trùng khi nhiều handoff cùng người nhận.
-        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"ntf:{org_id}:{recipient_id}"})
-        current = conn.execute(
-            select(func.max(notifications.c.sequence)).where(
-                notifications.c.org_id == org_id, notifications.c.recipient_id == recipient_id
-            )
-        ).scalar()
-        return (current or 0) + 1

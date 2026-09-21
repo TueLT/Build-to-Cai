@@ -72,6 +72,8 @@ class Evidence(_Model):
 
 
 class KnowledgeResult(_Model):
+    # Provenance của retrieval; adapter ghi, model không tự khai capability.
+    corpus_refs: list[str] = []
     status: Literal["ok", "no_evidence", "denied", "error"]
     query_id: str
     index_generation: str | None = None
@@ -208,11 +210,14 @@ class DelegateOutcome(_Model):
 class HumanRequestOutcome(_Model):
     outcome_kind: Literal["human_request"] = "human_request"
     wait_reason: Literal["approval", "access", "input"]
+    question: str | None = None
     report: Report | None = None
     proposal: ProposalDraft | None = None
 
     @model_validator(mode="after")
     def _approval_needs_proposal(self) -> "HumanRequestOutcome":
+        if self.wait_reason == "input" and not (self.question or "").strip():
+            raise ValueError("wait_reason=input cần câu hỏi")
         if self.wait_reason == "approval" and self.proposal is None:
             raise ValueError("wait_reason=approval cần proposal")
         return self
@@ -220,6 +225,8 @@ class HumanRequestOutcome(_Model):
 
 class FinalOutcome(_Model):
     outcome_kind: Literal["final"] = "final"
+    # Chỉ trusted adapter thêm nguồn; không nằm trong schema output của OpenAI.
+    source_refs: list[SourceRef] = []
     summary: str | None = None
     report: Report | None = None
 
@@ -257,6 +264,12 @@ class ChildResult(_Model):
     failure: FailureInfo | None = None
 
 
+class HistoryMessage(_Model):
+    author_ref: str
+    text: str
+    source_refs: list[SourceRef] = []
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
@@ -266,6 +279,7 @@ class ModelContext(_Model):
     objective: str
     input_refs: list[str] = []
     scope_ref: str
+    history: list[HistoryMessage] = []
     child_results: dict[str, ChildResult] = {}
     metrics_results: list[MetricsResult] = []
     knowledge_results: list[KnowledgeResult] = []

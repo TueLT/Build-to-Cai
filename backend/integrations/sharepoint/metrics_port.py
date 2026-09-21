@@ -41,7 +41,7 @@ class SharePointMetricsPort:
 
         # 1. Kiểm tra quyền truy cập theo scope_ref (Spec 005 §3)
         if self._access_check is not None and not self._access_check(
-            scope_ref, "metrics.read", "sharepoint", query.metric_id
+            scope_ref, "source.read", "source", f"sharepoint:{self.file_path_map.get(query.metric_id, query.metric_id)}"
         ):
             return MetricsResult(
                 status="denied",
@@ -114,8 +114,13 @@ class SharePointMetricsPort:
                 source_refs=[
                     SourceRef(
                         source_id=f"sharepoint:{item_id}",
-                        source_type="sharepoint",
-                        version=drive_item.version,
+                        connection_ref=f"sharepoint:{self.site_id}:{self.drive_id}",
+                        provider="sharepoint",
+                        locator=drive_item.metadata.web_url,
+                        source_version=drive_item.version,
+                        citation_ref=f"sharepoint:{item_id}",
+                        access_ref=f"sharepoint:{item_id}",
+                        synthetic=True,
                         content_hash=drive_item.sha256,
                     )
                 ],
@@ -140,8 +145,13 @@ class SharePointMetricsPort:
             source_refs=[
                 SourceRef(
                     source_id=f"sharepoint:{item_id}",
-                    source_type="sharepoint",
-                    version=drive_item.version,
+                    connection_ref=f"sharepoint:{self.site_id}:{self.drive_id}",
+                    provider="sharepoint",
+                    locator=drive_item.metadata.web_url,
+                    source_version=drive_item.version,
+                    citation_ref=f"sharepoint:{item_id}",
+                    access_ref=f"sharepoint:{item_id}",
+                    synthetic=True,
                     content_hash=drive_item.sha256,
                 )
             ],

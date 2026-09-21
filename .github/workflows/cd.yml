@@ -1,0 +1,117 @@
+name: Deploy lên VPS
+
+on:
+  push:
+    branches: [main]
+
+# Chỉ chạy 1 deploy tại một thời điểm; huỷ deploy cũ nếu có deploy mới hơn
+concurrency:
+  group: deploy-production
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ── Bước 1: CI phải pass trước ─────────────────────────────────────────────
+  scaffold:
+    name: Build và test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          version: "0.9.26"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Cài dependency từ lockfile
+        run: |
+          npm ci
+          uv sync --directory backend --locked
+      - name: Type check và build FE
+        run: npm run build
+      - name: Test UI
+        run: npm test
+      - name: Test API và LangGraph
+        run: npm run test:api
+
+  # ── Bước 2: Deploy sau khi CI pass ─────────────────────────────────────────
+  deploy:
+    name: Deploy → cai.hcao.site
+    needs: scaffold
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Tạo deployment archive
+        run: |
+          tar -czf /tmp/deploy.tar.gz \
+            --exclude=node_modules \
+            --exclude=.venv \
+            --exclude=.git \
+            --exclude='apps/web/dist' \
+            --exclude='**/__pycache__' \
+            --exclude='**/*.pyc' \
+            .
+          echo "Archive size: $(du -sh /tmp/deploy.tar.gz | cut -f1)"
+
+      - name: Cài SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Copy archive lên VPS
+        run: |
+          scp -i ~/.ssh/deploy_key \
+            /tmp/deploy.tar.gz \
+            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/tmp/deploy.tar.gz
+
+      - name: Deploy trên VPS
+        run: |
+          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} << 'ENDSSH'
+            set -euo pipefail
+            echo "=== [1/5] Giải nén code ==="
+            rm -rf /opt/cai
+            mkdir -p /opt/cai
+            tar -xzf /tmp/deploy.tar.gz -C /opt/cai
+            # Giữ nguyên .env trên VPS (không ghi đè bằng file từ archive)
+            echo "  ✓ Code đã cập nhật"
+
+            echo "=== [2/5] Build Docker images ==="
+            cd /opt/cai
+            docker compose -f infra/environments/production/compose.yaml --env-file .env build
+            docker compose -f infra/environments/production/compose.yaml --env-file .env up -d
+            sleep 15
+            echo "  ✓ Services đang chạy"
+
+            echo "=== [3/5] Database migration ==="
+            docker compose -f infra/environments/production/compose.yaml --env-file .env exec -T api \
+              sh -c "cd /app/backend && .venv/bin/alembic upgrade head"
+            echo "  ✓ Migration xong"
+
+            echo "=== [4/5] Build React frontend ==="
+            cd /opt/cai
+            npm ci
+            npm run build
+            mkdir -p /var/www/cai
+            cp -r /opt/cai/apps/web/dist/. /var/www/cai/
+            echo "  ✓ Frontend đã build"
+
+            echo "=== [5/5] Reload Nginx ==="
+            nginx -t
+            systemctl reload nginx
+            echo "  ✓ Nginx đã reload"
+
+            echo ""
+            echo "✅ Deploy hoàn tất — https://cai.hcao.site"
+          ENDSSH

@@ -18,3 +18,7 @@ Các chỉnh sửa `package.json`, `docs/development.md`, `tools/local.ps1` đã
 ## Kiểm chứng
 
 - Corpus KB: regression tests cho query rỗng, corpus ngoài nguồn fixture và request trộn corpus bị deny; không gọi mạng hoặc thay dữ liệu dev.
+
+## Review tích hợp 22/09
+
+Giữ kiểm target/cycle và access wait của main khi merge. KB specialist có source.read tường minh cho đúng ba tài liệu demo bên cạnh quyền corpus; không thêm wildcard. SharePoint chỉ là scaffold ngoài đường chạy demo Google theo ADR 008: chưa có token exchange, fail closed ngay cả khi có secret; SourceRef dùng contract hiện hành. Compose dev dùng PostgreSQL 17 theo ADR 005.

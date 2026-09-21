@@ -25,6 +25,7 @@ from governance.auth.decision import Authorization
 from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.repository import FilePolicyRepository
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
+from persistence.audit import PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
 from persistence.queue import IdempotencyConflict, TurnQueue
@@ -38,10 +39,12 @@ from persistence.schema import (
     proposals,
     receipts,
     runs,
+    run_config_snapshots,
     tasks,
     turn_requests,
 )
-from task_services.pagination import Page, decode_cursor, paginate
+from runtime_config import positive_number
+from task_services.pagination import Page, decode_cursor, paginate, resolve_limit
 
 
 class Denied(Exception):
@@ -118,6 +121,7 @@ class PlatformServices:
     ) -> None:
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
+        PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
         if decision.authorization is not Authorization.ALLOW:
             raise Denied(decision.reason_code.value)
 
@@ -145,6 +149,7 @@ class PlatformServices:
         statement = select(conversations).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
+        limit = resolve_limit(limit)
         key = decode_cursor(self.CONVERSATION_CURSOR, cursor)
         if key:
             statement = statement.where(
@@ -180,6 +185,7 @@ class PlatformServices:
         """History của conversation theo quyền; `after_sequence` và cursor cùng chặn dưới sequence."""
         context = self.viewer(verified_user_id)
         self._read_conversation(context, verified_user_id, conversation_id)
+        limit = resolve_limit(limit)
         key = decode_cursor(self.MESSAGE_CURSOR, cursor)
         lower_bounds = [value for value in (after_sequence, key.get("sequence")) if value is not None]
         statement = select(messages).where(
@@ -192,6 +198,17 @@ class PlatformServices:
             statement = statement.limit(limit + 1)
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+        for row in rows:
+            try:
+                for source in row.get("source_refs") or []:
+                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
+            except Denied:
+                # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
+                row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+                row["content_ref"] = None
+                row["source_refs"] = []
+                if "attachment_refs" in row:
+                    row["attachment_refs"] = []
         return paginate(
             rows,
             limit=limit,
@@ -218,8 +235,10 @@ class PlatformServices:
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
-            action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text}
+            action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text, "target_agent_id": target_agent_id}
         )
+        self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
+                       conversation["created_by"], payload_digest=digest)
         try:
             result = self.queue.enqueue(
                 org_id=context.org_id,
@@ -238,15 +257,60 @@ class PlatformServices:
     def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str) -> bool:
         """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False."""
         try:
-            conversation = self._conversation(org_id, conversation_id)
-        except NotFound:
+            context = self.viewer(verified_user_id)
+            if context.org_id != org_id:
+                return False
+            self._read_conversation(context, verified_user_id, conversation_id)
+        except (NotFound, Denied):
             return False
-        return conversation["created_by"] == verified_user_id
+        return True
+
+    def history_for_request(self, verified_user_id: str, *, request_id: str) -> list[dict[str, Any]]:
+        """Lượt trước của cùng agent; loại message của request đang queued/phía sau.
+
+        History là dữ liệu tham khảo, không phải quyền/instructions. Budget cấu hình riêng,
+        không thay summary/compaction. Không truyền history này sang child run.
+        """
+        context = self.viewer(verified_user_id)
+        request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+        self._read_conversation(context, verified_user_id, request["conversation_id"])
+        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=20)
+        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=12000)
+        # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt.
+        prior_request = func.coalesce(messages.c.request_id, runs.c.request_id)
+        statement = select(messages).select_from(
+            messages.outerjoin(runs, messages.c.run_id == runs.c.run_id)
+            .join(turn_requests, prior_request == turn_requests.c.request_id)
+        ).where(
+            messages.c.org_id == context.org_id,
+            messages.c.conversation_id == request["conversation_id"],
+            turn_requests.c.status == "finished",
+            turn_requests.c.enqueue_sequence < request["enqueue_sequence"],
+            turn_requests.c.target_agent_id == request["target_agent_id"],
+        ).order_by(messages.c.sequence.desc()).limit(max_messages)
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement).all()
+        selected = []
+        for row in rows:
+            if not row.text:
+                continue
+            # Không mang nội dung dựa trên nguồn đã bị thu hồi vào model.
+            try:
+                for source in row.source_refs:
+                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
+            except Denied:
+                continue
+            if len(row.text) > budget:
+                break  # giữ nguyên message; không cắt giữa một chỉ dẫn/câu trả lời
+            selected.append({"author_ref": row.author_ref, "text": row.text, "source_refs": row.source_refs})
+            budget -= len(row.text)
+        return list(reversed(selected))
 
     def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
         self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self.authorize(context, Action.REQUEST_READ, ResourceType.REQUEST, verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
                 select(turn_requests)
@@ -272,8 +336,7 @@ class PlatformServices:
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
         # GET run kế thừa quyền đọc conversation/task của nó (Spec 005 §3).
         if run["conversation_id"]:
-            conversation = self._conversation(context.org_id, run["conversation_id"])
-            self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+            self._read_conversation(context, verified_user_id, run["conversation_id"])
         elif run["task_id"]:
             self._read_task(context, verified_user_id, run["task_id"])
         else:
@@ -283,6 +346,11 @@ class PlatformServices:
                 select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id)
             ).scalars()
             run["child_refs"] = list(children)
+            bundle = conn.execute(select(run_config_snapshots.c.snapshot).where(
+                run_config_snapshots.c.org_id == context.org_id,
+                run_config_snapshots.c.run_id == run_id)).scalar_one_or_none()
+            run["agent_config_revision"] = next((a.get("config_revision", 0) for a in
+                (bundle or {}).get("agents", []) if a["agent_id"] == run["agent_id"]), None)
         return run
 
     def reply_to_run(
@@ -317,10 +385,17 @@ class PlatformServices:
             run["initiator_id"],
             payload_digest=digest,
         )
-        # Endpoint này chỉ phục vụ input wait; approval có endpoint và binding riêng (Spec 004 §2).
-        if run["status"] != "waiting_human" or run["wait_reason"] != "input":
+        try:
+            replay = self.replies.replay(context.org_id, verified_user_id, idempotency_key, digest)
+        except ReplyIdempotencyConflict as exc:
+            raise Conflict("idempotency_key đã dùng với payload khác") from exc
+        if replay is not None:
+            return {"run_id": run_id, "wait_id": wait_id, "wait_revision": wait_revision,
+                    "message_id": replay.message_id, "correlation_id": uuid.uuid4().hex}
+        # Input/access là reply để retry, không thay approval hoặc tự cấp quyền.
+        if run["status"] != "waiting_human" or run["wait_reason"] not in {"input", "access"}:
             raise Conflict(
-                f"run không chờ input (status={run['status']}, wait_reason={run['wait_reason']})"
+                f"run không chờ reply (status={run['status']}, wait_reason={run['wait_reason']})"
             )
         if (run["wait_id"], run["wait_revision"]) != (wait_id, wait_revision):
             raise Conflict("wait_id/wait_revision không khớp wait hiện tại của run")
@@ -361,7 +436,7 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
-                select(tasks).where(tasks.c.org_id == context.org_id).order_by(tasks.c.created_at.desc())
+                select(tasks).where(tasks.c.org_id == context.org_id).order_by(tasks.c.created_at.desc(), tasks.c.task_id.desc())
             ).all()
         allowed = []
         for row in rows:
@@ -378,6 +453,14 @@ class PlatformServices:
             verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
         )
         self.authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
+        payload = (task.get("result_payload") or {}).get("handoff_payload")
+        if payload:
+            # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
+            source_ids = set(payload.get("source_refs", []))
+            for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
+                source_ids.update(item.get("source_refs", []))
+            for source_id in source_ids:
+                self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         return task
 
     # --- Approval và handoff ---
@@ -390,6 +473,12 @@ class PlatformServices:
             verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member"
         )
         self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
+        payload = proposal.get("payload") or {}
+        source_ids = set(payload.get("source_refs", []))
+        for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
+            source_ids.update(item.get("source_refs", []))
+        for source_id in source_ids:
+            self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         effect = self._effect_for(context.org_id, proposal_id)
         proposal["effect_ref"] = effect["effect_key"] if effect else None
         return proposal
@@ -480,10 +569,23 @@ class PlatformServices:
                 )
                 .order_by(notifications.c.sequence)
             ).all()
-        return [dict(row._mapping) for row in rows]
+        visible = []
+        for row in rows:
+            if row.kind == "task.assigned":
+                try:
+                    self._read_task(context, verified_user_id, row.target_ref)
+                except (Denied, NotFound):
+                    continue
+            visible.append(dict(row._mapping))
+        return visible
 
     def mark_notification_read(self, verified_user_id: str, *, notification_id: str) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
+        notification = self._row(notifications, notifications.c.notification_id == notification_id, org_id=context.org_id)
+        if notification["recipient_id"] != verified_user_id:
+            raise NotFound(notification_id)
+        if notification["kind"] == "task.assigned":
+            self._read_task(context, verified_user_id, notification["target_ref"])
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(notifications)
@@ -506,6 +608,8 @@ class PlatformServices:
                 ).one_or_none()
                 if row is None:
                     raise NotFound(notification_id)
+        if row.kind == "task.assigned":
+            self._read_task(context, verified_user_id, row.target_ref)
         return dict(row._mapping)
 
     # --- Setup demo ---
@@ -527,6 +631,10 @@ class PlatformServices:
         parent_scope = self.resolver.resolve_scope(parent_run.org_id, parent_run.scope_ref)
         if parent_scope is None:
             raise Denied("parent_scope_unresolved")
+        requester = self.viewer(parent_scope.initiator_user_id)
+        if requester.org_id != parent_run.org_id:
+            raise Denied("org_mismatch")
+        self.authorize(requester, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         entries = narrow_scope_entries(
             parent_scope, self._policies.current_policy(parent_run.org_id), agent_id=target_agent_id
         )

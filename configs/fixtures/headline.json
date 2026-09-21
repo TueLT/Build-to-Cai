@@ -1,0 +1,14 @@
+{
+  "source_id": "fixture-headline-monitor",
+  "version": "demo-headline-v2",
+  "synthetic": true,
+  "citation_ref": "fixture-headline-monitor",
+  "published_at": "2026-09-19T08:30:00+07:00",
+  "publisher": "Nguồn tin mô phỏng trong fixture (không phải báo thật, không gắn URL báo thật)",
+  "event_window": {
+    "start": "2026-09-17",
+    "end": "2026-09-18"
+  },
+  "title": "Có thông tin mô phỏng về gián đoạn hoạt động tài xế tại một nền tảng gọi xe",
+  "body": "Fixture dùng để kiểm thử routine, alert và câu hỏi tiếp nối. Đây không phải bài báo thật, không xác nhận có đình công tại Grab hoặc GSM. Tên báo, số liệu và kịch bản nghiệp vụ chính thức vẫn chờ Project Lead chốt."
+}

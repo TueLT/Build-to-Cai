@@ -9,12 +9,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine, insert, select, update
+from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.canonical import proposal_content_digest
 from governance.approvals.records import ProposalRecord, ProposalStatus
-from persistence.schema import decisions, proposals
+from persistence.schema import decisions, notifications, proposals
+from persistence.notifications import next_notification_sequence
+from persistence.audit import append_audit
+from persistence.outbox import append_event
 
 _STATUS_AFTER = {
     "approve": ProposalStatus.APPROVED,
@@ -86,6 +89,24 @@ class PgApprovalStore:
                 ).one()
                 if row.content_digest != content_digest or row.org_id != org_id:
                     raise ApprovalConflict(f"{proposal_id} r{revision} đã có nội dung khác")
+            else:
+                # Chỉ tạo một notification cho mỗi revision mới, cùng transaction với proposal.
+                notification_id = f"ntf_{uuid.uuid4().hex}"
+                sequence = next_notification_sequence(conn, org_id, approver_ref)
+                conn.execute(insert(notifications).values(
+                    notification_id=notification_id, org_id=org_id, recipient_id=approver_ref,
+                    sequence=sequence, kind="approval.requested", target_ref=proposal_id,
+                    summary=f"Có yêu cầu cần duyệt — phiên bản {revision}.",
+                ))
+                append_event(conn, org_id=org_id, aggregate_type="notification",
+                    aggregate_id=notification_id, event_type="notification.created",
+                    payload={"notification_id": notification_id, "sequence": sequence},
+                    audience={"user_ids": [approver_ref]}, correlation_id=run_id)
+                append_event(conn, org_id=org_id, aggregate_type="approval",
+                    aggregate_id=proposal_id, aggregate_version=row.version,
+                    event_type="approval.requested",
+                    payload={"proposal_id": proposal_id, "proposal_revision": revision},
+                    audience={"user_ids": [approver_ref]}, correlation_id=run_id)
         return _record(row)
 
     def get_proposal(self, org_id: str, proposal_id: str, revision: int) -> ProposalRecord | None:
@@ -131,12 +152,13 @@ class PgApprovalStore:
                     proposals.c.revision == revision,
                     proposals.c.status == ProposalStatus.PENDING.value,
                     proposals.c.version == expected_version,
+                    proposals.c.expires_at > func.now(),
                 )
                 .values(status=_STATUS_AFTER[choice].value, version=proposals.c.version + 1)
                 .returning(proposals)
             ).one_or_none()
             if row is None:
-                raise ApprovalConflict(f"{proposal_id} r{revision}: không pending hoặc version khác {expected_version}")
+                raise ApprovalConflict(f"{proposal_id} r{revision}: không pending, đã hết hạn hoặc version khác {expected_version}")
             conn.execute(
                 insert(decisions).values(
                     decision_id=f"dec_{uuid.uuid4().hex}",
@@ -148,6 +170,14 @@ class PgApprovalStore:
                     comment=comment,
                 )
             )
+            append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.decided",
+                resource_type="approval", resource_id=proposal_id, decision=choice,
+                run_id=row.run_id, payload_digest=row.content_digest)
+            append_event(conn, org_id=org_id, aggregate_type="approval",
+                aggregate_id=proposal_id, aggregate_version=row.version,
+                event_type="approval.decided",
+                payload={"proposal_id": proposal_id, "proposal_revision": revision, "choice": choice},
+                audience={"user_ids": [row.approver_ref]}, correlation_id=row.run_id)
         return _record(row)
 
 

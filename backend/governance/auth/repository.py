@@ -18,13 +18,22 @@ class FilePolicyRepository:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
         self._cache: dict[str, PolicyDocument] = {}
+        self._fingerprints: dict[str, tuple[int, int]] = {}
 
     def current_policy(self, org_id: str) -> PolicyDocument:
-        if org_id not in self._cache:
-            path = self._directory / f"{org_id}.json"
-            if not path.is_file():
-                raise PolicyNotFound(f"không có policy cho org {org_id} tại {path}")
-            self._cache[org_id] = load_policy(json.loads(path.read_text(encoding="utf-8")))
+        # Reload file khi admin thay policy; run pin config không được pin quyền.
+        # Đọc lỗi/JSON dở dang => fail closed, không dùng cache cũ để cho phép.
+        path = self._directory / f"{org_id}.json"
+        if path.parent.resolve() != self._directory.resolve() or not path.is_file():
+            raise PolicyNotFound(f"không có policy cho org {org_id}")
+        stat = path.stat()
+        fingerprint = (stat.st_mtime_ns, stat.st_size)
+        if org_id not in self._cache or self._fingerprints.get(org_id) != fingerprint:
+            policy = load_policy(json.loads(path.read_text(encoding="utf-8")))
+            if policy.org_id != org_id:
+                raise PolicyNotFound("policy không cùng org")
+            self._cache[org_id] = policy
+            self._fingerprints[org_id] = fingerprint
         return self._cache[org_id]
 
     def get_policy(self, org_id: str, policy_version: str) -> PolicyDocument | None:

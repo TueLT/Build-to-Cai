@@ -89,3 +89,21 @@ def test_agents_reference_ids_that_exist(registry):
         assert registry.model_binding(config.model_ref).provider == "openai"
         for delegate in config.delegate_agent_ids:
             assert delegate in agents, delegate
+
+
+def test_demo_users_and_negative_access(policy):
+    from governance.auth.actions import ResourceType
+    from governance.auth.context import ExecutionContext, ResourceRef
+    from governance.auth.decision import Authorization
+    from governance.auth.evaluator import PolicyEvaluator
+
+    users = json.loads((CONFIGS / "demo-users.json").read_text(encoding="utf-8"))["users"]
+    ids = [user["principal_id"] for user in users]
+    assert len(ids) == len(set(ids))
+    assert {OPS, HR, "user-khong-quyen"} <= set(ids)
+    evaluator = PolicyEvaluator(policy, None)  # Viewer read không cần execution scope.
+    resource = ResourceRef(org_id=ORG, resource_type=ResourceType.CONVERSATION, resource_id=OPS)
+    for user, expected in [(OPS, Authorization.ALLOW), (HR, Authorization.DENY), ("user-khong-quyen", Authorization.DENY)]:
+        context = ExecutionContext(context_id="test", org_id=ORG, initiator_user_id=user)
+        assert evaluator.authorize(context, Action.CONVERSATION_READ, resource).authorization is expected
+    assert not any(g.principal_type == "agent" and g.action is Action.APPROVAL_DECIDE for g in policy.grants)

@@ -209,6 +209,13 @@
             "title": "Model Catalog",
             "type": "array"
           },
+          "model_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Labels",
+            "type": "object"
+          },
           "model_ref": {
             "minLength": 1,
             "title": "Model Ref",
@@ -612,7 +619,7 @@
       },
       "CreateConfigurationRevisionCommand": {
         "additionalProperties": false,
-        "description": "Tạo draft version đầy đủ từ expected_version; draft chưa có hiệu lực.",
+        "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
         "properties": {
           "delegate_agent_ids": {
             "items": {
@@ -626,6 +633,7 @@
             "$ref": "#/components/schemas/DelegationRole"
           },
           "description": {
+            "maxLength": 4000,
             "title": "Description",
             "type": "string"
           },
@@ -635,6 +643,8 @@
             "type": "integer"
           },
           "instructions": {
+            "maxLength": 30000,
+            "minLength": 1,
             "title": "Instructions",
             "type": "string"
           },
@@ -644,11 +654,14 @@
             "type": "string"
           },
           "name": {
+            "maxLength": 200,
             "minLength": 1,
             "title": "Name",
             "type": "string"
           },
           "role": {
+            "maxLength": 1000,
+            "minLength": 1,
             "title": "Role",
             "type": "string"
           },
@@ -889,6 +902,67 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HandoffPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "assignee_user_id": {
+            "title": "Assignee User Id",
+            "type": "string"
+          },
+          "hypotheses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "limitations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "observations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "requested_followup": {
+            "title": "Requested Followup",
+            "type": "string"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "requested_followup",
+          "assignee_user_id"
+        ],
+        "title": "HandoffPayload",
+        "type": "object"
+      },
       "HandoffStatus": {
         "description": "Spec 004 §3, Spec 003 §5, ADR 004 D03.",
         "enum": [
@@ -972,6 +1046,44 @@
         "title": "HandoffView",
         "type": "object"
       },
+      "HeadlineView": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "synthetic",
+          "source_id",
+          "version",
+          "content_hash"
+        ],
+        "title": "HeadlineView",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "service": {
@@ -988,6 +1100,39 @@
           }
         },
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "Hypothesis": {
+        "additionalProperties": false,
+        "description": "Giả thuyết: ghi cơ sở và phần cần xác minh, không phải ground truth.",
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "needs_verification": {
+            "title": "Needs Verification",
+            "type": "string"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement",
+          "basis",
+          "needs_verification"
+        ],
+        "title": "Hypothesis",
         "type": "object"
       },
       "Message": {
@@ -1191,6 +1336,51 @@
           "summary"
         ],
         "title": "NotificationView",
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "description": "Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.",
+        "properties": {
+          "formula_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula Ref"
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Id"
+          },
+          "source_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement",
+          "source_refs"
+        ],
+        "title": "Observation",
         "type": "object"
       },
       "PostMessageCommand": {
@@ -1400,6 +1590,18 @@
         "additionalProperties": false,
         "description": "Chạy thử có trigger identity riêng, không giả scheduled occurrence.",
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
           "correlation_id": {
             "minLength": 1,
             "title": "Correlation Id",
@@ -1456,6 +1658,18 @@
             "title": "Agent Id",
             "type": "string"
           },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
           "creator_ref": {
             "minLength": 1,
             "title": "Creator Ref",
@@ -1476,6 +1690,17 @@
               }
             ],
             "title": "Last Occurrence At"
+          },
+          "last_occurrence_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Occurrence Status"
           },
           "last_run_id": {
             "anyOf": [
@@ -1590,6 +1815,18 @@
         "additionalProperties": false,
         "description": "Không chứa raw checkpoint.",
         "properties": {
+          "agent_config_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Config Revision"
+          },
           "agent_ref": {
             "minLength": 1,
             "title": "Agent Ref",
@@ -1603,6 +1840,17 @@
             "title": "Child Refs",
             "type": "array"
           },
+          "config_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
+          },
           "output_refs": {
             "items": {
               "minLength": 1,
@@ -1610,6 +1858,18 @@
             },
             "title": "Output Refs",
             "type": "array"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
           },
           "run_id": {
             "minLength": 1,
@@ -1624,6 +1884,18 @@
             "title": "Version",
             "type": "integer"
           },
+          "wait_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Id"
+          },
           "wait_reason": {
             "anyOf": [
               {
@@ -1633,6 +1905,18 @@
                 "type": "null"
               }
             ]
+          },
+          "wait_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Revision"
           }
         },
         "required": [
@@ -1672,6 +1956,59 @@
           "item_id"
         ],
         "title": "SharePointLocator",
+        "type": "object"
+      },
+      "SourceContentView": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "metrics",
+              "knowledge"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "passage_locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passage Locator"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "source_ref": {
+            "$ref": "#/components/schemas/SourceRef"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_ref",
+          "kind",
+          "title",
+          "body",
+          "rows",
+          "passage_locator"
+        ],
+        "title": "SourceContentView",
         "type": "object"
       },
       "SourceProvider": {
@@ -1747,6 +2084,62 @@
           "access_ref"
         ],
         "title": "SourceRef",
+        "type": "object"
+      },
+      "TaskDetailView": {
+        "additionalProperties": false,
+        "properties": {
+          "canonical_payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoffPayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "proposal_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Revision"
+          },
+          "source_refs": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskView"
+          }
+        },
+        "required": [
+          "task",
+          "canonical_payload",
+          "source_refs",
+          "proposal_id",
+          "proposal_revision"
+        ],
+        "title": "TaskDetailView",
         "type": "object"
       },
       "TaskPage": {
@@ -2061,6 +2454,22 @@
               ],
               "title": "Limit"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -2143,6 +2552,22 @@
               "minLength": 1,
               "title": "Agent Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2236,6 +2661,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2359,6 +2800,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -3443,6 +3900,71 @@
         ]
       }
     },
+    "/api/v1/demo/headline": {
+      "get": {
+        "operationId": "get_headline_fixture",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expected_hash",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Hash"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeadlineView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Headline Fixture",
+        "tags": [
+          "demo-sources"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "description": "Recipient resolve từ identity, không nhận từ query.",
@@ -3853,6 +4375,22 @@
               ],
               "title": "Limit"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -3933,6 +4471,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4037,6 +4591,22 @@
               "title": "Routine Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -4127,6 +4697,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4240,6 +4826,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -4547,6 +5149,125 @@
         "summary": "Post Run Reply",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/sources/{source_id}": {
+      "get": {
+        "operationId": "get_source_content",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_hash",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Expected Hash",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceContentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Source Content",
+        "tags": [
+          "evidence"
         ]
       }
     },
@@ -4886,6 +5607,115 @@
         "summary": "Get Task",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/detail": {
+      "get": {
+        "operationId": "get_task_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDetailView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Task Detail",
+        "tags": [
+          "evidence"
         ]
       }
     }

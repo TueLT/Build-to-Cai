@@ -177,3 +177,42 @@ def test_resume_without_governance_decision_creates_no_hr_task(engine, checkpoin
         ).scalar()
     assert effect.status == "failed" and effect.failure_code == "proposal_not_approved"
     assert receipt_count == 0  # không có task/notification HR nào được commit
+
+
+def test_reject_persists_without_handoff(engine, checkpointer):
+    h = pg_harness(engine, checkpointer)
+    parent = topo.run_to_approval(h)
+    store = PgApprovalStore(engine)
+    proposal = store.get_proposal(parent.org_id, parent.proposal['proposal_id'], 1)
+    store.append_decision(parent.org_id, proposal.proposal_id, 1, parent.initiator_id,
+                          'reject', proposal.version)
+    done = h.coordinator.decide(parent.run_id, DecisionInput(choice='reject', proposal_revision=1))
+    assert done.status == 'succeeded' and done.output['handoff'] == 'not_transferred'
+    with engine.connect() as conn:
+        assert conn.execute(select(effects).where(effects.c.run_id == parent.run_id)).first() is None
+
+
+def test_revise_requires_new_approval_before_handoff(engine, checkpointer):
+    from persistence.schema import notifications
+    h = pg_harness(engine, checkpointer)
+    parent = topo.run_to_approval(h)
+    store = PgApprovalStore(engine)
+    proposal = store.get_proposal(parent.org_id, parent.proposal['proposal_id'], 1)
+    comment = 'FIXTURE sửa tiêu đề'
+    store.append_decision(parent.org_id, proposal.proposal_id, 1, parent.initiator_id,
+                          'revise', proposal.version, comment)
+    revised = h.coordinator.decide(parent.run_id,
+        DecisionInput(choice='revise', proposal_revision=1, comment=comment))
+    assert revised.status == 'waiting_human' and revised.proposal['revision'] == 2
+    with engine.connect() as conn:
+        assert conn.execute(select(effects).where(effects.c.run_id == parent.run_id)).first() is None
+        pending = conn.execute(select(notifications).where(
+            notifications.c.target_ref == proposal.proposal_id)).all()
+        assert len(pending) == 2
+    approve_in_governance(engine, revised)
+    fresh = pg_harness(engine, checkpointer)
+    done = fresh.coordinator.decide(parent.run_id, DecisionInput(choice='approve', proposal_revision=2))
+    assert done.status == 'succeeded' and done.output['handoff'] == 'transferred'
+    with engine.connect() as conn:
+        effect = conn.execute(select(effects).where(effects.c.run_id == parent.run_id)).one()
+        assert effect.proposal_revision == 2

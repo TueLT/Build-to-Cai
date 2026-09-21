@@ -144,9 +144,15 @@ class TaskPage(ContractModel):
 class RunView(ContractModel):
     """Không chứa raw checkpoint."""
 
+    config_version: str | None = None
+    agent_config_revision: Revision | None = None
+
     run_id: OpaqueId
     status: RunStatus
     wait_reason: WaitReason | None = None
+    wait_id: OpaqueId | None = None
+    wait_revision: Revision | None = None
+    proposal_id: OpaqueId | None = None
     agent_ref: OpaqueId
     child_refs: list[OpaqueId]
     output_refs: list[OpaqueId]

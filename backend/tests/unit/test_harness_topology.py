@@ -564,7 +564,7 @@ def test_graph_itself_ignores_decision_for_stale_revision():
 
 def test_specialist_has_no_path_to_dispatch_another_specialist():
     for graph in make_harness().specialist_graphs.values():
-        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "fail", "__end__"}
+        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "prepare_access", "await_access", "fail", "__end__"}
 
     def sharepoint_wants_help(_: ModelContext):
         return DelegateOutcome(
@@ -660,6 +660,14 @@ def test_t10_missing_metrics_never_records_approval_or_handoff(status):
     )
     h.coordinator._specialists[SHAREPOINT] = h.specialist_graphs[SHAREPOINT]
     parent = run_to_approval(h)
+    if status == "denied":
+        # Access wait trên main giữ child chờ human, không biến deny thành kết thúc thành công.
+        assert parent.status == "waiting_children"
+        child = next(h.runs.get(a.child_run_id) for a in h.assignments.list_for_parent(parent.run_id)
+                     if a.target_agent_id == SHAREPOINT)
+        assert child.status == "waiting_human" and child.wait_reason == "access"
+        assert parent.proposal is None and not h.handoff.calls
+        return
     assert parent.status == "succeeded"
     assert parent.proposal is None and h.handoff.calls == []
     assert parent.output["handoff"] == "not_transferred"
@@ -675,7 +683,12 @@ def test_t10_no_metrics_tool_call_cannot_request_hr_approval():
 
 
 def test_t10_missing_kb_is_recorded_in_payload_before_approval():
-    h = make_harness({(KB, "act"): lambda _: FinalOutcome(summary="no evidence")})
+    h = make_harness({
+        (KB, "act"): lambda _: FinalOutcome(summary="no evidence"),
+        (COORDINATOR, "synthesize"): lambda _: HumanRequestOutcome(
+            wait_reason="approval", proposal=fixture_proposal(),
+            report=fixture_report().model_copy(update={"source_refs": [FIXTURE_METRIC_SOURCE.source_id]})),
+    })
     parent = run_to_approval(h)
     assert parent.status == "waiting_human"
     assert any("Thiếu evidence từ KB" in item for item in parent.proposal["payload"]["limitations"])

@@ -56,8 +56,8 @@ class SharePointClient:
         # T05 còn mở: scaffold trả token hoặc raise NotImplementedError khi thiếu secret
         if not self._client_secret:
             raise NotImplementedError("T05: SharePoint auth (client_secret/certificate) chưa được cấu hình.")
-        # Khi T05 hoàn thành: POST https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token
-        return "scaffold_token"
+        # ADR 008 chuyển demo sang Google; scaffold này chưa có token exchange.
+        raise NotImplementedError("SharePoint token exchange chưa triển khai; không gửi token giả tới Graph.")
 
     def fetch_drive_item(
         self,

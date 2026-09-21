@@ -23,8 +23,12 @@ from api.errors import (
     invalid_cursor,
     not_found,
 )
-from task_services.pagination import InvalidCursor
+from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
+from runtime_config import ConfigurationError
+from api.errors import unavailable
 from task_services.platform import Conflict, Denied, NotFound
+from task_services.routines import RoutineServices
+from task_services.agent_configuration import AgentConfigurationServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -88,9 +92,13 @@ def _operation_id(route: APIRoute) -> str:
 
 # Header bắt buộc cho mọi mutation; thiếu → 422.
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
-# Pagination: default/max limit chưa chốt nên không đặt default hay maximum.
+# Pagination: limit được resolve/validate theo config T08 ở mỗi request.
 PageCursor = Annotated[Cursor | None, Query()]
-PageLimit = Annotated[int | None, Query(ge=1)]
+def configured_page_limit(limit: Annotated[int | None, Query(ge=1)] = None) -> int:
+    return resolve_limit(limit)
+
+
+PageLimit = Annotated[int, Depends(configured_page_limit)]
 
 _ERROR = {"model": ErrorBody}
 _READ_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -213,7 +221,9 @@ def list_requests(
     limit: PageLimit = None,
 ) -> RequestPage:
     rows = services.list_requests(caller, conversation_id=conversation_id)
-    return RequestPage(items=[mappers.request_view(row) for row in rows])
+    page = paginate_authorized(rows, limit=limit, kind="requests", cursor=cursor,
+        key_of=lambda row: {"enqueue_sequence": row["enqueue_sequence"]})
+    return RequestPage(items=[mappers.request_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.post(
@@ -281,7 +291,9 @@ def list_tasks(
     caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
 ) -> TaskPage:
     """Chỉ trả task viewer được phép đọc; task bị deny không xuất hiện trong danh sách."""
-    return TaskPage(items=[mappers.task_view(row) for row in services.list_tasks(caller)])
+    page = paginate_authorized(services.list_tasks(caller), limit=limit, kind="tasks", cursor=cursor,
+        key_of=lambda row: {"created_at": row["created_at"].isoformat(), "task_id": row["task_id"]}, descending=True)
+    return TaskPage(items=[mappers.task_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskView, responses=_READ_ERRORS, tags=["tasks"])
@@ -361,9 +373,9 @@ def list_notifications(
     caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
 ) -> NotificationPage:
     """Recipient resolve từ identity, không nhận từ query."""
-    return NotificationPage(
-        items=[mappers.notification_view(row) for row in services.list_notifications(caller)]
-    )
+    page = paginate_authorized(services.list_notifications(caller), limit=limit, kind="notifications", cursor=cursor,
+        key_of=lambda row: {"sequence": row["sequence"]})
+    return NotificationPage(items=[mappers.notification_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
 @router.post(
@@ -409,8 +421,9 @@ def open_stream(
 
 
 @router.get("/agents", response_model=AgentPage, responses=_READ_ERRORS, tags=["agents"])
-def list_agents(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_agents(caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None) -> AgentPage:
+    page = AgentConfigurationServices(services).list(caller, cursor=cursor, limit=limit)
+    return AgentPage(items=page.items, next_cursor=page.next_cursor)
 
 
 @router.get(
@@ -419,8 +432,8 @@ def list_agents(cursor: PageCursor = None, limit: PageLimit = None) -> None:
     responses=_READ_ERRORS,
     tags=["agents"],
 )
-def get_agent_configuration(agent_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_agent_configuration(agent_id: OpaqueId, caller: Caller, services: Services) -> AgentConfigurationView:
+    return AgentConfigurationView.model_validate(AgentConfigurationServices(services).get(caller, agent_id))
 
 
 @router.post(
@@ -434,8 +447,11 @@ def create_configuration_revision(
     agent_id: OpaqueId,
     body: CreateConfigurationRevisionCommand,
     idempotency_key: IdempotencyKey,
-) -> None:
-    raise NotImplementedRoute
+    caller: Caller,
+    services: Services,
+) -> AgentConfigurationRevisionView:
+    return AgentConfigurationRevisionView.model_validate(
+        AgentConfigurationServices(services).save(caller, agent_id, body, idempotency_key))
 
 
 @router.post(
@@ -450,16 +466,23 @@ def apply_configuration_revision(
     revision: Revision,
     body: ApplyConfigurationCommand,
     idempotency_key: IdempotencyKey,
-) -> None:
-    raise NotImplementedRoute
+    caller: Caller,
+    services: Services,
+) -> ConfigurationApplyReceipt:
+    # Compatibility endpoint: save đã apply atomically; không rollback revision cũ.
+    current = AgentConfigurationServices(services).get(caller, agent_id)
+    if revision != current["version"] or body.expected_version != current["version"]:
+        raise Conflict("Revision không còn là cấu hình hiện hành.")
+    return ConfigurationApplyReceipt(agent_id=agent_id, revision=revision,
+        processing_status="applied", correlation_id=uuid4().hex)
 
 
 # --- Routines (Spec 007) ---
 
 
 @router.get("/routines", response_model=RoutinePage, responses=_READ_ERRORS, tags=["routines"])
-def list_routines(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_routines(caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None) -> RoutinePage:
+    return RoutineServices(services).list(caller, cursor=cursor, limit=limit)
 
 
 @router.get(
@@ -468,8 +491,8 @@ def list_routines(cursor: PageCursor = None, limit: PageLimit = None) -> None:
     responses=_READ_ERRORS,
     tags=["routines"],
 )
-def get_routine(routine_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_routine(routine_id: OpaqueId, caller: Caller, services: Services) -> RoutineView:
+    return RoutineServices(services).get(caller, routine_id)
 
 
 @router.post(
@@ -479,8 +502,8 @@ def get_routine(routine_id: OpaqueId) -> None:
     responses=_MUTATION_ERRORS,
     tags=["routines"],
 )
-def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey) -> None:
-    raise NotImplementedRoute
+def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RoutineView:
+    return RoutineServices(services).create(caller, body, idempotency_key)
 
 
 @router.patch(
@@ -490,9 +513,10 @@ def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey) 
     tags=["routines"],
 )
 def update_routine(
-    routine_id: OpaqueId, body: UpdateRoutineCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    routine_id: OpaqueId, body: UpdateRoutineCommand, idempotency_key: IdempotencyKey,
+    caller: Caller, services: Services,
+) -> RoutineView:
+    return RoutineServices(services).update(caller, routine_id, body, idempotency_key)
 
 
 @router.post(
@@ -502,8 +526,8 @@ def update_routine(
     responses=_MUTATION_ERRORS,
     tags=["routines"],
 )
-def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey) -> None:
-    raise NotImplementedRoute
+def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RoutineTriggerReceipt:
+    return RoutineServices(services).trigger(caller, routine_id, idempotency_key)
 
 
 async def _denied_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -523,6 +547,14 @@ async def _invalid_cursor_handler(request: Request, _: Exception) -> JSONRespons
     return await api_error_handler(request, invalid_cursor())
 
 
+async def _invalid_limit_handler(request: Request, exc: Exception) -> JSONResponse:
+    return await api_error_handler(request, ApiError(422, "invalid_limit", str(exc)))
+
+
+async def _configuration_handler(request: Request, exc: Exception) -> JSONResponse:
+    return await api_error_handler(request, unavailable(str(exc)))
+
+
 def install(app: FastAPI) -> None:
     """Gắn router /api/v1 cùng handler lỗi chung."""
     app.include_router(router)
@@ -532,3 +564,5 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(NotFound, _not_found_handler)
     app.add_exception_handler(Conflict, _conflict_handler)
     app.add_exception_handler(InvalidCursor, _invalid_cursor_handler)
+    app.add_exception_handler(InvalidLimit, _invalid_limit_handler)
+    app.add_exception_handler(ConfigurationError, _configuration_handler)

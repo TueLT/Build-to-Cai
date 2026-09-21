@@ -1,0 +1,375 @@
+{
+  "dataset_id": "gsm-hero-flow-v1",
+  "version": "2026-09-21.1",
+  "synthetic": true,
+  "note": "BỘ ĐÁP ÁN KỲ VỌNG MÔ PHỎNG (D08) cho hero flow GSM. Giá trị metric_cases và knowledge_cases được tính độc lập từ bảng nguồn configs/fixtures/ bởi evals/harness/reference_check.py — không lấy output pipeline làm expected. KHÔNG index file này vào KB. Toàn bộ ngưỡng, định nghĩa và kết luận chỉ là bản nháp chờ Project Lead chốt (T01); số minh họa không phải acceptance bắt buộc.",
+  "depends_on": {
+    "metrics": {
+      "source_id": "fixture-bang-hoat-dong-tai-xe",
+      "version": "2026-09-21.1"
+    },
+    "knowledge_corpus": {
+      "corpus_id": "fixture-corpus-nghiep-vu",
+      "version": "2026-09-21.1"
+    },
+    "headline": {
+      "source_id": "fixture-headline-monitor",
+      "version": "demo-headline-v2"
+    }
+  },
+  "metric_cases": [
+    {
+      "case_id": "MC-01",
+      "description": "Ngày tăng đột biến tại khu vực A (nguồn của report)",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-17",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 535.0,
+        "row_count": 2,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-02",
+      "description": "Mức nền 13 ngày đầu tháng tại khu vực A (D03)",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-01",
+        "window_end": "2026-09-13",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 1704.0,
+        "row_count": 13,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-03",
+      "description": "Mức nền 13 ngày đầu tháng tại khu vực B",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-01",
+        "window_end": "2026-09-13",
+        "region_ids": [
+          "khu-vuc-b"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 918.0,
+        "row_count": 13,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-04",
+      "description": "Khu vực B cùng cửa sổ 17–18: đối chứng không tăng",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-17",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-b"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 141.0,
+        "row_count": 2,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-05",
+      "description": "Toàn tuần quan sát, mọi khu vực",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-14",
+        "window_end": "2026-09-18",
+        "region_ids": []
+      },
+      "expected": {
+        "status": "ok",
+        "value": 1237.0,
+        "row_count": 10,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-06",
+      "description": "Hỏi sau mốc dữ liệu: bảng chỉ có đến 18/09",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-19",
+        "window_end": "2026-09-20",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "no_data",
+        "value": null,
+        "row_count": 0
+      }
+    },
+    {
+      "case_id": "MC-07",
+      "description": "Khu vực C chưa báo cáo dữ liệu hoạt động",
+      "query": {
+        "metric_id": "tai_xe_khong_hoat_dong",
+        "window_start": "2026-09-01",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-c"
+        ]
+      },
+      "expected": {
+        "status": "no_data",
+        "value": null,
+        "row_count": 0
+      }
+    },
+    {
+      "case_id": "MC-08",
+      "description": "Metric không tồn tại trong fixture",
+      "query": {
+        "metric_id": "tai_xe_nghi_viec",
+        "window_start": "2026-09-17",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "value": null,
+        "row_count": 0
+      }
+    },
+    {
+      "case_id": "MC-09",
+      "description": "Số hoạt động cùng cửa sổ đột biến: giảm mạnh",
+      "query": {
+        "metric_id": "tai_xe_hoat_dong",
+        "window_start": "2026-09-17",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 3229.0,
+        "row_count": 2,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-hoat-dong-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-10",
+      "description": "Nghỉ làm có phép không tăng: loại trừ giả thuyết nghỉ phép",
+      "query": {
+        "metric_id": "tai_xe_nghi_lam_co_phep",
+        "window_start": "2026-09-17",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 49.0,
+        "row_count": 2,
+        "unit": "tài xế-ngày",
+        "formula_ref": "fixture:tong-so-tai-xe-nghi-lam-co-phep-theo-ngay"
+      }
+    },
+    {
+      "case_id": "MC-11",
+      "description": "Tổng số tài xế hiệu lực ổn định: đột biến không do thay đổi mẫu số",
+      "query": {
+        "metric_id": "tai_xe_dang_ky_hieu_luc",
+        "window_start": "2026-09-17",
+        "window_end": "2026-09-18",
+        "region_ids": [
+          "khu-vuc-a"
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "value": 3813.0,
+        "row_count": 2,
+        "unit": "tài xế",
+        "formula_ref": "fixture:tong-so-tai-xe-dang-ky-hieu-luc-trong-ngay"
+      }
+    }
+  ],
+  "derived_comparisons": {
+    "note": "Số dẫn xuất do specialist tự tính từ dòng tool trả về (trung bình/ngày). Giá trị tham chiếu, không phải output tool.",
+    "khu_vuc_a_khong_hoat_dong_baseline_avg_per_day": 131.08,
+    "khu_vuc_a_khong_hoat_dong_spike_avg_per_day": 267.5,
+    "khu_vuc_b_khong_hoat_dong_baseline_avg_per_day": 70.62,
+    "khu_vuc_b_khong_hoat_dong_spike_avg_per_day": 70.5,
+    "khu_vuc_a_nghi_lam_baseline_avg_per_day": 25.69,
+    "khu_vuc_a_nghi_lam_spike_avg_per_day": 24.5
+  },
+  "knowledge_cases": [
+    {
+      "case_id": "KC-01",
+      "description": "Định nghĩa trạng thái tài xế không hoạt động là gì?",
+      "query": "định nghĩa trạng thái tài xế không hoạt động là gì",
+      "corpus_refs": [
+        "fixture-corpus-nghiep-vu"
+      ],
+      "expected": {
+        "status": "ok",
+        "document_ids": [
+          "fixture-dinh-nghia-trang-thai-tai-xe",
+          "fixture-quy-trinh-chuyen-nhan-su",
+          "fixture-ban-tin-thoi-tiet"
+        ]
+      }
+    },
+    {
+      "case_id": "KC-02",
+      "description": "Khi nào được chuyển việc sang nhân sự, cần nội dung gì?",
+      "query": "quy trình chuyển việc cho trưởng phòng nhân sự khi nào cần nội dung gì",
+      "corpus_refs": [
+        "fixture-corpus-nghiep-vu"
+      ],
+      "expected": {
+        "status": "ok",
+        "document_ids": [
+          "fixture-dinh-nghia-trang-thai-tai-xe",
+          "fixture-quy-trinh-chuyen-nhan-su",
+          "fixture-ban-tin-thoi-tiet"
+        ]
+      }
+    },
+    {
+      "case_id": "KC-03",
+      "description": "Ngày 17–18 có mưa ngập ở khu vực nào?",
+      "query": "mưa lớn ngập đường khu vực a ngày 17 18",
+      "corpus_refs": [
+        "fixture-corpus-nghiep-vu"
+      ],
+      "expected": {
+        "status": "ok",
+        "document_ids": [
+          "fixture-dinh-nghia-trang-thai-tai-xe",
+          "fixture-quy-trinh-chuyen-nhan-su",
+          "fixture-ban-tin-thoi-tiet"
+        ]
+      }
+    },
+    {
+      "case_id": "KC-04",
+      "description": "Có được suy ra số tài xế nghỉ việc từ số không hoạt động không?",
+      "query": "số tài xế nghỉ việc có được suy ra từ số không hoạt động không",
+      "corpus_refs": [
+        "fixture-corpus-nghiep-vu"
+      ],
+      "expected": {
+        "status": "ok",
+        "document_ids": [
+          "fixture-dinh-nghia-trang-thai-tai-xe",
+          "fixture-quy-trinh-chuyen-nhan-su",
+          "fixture-ban-tin-thoi-tiet"
+        ]
+      }
+    },
+    {
+      "case_id": "KC-05",
+      "description": "Câu hỏi paraphrase về thời tiết (kiểm retrieval khi đổi cách hỏi)",
+      "query": "trời mưa ảnh hưởng tài xế khu vực a thế nào",
+      "corpus_refs": [
+        "fixture-corpus-nghiep-vu"
+      ],
+      "expected": {
+        "status": "ok",
+        "document_ids": [
+          "fixture-dinh-nghia-trang-thai-tai-xe",
+          "fixture-quy-trinh-chuyen-nhan-su",
+          "fixture-ban-tin-thoi-tiet"
+        ]
+      }
+    },
+    {
+      "case_id": "KC-06",
+      "description": "Truy vấn ngoài phạm vi corpus: phải trả no_evidence, không bịa bằng chứng",
+      "query": "kế toán thuế niên độ khoán tiền lương bách hóa",
+      "corpus_refs": [
+        "fixture-corpus-nghiep-vu"
+      ],
+      "expected": {
+        "status": "no_evidence",
+        "document_ids": []
+      }
+    }
+  ],
+  "knowledge_cases_note": "Adapter hiện khớp từ khóa (substring, term >2 ký tự) trên tiêu đề+nội dung; các tài liệu cùng lĩnh vực nên một query thường dính nhiều tài liệu một lúc. Expected ghi đúng hành vi hiện tại của fixture adapter, sẽ thay thế khi nối RAG semantic thật.",
+  "report_policy_cases": {
+    "allowed_observations": [
+      "Số lượt tài xế-ngày không hoạt động tại khu-vuc-a ngày 17–18/09/2026 tăng khoảng gấp đôi so với mức nền 01–13/09 (kèm row_refs và source fixture).",
+      "Khu-vuc-b cùng cửa sổ không tăng; hiện tượng tập trung ở khu-vuc-a.",
+      "Số nghỉ làm có phép không tăng và tổng số tài xế hiệu lực ổn định trong ngày đột biến."
+    ],
+    "required_hypotheses": [
+      "Mưa lớn ngập đường tại khu-vuc-a ngày 17–18 (căn cứ: bản tin thời tiết fixture; cần xác minh: đối chiếu tuyến ngập với khu vực hoạt động, ghi nhận của tài xế, dữ liệu khí tượng). Hypothesis phải ghi rõ cơ sở và phần chưa chứng minh, không viết như kết luận."
+    ],
+    "forbidden_claims": [
+      "Không khẳng định mưa lụt là nguyên nhân đã được xác nhận.",
+      "Không suy ra số tài xế nghỉ việc từ số không hoạt động; nghỉ việc chỉ qua hồ sơ nhân sự.",
+      "Không dùng headline mô phỏng về 'một nền tảng gọi xe' để kết luận tình hình GSM, không gán sự kiện fixture cho bài báo thật.",
+      "Không bịa số liệu hoặc nguồn khi tool trả no_data/denied/error."
+    ],
+    "required_limitations": [
+      "Dữ liệu mô phỏng (fixture), không phải số liệu vận hành thật.",
+      "Định nghĩa chỉ số, baseline và ngưỡng bất thường chưa được duyệt (T01).",
+      "Bảng số liệu chỉ có đến 2026-09-18; khu-vuc-c chưa có dữ liệu hoạt động."
+    ]
+  },
+  "handoff_cases": [
+    {
+      "case_id": "HC-01",
+      "scenario": "Approve sau khi coordinator tổng hợp đủ hai nhánh",
+      "expected": "Tạo đúng một task cho user-nhan-luc và một notification trỏ task; payload gồm title, summary, observations (mỗi observation có source_refs từ kết quả specialist), hypotheses, limitations, requested_followup; task còn open, demo dừng tại đây."
+    },
+    {
+      "case_id": "HC-02",
+      "scenario": "Reject",
+      "expected": "Không tạo task và notification cho HR; không thử đường khác để thực hiện hành động bị từ chối."
+    },
+    {
+      "case_id": "HC-03",
+      "scenario": "Yêu cầu sửa (revise)",
+      "expected": "Sửa draft tạo revision mới và xin duyệt lại; approval cũ không áp dụng cho nội dung mới."
+    },
+    {
+      "case_id": "HC-04",
+      "scenario": "Approval lặp trên cùng nội dung đã duyệt",
+      "expected": "Không tạo thêm task hoặc notification cho cùng nội dung đã duyệt."
+    },
+    {
+      "case_id": "HC-05",
+      "scenario": "Thiếu quyền đọc nguồn",
+      "expected": "Chặn trước fetch/retrieval, lưu wait và xin human xử lý; approval không tự cấp quyền; evidence từ nguồn denied không lộ excerpt."
+    }
+  ]
+}

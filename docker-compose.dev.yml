@@ -3,7 +3,7 @@
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.6-pg17-bookworm
     container_name: cai-postgres-dev
     restart: unless-stopped
     environment:
@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${CAI_DB_PASSWORD:-cai-local-only}
       POSTGRES_DB: ${CAI_DB_NAME:-cai}
     ports:
-      - "${CAI_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${CAI_DB_PORT:-5433}:5432"
     volumes:
       - cai_pgdata:/var/lib/postgresql/data
       - ./infra/deployment/postgres-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro

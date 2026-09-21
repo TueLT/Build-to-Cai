@@ -65,7 +65,6 @@
       "resource_type": "handoff",
       "resource_id": "user-van-hanh"
     },
-
     {
       "grant_id": "g-coordinator-doc-so-lieu",
       "principal_type": "agent",
@@ -98,7 +97,6 @@
       "resource_type": "notification",
       "resource_id": "user-nhan-luc"
     },
-
     {
       "grant_id": "g-specialist-so-lieu-doc-nguon",
       "principal_type": "agent",
@@ -115,7 +113,6 @@
       "resource_type": "knowledge",
       "resource_id": "fixture-corpus-nghiep-vu"
     },
-
     {
       "grant_id": "g-nhanluc-doc-viec",
       "principal_type": "user",
@@ -152,6 +149,286 @@
       "grant_id": "g-nhanluc-doc-ban-tin",
       "principal_type": "user",
       "principal_id": "user-nhan-luc",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-ban-tin-thoi-tiet"
+    },
+    {
+      "grant_id": "g-vanhanh-conversation-read",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "conversation.read",
+      "resource_type": "conversation",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-conversation-write",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "conversation.write",
+      "resource_type": "conversation",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-request-read",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "request.read",
+      "resource_type": "request",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-request-reply",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "request.reply",
+      "resource_type": "request",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-request-cancel",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "request.cancel",
+      "resource_type": "request",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-notification-read",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "notification.read",
+      "resource_type": "notification",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-notification-mark_read",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "notification.mark_read",
+      "resource_type": "notification",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "g-vanhanh-doc-viec-nhan-luc",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "task.read",
+      "resource_type": "task",
+      "resource_id": "user-nhan-luc"
+    },
+    {
+      "grant_id": "g-nhanluc-notification-read",
+      "principal_type": "user",
+      "principal_id": "user-nhan-luc",
+      "action": "notification.read",
+      "resource_type": "notification",
+      "resource_id": "user-nhan-luc"
+    },
+    {
+      "grant_id": "g-nhanluc-notification-mark_read",
+      "principal_type": "user",
+      "principal_id": "user-nhan-luc",
+      "action": "notification.mark_read",
+      "resource_type": "notification",
+      "resource_id": "user-nhan-luc"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-agent.execute-agent-headline",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "agent.execute",
+      "resource_type": "agent",
+      "resource_id": "agent-headline"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-agent.execute-agent-sharepoint-specialist",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "agent.execute",
+      "resource_type": "agent",
+      "resource_id": "agent-sharepoint-specialist"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-agent.execute-agent-kb-specialist",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "agent.execute",
+      "resource_type": "agent",
+      "resource_id": "agent-kb-specialist"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-routine.read-user-van-hanh",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "routine.read",
+      "resource_type": "routine",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-routine.configure-user-van-hanh",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "routine.configure",
+      "resource_type": "routine",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-routine.trigger-user-van-hanh",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "routine.trigger",
+      "resource_type": "routine",
+      "resource_id": "user-van-hanh"
+    },
+    {
+      "grant_id": "demo-agent-headline-source.read-fixture-bang-hoat-dong-tai-xe",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-bang-hoat-dong-tai-xe"
+    },
+    {
+      "grant_id": "demo-agent-headline-knowledge.retrieve-fixture-corpus-nghiep-vu",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "knowledge.retrieve",
+      "resource_type": "knowledge",
+      "resource_id": "fixture-corpus-nghiep-vu"
+    },
+    {
+      "grant_id": "demo-agent-headline-task.create-user-nhan-luc",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "task.create",
+      "resource_type": "task",
+      "resource_id": "user-nhan-luc"
+    },
+    {
+      "grant_id": "demo-agent-headline-notification.create-user-nhan-luc",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "notification.create",
+      "resource_type": "notification",
+      "resource_id": "user-nhan-luc"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-source.read-fixture-headline-monitor",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-headline-monitor"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-source.read-fixture-dinh-nghia-trang-thai-tai-xe",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-dinh-nghia-trang-thai-tai-xe"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-source.read-fixture-quy-trinh-chuyen-nhan-su",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-quy-trinh-chuyen-nhan-su"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-source.read-fixture-ban-tin-thoi-tiet",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-ban-tin-thoi-tiet"
+    },
+    {
+      "grant_id": "demo-agent-headline-source.read-fixture-headline-monitor",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-headline-monitor"
+    },
+    {
+      "grant_id": "demo-agent-headline-source.read-fixture-dinh-nghia-trang-thai-tai-xe",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-dinh-nghia-trang-thai-tai-xe"
+    },
+    {
+      "grant_id": "demo-agent-headline-source.read-fixture-quy-trinh-chuyen-nhan-su",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-quy-trinh-chuyen-nhan-su"
+    },
+    {
+      "grant_id": "demo-agent-headline-source.read-fixture-ban-tin-thoi-tiet",
+      "principal_type": "agent",
+      "principal_id": "agent-headline",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-ban-tin-thoi-tiet"
+    },
+    {
+      "grant_id": "demo-agent-coordinator-source.read-fixture-headline-monitor",
+      "principal_type": "agent",
+      "principal_id": "agent-coordinator",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-headline-monitor"
+    },
+    {
+      "grant_id": "demo-agent-coordinator-source.read-fixture-dinh-nghia-trang-thai-tai-xe",
+      "principal_type": "agent",
+      "principal_id": "agent-coordinator",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-dinh-nghia-trang-thai-tai-xe"
+    },
+    {
+      "grant_id": "demo-agent-coordinator-source.read-fixture-quy-trinh-chuyen-nhan-su",
+      "principal_type": "agent",
+      "principal_id": "agent-coordinator",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-quy-trinh-chuyen-nhan-su"
+    },
+    {
+      "grant_id": "demo-agent-coordinator-source.read-fixture-ban-tin-thoi-tiet",
+      "principal_type": "agent",
+      "principal_id": "agent-coordinator",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-ban-tin-thoi-tiet"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-dinh-nghia-trang-thai-tai-xe",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-dinh-nghia-trang-thai-tai-xe"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-quy-trinh-chuyen-nhan-su",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-quy-trinh-chuyen-nhan-su"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-ban-tin-thoi-tiet",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
       "action": "source.read",
       "resource_type": "source",
       "resource_id": "fixture-ban-tin-thoi-tiet"

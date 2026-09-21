@@ -44,6 +44,8 @@ def policy_document():
     OUTSIDER có grant trên resource của chính mình nên vẫn không chạm được dữ liệu của OWNER.
     """
     grants = [
+        grant("g-owner-write", OWNER, "conversation.write", "conversation", OWNER),
+        grant("g-owner-request-read", OWNER, "request.read", "request", OWNER),
         grant("g-owner-execute", OWNER, "agent.execute", "agent", AGENT),
         grant("g-owner-conversation-read", OWNER, "conversation.read", "conversation", OWNER),
         grant("g-owner-request-reply", OWNER, "request.reply", "request", OWNER),
@@ -405,3 +407,17 @@ def test_conversations_of_other_org_are_never_listed(client, services, engine):
             )
         ).scalars().all()
     assert set(foreign).isdisjoint({item["conversation_id"] for item in items})
+
+
+def test_configured_default_and_cursor_in_sql_lists(client, monkeypatch):
+    monkeypatch.setenv("CAI_PAGE_DEFAULT_LIMIT", "2")
+    monkeypatch.setenv("CAI_PAGE_MAX_LIMIT", "3")
+    created = [new_conversation(client) for _ in range(4)]
+    first = client.get("/api/v1/conversations", headers=as_user(OWNER))
+    assert first.status_code == 200
+    assert len(first.json()["items"]) == 2
+    second = client.get("/api/v1/conversations", params={"cursor": first.json()["next_cursor"]}, headers=as_user(OWNER))
+    ids = [r["conversation_id"] for r in first.json()["items"] + second.json()["items"]]
+    assert set(ids) == set(created)
+    assert len(ids) == len(set(ids))
+    assert client.get("/api/v1/conversations?limit=4", headers=as_user(OWNER)).status_code == 422
