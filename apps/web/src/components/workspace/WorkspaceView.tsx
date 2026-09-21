@@ -3,7 +3,6 @@ import { ApiError, TaskView } from '../../api/client';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { AnalyticsChartWidget } from './AnalyticsChartWidget';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
-import { MockDataBadge, MockDataNotice } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
 import { Sparkles, ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
@@ -51,10 +50,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   return (
     <div className="w-full h-full relative overflow-y-auto bg-[var(--background)] flex flex-col items-center justify-start p-3 sm:p-6 select-none space-y-6 pb-28">
       <div className="w-full max-w-5xl flex flex-col items-center space-y-2">
-        <MockDataNotice className="w-full">
-          Sơ đồ đội tác tử, mascot và cấp bậc bên dưới là <strong>dữ liệu mô phỏng</strong>:{' '}
-          <span className="mono">GET /api/v1/agents</span> còn trả 501 nên chưa có danh sách tác tử thật.
-        </MockDataNotice>
         <div className="w-full">
           <MultiAgentArchitectureDiagram
             onSelectAgent={onSelectAgent}
@@ -67,15 +62,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       <div className="w-full max-w-5xl flex flex-col space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2.5">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
-            </span>
             <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase flex items-center gap-2">
               <span>Việc cần xử lý</span>
-              <span className="text-xs normal-case font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                {pendingTasks.length} task
-              </span>
             </h2>
           </div>
 
@@ -150,11 +138,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             )}
           </div>
         )}
-
-        <p className="text-[11px] text-[var(--muted-foreground)]">
-          Phiếu duyệt gắn với proposal của run, không gắn trực tiếp vào task: mở từ hội thoại khi run
-          dừng ở trạng thái chờ duyệt.
-        </p>
       </div>
 
       {/* Widget số liệu: giữ nguyên giao diện mockup, chưa có route analytics nên dữ liệu là mô phỏng. */}
@@ -163,7 +146,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
             Biểu đồ số liệu
           </h2>
-          <MockDataBadge reason="Chưa có route analytics trong contracts/openapi.json." />
         </div>
         <AnalyticsChartWidget theme={theme} />
       </div>
@@ -203,7 +185,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             value={promptText}
             onChange={(event) => setPromptText(event.target.value)}
             aria-label="Nội dung giao việc"
-            placeholder="Nhập yêu cầu để gửi cho đội tác tử (tạo hội thoại thật và gửi message)…"
+            placeholder="Nhập yêu cầu…"
             className="text-sm flex-1 bg-transparent border-none outline-none py-1.5 px-2 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
 

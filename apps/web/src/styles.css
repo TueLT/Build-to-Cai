@@ -4,8 +4,16 @@
 
 :root {
   color-scheme: light;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", "San Francisco", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* ADR 008 — hệ thống typography: Inter Variable (UI) + JetBrains Mono Variable (code/log/metadata),
+     self-host qua @fontsource-variable nên render giống nhau trên Windows và macOS. Fallback hệ điều
+     hành chỉ dùng khi font tự host chưa tải xong hoặc bị chặn mạng. */
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 
   --background: oklch(1 0 0);
   --foreground: oklch(.145 0 0);
@@ -39,13 +47,17 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
 
-  --text-xs: .6875rem;
-  --text-sm: .75rem;
-  --text-base: .8125rem;
-  --text-md: .875rem;
-  --text-lg: 1rem;
-  --text-xl: 1.25rem;
-  --text-title: 1.5rem;
+  /* Thang cỡ chữ RIÊNG cho nhóm class nền tảng còn lại từ bản mockup gốc (.btn, .nav-item, .status,
+     .badge, .avatar, .brand, body/.workspace-composer input — xem danh sách đủ ở dưới). KHÔNG phải
+     thang cỡ chữ của Tailwind: tên trùng (`--text-sm` vs class `text-sm`) nhưng giá trị px khác nhau,
+     vì phần lớn UI (component mới trong components/workspace, components/common) dùng thẳng class
+     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[11px]`…), không đọc các biến này. Chỉ
+     sửa giá trị ở đây khi cố ý đổi cỡ chữ của đúng các class liệt kê bên dưới. */
+  --text-xs: .6875rem;   /* .status, .badge, .avatar.tiny, .composer-hint */
+  --text-sm: .75rem;     /* .btn, .nav-item, .avatar */
+  --text-base: .8125rem; /* body, .workspace-composer input */
+  --text-md: .875rem;    /* .brand */
+  --text-lg: 1rem;       /* .avatar.large */
 
   --s1: .25rem;
   --s2: .5rem;
@@ -104,8 +116,18 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: var(--text-base);
+  font-weight: var(--font-weight-regular);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Task/run id, correlation id, timestamp… — không phải code, nên tắt ligature để mỗi ký tự rõ ràng 1-1.
+   Ghi đè cả tiện ích `font-mono` của Tailwind để hai cách dùng mono trong dự án nhất quán. */
+.mono,
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0, "liga" 0;
 }
 
 /* Base Utility Classes from cai-workspace */
@@ -346,6 +368,73 @@ body {
 .avatar.purple { background: var(--purple-soft); color: var(--purple); }
 .avatar.green { background: var(--green-soft); color: var(--green); }
 .avatar.amber { background: var(--amber-soft); color: var(--amber); }
+
+/* Inspector — .inspect-header dùng đủ Tailwind utility nên không cần rule riêng; ba class dưới đây
+   (.tabs/.tab, .property-list, .inspect-task) được JSX tham chiếu nhưng trước đây chưa có CSS nào,
+   nên tab dính liền không cách, dt/dd không phân biệt nhãn/giá trị, task row không có viền/hover. */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  padding: var(--s2) var(--s3);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--muted-foreground);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  transition: color var(--transition), border-color var(--transition);
+}
+.tab:hover { color: var(--foreground); }
+.tab.active {
+  color: var(--blue);
+  border-bottom-color: var(--blue);
+  font-weight: var(--font-weight-semibold);
+}
+
+.property-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.property-list dt {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+.property-list dt:not(:first-child) {
+  margin-top: var(--s3);
+}
+.property-list dd {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: var(--font-weight-regular);
+}
+
+.inspect-task {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+.inspect-task:hover {
+  background: var(--secondary);
+  border-color: var(--connector);
+}
 
 /* Hierarchy Tree */
 .hierarchy-panel {
