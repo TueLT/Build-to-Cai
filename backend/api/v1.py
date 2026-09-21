@@ -291,8 +291,7 @@ def list_tasks(
     caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
 ) -> TaskPage:
     """Chỉ trả task viewer được phép đọc; task bị deny không xuất hiện trong danh sách."""
-    page = paginate_authorized(services.list_tasks(caller), limit=limit, kind="tasks", cursor=cursor,
-        key_of=lambda row: {"created_at": row["created_at"].isoformat(), "task_id": row["task_id"]}, descending=True)
+    page = services.list_tasks(caller, cursor=cursor, limit=limit)
     return TaskPage(items=[mappers.task_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 

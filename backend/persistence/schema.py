@@ -239,6 +239,11 @@ tasks = Table(
     _same_org_fk(["source_task_id"], "tasks", ["task_id"]),
 )
 
+# List task lọc membership (requester/assignee) trong SQL kèm cursor created_at/task_id
+# (ADR 007: "cần tối ưu query khi tăng dữ liệu"); hai index cho planner quét bitmap OR.
+Index("ix_tasks_org_id_requester_id_created_at_task_id", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_at, tasks.c.task_id)
+Index("ix_tasks_org_id_assignee_ref_created_at_task_id", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_at, tasks.c.task_id)
+
 runs = Table(
     "runs",
     metadata,

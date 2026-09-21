@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, select, tuple_, update
+from sqlalchemy import Engine, func, or_, select, tuple_, update
 
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
@@ -44,7 +44,7 @@ from persistence.schema import (
     turn_requests,
 )
 from runtime_config import positive_number
-from task_services.pagination import Page, decode_cursor, paginate, resolve_limit
+from task_services.pagination import Page, decode_cursor, encode_cursor, paginate, resolve_limit
 
 
 class Denied(Exception):
@@ -135,6 +135,7 @@ class PlatformServices:
 
     CONVERSATION_CURSOR = "conversations"
     MESSAGE_CURSOR = "messages"
+    TASK_CURSOR = "tasks"
 
     def list_conversations(
         self, verified_user_id: str, *, cursor: str | None = None, limit: int | None = None
@@ -431,21 +432,82 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         return self._read_task(context, verified_user_id, task_id)
 
-    def list_tasks(self, verified_user_id: str) -> list[dict[str, Any]]:
-        """Chỉ trả task mà viewer được phép đọc; không lộ task bị deny."""
+    def list_tasks(
+        self, verified_user_id: str, *, cursor: str | None = None, limit: int | None = None
+    ) -> Page:
+        """Chỉ trả task mà viewer được phép đọc; không lộ task bị deny.
+
+        Membership (requester/assignee) và cursor lọc ngay trong SQL, nên số dòng phải
+        thẩm định tỷ lệ với trang thay vì toàn tổ chức (ADR 007: "cần tối ưu query khi
+        tăng dữ liệu"). Predicate SQL đối chiếu 1:1 với membership gate của `_read_task`
+        nên không thu hẹp hay mở rộng quyền. Policy và source.read vẫn thẩm định từng
+        row; row bị deny không xuất hiện trong kết quả lẫn trong giá trị cursor.
+        """
         context = self.viewer(verified_user_id)
-        with self._engine.connect() as conn:
-            rows = conn.execute(
-                select(tasks).where(tasks.c.org_id == context.org_id).order_by(tasks.c.created_at.desc(), tasks.c.task_id.desc())
-            ).all()
-        allowed = []
-        for row in rows:
+        page_limit = resolve_limit(limit)
+        key = decode_cursor(self.TASK_CURSOR, cursor)
+        boundary = (datetime.fromisoformat(key["created_at"]), key["task_id"]) if key else None
+
+        items: list[dict[str, Any]] = []
+        has_more = False
+        while len(items) < page_limit:
+            requested = page_limit - len(items) + 1
+            statement = select(tasks).where(
+                tasks.c.org_id == context.org_id,
+                or_(
+                    tasks.c.requester_id == verified_user_id,
+                    tasks.c.assignee_ref == verified_user_id,
+                ),
+            )
+            if boundary is not None:
+                statement = statement.where(tuple_(tasks.c.created_at, tasks.c.task_id) < boundary)
+            statement = statement.order_by(
+                tasks.c.created_at.desc(), tasks.c.task_id.desc()
+            ).limit(requested)
+            with self._engine.connect() as conn:
+                rows = conn.execute(statement).all()
+            if not rows:
+                break
+            boundary = (rows[-1].created_at, rows[-1].task_id)
+            for row in rows:
+                if len(items) >= page_limit:
+                    # Row này chưa thẩm định; trang sau xét tiếp từ cursor mới.
+                    has_more = True
+                    break
+                if self._task_visible(context, verified_user_id, row):
+                    items.append(dict(row._mapping))
+            # Chunk đầy nghĩa là có thể còn dòng sau; chunk thiếu là đã cạn dữ liệu.
+            has_more = has_more or len(rows) == requested
+        next_cursor = (
+            encode_cursor(
+                self.TASK_CURSOR,
+                {"created_at": items[-1]["created_at"].isoformat(), "task_id": items[-1]["task_id"]},
+            )
+            if has_more and items
+            else None
+        )
+        return Page(items=items, next_cursor=next_cursor)
+
+    def _task_visible(self, context: ExecutionContext, verified_user_id: str, row: Any) -> bool:
+        """Chuỗi kiểm tra của `_read_task` áp lên row đã fetch, dạng boolean cho list."""
+        if verified_user_id not in {row.requester_id, row.assignee_ref}:
+            return False
+        try:
+            self.authorize(context, Action.TASK_READ, ResourceType.TASK, row.assignee_ref)
+        except Denied:
+            return False
+        payload = (row.result_payload or {}).get("handoff_payload")
+        if payload:
+            # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
+            source_ids = set(payload.get("source_refs", []))
+            for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
+                source_ids.update(item.get("source_refs", []))
             try:
-                self._read_task(context, verified_user_id, row.task_id)
+                for source_id in source_ids:
+                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
             except Denied:
-                continue
-            allowed.append(dict(row._mapping))
-        return allowed
+                return False
+        return True
 
     def _read_task(self, context: ExecutionContext, verified_user_id: str, task_id: str) -> dict[str, Any]:
         task = self._row(tasks, tasks.c.task_id == task_id, org_id=context.org_id)
