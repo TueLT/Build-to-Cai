@@ -140,10 +140,10 @@ class FixtureKnowledgePort:
 
     def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
         data = self._load()
-        if self._access_check is not None and not all(
+        if not query.corpus_refs or (self._access_check is not None and not all(
             self._access_check(scope_ref, "knowledge.retrieve", "knowledge", corpus_ref)
             for corpus_ref in query.corpus_refs
-        ):
+        )):
             return KnowledgeResult(
                 status="denied",
                 query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
@@ -153,7 +153,8 @@ class FixtureKnowledgePort:
         matches = [
             document
             for document in data["documents"]
-            if any(term in (document["title"] + " " + document["text"]).lower() for term in terms)
+            if data["corpus_id"] in query.corpus_refs
+            and any(term in (document["title"] + " " + document["text"]).lower() for term in terms)
         ]
         if not matches:
             return KnowledgeResult(

@@ -59,7 +59,7 @@ class MetricsResult(_Model):
 
 class KnowledgeQuery(_Model):
     query: str
-    corpus_refs: list[str]
+    corpus_refs: list[str] = Field(min_length=1)
     filter_refs: list[str] = []
 
 

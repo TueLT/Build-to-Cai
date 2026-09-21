@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from agents.registry import AgentConfig, FileAgentRegistry, UnknownAgent, UnknownModelRef
 from harness.runtime.openai_model import OpenAIModelPort, _Decision
@@ -185,3 +186,41 @@ def test_fixture_knowledge_returns_cited_passages():
     )
     assert result.status == "ok" and result.evidence
     assert all(item.source_ref.synthetic for item in result.evidence)
+
+
+def test_empty_corpus_is_invalid_and_adapter_also_fails_closed():
+    with pytest.raises(ValidationError):
+        KnowledgeQuery(query="evidence", corpus_refs=[])
+    # Phòng vệ cho caller nội bộ bỏ qua Pydantic validation.
+    knowledge = FixtureKnowledgePort(CONFIGS / "fixtures" / "knowledge.json", lambda *_: True)
+    result = knowledge.retrieve_evidence(
+        KnowledgeQuery.model_construct(query="tài xế", corpus_refs=[]), scope_ref="scope-1"
+    )
+    assert result.status == "denied" and result.evidence == []
+
+
+def test_allowed_unrelated_corpus_cannot_return_fixture_documents():
+    knowledge = FixtureKnowledgePort(
+        CONFIGS / "fixtures" / "knowledge.json",
+        lambda scope, action, resource_type, resource_id: resource_id == "other-corpus",
+    )
+    result = knowledge.retrieve_evidence(
+        KnowledgeQuery(query="tài xế", corpus_refs=["other-corpus"]), scope_ref="scope-1"
+    )
+    assert result.status == "no_evidence" and result.evidence == []
+
+
+def test_mixed_corpus_request_cannot_read_denied_fixture_corpus():
+    calls = []
+
+    def check(scope, action, resource_type, resource_id):
+        calls.append((scope, action, resource_type, resource_id))
+        return resource_id == "other-corpus"
+
+    knowledge = FixtureKnowledgePort(CONFIGS / "fixtures" / "knowledge.json", check)
+    result = knowledge.retrieve_evidence(
+        KnowledgeQuery(query="tài xế", corpus_refs=["other-corpus", "fixture-corpus-nghiep-vu"]),
+        scope_ref="scope-1",
+    )
+    assert result.status == "denied" and result.evidence == []
+    assert calls[-1] == ("scope-1", "knowledge.retrieve", "knowledge", "fixture-corpus-nghiep-vu")
