@@ -18,6 +18,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
 from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.repository import FilePolicyRepository
+from persistence.audit import AuditedAuthorizer
 from persistence.approvals import PgApprovalStore
 from persistence.handoff import GateVerdict, HandoffContext
 from persistence.identity import PgContextResolver
@@ -55,8 +56,11 @@ class PolicyHandoffGates:
         if caller is None or recipient is None:
             return GateVerdict(passed=False, reason="context_unresolved")
 
-        authorizer = PolicyEvaluator(self._policies.current_policy(ctx.org_id), self._resolver)
+        authorizer = AuditedAuthorizer(PolicyEvaluator(self._policies.current_policy(ctx.org_id), self._resolver), conn)
         payload_body = request.payload.model_dump(mode="json")
+        source_ids = set(payload_body.get("source_refs", []))
+        for item in [*payload_body.get("observations", []), *payload_body.get("hypotheses", [])]:
+            source_ids.update(item.get("source_refs", []))
         intent = DispatchIntent(
             org_id=ctx.org_id,
             proposal_id=request.proposal_id,
@@ -85,10 +89,16 @@ class PolicyHandoffGates:
                 AccessRequirement(
                     action=Action.SOURCE_READ, resource=_ref(ctx.org_id, ResourceType.SOURCE, source_id)
                 )
-                for source_id in payload_body.get("source_refs", [])
+                for source_id in sorted(source_ids)
             ],
         )
         if result.outcome is GateOutcome.PASS:
+            # Approval không giữ quyền nguồn: kiểm requester ∩ agent ∩ scope ngay trước effect.
+            for source_id in sorted(source_ids):
+                decision = authorizer.authorize(caller, Action.SOURCE_READ,
+                    _ref(ctx.org_id, ResourceType.SOURCE, source_id))
+                if not decision.allowed:
+                    return GateVerdict(passed=False, status="waiting_access", reason="caller_source_access_missing")
             return GateVerdict(passed=True)
         status = "failed" if result.outcome is GateOutcome.BINDING_FAILED else "waiting_access"
         return GateVerdict(passed=False, status=status, reason=result.reason.value)

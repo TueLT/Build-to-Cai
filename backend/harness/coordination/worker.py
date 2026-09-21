@@ -18,6 +18,8 @@ from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import DecisionInput
 from persistence.identity import PgContextResolver
 from persistence.queue import ClaimedRequest, TurnQueue
+from persistence.run_configs import MissingRunConfiguration
+from persistence.harness_stores import PgRunStore
 from persistence.schema import decisions, messages, proposals, runs, run_replies, routine_occurrences, routines
 from domain.canonical import proposal_content_digest
 from task_services.platform import Denied, PlatformServices
@@ -40,12 +42,14 @@ class Worker:
         services: PlatformServices,
         policies: FilePolicyRepository,
         coordinator_for_agent: CoordinatorFactory,
+        coordinator_for_run: CoordinatorFactory | None = None,
         org_id: str | None = None,
     ) -> None:
         self._engine = engine
         self._services = services
         self._policies = policies
         self._coordinator_for_agent = coordinator_for_agent
+        self._coordinator_for_run = coordinator_for_run
         self._org_id = org_id
         self._queue: TurnQueue = services.queue
         self._resolver: PgContextResolver = services.resolver
@@ -63,7 +67,12 @@ class Worker:
         """Resume run đang chờ approval mà human đã quyết định (decision lưu trước wakeup)."""
         processed: list[Processed] = []
         for run_id, proposal_id, revision, choice, comment in self._decided_waits():
-            coordinator = self._coordinator_for_agent(self._agent_of(run_id))
+            try:
+                coordinator = self._owner_for_run(run_id)
+            except MissingRunConfiguration:
+                self._fail_missing_config(run_id)
+                processed.append(Processed(request_id=proposal_id, run_id=run_id, status="failed"))
+                continue
             decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment)
             try:
                 run = coordinator.decide(run_id, decision)
@@ -81,7 +90,7 @@ class Worker:
                 run_replies.c.run_id == runs.c.run_id, run_replies.c.org_id == runs.c.org_id,
                 run_replies.c.wait_id == runs.c.wait_id, run_replies.c.wait_revision == runs.c.wait_revision,
             )).join(messages, run_replies.c.message_id == messages.c.message_id)
-        ).where(runs.c.status == "waiting_human", runs.c.wait_reason == "input")
+        ).where(runs.c.status == "waiting_human", runs.c.wait_reason.in_(["input", "access"]))
         if self._org_id is not None:
             statement = statement.where(runs.c.org_id == self._org_id)
         with self._engine.connect() as conn:
@@ -96,9 +105,13 @@ class Worker:
                     canonical_payload={"wait_id": reply.wait_id, "wait_revision": reply.wait_revision, "text": reply.text})
                 self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
                     reply.actor_id, payload_digest=digest)
-                coordinator = self._coordinator_for_agent(run["agent_id"])
+                coordinator = self._reply_coordinator(run)
                 resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
                     wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text)
+            except MissingRunConfiguration:
+                self._fail_missing_config(reply.run_id)
+                processed.append(Processed(request_id=run["request_id"], run_id=reply.run_id, status="failed"))
+                continue
             except (Denied, InvalidRunState):
                 continue
             coordinator.dispatch_pending(resumed.run_id)
@@ -106,6 +119,36 @@ class Worker:
             self._release_request(resumed.run_id, status)
             processed.append(Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status))
         return processed
+
+    def _reply_coordinator(self, run):
+        # Kiểm chính child snapshot trước khi chọn graph owner của parent.
+        if self._coordinator_for_run is not None and run["parent_run_id"]:
+            from persistence.run_configs import load_snapshot
+            with self._engine.connect() as conn:
+                load_snapshot(conn, run["run_id"])
+        if run["parent_run_id"]:
+            parent_owner = self._owner_for_run(run["parent_run_id"])
+            if parent_owner.owns_specialist(run["agent_id"]):
+                return parent_owner
+        return self._owner_for_run(run["run_id"])
+
+    def _owner_for_run(self, run_id):
+        if self._coordinator_for_run is not None:
+            return self._coordinator_for_run(run_id)
+        return self._coordinator_for_agent(self._agent_of(run_id))
+
+    def _fail_missing_config(self, run_id):
+        store = PgRunStore(self._engine)
+        current = store.get(run_id)
+        while True:
+            if current.status not in {"succeeded", "failed"}:
+                store.update(current.run_id, status="failed", wait_reason=None, wait_id=None,
+                    wait_revision=None, failure={"code": "missing_run_configuration",
+                        "message": "Không thể khôi phục cấu hình đã pin. Cần tạo request mới."})
+            if current.parent_run_id is None:
+                self._release_request(current.run_id, "failed")
+                break
+            current = store.get(current.parent_run_id)
 
     # --- Nội bộ ---
 

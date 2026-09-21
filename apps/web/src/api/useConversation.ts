@@ -9,7 +9,7 @@ import { DEFAULT_TARGET_AGENT_ID } from './identities';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
 import type { SentMessage } from '../components/workspace/ConversationView';
 
-export function useConversation(devUser: string, onChanged: () => void) {
+export function useConversation(devUser: string, onChanged: () => void, updates: { revision: number; fallback: boolean } = { revision: 0, fallback: true }) {
   const [conversation, setConversation] = useState<ConversationView | null>(null);
   const [targetAgentId, setTargetAgentId] = useState(DEFAULT_TARGET_AGENT_ID);
   const [history, setHistory] = useState<Message[]>([]);
@@ -53,6 +53,10 @@ export function useConversation(devUser: string, onChanged: () => void) {
   }, []);
 
   useEffect(() => {
+    if (conversation) startPolling();
+  }, [updates.revision, updates.fallback, startPolling]);
+
+  useEffect(() => {
     if (!polling || !conversation) return;
     const controller = new AbortController();
     const current = generation.current;
@@ -92,12 +96,13 @@ export function useConversation(devUser: string, onChanged: () => void) {
         return;
       }
       if (!valid()) return;
+      if (!updates.fallback) return; // SSE sẽ kích hoạt snapshot kế tiếp.
       if (pollAttempt + 1 >= POLL_MAX_ATTEMPTS) { setPolling(false); setPollExhausted(true); return; }
       timer = setTimeout(() => setPollAttempt(value => value + 1), POLL_INTERVAL_MS);
     }
     void poll();
     return () => { active = false; controller.abort(); clearTimeout(timer); };
-  }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch]);
+  }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback]);
 
   const sendMessage = useCallback(async (text: string) => {
     if (busy.current) return;

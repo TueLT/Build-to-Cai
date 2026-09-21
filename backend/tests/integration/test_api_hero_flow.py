@@ -57,9 +57,14 @@ def policy_document():
         grant("g-ops-execute-kb", "user", OPS, "agent.execute", "agent", topo.KB),
         grant("g-ops-task-create", "user", OPS, "task.create", "task", HR),
         grant("g-ops-notify", "user", OPS, "notification.create", "notification", HR),
+        # Requester cũng cần đọc được mọi nguồn trước xem canonical payload.
+        grant("g-ops-metric-source", "user", OPS, "source.read", "source", "FIXTURE_metric_table"),
+        grant("g-ops-kb-source", "user", OPS, "source.read", "source", "FIXTURE_kb_definition_doc"),
         grant("g-ops-approval-read", "user", OPS, "approval.read", "approval", OPS),
         grant("g-ops-approval-decide", "user", OPS, "approval.decide", "approval", OPS),
         grant("g-ops-handoff-read", "user", OPS, "handoff.read", "handoff", OPS),
+        grant("g-agent-metric-source", "agent", topo.COORDINATOR, "source.read", "source", "FIXTURE_metric_table"),
+        grant("g-agent-kb-source", "agent", topo.COORDINATOR, "source.read", "source", "FIXTURE_kb_definition_doc"),
         grant("g-agent-task-create", "agent", topo.COORDINATOR, "task.create", "task", HR),
         grant("g-agent-notify", "agent", topo.COORDINATOR, "notification.create", "notification", HR),
         grant("g-hr-task-read", "user", HR, "task.read", "task", HR),
@@ -319,7 +324,7 @@ def test_handoff_waits_when_recipient_cannot_read_evidence(client, worker, engin
 
     without_source_access = {
         "org_id": ORG,
-        "grants": [g for g in policy_document()["grants"] if not g["grant_id"].endswith("-source")],
+        "grants": [g for g in policy_document()["grants"] if not (g["principal_id"] == HR and g["action"] == "source.read")],
         "approval_rules": [],
     }
     monkeypatch.setitem(policies._cache, ORG, load_policy(without_source_access))
@@ -333,3 +338,30 @@ def test_handoff_waits_when_recipient_cannot_read_evidence(client, worker, engin
             select(tasks.c.task_id).where(tasks.c.org_id == ORG, tasks.c.assignee_ref == HR)
         ).all()
     assert len(rows) == 1  # chỉ task của luồng thành công trước đó
+
+@pytest.mark.parametrize('revoked_grant', ['g-ops-metric-source', 'g-agent-metric-source'])
+def test_handoff_rechecks_caller_source_after_approval(client, worker, engine, policies, revoked_grant):
+    conversation_id = client.post('/api/v1/conversations', json={'target_agent_id':topo.COORDINATOR}, headers=idempotent(OPS)).json()['conversation_id']
+    client.post(f'/api/v1/conversations/{conversation_id}/messages', json={'text':'Fixture revoke after approval', 'target_agent_id':topo.COORDINATOR}, headers=idempotent(OPS))
+    processed = worker.poll_once()
+    proposal_id = f'{processed.run_id}:proposal'
+    approval_response = client.get(f'/api/v1/approvals/{proposal_id}', headers=as_user(OPS))
+    assert approval_response.status_code == 200, approval_response.text
+    approved = client.post(f'/api/v1/approvals/{proposal_id}/decisions', json={'proposal_revision':1,
+        'expected_version':approval_response.json()['version'], 'choice':'approve'}, headers=idempotent(OPS))
+    assert approved.status_code == 202
+    with engine.connect() as conn:
+        before = set(conn.execute(select(tasks.c.task_id).where(tasks.c.org_id == ORG)).scalars())
+    path = policies._directory / f'{ORG}.json'
+    original = path.read_text(encoding='utf-8')
+    policy = json.loads(original)
+    try:
+        path.write_text(json.dumps({**policy, 'grants':[g for g in policy['grants'] if g['grant_id'] != revoked_grant]}), encoding='utf-8')
+        worker.resume_decided_runs()
+        handoff = client.get(f'/api/v1/approvals/{proposal_id}/handoff?revision=1', headers=as_user(OPS)).json()
+        assert handoff['status'] == 'waiting_access' and handoff['task_ref'] is None
+        assert handoff['reason'] == 'caller_source_access_missing'
+        with engine.connect() as conn:
+            assert set(conn.execute(select(tasks.c.task_id).where(tasks.c.org_id == ORG)).scalars()) == before
+    finally:
+        path.write_text(original, encoding='utf-8')

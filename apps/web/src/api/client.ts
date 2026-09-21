@@ -373,3 +373,13 @@ export type HeadlineView = Schemas['HeadlineView'];
 export function getHeadlineFixture(expectedHash: string, options: CallOptions): Promise<HeadlineView> {
   return request('/demo/headline', { ...options, query: { expected_hash: expectedHash } });
 }
+
+// --- Nội dung bàn giao và evidence theo quyền hiện hành ---
+export type TaskDetailView = Schemas['TaskDetailView'];
+export type SourceContentView = Schemas['SourceContentView'];
+export function getTaskDetail(taskId: string, options: CallOptions): Promise<TaskDetailView> {
+  return request(`/tasks/${encodeURIComponent(taskId)}/detail`, options);
+}
+export function getSourceContent(sourceId: string, expectedHash: string, options: CallOptions): Promise<SourceContentView> {
+  return request(`/sources/${encodeURIComponent(sourceId)}`, { ...options, query: { expected_hash: expectedHash } });
+}

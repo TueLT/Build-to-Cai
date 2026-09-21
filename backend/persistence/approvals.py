@@ -16,6 +16,7 @@ from domain.canonical import proposal_content_digest
 from governance.approvals.records import ProposalRecord, ProposalStatus
 from persistence.schema import decisions, notifications, proposals
 from persistence.notifications import next_notification_sequence
+from persistence.audit import append_audit
 from persistence.outbox import append_event
 
 _STATUS_AFTER = {
@@ -169,6 +170,9 @@ class PgApprovalStore:
                     comment=comment,
                 )
             )
+            append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.decided",
+                resource_type="approval", resource_id=proposal_id, decision=choice,
+                run_id=row.run_id, payload_digest=row.content_digest)
             append_event(conn, org_id=org_id, aggregate_type="approval",
                 aggregate_id=proposal_id, aggregate_version=row.version,
                 event_type="approval.decided",

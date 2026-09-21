@@ -1,3 +1,4 @@
+import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine, updateRoutine, type CreateRoutineCommand, type RoutineView } from '../../api/client';
 import { TARGET_AGENTS } from '../../api/identities';
@@ -9,7 +10,8 @@ const timeLabel = (value?: string | null) => value ? new Date(value).toLocaleStr
 const occurrenceLabel: Record<string, string> = { submitted: 'Đã xếp hàng', queued: 'Đang chờ', running: 'Đang chạy', succeeded: 'Hoàn tất', failed: 'Thất bại', denied: 'Không đủ quyền', skipped: 'Bỏ qua' };
 
 export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string; onOpenConversation: (id: string) => void }) {
-  const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser], POLL_INTERVAL_MS);
+  const stream = useStreamUpdates();
+  const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined);
   const [editing, setEditing] = useState<RoutineView | null | undefined>(undefined);
   const [draft, setDraft] = useState<CreateRoutineCommand>(emptyDraft);
   const [busy, setBusy] = useState(false);

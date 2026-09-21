@@ -29,3 +29,31 @@ describe('Citation headline', () => {
     await waitFor(() => expect(stub.calls).toHaveLength(0));
   });
 });
+
+describe('Evidence fixture', () => {
+  const fixture = { ...source, source_id: 'fixture-metrics', locator: 'fixture://fixture-metrics' };
+  it('đọc bảng bằng source ID/hash và identity, không request locator', async () => {
+    const stub = stubFetch(() => jsonResponse({ source_ref: fixture, kind: 'metrics', title: 'Bảng fixture', body: 'Nguồn kiểm thử', rows: [{ row_id: 'row-1', value: 42 }], passage_locator: null }));
+    render(<MessageSources sources={[fixture]} devUser="user-hr" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem nguồn: fixture-metrics' }));
+    await screen.findByRole('table');
+    expect(screen.getByText('row-1')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(stub.calls[0].url).toBe('/api/v1/sources/fixture-metrics?expected_hash=hash-1');
+    expect(stub.calls[0].headers['X-Dev-User']).toBe('user-hr');
+  });
+  it('hiện passage KB đúng phiên bản', async () => {
+    stubFetch(() => jsonResponse({ source_ref: fixture, kind: 'knowledge', title: 'KB fixture', body: 'Đoạn trích fixture', rows: [], passage_locator: 'Mục 1' }));
+    render(<MessageSources sources={[fixture]} devUser="user-hr" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem nguồn: fixture-metrics' }));
+    await screen.findByText('Đoạn trích fixture');
+    expect(screen.getByText('Vị trí: Mục 1')).toBeInTheDocument();
+  });
+  it('không hiện body nếu phiên bản response không khớp citation', async () => {
+    stubFetch(() => jsonResponse({ source_ref: { ...fixture, source_version: 'v2' }, kind: 'knowledge', title: 'Wrong', body: 'Không được hiện', rows: [], passage_locator: null }));
+    render(<MessageSources sources={[fixture]} devUser="user-hr" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem nguồn: fixture-metrics' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Không được hiện')).not.toBeInTheDocument();
+  });
+});

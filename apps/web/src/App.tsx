@@ -1,3 +1,4 @@
+import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage, PersonaId } from './types/cai-workspace';
@@ -91,29 +92,31 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
     };
   }, [attempt]);
 
+  const stream = useWorkspaceStream(devUser);
+
   // --- Dữ liệu thật ---
   const tasksResource = useApiResource(
     (signal) => listTasks({ devUser, signal }),
-    [devUser], POLL_INTERVAL_MS
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const tasks: TaskView[] = tasksResource.data?.items ?? [];
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser], POLL_INTERVAL_MS
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
     (signal) => (selectedTaskId ? getTask(selectedTaskId, { devUser, signal }) : Promise.resolve(null)),
-    [selectedTaskId, devUser]
+    [selectedTaskId, devUser, stream.revision]
   );
 
-  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser]);
+  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
-  });
+  }, { revision: stream.revision, fallback: stream.status === 'fallback' });
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
@@ -154,7 +157,7 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
 
   const handleOpenNotificationTarget = useCallback(
     (notification: NotificationView) => {
-      if (notification.kind === 'routine.alert') {
+      if (['routine.alert', 'access.requested'].includes(notification.kind)) {
         void openConversationById(notification.target_ref);
         return;
       }
@@ -206,7 +209,10 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
   ).length;
 
   return (
+    <WorkspaceStreamContext.Provider value={stream}>
     <div className="app-shell">
+      {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Cập nhật trực tiếp tạm ngắt; đang tải định kỳ. <button type="button" className="underline" onClick={stream.retry}>Kết nối lại</button></div>}
+      {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Không được phép mở luồng cập nhật. <button type="button" className="underline" onClick={stream.retry}>Thử lại</button></div>}
       <Sidebar
         currentPage={currentPage}
         onSelectPage={setCurrentPage}
@@ -392,5 +398,6 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
         )}
       </aside>
     </div>
+    </WorkspaceStreamContext.Provider>
   );
 }

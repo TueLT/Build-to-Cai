@@ -138,3 +138,20 @@ it('receipt mới vô hiệu snapshot polling cũ đang đọc routine đã hoà
   expect(result.current.runs['run-1']).toBeUndefined();
   expect(requestReads).toBeGreaterThan(1);
 });
+
+it('SSE mode chỉ đọc snapshot khi nhận invalidation, không polling theo nhịp', async () => {
+  let completed = false;
+  const stub = stubFetch(url => {
+    if (url.endsWith('/requests')) return jsonResponse({ items: [request] });
+    if (url.endsWith('/runs/run-1')) return jsonResponse({ ...baseRun, status: completed ? 'succeeded' : 'running', wait_reason: null });
+    if (url.includes('/messages')) return jsonResponse({ items: completed ? [message('done', 'Kết quả từ GET')] : [] });
+  });
+  const { result, rerender } = renderHook(({ revision }) => useConversation('user-van-hanh', vi.fn(), { revision, fallback: false }), { initialProps: { revision: 0 } });
+  act(() => result.current.openConversation(conv));
+  await waitFor(() => expect(result.current.runs['run-1']?.status).toBe('running'));
+  const before = stub.callsTo('/requests').length;
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
+  expect(stub.callsTo('/requests')).toHaveLength(before);
+  completed = true; rerender({ revision: 1 });
+  await waitFor(() => expect(result.current.history[0]?.text).toBe('Kết quả từ GET'));
+});

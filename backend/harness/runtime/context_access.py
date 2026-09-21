@@ -1,0 +1,70 @@
+"""Kiểm lại context bền trước mỗi model call; checkpoint không phải quyền truy cập."""
+from sqlalchemy import select
+
+from governance.auth.actions import Action, ResourceType
+from harness.runtime.types import HumanRequestOutcome
+from persistence.schema import runs
+from task_services.platform import Denied
+
+ACCESS_QUESTION = "Công việc đang thiếu quyền truy cập. Hãy xử lý quyền rồi trả lời để kiểm tra lại; câu trả lời không tự cấp quyền."
+
+
+class AuthorizedContextModel:
+    def __init__(self, model, services):
+        self.model = model
+        self.services = services
+
+    def decide(self, context):
+        try:
+            self.check(context)
+        except Denied:
+            return HumanRequestOutcome(wait_reason="access", question=ACCESS_QUESTION)
+        return self.model.decide(context)
+
+    def check(self, context):
+        with self.services.engine.connect() as conn:
+            row = conn.execute(select(runs.c.org_id, runs.c.agent_id).where(
+                runs.c.run_id == context.run_id)).one_or_none()
+        if row is None or row.agent_id != context.agent_id:
+            raise Denied("context_invalid")
+        execution = self.services.resolver.resolve_run_context(row.org_id, context.run_id)
+        if execution is None or execution.execution_scope_ref != context.scope_ref:
+            raise Denied("context_invalid")
+        viewer = self.services.viewer(execution.initiator_user_id)
+        if viewer.org_id != execution.org_id:
+            raise Denied("context_invalid")
+
+        # Mọi source-derived content đều cần requester còn quyền nguồn.
+        source_ids = set()
+        def collect(value):
+            if isinstance(value, dict):
+                if isinstance(value.get("source_id"), str):
+                    source_ids.add(value["source_id"])
+                for key, child in value.items():
+                    if key == "source_refs" and isinstance(child, list):
+                        source_ids.update(item for item in child if isinstance(item, str))
+                    collect(child)
+            elif isinstance(value, list):
+                for child in value:
+                    collect(child)
+        collect(context.model_dump(mode="json"))
+        for source_id in sorted(source_ids):
+            self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
+
+        # Tool capability của agent và scope vẫn phải còn hiệu lực khi dùng lại kết quả.
+        metrics = list(context.metrics_results)
+        knowledge = list(context.knowledge_results)
+        for child in context.child_results.values():
+            metrics.extend(child.metrics_results)
+            knowledge.extend(child.knowledge_results)
+        for result in metrics:
+            for ref in result.source_refs:
+                self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, ref.source_id)
+        for result in knowledge:
+            if result.evidence and not result.corpus_refs:
+                raise Denied("context_provenance_missing")
+            for corpus in result.corpus_refs:
+                self.services.authorize(execution, Action.KNOWLEDGE_RETRIEVE, ResourceType.KNOWLEDGE, corpus)
+        for message in context.history:
+            for ref in message.source_refs:
+                self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, ref.source_id)

@@ -11,7 +11,7 @@ from typing import Any, Literal, Protocol
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
 
-from harness.coordination.graphs import WAIT_CHILDREN, WAIT_HUMAN, thread_config
+from harness.coordination.graphs import ACCESS_QUESTION, WAIT_CHILDREN, WAIT_HUMAN, thread_config
 from harness.runtime.types import ChildResult, DecisionInput, DelegationRequest, FailureInfo
 
 RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed"]
@@ -31,6 +31,7 @@ class RunRecord(BaseModel):
     task_id: str | None = None
     conversation_id: str | None = None
     request_id: str | None = None
+    config_version: str | None = None
     status: RunState = "running"
     wait_reason: str | None = None
     # Danh tính lần chờ human hiện tại; API dùng để đối chiếu reply/decision đúng wait.
@@ -150,6 +151,9 @@ class Coordinator:
 
     # --- Parent run ---
 
+    def owns_specialist(self, agent_id: str) -> bool:
+        return agent_id in self._specialists and agent_id not in self._nested
+
     def start_run(
         self,
         *,
@@ -214,16 +218,25 @@ class Coordinator:
     def reply(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str, text: str) -> RunRecord:
         """Worker gọi sau khi reply đã commit và kiểm lại quyền hiện hành."""
         run = self._runs.get(run_id)
-        if run.status != "waiting_human" or run.wait_reason != "input" or (
+        if run.status != "waiting_human" or run.wait_reason not in {"input", "access"} or (
             run.wait_id, run.wait_revision
         ) != (wait_id, wait_revision):
-            raise InvalidRunState("run không còn chờ input này")
+            raise InvalidRunState("run không còn chờ reply này")
+        retry_delegation = (run.output or {}).get("access_retry") == "delegation"
         claimed = self._runs.update(run_id, expected_status={"waiting_human"},
             expected_wait=(wait_id, wait_revision), status="running", wait_reason=None,
-            wait_id=None, wait_revision=None, output=None)
+            wait_id=None, wait_revision=None, output=run.output if retry_delegation else None)
         if claimed is None:
             raise InvalidRunState("input wait đã được worker khác resume")
-        return self._advance(run_id, Command(resume={"actor_id": actor_id, "text": text}))
+        if retry_delegation:
+            # Checkpoint đang ở await_children; retry admission, không giả child result.
+            return self._advance(run_id, None, fail_on_error=True)
+        graph_input = Command(resume={"actor_id": actor_id, "text": text})
+        if run.agent_id in self._specialists and run.agent_id != self._agent_id:
+            assignment = next(item for item in self._assignments.list_for_parent(run.parent_run_id)
+                              if item.child_run_id == run.run_id)
+            return self._advance_specialist(assignment, graph_input, fail_on_error=True)
+        return self._advance(run_id, graph_input, fail_on_error=True)
 
     def retry_from_checkpoint(self, run_id: str) -> RunRecord:
         """Chạy tiếp run đang dở từ checkpoint cuối (ví dụ sau crash giữa node)."""
@@ -235,6 +248,8 @@ class Coordinator:
     # --- Child runs ---
 
     def dispatch_pending(self, parent_run_id: str) -> None:
+        if self._runs.get(parent_run_id).status != "waiting_children":
+            return  # Admission thiếu quyền: chưa dispatch các assignment ghi một phần.
         for assignment in self._assignments.list_for_parent(parent_run_id):
             if assignment.status == "pending_dispatch":
                 self.dispatch(assignment.assignment_id)
@@ -276,20 +291,42 @@ class Coordinator:
             })
             nested.dispatch_pending(child.run_id)
             return
-        config = thread_config(assignment.child_run_id)
-        graph.invoke(
+        self._advance_specialist(assignment,
             {
                 "run_id": assignment.child_run_id,
                 "agent_id": assignment.target_agent_id,
                 "objective": assignment.objective,
                 "input_refs": assignment.input_refs,
                 "scope_ref": assignment.allowed_scope_ref,
-            },
-            config,
-            durability="sync",
-        )
-        values = graph.get_state(config).values
-        self._runs.update(
+            })
+
+    def _advance_specialist(self, assignment: AssignmentRecord, graph_input: Any, *, fail_on_error: bool = False) -> RunRecord:
+        graph = self._specialists[assignment.target_agent_id]
+        config = thread_config(assignment.child_run_id)
+        try:
+            graph.invoke(graph_input, config, durability="sync")
+            snapshot = graph.get_state(config)
+        except Exception:
+            if not fail_on_error:
+                raise
+            # Reply đã claim run và xóa wait: phải ghi trạng thái bền, không để run kẹt
+            # running. Không tự replay tool có thể đã tạo effect trước khi exception.
+            failure = FailureInfo(code="execution_failed",
+                message="Lượt thực thi thất bại. Không tự chạy lại thao tác chưa rõ kết quả.")
+            run = self._runs.update(assignment.child_run_id, status="failed", wait_reason=None,
+                wait_id=None, wait_revision=None, output=None, failure=failure.model_dump(mode="json"))
+            self.deliver_child_result(self._child_result(assignment, status="failed", failure=failure))
+            return run
+        if snapshot.interrupts:
+            wait = snapshot.interrupts[0].value
+            if wait.get("wait") != WAIT_HUMAN or wait.get("wait_reason") != "access":
+                raise InvalidRunState("Specialist interrupt không được hỗ trợ")
+            wait_id, revision = self._wait_identity(assignment.child_run_id, wait)
+            return self._runs.update(assignment.child_run_id, status="waiting_human", wait_reason="access",
+                wait_id=wait_id, wait_revision=revision, output={"question": ACCESS_QUESTION,
+                    "publish_to_conversation": True})
+        values = snapshot.values
+        run = self._runs.update(
             assignment.child_run_id, status=values["status"], output=values.get("result"), failure=values.get("failure")
         )
         if values["status"] == "failed":
@@ -305,6 +342,7 @@ class Coordinator:
                 support_request=[DelegationRequest(**item) for item in body.get("support_request", [])],
             )
         self.deliver_child_result(result)
+        return run
 
     def deliver_child_result(self, result: ChildResult) -> bool:
         """Ghi kết quả theo assignment_id; chỉ resume parent khi đủ mọi assignment."""
@@ -316,7 +354,7 @@ class Coordinator:
             return True
         if self._runs.update(parent_run_id, expected_status={"waiting_children"}, status="running") is None:
             return True  # parent đã được resume
-        self._advance(parent_run_id, Command(resume={item.assignment_id: item.result for item in siblings}))
+        self._advance(parent_run_id, Command(resume={item.assignment_id: item.result for item in siblings}), fail_on_error=True)
         self.dispatch_pending(parent_run_id)
         return True
 
@@ -331,22 +369,40 @@ class Coordinator:
             **fields,
         )
 
-    def _advance(self, run_id: str, graph_input: Any) -> RunRecord:
+    def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False) -> RunRecord:
         config = thread_config(run_id)
-        self._graph.invoke(graph_input, config, durability="sync")
-        snapshot = self._graph.get_state(config)
+        try:
+            self._graph.invoke(graph_input, config, durability="sync")
+            snapshot = self._graph.get_state(config)
+        except Exception:
+            if not fail_on_error:
+                raise
+            run = self._runs.update(run_id, status="failed", wait_reason=None,
+                wait_id=None, wait_revision=None, output=None, failure={"code": "execution_failed",
+                    "message": "Lượt thực thi thất bại. Không tự chạy lại thao tác chưa rõ kết quả."})
+            if run.parent_run_id:
+                self._deliver_to_parent(run, {})
+            return run
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
             if wait["wait"] == WAIT_CHILDREN:
+                from task_services.platform import Denied
                 try:
                     self._record_assignments(run_id, wait["delegations"])
+                except Denied:
+                    previous = self._runs.get(run_id)
+                    revision = (previous.output or {}).get("access_revision", 0) + 1
+                    return self._runs.update(run_id, status="waiting_human", wait_reason="access",
+                        wait_id=f"{run_id}:delegation-access:{revision}", wait_revision=revision,
+                        output={"question": ACCESS_QUESTION, "access_retry": "delegation",
+                            "access_revision": revision, "publish_to_conversation": True})
                 except InvalidRunState:
                     run = self._runs.update(run_id, status="failed", failure={
                         "code": "delegation_not_allowed", "message": "Agent không được giao việc theo tuyến này"})
                     if run.parent_run_id:
                         self._deliver_to_parent(run, snapshot.values)
                     return run
-                return self._runs.update(run_id, status="waiting_children")
+                return self._runs.update(run_id, status="waiting_children", output=None)
             if wait["wait"] == WAIT_HUMAN:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
                 if self._proposals is not None and wait.get("proposal"):

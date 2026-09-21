@@ -29,6 +29,7 @@ RunStatus = Literal["running", "succeeded", "failed"]
 
 WAIT_CHILDREN = "waiting_children"
 WAIT_HUMAN = "waiting_human"
+ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08).
 MAX_EVIDENCE_REPAIRS = 1
@@ -82,6 +83,8 @@ class CoordinatorState(TypedDict, total=False):
     input_revision: int
     input_question: str
     repair_feedback: str | None
+    access_revision: int
+    access_retry: str
 
 
 def _repair_or_fail(state: CoordinatorState, violations: list[str]) -> dict[str, Any]:
@@ -121,7 +124,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist."""
 
     def plan(state: CoordinatorState) -> dict[str, Any]:
-        return {"status": "running", "last_outcome": _call_model(model, _coordinator_context(state, "plan"))}
+        return {"status": "running", "access_retry": "plan",
+                "last_outcome": _call_model(model, _coordinator_context(state, "plan"))}
 
     def await_children(state: CoordinatorState) -> dict[str, Any]:
         outcome = DelegateOutcome.model_validate(state["last_outcome"])
@@ -154,7 +158,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         }}
 
     def synthesize(state: CoordinatorState) -> dict[str, Any]:
-        return {"last_outcome": _call_model(model, _coordinator_context(state, "synthesize"))}
+        return {"access_retry": "synthesize",
+                "last_outcome": _call_model(model, _coordinator_context(state, "synthesize"))}
 
     def record_proposal(state: CoordinatorState) -> dict[str, Any]:
         outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
@@ -203,6 +208,16 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
                 {"author_ref": state["agent_id"], "text": state["input_question"]},
                 {"author_ref": reply["actor_id"], "text": reply["text"]}]}
 
+    def prepare_access(state: CoordinatorState) -> dict[str, Any]:
+        return {"access_revision": state.get("access_revision", 0) + 1}
+
+    def await_access(state: CoordinatorState) -> dict[str, Any]:
+        revision = state["access_revision"]
+        interrupt({"wait": WAIT_HUMAN, "wait_reason": "access",
+            "wait_id": f"{state['run_id']}:access:{revision}", "wait_revision": revision,
+            "question": ACCESS_QUESTION})
+        return {}  # Human chỉ yêu cầu retry; không trở thành grant hoặc tool payload.
+
     def await_decision(state: CoordinatorState) -> dict[str, Any]:
         resumed = interrupt({"wait": WAIT_HUMAN, "wait_reason": "approval", "proposal": state["proposal"]})
         return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
@@ -222,7 +237,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         )
         update: dict[str, Any] = {"receipt": receipt.model_dump(mode="json")}
         if receipt.status != "succeeded":
-            # waiting_access/retry của handoff (Spec 003 §5) chưa thuộc harness này.
+            if receipt.status == "waiting_access":
+                return update | {"access_retry": "handoff"}
             return update | _failed("handoff_not_succeeded", f"handoff status={receipt.status}")
         return update | {
             "status": "succeeded",
@@ -244,13 +260,17 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         feedback = state["decision"]["comment"]
         return {
             "last_outcome": _call_model(model, _coordinator_context(state, "revise", feedback)),
+            "access_retry": "revise",
             "evidence_repairs": 0,
         }
 
     def repair(state: CoordinatorState) -> dict[str, Any]:
         """Trả vi phạm evidence cho model sửa; harness không tự sửa nội dung."""
         context = _coordinator_context(state, "repair", state["repair_feedback"])
-        return {"last_outcome": _call_model(model, context), "repair_feedback": None}
+        outcome = _call_model(model, context)
+        access_wait = outcome["outcome_kind"] == "human_request" and outcome["wait_reason"] == "access"
+        return {"last_outcome": outcome, "access_retry": "repair",
+                "repair_feedback": state["repair_feedback"] if access_wait else None}
 
     def complete(state: CoordinatorState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
@@ -275,6 +295,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         kind = state["last_outcome"]["outcome_kind"]
         if kind == "human_request" and state["last_outcome"]["wait_reason"] == "input":
             return "prepare_input"
+        if kind == "human_request" and state["last_outcome"]["wait_reason"] == "access":
+            return "prepare_access"
         return {
             "delegate": "await_children",
             "human_request": "record_proposal",
@@ -304,6 +326,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         ("record_proposal", record_proposal),
         ("prepare_input", prepare_input),
         ("await_input", await_input),
+        ("prepare_access", prepare_access),
+        ("await_access", await_access),
         ("await_decision", await_decision),
         ("apply_effect", apply_effect),
         ("close_rejected", close_rejected),
@@ -316,7 +340,10 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     builder.add_edge(START, "plan")
     builder.add_edge("prepare_input", "await_input")
     builder.add_edge("await_input", "plan")
-    model_routes = ["await_children", "record_proposal", "prepare_input", "complete", "fail"]
+    builder.add_edge("prepare_access", "await_access")
+    builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") == "handoff"
+        else state.get("access_retry", "plan"), ["apply_effect", "plan", "synthesize", "revise", "repair"])
+    model_routes = ["await_children", "record_proposal", "prepare_input", "prepare_access", "complete", "fail"]
     builder.add_conditional_edges("plan", route_outcome, model_routes)
     if relay_child_result:
         builder.add_node("relay_complete", relay_complete)
@@ -332,7 +359,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     builder.add_conditional_edges(
         "await_decision", route_decision, ["await_decision", "apply_effect", "close_rejected", "revise"]
     )
-    for terminal in ("apply_effect", "close_rejected", "fail"):
+    builder.add_conditional_edges("apply_effect", lambda state: "prepare_access" if (state.get("receipt") or {}).get("status") == "waiting_access" else END, ["prepare_access", END])
+    for terminal in ("close_rejected", "fail"):
         builder.add_edge(terminal, END)
     return builder.compile(checkpointer=checkpointer)
 
@@ -353,6 +381,9 @@ class SpecialistState(TypedDict, total=False):
     status: RunStatus
     result: dict[str, Any] | None
     failure: dict[str, Any] | None
+    access_pending: bool
+    access_revision: int
+    access_retry: str
 
 
 def build_specialist_graph(
@@ -384,15 +415,35 @@ def build_specialist_graph(
 
     def run_tool(state: SpecialistState) -> dict[str, Any]:
         request = ToolRequestOutcome.model_validate(state["last_outcome"])
-        if request.tool == "read_metrics":
-            if metrics is None:
-                return _failed("tool_not_available", "specialist không có MetricsPort")
-            result = metrics.read_metrics(request.metric_query, scope_ref=state["scope_ref"])
-            return {"metrics_results": [*state.get("metrics_results", []), result.model_dump(mode="json")]}
-        if knowledge is None:
-            return _failed("tool_not_available", "specialist không có KnowledgePort")
-        result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"])
-        return {"knowledge_results": [*state.get("knowledge_results", []), result.model_dump(mode="json")]}
+        from task_services.platform import Denied
+        try:
+            if request.tool == "read_metrics":
+                if metrics is None:
+                    return _failed("tool_not_available", "specialist không có MetricsPort")
+                result = metrics.read_metrics(request.metric_query, scope_ref=state["scope_ref"])
+                field = "metrics_results"
+            else:
+                if knowledge is None:
+                    return _failed("tool_not_available", "specialist không có KnowledgePort")
+                result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"])
+                field = "knowledge_results"
+        except Denied:
+            return {"access_pending": True, "access_retry": "tool"}
+        if result.status == "denied":
+            # Không lưu denied payload có thể chứa metadata nhạy cảm vào context/checkpoint.
+            return {"access_pending": True, "access_retry": "tool"}
+        return {"access_pending": False, field: [*state.get(field, []), result.model_dump(mode="json")]}
+
+    def prepare_access(state: SpecialistState) -> dict[str, Any]:
+        return {"access_revision": state.get("access_revision", 0) + 1,
+            "access_retry": "tool" if (state.get("last_outcome") or {}).get("outcome_kind") == "tool_request" else "model"}
+
+    def await_access(state: SpecialistState) -> dict[str, Any]:
+        revision = state["access_revision"]
+        interrupt({"wait": WAIT_HUMAN, "wait_reason": "access",
+            "wait_id": f"{state['run_id']}:access:{revision}", "wait_revision": revision,
+            "question": ACCESS_QUESTION})
+        return {"access_pending": False}
 
     def finish(state: SpecialistState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
@@ -416,6 +467,8 @@ def build_specialist_graph(
 
     def route_outcome(state: SpecialistState) -> str:
         kind = state["last_outcome"]["outcome_kind"]
+        if kind == "human_request" and state["last_outcome"]["wait_reason"] == "access":
+            return "prepare_access"
         return {
             "tool_request": "run_tool",
             "final": "finish",
@@ -423,7 +476,7 @@ def build_specialist_graph(
         }.get(kind, "fail")
 
     def route_after_tool(state: SpecialistState) -> str:
-        return END if state.get("status") == "failed" else "act"
+        return END if state.get("status") == "failed" else "prepare_access" if state.get("access_pending") else "act"
 
     builder = StateGraph(SpecialistState)
     builder.add_node("act", act)
@@ -431,9 +484,13 @@ def build_specialist_graph(
     builder.add_node("finish", finish)
     builder.add_node("return_to_parent", return_to_parent)
     builder.add_node("fail", fail)
+    builder.add_node("prepare_access", prepare_access)
+    builder.add_node("await_access", await_access)
     builder.add_edge(START, "act")
-    builder.add_conditional_edges("act", route_outcome, ["run_tool", "finish", "return_to_parent", "fail"])
-    builder.add_conditional_edges("run_tool", route_after_tool, ["act", END])
+    builder.add_conditional_edges("act", route_outcome, ["run_tool", "finish", "return_to_parent", "prepare_access", "fail"])
+    builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", END])
+    builder.add_edge("prepare_access", "await_access")
+    builder.add_conditional_edges("await_access", lambda state: "run_tool" if state.get("access_retry") == "tool" else "act", ["run_tool", "act"])
     for terminal in ("finish", "return_to_parent", "fail"):
         builder.add_edge(terminal, END)
     return builder.compile(checkpointer=checkpointer)

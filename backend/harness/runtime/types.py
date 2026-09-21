@@ -72,6 +72,8 @@ class Evidence(_Model):
 
 
 class KnowledgeResult(_Model):
+    # Provenance của retrieval; adapter ghi, model không tự khai capability.
+    corpus_refs: list[str] = []
     status: Literal["ok", "no_evidence", "denied", "error"]
     query_id: str
     index_generation: str | None = None
@@ -265,6 +267,7 @@ class ChildResult(_Model):
 class HistoryMessage(_Model):
     author_ref: str
     text: str
+    source_refs: list[SourceRef] = []
 
 
 class ModelContext(_Model):

@@ -94,6 +94,7 @@ def test_missed_schedule_skipped_and_creator_revocation_denied(routine_env):
         assert len(rows) == 3 and all(row["status"] == "skipped" and row["request_id"] is None for row in rows)
     e["document"]["grants"] = [g for g in e["document"]["grants"] if g["action"] != "agent.execute"]
     e["path"].write_text(json.dumps(e["document"]), encoding="utf-8")
+    e["platform"]._policies.current_policy(e["org"])
     e["platform"]._policies._cache[e["org"]] = load_policy(e["document"])
     with pytest.raises(Denied):
         s.trigger(owner, routine.routine_id, "denied")
@@ -146,6 +147,7 @@ def test_two_scheduler_ticks_submit_only_one_occurrence(routine_env):
 def test_routine_approval_policy_cannot_be_bypassed(routine_env):
     e = routine_env
     e["document"]["approval_rules"] = [{"rule_id": "approval-config", "action": "routine.configure"}]
+    e["platform"]._policies.current_policy(e["org"])
     e["platform"]._policies._cache[e["org"]] = load_policy(e["document"])
     with pytest.raises(Denied, match="routine_approval_required"):
         e["service"].create(e["owner"], e["body"], "create")
@@ -157,6 +159,7 @@ def test_worker_rechecks_routine_creator_before_model(routine_env, revoked_actio
     routine = e["service"].create(e["owner"], e["body"], "create")
     receipt = e["service"].trigger(e["owner"], routine.routine_id, "accepted")
     e["document"]["grants"] = [g for g in e["document"]["grants"] if g["action"] != revoked_action]
+    e["platform"]._policies.current_policy(e["org"])
     e["platform"]._policies._cache[e["org"]] = load_policy(e["document"])
     def forbidden_model(agent):
         raise AssertionError("Worker không được chạy model sau khi quyền bị thu hồi")

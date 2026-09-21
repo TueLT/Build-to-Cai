@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from api import v1
 from api.headline import router as headline_router
+from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
 
 
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
 
     v1.install(app)
     app.include_router(headline_router)
+    app.include_router(evidence_router)
     return app
 
 

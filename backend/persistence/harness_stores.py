@@ -58,7 +58,7 @@ class PgRunStore:
             statement = statement.where(runs.c.wait_id == expected_wait[0], runs.c.wait_revision == expected_wait[1])
         with self._engine.begin() as conn:
             row = conn.execute(statement.returning(runs)).one_or_none()
-            if row is not None and row.conversation_id and (row.parent_run_id is None or (row.output or {}).get("publish_to_conversation") is True):
+            if row is not None and row.conversation_id and (row.parent_run_id is None or (row.output or {}).get("publish_to_conversation") is True or (row.status == "waiting_human" and row.wait_reason == "access")):
                 self._publish_message(conn, row)
                 append_event(
                     conn, org_id=row.org_id, aggregate_type="run", aggregate_id=row.run_id,
@@ -81,7 +81,7 @@ class PgRunStore:
         Chỉ root hoặc coordinator con được harness đánh dấu; leaf specialist giữ nội bộ.
         """
         output = row.output or {}
-        if output.get("suppress_conversation_message") is True:
+        if output.get("suppress_conversation_message") is True and row.wait_reason != "access":
             return
         if row.status == "succeeded":
             body = output.get("summary")
@@ -105,7 +105,7 @@ class PgRunStore:
             parts.append("Đang chờ bạn xem xét đề xuất trong phiếu approval.")
             body = "\n".join(parts)
             key = f"proposal:{row.wait_id}:{row.wait_revision}"
-        elif row.status == "waiting_human" and row.wait_reason == "input":
+        elif row.status == "waiting_human" and row.wait_reason in {"input", "access"}:
             body = output.get("question")
             key = f"wait:{row.wait_id}:{row.wait_revision}"
         else:
@@ -134,11 +134,13 @@ class PgRunStore:
             elif isinstance(value, list):
                 for child in value:
                     collect(child)
-        collect(output)
+        if row.wait_reason != "access":
+            collect(output)
         for result in conn.execute(select(assignments.c.result).where(
             assignments.c.org_id == row.org_id, assignments.c.parent_run_id == row.run_id,
         )).scalars():
-            collect(result)
+            if row.wait_reason != "access":
+                collect(result)
         # Child coordinator công bố trong lượt của root, để history lượt sau giữ report.
         request_id = row.request_id
         parent_id = row.parent_run_id
@@ -157,6 +159,17 @@ class PgRunStore:
             event_type="message.created",
             payload={"conversation_id": row.conversation_id, "message_id": message_id, "sequence": sequence},
             audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id)
+        if row.status == "waiting_human" and row.wait_reason == "access":
+            notification_id = f"ntf:access:{row.run_id}:{row.wait_id}:{row.wait_revision}"
+            sequence = next_notification_sequence(conn, row.org_id, row.initiator_id)
+            conn.execute(insert(notifications).values(notification_id=notification_id,
+                org_id=row.org_id, recipient_id=row.initiator_id, sequence=sequence,
+                kind="access.requested", target_ref=row.conversation_id,
+                summary="Agent đang chờ xử lý quyền truy cập. Mở hội thoại để tiếp tục."))
+            append_event(conn, org_id=row.org_id, aggregate_type="notification",
+                aggregate_id=notification_id, event_type="notification.created",
+                payload={"notification_id": notification_id, "sequence": sequence},
+                audience={"user_ids": [row.initiator_id]}, correlation_id=row.run_id)
         # Alert chỉ phát khi output đã lưu thành công, cùng transaction với message.
         if row.status == "succeeded" and row.parent_run_id is None:
             occurrence = conn.execute(select(routines.c.creator_id).join(routine_occurrences,

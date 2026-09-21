@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.canonical import content_digest
 from harness.runtime.types import HandoffReceipt, HandoffRequest
+from persistence.audit import append_audit
 from persistence.outbox import append_event
 from persistence.notifications import next_notification_sequence
 from persistence.schema import effects, notifications, receipts, runs, tasks
@@ -75,6 +76,11 @@ class PgHandoffPort:
                 return self._receipt(conn, effect)
 
             verdict = self._gates(conn, HandoffContext(org_id, run.initiator_id, request))
+            append_audit(conn, org_id=org_id, actor_id=run.initiator_id,
+                event="handoff.intent", resource_type="handoff", resource_id=effect.effect_key,
+                decision="allow" if verdict.passed else "deny", run_id=request.run_id,
+                reason_code=verdict.reason or ("allowed" if verdict.passed else verdict.status),
+                payload_digest=effect.payload_digest)
             if not verdict.passed:
                 self._set_status(conn, effect, verdict.status, failure_code=verdict.reason or verdict.status)
                 return HandoffReceipt(effect_key=effect.effect_key, handoff_id=effect.handoff_id, status=verdict.status)

@@ -1,0 +1,66 @@
+"""Cấu hình execution có version, không chứa credentials hoặc quyền đã cache."""
+import hashlib
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from agents.registry import AgentConfig, FileAgentRegistry, ModelBinding, UnknownAgent, UnknownModelRef
+from domain.canonical import canonical_json
+
+
+class RuntimeSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    schema_version: Literal[1] = 1
+    context_contract_version: Literal[1]
+    agents: tuple[AgentConfig, ...]
+    models: dict[str, ModelBinding]
+    max_output_tokens: int = Field(gt=0)
+    model_timeout_seconds: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_references(self):
+        ids = {agent.agent_id for agent in self.agents}
+        if len(ids) != len(self.agents):
+            raise ValueError("agent_id trùng trong snapshot")
+        for agent in self.agents:
+            if agent.model_ref not in self.models:
+                raise ValueError("model_ref không có trong snapshot")
+            if not set(agent.delegate_agent_ids) <= ids:
+                raise ValueError("delegate agent không có trong snapshot")
+            if agent.supervisor_agent_id and agent.supervisor_agent_id not in ids:
+                raise ValueError("supervisor không có trong snapshot")
+        return self
+
+    @property
+    def version(self) -> str:
+        return hashlib.sha256(canonical_json(self.model_dump(mode="json")).encode()).hexdigest()
+
+    @classmethod
+    def capture(cls, registry: FileAgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
+        agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
+        return cls(context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
+                   max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
+
+
+class SnapshotAgentRegistry:
+    def __init__(self, snapshot: RuntimeSnapshot):
+        # Defensive copy: frozen models không tự đóng băng nested dict.
+        self._snapshot = RuntimeSnapshot.model_validate(snapshot.model_dump(mode="json"))
+
+    def agents(self):
+        return {agent.agent_id: agent for agent in self._snapshot.agents}
+
+    def get(self, agent_id):
+        try:
+            return self.agents()[agent_id]
+        except KeyError as exc:
+            raise UnknownAgent(agent_id) from exc
+
+    def model_binding(self, model_ref):
+        try:
+            return self._snapshot.models[model_ref]
+        except KeyError as exc:
+            raise UnknownModelRef(model_ref) from exc
+
+    def binding_for_agent(self, agent_id):
+        return self.model_binding(self.get(agent_id).model_ref)

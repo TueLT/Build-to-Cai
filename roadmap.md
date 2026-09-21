@@ -4,13 +4,15 @@
 
 ## 1. Tuần 1 — Deadline 22/09/2026
 
+**Bổ sung xác nhận 21/09:** config agent từ FE để tester chạy với nhiều cấu hình là deliverable tuần 1. Xem [Spec 007](docs/specs/007-week1-configuration.md): sửa agent có sẵn, không cần clone; instructions, model, role/delegation, skills và tools trong catalog được phép. Tester lưu/apply trực tiếp, không draft/approval config. Project Lead quản lý cấu hình trên Google Sheet riêng, chưa yêu cầu đồng bộ. Giữ version thực tế của run, validation/audit và quyền thực thi tool/source.
+
 **Ưu tiên số 1: hoàn thiện scope toàn bộ tính năng của dự án.** Mỗi thành viên và AI coding agent phải biết cần xây gì, không xây gì, phụ thuộc ai và điều gì còn chờ quyết định. Hero flow chỉ quyết định thứ tự triển khai; không thay thế scope toàn platform.
 
 | Ưu tiên | Công việc | Deliverable để review |
 | --- | --- | --- |
 | 1 | Hoàn thiện và duyệt scope đầy đủ | Danh mục F01–F34 bên dưới được đối chiếu; `docs/scope.md` mô tả rõ hành vi, giới hạn và câu hỏi mở của từng feature; không còn feature chỉ được biết qua lịch sử chat. |
 | 2 | Chốt hero flow cho iteration đầu | Một spec có actor, input, bước xử lý, source, output, permission/approval và acceptance; xác định các mã feature tham gia. **Đã chọn kịch bản GSM**: headline fixture → SharePoint + KB qua coordinator → approval → task/notification nhân lực; [chi tiết và phần còn mở](docs/decisions/week1-gsm-demo-reminders.md). Đã có [Spec 002–006](docs/specs/README.md) cho flow/acceptance và contract để review; chỉ số nghiệp vụ, P01.6 chi tiết và thông số T01–T10 còn phải chốt trước code phụ thuộc; P01–P06 đã có hướng duyệt theo ADR 004. |
-| 2b | Làm UI/API cấu hình phục vụ showcase | [Spec 007](docs/specs/007-week1-configuration.md): agent/delegation/routine, version và approval; seed không thay UI. C01–C04 kiểm trước review. |
+| 2b | Làm UI/API cấu hình phục vụ showcase | [Spec 007](docs/specs/007-week1-configuration.md): agent/delegation/routine và version; config agent lưu trực tiếp, không approval config; seed không thay UI. C01–C04 kiểm trước review. |
 | 3 | Chia task và contract cho các nhóm | Owner cụ thể, dependency, API/event/tool contract cần thiết, allowed paths và expected result cho từng task của hero flow. |
 | 4 | Làm một flow end-to-end có thể review | FE → Task Services → Harness → nguồn/tool cần thiết → kết quả. Dùng model/connector thật ở những bước spec yêu cầu; dữ liệu demo tổng hợp. Hero GSM đã gồm delegation qua coordinator, RAG và human approval; tạo task/notification nhân lực sau approve rồi dừng. Không mở rộng sang nhân lực xử lý tiếp hoặc thêm crawler chưa chốt. |
 | 5 | Bắt đầu harness và template eval cùng implementation | Case, input, expected behavior, version prompt/config và báo cáo baseline. Bao gồm cả prompt template và agent/team template; ngưỡng đạt chờ duyệt. |

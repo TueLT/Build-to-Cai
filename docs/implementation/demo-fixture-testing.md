@@ -36,12 +36,19 @@ Ghi tài khoản, thời điểm, thao tác, kỳ vọng/thực tế, conversati
 
 ## Giới hạn
 
-FE còn polling; audit sink DB và recovery tổng quát chưa hoàn tất. SSO thật, SharePoint connector thật và ingestion/embedding/retrieval thật vẫn là công việc riêng. Không dùng flow fixture để ký nghiệm thu các phần đó.
+FE đã dùng SSE với polling fallback; audit sink DB đã nối. Recovery tổng quát cho mọi crash vẫn chưa hoàn tất. Xem `week1-code-completion.md` cho phạm vi hiện hành. SSO thật, SharePoint connector thật và ingestion/embedding/retrieval thật vẫn là công việc riêng. Không dùng flow fixture để ký nghiệm thu các phần đó.
 
-## Kết quả kiểm chứng — 21/09/2026
+## Kết quả kiểm chứng ban đầu — 21/09/2026
 
 - 398 backend tests pass (322 unit + 76 PostgreSQL integration); 36 FE tests pass; TypeScript và production build pass. Sau điều chỉnh routine hiển thị status từ run, 15 integration tests liên quan được chạy lại và pass.
 - Browser smoke: tạo routine/chạy ngay → alert → mở notification đúng conversation → follow-up → nested delegation → report → human approve → HR nhận task. API/worker/policy/DB thật, model scripted và nguồn fixture.
 - Nút citation headline đọc đúng source/hash; đổi hash bị 409, thiếu quyền bị 403 trong integration tests. Lưu message/notification rollback cùng transaction khi outbox lỗi; không tạo alert trùng khi replay.
 - Đã sửa race polling khi snapshot cũ tới sau follow-up mới; có regression test. Desktop kiểm được; mobile layout hiện có vẫn chưa đạt, không đưa mobile vào acceptance của lần test này.
 - Chưa chứng nhận chất lượng chọn agent/report của OpenAI cho toàn flow mới, hoặc SharePoint/RAG thật. Bộ dữ liệu mô phỏng không thay metric/dataset do Project Lead cần chốt.
+
+## Kiểm chứng bổ sung — code trước dataset
+
+- 449 backend tests và 47 FE tests pass; TypeScript/build và contract export check pass.
+- Hai lượt technical smoke với OpenAI thật: routine fixture → headline → coordinator → hai specialist → approval → HR payload/citation. Prompt chỉ rõ tham số fixture; chưa nghiệm thu chất lượng report/dataset.
+- Browser smoke desktop kiểm HR canonical payload, bảng nguồn và SSE; mobile layout chung vẫn còn hạn chế.
+- Bổ sung access wait/retry, phase preservation, current-source checks cho history/approval/handoff/context cache, audit transaction và config snapshot sau restart. Migration bắt buộc: 0006/0007.

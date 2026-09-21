@@ -77,7 +77,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history, outbox, requests, runs]);
 
-  const inputWait = Object.values(runs).find(run => run.status === "waiting_human" && run.wait_reason === "input");
+  const inputWait = Object.values(runs).find(run => run.status === "waiting_human" && ["input", "access"].includes(run.wait_reason ?? ""));
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -220,7 +220,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
 
       {inputWait && <p role="status" className="px-4 py-2 text-sm bg-[var(--amber-soft)] text-[var(--foreground)]">
-        {replyPending ? "Đã nhận câu trả lời. Đang chờ agent tiếp tục…" : "Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ."}
+        {replyPending ? "Đã nhận câu trả lời. Đang chờ agent tiếp tục…" : inputWait.wait_reason === "access" ? "Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền." : "Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ."}
       </p>}
       <form
         onSubmit={handleSubmit}
