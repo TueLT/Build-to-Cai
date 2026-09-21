@@ -118,10 +118,12 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
+  // "Giao việc mới" (Tasks tab) và composer workspace: luôn mở chat mới cho lượt giao việc,
+  // không tái dụng hội thoại đang mở; task điều tra do backend sinh khi agent nhận việc (P01.6).
   const handleAssignWork = useCallback(
     (prompt: string) => {
       setCurrentPage('conversation');
-      void sendMessage(prompt);
+      void sendMessage(prompt, { newConversation: true });
     },
     [sendMessage]
   );

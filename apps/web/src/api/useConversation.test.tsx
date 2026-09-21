@@ -76,6 +76,28 @@ describe('Chat bền và input wait', () => {
     act(() => result.current.openConversation(conv));
     await waitFor(() => expect(result.current.history[1]?.text).toBe('Chào bạn'));
   });
+
+  it('sendMessage với newConversation luôn mở chat mới, bỏ state hội thoại đang mở', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/conversations') && init?.method === 'POST') return jsonResponse({ ...conv, conversation_id: 'conv-2' }, 201);
+      if (url.endsWith('/messages') && init?.method === 'POST') return jsonResponse({ message_id: 'msg-new', request_id: 'req-2' }, 202);
+      if (url.endsWith('/runs/run-1')) return jsonResponse({ ...baseRun, status: 'succeeded', wait_reason: null });
+      if (url.includes('/conv-2/')) return jsonResponse({ items: [] });
+      if (url.includes('/requests')) return jsonResponse({ items: [{ ...request, status: 'finished' }] });
+      if (url.includes('/messages')) return jsonResponse({ items: [message('msg-old', 'Hội thoại cũ')] });
+    });
+    const { result } = renderHook(() => useConversation('user-van-hanh', vi.fn()));
+    act(() => result.current.openConversation(conv));
+    await waitFor(() => expect(result.current.history[0]?.text).toBe('Hội thoại cũ'));
+    await act(async () => { await result.current.sendMessage('Việc mới', { newConversation: true }); });
+    expect(result.current.conversation?.conversation_id).toBe('conv-2');
+    const posts = stub.callsTo('/conversations').filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    const messagePost = stub.calls.find((call) => call.method === 'POST' && call.url.includes('/messages'));
+    expect(messagePost?.url).toContain('/conversations/conv-2/messages');
+    // History của hội thoại cũ không được kéo sang chat mới.
+    expect(result.current.history.some((item) => item.text === 'Hội thoại cũ')).toBe(false);
+  });
 });
 
 it('đọc nested child wait rồi reply đúng child và tiếp tục theo dõi root', async () => {

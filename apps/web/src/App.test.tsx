@@ -166,6 +166,49 @@ describe('Thông báo lấy từ API', () => {
   });
 });
 
+describe('Giao việc mới mở chat mới', () => {
+  it('submit "Giao việc mới" tạo conversation mới rồi gửi message vào đó', async () => {
+    const stub = stubFetch((url, init) => {
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+      if (url.includes('/api/v1/tasks') && url.includes('/detail')) return jsonResponse(TASK_DETAIL);
+      if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
+      if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
+      if (url.endsWith('/api/v1/conversations') && method === 'POST') {
+        return jsonResponse({ conversation_id: 'conv-new', created_at: '2026-09-21T00:00:00Z', target_agent_id: 'agent-coordinator', version: 0 }, 201);
+      }
+      if (/\/api\/v1\/conversations\/conv-new\/messages$/.test(url) && method === 'POST') {
+        return jsonResponse({ conversation_id: 'conv-new', correlation_id: 'corr-1', message_id: 'msg-1', request_id: 'req-1' }, 202);
+      }
+      if (/\/api\/v1\/conversations\/conv-new\//.test(url)) return jsonResponse({ items: [], next_cursor: null });
+      if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByText('Chuyển việc cho nhân sự theo báo cáo tuần');
+
+    openTasksPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Giao việc mới' }));
+    fireEvent.change(await screen.findByLabelText('Nội dung yêu cầu'), {
+      target: { value: 'Kiểm tra số liệu tài xế tuần này' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
+
+    // Chat mới: đúng một lần POST tạo conversation, message gửi vào conversation đó.
+    await vi.waitFor(() => {
+      expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST')).toHaveLength(1);
+    });
+    const messagePost = stub.calls.find(
+      (call) => call.method === 'POST' && call.url.includes('/messages')
+    );
+    expect(messagePost?.url).toContain('/api/v1/conversations/conv-new/messages');
+    expect(messagePost?.body).toMatchObject({
+      text: 'Kiểm tra số liệu tài xế tuần này',
+      target_agent_id: 'agent-coordinator',
+    });
+  });
+});
+
 describe('Gate đăng nhập', () => {
   it('hiện màn đăng nhập khi chưa có phiên', () => {
     window.localStorage.clear();
