@@ -230,7 +230,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 </p>
               </div>
 
-              {!decided && (
+              {!decided && view.status === 'pending' && !expired && (
                 <div className="space-y-3 pt-2 border-t border-[var(--border)]">
                   <div className="flex flex-wrap gap-2">
                     {CHOICES.map((item) => (

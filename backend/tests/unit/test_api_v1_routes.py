@@ -4,11 +4,14 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 
 READ_ROUTES = [
+    ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("get", "/api/v1/tasks"),
     ("get", "/api/v1/tasks/{task_id}"),
+    ("get", "/api/v1/tasks/{task_id}/detail"),
+    ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("get", "/api/v1/approvals/{proposal_id}/handoff"),
@@ -82,8 +85,8 @@ MUTATIONS = [
         {
             "agent_id": "a1",
             "task_content": "t",
-            "schedule": "s",
-            "timezone": "z",
+            "schedule": "09:00",
+            "timezone": "Asia/Ho_Chi_Minh",
             "enabled": True,
         },
     ),
@@ -93,6 +96,12 @@ MUTATIONS = [
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
 IMPLEMENTED = {
+    ("get", "/api/v1/demo/headline"),
+    ("get", "/api/v1/routines"),
+    ("get", "/api/v1/routines/{routine_id}"),
+    ("post", "/api/v1/routines"),
+    ("patch", "/api/v1/routines/{routine_id}"),
+    ("post", "/api/v1/routines/{routine_id}/trigger"),
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/runs/{run_id}/replies"),
@@ -103,6 +112,8 @@ IMPLEMENTED = {
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/tasks"),
     ("get", "/api/v1/tasks/{task_id}"),
+    ("get", "/api/v1/tasks/{task_id}/detail"),
+    ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("post", "/api/v1/approvals/{proposal_id}/decisions"),
     ("get", "/api/v1/approvals/{proposal_id}/handoff"),
@@ -114,11 +125,14 @@ IMPLEMENTED = {
 
 # (template, request path)
 READ_REQUESTS = [
+    ("/api/v1/demo/headline", "/api/v1/demo/headline"),
     ("/api/v1/conversations", "/api/v1/conversations"),
     ("/api/v1/conversations/{conversation_id}/messages", "/api/v1/conversations/c1/messages?after_sequence=3"),
     ("/api/v1/conversations/{conversation_id}/requests", "/api/v1/conversations/c1/requests"),
     ("/api/v1/tasks", "/api/v1/tasks"),
     ("/api/v1/tasks/{task_id}", "/api/v1/tasks/t1"),
+    ("/api/v1/tasks/{task_id}/detail", "/api/v1/tasks/t1/detail"),
+    ("/api/v1/sources/{source_id}", "/api/v1/sources/s1?expected_hash=hash1"),
     ("/api/v1/runs/{run_id}", "/api/v1/runs/run1"),
     ("/api/v1/approvals/{proposal_id}", "/api/v1/approvals/p1"),
     ("/api/v1/approvals/{proposal_id}/handoff", "/api/v1/approvals/p1/handoff?revision=1"),

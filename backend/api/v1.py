@@ -27,6 +27,7 @@ from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit,
 from runtime_config import ConfigurationError
 from api.errors import unavailable
 from task_services.platform import Conflict, Denied, NotFound
+from task_services.routines import RoutineServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -468,8 +469,8 @@ def apply_configuration_revision(
 
 
 @router.get("/routines", response_model=RoutinePage, responses=_READ_ERRORS, tags=["routines"])
-def list_routines(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_routines(caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None) -> RoutinePage:
+    return RoutineServices(services).list(caller, cursor=cursor, limit=limit)
 
 
 @router.get(
@@ -478,8 +479,8 @@ def list_routines(cursor: PageCursor = None, limit: PageLimit = None) -> None:
     responses=_READ_ERRORS,
     tags=["routines"],
 )
-def get_routine(routine_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_routine(routine_id: OpaqueId, caller: Caller, services: Services) -> RoutineView:
+    return RoutineServices(services).get(caller, routine_id)
 
 
 @router.post(
@@ -489,8 +490,8 @@ def get_routine(routine_id: OpaqueId) -> None:
     responses=_MUTATION_ERRORS,
     tags=["routines"],
 )
-def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey) -> None:
-    raise NotImplementedRoute
+def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RoutineView:
+    return RoutineServices(services).create(caller, body, idempotency_key)
 
 
 @router.patch(
@@ -500,9 +501,10 @@ def create_routine(body: CreateRoutineCommand, idempotency_key: IdempotencyKey) 
     tags=["routines"],
 )
 def update_routine(
-    routine_id: OpaqueId, body: UpdateRoutineCommand, idempotency_key: IdempotencyKey
-) -> None:
-    raise NotImplementedRoute
+    routine_id: OpaqueId, body: UpdateRoutineCommand, idempotency_key: IdempotencyKey,
+    caller: Caller, services: Services,
+) -> RoutineView:
+    return RoutineServices(services).update(caller, routine_id, body, idempotency_key)
 
 
 @router.post(
@@ -512,8 +514,8 @@ def update_routine(
     responses=_MUTATION_ERRORS,
     tags=["routines"],
 )
-def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey) -> None:
-    raise NotImplementedRoute
+def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RoutineTriggerReceipt:
+    return RoutineServices(services).trigger(caller, routine_id, idempotency_key)
 
 
 async def _denied_handler(request: Request, exc: Exception) -> JSONResponse:

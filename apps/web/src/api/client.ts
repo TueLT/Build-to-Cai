@@ -146,7 +146,7 @@ export interface CallOptions {
 }
 
 interface RequestOptions extends CallOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
 }
@@ -338,4 +338,48 @@ export function markNotificationRead(
 
 export function postRunReply(runId: string, body: Schemas['RunReplyCommand'], options: CallOptions): Promise<Schemas['ReplyReceipt']> {
   return request(`/runs/${encodeURIComponent(runId)}/replies`, { ...options, method: 'POST', body });
+}
+
+// --- Routine: cấu hình và chạy thủ công ---
+export type RoutineView = Schemas['RoutineView'];
+export type CreateRoutineCommand = Schemas['CreateRoutineCommand'];
+export type UpdateRoutineCommand = Schemas['UpdateRoutineCommand'];
+export function listRoutines(options: CallOptions): Promise<Schemas['RoutinePage']> {
+  return listAllPages<RoutineView>('/routines', options);
+}
+export function createRoutine(body: CreateRoutineCommand, options: CallOptions): Promise<RoutineView> {
+  return request('/routines', { ...options, method: 'POST', body });
+}
+export function updateRoutine(id: string, body: UpdateRoutineCommand, options: CallOptions): Promise<RoutineView> {
+  return request(`/routines/${encodeURIComponent(id)}`, { ...options, method: 'PATCH', body });
+}
+export function triggerRoutine(id: string, options: CallOptions): Promise<Schemas['RoutineTriggerReceipt']> {
+  return request(`/routines/${encodeURIComponent(id)}/trigger`, { ...options, method: 'POST', body: {} });
+}
+
+/** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent. */
+export async function loadRunTree(rootIds: string[], options: CallOptions): Promise<RunView[]> {
+  const runs = new Map<string, RunView>();
+  let pending = [...new Set(rootIds)];
+  while (pending.length) {
+    const batch = await Promise.all(pending.map(id => getRun(id, options)));
+    for (const run of batch) runs.set(run.run_id, run);
+    pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
+  }
+  return [...runs.values()];
+}
+
+export type HeadlineView = Schemas['HeadlineView'];
+export function getHeadlineFixture(expectedHash: string, options: CallOptions): Promise<HeadlineView> {
+  return request('/demo/headline', { ...options, query: { expected_hash: expectedHash } });
+}
+
+// --- Nội dung bàn giao và evidence theo quyền hiện hành ---
+export type TaskDetailView = Schemas['TaskDetailView'];
+export type SourceContentView = Schemas['SourceContentView'];
+export function getTaskDetail(taskId: string, options: CallOptions): Promise<TaskDetailView> {
+  return request(`/tasks/${encodeURIComponent(taskId)}/detail`, options);
+}
+export function getSourceContent(sourceId: string, expectedHash: string, options: CallOptions): Promise<SourceContentView> {
+  return request(`/sources/${encodeURIComponent(sourceId)}`, { ...options, query: { expected_hash: expectedHash } });
 }

@@ -1,5 +1,13 @@
 # Hướng dẫn cho AI coding agent
 
+## Config agent cho tester — 21/09/2026
+
+Project Lead xác nhận config agent từ FE để tester thử nhiều cấu hình thuộc deliverable tuần 1. Đọc bổ sung trong docs/specs/007-week1-configuration.md; không trì hoãn feature chỉ vì hero flow đã chạy. Đã chốt sửa agent có sẵn, không cần clone; instructions, model, role/delegation, skills và tools trong catalog được phép. Tester được lưu/apply trực tiếp config trong môi trường demo, không draft/approval config. Project Lead quản lý cấu hình chuẩn trên Google Sheet riêng; không tự tích hợp Sheet. Giữ validation/version/audit và quyền tool/source; approval nghiệp vụ không thay đổi. Đây là cập nhật scope, chưa phải bằng chứng UI/API đã triển khai.
+
+## Ưu tiên delivery — 21/09/2026
+
+Project Lead không yêu cầu đầu tư CI trong giai đoạn này; ưu tiên CD/redeploy khi update sau khi chốt deployment provider. Vẫn kiểm chứng trực tiếp flow thay đổi. Không tự thêm CI gate hoặc coi quyết định này là bỏ kiểm tra quyền/dữ liệu. PR #17/#18 đã được Project Lead yêu cầu merge; flow kế tiếp xem `docs/implementation/approval-handoff-flow.md`. Trạng thái implementation mới xem mục cuối file và docs/implementation/week1-code-completion.md; real SharePoint/RAG vẫn chưa hoàn tất.
+
 Repo cAI đang ở giai đoạn chuẩn bị. Hướng kỹ thuật tuần 1 đã được Project Lead duyệt trong docs/decisions/004-week1-contract-alignment.md; phần ngoài quyết định và thông số còn mở vẫn chờ review. Không hiểu việc tồn tại một tài liệu hoặc template là đã được phép triển khai toàn bộ nội dung.
 
 ## Trước khi thực hiện task
@@ -47,3 +55,11 @@ Project Lead đã đưa kịch bản GSM/VnExpress → coordinator → SharePoin
 ## Flow cơ bản — 20/09/2026
 
 Đọc `docs/implementation/basic-conversation-flows.md` trước sửa chat/human reply. API trả wait/proposal ID; FE không được suy ra proposal ID từ run ID. Reply dùng đúng wait/revision và resume cùng run, không tạo turn mới. Lịch sử model giới hạn theo các lượt trước cùng conversation/agent; không lấy queued message tương lai, không chuyển toàn history sang child. Chat và input flow đã kiểm browser với OpenAI thật; không suy ra SSE FE, audit DB, approver notification, routine hoặc SharePoint/RAG đã xong. PR vẫn cần human review.
+
+## Routine và nested delegation — 21/09/2026
+
+Đọc docs/implementation/demo-fixture-testing.md, routine-alert-flow.md và followup-delegation-flow.md trước sửa các flow này. Routine cần migration 0005 và seed headline agent/grants. Dữ liệu/model scripted trong tests không chứng minh business metric hoặc SharePoint/RAG thật. Không coi file policy demo là bộ policy doanh nghiệp đã chốt. Template metric T01/T02 và môi trường T05 vẫn pending. Approval thuộc coordinator con; root chờ children. Không copy proposal ID sang root hoặc đưa full history sang specialist.
+
+## Hoàn thiện code hero flow — 21/09/2026
+
+Đọc docs/implementation/week1-code-completion.md trước sửa code mới. SSE FE, HR payload/citation, access wait và audit DB đã có implementation trong branch hiện tại; không dựa vào ghi chú thiếu code ở đầu file để làm lại. Cần migration 0006/0007. Run mới pin config; legacy run thiếu snapshot phải tạo request mới, không backfill cấu hình hiện tại. Dataset giữ nguyên chờ Project Lead. Config UI lưu trực tiếp, SharePoint/RAG thật, SSO và deployment chưa hoàn tất. Config agent tuần 1 không còn cần draft/approval theo quyết định mới đầu file; không tự mở rộng quyền tool/source hoặc catalog.

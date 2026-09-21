@@ -33,6 +33,7 @@ class AgentConfig(BaseModel):
     delegation_role: Literal["coordinator", "specialist"]
     model_ref: str = Field(min_length=1)
     delegate_agent_ids: tuple[str, ...] = ()
+    supervisor_agent_id: str | None = None
     instructions: str = Field(min_length=1)
 
     @property

@@ -1,6 +1,6 @@
 # Chạy scaffold local
 
-Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Hero flow và platform vẫn chưa hoàn chỉnh.
+Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Routine và nested delegation xem [hướng dẫn test fixture](implementation/demo-fixture-testing.md). Hero flow với SharePoint/RAG thật và toàn platform vẫn chưa hoàn chỉnh.
 
 ## Môi trường
 
@@ -147,17 +147,18 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/conversations/
 ```
 
 Worker sẽ chạy coordinator, giao việc hai specialist, rồi dừng ở `waiting_human`. Đọc approval qua
-`GET /api/v1/approvals/<run_id>:proposal`, duyệt bằng `POST .../decisions`, sau đó worker tạo task
+`GET /api/v1/approvals/{proposal_id}` với ID từ RunView/notification, duyệt bằng `POST .../decisions`, sau đó worker tạo task
 và notification cho `user-nhan-luc`.
 
 ## Phần chưa triển khai
 
-UI library/router chưa chọn; FE mới có trang kiểm tra health. Backend đã có schema, store PostgreSQL,
-queue FIFO, outbox (ghi), checkpoint bền, policy nối vào API, worker chạy nền và **gọi model thật**.
-Chưa có: SSO thật, SSE/outbox dispatcher, SharePoint connector và RAG thật, skill synthesis,
-UI cấu hình agent/routine, eval. Các folder tương ứng được giữ lại cho team; không thêm implementation giả.
+FE đã nối chat/history, human reply/resume, approval, task và notification. Backend có PostgreSQL,
+queue FIFO, outbox dispatcher, SSE server, checkpoint, policy, worker và **gọi model thật**.
+Xem [chat/human input](implementation/basic-conversation-flows.md) và [approval/handoff](implementation/approval-handoff-flow.md).
+Chưa hoàn tất: SSO thật, SSE FE, audit DB, routine/headline, SharePoint connector và RAG thật,
+skill synthesis, UI cấu hình agent/routine và bộ eval đầy đủ.
 
-CI chạy build và test, không lint/format. Required checks/branch protection là cấu hình riêng trên GitHub, chưa được tự bật bởi file workflow.
+Theo quyết định 21/09: ưu tiên CD/redeploy, không đầu tư thêm CI ở giai đoạn này. Workflow hiện có chưa bị xóa; vẫn chạy kiểm chứng cục bộ cho flow thay đổi. CD chờ chốt provider/môi trường, chưa tự cấu hình deployment.
 
 ## File đưa vào Git
 
@@ -170,3 +171,9 @@ Xem [ADR 007](decisions/007-runtime-demo-config.md) và `.env.example`. Không c
 Restart API/worker sau khi đổi environment hoặc policy (policy được cache). `VITE_CAI_POLL_INTERVAL_MS`/`VITE_CAI_POLL_MAX_ATTEMPTS` đọc từ `.env` ở root repo; restart Vite/rebuild FE. Không đưa secret vào `VITE_*`. FE vẫn polling cho đến task SSE riêng.
 
 `npm run seed:demo` đọc users từ `configs/demo-users.json`; grant nằm trong `configs/policies/org-cai-demo.json`. Negative user tồn tại nhưng không có quyền. T04 config demo không thay việc kiểm membership/policy trong từng route. T05 và T01/T02 tiếp tục chờ quyết định.
+
+## Bổ sung hero flow — 21/09/2026
+
+Sau khi cập nhật branch: chạy `npm run db:migrate` đến migration `0007`, rồi restart API và worker. Không xóa DB/checkpoint để nâng cấp. Run cũ thiếu snapshot/context contract không được tự khôi phục bằng cấu hình mới; tạo request mới. FE cần worker/outbox dispatcher để nhận SSE; xem config stream trong `.env.example`. Thử demo trên desktop.
+
+Phạm vi code và giới hạn hiện hành: [week1-code-completion](implementation/week1-code-completion.md). Dataset do Project Lead cung cấp sau; không tự chỉnh fixtures để làm test nghiệp vụ pass.

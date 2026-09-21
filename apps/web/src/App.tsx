@@ -1,3 +1,4 @@
+import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage, PersonaId } from './types/cai-workspace';
@@ -5,6 +6,7 @@ import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
   ApiError,
   NotificationView,
+  POLL_INTERVAL_MS,
   TaskView,
   getTask,
   listNotifications,
@@ -129,29 +131,31 @@ function WorkspaceApp({
     };
   }, [attempt]);
 
+  const stream = useWorkspaceStream(devUser);
+
   // --- Dữ liệu thật ---
   const tasksResource = useApiResource(
     (signal) => listTasks({ devUser, signal }),
-    [devUser]
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const tasks: TaskView[] = tasksResource.data?.items ?? [];
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser]
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
     (signal) => (selectedTaskId ? getTask(selectedTaskId, { devUser, signal }) : Promise.resolve(null)),
-    [selectedTaskId, devUser]
+    [selectedTaskId, devUser, stream.revision]
   );
 
-  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser]);
+  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
-  });
+  }, { revision: stream.revision, fallback: stream.status === 'fallback' });
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
@@ -180,8 +184,22 @@ function WorkspaceApp({
     [devUser, notificationsResource]
   );
 
+  const openConversationById = useCallback(async (id: string) => {
+    setNotificationActionError(null);
+    try {
+      const page = await listConversations({ devUser });
+      const item = page.items.find(item => item.conversation_id === id);
+      if (!item) throw new ApiError(404, { message: 'Không tìm thấy hội thoại được phép truy cập.' });
+      chat.openConversation(item); setCurrentPage('conversation'); conversationsResource.reload();
+    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+  }, [devUser, chat.openConversation, conversationsResource.reload]);
+
   const handleOpenNotificationTarget = useCallback(
     (notification: NotificationView) => {
+      if (['routine.alert', 'access.requested'].includes(notification.kind)) {
+        void openConversationById(notification.target_ref);
+        return;
+      }
       if (notification.kind.startsWith('approval')) {
         setActiveProposalId(notification.target_ref);
         return;
@@ -193,7 +211,7 @@ function WorkspaceApp({
       setIsInspectorOpen(true);
       if (!target) tasksResource.reload();
     },
-    [tasks, tasksResource]
+    [tasks, tasksResource, openConversationById]
   );
 
   const toggleTheme = () => {
@@ -230,7 +248,10 @@ function WorkspaceApp({
   ).length;
 
   return (
+    <WorkspaceStreamContext.Provider value={stream}>
     <div className="app-shell">
+      {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Cập nhật trực tiếp tạm ngắt; đang tải định kỳ. <button type="button" className="underline" onClick={stream.retry}>Kết nối lại</button></div>}
+      {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Không được phép mở luồng cập nhật. <button type="button" className="underline" onClick={stream.retry}>Thử lại</button></div>}
       <Sidebar
         currentPage={currentPage}
         onSelectPage={setCurrentPage}
@@ -343,6 +364,8 @@ function WorkspaceApp({
 
           {isInspectorOpen && (
             <Inspector
+              devUser={devUser}
+              onOpenConversation={id => void openConversationById(id)}
               selectedAgent={activeAgent}
               selectedTask={selectedTask}
               taskDetail={taskDetailResource.data}
@@ -415,5 +438,6 @@ function WorkspaceApp({
         )}
       </aside>
     </div>
+    </WorkspaceStreamContext.Provider>
   );
 }

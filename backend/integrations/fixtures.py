@@ -149,6 +149,9 @@ class FixtureKnowledgePort:
                 query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
                 limitations=["Execution scope không cho phép truy xuất corpus này"],
             )
+        if data["corpus_id"] not in query.corpus_refs:
+            return KnowledgeResult(status="no_evidence", query_id="unknown-corpus",
+                limitations=["Không có corpus được yêu cầu trong adapter này"])
         terms = [term for term in query.query.lower().split() if len(term) > 2]
         matches = [
             document
@@ -166,6 +169,7 @@ class FixtureKnowledgePort:
             status="ok",
             query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
             index_generation=f"fixture-{data['version']}",
+            corpus_refs=[data["corpus_id"]],
             evidence=[
                 Evidence(
                     evidence_id=f"{document['document_id']}#1",

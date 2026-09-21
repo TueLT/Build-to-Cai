@@ -258,6 +258,16 @@ runs = Table(
     _same_org_fk(["initiator_id"], "principals", ["principal_id"]),
     _same_org_fk(["execution_scope_ref"], "execution_scopes", ["scope_ref"]),
 )
+
+run_config_snapshots = Table(
+    "run_config_snapshots", metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("config_version", Text, nullable=False),
+    Column("snapshot", JSONB(), nullable=False),
+    _created(),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+)
 Index("ix_runs_parent", runs.c.parent_run_id)
 
 assignments = Table(
@@ -419,14 +429,17 @@ routines = Table(
     Column("creator_id", Text, nullable=False),
     Column("agent_id", Text, nullable=False),
     Column("task_content", Text, nullable=False),
-    # Grammar lịch chưa chốt (T03); timezone là IANA name, demo dùng Asia/Ho_Chi_Minh.
+    # Daily HH:MM; timezone IANA, demo dùng Asia/Ho_Chi_Minh.
     Column("schedule", Text, nullable=False),
     Column("timezone", Text, nullable=False),
     Column("enabled", Boolean, nullable=False, server_default=text("true")),
+    Column("conversation_id", Text),
+    Column("next_scheduled_at", TIMESTAMP(timezone=True)),
     _created(),
     _updated(),
     _version(),
     UniqueConstraint("org_id", "routine_id"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
 )
 
 routine_occurrences = Table(
@@ -435,11 +448,15 @@ routine_occurrences = Table(
     Column("occurrence_id", Text, primary_key=True),
     Column("org_id", Text, nullable=False),
     Column("routine_id", Text, nullable=False),
-    Column("scheduled_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("scheduled_at", TIMESTAMP(timezone=True)),
+    Column("trigger_kind", Text, nullable=False, server_default=text("'scheduled'")),
+    Column("routine_version", Integer, nullable=False, server_default=text("0")),
     Column("status", Text, nullable=False),
     Column("request_id", Text),
     _created(),
     UniqueConstraint("org_id", "routine_id", "scheduled_at"),
+    CheckConstraint(_in("trigger_kind", ("scheduled", "manual")), name="trigger_kind"),
+    CheckConstraint("(trigger_kind = 'scheduled' AND scheduled_at IS NOT NULL) OR (trigger_kind = 'manual' AND scheduled_at IS NULL)", name="trigger_time"),
     CheckConstraint(_in("status", ("submitted", "skipped", "failed")), name="status"),
     _same_org_fk(["routine_id"], "routines", ["routine_id"]),
 )
@@ -465,3 +482,24 @@ outbox_events = Table(
     _created(),
 )
 Index("ix_outbox_events_undispatched", outbox_events.c.created_at, postgresql_where=text("delivery_seq IS NULL"))
+
+
+# Audit metadata append-only qua service; không có endpoint update/delete.
+audit_events = Table(
+    "audit_events", metadata,
+    Column("event_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("actor_id", Text, nullable=False),
+    Column("agent_id", Text),
+    Column("run_id", Text),
+    Column("event", Text, nullable=False),
+    Column("resource_type", Text, nullable=False),
+    Column("resource_id", Text, nullable=False),
+    Column("decision", Text, nullable=False),
+    Column("decision_id", Text),
+    Column("policy_version", Text),
+    Column("reason_code", Text),
+    Column("payload_digest", Text),
+    _created(),
+    Index("ix_audit_events_org_run", "org_id", "run_id"),
+)

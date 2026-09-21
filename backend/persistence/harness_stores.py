@@ -6,7 +6,8 @@ from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
-from persistence.schema import assignments, conversations, messages, runs
+from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
+from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 
 # RunRecord.scope_ref ↔ cột execution_scope_ref; các field khác trùng tên cột.
@@ -57,7 +58,7 @@ class PgRunStore:
             statement = statement.where(runs.c.wait_id == expected_wait[0], runs.c.wait_revision == expected_wait[1])
         with self._engine.begin() as conn:
             row = conn.execute(statement.returning(runs)).one_or_none()
-            if row is not None and row.conversation_id and row.parent_run_id is None:
+            if row is not None and row.conversation_id and (row.parent_run_id is None or (row.output or {}).get("publish_to_conversation") is True or (row.status == "waiting_human" and row.wait_reason == "access")):
                 self._publish_message(conn, row)
                 append_event(
                     conn, org_id=row.org_id, aggregate_type="run", aggregate_id=row.run_id,
@@ -77,9 +78,11 @@ class PgRunStore:
     def _publish_message(conn, row) -> None:
         """Message hiển thị và trạng thái run commit cùng transaction; replay không ghi trùng.
 
-        Chỉ publish root run. Kết quả child thuộc context nội bộ, không tự công bố vào chat.
+        Chỉ root hoặc coordinator con được harness đánh dấu; leaf specialist giữ nội bộ.
         """
         output = row.output or {}
+        if output.get("suppress_conversation_message") is True and row.wait_reason != "access":
+            return
         if row.status == "succeeded":
             body = output.get("summary")
             if output.get("handoff") == "transferred":
@@ -94,7 +97,15 @@ class PgRunStore:
                 parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
                 body = "\n".join(parts)
             key = "final"
-        elif row.status == "waiting_human" and row.wait_reason == "input":
+        elif row.status == "waiting_human" and row.wait_reason == "approval":
+            report = output.get("report") or {}
+            parts = [item["statement"] for item in report.get("observations", [])]
+            parts += ["Giả thuyết: " + item["statement"] for item in report.get("hypotheses", [])]
+            parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
+            parts.append("Đang chờ bạn xem xét đề xuất trong phiếu approval.")
+            body = "\n".join(parts)
+            key = f"proposal:{row.wait_id}:{row.wait_revision}"
+        elif row.status == "waiting_human" and row.wait_reason in {"input", "access"}:
             body = output.get("question")
             key = f"wait:{row.wait_id}:{row.wait_revision}"
         else:
@@ -123,19 +134,60 @@ class PgRunStore:
             elif isinstance(value, list):
                 for child in value:
                     collect(child)
+        if row.wait_reason != "access":
+            collect(output)
         for result in conn.execute(select(assignments.c.result).where(
             assignments.c.org_id == row.org_id, assignments.c.parent_run_id == row.run_id,
         )).scalars():
-            collect(result)
+            if row.wait_reason != "access":
+                collect(result)
+        # Child coordinator công bố trong lượt của root, để history lượt sau giữ report.
+        request_id = row.request_id
+        parent_id = row.parent_run_id
+        visited = set()
+        while request_id is None and parent_id and parent_id not in visited:
+            visited.add(parent_id)
+            parent = conn.execute(select(runs.c.request_id, runs.c.parent_run_id).where(
+                runs.c.org_id == row.org_id, runs.c.run_id == parent_id)).one()
+            request_id, parent_id = parent.request_id, parent.parent_run_id
         conn.execute(insert(messages).values(
             message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
-            sequence=sequence, author_ref=row.agent_id, request_id=row.request_id,
+            sequence=sequence, author_ref=row.agent_id, request_id=request_id,
             run_id=row.run_id, text=body, source_refs=list(source_refs.values()),
         ))
         append_event(conn, org_id=row.org_id, aggregate_type="message", aggregate_id=message_id,
             event_type="message.created",
             payload={"conversation_id": row.conversation_id, "message_id": message_id, "sequence": sequence},
             audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id)
+        if row.status == "waiting_human" and row.wait_reason == "access":
+            notification_id = f"ntf:access:{row.run_id}:{row.wait_id}:{row.wait_revision}"
+            sequence = next_notification_sequence(conn, row.org_id, row.initiator_id)
+            conn.execute(insert(notifications).values(notification_id=notification_id,
+                org_id=row.org_id, recipient_id=row.initiator_id, sequence=sequence,
+                kind="access.requested", target_ref=row.conversation_id,
+                summary="Agent đang chờ xử lý quyền truy cập. Mở hội thoại để tiếp tục."))
+            append_event(conn, org_id=row.org_id, aggregate_type="notification",
+                aggregate_id=notification_id, event_type="notification.created",
+                payload={"notification_id": notification_id, "sequence": sequence},
+                audience={"user_ids": [row.initiator_id]}, correlation_id=row.run_id)
+        # Alert chỉ phát khi output đã lưu thành công, cùng transaction với message.
+        if row.status == "succeeded" and row.parent_run_id is None:
+            occurrence = conn.execute(select(routines.c.creator_id).join(routine_occurrences,
+                (routine_occurrences.c.org_id == routines.c.org_id) &
+                (routine_occurrences.c.routine_id == routines.c.routine_id)).where(
+                routine_occurrences.c.org_id == row.org_id,
+                routine_occurrences.c.request_id == row.request_id)).first()
+            if occurrence is not None:
+                notification_id = f"ntf:routine:{row.run_id}"
+                sequence = next_notification_sequence(conn, row.org_id, occurrence.creator_id)
+                conn.execute(insert(notifications).values(notification_id=notification_id,
+                    org_id=row.org_id, recipient_id=occurrence.creator_id, sequence=sequence,
+                    kind="routine.alert", target_ref=row.conversation_id,
+                    summary="Routine đã có kết quả. Mở conversation để xem nguồn và nội dung."))
+                append_event(conn, org_id=row.org_id, aggregate_type="notification",
+                    aggregate_id=notification_id, event_type="notification.created",
+                    payload={"notification_id": notification_id, "sequence": sequence},
+                    audience={"user_ids": [occurrence.creator_id]}, correlation_id=row.run_id)
 
 
 class PgAssignmentStore:

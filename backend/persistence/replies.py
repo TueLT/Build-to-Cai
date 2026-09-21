@@ -66,10 +66,10 @@ class RunReplyStore:
                 replay = self._replay(conn, org_id, actor_id, idempotency_key, payload_digest)
                 if replay is not None:
                     return replay
-                if (run.status, run.wait_reason, run.wait_id, run.wait_revision) != (
-                    "waiting_human", "input", wait_id, wait_revision
-                ):
-                    raise WaitAlreadyAnswered("run không còn chờ input này")
+                if run.status != "waiting_human" or run.wait_reason not in {"input", "access"} or (
+                    run.wait_id, run.wait_revision
+                ) != (wait_id, wait_revision):
+                    raise WaitAlreadyAnswered("run không còn chờ reply này")
                 sequence = self._next_sequence(conn, conversation_id)
                 message_id, reply_id = f"msg_{uuid.uuid4().hex}", f"rpl_{uuid.uuid4().hex}"
                 conn.execute(

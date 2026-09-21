@@ -8,6 +8,7 @@ import type {
   RequestView,
   RunView,
 } from '../../api/client';
+import { MessageSources } from './MessageSources';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
@@ -76,7 +77,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history, outbox, requests, runs]);
 
-  const inputWait = Object.values(runs).find(run => run.status === "waiting_human" && run.wait_reason === "input");
+  const inputWait = Object.values(runs).find(run => run.status === "waiting_human" && ["input", "access"].includes(run.wait_reason ?? ""));
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -133,6 +134,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               {' · '}{new Date(message.created_at).toLocaleString('vi-VN')}
             </div>
             <p className="p-3 rounded-lg bg-[var(--card)] text-sm whitespace-pre-wrap break-words">{message.text ?? 'Nội dung đính kèm'}</p>
+            <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
           </article>
         ))}
 
@@ -190,28 +192,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     <span className="mono">{request.target_agent_id}</span>
                   </div>
                   {run ? (
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`status ${RUN_STATUS_TONE[run.status]}`}>
-                        <span className="dot" />
-                        <span>{RUN_STATUS_LABEL[run.status]}</span>
-                      </span>
-                      {run.wait_reason && <span>({WAIT_REASON_LABEL[run.wait_reason]})</span>}
-                      {run.output_refs.length > 0 && (
-                        <span className="text-[var(--muted-foreground)]">
-                          {run.output_refs.length} output_ref
-                        </span>
-                      )}
-                      {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenApproval(run.proposal_id!)}
-                          className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5 ml-auto"
-                        >
-                          <MorphIcon icon={ShieldCheck} size={13} />
-                          <span>Mở phiếu duyệt</span>
-                        </button>
-                      )}
-                    </div>
+                    <RunTree run={run} runs={runs} onOpenApproval={onOpenApproval} />
                   ) : (
                     <p className="text-[var(--muted-foreground)]">
                       Chưa có run: request mới chỉ nằm trong hàng đợi.
@@ -239,7 +220,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
 
       {inputWait && <p role="status" className="px-4 py-2 text-sm bg-[var(--amber-soft)] text-[var(--foreground)]">
-        {replyPending ? "Đã nhận câu trả lời. Đang chờ agent tiếp tục…" : "Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ."}
+        {replyPending ? "Đã nhận câu trả lời. Đang chờ agent tiếp tục…" : inputWait.wait_reason === "access" ? "Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền." : "Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ."}
       </p>}
       <form
         onSubmit={handleSubmit}
@@ -267,3 +248,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
   );
 };
+
+function RunTree({ run, runs, onOpenApproval, ancestors = [] }: {
+  run: RunView; runs: Record<string, RunView>; onOpenApproval: (id: string) => void; ancestors?: string[];
+}) {
+  if (ancestors.includes(run.run_id)) return null;
+  return <div className="space-y-2" aria-label={`Tiến độ ${run.agent_ref}`}>
+    <div className="flex items-center gap-2 flex-wrap">
+      <span className="font-medium break-all">{run.agent_ref}</span>
+      <span className={`status ${RUN_STATUS_TONE[run.status]}`}><span className="dot" />{RUN_STATUS_LABEL[run.status]}</span>
+      {run.wait_reason && <span>({WAIT_REASON_LABEL[run.wait_reason]})</span>}
+      {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id &&
+        <button type="button" onClick={() => onOpenApproval(run.proposal_id!)} className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5">
+          <MorphIcon icon={ShieldCheck} size={13} /> Mở phiếu duyệt
+        </button>}
+    </div>
+    {run.child_refs.map(id => runs[id] && <div key={id} className="pl-3 border-l border-[var(--border)]">
+      <RunTree run={runs[id]} runs={runs} onOpenApproval={onOpenApproval} ancestors={[...ancestors, run.run_id]} />
+    </div>)}
+  </div>;
+}

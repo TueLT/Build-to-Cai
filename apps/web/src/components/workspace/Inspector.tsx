@@ -10,6 +10,8 @@ import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
 
 interface InspectorProps {
+  devUser?: string;
+  onOpenConversation?: (id: string) => void;
   /** Agent vẫn là dữ liệu mô phỏng: GET /api/v1/agents còn trả 501. */
   selectedAgent: Agent | null;
   /** Task từ danh sách thật (GET /api/v1/tasks). */

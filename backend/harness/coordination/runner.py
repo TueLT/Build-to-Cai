@@ -16,25 +16,32 @@ from datetime import timedelta
 from pathlib import Path
 
 from openai import OpenAI
+from sqlalchemy import select
+from governance.auth.actions import Action, ResourceType
+from persistence.schema import runs
 
 from runtime_config import positive_number
 
 from agents.registry import FileAgentRegistry
+from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
+from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
 from governance.auth.repository import FilePolicyRepository
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
-from harness.coordination.orchestrator import Coordinator
+from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import Worker
+from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
+from integrations.headlines import RoutineHeadlineModel
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.checkpoint import postgres_checkpointer
 from persistence.db import create_engine_from_env, database_url
 from persistence.handoff import PgHandoffPort
 from persistence.handoff_gates import PolicyHandoffGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
-from persistence.identity import ScopeGuard
 from persistence.outbox import OutboxDispatcher
-from task_services.platform import PlatformServices
+from task_services.platform import PlatformServices, Denied
+from task_services.routines import RoutineServices
 
 logger = logging.getLogger("cai.worker")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -87,57 +94,92 @@ class ChildScopes:
         return self._services.narrow_child_scope(parent, target_agent_id=target_agent_id)
 
 
+
+class CurrentToolAccess:
+    """Fixture adapter vẫn kiểm requester, agent và scope hiện hành trước trả dữ liệu."""
+    def __init__(self, services):
+        self.services = services
+
+    def permits(self, scope_ref, action, resource_type, resource_id):
+        with self.services.engine.connect() as conn:
+            row = conn.execute(select(runs.c.org_id, runs.c.run_id).where(
+                runs.c.execution_scope_ref == scope_ref)).first()
+        if row is None:
+            return False
+        context = self.services.resolver.resolve_run_context(row.org_id, row.run_id)
+        if context is None:
+            return False
+        try:
+            self.services.viewer(context.initiator_user_id)
+            self.services.authorize(context, Action(action), ResourceType(resource_type), resource_id)
+            return True
+        except Denied:
+            return False
+
+
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
-    registry = FileAgentRegistry(settings.config_dir / "agents", settings.config_dir / "models.json")
     policies = FilePolicyRepository(settings.policy_dir)
     services = PlatformServices(engine, policies=policies)
-    model = OpenAIModelPort(
-        OpenAI(api_key=_required("OPENAI_API_KEY")),
-        registry,
-        max_output_tokens=settings.max_output_tokens,
-        request_timeout_seconds=settings.model_timeout_seconds,
-    )
+    client = OpenAI(api_key=_required("OPENAI_API_KEY"))
     fixtures = settings.config_dir / "fixtures"
-    guard = ScopeGuard(engine)
+    guard = CurrentToolAccess(services)
     metrics = FixtureMetricsPort(fixtures / "metrics.json", guard.permits)
     knowledge = FixtureKnowledgePort(fixtures / "knowledge.json", guard.permits)
     handoff = PgHandoffPort(engine, gates=PolicyHandoffGates(engine, policies=policies))
     approvals = PgApprovalStore(engine)
 
-    specialists = {
-        config.agent_id: build_specialist_graph(
-            model=model, checkpointer=checkpointer, metrics=metrics, knowledge=knowledge
-        )
-        for config in registry.agents().values()
-        if config.delegation_role == "specialist"
-    }
-    coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
-    coordinators = {
-        config.agent_id: Coordinator(
-            coordinator_agent_id=config.agent_id,
-            coordinator_graph=coordinator_graph,
-            specialist_graphs=specialists,
-            runs=PgRunStore(engine),
-            assignments=PgAssignmentStore(engine),
-            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
-            child_scopes=ChildScopes(services),
-        )
-        for config in registry.agents().values()
-        if config.delegation_role == "coordinator"
-    }
+    def family(snapshot: RuntimeSnapshot):
+        # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
+        registry = SnapshotAgentRegistry(snapshot)
+        model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
+            request_timeout_seconds=snapshot.model_timeout_seconds)
+        model = RoutineHeadlineModel(model, services, fixtures / "headline.json", {"agent-headline"})
+        model = AuthorizedContextModel(model, services)
+        run_store = PgPinnedRunStore(engine, snapshot)
+        specialists = {
+            config.agent_id: build_specialist_graph(
+                model=model, checkpointer=checkpointer, metrics=metrics, knowledge=knowledge)
+            for config in registry.agents().values()
+            if config.delegation_role == "specialist" and config.supervisor_agent_id is None
+        }
+        coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
+        coordinators = {}
+        for config in registry.agents().values():
+            if config.delegation_role != "coordinator" and config.supervisor_agent_id is None:
+                continue
+            graph = (build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer,
+                         relay_child_result=True) if config.supervisor_agent_id else coordinator_graph)
+            coordinators[config.agent_id] = Coordinator(
+                coordinator_agent_id=config.agent_id, coordinator_graph=graph,
+                specialist_graphs=specialists, runs=run_store,
+                assignments=PgAssignmentStore(engine),
+                proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
+                child_scopes=ChildScopes(services), nested_coordinators=coordinators,
+                allowed_delegate_agent_ids=tuple(config.delegate_agent_ids))
+        return coordinators
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
+        # New request có thể dùng config mới; không tái sử dụng FileAgentRegistry cache cũ.
+        registry = FileAgentRegistry(settings.config_dir / "agents", settings.config_dir / "models.json")
+        snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=settings.max_output_tokens,
+            model_timeout_seconds=settings.model_timeout_seconds)
+        coordinators = family(snapshot)
         if agent_id not in coordinators:
             raise MissingSetting(f"agent {agent_id} không phải coordinator trong configs/agents")
         return coordinators[agent_id]
 
-    return Worker(
-        engine,
-        services=services,
-        policies=policies,
-        coordinator_for_agent=coordinator_for_agent,
-        org_id=settings.org_id,
-    )
+    def coordinator_for_run(run_id: str) -> Coordinator:
+        with engine.connect() as conn:
+            snapshot = load_snapshot(conn, run_id)
+            agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
+        coordinators = family(snapshot)
+        if agent_id not in coordinators:
+            raise MissingRunConfiguration(f"Run {run_id} thiếu coordinator trong snapshot")
+        return coordinators[agent_id]
+
+    return Worker(engine, services=services, policies=policies,
+        coordinator_for_agent=coordinator_for_agent, coordinator_for_run=coordinator_for_run,
+        org_id=settings.org_id)
 
 
 def main() -> None:
@@ -155,11 +197,13 @@ def main() -> None:
 
     engine = create_engine_from_env()
     dispatcher = OutboxDispatcher(engine)
+    routines = RoutineServices(PlatformServices(engine, policies=FilePolicyRepository(settings.policy_dir)))
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
             try:
+                routines.tick(org_id=settings.org_id)
                 processed = worker.poll_once()
                 if processed is not None:
                     logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
