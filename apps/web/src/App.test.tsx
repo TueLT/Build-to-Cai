@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { HEALTH_OK, errorResponse, jsonResponse, stubFetch } from './test/apiStub';
+import { SESSION_STORAGE_KEY } from './auth/session';
 
 const TASKS = {
   items: [
@@ -52,6 +53,15 @@ function defaultRoutes(url: string): Response | undefined {
 function openTasksPage() {
   fireEvent.click(screen.getByRole('button', { name: /Nhiệm vụ \/ Công việc/ }));
 }
+
+/**
+ * Các test dưới đây kiểm workspace, nên seed sẵn phiên để không dừng ở màn đăng nhập.
+ * Gate đăng nhập được kiểm riêng trong describe "Gate đăng nhập".
+ */
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem(SESSION_STORAGE_KEY, 'user-van-hanh');
+});
 
 describe('Kết nối API', () => {
   it('hiển thị trạng thái chờ khi request chưa hoàn tất', () => {
@@ -180,5 +190,50 @@ describe('Thông báo lấy từ API', () => {
     expect(call.method).toBe('POST');
     expect(call.headers['Idempotency-Key']).toBeTruthy();
     expect(call.headers['X-Dev-User']).toBe('user-van-hanh');
+  });
+});
+
+describe('Gate đăng nhập', () => {
+  it('hiện màn đăng nhập khi chưa có phiên', () => {
+    window.localStorage.clear();
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('coi phiên có giá trị lạ như chưa đăng nhập', () => {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, 'khong-ton-tai');
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
+  });
+
+  it('đăng nhập xong thì vào workspace và ghi phiên', async () => {
+    window.localStorage.clear();
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Tên đăng nhập'), {
+      target: { value: 'user-van-hanh' },
+    });
+    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'abcdef' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+
+    expect(await screen.findByText('API sẵn sàng')).toBeVisible();
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-van-hanh');
+  });
+
+  it('đăng xuất đưa về màn đăng nhập và xóa phiên', async () => {
+    stubFetch(defaultRoutes);
+    render(<App />);
+    await screen.findByText('API sẵn sàng');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+
+    expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 });

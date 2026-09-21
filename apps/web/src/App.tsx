@@ -11,7 +11,9 @@ import {
   listTasks,
   markNotificationRead,
 } from './api/client';
-import { DEFAULT_DEV_USER, DEV_PERSONAS } from './api/identities';
+import { DEV_PERSONAS } from './api/identities';
+import { clearSession, loadSession, saveSession } from './auth/session';
+import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
@@ -35,11 +37,44 @@ function toApiError(cause: unknown): ApiError {
 }
 
 export default function App() {
-  const [devUser, setDevUser] = useState<PersonaId>(DEFAULT_DEV_USER);
-  return <WorkspaceApp key={devUser} devUser={devUser} setDevUser={setDevUser} />;
+  // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chờ T05.
+  const [session, setSession] = useState<PersonaId | null>(() => loadSession());
+
+  // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
+  const handleSelectUser = useCallback((principalId: PersonaId) => {
+    saveSession(principalId);
+    setSession(principalId);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    clearSession();
+    setSession(null);
+    // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
+  }, []);
+
+  if (session === null) {
+    return <LoginView onSuccess={handleSelectUser} />;
+  }
+
+  return (
+    <WorkspaceApp
+      key={session}
+      devUser={session}
+      setDevUser={handleSelectUser}
+      onLogout={handleLogout}
+    />
+  );
 }
 
-function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser: (user: PersonaId) => void }) {
+function WorkspaceApp({
+  devUser,
+  setDevUser,
+  onLogout,
+}: {
+  devUser: PersonaId;
+  setDevUser: (user: PersonaId) => void;
+  onLogout: () => void;
+}) {
   const { t } = useTranslation();
 
   // --- Điều hướng và giao diện ---
@@ -47,7 +82,11 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
+  // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+  );
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
 
@@ -197,6 +236,7 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
         onSelectPage={setCurrentPage}
         currentPersona={currentPersona}
         onSelectPersona={setDevUser}
+        onLogout={onLogout}
         personas={DEV_PERSONAS}
         pendingTaskCount={pendingTaskCount}
         activeConversationId={conversation?.conversation_id ?? null}
