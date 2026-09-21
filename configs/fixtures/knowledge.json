@@ -1,25 +1,34 @@
 {
-  "version": "2026-09-20.1",
+  "version": "2026-09-21.1",
   "corpus_id": "fixture-corpus-nghiep-vu",
-  "note": "TÀI LIỆU MÔ PHỎNG. Không dùng làm bằng chứng thật; chưa qua ingest/embed/retrieval thật.",
+  "note": "TÀI LIỆU MÔ PHỎNG (D04–D06). Không dùng làm bằng chứng thật; adapter khớp từ khóa, không phải RAG semantic. Định nghĩa và quy trình chỉ là bản nháp chờ Project Lead duyệt; chưa áp cho môi trường thật.",
   "documents": [
     {
       "document_id": "fixture-dinh-nghia-trang-thai-tai-xe",
       "title": "Định nghĩa trạng thái tài xế",
-      "locator": "muc-2",
-      "text": "Tài liệu mô phỏng. Tài xế không hoạt động là tài xế không có chuyến nào trong ngày. Trạng thái này khác nghỉ làm có phép và khác nghỉ việc; nghỉ việc chỉ được xác định qua hồ sơ nhân sự. Không suy ra số nghỉ việc từ số không hoạt động."
+      "document_type": "dinh-nghia-chi-so",
+      "effective_at": "2026-09-01",
+      "region_ids": [],
+      "locator": "muc-2-dinh-nghia-trang-thai",
+      "text": "Tài liệu mô phỏng, bản nháp chờ duyệt. Tài xế không hoạt động là tài xế không có chuyến nào trong ngày; đơn vị đếm là lượt tài xế-ngày, không phải số cá nhân duy nhất, và không được cộng dồn nhiều ngày thành số tài xế. Tài xế nghỉ làm có phép là tài xế có đơn phép được duyệt trong hệ thống chấm công; đây là trạng thái tách riêng, không trộn với không hoạt động. Tài xế nghỉ việc là tài xế đã chấm dứt hợp tác; trạng thái này chỉ được xác định qua hồ sơ nhân sự, KHÔNG được suy ra từ số tài xế không hoạt động. Số không hoạt động tăng kéo dài chỉ là tín hiệu cần điều tra, không phải bằng chứng nghỉ việc."
     },
     {
       "document_id": "fixture-quy-trinh-chuyen-nhan-su",
       "title": "Quy trình chuyển việc sang nhân sự",
-      "locator": "muc-1",
-      "text": "Tài liệu mô phỏng. Khi số tài xế không hoạt động tăng bất thường kéo dài, bộ phận vận hành lập báo cáo có số liệu và nguồn, rồi chuyển cho trưởng phòng nhân lực xem xét. Báo cáo phải tách phần quan sát được và phần còn là giả thuyết."
+      "document_type": "quy-trinh",
+      "effective_at": "2026-09-01",
+      "region_ids": [],
+      "locator": "muc-1-quy-trinh",
+      "text": "Tài liệu mô phỏng, bản nháp chờ duyệt. Khi số tài xế không hoạt động tăng bất thường so với mức nền cùng ngày trong tuần, bộ phận vận hành điều tra thêm bằng cách so sánh với lịch sử baseline, tách theo khu vực và đối chiếu số nghỉ làm có phép để loại trừ. Khi chuyển việc cho trưởng phòng nhân sự, báo cáo phải có: tóm tắt tình huống, quan sát kèm số liệu và nguồn, giả thuyết kèm phần cần xác minh, giới hạn dữ liệu, và đề nghị tiếp theo cụ thể. Báo cáo phải tách phần quan sát được và phần còn là giả thuyết; người giao việc duyệt trước khi hệ thống tạo task và notification cho nhân sự. Trưởng phòng nhân sự chịu trách nhiệm đối chiếu hồ sơ nghỉ việc; vận hành không tự kết luận nghỉ việc thay nhân sự."
     },
     {
       "document_id": "fixture-ban-tin-thoi-tiet",
       "title": "Bản tin thời tiết khu vực",
+      "document_type": "ban-tin-van-hanh",
+      "effective_at": "2026-09-19",
+      "region_ids": ["khu-vuc-a", "khu-vuc-b"],
       "locator": "ngay-17-18",
-      "text": "Tài liệu mô phỏng. Ngày 17 và 18 tháng 9 có mưa lớn kéo dài tại khu vực A, nhiều tuyến đường ngập cục bộ. Bản tin này mô tả thời tiết, KHÔNG kết luận về nguyên nhân tài xế ngừng hoạt động."
+      "text": "Tài liệu mô phỏng. Ngày 17 và 18 tháng 9 có mưa lớn kéo dài tại khu vực A, nhiều tuyến đường ngập cục bộ; khu vực B chỉ mưa nhẹ, không ghi nhận ngập đáng kể. Mức độ xác thực: quan sát thời tiết trong fixture mô phỏng, không phải dữ liệu khí tượng đã xác minh. Bản tin này mô tả thời tiết, KHÔNG kết luận về nguyên nhân tài xế ngừng hoạt động; quan hệ mưa ngập với việc tài xế không hoạt động chỉ là giả thuyết, cần xác minh thêm như đối chiếu tuyến đường ngập với khu vực hoạt động hoặc ghi nhận của tài xế."
     }
   ]
 }

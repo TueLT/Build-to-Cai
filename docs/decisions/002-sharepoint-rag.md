@@ -1,10 +1,10 @@
 # ADR 002 — SharePoint là demo source của RAG
 
-- Trạng thái tài liệu: Proposed — chờ Project Lead duyệt
+- Trạng thái tài liệu: Superseded bởi [ADR 008](008-google-workspace-demo-source.md), 21/09/2026
 - Ngày soạn: 2026-09-17
 - Decision owner: Project Lead
 - Quyết định trong hội thoại: đã xác nhận
-- Người/ngày phê duyệt tài liệu: chưa có
+- Người/ngày phê duyệt tài liệu: chưa có; tài liệu bị thay thế trước khi được duyệt
 
 ## Quyết định và lý do
 
