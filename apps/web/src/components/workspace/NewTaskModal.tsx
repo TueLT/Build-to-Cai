@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ApiError } from '../../api/client';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { X, Send } from 'lucide';
 
@@ -56,28 +57,19 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
-            Không có route tạo task trực tiếp. Yêu cầu sẽ được gửi vào hội thoại
-            (<span className="mono">POST /api/v1/conversations/&#123;id&#125;/messages</span>); backend
-            trả 202 và quyết định tạo task hay không.
-          </p>
-
           <div>
             <label className="block font-medium text-[var(--foreground)] mb-1" htmlFor="new-task-agent">
               Agent đích
             </label>
-            <select
+            <Dropdown
               id="new-task-agent"
+              aria-label="Agent đích"
+              options={TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }))}
               value={targetAgentId}
-              onChange={(event) => onChangeTargetAgent(event.target.value)}
-              className="w-full border border-[var(--input)] rounded-lg p-2 bg-[var(--background)] outline-none focus:border-[var(--ring)]"
-            >
-              {TARGET_AGENTS.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.label}
-                </option>
-              ))}
-            </select>
+              onChange={onChangeTargetAgent}
+              width="full"
+              showCheckmark
+            />
           </div>
 
           <div>

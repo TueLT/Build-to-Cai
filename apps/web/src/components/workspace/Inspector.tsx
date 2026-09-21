@@ -1,17 +1,17 @@
-import { TaskDetailPanel } from './TaskDetailPanel';
 import React, { useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
+import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MockDataBadge } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
-import { X } from 'lucide';
-import { RoutinePanel } from './RoutinePanel';
+import { X, Clock } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { getRefDisplay, RefAvatar } from './identityDisplay';
 
 interface InspectorProps {
-  devUser: string;
-  onOpenConversation: (id: string) => void;
+  devUser?: string;
+  onOpenConversation?: (id: string) => void;
   /** Agent vẫn là dữ liệu mô phỏng: GET /api/v1/agents còn trả 501. */
   selectedAgent: Agent | null;
   /** Task từ danh sách thật (GET /api/v1/tasks). */
@@ -31,8 +31,10 @@ interface InspectorProps {
 export const Inspector: React.FC<InspectorProps> = ({
   selectedAgent,
   selectedTask,
-  devUser,
-  onOpenConversation,
+  taskDetail,
+  taskDetailLoading,
+  taskDetailError,
+  onReloadTaskDetail,
   onClose,
   onSelectAgent,
   onSelectTask,
@@ -46,7 +48,88 @@ export const Inspector: React.FC<InspectorProps> = ({
   }
 
   if (selectedTask) {
-    return <TaskDetailPanel key={`${devUser}:${selectedTask.task_id}`} taskId={selectedTask.task_id} devUser={devUser} onClose={onClose} />;
+    // Ưu tiên bản chi tiết vừa đọc lại; danh sách có thể đã cũ hơn một version.
+    const task = taskDetail && taskDetail.task_id === selectedTask.task_id ? taskDetail : selectedTask;
+    return (
+      <aside className="inspector">
+        <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
+          <div className="flex items-center gap-2">
+            <span className="mono text-xs font-semibold text-[var(--muted-foreground)]">
+              {task.task_id}
+            </span>
+            <span className={`status ${TASK_STATUS_TONE[task.status]}`}>
+              <span className="dot" />
+              <span>{TASK_STATUS_LABEL[task.status]}</span>
+            </span>
+          </div>
+          <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
+            <MorphIcon icon={X} size={16} />
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
+
+          {taskDetailLoading && <ApiLoading label="Đang đọc chi tiết task…" />}
+          {taskDetailError && <ApiErrorBanner error={taskDetailError} onRetry={onReloadTaskDetail} />}
+
+          <dl className="grid grid-cols-[88px,1fr] gap-x-3 gap-y-2.5 text-xs items-center">
+            <dt className="text-[var(--muted-foreground)]">Người giao</dt>
+            <dd className="flex items-center gap-1.5 min-w-0">
+              <RefAvatar refId={task.requester_ref} size="tiny" />
+              <span className="truncate">{getRefDisplay(task.requester_ref).label}</span>
+            </dd>
+
+            <dt className="text-[var(--muted-foreground)]">Người nhận</dt>
+            <dd className="flex items-center gap-1.5 min-w-0">
+              <RefAvatar refId={task.assignee_ref} size="tiny" />
+              <span className="truncate">{getRefDisplay(task.assignee_ref).label}</span>
+            </dd>
+
+            <dt className="text-[var(--muted-foreground)]">Version</dt>
+            <dd className="mono">v{task.version}</dd>
+
+            <dt className="text-[var(--muted-foreground)]">Hội thoại</dt>
+            <dd className="mono truncate">{task.conversation_id ?? '—'}</dd>
+
+            <dt className="text-[var(--muted-foreground)]">Task nguồn</dt>
+            <dd className="mono truncate">{task.source_task_id ?? '—'}</dd>
+
+            <dt className="text-[var(--muted-foreground)]">Kết quả</dt>
+            <dd className="mono break-all">{task.result_ref ?? '—'}</dd>
+          </dl>
+
+          {/* Vùng đọc output: bố cục kiểu ChatGPT (card riêng, chữ giãn dòng thoải mái) để khi
+              Spec 004 §3 có route trả nội dung kết quả đầy đủ, chỉ cần đổ nội dung mới vào đây —
+              không phải thiết kế lại. Hiện tại vẫn chỉ có result_ref thật (một chuỗi tham chiếu,
+              không phải nội dung), nên hiển thị đúng như vậy, không dựng nội dung thay thế. */}
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-1.5">
+              Kết quả
+            </div>
+            {task.result_ref ? (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-3">
+                <p className="mono text-xs leading-relaxed text-[var(--foreground)] whitespace-pre-wrap break-all">
+                  {task.result_ref}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-[var(--border)] px-3.5 py-3">
+                <p className="text-xs text-[var(--muted-foreground)] italic">
+                  Task chưa có kết quả — có thể chưa hoàn tất, hoặc route trả nội dung đầy đủ
+                  (Spec 004 §3) chưa triển khai.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed border-t border-[var(--border)] pt-3">
+            Contract TaskView chỉ có các field trên. Tiến độ từng bước, nguồn dẫn chứng và lịch sử
+            thao tác cần route khác (Spec 004 §3) nên chưa hiển thị được — không dựng số liệu thay thế.
+          </p>
+        </div>
+      </aside>
+    );
   }
 
   if (!selectedAgent) {
@@ -91,32 +174,6 @@ export const Inspector: React.FC<InspectorProps> = ({
           <span className="dot" />
           <span className="capitalize">{selectedAgent.status}</span>
         </span>
-      </div>
-
-      <div className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 mb-4 shadow-2xs">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <div className="flex items-center gap-1.5">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
-            </span>
-            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
-              Mascot đang làm gì?
-            </span>
-          </div>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 shadow-2xs shrink-0">
-            {selectedAgent.currentActionBadge || (selectedAgent.status === 'running' ? 'Đang thực thi' : 'Chờ lệnh')}
-          </span>
-        </div>
-        <p className="text-xs text-[var(--foreground)] leading-relaxed font-medium">
-          {selectedAgent.currentAction || selectedAgent.description}
-        </p>
-        {selectedAgent.tier && (
-          <div className="mt-2.5 pt-2 border-t border-blue-200/60 dark:border-blue-900/50 flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
-            <span>Cấp bậc phân cấp:</span>
-            <span className="font-semibold text-blue-700 dark:text-blue-300">{selectedAgent.tier}</span>
-          </div>
-        )}
       </div>
 
       <div className="tabs mb-4">
@@ -234,7 +291,32 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {activeTab === 'routines' && <RoutinePanel key={devUser} devUser={devUser} onOpenConversation={onOpenConversation} />}
+      {activeTab === 'routines' && (
+        <div className="space-y-3 text-xs">
+          <MockDataBadge reason="GET /api/v1/routines chưa triển khai (501)." />
+          <p className="text-[var(--muted-foreground)]">
+            Lịch chạy tự động mô phỏng của {selectedAgent.name}.
+          </p>
+          {selectedAgent.routines.length > 0 ? (
+            selectedAgent.routines.map((routine, index) => (
+              <div
+                key={index}
+                className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)]"
+              >
+                <div>
+                  <strong className="block font-medium">{routine}</strong>
+                  <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1 mt-0.5">
+                    <MorphIcon icon={Clock} size={12} /> Hằng tuần · Asia/Ho_Chi_Minh
+                  </span>
+                </div>
+                <span className="badge green">Active</span>
+              </div>
+            ))
+          ) : (
+            <p className="text-xs text-[var(--muted-foreground)]">Không có routine.</p>
+          )}
+        </div>
+      )}
     </aside>
   );
 };

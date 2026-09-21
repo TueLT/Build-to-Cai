@@ -14,6 +14,16 @@ import type {
 /** Class màu có sẵn: running/progress, review, waiting, done, blocked. */
 export type StatusTone = 'progress' | 'review' | 'waiting' | 'done' | 'blocked' | 'planned';
 
+/** Map tone sang biến CSS màu tương ứng — dùng cho accent (border-left, dot) ngoài class `.status`. */
+export const STATUS_TONE_COLOR_VAR: Record<StatusTone, string> = {
+  planned: 'var(--muted-foreground)',
+  progress: 'var(--blue)',
+  waiting: 'var(--amber)',
+  done: 'var(--green)',
+  blocked: 'var(--red)',
+  review: 'var(--purple)',
+};
+
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   open: 'Chờ nhận',
   in_progress: 'Đang chạy',
@@ -30,6 +40,16 @@ export const TASK_STATUS_TONE: Record<TaskStatus, StatusTone> = {
   completed: 'done',
   failed: 'blocked',
   cancelled: 'blocked',
+};
+
+/** Map tone sang class màu của `.badge` (styles.css) để hiển thị status dạng pill kiểu Jira. */
+export const STATUS_TONE_BADGE_CLASS: Record<StatusTone, string> = {
+  planned: '',
+  progress: 'blue',
+  waiting: 'amber',
+  done: 'green',
+  blocked: 'red',
+  review: 'purple',
 };
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {

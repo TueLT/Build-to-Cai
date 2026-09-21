@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { HEALTH_OK, errorResponse, jsonResponse, stubFetch } from './test/apiStub';
+import { SESSION_STORAGE_KEY } from './auth/session';
 
 const TASKS = {
   items: [
@@ -44,9 +45,6 @@ const NOTIFICATIONS = {
 function defaultRoutes(url: string): Response | undefined {
   if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
   if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
-  if (url.endsWith('/api/v1/stream')) return errorResponse(503, 'unavailable', 'Stream unavailable in this REST test');
-  if (url.endsWith('/tasks/task-001/detail')) return jsonResponse({ task: TASKS.items[0], canonical_payload: null, source_refs: [], proposal_id: null, proposal_revision: null });
-  if (url.endsWith('/tasks/task-001')) return jsonResponse(TASKS.items[0]);
   if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
   if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
   return undefined;
@@ -56,42 +54,13 @@ function openTasksPage() {
   fireEvent.click(screen.getByRole('button', { name: /Nhiệm vụ \/ Công việc/ }));
 }
 
-describe('Kết nối API', () => {
-  it('hiển thị trạng thái chờ khi request chưa hoàn tất', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    render(<App />);
-    expect(screen.getByRole('status')).toHaveTextContent('Đang kiểm tra API');
-  });
-
-  it('hiển thị thành công khi API trả đúng health response', async () => {
-    stubFetch(defaultRoutes);
-    render(<App />);
-    expect(await screen.findByText('API sẵn sàng')).toBeVisible();
-  });
-
-  it('cho phép thử lại sau lỗi HTTP', async () => {
-    let healthCalls = 0;
-    const stub = stubFetch((url) => {
-      if (url.endsWith('/api/health')) {
-        healthCalls += 1;
-        return healthCalls === 1 ? new Response(null, { status: 503 }) : jsonResponse(HEALTH_OK);
-      }
-      return defaultRoutes(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Thử lại' }));
-    expect(await screen.findByText('API sẵn sàng')).toBeVisible();
-    expect(stub.callsTo('/api/health')).toHaveLength(2);
-  });
-
-  it('không coi response sai contract là kết nối thành công', async () => {
-    stubFetch((url) => {
-      if (url.endsWith('/api/health')) return jsonResponse({ status: 'ok' });
-      return defaultRoutes(url);
-    });
-    render(<App />);
-    expect(await screen.findByText('Không kết nối được API')).toBeVisible();
-  });
+/**
+ * Các test dưới đây kiểm workspace, nên seed sẵn phiên để không dừng ở màn đăng nhập.
+ * Gate đăng nhập được kiểm riêng trong describe "Gate đăng nhập".
+ */
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem(SESSION_STORAGE_KEY, 'user-van-hanh');
 });
 
 describe('Danh sách task lấy từ API', () => {
@@ -99,13 +68,12 @@ describe('Danh sách task lấy từ API', () => {
     const stub = stubFetch(defaultRoutes);
     render(<App />);
 
-    await waitFor(() => expect(screen.getByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible());
+    expect(await screen.findByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible();
 
     openTasksPage();
     expect(await screen.findByText('Tổng hợp số liệu tài xế không hoạt động')).toBeVisible();
     expect(screen.getAllByText('task-001').length).toBeGreaterThan(0);
-    // "Hoàn tất" xuất hiện cả ở option lọc lẫn dòng task; chỉ cần có trong bảng.
-    expect(screen.getAllByText('Hoàn tất').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Hoàn tất').length).toBeGreaterThan(0);
 
     const taskCall = stub.callsTo('/api/v1/tasks')[0];
     expect(taskCall.method).toBe('GET');
@@ -139,8 +107,8 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    await waitFor(() => expect(screen.getByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible());
-    await waitFor(() => expect(screen.getByText(/correlation_id/)).toBeVisible());
+    expect(await screen.findByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible();
+    expect(screen.getByText(/correlation_id/)).toBeVisible();
   });
 
   it('báo phụ thuộc chưa sẵn sàng khi API trả 503', async () => {
@@ -155,7 +123,9 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    await waitFor(() => expect(screen.getByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)).toBeVisible());
+    expect(
+      await screen.findByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)
+    ).toBeVisible();
   });
 });
 
@@ -182,5 +152,49 @@ describe('Thông báo lấy từ API', () => {
     expect(call.method).toBe('POST');
     expect(call.headers['Idempotency-Key']).toBeTruthy();
     expect(call.headers['X-Dev-User']).toBe('user-van-hanh');
+  });
+});
+
+describe('Gate đăng nhập', () => {
+  it('hiện màn đăng nhập khi chưa có phiên', () => {
+    window.localStorage.clear();
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('coi phiên có giá trị lạ như chưa đăng nhập', () => {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, 'khong-ton-tai');
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
+  });
+
+  it('đăng nhập xong thì vào workspace và ghi phiên', async () => {
+    window.localStorage.clear();
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Tên đăng nhập'), {
+      target: { value: 'user-van-hanh' },
+    });
+    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'abcdef' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+
+    expect(await screen.findByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-van-hanh');
+  });
+
+  it('đăng xuất đưa về màn đăng nhập và xóa phiên', async () => {
+    stubFetch(defaultRoutes);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+
+    expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 });

@@ -11,6 +11,15 @@
 | [006](006-demo-data.md) | Source/result schemas, SharePoint compute và KB ingest/retrieve | AI + DEVOPS + BE/TESTING |
 | [007](007-week1-configuration.md) | Agent/delegation/routine configuration UI/API và C01–C04 | FE + BE + AI/DEVOPS/TESTING |
 
+## Spec UI demo
+
+Không thuộc bộ contract tuần 1 ở trên. Đây là spec giao diện chạy trên dữ liệu/danh tính demo, phải
+được thay thế khi task nền tảng tương ứng hoàn thành.
+
+| Spec | Nội dung | Phụ thuộc chưa đóng |
+| --- | --- | --- |
+| [008](008-man-dang-nhap-demo.md) | Màn đăng nhập demo, UI-only trên danh tính demo | F24 / T05 (SSO) |
+
 ## Quyết định hiện hành
 
 [ADR 004](../decisions/004-week1-contract-alignment.md) giải quyết xung đột PR #6; [file P01/P03/P04/P06](../decisions/p01-p03-p04-p06-decisions.md) giữ bằng chứng 18/09; [todo](../../todo.md) theo dõi phần còn mở. Hai review ngày 18/09 chỉ là lịch sử; đoạn chưa duyệt/polling/live-only/seed-only trong lịch sử không áp dụng thay spec hiện hành.

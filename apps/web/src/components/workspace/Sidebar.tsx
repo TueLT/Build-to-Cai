@@ -5,7 +5,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
-import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
+import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown, LogOut } from 'lucide';
 
 
 interface SidebarProps {
@@ -13,6 +13,8 @@ interface SidebarProps {
   onSelectPage: (page: NavPage) => void;
   currentPersona: Persona;
   onSelectPersona: (personaId: PersonaId) => void;
+  /** Xóa phiên đăng nhập demo và quay lại màn đăng nhập. */
+  onLogout: () => void;
   personas: Record<string, Persona>;
   /** Số task thật đang chờ (status open/waiting) của danh tính hiện tại. */
   pendingTaskCount: number;
@@ -30,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectPage,
   currentPersona,
   onSelectPersona,
+  onLogout,
   personas,
   pendingTaskCount,
   activeConversationId,
@@ -66,7 +69,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <MorphIcon icon={Search} size={14} />
         <span className="flex-1">{t('common.search', 'Tìm kiếm không gian làm việc…')}</span>
-        <kbd className="text-[10px] bg-[var(--secondary)] px-1 py-0.5 rounded border border-[var(--border)]">{t('common.searchKbd', 'Ctrl K')}</kbd>
       </button>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
@@ -123,15 +125,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="px-2 pb-2 text-[11px] font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
           {t('common.activePersona', 'Danh tính đang dùng')}
         </div>
-        <p className="px-2 pb-1.5 text-[10px] text-[var(--muted-foreground)] leading-snug">
-          Mọi request gửi kèm header <span className="mono">X-Dev-User</span> theo lựa chọn này (nhận
-          diện tạm cho local, chờ SSO).
-        </p>
         <Dropdown<PersonaId>
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,
             label: p.full,
-            badge: p.role,
+            badge: p.name,
             icon: (
               <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
                 {p.initials}
@@ -157,9 +155,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
                   {currentPersona.full}
                 </div>
-                <div className="text-[10px] text-[var(--muted-foreground)] leading-tight">
-                  {currentPersona.role}
-                </div>
               </div>
               <MorphIcon
                 icon={ChevronDown}
@@ -171,6 +166,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
         />
+        <button
+          type="button"
+          onClick={onLogout}
+          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+        >
+          <MorphIcon icon={LogOut} size={14} />
+          <span>{t('auth.logout', 'Đăng xuất')}</span>
+        </button>
       </div>
     </aside>
   );
