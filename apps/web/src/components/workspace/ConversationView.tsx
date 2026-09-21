@@ -12,6 +12,7 @@ import { MessageSources } from './MessageSources';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
+import { Dropdown } from '../common/Dropdown';
 import {
   BarChart3,
   FileText,
@@ -20,7 +21,6 @@ import {
   MessageSquare,
   Paperclip,
   Send,
-  Users,
   Zap,
 } from 'lucide';
 
@@ -125,38 +125,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
 
-  return (
-    <div className="flex h-[calc(100vh-var(--topbar-height)-4rem)] max-w-6xl mx-auto flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
-      <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--card)] px-6 py-4">
-        <div className="min-w-0">
-          <h2 className="text-base font-bold leading-tight tracking-tight text-[var(--foreground)]">
-            Agent Conversation &amp; Live Workspace
-          </h2>
-        </div>
+  const agentOptions = TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }));
 
-        <label className="flex min-w-[250px] items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 shadow-xs">
-          <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-[var(--blue-soft)] text-[var(--blue)]">
-            <MorphIcon icon={Users} size={18} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-              Agent đích
-            </span>
-            <select
-              className="mt-0.5 w-full truncate border-0 bg-transparent p-0 text-xs font-semibold text-[var(--foreground)] outline-none"
-              aria-label="Chọn agent đích"
-              disabled={Boolean(conversation) || sending}
-              value={targetAgentId}
-              onChange={(event) => onChangeTargetAgent(event.target.value)}
-            >
-              {TARGET_AGENTS.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.label}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
+  return (
+    <div className="flex h-[calc(100vh-var(--topbar-height)-4rem)] max-w-6xl mx-auto flex-col overflow-hidden bg-[var(--card)]">
+      <div className="flex items-center justify-end px-6 py-3">
+        <Dropdown
+          options={agentOptions}
+          value={targetAgentId}
+          onChange={onChangeTargetAgent}
+          disabled={Boolean(conversation) || sending}
+          aria-label="Chọn agent đích"
+          size="sm"
+          align="right"
+        />
       </div>
 
       <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
@@ -244,9 +226,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
             {polling && (
               <div className="flex items-start gap-3">
-                <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
+                {/* <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
                   AI
-                </div>
+                </div> */}
                 <div className="pt-2 text-sm text-[var(--muted-foreground)]">
                   Agent đang suy nghĩ…
                 </div>
@@ -264,7 +246,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <div ref={feedEndRef} />
       </div>
 
-      {inputWait && (
+      {/* {inputWait && (
         <p role="status" className="border-t border-[var(--border)] bg-[var(--amber-soft)] px-5 py-2 text-sm text-[var(--foreground)]">
           {replyPending
             ? 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…'
@@ -272,36 +254,34 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               ? 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.'
               : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
         </p>
-      )}
+      )} */}
 
-      <form onSubmit={handleSubmit} className="border-t border-[var(--border)] bg-[var(--card)] p-5">
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 shadow-xs focus-within:border-[var(--blue)] focus-within:ring-2 focus-within:ring-blue-500/15">
+      <form onSubmit={handleSubmit} className="bg-[var(--card)] px-5 pb-5 pt-3">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-[28px] border border-[var(--border)] bg-[var(--background)] p-2.5 pl-5 shadow-xs transition-colors focus-within:border-[var(--foreground)]/25">
           <input
             type="text"
             value={inputValue}
             onChange={(event) => setInputValue(event.target.value)}
             aria-label={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử…')}
-            placeholder='Nhập tin nhắn của bạn... (ví dụ: "Phân tích hiệu suất bán hàng tháng này")'
-            className="w-full border-0 bg-transparent px-1 py-1.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
+            placeholder='Nhập tin nhắn của bạn'
+            className="w-full border-0 bg-transparent py-1.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
           />
 
-          <div className="mt-3 flex items-center gap-2">
-            <button type="button" className="btn ghost !h-8 !px-3 text-xs">
-              <MorphIcon icon={Paperclip} size={15} />
-              <span>Đính kèm</span>
+          <div className="flex items-center gap-1.5">
+            <button type="button" className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]" title="Đính kèm" aria-label="Đính kèm">
+              <MorphIcon icon={Paperclip} size={16} />
             </button>
-            <button type="button" className="btn ghost !h-8 !px-3 text-xs">
-              <MorphIcon icon={Grid2X2} size={15} />
-              <span>Công cụ</span>
+            <button type="button" className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]" title="Công cụ" aria-label="Công cụ">
+              <MorphIcon icon={Grid2X2} size={16} />
             </button>
             <span className="flex-1" />
             <button
               type="submit"
               disabled={!inputValue.trim() || sending || replyPending}
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[var(--blue)] px-5 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label={sending ? 'Đang gửi…' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
-              <MorphIcon icon={Send} size={15} />
-              <span>{sending ? 'Đang gửi…' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}</span>
+              <MorphIcon icon={Send} size={16} />
             </button>
           </div>
         </div>

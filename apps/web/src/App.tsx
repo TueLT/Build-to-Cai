@@ -1,5 +1,6 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { NavPage, PersonaId } from './types/cai-workspace';
 import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
@@ -36,6 +37,24 @@ function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
+/** Mỗi tab có URL riêng để F5/deep link không rơi về workspace; router chưa chọn ở ADR 006/Q06,
+ * đây là phần FE-only (điều hướng client), không đổi API/contract. */
+function pathForPage(page: NavPage): string {
+  if (page === 'workspace') return '/';
+  if (page === 'conversation') return '/conversations/new';
+  return `/${page}`;
+}
+
+function navPageFromPath(pathname: string): NavPage {
+  if (pathname.startsWith('/conversations')) return 'conversation';
+  if (pathname.startsWith('/tasks')) return 'tasks';
+  if (pathname.startsWith('/agents')) return 'agents';
+  if (pathname.startsWith('/studio')) return 'studio';
+  if (pathname.startsWith('/tools')) return 'tools';
+  if (pathname.startsWith('/settings')) return 'settings';
+  return 'workspace';
+}
+
 export default function App() {
   // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chờ T05.
   const [session, setSession] = useState<PersonaId | null>(() => loadSession());
@@ -52,17 +71,19 @@ export default function App() {
     // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
   }, []);
 
-  if (session === null) {
-    return <LoginView onSuccess={handleSelectUser} />;
-  }
-
   return (
-    <WorkspaceApp
-      key={session}
-      devUser={session}
-      setDevUser={handleSelectUser}
-      onLogout={handleLogout}
-    />
+    <BrowserRouter>
+      {session === null ? (
+        <LoginView onSuccess={handleSelectUser} />
+      ) : (
+        <WorkspaceApp
+          key={session}
+          devUser={session}
+          setDevUser={handleSelectUser}
+          onLogout={handleLogout}
+        />
+      )}
+    </BrowserRouter>
   );
 }
 
@@ -76,7 +97,13 @@ function WorkspaceApp({
   onLogout: () => void;
 }) {
   // --- Điều hướng và giao diện ---
-  const [currentPage, setCurrentPage] = useState<NavPage>('workspace');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const currentPage = navPageFromPath(location.pathname);
+  // Slug sau "/conversations/": id thật hoặc "new"; không dùng useParams vì Routes nằm cùng cấp.
+  const conversationIdParam = location.pathname.startsWith('/conversations/')
+    ? decodeURIComponent(location.pathname.slice('/conversations/'.length).split('/')[0] ?? '')
+    : null;
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
@@ -120,9 +147,14 @@ function WorkspaceApp({
 
   // Đổi trang thì tự đóng Inspector — panel bên phải không nên "dính" sang tab khác.
   const changePage = useCallback((page: NavPage) => {
-    setCurrentPage(page);
     setIsInspectorOpen(false);
-  }, []);
+    navigate(pathForPage(page));
+  }, [navigate]);
+
+  const goToConversation = useCallback((conversationId: string) => {
+    setIsInspectorOpen(false);
+    navigate(`/conversations/${conversationId}`);
+  }, [navigate]);
 
   const handleAssignWork = useCallback(
     (prompt: string) => {
@@ -149,20 +181,34 @@ function WorkspaceApp({
     [devUser, notificationsResource]
   );
 
+  // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
   const openConversationById = useCallback(async (id: string) => {
     setNotificationActionError(null);
     try {
       const page = await listConversations({ devUser });
       const item = page.items.find(item => item.conversation_id === id);
       if (!item) throw new ApiError(404, { message: 'Không tìm thấy hội thoại được phép truy cập.' });
-      chat.openConversation(item); changePage('conversation'); conversationsResource.reload();
+      chat.openConversation(item); conversationsResource.reload();
     } catch (cause) { setNotificationActionError(toApiError(cause)); }
-  }, [devUser, chat.openConversation, conversationsResource.reload, changePage]);
+  }, [devUser, chat.openConversation, conversationsResource.reload]);
+
+  // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
+  // thật lên URL sau khi sendMessage tạo conversation mới từ "/conversations/new".
+  useEffect(() => {
+    if (currentPage !== 'conversation') return;
+    if (!conversationIdParam || conversationIdParam === 'new') {
+      if (conversation) navigate(`/conversations/${conversation.conversation_id}`, { replace: true });
+      return;
+    }
+    if (conversation?.conversation_id !== conversationIdParam) {
+      void openConversationById(conversationIdParam);
+    }
+  }, [currentPage, conversationIdParam, conversation, navigate, openConversationById]);
 
   const handleOpenNotificationTarget = useCallback(
     (notification: NotificationView) => {
       if (['routine.alert', 'access.requested'].includes(notification.kind)) {
-        void openConversationById(notification.target_ref);
+        goToConversation(notification.target_ref);
         return;
       }
       if (notification.kind.startsWith('approval')) {
@@ -176,7 +222,7 @@ function WorkspaceApp({
       setIsInspectorOpen(true);
       if (!target) tasksResource.reload();
     },
-    [tasks, tasksResource, openConversationById, changePage]
+    [tasks, tasksResource, goToConversation, changePage]
   );
 
   const toggleTheme = () => {
@@ -231,7 +277,7 @@ function WorkspaceApp({
         conversationsError={conversationsResource.error}
         onReloadConversations={conversationsResource.reload}
         onNewConversation={() => { chat.openConversation(null); changePage('conversation'); }}
-        onSelectConversation={item => { chat.openConversation(item); changePage('conversation'); }}
+        onSelectConversation={item => { chat.openConversation(item); goToConversation(item.conversation_id); }}
       />
 
       <div className="app-body">
@@ -259,83 +305,102 @@ function WorkspaceApp({
                 : 'p-6 md:p-8 overflow-y-auto'
             }`}
           >
-            {currentPage === 'workspace' && (
-              <WorkspaceView
-                tasks={tasks}
-                tasksLoading={tasksResource.loading}
-                tasksError={tasksResource.error}
-                onReloadTasks={tasksResource.reload}
-                selectedAgentId={selectedAgentId}
-                theme={theme}
-                sending={sending}
-                onSelectAgent={handleSelectAgent}
-                onSelectTask={handleSelectTask}
-                onViewAllTasks={() => changePage('tasks')}
-                onAssignWork={handleAssignWork}
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <WorkspaceView
+                    tasks={tasks}
+                    tasksLoading={tasksResource.loading}
+                    tasksError={tasksResource.error}
+                    onReloadTasks={tasksResource.reload}
+                    selectedAgentId={selectedAgentId}
+                    theme={theme}
+                    sending={sending}
+                    onSelectAgent={handleSelectAgent}
+                    onSelectTask={handleSelectTask}
+                    onViewAllTasks={() => changePage('tasks')}
+                    onAssignWork={handleAssignWork}
+                  />
+                }
               />
-            )}
 
-            {currentPage === 'conversation' && (
-              <ConversationView
-                key={conversation?.conversation_id ?? "new"}
-                replyPending={Boolean(chat.pendingWait)}
-                conversation={conversation}
-                targetAgentId={targetAgentId}
-                onChangeTargetAgent={setTargetAgentId}
-                history={history}
-                outbox={outbox}
-                requests={requests}
-                runs={runs}
-                sending={sending}
-                error={conversationError}
-                polling={polling}
-                pollExhausted={pollExhausted}
-                onResumePolling={startPolling}
-                onSendMessage={(text) => void sendMessage(text)}
-                onOpenApproval={setActiveProposalId}
-                onReply={(run, text) => void chat.replyToRun(run, text)}
-                currentPersona={currentPersona}
+              <Route
+                path="/conversations/:conversationId"
+                element={
+                  <ConversationView
+                    key={conversation?.conversation_id ?? "new"}
+                    replyPending={Boolean(chat.pendingWait)}
+                    conversation={conversation}
+                    targetAgentId={targetAgentId}
+                    onChangeTargetAgent={setTargetAgentId}
+                    history={history}
+                    outbox={outbox}
+                    requests={requests}
+                    runs={runs}
+                    sending={sending}
+                    error={conversationError}
+                    polling={polling}
+                    pollExhausted={pollExhausted}
+                    onResumePolling={startPolling}
+                    onSendMessage={(text) => void sendMessage(text)}
+                    onOpenApproval={setActiveProposalId}
+                    onReply={(run, text) => void chat.replyToRun(run, text)}
+                    currentPersona={currentPersona}
+                  />
+                }
               />
-            )}
 
-            {currentPage === 'tasks' && (
-              <TasksView
-                tasks={tasks}
-                loading={tasksResource.loading}
-                error={tasksResource.error}
-                onReload={tasksResource.reload}
-                onSelectTask={handleSelectTask}
-                onOpenNewTask={() => setIsNewTaskModalOpen(true)}
+              <Route
+                path="/tasks"
+                element={
+                  <TasksView
+                    tasks={tasks}
+                    loading={tasksResource.loading}
+                    error={tasksResource.error}
+                    onReload={tasksResource.reload}
+                    onSelectTask={handleSelectTask}
+                    onOpenNewTask={() => setIsNewTaskModalOpen(true)}
+                  />
+                }
               />
-            )}
 
-            {currentPage === 'agents' && (
-              <AgentsView devUser={devUser} onTryAgent={async (id) => {
-                try {
-                  const conversation = await createConversation(id, { devUser });
-                  chat.openConversation(conversation); setCurrentPage('conversation'); conversationsResource.reload();
-                } catch (cause) { setNotificationActionError(toApiError(cause)); }
-              }} />
-            )}
-
-            {currentPage === 'studio' && (
-              <StudioView
-                agents={mockAgents}
-                tasks={mockTasks}
-                selectedAgentId={selectedAgentId}
-                onSelectAgent={handleSelectAgent}
+              <Route
+                path="/agents"
+                element={
+                  <AgentsView devUser={devUser} onTryAgent={async (id) => {
+                    try {
+                      const conversation = await createConversation(id, { devUser });
+                      chat.openConversation(conversation); goToConversation(conversation.conversation_id); conversationsResource.reload();
+                    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+                  }} />
+                }
               />
-            )}
 
-            {currentPage === 'tools' && <ToolsView sources={mockSources} />}
+              <Route
+                path="/studio"
+                element={
+                  <StudioView
+                    agents={mockAgents}
+                    tasks={mockTasks}
+                    selectedAgentId={selectedAgentId}
+                    onSelectAgent={handleSelectAgent}
+                  />
+                }
+              />
 
-            {currentPage === 'settings' && <SettingsView currentPersona={currentPersona} />}
+              <Route path="/tools" element={<ToolsView sources={mockSources} />} />
+
+              <Route path="/settings" element={<SettingsView currentPersona={currentPersona} />} />
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
           </main>
 
           {isInspectorOpen && currentPage !== 'agents' && (
             <Inspector
               devUser={devUser}
-              onOpenConversation={id => void openConversationById(id)}
+              onOpenConversation={id => goToConversation(id)}
               selectedAgent={activeAgent}
               selectedTask={selectedTask}
               taskDetail={taskDetailResource.data}

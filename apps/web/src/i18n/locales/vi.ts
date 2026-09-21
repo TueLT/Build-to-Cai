@@ -28,7 +28,7 @@ export const vi = {
   topbar: {
     titles: {
       workspace: 'Không gian làm việc',
-      conversation: 'Hội thoại Tác tử & Không gian trực tiếp',
+      conversation: 'Hội thoại',
       tasks: 'Nhiệm vụ / Công việc',
       agents: 'Tác tử & Mẫu đội ngũ',
       studio: 'Agent Studio',

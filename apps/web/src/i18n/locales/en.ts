@@ -30,7 +30,7 @@ export const en: Translations = {
   topbar: {
     titles: {
       workspace: 'Executive Workspace',
-      conversation: 'Agent Conversation & Live Workspace',
+      conversation: 'Conversation',
       tasks: 'Tasks & Delegations',
       agents: 'Agents & Fleet Templates',
       studio: 'Agent Studio & Hierarchy',
