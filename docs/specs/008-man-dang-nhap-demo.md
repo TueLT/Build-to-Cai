@@ -140,10 +140,10 @@ màu, nhờ đó theme tối qua `[data-theme="dark"]` chạy sẵn.
 
 Thành phần:
 
-1. Logo: `public/logo-light.svg` / `logo-dark.svg` đã có trong repo.
+1. Logo: dùng `/logo-dark.svg` đặt trên nền tối bo góc, y hệt cách [Sidebar](../../apps/web/src/components/workspace/Sidebar.tsx) render brand header, để không phải xử lý đổi logo theo theme.
 2. Trường **Tên đăng nhập**: `input type="text"`, `autoComplete="username"`.
 3. Trường **Mật khẩu**: `input type="password"`, `autoComplete="current-password"`, kèm nút
-   hiện/ẩn dùng icon `Eye`/`EyeOff` của `lucide-react` (đã có trong dependency).
+   hiện/ẩn dùng icon `Eye`/`EyeOff` từ `lucide` bọc trong `MorphIcon`, theo đúng lệ của 16 component hiện có (repo không dùng `lucide-react` dù package này có trong dependency).
 4. Nút **Đăng nhập** (`.btn.primary`, `type="submit"`).
 5. Dải phân cách "hoặc".
 6. Nút **Đăng nhập với Google** (`.btn`, `type="button"`), logo Google bằng inline SVG — không
@@ -193,7 +193,7 @@ mạng, không đọc biến môi trường.
 
 ### Đăng xuất
 
-Nút Đăng xuất (icon `LogOut` của `lucide-react`) đặt ngay dưới khối danh tính trong
+Nút Đăng xuất (icon `LogOut` từ `lucide`, bọc trong `MorphIcon`) đặt ngay dưới khối danh tính trong
 [Sidebar.tsx](../../apps/web/src/components/workspace/Sidebar.tsx). Bấm nút gọi `clearSession()` và
 đưa ứng dụng về màn đăng nhập. Dropdown chuyển persona hiện có **giữ nguyên**, không thay thế.
 
@@ -211,7 +211,7 @@ Việt trong JSX ngoài giá trị fallback của `t()`, đúng kiểu đang dù
 - Phụ thuộc mã nguồn hiện có: `DEV_PERSONAS`, `DEFAULT_DEV_USER`
   ([api/identities.ts](../../apps/web/src/api/identities.ts)), `PersonaId`
   ([types/cai-workspace.ts](../../apps/web/src/types/cai-workspace.ts)), token CSS trong
-  `styles.css`, `lucide-react`, `react-i18next`.
+  `styles.css`, `lucide` + `MorphIcon`, `react-i18next`.
 - Backend không bị ảnh hưởng: sau khi đăng nhập, mọi lời gọi vẫn gửi `X-Dev-User` như trước.
 - Tương thích ngược: người đang dùng app sẽ thấy màn đăng nhập ở lần mở tiếp theo. Không có dữ liệu
   nào cần migrate.
