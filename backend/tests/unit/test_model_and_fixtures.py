@@ -224,3 +224,55 @@ def test_mixed_corpus_request_cannot_read_denied_fixture_corpus():
     )
     assert result.status == "denied" and result.evidence == []
     assert calls[-1] == ("scope-1", "knowledge.retrieve", "knowledge", "fixture-corpus-nghiep-vu")
+
+
+def test_document_level_deny_filters_individual_evidence():
+    """Corpus allowed nhưng một document bị deny → document đó bị loại, phần còn lại vẫn trả."""
+
+    def check(scope, action, resource_type, resource_id):
+        # Corpus OK; nhưng document fixture-ban-tin-thoi-tiet bị chặn ở source.read
+        if action == "knowledge.retrieve":
+            return True
+        if action == "source.read" and resource_id == "fixture-ban-tin-thoi-tiet":
+            return False
+        return True
+
+    knowledge = FixtureKnowledgePort(CONFIGS / "fixtures" / "knowledge.json", check)
+    result = knowledge.retrieve_evidence(
+        KnowledgeQuery(query="tài xế không hoạt động mưa", corpus_refs=["fixture-corpus-nghiep-vu"]),
+        scope_ref="scope-1",
+    )
+    assert result.status == "ok"
+    doc_ids = {item.source_ref.source_id for item in result.evidence}
+    assert "fixture-ban-tin-thoi-tiet" not in doc_ids
+    assert any("thiếu quyền source.read" in lim for lim in result.limitations)
+
+
+def test_all_documents_denied_returns_denied():
+    """Corpus allowed, nhưng tất cả document khớp đều bị deny ở source.read → status=denied."""
+
+    def check(scope, action, resource_type, resource_id):
+        if action == "knowledge.retrieve":
+            return True
+        if action == "source.read":
+            return False  # chặn mọi document
+        return True
+
+    knowledge = FixtureKnowledgePort(CONFIGS / "fixtures" / "knowledge.json", check)
+    result = knowledge.retrieve_evidence(
+        KnowledgeQuery(query="tài xế", corpus_refs=["fixture-corpus-nghiep-vu"]),
+        scope_ref="scope-1",
+    )
+    assert result.status == "denied" and result.evidence == []
+
+
+def test_document_level_check_not_called_when_no_access_check():
+    """Không có access_check → mọi document đều trả, không lỗi."""
+    knowledge = FixtureKnowledgePort(CONFIGS / "fixtures" / "knowledge.json")
+    result = knowledge.retrieve_evidence(
+        KnowledgeQuery(query="tài xế không hoạt động", corpus_refs=["fixture-corpus-nghiep-vu"]),
+        scope_ref="scope-1",
+    )
+    assert result.status == "ok" and result.evidence
+    assert not any("thiếu quyền" in lim for lim in result.limitations)
+
