@@ -81,7 +81,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
         <div className="flex items-center gap-2.5 mb-6">
           <img
             src="/logo-dark.svg"
-            alt={t('auth.subtitle', 'cAI Workspace')}
+            alt=""
             className="w-9 h-9 flex-none rounded-lg bg-[var(--brand-chip)] p-1.5"
           />
           <div className="min-w-0">
@@ -136,7 +136,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
               aria-label={
                 showPassword ? t('auth.hidePassword', 'Ẩn mật khẩu') : t('auth.showPassword', 'Hiện mật khẩu')
               }
-              className="absolute right-1 top-1/2 -translate-y-1/2 icon-button"
+              className="icon-button password-toggle"
             >
               <MorphIcon icon={showPassword ? EyeOff : Eye} size={15} />
             </button>

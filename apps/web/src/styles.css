@@ -500,3 +500,12 @@ body {
   width: 100%;
   height: 38px;
 }
+/* Nút hiện/ẩn mật khẩu nằm đè lên cạnh phải ô nhập.
+   Không dùng class `absolute` của Tailwind được: `.icon-button` đặt position:relative
+   và nằm sau @tailwind utilities nên thắng theo thứ tự nguồn. */
+.password-toggle {
+  position: absolute;
+  right: var(--s1);
+  top: 50%;
+  transform: translateY(-50%);
+}
