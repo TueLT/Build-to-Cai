@@ -85,10 +85,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
             className="w-9 h-9 flex-none rounded-lg bg-[var(--brand-chip)] p-1.5"
           />
           <div className="min-w-0">
-            <div className="text-[var(--text-lg)] font-semibold leading-tight text-[var(--foreground)]">
+            <div className="text-[length:var(--text-lg)] font-semibold leading-tight text-[var(--foreground)]">
               {t('auth.title', 'Đăng nhập')}
             </div>
-            <div className="text-[var(--text-sm)] text-[var(--muted-foreground)] leading-tight">
+            <div className="text-[length:var(--text-sm)] text-[var(--muted-foreground)] leading-tight">
               {t('auth.subtitle', 'cAI Workspace')}
             </div>
           </div>
@@ -97,7 +97,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
         <form onSubmit={handleSubmit} noValidate>
           <label
             htmlFor={usernameId}
-            className="block mb-1.5 text-[var(--text-sm)] font-medium text-[var(--foreground)]"
+            className="block mb-1.5 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]"
           >
             {t('auth.username', 'Tên đăng nhập')}
           </label>
@@ -115,7 +115,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
 
           <label
             htmlFor={passwordId}
-            className="block mt-4 mb-1.5 text-[var(--text-sm)] font-medium text-[var(--foreground)]"
+            className="block mt-4 mb-1.5 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]"
           >
             {t('auth.password', 'Mật khẩu')}
           </label>
@@ -145,7 +145,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           {error && (
             <p
               role="alert"
-              className="mt-2 text-[var(--text-sm)] text-[var(--red)]"
+              className="mt-2 text-[length:var(--text-sm)] text-[var(--red)]"
             >
               {error.message}
             </p>
@@ -156,7 +156,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           </button>
         </form>
 
-        <div className="flex items-center gap-2 my-4 text-[var(--text-xs)] text-[var(--muted-foreground)]">
+        <div className="flex items-center gap-2 my-4 text-[length:var(--text-xs)] text-[var(--muted-foreground)]">
           <span className="flex-1 h-px bg-[var(--border)]" />
           <span>{t('auth.or', 'hoặc')}</span>
           <span className="flex-1 h-px bg-[var(--border)]" />
