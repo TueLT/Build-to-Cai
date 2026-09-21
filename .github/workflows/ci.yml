@@ -2,8 +2,7 @@ name: Kiểm tra scaffold
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  push:              # chạy trên mọi nhánh, không chỉ main
 
 permissions:
   contents: read

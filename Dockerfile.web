@@ -1,0 +1,16 @@
+FROM node:24.16.0-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/package.json
+RUN npm ci
+COPY apps/web/ apps/web/
+ARG VITE_CAI_POLL_INTERVAL_MS=3000
+ARG VITE_CAI_POLL_MAX_ATTEMPTS=40
+ENV VITE_CAI_POLL_INTERVAL_MS=$VITE_CAI_POLL_INTERVAL_MS \
+    VITE_CAI_POLL_MAX_ATTEMPTS=$VITE_CAI_POLL_MAX_ATTEMPTS
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY deploy/Caddyfile.local /etc/caddy/Caddyfile
+COPY --from=build /app/apps/web/dist/ /srv/
+EXPOSE 8080
