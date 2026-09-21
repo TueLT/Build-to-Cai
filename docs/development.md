@@ -92,9 +92,9 @@ npm run db:migrate
 
 ## API nghiệp vụ và nhận diện tạm
 
-Nhóm route hero flow của `/api/v1` đã nối persistence + policy: tạo conversation, gửi message,
-xem request/run/task, đọc approval, ghi decision, xem handoff, đọc và đánh dấu notification.
-Các route còn lại vẫn trả 501.
+Route của `/api/v1` đã nối persistence + policy: conversation/message/request/run/task, approval và
+decision, handoff, notification, stream SSE, agent configuration và routine. **Không còn route nào
+trả 501**; `NotImplementedRoute` trong `backend/api/v1.py` chỉ còn là khai báo class và handler.
 
 SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User`, chỉ hoạt động khi
 `CAI_DEV_IDENTITY=1` và `CAI_ENV` là `local` hoặc `test`. Ngoài hai môi trường đó, `create_app()`
@@ -108,11 +108,18 @@ $env:CAI_POLICY_DIR = 'configs/policies'   # mặc định đã là thư mục n
 npm run dev:api
 ```
 
-Chưa có policy document nào trong `configs/policies/` nên API sẽ từ chối mọi request cho tới khi
-org có file tương ứng; quy ước resource nằm trong README của thư mục đó. Worker (`harness/coordination/worker.py`)
-chạy được từ test, nhưng chưa có entrypoint chạy nền vì còn chờ adapter gọi model thật (T06).
+Policy của org demo nằm ở `configs/policies/org-cai-demo.json`; org nào không có file tương ứng thì
+API từ chối mọi request. Quy ước resource nằm trong README của thư mục đó. Worker chạy nền bằng
+`npm run dev:worker` (`harness/coordination/runner.py`), gọi model thật và đồng thời chạy scheduler
+routine cùng outbox dispatcher.
 
 ## Chạy demo với model thật
+
+Kịch bản trình diễn tuần 1, checklist chuẩn bị và phần phải nói rõ về giới hạn nằm ở
+[demo tuần 1](guides/demo-week1.md); rehearse bằng `npm run demo:rehearse`
+(`tools/demo/run_hero_flow.py`). Mặc định là `--mode direct` (nhắn thẳng coordinator);
+`--mode routine` đi từ đầu kịch bản: tạo routine → chạy thử → alert → hỏi tiếp trong cùng
+conversation. Thêm `--trace` để in chuỗi message của cả cây run.
 
 ```powershell
 copy .env.example .env      # rồi điền OPENAI_API_KEY
@@ -170,12 +177,12 @@ Chỉ commit source, cấu hình, test và manifest/lockfile. `node_modules/`, `
 
 Xem [ADR 007](decisions/007-runtime-demo-config.md) và `.env.example`. Không cần sửa source để đổi page limit/SSE/worker settings. Nếu đã có `.env`, bổ sung `CAI_PAGE_DEFAULT_LIMIT=50`, `CAI_PAGE_MAX_LIMIT=100`; cập nhật worker poll thành 1 giây nếu muốn dùng giá trị mới. Không ghi đè key/setting cá nhân bằng thao tác copy cả file.
 
-Restart API/worker sau khi đổi environment hoặc policy (policy được cache). `VITE_CAI_POLL_INTERVAL_MS`/`VITE_CAI_POLL_MAX_ATTEMPTS` đọc từ `.env` ở root repo; restart Vite/rebuild FE. Không đưa secret vào `VITE_*`. FE vẫn polling cho đến task SSE riêng.
+Restart API/worker sau khi đổi environment hoặc policy (policy được cache). `VITE_CAI_POLL_INTERVAL_MS`/`VITE_CAI_POLL_MAX_ATTEMPTS` đọc từ `.env` ở root repo; restart Vite/rebuild FE. Không đưa secret vào `VITE_*`. FE dùng SSE (`apps/web/src/api/useWorkspaceStream.ts`); polling chỉ là fallback khi stream lỗi.
 
 `npm run seed:demo` đọc users từ `configs/demo-users.json`; grant nằm trong `configs/policies/org-cai-demo.json`. Negative user tồn tại nhưng không có quyền. T04 config demo không thay việc kiểm membership/policy trong từng route. T05 và T01/T02 tiếp tục chờ quyết định.
 
 ## Bổ sung hero flow — 21/09/2026
 
-Sau khi cập nhật branch: chạy `npm run db:migrate` đến migration `0007`, rồi restart API và worker. Không xóa DB/checkpoint để nâng cấp. Run cũ thiếu snapshot/context contract không được tự khôi phục bằng cấu hình mới; tạo request mới. FE cần worker/outbox dispatcher để nhận SSE; xem config stream trong `.env.example`. Thử demo trên desktop.
+Sau khi cập nhật branch: chạy `npm run db:migrate` đến migration `0008`, rồi restart API và worker. Không xóa DB/checkpoint để nâng cấp. Run cũ thiếu snapshot/context contract không được tự khôi phục bằng cấu hình mới; tạo request mới. FE cần worker/outbox dispatcher để nhận SSE; xem config stream trong `.env.example`. Thử demo trên desktop.
 
 Phạm vi code và giới hạn hiện hành: [week1-code-completion](implementation/week1-code-completion.md). Dataset do Project Lead cung cấp sau; không tự chỉnh fixtures để làm test nghiệp vụ pass.
