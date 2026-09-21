@@ -495,11 +495,11 @@ class Coordinator:
                 if not ancestor.parent_run_id:
                     break
                 ancestor = self._runs.get(ancestor.parent_run_id)
-            # Scope con do Coordination dẫn xuất; giá trị trong outcome của model chỉ là đề xuất.
+            # Scope do Coordination dẫn xuất; fallback giữ scope cha, không tin scope do model đề xuất.
             allowed_scope_ref = (
                 self._child_scopes.narrow(parent, target_agent_id=item.target_agent_id)
                 if self._child_scopes is not None
-                else item.allowed_scope_ref
+                else parent.scope_ref
             )
             self._assignments.create(
                 AssignmentRecord(

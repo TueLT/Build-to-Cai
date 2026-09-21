@@ -142,10 +142,10 @@ class FixtureKnowledgePort:
 
     def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
         data = self._load()
-        if self._access_check is not None and not all(
+        if not query.corpus_refs or (self._access_check is not None and not all(
             self._access_check(scope_ref, "knowledge.retrieve", "knowledge", corpus_ref)
             for corpus_ref in query.corpus_refs
-        ):
+        )):
             return KnowledgeResult(
                 status="denied",
                 query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
@@ -158,7 +158,8 @@ class FixtureKnowledgePort:
         matches = [
             document
             for document in data["documents"]
-            if any(term in (document["title"] + " " + document["text"]).lower() for term in terms)
+            if data["corpus_id"] in query.corpus_refs
+            and any(term in (document["title"] + " " + document["text"]).lower() for term in terms)
         ]
         if not matches:
             return KnowledgeResult(
@@ -166,7 +167,37 @@ class FixtureKnowledgePort:
                 query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
                 limitations=["Không tìm thấy tài liệu mô phỏng nào khớp truy vấn"],
             )
+        # Kiểm source.read cho từng document (Spec 006 §4): evidence từ denied source
+        # không có excerpt hoặc metadata nhạy cảm trong response.
+        if self._access_check is not None:
+            permitted = [
+                document
+                for document in matches
+                if self._access_check(scope_ref, "source.read", "source", document["document_id"])
+            ]
+            denied_count = len(matches) - len(permitted)
+        else:
+            permitted = matches
+            denied_count = 0
+        if not permitted and denied_count > 0:
+            return KnowledgeResult(
+                status="denied",
+                query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
+                limitations=["Execution scope không cho phép đọc nguồn tài liệu khớp truy vấn"],
+            )
+        if not permitted:
+            return KnowledgeResult(
+                status="no_evidence",
+                query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
+                limitations=["Không tìm thấy tài liệu mô phỏng nào khớp truy vấn"],
+            )
         now = datetime.now(UTC)
+        limitations = [
+            "Tài liệu mô phỏng (fixture); chưa qua ingest/embed/retrieval thật.",
+            "Khớp từ khóa, không phải semantic search.",
+        ]
+        if denied_count > 0:
+            limitations.append(f"{denied_count} tài liệu khớp truy vấn bị loại do thiếu quyền source.read")
         return KnowledgeResult(
             status="ok",
             query_id=hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16],
@@ -180,10 +211,7 @@ class FixtureKnowledgePort:
                     excerpt=document["text"],
                     retrieved_at=now,
                 )
-                for document in matches
+                for document in permitted
             ],
-            limitations=[
-                "Tài liệu mô phỏng (fixture); chưa qua ingest/embed/retrieval thật.",
-                "Khớp từ khóa, không phải semantic search.",
-            ],
+            limitations=limitations,
         )

@@ -424,6 +424,30 @@
       "action": "source.read",
       "resource_type": "source",
       "resource_id": "fixture-ban-tin-thoi-tiet"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-dinh-nghia-trang-thai-tai-xe",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-dinh-nghia-trang-thai-tai-xe"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-quy-trinh-chuyen-nhan-su",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-quy-trinh-chuyen-nhan-su"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-ban-tin-thoi-tiet",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-ban-tin-thoi-tiet"
     }
   ],
   "approval_rules": []
