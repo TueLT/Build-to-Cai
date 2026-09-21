@@ -22,6 +22,7 @@ from harness.runtime.types import (
     HumanRequestOutcome,
     ModelContext,
     Proposal,
+    Report,
     ToolRequestOutcome,
 )
 
@@ -161,20 +162,62 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         return {"access_retry": "synthesize",
                 "last_outcome": _call_model(model, _coordinator_context(state, "synthesize"))}
 
+    def missing_metrics(state: CoordinatorState) -> bool:
+        # T10: nguồn số liệu phải có kết quả thực, không chỉ citation do model khai.
+        metrics = [
+            metric
+            for child in _child_results(state).values()
+            if child.status == "succeeded"
+            for metric in child.metrics_results
+        ]
+        return not metrics or any(
+            metric.status != "ok" or metric.value is None or not metric.source_refs or not metric.row_refs
+            for metric in metrics
+        )
+
+    def close_missing_metrics() -> dict[str, Any]:
+        message = "Thiếu số liệu để xác minh; chỉ báo lại requester, không chuyển HR (T10)."
+        report = Report(limitations=[message]).model_dump(mode="json")
+        return {
+            "status": "succeeded",
+            "proposal": None,
+            "report": report,
+            "repair_feedback": None,
+            "result": {"handoff": "not_transferred", "summary": message, "report": report},
+        }
+
     def record_proposal(state: CoordinatorState) -> dict[str, Any]:
         outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
         if outcome.wait_reason != "approval" or outcome.proposal is None:
             return _failed("wait_reason_not_supported", f"harness chưa hỗ trợ wait_reason={outcome.wait_reason}")
-        known = collect_source_ids(_child_results(state).values())
+        if missing_metrics(state):
+            return close_missing_metrics()
+        children = _child_results(state).values()
+        known = collect_source_ids(children)
         payload = outcome.proposal.payload
+        report = outcome.report
+        has_knowledge = any(
+            result.status == "ok" and result.evidence
+            for child in _child_results(state).values()
+            if child.status == "succeeded"
+            for result in child.knowledge_results
+        )
+        if not has_knowledge:
+            limitation = "Thiếu evidence từ KB; diễn giải/nguyên nhân chưa được xác minh (T10)."
+            payload = payload.model_copy(update={
+                "limitations": list(dict.fromkeys([*payload.limitations, limitation]))
+            })
+            report = (report or Report()).model_copy(update={
+                "limitations": list(dict.fromkeys([*(report.limitations if report else []), limitation]))
+            })
         violations = find_evidence_violations(
             observations=payload.observations,
             hypotheses=payload.hypotheses,
             source_refs=payload.source_refs,
             known_source_ids=known,
         )
-        if outcome.report is not None:
-            violations += report_violations(outcome.report, known)
+        if report is not None:
+            violations += report_violations(report, known)
         if violations:
             return _repair_or_fail(state, violations)
         previous = state.get("proposal")
@@ -186,7 +229,7 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
             recipient_ref=outcome.proposal.recipient_ref,
             payload=payload,
         )
-        report = outcome.report.model_dump(mode="json") if outcome.report else state.get("report")
+        report = report.model_dump(mode="json") if report else state.get("report")
         return {
             "proposal": proposal.model_dump(mode="json"),
             "report": report,
@@ -223,6 +266,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
 
     def apply_effect(state: CoordinatorState) -> dict[str, Any]:
+        if missing_metrics(state):
+            return close_missing_metrics()
         proposal = Proposal.model_validate(state["proposal"])
         receipt = handoff.create_hr_handoff(
             HandoffRequest(
@@ -304,7 +349,7 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         }.get(kind, "fail")
 
     def route_after_proposal(state: CoordinatorState) -> str:
-        if state.get("status") == "failed":
+        if state.get("status") in {"failed", "succeeded"}:
             return END
         return "repair" if state.get("repair_feedback") else "await_decision"
 
