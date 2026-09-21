@@ -583,6 +583,10 @@ class PlatformServices:
         parent_scope = self.resolver.resolve_scope(parent_run.org_id, parent_run.scope_ref)
         if parent_scope is None:
             raise Denied("parent_scope_unresolved")
+        requester = self.viewer(parent_scope.initiator_user_id)
+        if requester.org_id != parent_run.org_id:
+            raise Denied("org_mismatch")
+        self.authorize(requester, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         entries = narrow_scope_entries(
             parent_scope, self._policies.current_policy(parent_run.org_id), agent_id=target_agent_id
         )

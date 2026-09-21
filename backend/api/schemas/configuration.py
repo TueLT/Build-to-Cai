@@ -1,10 +1,12 @@
 """View và command cấu hình agent/routine tuần 1 (Spec 007 §3).
 
-Cron grammar, timezone và missed-occurrence chưa chốt (blocker T03) nên
-`schedule`/`timezone` là chuỗi mở, chưa validate cú pháp.
+Routine hiện hỗ trợ daily HH:MM (và daily cron tương đương); timezone IANA.
 """
 
-from pydantic import Field, model_validator
+import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import Field, field_validator, model_validator
 
 from api.schemas.common import (
     CommandModel,
@@ -112,6 +114,8 @@ class RoutineView(ContractModel):
     last_occurrence_at: UtcDatetime | None = None
     last_run_id: OpaqueId | None = None
     next_scheduled_at: UtcDatetime | None = None
+    conversation_id: OpaqueId | None = None
+    last_occurrence_status: str | None = None
 
 
 class RoutinePage(ContractModel):
@@ -119,7 +123,34 @@ class RoutinePage(ContractModel):
     next_cursor: Cursor | None = None
 
 
-class CreateRoutineCommand(CommandModel):
+def normalize_schedule(value: str) -> str:
+    value = value.strip()
+    if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        return value
+    cron = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* \*", value)
+    if cron and int(cron[1]) < 60 and int(cron[2]) < 24:
+        return f"{int(cron[2]):02d}:{int(cron[1]):02d}"
+    raise ValueError("Chỉ hỗ trợ lịch daily HH:MM hoặc minute hour * * *")
+
+
+class RoutineFields(CommandModel):
+    @field_validator("schedule", check_fields=False)
+    @classmethod
+    def validate_schedule(cls, value):
+        return normalize_schedule(value) if value is not None else value
+
+    @field_validator("timezone", check_fields=False)
+    @classmethod
+    def validate_timezone(cls, value):
+        if value is not None:
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError("timezone phải là IANA timezone hợp lệ") from exc
+        return value
+
+
+class CreateRoutineCommand(RoutineFields):
     """Creator lấy từ identity server, không nhận từ client."""
 
     agent_id: OpaqueId
@@ -129,7 +160,7 @@ class CreateRoutineCommand(CommandModel):
     enabled: bool
 
 
-class UpdateRoutineCommand(CommandModel):
+class UpdateRoutineCommand(RoutineFields):
     """PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc."""
 
     expected_version: Version
@@ -157,3 +188,4 @@ class RoutineTriggerReceipt(ContractModel):
     request_id: OpaqueId | None = None
     run_id: OpaqueId | None = None
     correlation_id: OpaqueId
+    conversation_id: OpaqueId | None = None

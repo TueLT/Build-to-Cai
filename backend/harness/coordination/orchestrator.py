@@ -134,6 +134,8 @@ class Coordinator:
         proposals: ProposalRecorder | None = None,
         child_scopes: ChildScopeFactory | None = None,
         new_id: Callable[[str], str] = _new_id,
+        nested_coordinators: Mapping[str, "Coordinator"] | None = None,
+        allowed_delegate_agent_ids: tuple[str, ...] | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graph = coordinator_graph
@@ -143,6 +145,8 @@ class Coordinator:
         self._proposals = proposals
         self._child_scopes = child_scopes
         self._new_id = new_id
+        self._nested = nested_coordinators if nested_coordinators is not None else {}
+        self._allowed_targets = allowed_delegate_agent_ids
 
     # --- Parent run ---
 
@@ -239,8 +243,9 @@ class Coordinator:
         assignment = self._assignments.get(assignment_id)
         if not self._assignments.mark_dispatched(assignment_id):
             return
+        nested = self._nested.get(assignment.target_agent_id)
         graph = self._specialists.get(assignment.target_agent_id)
-        if graph is None:
+        if graph is None and nested is None:
             self.deliver_child_result(
                 self._child_result(
                     assignment,
@@ -250,7 +255,7 @@ class Coordinator:
             )
             return
         parent = self._runs.get(assignment.parent_run_id)
-        self._runs.create(
+        child = self._runs.create(
             RunRecord(
                 run_id=assignment.child_run_id,
                 org_id=assignment.org_id,
@@ -263,6 +268,14 @@ class Coordinator:
                 conversation_id=parent.conversation_id,
             )
         )
+        if nested is not None:
+            nested._advance(child.run_id, {
+                "run_id": child.run_id, "agent_id": child.agent_id, "task_id": child.task_id,
+                "objective": child.objective, "input_refs": assignment.input_refs,
+                "scope_ref": child.scope_ref, "history": [],
+            })
+            nested.dispatch_pending(child.run_id)
+            return
         config = thread_config(assignment.child_run_id)
         graph.invoke(
             {
@@ -304,6 +317,7 @@ class Coordinator:
         if self._runs.update(parent_run_id, expected_status={"waiting_children"}, status="running") is None:
             return True  # parent đã được resume
         self._advance(parent_run_id, Command(resume={item.assignment_id: item.result for item in siblings}))
+        self.dispatch_pending(parent_run_id)
         return True
 
     # --- Internal ---
@@ -324,13 +338,25 @@ class Coordinator:
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
             if wait["wait"] == WAIT_CHILDREN:
-                self._record_assignments(run_id, wait["delegations"])
+                try:
+                    self._record_assignments(run_id, wait["delegations"])
+                except InvalidRunState:
+                    run = self._runs.update(run_id, status="failed", failure={
+                        "code": "delegation_not_allowed", "message": "Agent không được giao việc theo tuyến này"})
+                    if run.parent_run_id:
+                        self._deliver_to_parent(run, snapshot.values)
+                    return run
                 return self._runs.update(run_id, status="waiting_children")
             if wait["wait"] == WAIT_HUMAN:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
                 if self._proposals is not None and wait.get("proposal"):
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 wait_id, wait_revision = self._wait_identity(run_id, wait)
+                output = {"question": wait["question"]} if wait.get("question") else {}
+                if snapshot.values.get("report"):
+                    output["report"] = snapshot.values["report"]
+                if self._runs.get(run_id).parent_run_id:
+                    output["publish_to_conversation"] = True
                 return self._runs.update(
                     run_id,
                     status="waiting_human",
@@ -338,13 +364,37 @@ class Coordinator:
                     wait_id=wait_id,
                     wait_revision=wait_revision,
                     proposal=wait.get("proposal"),
-                    output={"question": wait["question"]} if wait.get("question") else None,
+                    output=output or None,
                 )
             raise InvalidRunState(f"wait không rõ: {wait['wait']}")
         values = snapshot.values
-        return self._runs.update(
-            run_id, status=values["status"], output=values.get("result"), failure=values.get("failure")
+        output = dict(values.get("result") or {})
+        if self._runs.get(run_id).parent_run_id:
+            output["publish_to_conversation"] = True
+            if values.get("report"):
+                output["report"] = values["report"]
+        run = self._runs.update(
+            run_id, status=values["status"], output=output or None, failure=values.get("failure")
         )
+        if run.parent_run_id and run.status in TERMINAL:
+            self._deliver_to_parent(run, values)
+        return run
+
+    def _deliver_to_parent(self, run: RunRecord, values: dict[str, Any]) -> None:
+        parent = self._runs.get(run.parent_run_id)
+        owner = self._nested.get(parent.agent_id)
+        if owner is None:
+            raise InvalidRunState(f"không resolve được parent coordinator {parent.agent_id}")
+        assignment = next(item for item in self._assignments.list_for_parent(parent.run_id)
+                          if item.child_run_id == run.run_id)
+        descendants = [ChildResult.model_validate(item) for item in values.get("child_results", {}).values()]
+        owner.deliver_child_result(self._child_result(
+            assignment, status=run.status,
+            summary=(run.output or {}).get("summary"),
+            metrics_results=[result for child in descendants for result in child.metrics_results],
+            knowledge_results=[result for child in descendants for result in child.knowledge_results],
+            failure=FailureInfo.model_validate(run.failure) if run.failure else None,
+        ))
 
     def _wait_identity(self, run_id: str, wait: dict[str, Any]) -> tuple[str, int]:
         """(wait_id, wait_revision) bền cho lần chờ human này.
@@ -364,6 +414,15 @@ class Coordinator:
         parent = self._runs.get(parent_run_id)
         for raw in delegations:
             item = DelegationRequest.model_validate(raw)
+            if self._allowed_targets is not None and item.target_agent_id not in self._allowed_targets:
+                raise InvalidRunState(f"delegation target không được cấu hình: {item.target_agent_id}")
+            ancestor = parent
+            while True:
+                if ancestor.agent_id == item.target_agent_id:
+                    raise InvalidRunState("delegation cycle không được phép")
+                if not ancestor.parent_run_id:
+                    break
+                ancestor = self._runs.get(ancestor.parent_run_id)
             # Scope con do Coordination dẫn xuất; giá trị trong outcome của model chỉ là đề xuất.
             allowed_scope_ref = (
                 self._child_scopes.narrow(parent, target_agent_id=item.target_agent_id)

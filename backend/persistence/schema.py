@@ -419,14 +419,17 @@ routines = Table(
     Column("creator_id", Text, nullable=False),
     Column("agent_id", Text, nullable=False),
     Column("task_content", Text, nullable=False),
-    # Grammar lịch chưa chốt (T03); timezone là IANA name, demo dùng Asia/Ho_Chi_Minh.
+    # Daily HH:MM; timezone IANA, demo dùng Asia/Ho_Chi_Minh.
     Column("schedule", Text, nullable=False),
     Column("timezone", Text, nullable=False),
     Column("enabled", Boolean, nullable=False, server_default=text("true")),
+    Column("conversation_id", Text),
+    Column("next_scheduled_at", TIMESTAMP(timezone=True)),
     _created(),
     _updated(),
     _version(),
     UniqueConstraint("org_id", "routine_id"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
 )
 
 routine_occurrences = Table(
@@ -435,11 +438,15 @@ routine_occurrences = Table(
     Column("occurrence_id", Text, primary_key=True),
     Column("org_id", Text, nullable=False),
     Column("routine_id", Text, nullable=False),
-    Column("scheduled_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("scheduled_at", TIMESTAMP(timezone=True)),
+    Column("trigger_kind", Text, nullable=False, server_default=text("'scheduled'")),
+    Column("routine_version", Integer, nullable=False, server_default=text("0")),
     Column("status", Text, nullable=False),
     Column("request_id", Text),
     _created(),
     UniqueConstraint("org_id", "routine_id", "scheduled_at"),
+    CheckConstraint(_in("trigger_kind", ("scheduled", "manual")), name="trigger_kind"),
+    CheckConstraint("(trigger_kind = 'scheduled' AND scheduled_at IS NOT NULL) OR (trigger_kind = 'manual' AND scheduled_at IS NULL)", name="trigger_time"),
     CheckConstraint(_in("status", ("submitted", "skipped", "failed")), name="status"),
     _same_org_fk(["routine_id"], "routines", ["routine_id"]),
 )

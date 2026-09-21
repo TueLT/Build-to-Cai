@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 
 READ_ROUTES = [
+    ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
@@ -82,8 +83,8 @@ MUTATIONS = [
         {
             "agent_id": "a1",
             "task_content": "t",
-            "schedule": "s",
-            "timezone": "z",
+            "schedule": "09:00",
+            "timezone": "Asia/Ho_Chi_Minh",
             "enabled": True,
         },
     ),
@@ -93,6 +94,12 @@ MUTATIONS = [
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
 IMPLEMENTED = {
+    ("get", "/api/v1/demo/headline"),
+    ("get", "/api/v1/routines"),
+    ("get", "/api/v1/routines/{routine_id}"),
+    ("post", "/api/v1/routines"),
+    ("patch", "/api/v1/routines/{routine_id}"),
+    ("post", "/api/v1/routines/{routine_id}/trigger"),
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/runs/{run_id}/replies"),
@@ -114,6 +121,7 @@ IMPLEMENTED = {
 
 # (template, request path)
 READ_REQUESTS = [
+    ("/api/v1/demo/headline", "/api/v1/demo/headline"),
     ("/api/v1/conversations", "/api/v1/conversations"),
     ("/api/v1/conversations/{conversation_id}/messages", "/api/v1/conversations/c1/messages?after_sequence=3"),
     ("/api/v1/conversations/{conversation_id}/requests", "/api/v1/conversations/c1/requests"),

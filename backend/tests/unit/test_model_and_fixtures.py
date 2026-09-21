@@ -72,7 +72,7 @@ def port(registry, responses):
 
 def test_seed_agent_configs_are_valid(registry):
     agents = registry.agents()
-    assert set(agents) == {"agent-coordinator", "agent-sharepoint-specialist", "agent-kb-specialist"}
+    assert set(agents) == {"agent-headline", "agent-coordinator", "agent-sharepoint-specialist", "agent-kb-specialist"}
     coordinator = agents["agent-coordinator"]
     assert coordinator.delegation_role == "coordinator"
     assert set(coordinator.delegate_agent_ids) == {"agent-sharepoint-specialist", "agent-kb-specialist"}

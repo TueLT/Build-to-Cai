@@ -1,6 +1,6 @@
 # Chạy scaffold local
 
-Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Hero flow và platform vẫn chưa hoàn chỉnh.
+Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Routine và nested delegation xem [hướng dẫn test fixture](implementation/demo-fixture-testing.md). Hero flow với SharePoint/RAG thật và toàn platform vẫn chưa hoàn chỉnh.
 
 ## Môi trường
 

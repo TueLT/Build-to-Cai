@@ -223,6 +223,8 @@ class HumanRequestOutcome(_Model):
 
 class FinalOutcome(_Model):
     outcome_kind: Literal["final"] = "final"
+    # Chỉ trusted adapter thêm nguồn; không nằm trong schema output của OpenAI.
+    source_refs: list[SourceRef] = []
     summary: str | None = None
     report: Report | None = None
 

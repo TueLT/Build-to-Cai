@@ -117,7 +117,7 @@ def _coordinator_context(
     )
 
 
-def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpointer: Any):
+def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpointer: Any, relay_child_result: bool = False):
     """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist."""
 
     def plan(state: CoordinatorState) -> dict[str, Any]:
@@ -141,6 +141,17 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         merged = dict(state.get("child_results", {}))
         merged.update({key: value.model_dump(mode="json") for key, value in results.items()})
         return {"child_results": merged}
+
+    def relay_complete(state: CoordinatorState) -> dict[str, Any]:
+        # Root specialist chuyển coordinator xử lý; không gọi model viết lại report đã công bố.
+        children = list(_child_results(state).values())
+        failed = next((child for child in children if child.status == "failed"), None)
+        if failed:
+            return _failed("delegated_run_failed", "Coordinator được giao việc chưa hoàn tất yêu cầu")
+        return {"status": "succeeded", "result": {
+            "delegated_child_run_ids": [child.child_run_id for child in children],
+            "suppress_conversation_message": True,
+        }}
 
     def synthesize(state: CoordinatorState) -> dict[str, Any]:
         return {"last_outcome": _call_model(model, _coordinator_context(state, "synthesize"))}
@@ -250,7 +261,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         return {
             "status": "succeeded",
             "report": outcome.report.model_dump(mode="json") if outcome.report else None,
-            "result": {"summary": outcome.summary, "report": outcome.report.model_dump(mode="json") if outcome.report else None},
+            "result": {"summary": outcome.summary, "report": outcome.report.model_dump(mode="json") if outcome.report else None,
+                       "source_refs": [source.model_dump(mode="json") for source in outcome.source_refs]},
         }
 
     def fail(state: CoordinatorState) -> dict[str, Any]:
@@ -306,7 +318,12 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     builder.add_edge("await_input", "plan")
     model_routes = ["await_children", "record_proposal", "prepare_input", "complete", "fail"]
     builder.add_conditional_edges("plan", route_outcome, model_routes)
-    builder.add_edge("await_children", "synthesize")
+    if relay_child_result:
+        builder.add_node("relay_complete", relay_complete)
+        builder.add_edge("await_children", "relay_complete")
+        builder.add_edge("relay_complete", END)
+    else:
+        builder.add_edge("await_children", "synthesize")
     builder.add_conditional_edges("synthesize", route_outcome, model_routes)
     builder.add_conditional_edges("revise", route_outcome, model_routes)
     builder.add_conditional_edges("repair", route_outcome, model_routes)

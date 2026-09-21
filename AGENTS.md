@@ -51,3 +51,7 @@ Project Lead đã đưa kịch bản GSM/VnExpress → coordinator → SharePoin
 ## Flow cơ bản — 20/09/2026
 
 Đọc `docs/implementation/basic-conversation-flows.md` trước sửa chat/human reply. API trả wait/proposal ID; FE không được suy ra proposal ID từ run ID. Reply dùng đúng wait/revision và resume cùng run, không tạo turn mới. Lịch sử model giới hạn theo các lượt trước cùng conversation/agent; không lấy queued message tương lai, không chuyển toàn history sang child. Chat và input flow đã kiểm browser với OpenAI thật; không suy ra SSE FE, audit DB, approver notification, routine hoặc SharePoint/RAG đã xong. PR vẫn cần human review.
+
+## Routine và nested delegation — 21/09/2026
+
+Đọc docs/implementation/demo-fixture-testing.md, routine-alert-flow.md và followup-delegation-flow.md trước sửa các flow này. Routine cần migration 0005 và seed headline agent/grants. Dữ liệu/model scripted trong tests không chứng minh business metric hoặc SharePoint/RAG thật. Không coi file policy demo là bộ policy doanh nghiệp đã chốt. Template metric T01/T02 và môi trường T05 vẫn pending. Approval thuộc coordinator con; root chờ children. Không copy proposal ID sang root hoặc đưa full history sang specialist.

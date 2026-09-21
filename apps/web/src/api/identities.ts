@@ -32,10 +32,11 @@ export const DEV_PERSONAS: Record<PersonaId, Persona> = {
  * Agent đích có thể giao việc. `GET /api/v1/agents` còn trả 501 nên danh sách lấy tạm từ
  * configs/agents/*.json; thay bằng dữ liệu API khi route được triển khai.
  */
-export const TARGET_AGENTS: { id: string; label: string }[] = [
+export const RUNNABLE_AGENTS: { id: string; label: string }[] = [
+  { id: 'agent-headline', label: 'Theo dõi tin tức — headline mô phỏng' },
   { id: 'agent-coordinator', label: 'Coordinator — điều phối và tổng hợp' },
-  { id: 'agent-sharepoint-specialist', label: 'Specialist số liệu' },
-  { id: 'agent-kb-specialist', label: 'Specialist tri thức' },
 ];
 
-export const DEFAULT_TARGET_AGENT_ID = TARGET_AGENTS[0].id;
+// Leaf specialist nhận assignment qua coordinator, chưa có entry point root.
+export const TARGET_AGENTS = RUNNABLE_AGENTS;
+export const DEFAULT_TARGET_AGENT_ID = 'agent-coordinator';

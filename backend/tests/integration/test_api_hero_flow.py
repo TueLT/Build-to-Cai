@@ -53,6 +53,8 @@ def policy_document():
         grant("g-ops-request-read", "user", OPS, "request.read", "request", OPS),
         grant("g-ops-request-reply", "user", OPS, "request.reply", "request", OPS),
         grant("g-ops-execute", "user", OPS, "agent.execute", "agent", topo.COORDINATOR),
+        grant("g-ops-execute-sharepoint", "user", OPS, "agent.execute", "agent", topo.SHAREPOINT),
+        grant("g-ops-execute-kb", "user", OPS, "agent.execute", "agent", topo.KB),
         grant("g-ops-task-create", "user", OPS, "task.create", "task", HR),
         grant("g-ops-notify", "user", OPS, "notification.create", "notification", HR),
         grant("g-ops-approval-read", "user", OPS, "approval.read", "approval", OPS),

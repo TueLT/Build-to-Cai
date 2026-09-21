@@ -142,8 +142,22 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
     [devUser, notificationsResource]
   );
 
+  const openConversationById = useCallback(async (id: string) => {
+    setNotificationActionError(null);
+    try {
+      const page = await listConversations({ devUser });
+      const item = page.items.find(item => item.conversation_id === id);
+      if (!item) throw new ApiError(404, { message: 'Không tìm thấy hội thoại được phép truy cập.' });
+      chat.openConversation(item); setCurrentPage('conversation'); conversationsResource.reload();
+    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+  }, [devUser, chat.openConversation, conversationsResource.reload]);
+
   const handleOpenNotificationTarget = useCallback(
     (notification: NotificationView) => {
+      if (notification.kind === 'routine.alert') {
+        void openConversationById(notification.target_ref);
+        return;
+      }
       if (notification.kind.startsWith('approval')) {
         setActiveProposalId(notification.target_ref);
         return;
@@ -155,7 +169,7 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
       setIsInspectorOpen(true);
       if (!target) tasksResource.reload();
     },
-    [tasks, tasksResource]
+    [tasks, tasksResource, openConversationById]
   );
 
   const toggleTheme = () => {
@@ -304,6 +318,8 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
 
           {isInspectorOpen && (
             <Inspector
+              devUser={devUser}
+              onOpenConversation={id => void openConversationById(id)}
               selectedAgent={activeAgent}
               selectedTask={selectedTask}
               taskDetail={taskDetailResource.data}

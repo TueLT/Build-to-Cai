@@ -77,3 +77,64 @@ describe('Chat bền và input wait', () => {
     await waitFor(() => expect(result.current.history[1]?.text).toBe('Chào bạn'));
   });
 });
+
+it('đọc nested child wait rồi reply đúng child và tiếp tục theo dõi root', async () => {
+  let replied = false;
+  stubFetch((url, init) => {
+    if (url.endsWith('/replies') && init?.method === 'POST') { replied = true; return jsonResponse({ run_id: 'child', wait_id: 'child-wait', wait_revision: 2 }); }
+    if (url.endsWith('/requests')) return jsonResponse({ items: [{ ...request, target_agent_id: 'agent-headline' }] });
+    if (url.endsWith('/runs/run-1')) return jsonResponse({ ...baseRun, agent_ref: 'agent-headline', child_refs: ['child'], status: replied ? 'succeeded' : 'waiting_children', wait_reason: null });
+    if (url.endsWith('/runs/child')) return jsonResponse({ ...baseRun, run_id: 'child', wait_id: 'child-wait', wait_revision: 2, status: replied ? 'succeeded' : 'waiting_human' });
+    if (url.endsWith('/messages')) return jsonResponse({ items: [message('q', replied ? 'Đã xong' : 'Chọn phạm vi?')] });
+  });
+  const { result } = renderHook(() => useConversation('user-van-hanh', vi.fn()));
+  act(() => result.current.openConversation({ ...conv, target_agent_id: 'agent-headline' }));
+  await waitFor(() => expect(result.current.polling).toBe(false));
+  expect(result.current.runs.child.wait_id).toBe('child-wait');
+  expect(result.current.pollExhausted).toBe(false);
+  await act(async () => { await result.current.replyToRun(result.current.runs.child, 'Fixture area'); });
+  await waitFor(() => expect(result.current.runs['run-1'].status).toBe('succeeded'));
+  expect(result.current.history[0].text).toBe('Đã xong');
+});
+
+it('ancestor waiting_children với tất cả child terminal vẫn tiếp tục chờ parent', async () => {
+  let rootPolls = 0;
+  stubFetch((url) => {
+    if (url.endsWith('/requests')) return jsonResponse({ items: [request] });
+    if (url.endsWith('/runs/run-1')) { rootPolls++; return jsonResponse({ ...baseRun, status: rootPolls > 1 ? 'succeeded' : 'waiting_children', child_refs: ['child'], wait_reason: null }); }
+    if (url.endsWith('/runs/child')) return jsonResponse({ ...baseRun, run_id: 'child', status: 'succeeded', wait_reason: null });
+    if (url.endsWith('/messages')) return jsonResponse({ items: [] });
+  });
+  const { result } = renderHook(() => useConversation('user-van-hanh', vi.fn()));
+  act(() => result.current.openConversation(conv));
+  await waitFor(() => expect(result.current.runs['run-1']?.status).toBe('succeeded'));
+  expect(rootPolls).toBeGreaterThan(1);
+});
+
+it('receipt mới vô hiệu snapshot polling cũ đang đọc routine đã hoàn tất', async () => {
+  let oldRequestResponse!: (value: Response) => void;
+  let requestReads = 0;
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/messages') && init?.method === 'POST') return Promise.resolve(jsonResponse({ request_id: 'req-new', message_id: 'msg-new' }, 202));
+    if (url.endsWith('/requests')) {
+      requestReads++;
+      if (requestReads === 1) return new Promise<Response>(resolve => { oldRequestResponse = resolve; });
+      return Promise.resolve(jsonResponse({ items: [{ ...request, request_id: 'req-new', run_id: 'run-new' }] }));
+    }
+    if (url.endsWith('/runs/run-new')) return Promise.resolve(jsonResponse({ ...baseRun, run_id: 'run-new', wait_reason: 'approval', proposal_id: 'proposal-new' }));
+    if (url.endsWith('/runs/run-1')) return Promise.resolve(jsonResponse({ ...baseRun, status: 'succeeded', wait_reason: null }));
+    if (url.endsWith('/messages')) return Promise.resolve(jsonResponse({ items: [message('msg-new', 'Follow-up mới')] }));
+    throw new Error(url);
+  }));
+  const { result } = renderHook(() => useConversation('user-van-hanh', vi.fn()));
+  act(() => result.current.openConversation(conv));
+  await waitFor(() => expect(oldRequestResponse).toBeDefined());
+  await act(async () => { await result.current.sendMessage('Kiểm tra nội bộ'); });
+  await waitFor(() => expect(result.current.runs['run-new']?.proposal_id).toBe('proposal-new'));
+  await act(async () => { oldRequestResponse(jsonResponse({ items: [{ ...request, status: 'finished' }] })); });
+  expect(result.current.requests[0].request_id).toBe('req-new');
+  expect(result.current.runs['run-new']?.proposal_id).toBe('proposal-new');
+  expect(result.current.runs['run-1']).toBeUndefined();
+  expect(requestReads).toBeGreaterThan(1);
+});

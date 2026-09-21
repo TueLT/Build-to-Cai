@@ -7,18 +7,18 @@ Worker là nơi duy nhất chạy execution; API chỉ ghi intent bền (request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import Engine, and_, select
+from sqlalchemy import Engine, and_, select, update
 
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
-from governance.auth.decision import Authorization
+from governance.auth.decision import ApprovalRequirement, Authorization
 from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.repository import FilePolicyRepository
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import DecisionInput
 from persistence.identity import PgContextResolver
 from persistence.queue import ClaimedRequest, TurnQueue
-from persistence.schema import decisions, messages, proposals, runs, run_replies
+from persistence.schema import decisions, messages, proposals, runs, run_replies, routine_occurrences, routines
 from domain.canonical import proposal_content_digest
 from task_services.platform import Denied, PlatformServices
 
@@ -69,8 +69,10 @@ class Worker:
                 run = coordinator.decide(run_id, decision)
             except InvalidRunState:
                 continue  # run đã được resume bởi vòng khác
-            processed.append(Processed(request_id=proposal_id, run_id=run_id, status=run.status))
-            self._release_request(run_id, run.status)
+            coordinator.dispatch_pending(run_id)
+            status = self._runs_status(run_id)
+            processed.append(Processed(request_id=proposal_id, run_id=run_id, status=status))
+            self._release_request(run_id, status)
         return processed
 
     def resume_replied_runs(self) -> list[Processed]:
@@ -116,17 +118,21 @@ class Worker:
         allowed = context is not None and (
             evaluator.authorize(context, Action.AGENT_EXECUTE, agent_resource).authorization is Authorization.ALLOW
         )
+        # Routine dùng quyền creator hiện hành, không authority riêng của scheduler.
+        allowed = allowed and self._routine_allowed(claimed, context, evaluator)
         if not allowed:
             # Quyền có thể đã bị thu hồi sau khi request xếp hàng: không chạy, giải phóng slot.
             self._queue.finish(
                 org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version
             )
+            self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
 
         try:
             history = self._services.history_for_request(claimed.requester_id, request_id=claimed.request_id)
         except Denied:
             self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
         scope_ref = self._services.prepare_execution_scope(
             org_id=claimed.org_id, requester_id=claimed.requester_id, agent_id=claimed.target_agent_id
@@ -149,6 +155,35 @@ class Worker:
                 org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version
             )
         return Processed(request_id=claimed.request_id, run_id=run.run_id, status=status)
+
+    def _routine_allowed(self, claimed, context, evaluator) -> bool:
+        with self._engine.connect() as conn:
+            occurrence = conn.execute(select(routine_occurrences.c.routine_id, routines.c.creator_id)
+                .join(routines, and_(routines.c.org_id == routine_occurrences.c.org_id,
+                    routines.c.routine_id == routine_occurrences.c.routine_id))
+                .where(routine_occurrences.c.org_id == claimed.org_id,
+                    routine_occurrences.c.request_id == claimed.request_id)).first()
+        if occurrence is None:
+            return True  # Ordinary human message; không phải scheduled/manual trigger.
+        if occurrence.creator_id != claimed.requester_id:
+            return False
+        digest = proposal_content_digest(action="routine.trigger", recipient_ref="routine",
+            canonical_payload={"routine_id": occurrence.routine_id})
+        checks = [
+            (Action.ROUTINE_TRIGGER, ResourceType.ROUTINE),
+            (Action.CONVERSATION_WRITE, ResourceType.CONVERSATION),
+        ]
+        for action, resource_type in checks:
+            decision = evaluator.authorize(context, action, ResourceRef(org_id=claimed.org_id,
+                resource_type=resource_type, resource_id=claimed.requester_id), digest)
+            if decision.authorization is not Authorization.ALLOW or decision.approval is ApprovalRequirement.REQUIRED:
+                return False
+        return True
+
+    def _deny_routine_occurrence(self, claimed) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == claimed.org_id,
+                routine_occurrences.c.request_id == claimed.request_id).values(status="failed"))
 
     def _decided_waits(self) -> list[tuple[str, str, int, str, str | None]]:
         """Run waiting_human mà proposal của đúng revision đó đã có decision."""
@@ -196,7 +231,11 @@ class Worker:
             return
         with self._engine.connect() as conn:
             run = conn.execute(select(runs).where(runs.c.run_id == run_id)).one()
-        if run.request_id is None:
+        # Approval/reply có thể thuộc coordinator con; queue vẫn thuộc request root.
+        while run.parent_run_id is not None:
+            with self._engine.connect() as conn:
+                run = conn.execute(select(runs).where(runs.c.run_id == run.parent_run_id)).one()
+        if run.status not in {"succeeded", "failed", "cancelled"} or run.request_id is None:
             return
         from persistence.schema import turn_requests
 

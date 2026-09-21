@@ -16,25 +16,29 @@ from datetime import timedelta
 from pathlib import Path
 
 from openai import OpenAI
+from sqlalchemy import select
+from governance.auth.actions import Action, ResourceType
+from persistence.schema import runs
 
 from runtime_config import positive_number
 
 from agents.registry import FileAgentRegistry
 from governance.auth.repository import FilePolicyRepository
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
-from harness.coordination.orchestrator import Coordinator
+from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import Worker
 from harness.runtime.openai_model import OpenAIModelPort
 from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
+from integrations.headlines import RoutineHeadlineModel
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.checkpoint import postgres_checkpointer
 from persistence.db import create_engine_from_env, database_url
 from persistence.handoff import PgHandoffPort
 from persistence.handoff_gates import PolicyHandoffGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
-from persistence.identity import ScopeGuard
 from persistence.outbox import OutboxDispatcher
-from task_services.platform import PlatformServices
+from task_services.platform import PlatformServices, Denied
+from task_services.routines import RoutineServices
 
 logger = logging.getLogger("cai.worker")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -84,7 +88,33 @@ class ChildScopes:
         self._services = services
 
     def narrow(self, parent, *, target_agent_id: str) -> str:
-        return self._services.narrow_child_scope(parent, target_agent_id=target_agent_id)
+        try:
+            return self._services.narrow_child_scope(parent, target_agent_id=target_agent_id)
+        except Denied as exc:
+            raise InvalidRunState("Không được giao việc cho agent đích") from exc
+
+
+
+class CurrentToolAccess:
+    """Fixture adapter vẫn kiểm requester, agent và scope hiện hành trước trả dữ liệu."""
+    def __init__(self, services):
+        self.services = services
+
+    def permits(self, scope_ref, action, resource_type, resource_id):
+        with self.services.engine.connect() as conn:
+            row = conn.execute(select(runs.c.org_id, runs.c.run_id).where(
+                runs.c.execution_scope_ref == scope_ref)).first()
+        if row is None:
+            return False
+        context = self.services.resolver.resolve_run_context(row.org_id, row.run_id)
+        if context is None:
+            return False
+        try:
+            self.services.viewer(context.initiator_user_id)
+            self.services.authorize(context, Action(action), ResourceType(resource_type), resource_id)
+            return True
+        except Denied:
+            return False
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
@@ -98,7 +128,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         request_timeout_seconds=settings.model_timeout_seconds,
     )
     fixtures = settings.config_dir / "fixtures"
-    guard = ScopeGuard(engine)
+    model = RoutineHeadlineModel(model, services, fixtures / "headline.json", {"agent-headline"})
+    guard = CurrentToolAccess(services)
     metrics = FixtureMetricsPort(fixtures / "metrics.json", guard.permits)
     knowledge = FixtureKnowledgePort(fixtures / "knowledge.json", guard.permits)
     handoff = PgHandoffPort(engine, gates=PolicyHandoffGates(engine, policies=policies))
@@ -109,22 +140,27 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             model=model, checkpointer=checkpointer, metrics=metrics, knowledge=knowledge
         )
         for config in registry.agents().values()
-        if config.delegation_role == "specialist"
+        if config.delegation_role == "specialist" and config.supervisor_agent_id is None
     }
     coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
-    coordinators = {
-        config.agent_id: Coordinator(
+    coordinators = {}
+    for config in registry.agents().values():
+        if config.delegation_role != "coordinator" and config.supervisor_agent_id is None:
+            continue
+        graph = (build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer,
+                     relay_child_result=True) if config.supervisor_agent_id else coordinator_graph)
+        coordinators[config.agent_id] = Coordinator(
             coordinator_agent_id=config.agent_id,
-            coordinator_graph=coordinator_graph,
+            coordinator_graph=graph,
             specialist_graphs=specialists,
             runs=PgRunStore(engine),
             assignments=PgAssignmentStore(engine),
             proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
             child_scopes=ChildScopes(services),
+            nested_coordinators=coordinators,
+            allowed_delegate_agent_ids=tuple(config.delegate_agent_ids),
         )
-        for config in registry.agents().values()
-        if config.delegation_role == "coordinator"
-    }
+
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         if agent_id not in coordinators:
@@ -155,11 +191,13 @@ def main() -> None:
 
     engine = create_engine_from_env()
     dispatcher = OutboxDispatcher(engine)
+    routines = RoutineServices(PlatformServices(engine, policies=FilePolicyRepository(settings.policy_dir)))
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
             try:
+                routines.tick(org_id=settings.org_id)
                 processed = worker.poll_once()
                 if processed is not None:
                     logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)

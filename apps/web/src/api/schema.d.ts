@@ -74,6 +74,10 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/demo/headline": {
+    /** Get Headline Fixture */
+    get: operations["get_headline_fixture"];
+  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -478,6 +482,21 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** HeadlineView */
+    HeadlineView: {
+      /** Body */
+      body: string;
+      /** Content Hash */
+      content_hash: string;
+      /** Source Id */
+      source_id: string;
+      /** Synthetic */
+      synthetic: boolean;
+      /** Title */
+      title: string;
+      /** Version */
+      version: string;
+    };
     /** HealthResponse */
     HealthResponse: {
       /**
@@ -626,6 +645,8 @@ export interface components {
      * @description Chạy thử có trigger identity riêng, không giả scheduled occurrence.
      */
     RoutineTriggerReceipt: {
+      /** Conversation Id */
+      conversation_id?: string | null;
       /** Correlation Id */
       correlation_id: string;
       /** Request Id */
@@ -641,12 +662,16 @@ export interface components {
     RoutineView: {
       /** Agent Id */
       agent_id: string;
+      /** Conversation Id */
+      conversation_id?: string | null;
       /** Creator Ref */
       creator_ref: string;
       /** Enabled */
       enabled: boolean;
       /** Last Occurrence At */
       last_occurrence_at?: string | null;
+      /** Last Occurrence Status */
+      last_occurrence_status?: string | null;
       /** Last Run Id */
       last_run_id?: string | null;
       /** Next Scheduled At */
@@ -1512,6 +1537,31 @@ export interface operations {
       };
     };
   };
+  /** Get Headline Fixture */
+  get_headline_fixture: {
+    parameters: {
+      query?: {
+        expected_hash?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["HeadlineView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   /**
    * List Notifications
    * @description Recipient resolve từ identity, không nhận từ query.
@@ -1692,6 +1742,9 @@ export interface operations {
         cursor?: string | null;
         limit?: number | null;
       };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
     };
     responses: {
       /** @description Successful Response */
@@ -1737,6 +1790,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
     };
     requestBody: {
@@ -1792,6 +1846,9 @@ export interface operations {
   /** Get Routine */
   get_routine: {
     parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
       path: {
         routine_id: string;
       };
@@ -1840,6 +1897,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         routine_id: string;
@@ -1900,6 +1958,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         routine_id: string;
