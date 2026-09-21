@@ -42,6 +42,7 @@ from persistence.handoff import PgHandoffPort
 from persistence.handoff_gates import PolicyHandoffGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
+from persistence.tasks import PgInvestigationTaskSink
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 
@@ -159,7 +160,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 assignments=PgAssignmentStore(engine),
                 proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
                 child_scopes=ChildScopes(services), nested_coordinators=coordinators,
-                allowed_delegate_agent_ids=tuple(config.delegate_agent_ids))
+                allowed_delegate_agent_ids=tuple(config.delegate_agent_ids),
+                task_sink=PgInvestigationTaskSink(engine))
         # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn.
         roots = {key: Coordinator(coordinator_agent_id=key, coordinator_graph=graph,
             specialist_graphs={}, runs=run_store, assignments=PgAssignmentStore(engine),

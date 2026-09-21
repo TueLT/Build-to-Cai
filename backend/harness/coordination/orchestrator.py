@@ -105,6 +105,16 @@ class ProposalRecorder(Protocol):
     def record_proposal(self, run: RunRecord, proposal: dict[str, Any]) -> None: ...
 
 
+class InvestigationTaskSink(Protocol):
+    """Tạo task điều tra cho agent top-level trả outcome `delegate` (P01.2, P01.6).
+
+    Gọi sau khi delegation được admit; idempotent theo run. Trả task_id (hoặc None khi
+    run không phải root). Việc đọc/hiển thị task vẫn qua authorization của task services.
+    """
+
+    def ensure_for_run(self, run_id: str) -> str | None: ...
+
+
 class InvalidRunState(Exception):
     pass
 
@@ -137,6 +147,7 @@ class Coordinator:
         new_id: Callable[[str], str] = _new_id,
         nested_coordinators: Mapping[str, "Coordinator"] | None = None,
         allowed_delegate_agent_ids: tuple[str, ...] | None = None,
+        task_sink: InvestigationTaskSink | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graph = coordinator_graph
@@ -148,6 +159,7 @@ class Coordinator:
         self._new_id = new_id
         self._nested = nested_coordinators if nested_coordinators is not None else {}
         self._allowed_targets = allowed_delegate_agent_ids
+        self._task_sink = task_sink
 
     # --- Parent run ---
 
@@ -402,6 +414,10 @@ class Coordinator:
                     if run.parent_run_id:
                         self._deliver_to_parent(run, snapshot.values)
                     return run
+                # P01.6: task điều tra chỉ sinh khi delegation được admit cho agent top-level;
+                # chat thường và run bị deny vẫn là run không task.
+                if self._task_sink is not None:
+                    self._task_sink.ensure_for_run(run_id)
                 return self._runs.update(run_id, status="waiting_children", output=None)
             if wait["wait"] == WAIT_HUMAN:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).

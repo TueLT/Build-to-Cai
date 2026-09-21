@@ -1,18 +1,20 @@
 """Chuyển trạng thái task do root run điều phối (Spec 003 §3, quyết định P03.9).
 
 Task trên board do "root workflow owner tổng hợp"; child run không tự complete task chung.
+Ngoài ra module này chứa sink tạo task điều tra cho agent top-level (P01.2, P01.6).
 Task HR do CreateHRHandoff tạo không có run nào trỏ tới nên giữ `open` — demo tuần 1 dừng
-ở đó, module này không đụng tới.
+ở đó, hàm transition không đụng tới.
 
-Mọi nhánh no-op đều im lặng: việc lưu run không được phép fail vì trạng thái task.
+Mọi nhánh no-op của transition đều im lặng: việc lưu run không được phép fail vì trạng thái task.
 """
 
+import uuid
 from typing import Any
 
-from sqlalchemy import Connection, func, select, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 
 from persistence.outbox import append_event
-from persistence.schema import tasks
+from persistence.schema import runs, tasks
 
 # Run status (RUN_STATUSES) → task status tương ứng; `queued` chưa đổi task (giữ open).
 _RUN_TO_TASK_STATUS = {
@@ -68,3 +70,62 @@ def transition_task_for_run(conn: Connection, run_row: Any) -> None:
         audience={"user_ids": [row.requester_id, row.assignee_ref]},
         correlation_id=run_row.run_id,
     )
+
+
+class PgInvestigationTaskSink:
+    """Tạo task điều tra khi agent top-level trả outcome `delegate` (P01.2, P01.6).
+
+    Gọi sau khi delegation được admit, trước khi run ghi `waiting_children`. Một transaction:
+    khoá run row → chỉ root run chưa có task mới tạo → task `open` với requester là người
+    giao, assignee là agent nhận việc → gắn `runs.task_id` để transition_task_for_run điều
+    phối trạng thái → outbox `task.created` cho người giao. Gọi lại cùng run trả lại task
+    đã có (idempotent theo run), child/nested run không tạo task.
+    """
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def ensure_for_run(self, run_id: str) -> str | None:
+        with self._engine.begin() as conn:
+            run = conn.execute(
+                select(
+                    runs.c.run_id,
+                    runs.c.org_id,
+                    runs.c.initiator_id,
+                    runs.c.agent_id,
+                    runs.c.objective,
+                    runs.c.parent_run_id,
+                    runs.c.task_id,
+                )
+                .where(runs.c.run_id == run_id)
+                .with_for_update()
+            ).one_or_none()
+            if run is None or run.parent_run_id is not None:
+                return None
+            if run.task_id:
+                return run.task_id
+            task_id = f"task_{uuid.uuid4().hex}"
+            conn.execute(
+                insert(tasks).values(
+                    task_id=task_id,
+                    org_id=run.org_id,
+                    requester_id=run.initiator_id,
+                    assignee_ref=run.agent_id,
+                    objective=run.objective,
+                    status="open",
+                    result_payload={},
+                )
+            )
+            conn.execute(update(runs).where(runs.c.run_id == run.run_id).values(task_id=task_id))
+            append_event(
+                conn,
+                org_id=run.org_id,
+                aggregate_type="task",
+                aggregate_id=task_id,
+                aggregate_version=0,
+                event_type="task.created",
+                payload={"task_id": task_id},
+                audience={"user_ids": [run.initiator_id]},
+                correlation_id=run.run_id,
+            )
+            return task_id

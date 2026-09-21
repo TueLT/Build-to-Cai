@@ -51,7 +51,7 @@ class PgHandoffPort:
     def create_hr_handoff(self, request: HandoffRequest) -> HandoffReceipt:
         with self._engine.begin() as conn:
             run = conn.execute(
-                select(runs.c.org_id, runs.c.initiator_id).where(runs.c.run_id == request.run_id)
+                select(runs.c.org_id, runs.c.initiator_id, runs.c.task_id).where(runs.c.run_id == request.run_id)
             ).one()
             org_id = run.org_id
             conn.execute(
@@ -95,7 +95,9 @@ class PgHandoffPort:
                     requester_id=run.initiator_id,
                     assignee_ref=request.recipient_ref,
                     objective=payload.title,
-                    source_task_id=request.source_task_id,
+                    # Liên kết task điều tra (P01.4); state của graph có thể thiếu vì task
+                    # điều tra sinh sau khi run đã start.
+                    source_task_id=request.source_task_id or run.task_id,
                     status="open",
                     result_payload={"handoff_payload": payload.model_dump(mode="json")},
                 )
