@@ -3,7 +3,7 @@
  *
  * Toàn bộ nội dung file này KHÔNG đến từ API. Nó chỉ phục vụ các màn chưa có route backend:
  * danh sách/hồ sơ tác tử, Agent Studio, cây phân cấp, mascot và danh mục công cụ/nguồn tri thức
- * (`GET /api/v1/agents`, `/routines`, `/conversations` hiện trả 501; không có route analytics/tools).
+ * (`GET /api/v1/agents` hiện trả 501; không có route analytics/tools).
  *
  * Mọi chỗ dùng dữ liệu này phải gắn nhãn "Dữ liệu mô phỏng" trên UI (xem components/common/MockDataBadge).
  * Khi route tương ứng có thật, xóa phần mock tương ứng thay vì trộn lẫn hai nguồn.
