@@ -3,6 +3,8 @@ import { Agent } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 import { Search, ChevronRight } from 'lucide';
 import { MockDataNotice } from '../common/MockDataBadge';
+import { PixelMascotAvatar } from './PixelMascotSvgNode';
+import { getTagDefinition } from '../../data/tagGlossary';
 
 interface AgentsViewProps {
   agents: Agent[];
@@ -24,25 +26,21 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ agents, onSelectAgent })
       {/* Header */}
       <div className="page-head flex items-start justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Agents & Fleet Templates</h1>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">
-            Configure roles, capabilities, and governance policies for each autonomous agent.
+          <h1 className="text-3xl font-bold tracking-tight">Đội ngũ Agent</h1>
+          <p className="text-base text-[var(--muted-foreground)] mt-1.5">
+            Danh sách các "nhân viên ảo" đang làm việc trong hệ thống — mỗi agent đảm nhận một vai
+            trò riêng (ví dụ: phân tích dữ liệu, gửi thông báo, kiểm tra chất lượng...). Bấm vào
+            một agent để xem chi tiết công việc và quyền hạn.
           </p>
         </div>
       </div>
 
-      <MockDataNotice>
-        Danh sách tác tử dưới đây là <strong>dữ liệu mô phỏng</strong>:{' '}
-        <span className="mono">GET /api/v1/agents</span> và{' '}
-        <span className="mono">/agents/&#123;id&#125;/configuration</span> còn trả 501 (Spec 007 chưa
-        triển khai), nên chưa có hồ sơ tác tử thật để hiển thị.
-      </MockDataNotice>
-
       {/* Search */}
-      <div className="search-field flex items-center max-w-sm">
-        <MorphIcon icon={Search} size={16} className="mr-2" />
+      <div className="search-field flex items-center max-w-sm text-base">
+        <MorphIcon icon={Search} size={18} className="mr-2" />
         <input
           type="text"
+          className="text-base"
           placeholder="Filter agents by name, role or skill…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -58,50 +56,52 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ agents, onSelectAgent })
             className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--blue)] transition-all cursor-pointer flex flex-col justify-between"
           >
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-lg bg-[var(--blue-soft)] text-[var(--blue)] font-bold flex items-center justify-center text-sm">
-                    {agent.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-[var(--foreground)]">{agent.name}</h3>
-                    <p className="text-xs text-[var(--muted-foreground)]">{agent.role}</p>
-                  </div>
-                </div>
-                <span className={`status ${agent.status}`}>
+              <div className="flex items-center justify-end mb-2">
+                <span className={`status ${agent.status} text-sm`}>
                   <span className="dot" />
                   <span className="capitalize">{agent.status}</span>
                 </span>
               </div>
 
-              <p className="text-xs text-[var(--muted-foreground)] line-clamp-3 leading-relaxed mb-4">
+              <div className="flex flex-col items-center text-center mb-3">
+                <PixelMascotAvatar frame={agent.frame} scheme={agent.scheme} size={64} className="mb-2" />
+                <h3 className="text-base font-semibold text-[var(--foreground)]">{agent.name}</h3>
+                <p className="text-sm text-[var(--muted-foreground)]">{agent.role}</p>
+              </div>
+
+              <p className="text-sm text-[var(--muted-foreground)] line-clamp-2 leading-relaxed mb-3">
                 {agent.description}
               </p>
 
-              <div className="space-y-2 text-xs border-t border-[var(--border)] pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--muted-foreground)]">Scope:</span>
-                  <span className="badge">{agent.scope}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--muted-foreground)]">Routines:</span>
-                  <span>{agent.routines.length} scheduled</span>
+              <div className="space-y-2 text-sm border-t border-[var(--border)] pt-3">
+                <div className="flex flex-col items-start gap-1.5">
+                  <span className="badge text-sm">{agent.scope}</span>
+                  <span className="text-[var(--muted-foreground)]">
+                    {agent.routines.length} routine đang chạy
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  {agent.tools.map((tl) => (
-                    <span key={tl} className="badge blue">{tl}</span>
+                  {agent.tools.slice(0, 3).map((tl) => (
+                    <span key={tl} className="badge blue text-sm" title={getTagDefinition(tl)}>{tl}</span>
                   ))}
+                  {agent.tools.length > 3 && (
+                    <span className="badge text-sm">+{agent.tools.length - 3}</span>
+                  )}
                 </div>
               </div>
             </div>
 
-            <div className="mt-4 pt-2 border-t border-[var(--border)]/60 flex items-center justify-between text-xs text-[var(--blue)] font-medium">
-              <span>View details & permissions</span>
+            <div className="mt-4 pt-2 border-t border-[var(--border)]/60 flex items-center justify-between text-sm text-[var(--blue)] font-medium">
+              <span>Xem chi tiết</span>
               <MorphIcon icon={ChevronRight} size={14} />
             </div>
           </div>
         ))}
       </div>
+
+      <MockDataNotice>
+        Danh sách agent bên trên là <strong>dữ liệu minh họa</strong>, chưa lấy từ hệ thống thật.
+      </MockDataNotice>
     </div>
   );
 };

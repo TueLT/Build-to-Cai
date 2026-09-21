@@ -261,6 +261,39 @@ export function frameRows(name: string): { rows: string[]; dy: number } {
   return { rows: HEAD.concat(bodyRows), dy: f.dy };
 }
 
+export interface FrameBBox {
+  minCol: number;
+  maxCol: number;
+  minRow: number;
+  maxRow: number;
+}
+
+/** Bounding box thật của các pixel có vẽ (khác '.') trong 1 frame — dùng để canh giữa avatar,
+    vì khung lưới GRID (26x24) rộng hơn phần "mực" thật của phần lớn frame. */
+export function getFrameBBox(name: string): FrameBBox {
+  const { rows, dy } = frameRows(name);
+  let minCol = GRID.w;
+  let maxCol = -1;
+  let minRow = GRID.h;
+  let maxRow = -1;
+
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] === '.' || row[c] === '') continue;
+      if (c < minCol) minCol = c;
+      if (c > maxCol) maxCol = c;
+      const actualRow = r + dy;
+      if (actualRow < minRow) minRow = actualRow;
+      if (actualRow > maxRow) maxRow = actualRow;
+    }
+  });
+
+  if (maxCol < 0) {
+    return { minCol: 0, maxCol: GRID.w - 1, minRow: 0, maxRow: GRID.h - 1 };
+  }
+  return { minCol, maxCol, minRow, maxRow };
+}
+
 export function drawSprite(
   ctx: CanvasRenderingContext2D,
   name: string,
