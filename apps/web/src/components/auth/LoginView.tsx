@@ -81,7 +81,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
         <div className="flex items-center gap-2.5 mb-6">
           <img
             src="/logo-dark.svg"
-            alt="cAI Workspace"
+            alt={t('auth.subtitle', 'cAI Workspace')}
             className="w-9 h-9 flex-none rounded-lg bg-[var(--brand-chip)] p-1.5"
           />
           <div className="min-w-0">

@@ -37,6 +37,9 @@ describe('LoginView', () => {
     submitForm('   ', MAT_KHAU_DU_DAI);
     expect(screen.getByRole('alert')).toHaveTextContent('Vui lòng nhập tên đăng nhập');
     expect(onSuccess).not.toHaveBeenCalled();
+    const usernameInput = screen.getByLabelText('Tên đăng nhập');
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(usernameInput).toHaveFocus();
   });
 
   it('báo lỗi khi mật khẩu ngắn hơn 6 ký tự', () => {
@@ -44,6 +47,7 @@ describe('LoginView', () => {
     submitForm('user-van-hanh', 'abc');
     expect(screen.getByRole('alert')).toHaveTextContent('Mật khẩu tối thiểu 6 ký tự');
     expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Mật khẩu')).toHaveFocus();
   });
 
   it('báo lỗi khi tên đăng nhập không thuộc danh tính demo', () => {
@@ -51,6 +55,9 @@ describe('LoginView', () => {
     submitForm('khong-ton-tai', MAT_KHAU_DU_DAI);
     expect(screen.getByRole('alert')).toHaveTextContent('Tên đăng nhập hoặc mật khẩu không đúng');
     expect(onSuccess).not.toHaveBeenCalled();
+    const usernameInput = screen.getByLabelText('Tên đăng nhập');
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(usernameInput).toHaveFocus();
   });
 
   it('đăng nhập thành công với danh tính demo hợp lệ', () => {
