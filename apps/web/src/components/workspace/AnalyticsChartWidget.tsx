@@ -17,7 +17,6 @@ import {
   MonthlyDataPoint,
 } from '../../data/mockAnalyticsData';
 import { MorphIcon } from '../common/MorphIcon';
-import { MockDataBadge } from '../common/MockDataBadge';
 import {
   TrendingUp,
   BarChart3,
@@ -65,7 +64,6 @@ export const AnalyticsChartWidget: React.FC<AnalyticsChartWidgetProps> = ({
               <h4 className="text-xs font-semibold text-[var(--foreground)] tracking-tight">
                 Executive Analytics & Live Telemetry
               </h4>
-              <MockDataBadge reason="Chưa có route /api/v1/analytics; số liệu dưới đây là dữ liệu tĩnh minh hoạ." />
             </div>
             <p className="text-[11px] text-[var(--muted-foreground)]">
               Dữ liệu minh hoạ cho bản demo, chưa nối API analytics thật.

@@ -68,10 +68,6 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ agents, onSelectAgent })
                     <p className="text-xs text-[var(--muted-foreground)]">{agent.role}</p>
                   </div>
                 </div>
-                <span className={`status ${agent.status}`}>
-                  <span className="dot" />
-                  <span className="capitalize">{agent.status}</span>
-                </span>
               </div>
 
               <p className="text-xs text-[var(--muted-foreground)] line-clamp-3 leading-relaxed mb-4">

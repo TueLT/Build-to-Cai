@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
-import { MockDataBadge } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
 import { X, Clock } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
@@ -141,12 +140,11 @@ export const Inspector: React.FC<InspectorProps> = ({
 
   return (
     <aside className="inspector">
-      <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
+      <div className="inspect-header flex items-center justify-between border-b border-[var(--border)] mb-4">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            Hồ sơ tác tử
+            Hồ sơ
           </span>
-          <MockDataBadge reason="GET /api/v1/agents chưa triển khai (501); hồ sơ tác tử là dữ liệu mô phỏng." />
         </div>
         <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
           <MorphIcon icon={X} size={16} />
@@ -170,10 +168,6 @@ export const Inspector: React.FC<InspectorProps> = ({
           <h2 className="text-base font-semibold leading-tight truncate">{selectedAgent.name}</h2>
           <p className="text-xs text-[var(--muted-foreground)] truncate">{selectedAgent.role}</p>
         </div>
-        <span className={`status ${selectedAgent.status} ml-auto flex-none`}>
-          <span className="dot" />
-          <span className="capitalize">{selectedAgent.status}</span>
-        </span>
       </div>
 
       <div className="tabs mb-4">
@@ -293,7 +287,6 @@ export const Inspector: React.FC<InspectorProps> = ({
 
       {activeTab === 'routines' && (
         <div className="space-y-3 text-xs">
-          <MockDataBadge reason="GET /api/v1/routines chưa triển khai (501)." />
           <p className="text-[var(--muted-foreground)]">
             Lịch chạy tự động mô phỏng của {selectedAgent.name}.
           </p>
