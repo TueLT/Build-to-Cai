@@ -10,13 +10,13 @@ import {
   getTask,
   createConversation,
   listNotifications,
-  listTasks,
   markNotificationRead,
 } from './api/client';
 import { DEV_PERSONAS } from './api/identities';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
+import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
@@ -93,11 +93,11 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
 
   // --- Dữ liệu thật ---
-  const tasksResource = useApiResource(
-    (signal) => listTasks({ devUser, signal }),
-    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
+  // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
+  const tasksResource = useTaskList(
+    devUser, [stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
-  const tasks: TaskView[] = tasksResource.data?.items ?? [];
+  const tasks: TaskView[] = tasksResource.tasks;
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
@@ -298,6 +298,9 @@ function WorkspaceApp({
                 loading={tasksResource.loading}
                 error={tasksResource.error}
                 onReload={tasksResource.reload}
+                hasMore={tasksResource.hasMore}
+                loadingMore={tasksResource.loadingMore}
+                onLoadMore={tasksResource.loadMore}
                 onSelectTask={handleSelectTask}
                 onOpenNewTask={() => setIsNewTaskModalOpen(true)}
               />

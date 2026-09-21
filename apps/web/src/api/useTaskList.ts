@@ -1,0 +1,89 @@
+/**
+ * Danh sách task theo trang: trang đầu tự tải lại khi SSE bump revision (invalidation),
+ * còn các trang sau chỉ tải khi người dùng bấm "Tải thêm". Trước đây FE kéo TOÀN BỘ
+ * trang qua listAllPages mỗi lần revision đổi — mỗi event là một lần đọc lại cả bảng.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, listTasksPage, TaskView } from './client';
+
+export interface TaskListResource {
+  tasks: TaskView[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: ApiError | null;
+  /** Còn trang kế tiếp (next_cursor từ API); quyết định nút "Tải thêm". */
+  hasMore: boolean;
+  reload: () => void;
+  loadMore: () => void;
+}
+
+export function useTaskList(
+  devUser: string,
+  deps: readonly unknown[],
+  refreshIntervalMs?: number
+): TaskListResource {
+  const [tasks, setTasks] = useState<TaskView[]>([]);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const cursorRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    let timer = 0;
+    setLoading(true);
+    setError(null);
+    cursorRef.current = null;
+    setHasMore(false);
+
+    const load = () => listTasksPage({ devUser, signal: controller.signal })
+      .then((page) => {
+        if (!active) return;
+        setTasks(page.items);
+        cursorRef.current = page.next_cursor ?? null;
+        setHasMore(Boolean(page.next_cursor));
+        setError(null);
+        setLoading(false);
+      })
+      .catch((cause: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setTasks([]);
+        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+        setLoading(false);
+      })
+      .finally(() => {
+        // Chờ request hoàn tất rồi mới lên lịch; không chồng request khi API chậm.
+        if (active && refreshIntervalMs) timer = window.setTimeout(load, refreshIntervalMs);
+      });
+    void load();
+
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [devUser, ...deps, attempt, refreshIntervalMs]);
+
+  const loadMore = useCallback(() => {
+    const cursor = cursorRef.current;
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    listTasksPage({ devUser, cursor })
+      .then((page) => {
+        setTasks((current) => [...current, ...page.items]);
+        cursorRef.current = page.next_cursor ?? null;
+        setHasMore(Boolean(page.next_cursor));
+      })
+      .catch((cause: unknown) => {
+        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      })
+      .finally(() => setLoadingMore(false));
+  }, [devUser, loadingMore]);
+
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+  return { tasks, loading, loadingMore, error, hasMore, reload, loadMore };
+}
