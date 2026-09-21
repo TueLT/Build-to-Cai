@@ -16,16 +16,20 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
 }) => {
   // Preset layout coordinates mirroring the executive tree in cai-workspace.html
   const nodePositions: Record<string, { x: number; y: number }> = {
-    nova: { x: 280, y: 20 },
-    atlas: { x: 70, y: 136 },
-    sage: { x: 280, y: 136 },
-    quill: { x: 490, y: 136 },
-    scout: { x: 70, y: 252 },
-    echo: { x: 490, y: 252 },
+    'master-1': { x: 280, y: 20 },
+    'manager-1': { x: 70, y: 136 },
+    'manager-2': { x: 280, y: 136 },
+    'manager-3': { x: 490, y: 136 },
+    'worker-1a': { x: 70, y: 252 },
+    'worker-1b': { x: 70, y: 368 },
+    'worker-2a': { x: 280, y: 252 },
+    'worker-2b': { x: 280, y: 368 },
+    'worker-3a': { x: 490, y: 252 },
+    'worker-3b': { x: 490, y: 368 },
   };
 
   const canvasWidth = 760;
-  const canvasHeight = 360;
+  const canvasHeight = 476;
   const nodeW = 196;
   const nodeH = 86;
 

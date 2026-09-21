@@ -413,6 +413,12 @@ body {
   background: var(--blue-soft);
 }
 
+.agent-mascot-node:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
 /* Attention Section */
 .attention { margin-bottom: var(--s6); }
 .attention-row {
