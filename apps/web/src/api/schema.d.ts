@@ -234,6 +234,10 @@ export interface components {
       instructions: string;
       /** Model Catalog */
       model_catalog: string[];
+      /** Model Labels */
+      model_labels?: {
+        [key: string]: string;
+      };
       /** Model Ref */
       model_ref: string;
       /** Name */
@@ -361,7 +365,7 @@ export interface components {
     };
     /**
      * CreateConfigurationRevisionCommand
-     * @description Tạo draft version đầy đủ từ expected_version; draft chưa có hiệu lực.
+     * @description Lưu và apply version atomically; không draft/approval config trong demo.
      */
     CreateConfigurationRevisionCommand: {
       /** Delegate Agent Ids */
@@ -779,10 +783,14 @@ export interface components {
      * @description Không chứa raw checkpoint.
      */
     RunView: {
+      /** Agent Config Revision */
+      agent_config_revision?: number | null;
       /** Agent Ref */
       agent_ref: string;
       /** Child Refs */
       child_refs: string[];
+      /** Config Version */
+      config_version?: string | null;
       /** Output Refs */
       output_refs: string[];
       /** Proposal Id */
@@ -974,6 +982,9 @@ export interface operations {
         cursor?: string | null;
         limit?: number | null;
       };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
     };
     responses: {
       /** @description Successful Response */
@@ -1017,6 +1028,9 @@ export interface operations {
   /** Get Agent Configuration */
   get_agent_configuration: {
     parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
       path: {
         agent_id: string;
       };
@@ -1065,6 +1079,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         agent_id: string;
@@ -1125,6 +1140,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         agent_id: string;

@@ -55,6 +55,8 @@ def request_view(row: dict[str, Any]) -> RequestView:
 def run_view(row: dict[str, Any]) -> RunView:
     output = row.get("output") or {}
     return RunView(
+        config_version=row.get("config_version"),
+        agent_config_revision=row.get("agent_config_revision"),
         run_id=row["run_id"],
         status=row["status"],
         wait_reason=row["wait_reason"] if row["status"] == "waiting_human" else None,
