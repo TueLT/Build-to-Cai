@@ -1,0 +1,26 @@
+# Docker compose môi trường phát triển cục bộ (Local Dev)
+# Chạy: docker compose -f docker-compose.dev.yml up -d
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: cai-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${CAI_DB_USER:-cai}
+      POSTGRES_PASSWORD: ${CAI_DB_PASSWORD:-cai-local-only}
+      POSTGRES_DB: ${CAI_DB_NAME:-cai}
+    ports:
+      - "${CAI_DB_PORT:-5433}:5432"
+    volumes:
+      - cai_pgdata:/var/lib/postgresql/data
+      - ./infra/deployment/postgres-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CAI_DB_USER:-cai} -d ${CAI_DB_NAME:-cai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  cai_pgdata:
+    name: cai_pgdata_dev
