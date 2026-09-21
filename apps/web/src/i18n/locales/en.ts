@@ -49,4 +49,23 @@ export const en: Translations = {
     placeholder: 'Ask anything or request metrics analysis (e.g. "Show me sales dynamics chart")…',
     send: 'Send',
   },
+  auth: {
+    title: 'Sign in',
+    subtitle: 'cAI Workspace',
+    username: 'Username',
+    usernamePlaceholder: 'user-van-hanh',
+    password: 'Password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    submit: 'Sign in',
+    or: 'or',
+    google: 'Sign in with Google',
+    errorUsernameRequired: 'Please enter a username',
+    errorPasswordTooShort: 'Password must be at least 6 characters',
+    errorInvalidCredentials: 'Incorrect username or password',
+    mockTitle: 'Simulated sign-in',
+    mockBody:
+      'Demo only: the password is not verified and there is no real OAuth. Enterprise sign-in belongs to T05 and is not implemented.',
+    logout: 'Sign out',
+  },
 };
