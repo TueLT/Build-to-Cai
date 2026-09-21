@@ -1,13 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MockDataBadge } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
-import { X, Clock } from 'lucide';
+import { X, Clock, HelpCircle } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { getTagDefinition } from '../../data/tagGlossary';
 
 interface InspectorProps {
   devUser?: string;
@@ -42,6 +43,19 @@ export const Inspector: React.FC<InspectorProps> = ({
   allTasks,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'work' | 'routines'>('profile');
+  const [showConceptGlossary, setShowConceptGlossary] = useState(false);
+  const conceptGlossaryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showConceptGlossary) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (conceptGlossaryRef.current && !conceptGlossaryRef.current.contains(event.target as Node)) {
+        setShowConceptGlossary(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showConceptGlossary]);
 
   if (!selectedAgent && !selectedTask) {
     return null;
@@ -204,6 +218,38 @@ export const Inspector: React.FC<InspectorProps> = ({
         <div className="space-y-4 text-xs">
           <p className="text-[var(--muted-foreground)] leading-relaxed">{selectedAgent.description}</p>
 
+          <div className="relative" ref={conceptGlossaryRef}>
+            <button
+              type="button"
+              onClick={() => setShowConceptGlossary((v) => !v)}
+              className="inline-flex items-center gap-1 text-[var(--blue)] font-medium"
+              aria-expanded={showConceptGlossary}
+            >
+              <MorphIcon icon={HelpCircle} size={13} />
+              Role, Skill, Tool khác nhau thế nào?
+            </button>
+
+            {showConceptGlossary && (
+              <div
+                role="note"
+                className="absolute z-10 mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 shadow-lg space-y-1.5"
+              >
+                <p>
+                  <strong className="text-[var(--foreground)]">Role</strong> — vai trò/trách nhiệm
+                  chính của agent trong hệ thống (agent này phụ trách việc gì).
+                </p>
+                <p>
+                  <strong className="text-[var(--foreground)]">Skill</strong> — năng lực nghiệp vụ
+                  mà agent có thể thực hiện được.
+                </p>
+                <p>
+                  <strong className="text-[var(--foreground)]">Tool</strong> — công cụ/hệ thống cụ
+                  thể agent dùng để thực hiện các skill đó.
+                </p>
+              </div>
+            )}
+          </div>
+
           <dl className="property-list">
             <dt>Owner</dt>
             <dd className="font-medium text-[var(--foreground)]">{selectedAgent.owner}</dd>
@@ -216,7 +262,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dt>Skills</dt>
             <dd className="flex flex-wrap gap-1">
               {selectedAgent.skills.map((skill) => (
-                <span key={skill} className="badge">
+                <span key={skill} className="badge" title={getTagDefinition(skill)}>
                   {skill}
                 </span>
               ))}
@@ -225,7 +271,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dt>Tools</dt>
             <dd className="flex flex-wrap gap-1">
               {selectedAgent.tools.map((tool) => (
-                <span key={tool} className="badge blue">
+                <span key={tool} className="badge blue" title={getTagDefinition(tool)}>
                   {tool}
                 </span>
               ))}
