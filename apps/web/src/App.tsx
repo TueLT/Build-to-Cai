@@ -11,7 +11,7 @@ import {
   listTasks,
   markNotificationRead,
 } from './api/client';
-import { DEFAULT_DEV_USER, DEV_PERSONAS } from './api/identities';
+import { DEV_PERSONAS } from './api/identities';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
