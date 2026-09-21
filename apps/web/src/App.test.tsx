@@ -41,10 +41,21 @@ const NOTIFICATIONS = {
   ],
 };
 
+/** TaskDetailView theo contract: task + canonical_payload + source_refs. */
+const TASK_DETAIL = {
+  task: TASKS.items[0],
+  canonical_payload: null,
+  source_refs: [],
+  proposal_id: 'proposal-1',
+  proposal_revision: 1,
+};
+
 /** Route mặc định: health ok, tasks/notifications trả payload thật theo contract. */
 function defaultRoutes(url: string): Response | undefined {
   if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
   if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+  // Kiểm /detail trước: URL cũng chứa '/api/v1/tasks'.
+  if (url.includes('/api/v1/tasks') && url.includes('/detail')) return jsonResponse(TASK_DETAIL);
   if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
   if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
   return undefined;

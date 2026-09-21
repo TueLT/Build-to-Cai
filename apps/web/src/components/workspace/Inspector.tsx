@@ -8,6 +8,7 @@ import { X, Clock } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { TaskEvidenceSection } from './TaskDetailPanel';
 
 interface InspectorProps {
   devUser?: string;
@@ -29,6 +30,7 @@ interface InspectorProps {
 }
 
 export const Inspector: React.FC<InspectorProps> = ({
+  devUser,
   selectedAgent,
   selectedTask,
   taskDetail,
@@ -116,17 +118,25 @@ export const Inspector: React.FC<InspectorProps> = ({
             ) : (
               <div className="rounded-xl border border-dashed border-[var(--border)] px-3.5 py-3">
                 <p className="text-xs text-[var(--muted-foreground)] italic">
-                  Task chưa có kết quả — có thể chưa hoàn tất, hoặc route trả nội dung đầy đủ
-                  (Spec 004 §3) chưa triển khai.
+                  Task chưa có kết quả — có thể chưa hoàn tất; nội dung bàn giao (nếu có) hiển thị
+                  ở phần bên dưới.
                 </p>
               </div>
             )}
           </div>
 
           <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed border-t border-[var(--border)] pt-3">
-            Contract TaskView chỉ có các field trên. Tiến độ từng bước, nguồn dẫn chứng và lịch sử
-            thao tác cần route khác (Spec 004 §3) nên chưa hiển thị được — không dựng số liệu thay thế.
+            Contract TaskView chỉ có các field trên; tiến độ từng bước và lịch sử thao tác cần
+            route khác nên chưa hiển thị — không dựng số liệu thay thế.
           </p>
+
+          {/* Nội dung bàn giao đã duyệt + bằng chứng nguồn (GET /tasks/{id}/detail).
+              BE thẩm định lại toàn bộ quyền mỗi lần đọc; thiếu một quyền là không hiển thị. */}
+          {devUser && (
+            <div className="border-t border-[var(--border)] pt-3">
+              <TaskEvidenceSection taskId={task.task_id} devUser={devUser} />
+            </div>
+          )}
         </div>
       </aside>
     );
