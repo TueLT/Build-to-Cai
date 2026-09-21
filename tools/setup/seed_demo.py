@@ -2,7 +2,7 @@
 
 Chạy: `npm run seed:demo` (cần CAI_DATABASE_URL và CAI_ORG_ID trong .env).
 Script idempotent: chạy lại không tạo trùng. Grant nằm trong file policy, không nằm ở đây.
-Tài khoản demo là giá trị tạm chờ Project Lead chốt (T04).
+Tài khoản/grant demo giữ trong configs, không hardcode vào runtime (T04).
 """
 
 import json
@@ -21,10 +21,6 @@ sys.path.insert(0, str(REPO_ROOT / "backend"))
 from persistence.db import create_engine_from_env  # noqa: E402
 from persistence.identity import PgIdentityStore  # noqa: E402
 
-PEOPLE = [
-    ("user-van-hanh", "Giám đốc vận hành (demo)"),
-    ("user-nhan-luc", "Trưởng phòng nhân lực (demo)"),
-]
 
 
 def main() -> int:
@@ -40,7 +36,9 @@ def main() -> int:
 
     engine = create_engine_from_env()
     identities = PgIdentityStore(engine)
-    for principal_id, display_name in PEOPLE:
+    users = json.loads((config_dir / "demo-users.json").read_text(encoding="utf-8"))["users"]
+    for user in users:
+        principal_id, display_name = user["principal_id"], user["display_name"]
         identities.ensure_principal(
             org_id=org_id, principal_id=principal_id, kind="user", display_name=display_name
         )

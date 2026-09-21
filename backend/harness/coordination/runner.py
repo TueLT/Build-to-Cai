@@ -4,7 +4,7 @@ Worker cũng là nơi chạy outbox dispatcher: mỗi lượt gán delivery_seq 
 SSE replay có thứ tự bền (Spec 003 §6).
 
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
-KHÔNG có giá trị mặc định: các giá trị này thuộc T08 và phải được duyệt, không để code tự chọn.
+giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
 """
 
 import logging
@@ -16,6 +16,8 @@ from datetime import timedelta
 from pathlib import Path
 
 from openai import OpenAI
+
+from runtime_config import positive_number
 
 from agents.registry import FileAgentRegistry
 from governance.auth.repository import FilePolicyRepository
@@ -45,7 +47,7 @@ class MissingSetting(RuntimeError):
 def _required(name: str) -> str:
     value = os.environ.get(name)
     if not value:
-        raise MissingSetting(f"Chưa đặt {name} (thông số vận hành chưa có default, xem T08)")
+        raise MissingSetting(f"Chưa đặt {name} (xem .env.example)")
     return value
 
 
@@ -67,11 +69,11 @@ class RunnerSettings:
             config_dir=config_dir,
             policy_dir=Path(os.environ.get("CAI_POLICY_DIR", config_dir / "policies")),
             org_id=os.environ.get("CAI_ORG_ID") or None,
-            poll_seconds=float(_required("CAI_WORKER_POLL_SECONDS")),
-            model_timeout_seconds=float(_required("CAI_MODEL_TIMEOUT_SECONDS")),
-            max_output_tokens=int(_required("CAI_MODEL_MAX_OUTPUT_TOKENS")),
-            approval_ttl=timedelta(hours=float(_required("CAI_APPROVAL_TTL_HOURS"))),
-            outbox_batch_size=int(_required("CAI_OUTBOX_DISPATCH_BATCH")),
+            poll_seconds=positive_number("CAI_WORKER_POLL_SECONDS"),
+            model_timeout_seconds=positive_number("CAI_MODEL_TIMEOUT_SECONDS"),
+            max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
+            approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
+            outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
         )
 
 

@@ -1,0 +1,7 @@
+{
+  "users": [
+    {"principal_id": "user-van-hanh", "display_name": "Giám đốc vận hành (demo)"},
+    {"principal_id": "user-nhan-luc", "display_name": "Trưởng phòng nhân lực (demo)"},
+    {"principal_id": "user-khong-quyen", "display_name": "Tài khoản kiểm thử không có grant"}
+  ]
+}

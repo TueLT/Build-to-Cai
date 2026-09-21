@@ -41,7 +41,7 @@ from persistence.schema import (
     tasks,
     turn_requests,
 )
-from task_services.pagination import Page, decode_cursor, paginate
+from task_services.pagination import Page, decode_cursor, paginate, resolve_limit
 
 
 class Denied(Exception):
@@ -145,6 +145,7 @@ class PlatformServices:
         statement = select(conversations).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
+        limit = resolve_limit(limit)
         key = decode_cursor(self.CONVERSATION_CURSOR, cursor)
         if key:
             statement = statement.where(
@@ -180,6 +181,7 @@ class PlatformServices:
         """History của conversation theo quyền; `after_sequence` và cursor cùng chặn dưới sequence."""
         context = self.viewer(verified_user_id)
         self._read_conversation(context, verified_user_id, conversation_id)
+        limit = resolve_limit(limit)
         key = decode_cursor(self.MESSAGE_CURSOR, cursor)
         lower_bounds = [value for value in (after_sequence, key.get("sequence")) if value is not None]
         statement = select(messages).where(
@@ -361,7 +363,7 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
-                select(tasks).where(tasks.c.org_id == context.org_id).order_by(tasks.c.created_at.desc())
+                select(tasks).where(tasks.c.org_id == context.org_id).order_by(tasks.c.created_at.desc(), tasks.c.task_id.desc())
             ).all()
         allowed = []
         for row in rows:
