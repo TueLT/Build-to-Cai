@@ -42,7 +42,8 @@ def test_approval_and_handoff_audit_transaction(engine, org, people, run_id, mon
     assert port.create_hr_handoff(request).task_ref == first.task_ref
     with engine.connect() as conn:
         events = conn.execute(select(audit_events).where(audit_events.c.org_id == org)).mappings().all()
-    assert [e["event"] for e in events] == ["approval.decided", "handoff.intent"]
+    # SELECT không ORDER BY không bảo đảm thứ tự; kiểm đủ đúng hai event, không trùng.
+    assert sorted(e["event"] for e in events) == ["approval.decided", "handoff.intent"]
     assert all(e["payload_digest"] for e in events)
     assert PAYLOAD.summary not in str(events)
 

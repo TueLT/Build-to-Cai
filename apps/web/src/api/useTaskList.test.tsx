@@ -18,6 +18,25 @@ const PAGE_ONE = { items: [task('t1'), task('t2')], next_cursor: 'cursor-2' };
 const PAGE_TWO = { items: [task('t3')], next_cursor: null };
 
 describe('useTaskList', () => {
+  it('bỏ response tải thêm cũ sau khi đổi identity', async () => {
+    let finishOldPage!: (value: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('cursor=')) return new Promise<Response>(resolve => { finishOldPage = resolve; });
+      const user = (init?.headers as Record<string, string>)['X-Dev-User'];
+      return Promise.resolve(jsonResponse({ items: [task(user)], next_cursor: 'cursor-2' }));
+    }));
+    const { result, rerender } = renderHook(({ user }) => useTaskList(user, [0]), {
+      initialProps: { user: 'old-user' },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.loadMore());
+    rerender({ user: 'new-user' });
+    await waitFor(() => expect(result.current.tasks[0]?.task_id).toBe('new-user'));
+    await act(async () => finishOldPage(jsonResponse(PAGE_TWO)));
+    expect(result.current.tasks.map(item => item.task_id)).toEqual(['new-user']);
+    expect(result.current.loadingMore).toBe(false);
+  });
+
   it('tải trang đầu; "Tải thêm" đi theo next_cursor và nối vào danh sách', async () => {
     const stub = stubFetch((url) => {
       if (!url.includes('/api/v1/tasks')) return undefined;

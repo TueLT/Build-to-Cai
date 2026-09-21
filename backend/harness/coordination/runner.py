@@ -71,7 +71,7 @@ class RunnerSettings:
     max_output_tokens: int
     approval_ttl: timedelta
     outbox_batch_size: int
-    source_provider: str
+    source_provider: str = "fixture"
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -158,6 +158,7 @@ def build_source_ports(settings: RunnerSettings, engine, client, fixtures: Path,
         embed_client=client,
         config_dir=settings.config_dir,
         access_check=guard.permits,
+        min_similarity=float(_required("CAI_GOOGLE_RAG_MIN_SIMILARITY")),
     )
     return metrics, knowledge
 

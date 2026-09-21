@@ -79,7 +79,7 @@ describe('Danh sách task lấy từ API', () => {
     const stub = stubFetch(defaultRoutes);
     render(<App />);
 
-    expect(await screen.findByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible();
+    await vi.waitFor(() => expect(screen.getByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible());
 
     openTasksPage();
     expect(await screen.findByText('Tổng hợp số liệu tài xế không hoạt động')).toBeVisible();
@@ -118,7 +118,7 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    expect(await screen.findByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible();
+    await vi.waitFor(() => expect(screen.getByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible());
     expect(screen.getByText(/correlation_id/)).toBeVisible();
   });
 
@@ -134,9 +134,7 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    expect(
-      await screen.findByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)
-    ).toBeVisible();
+    await vi.waitFor(() => expect(screen.getByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)).toBeVisible());
   });
 });
 
@@ -196,8 +194,9 @@ describe('Giao việc mới mở chat mới', () => {
 
     // Chat mới: đúng một lần POST tạo conversation, message gửi vào conversation đó.
     await vi.waitFor(() => {
-      expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST')).toHaveLength(1);
+      expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST' && call.url.endsWith('/conversations'))).toHaveLength(1);
     });
+    await vi.waitFor(() => expect(stub.calls.some(call => call.method === 'POST' && call.url.includes('/messages'))).toBe(true));
     const messagePost = stub.calls.find(
       (call) => call.method === 'POST' && call.url.includes('/messages')
     );
@@ -251,4 +250,17 @@ describe('Gate đăng nhập', () => {
     expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
     expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
+});
+
+it('notification tải task theo ID khi task ngoài trang đầu', async () => {
+  const stub = stubFetch(url => {
+    if (url.endsWith('/api/v1/tasks/task-001')) return jsonResponse(TASKS.items[0]);
+    if (url.includes('/api/v1/tasks') && !url.includes('/detail')) return jsonResponse({ items: [], next_cursor: null });
+    return defaultRoutes(url);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /Thông báo|Notifications/ }));
+  fireEvent.click(await screen.findByText('Bạn được giao một việc mới'));
+  await vi.waitFor(() => expect(stub.callsTo('/api/v1/tasks/task-001').length).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Chuyển việc cho nhân sự theo báo cáo tuần' })).toBeVisible());
 });

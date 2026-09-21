@@ -171,7 +171,7 @@ class GoogleSheetsMetricsPort:
             source_version=str(manifest["version"]),
             content_hash=content_hash,
             citation_ref=str(manifest["source_id"]),
-            synthetic=False,
+            synthetic=True,
             access_ref=str(manifest["source_id"]),
         )
         if not matched:

@@ -9,8 +9,8 @@ Ingestion (operator chạy `npm run google:ingest`): `files.list` thư mục dem
 trong **một transaction**; ingest lỗi thì generation cũ giữ nguyên (Spec 006 §4).
 
 Retrieval: embed câu hỏi → cosine top-k trong generation hiện hành → evidence kèm
-SourceRef `provider="google"`, `synthetic=False`. Quyền kiểm ở mức corpus bằng cùng
-`AccessCheck` như fixture, trước khi nội dung vào context.
+SourceRef `provider="google"`, `synthetic=True` vì dữ liệu demo tổng hợp. Quyền kiểm
+ở mức corpus và từng source bằng `AccessCheck`, trước khi nội dung vào context.
 
 Điểm yếu đã ghi trong ADR 008 §4 và phải nói thành limitations: access mapping trong
 cAI là bản sao quyền Drive tại thời điểm ingest; retrieval **không** kiểm lại quyền
@@ -19,6 +19,7 @@ Drive ở thời điểm đọc (cơ chế sync/TTL/kiểm-lúc-đọc chưa đ�
 
 import hashlib
 import json
+import math
 import re
 import urllib.error
 import urllib.parse
@@ -161,7 +162,13 @@ def _embed_texts(embed_client: Any, embed_config: dict[str, Any], texts: list[st
     response = embed_client.embeddings.create(
         model=embed_config["model"], input=texts, dimensions=int(embed_config["dimension"])
     )
-    return [item.embedding for item in response.data]
+    vectors = [item.embedding for item in response.data]
+    if len(vectors) != len(texts) or any(
+        len(vector) != int(embed_config["dimension"]) or not all(math.isfinite(v) for v in vector)
+        for vector in vectors
+    ):
+        raise GoogleSourceError("Embedding response sai số lượng/dimension hoặc chứa giá trị không hợp lệ")
+    return vectors
 
 
 def _load_embed_config(config_dir: Any) -> dict[str, Any]:
@@ -196,11 +203,11 @@ def _match_document_id(content: str, title: str, canon: dict[str, dict[str, Any]
     normalized = " ".join(content.split()).lower()
     # 1) khớp text nguyên vẹn
     for document_id, doc in canon.items():
-        if " ".join(doc["text"].split()) in normalized:
+        if " ".join(doc["text"].split()).lower() in normalized:
             return document_id
-    # 2) fallback: tiêu đề file trùng locator hoặc title fixture
+    # 2) fallback: tiêu đề file trùng chính xác title fixture
     for document_id, doc in canon.items():
-        if title == doc.get("locator") or title == doc.get("title") or doc.get("locator", "") in title:
+        if title == doc.get("title"):
             return document_id
     return ""
 
@@ -286,7 +293,7 @@ def ingest_drive_corpus(
                 source_version=chunk["source_version"],
                 content_hash=chunk["file_hash"],
                 citation_ref=chunk["document_id"],
-                synthetic=False,
+                synthetic=True,
                 access_ref=corpus_ref,
             )
             conn.execute(
@@ -362,6 +369,7 @@ class GoogleDriveKnowledgePort:
         corpus_ref: str = DEFAULT_CORPUS_REF,
         access_check: AccessCheck | None = None,
         top_k: int = _RETRIEVE_TOP_K,
+        min_similarity: float,
     ) -> None:
         self._credentials = credentials
         self._folder_id = folder_id
@@ -371,13 +379,16 @@ class GoogleDriveKnowledgePort:
         self._corpus_ref = corpus_ref
         self._access_check = access_check
         self._top_k = top_k
+        if not math.isfinite(min_similarity) or not -1 <= min_similarity <= 1:
+            raise ValueError("RAG min_similarity phải trong [-1, 1]")
+        self._min_similarity = min_similarity
 
     def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
         query_id = hashlib.sha256(query.query.encode("utf-8")).hexdigest()[:16]
-        if self._access_check is not None and not all(
+        if not query.corpus_refs or (self._access_check is not None and not all(
             self._access_check(scope_ref, "knowledge.retrieve", "knowledge", corpus_ref)
             for corpus_ref in query.corpus_refs
-        ):
+        )):
             return KnowledgeResult(
                 status="denied", query_id=query_id,
                 limitations=["Execution scope không cho phép truy xuất corpus này"],
@@ -419,6 +430,7 @@ class GoogleDriveKnowledgePort:
                         SELECT chunk_id, content, passage_locator, source_ref_json
                         FROM knowledge_chunks
                         WHERE corpus_ref = :corpus AND index_generation = :generation
+                          AND 1 - (embedding <=> cast(:query_vector as vector)) >= :min_similarity
                         ORDER BY embedding <=> cast(:query_vector as vector)
                         LIMIT :limit
                         """
@@ -428,6 +440,7 @@ class GoogleDriveKnowledgePort:
                         "generation": current.index_generation,
                         "query_vector": json.dumps([float(x) for x in vector]),
                         "limit": self._top_k,
+                        "min_similarity": self._min_similarity,
                     },
                 ).mappings().all()
         except Exception as error:  # port trả lỗi có cấu trúc cho graph, không làm chết run
@@ -444,6 +457,7 @@ class GoogleDriveKnowledgePort:
             )
         now = datetime.now(UTC)
         evidence = []
+        denied_count = 0
         for row in rows:
             # psycopg trả JSONB về dict sẵn; chấp nhận cả string (tùy driver/serializer).
             raw_ref = row["source_ref_json"]
@@ -452,6 +466,11 @@ class GoogleDriveKnowledgePort:
                 if isinstance(raw_ref, (str, bytes, bytearray))
                 else SourceRef.model_validate(raw_ref)
             )
+            if self._access_check is not None and not self._access_check(
+                scope_ref, "source.read", "source", source_ref.source_id
+            ):
+                denied_count += 1
+                continue
             evidence.append(
                 Evidence(
                     evidence_id=row["chunk_id"],
@@ -461,6 +480,9 @@ class GoogleDriveKnowledgePort:
                     retrieved_at=now,
                 )
             )
+        if not evidence:
+            return KnowledgeResult(status="denied" if denied_count else "no_evidence", query_id=query_id,
+                                   limitations=["Không có passage được phép sử dụng."])
         return KnowledgeResult(
             status="ok",
             query_id=query_id,

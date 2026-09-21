@@ -91,7 +91,7 @@ describe('Chat bền và input wait', () => {
     await waitFor(() => expect(result.current.history[0]?.text).toBe('Hội thoại cũ'));
     await act(async () => { await result.current.sendMessage('Việc mới', { newConversation: true }); });
     expect(result.current.conversation?.conversation_id).toBe('conv-2');
-    const posts = stub.callsTo('/conversations').filter((call) => call.method === 'POST');
+    const posts = stub.callsTo('/conversations').filter((call) => call.method === 'POST' && call.url.endsWith('/conversations'));
     expect(posts).toHaveLength(1);
     const messagePost = stub.calls.find((call) => call.method === 'POST' && call.url.includes('/messages'));
     expect(messagePost?.url).toContain('/conversations/conv-2/messages');

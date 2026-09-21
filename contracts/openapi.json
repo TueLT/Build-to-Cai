@@ -2012,9 +2012,10 @@
         "type": "object"
       },
       "SourceProvider": {
-        "description": "Spec 006 §2 SourceRef.provider.",
+        "description": "Spec 006 §2 SourceRef.provider. \"google\" thêm theo ADR 008 (duyệt 21/09).",
         "enum": [
           "sharepoint",
+          "google",
           "fixture"
         ],
         "title": "SourceProvider",

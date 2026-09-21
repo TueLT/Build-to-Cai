@@ -156,7 +156,7 @@ function WorkspaceApp({
   }, [devUser, chat.openConversation, conversationsResource.reload]);
 
   const handleOpenNotificationTarget = useCallback(
-    (notification: NotificationView) => {
+    async (notification: NotificationView) => {
       if (['routine.alert', 'access.requested'].includes(notification.kind)) {
         void openConversationById(notification.target_ref);
         return;
@@ -166,13 +166,16 @@ function WorkspaceApp({
         return;
       }
       // kind "task.assigned" trỏ tới task_id; mở bảng task để đọc bằng quyền hiện tại.
-      const target = tasks.find((task) => task.task_id === notification.target_ref) ?? null;
-      setSelectedTask(target);
-      setCurrentPage('tasks');
-      setIsInspectorOpen(true);
-      if (!target) tasksResource.reload();
+      setNotificationActionError(null);
+      try {
+        const target = tasks.find((task) => task.task_id === notification.target_ref)
+          ?? await getTask(notification.target_ref, { devUser });
+        setSelectedTask(target);
+        setCurrentPage('tasks');
+        setIsInspectorOpen(true);
+      } catch (cause) { setNotificationActionError(toApiError(cause)); }
     },
-    [tasks, tasksResource, openConversationById]
+    [tasks, devUser, openConversationById]
   );
 
   const toggleTheme = () => {

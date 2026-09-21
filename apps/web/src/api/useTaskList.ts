@@ -30,6 +30,8 @@ export function useTaskList(
   const [hasMore, setHasMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const cursorRef = useRef<string | null>(null);
+  const generation = useRef(0);
+  const moreController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,8 +41,16 @@ export function useTaskList(
     setError(null);
     cursorRef.current = null;
     setHasMore(false);
+    moreController.current?.abort();
+    moreController.current = null;
+    setLoadingMore(false);
 
-    const load = () => listTasksPage({ devUser, signal: controller.signal })
+    const load = () => {
+      generation.current += 1;
+      moreController.current?.abort();
+      moreController.current = null;
+      setLoadingMore(false);
+      return listTasksPage({ devUser, signal: controller.signal })
       .then((page) => {
         if (!active) return;
         setTasks(page.items);
@@ -52,6 +62,8 @@ export function useTaskList(
       .catch((cause: unknown) => {
         if (!active || controller.signal.aborted) return;
         setTasks([]);
+        cursorRef.current = null;
+        setHasMore(false);
         setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
         setLoading(false);
       })
@@ -59,10 +71,14 @@ export function useTaskList(
         // Chờ request hoàn tất rồi mới lên lịch; không chồng request khi API chậm.
         if (active && refreshIntervalMs) timer = window.setTimeout(load, refreshIntervalMs);
       });
+    };
     void load();
 
     return () => {
       active = false;
+      generation.current += 1;
+      moreController.current?.abort();
+      moreController.current = null;
       controller.abort();
       window.clearTimeout(timer);
     };
@@ -70,19 +86,29 @@ export function useTaskList(
 
   const loadMore = useCallback(() => {
     const cursor = cursorRef.current;
-    if (!cursor || loadingMore) return;
+    if (!cursor || loading || moreController.current) return;
+    const currentGeneration = generation.current;
+    const controller = new AbortController();
+    moreController.current = controller;
+    const valid = () => currentGeneration === generation.current && !controller.signal.aborted;
     setLoadingMore(true);
-    listTasksPage({ devUser, cursor })
+    listTasksPage({ devUser, cursor, signal: controller.signal })
       .then((page) => {
-        setTasks((current) => [...current, ...page.items]);
+        if (!valid()) return;
+        setTasks((current) => [...new Map([...current, ...page.items].map(task => [task.task_id, task])).values()]);
         cursorRef.current = page.next_cursor ?? null;
         setHasMore(Boolean(page.next_cursor));
       })
       .catch((cause: unknown) => {
+        if (!valid()) return;
         setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
       })
-      .finally(() => setLoadingMore(false));
-  }, [devUser, loadingMore]);
+      .finally(() => {
+        if (!valid()) return;
+        moreController.current = null;
+        setLoadingMore(false);
+      });
+  }, [devUser, loading]);
 
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   return { tasks, loading, loadingMore, error, hasMore, reload, loadMore };

@@ -8,6 +8,7 @@ import { X, Clock } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
 
 interface InspectorProps {
@@ -31,6 +32,7 @@ interface InspectorProps {
 
 export const Inspector: React.FC<InspectorProps> = ({
   devUser,
+  onOpenConversation,
   selectedAgent,
   selectedTask,
   taskDetail,
@@ -301,31 +303,8 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {activeTab === 'routines' && (
-        <div className="space-y-3 text-xs">
-          <MockDataBadge reason="GET /api/v1/routines chưa triển khai (501)." />
-          <p className="text-[var(--muted-foreground)]">
-            Lịch chạy tự động mô phỏng của {selectedAgent.name}.
-          </p>
-          {selectedAgent.routines.length > 0 ? (
-            selectedAgent.routines.map((routine, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)]"
-              >
-                <div>
-                  <strong className="block font-medium">{routine}</strong>
-                  <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1 mt-0.5">
-                    <MorphIcon icon={Clock} size={12} /> Hằng tuần · Asia/Ho_Chi_Minh
-                  </span>
-                </div>
-                <span className="badge green">Active</span>
-              </div>
-            ))
-          ) : (
-            <p className="text-xs text-[var(--muted-foreground)]">Không có routine.</p>
-          )}
-        </div>
+      {activeTab === 'routines' && devUser && onOpenConversation && (
+        <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
       )}
     </aside>
   );
