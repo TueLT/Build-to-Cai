@@ -19,7 +19,8 @@ Mọi task đều phải tuân thủ các ràng buộc dưới đây.
 - **Không thêm router.** ADR 006 ghi router vẫn chưa chọn; điều hướng bằng React state.
 - **Chỉ sửa file trong allowed paths** của spec §"Phạm vi file/module". Không đụng `apps/web/src/api/**`, `backend/**`, `contracts/**`, `configs/**`.
 - **Icon:** import từ `'lucide'` rồi bọc trong `MorphIcon` (`../common/MorphIcon`). Repo **không** dùng `lucide-react` dù package có trong dependency.
-- **Màu sắc:** chỉ dùng CSS custom property có sẵn trong `apps/web/src/styles.css` (`--card`, `--border`, `--foreground`, `--muted-foreground`, `--secondary`, `--ring`, `--red`, `--red-soft`, `--amber`, `--amber-soft`, `--blue`, `--blue-soft`, `--radius-*`, `--shadow`, `--s*`, `--text-*`). **Không hardcode mã hex** trong `LoginView.tsx`.
+- **Màu sắc:** chỉ dùng CSS custom property trong `apps/web/src/styles.css` (`--card`, `--border`, `--foreground`, `--muted-foreground`, `--secondary`, `--input`, `--ring`, `--red`, `--amber`, `--amber-soft`, `--radius-*`, `--shadow`, `--s*`, `--text-*`, và `--brand-chip` do Task 3 thêm). **Không hardcode mã hex và không dùng class màu của Tailwind** (`bg-zinc-900`, …) trong `LoginView.tsx`.
+- **Ngoại lệ màu duy nhất, đã đăng ký trong spec §"Ngoại lệ về màu":** bốn thuộc tính `fill` mang mã hex thương hiệu Google (`#EA4335`, `#4285F4`, `#FBBC05`, `#34A853`) bên trong hàm `GoogleMark`. Màu thương hiệu không đổi theo theme nên không thể là token. Mọi mã màu cứng khác trong `LoginView.tsx` đều là lỗi.
 - **Song ngữ:** mọi chuỗi hiển thị lấy qua `t('khóa', 'fallback tiếng Việt')` và phải có khóa trong **cả** `vi.ts` và `en.ts`.
 - **Không commit credential.** Không đặt cặp tên đăng nhập/mật khẩu cố định nào trong mã nguồn, tài liệu hay test. Mật khẩu trong test dùng chuỗi bất kỳ đủ 6 ký tự.
 - **Hằng số:** độ dài mật khẩu tối thiểu là `6`; khóa `localStorage` là `'cai-session-user'`.
@@ -188,7 +189,10 @@ Thêm namespace `auth` vào cả hai locale trước khi viết component, để
 - Modify: `apps/web/src/i18n/locales/en.ts`
 
 **Interfaces:**
-- Produces: các khóa `auth.title`, `auth.subtitle`, `auth.username`, `auth.usernamePlaceholder`, `auth.password`, `auth.showPassword`, `auth.hidePassword`, `auth.submit`, `auth.or`, `auth.google`, `auth.errorUsernameRequired`, `auth.errorPasswordTooShort`, `auth.errorInvalidCredentials`, `auth.mockTitle`, `auth.mockBody`, `auth.logout`. Task 3 và Task 5 dùng đúng các khóa này.
+- Produces: các khóa `auth.title`, `auth.subtitle`, `auth.username`, `auth.usernamePlaceholder`, `auth.password`, `auth.showPassword`, `auth.hidePassword`, `auth.submit`, `auth.or`, `auth.google`, `auth.errorUsernameRequired`, `auth.errorPasswordTooShort`, `auth.errorInvalidCredentials`, `auth.mockTitle`, `auth.mockBody`, `auth.logout` (16 khóa). Task 3 và Task 5 dùng đúng các khóa này.
+- Produces: `interface Translations` có thêm nhánh `auth`; object `vi` được gắn `satisfies Translations`.
+
+**Bắt buộc đọc trước khi làm:** `en.ts` khai báo `export const en: Translations`, và `Translations` là interface **viết tay** ở cuối `vi.ts` (dòng 52). Nếu chỉ thêm `auth` vào hai object mà không thêm vào interface, `npm run typecheck` sẽ fail ở `en.ts` với lỗi "object literal may only specify known properties". Step 3 xử lý việc này.
 
 - [ ] **Step 1: Thêm khối `auth` vào `vi.ts`**
 
@@ -242,28 +246,63 @@ Trong `apps/web/src/i18n/locales/en.ts`, cùng vị trí (sau khối `conversati
   },
 ```
 
-- [ ] **Step 3: Kiểm tra type và khóa khớp nhau**
+- [ ] **Step 3: Thêm `auth` vào `interface Translations` và gắn `satisfies` cho `vi`**
+
+a) Trong `apps/web/src/i18n/locales/vi.ts`, thêm nhánh sau vào **cuối `interface Translations`**, ngay trước dấu `}` đóng interface (sau nhánh `conversation?`):
+
+```ts
+  auth: {
+    title: string;
+    subtitle: string;
+    username: string;
+    usernamePlaceholder: string;
+    password: string;
+    showPassword: string;
+    hidePassword: string;
+    submit: string;
+    or: string;
+    google: string;
+    errorUsernameRequired: string;
+    errorPasswordTooShort: string;
+    errorInvalidCredentials: string;
+    mockTitle: string;
+    mockBody: string;
+    logout: string;
+  };
+```
+
+b) Gắn `satisfies` cho object `vi`. Dòng đóng object (dòng `};` ngay trước `export interface Translations`) đổi từ:
+
+```ts
+};
+```
+
+thành:
+
+```ts
+} satisfies Translations;
+```
+
+Lý do: `vi` hiện không được gán kiểu, nên interface chỉ ràng buộc `en`. Có `satisfies` thì compiler bảo đảm acceptance 14 ở cả hai chiều và không cần script so khóa thủ công. Đã kiểm trước: `satisfies` pass trên `vi.ts` hiện tại, không làm lộ mismatch có sẵn nào.
+
+- [ ] **Step 4: Kiểm tra type**
 
 ```bash
 npm run typecheck
 ```
 
-Expected: PASS, không lỗi.
+Expected: PASS. Đây chính là phép kiểm cho acceptance 14 — thiếu khóa ở `vi` hay ở `en` đều làm bước này fail.
 
-```bash
-node -e "const vi=require('fs').readFileSync('apps/web/src/i18n/locales/vi.ts','utf8');const en=require('fs').readFileSync('apps/web/src/i18n/locales/en.ts','utf8');const k=s=>[...s.matchAll(/^\s{4}(\w+):/gm)].map(m=>m[1]);const a=k(vi.slice(vi.indexOf('auth: {')));const b=k(en.slice(en.indexOf('auth: {')));console.log(JSON.stringify(a)===JSON.stringify(b)?'OK: khóa auth khớp':'LỆCH: '+a+' vs '+b)"
-```
-
-Expected: in ra `OK: khóa auth khớp`.
-
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add apps/web/src/i18n/locales/vi.ts apps/web/src/i18n/locales/en.ts
 git commit -m "feat(i18n): thêm namespace auth cho màn đăng nhập
 
 16 khóa cho form đăng nhập, thông báo lỗi, nhãn mô phỏng và nút đăng xuất,
-có đủ ở cả vi và en.
+có đủ ở cả vi và en. Thêm nhánh auth vào interface Translations vì en.ts
+được gán kiểu này, và gắn satisfies Translations cho object vi để compiler
+kiểm khóa theo cả hai chiều thay vì chỉ một chiều như trước.
 
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 ```
@@ -277,7 +316,7 @@ Màn đăng nhập: form, validation, nút Google, nhãn mô phỏng. Không g�
 **Files:**
 - Create: `apps/web/src/components/auth/LoginView.tsx`
 - Test: `apps/web/src/components/auth/LoginView.test.tsx`
-- Modify: `apps/web/src/styles.css` (thêm 3 class ở cuối file)
+- Modify: `apps/web/src/styles.css` (thêm token `--brand-chip` vào 2 khối theme, và 3 class ở cuối file)
 
 **Interfaces:**
 - Consumes: `DEV_PERSONAS`, `DEFAULT_DEV_USER` từ `../../api/identities`; `PersonaId` từ `../../types/cai-workspace`; `MorphIcon` từ `../common/MorphIcon`; `Eye`, `EyeOff` từ `'lucide'`; khóa `auth.*` từ Task 2.
@@ -390,9 +429,21 @@ npm test -- src/components/auth/LoginView.test.tsx
 
 Expected: FAIL — không resolve được module `./LoginView`.
 
-- [ ] **Step 3: Thêm class layout vào `styles.css`**
+- [ ] **Step 3: Thêm token `--brand-chip` và class layout vào `styles.css`**
 
-Thêm vào **cuối** `apps/web/src/styles.css`:
+a) Thêm token nền chip logo. Logo `/logo-dark.svg` cần nền tối ở **cả hai** theme, mà không token hiện có nào giữ được độ tối khi đổi theme (`--primary`, `--foreground`, `--card` đều đảo chiều). Thêm dòng sau vào khối `:root`, ngay dưới dòng `--connector: #b1b5bc;`:
+
+```css
+  --brand-chip: oklch(.205 0 0);
+```
+
+và dòng tương ứng vào khối `[data-theme="dark"]`, ngay dưới dòng `--connector: #676b73;`:
+
+```css
+  --brand-chip: oklch(.23 0 0);
+```
+
+b) Thêm vào **cuối** `apps/web/src/styles.css`:
 
 ```css
 /* --- Màn đăng nhập demo (SPEC 008) --- */
@@ -510,7 +561,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           <img
             src="/logo-dark.svg"
             alt="cAI Workspace"
-            className="w-9 h-9 flex-none rounded-lg bg-zinc-900 dark:bg-zinc-800 p-1.5"
+            className="w-9 h-9 flex-none rounded-lg bg-[var(--brand-chip)] p-1.5"
           />
           <div className="min-w-0">
             <div className="text-[var(--text-lg)] font-semibold leading-tight text-[var(--foreground)]">
@@ -624,13 +675,23 @@ npm test -- src/components/auth/LoginView.test.tsx
 
 Expected: PASS, 8 test.
 
-- [ ] **Step 6: Kiểm tra không có mã màu cứng và không gọi fetch**
+- [ ] **Step 6: Kiểm tra acceptance 16 bằng lệnh**
+
+Ngoại lệ duy nhất được phép là bốn `fill` màu thương hiệu Google. Lệnh dưới đây loại đúng bốn dòng đó rồi kiểm phần còn lại:
 
 ```bash
-grep -nE "#[0-9a-fA-F]{3,8}|fetch\(" apps/web/src/components/auth/LoginView.tsx
+grep -nE "#[0-9a-fA-F]{3,8}|bg-zinc|text-zinc|fetch\(" apps/web/src/components/auth/LoginView.tsx | grep -v 'fill="#'
 ```
 
-Expected: chỉ hiện các dòng `fill="#..."` bên trong `GoogleMark` (màu thương hiệu Google, cố ý cố định và không phụ thuộc theme). Không được có `fetch(` và không có mã màu nào ngoài `GoogleMark`.
+Expected: **không in ra gì** (exit code 1). Có bất kỳ dòng nào là vi phạm acceptance 16.
+
+Kiểm riêng rằng ngoại lệ đúng bằng 4 dòng, không hơn:
+
+```bash
+grep -c 'fill="#' apps/web/src/components/auth/LoginView.tsx
+```
+
+Expected: `4`.
 
 - [ ] **Step 7: Commit**
 
@@ -640,7 +701,11 @@ git commit -m "feat(auth): màn đăng nhập demo với form và nút Google
 
 Form tên đăng nhập/mật khẩu đối chiếu danh tính demo ở client, nút hiện/ẩn
 mật khẩu, nút đăng nhập với Google dùng danh tính mặc định. Không gọi mạng,
-không hardcode màu ngoài logo Google, chuỗi lấy qua i18n.
+chuỗi lấy qua i18n.
+
+Màu lấy hết từ token, kèm token mới --brand-chip cho nền logo vì không token
+nào hiện có giữ độ tối ở cả hai theme. Ngoại lệ duy nhất là bốn mã màu
+thương hiệu Google trong SVG logo, đã đăng ký trong spec.
 
 Kèm nhãn role=note nói rõ đây là đăng nhập mô phỏng, SSO thật thuộc T05.
 
@@ -1107,7 +1172,9 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 - Consumes: toàn bộ Task 1–6.
 - Produces: PR vào `dev_fe`.
 
-- [ ] **Step 1: Chạy đủ bộ check như CI**
+- [ ] **Step 1: Chạy đủ bốn check mà CI chạy**
+
+[.github/workflows/ci.yml](../../../.github/workflows/ci.yml) chạy `npm run build`, `npm test`, `npm run test:api`, `npm run test:e2e`. Chạy cả bốn, kể cả `test:api` — thay đổi của task này là FE thuần nên nó phải pass y như trước; chạy để chứng minh không có regression, không phải để bỏ qua.
 
 ```bash
 npm run build
@@ -1120,6 +1187,12 @@ npm test
 ```
 
 Expected: PASS toàn bộ test Vitest.
+
+```bash
+npm run test:api
+```
+
+Expected: PASS, không đổi so với trước task này. Cần `uv sync --directory backend --locked` nếu chưa cài.
 
 ```bash
 npm run test:e2e
@@ -1139,11 +1212,30 @@ Expected: không có dòng nào (hai file không đổi).
 
 - [ ] **Step 3: Xác nhận chỉ chạm allowed paths**
 
+Branch này đã có sẵn 3 file tài liệu từ trước khi viết code (spec, index spec, plan này). Chúng nằm trong bảng thứ hai của spec §"Phạm vi file/module", nên phép kiểm phải so với **cả hai** bảng, không chỉ bảng implementation:
+
 ```bash
-git diff dev_fe --name-only
+git diff dev_fe --name-only | grep -vxF \
+  -e 'apps/web/src/App.tsx' \
+  -e 'apps/web/src/App.test.tsx' \
+  -e 'apps/web/src/auth/session.ts' \
+  -e 'apps/web/src/auth/session.test.ts' \
+  -e 'apps/web/src/components/auth/LoginView.tsx' \
+  -e 'apps/web/src/components/auth/LoginView.test.tsx' \
+  -e 'apps/web/src/components/workspace/Sidebar.tsx' \
+  -e 'apps/web/src/i18n/locales/vi.ts' \
+  -e 'apps/web/src/i18n/locales/en.ts' \
+  -e 'apps/web/src/styles.css' \
+  -e 'tests/e2e/scaffold.spec.ts' \
+  -e 'tests/e2e/login.spec.ts' \
+  -e 'docs/specs/008-man-dang-nhap-demo.md' \
+  -e 'docs/specs/README.md' \
+  -e 'docs/superpowers/plans/2026-09-21-man-dang-nhap-demo.md'
 ```
 
-Expected: đúng các file trong bảng allowed paths của spec, không thừa file nào.
+Expected: **không in ra gì** (exit code 1). Bất kỳ dòng nào in ra là file nằm ngoài phạm vi đã duyệt.
+
+Chạy bằng Bash tool, không phải PowerShell.
 
 - [ ] **Step 4: Kiểm bằng tay các acceptance còn lại**
 
@@ -1206,9 +1298,9 @@ git push
 | 11 | 5, 6 | `App.test.tsx` — "đăng xuất đưa về màn đăng nhập"; `login.spec.ts` |
 | 12 | 4 | `App.test.tsx` — "coi phiên có giá trị lạ như chưa đăng nhập" |
 | 13 | 4, 7 | `handleSelectUser` ghi phiên; kiểm bằng tay |
-| 14 | 2 | Script so khóa ở Task 2 Step 3 |
-| 15 | 3, 7 | `grep` mã màu ở Task 3 Step 6; kiểm bằng tay |
-| 16 | 3 | `grep` ở Task 3 Step 6 |
+| 14 | 2 | `npm run typecheck` — `interface Translations` ràng buộc `en`, `satisfies` ràng buộc `vi` |
+| 15 | 3, 7 | Kiểm bằng tay ở theme tối, có ảnh chụp |
+| 16 | 3 | Hai lệnh `grep` ở Task 3 Step 6 |
 | 17 | 4, 7 | `handleLogout` không đụng `data-theme`; kiểm bằng tay |
 | 18 | 4, 7 | Khởi tạo theme từ DOM; kiểm bằng tay |
 | 19 | 6 | `npm run test:e2e` |

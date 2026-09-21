@@ -63,9 +63,16 @@ Allowed paths:
 | `apps/web/src/styles.css` | sửa | Class layout cho màn đăng nhập nếu cần, dùng token sẵn có |
 | `tests/e2e/scaffold.spec.ts` | sửa | Seed phiên trước khi `goto('/')` (bắt buộc, xem "Ảnh hưởng tới E2E") |
 | `tests/e2e/login.spec.ts` | mới | E2E cho màn đăng nhập và đăng xuất |
-| `docs/specs/README.md` | sửa | Thêm mục "Spec UI demo" để tìm được spec này |
 
-Không sửa file nào ngoài bảng trên. `apps/web/src/api/**`, `backend/**`, `contracts/**` và
+Tài liệu của chính task này, cũng được phép sửa:
+
+| Đường dẫn | Loại | Nội dung |
+| --- | --- | --- |
+| `docs/specs/008-man-dang-nhap-demo.md` | mới | Spec này |
+| `docs/specs/README.md` | sửa | Thêm mục "Spec UI demo" để tìm được spec này |
+| `docs/superpowers/plans/2026-09-21-man-dang-nhap-demo.md` | mới | Implementation plan |
+
+Không sửa file nào ngoài hai bảng trên. `apps/web/src/api/**`, `backend/**`, `contracts/**` và
 `configs/**` giữ nguyên.
 
 ### Ảnh hưởng tới E2E hiện có — blocking
@@ -138,6 +145,22 @@ Card canh giữa màn hình, rộng tối đa 380px. Màu sắc lấy từ token
 `--muted-foreground`, `--red`; nút dùng class `.btn` và `.btn.primary` sẵn có. Không hardcode mã
 màu, nhờ đó theme tối qua `[data-theme="dark"]` chạy sẵn.
 
+#### Ngoại lệ về màu
+
+Quy tắc "không hardcode mã màu" có đúng **hai** ngoại lệ, cả hai đều được đăng ký ở đây để người
+thực thi không phải tự quyết tài liệu nào có hiệu lực:
+
+1. **Logo Google.** Bốn mã hex thương hiệu nằm trong SVG logo. Màu thương hiệu không được đổi theo
+   theme, nên chúng không thể là token. Phạm vi ngoại lệ giới hạn trong các thuộc tính `fill` của
+   SVG đó; mọi chỗ khác trong `LoginView.tsx` vẫn phải dùng token.
+2. **Nền chip logo cAI.** Logo `/logo-dark.svg` cần nền tối ở **cả hai** theme, mà không token hiện
+   có nào giữ nguyên độ tối khi đổi theme — `--primary`, `--foreground` và `--card` đều đảo chiều.
+   [Sidebar](../../apps/web/src/components/workspace/Sidebar.tsx) giải quyết bằng class Tailwind
+   `bg-zinc-900 dark:bg-zinc-800`, tức cũng là màu cứng. Thay vì lặp lại cách đó, task này **thêm
+   một token mới** `--brand-chip` vào `styles.css` (định nghĩa tối ở cả `:root` lẫn
+   `[data-theme="dark"]`) và `LoginView` dùng `var(--brand-chip)`. Không sửa `Sidebar` theo token
+   mới trong task này để giữ diff nhỏ; thống nhất hai chỗ là việc của task dọn dẹp riêng.
+
 Thành phần:
 
 1. Logo: dùng `/logo-dark.svg` đặt trên nền tối bo góc, y hệt cách [Sidebar](../../apps/web/src/components/workspace/Sidebar.tsx) render brand header, để không phải xử lý đổi logo theo theme.
@@ -203,6 +226,16 @@ Thêm namespace `auth.*` vào **cả hai** file [vi.ts](../../apps/web/src/i18n/
 [en.ts](../../apps/web/src/i18n/locales/en.ts), tiếng Việt là mặc định. Không để chuỗi cứng tiếng
 Việt trong JSX ngoài giá trị fallback của `t()`, đúng kiểu đang dùng trong `App.tsx` và `Sidebar.tsx`.
 
+Chỉ thêm vào hai object là **chưa đủ**: `en.ts` khai báo `export const en: Translations`, mà
+`Translations` là interface viết tay ở cuối `vi.ts`. Thiếu `auth` trong interface thì `en` sẽ lỗi
+"object literal may only specify known properties". Vì vậy phải thêm đủ 16 field `auth` kiểu
+`string` vào `interface Translations` trong cùng thay đổi.
+
+Đồng thời gắn `satisfies Translations` cho object `vi`. Hiện `vi` không được gán kiểu nên interface
+chỉ ràng buộc một chiều: thiếu khóa ở `vi` không ai phát hiện. Có `satisfies` thì `npm run typecheck`
+tự bảo đảm acceptance 14 ở cả hai chiều, không cần script so khóa riêng. Đã kiểm: `satisfies` pass
+trên `vi.ts` hiện tại, không làm lộ mismatch có sẵn nào.
+
 ## Dependency và contract
 
 - **Không thay đổi contract.** Không thêm/sửa endpoint, schema, event hay header. `contracts/openapi.json`
@@ -246,9 +279,10 @@ Việt trong JSX ngoài giá trị fallback của `t()`, đúng kiểu đang dù
 13. Đổi persona bằng dropdown trong Sidebar: `cai-session-user` cập nhật theo, reload giữ đúng
     persona vừa chọn.
 14. Mọi chuỗi hiển thị trên màn đăng nhập đều có khóa trong cả `vi.ts` và `en.ts`.
-15. Chuyển theme tối: màn đăng nhập đọc được, không có vùng chữ trùng màu nền; không có mã màu
-    cứng trong `LoginView.tsx`.
-16. `LoginView.tsx` không chứa lời gọi `fetch` và không chứa cặp tên đăng nhập/mật khẩu cố định nào.
+15. Chuyển theme tối: màn đăng nhập đọc được, không có vùng chữ trùng màu nền.
+16. `LoginView.tsx` không chứa lời gọi `fetch`, không chứa cặp tên đăng nhập/mật khẩu cố định nào,
+    và không chứa mã màu cứng **trừ một ngoại lệ đã đăng ký**: bốn mã hex màu thương hiệu Google
+    (`#EA4335`, `#4285F4`, `#FBBC05`, `#34A853`) bên trong SVG logo Google. Xem "Ngoại lệ về màu".
 17. Đang ở theme tối rồi đăng xuất: màn đăng nhập vẫn ở theme tối, không nhấp nháy sang sáng.
 18. Đang ở theme tối, đăng xuất rồi đăng nhập lại: nút đổi theme trong Topbar phản ánh đúng theme
     hiện tại, bấm một lần là đổi sang sáng (không phải bấm hai lần).
