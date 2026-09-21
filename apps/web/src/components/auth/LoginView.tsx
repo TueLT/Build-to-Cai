@@ -169,7 +169,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
 
         <div
           role="note"
-          className="mt-6 p-2.5 rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)]/60 text-[11px] leading-relaxed text-[var(--foreground)]"
+          className="mt-6 p-2.5 rounded-lg border border-[var(--amber)] bg-[var(--amber-soft)] text-[11px] leading-relaxed text-[var(--foreground)]"
         >
           <span className="font-semibold text-[var(--amber)]">
             {t('auth.mockTitle', 'Đăng nhập mô phỏng')}
