@@ -5,7 +5,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
-import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown } from 'lucide';
+import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown, LogOut } from 'lucide';
 
 
 interface SidebarProps {
@@ -13,6 +13,8 @@ interface SidebarProps {
   onSelectPage: (page: NavPage) => void;
   currentPersona: Persona;
   onSelectPersona: (personaId: PersonaId) => void;
+  /** Xóa phiên đăng nhập demo và quay lại màn đăng nhập. */
+  onLogout: () => void;
   personas: Record<string, Persona>;
   /** Số task thật đang chờ (status open/waiting) của danh tính hiện tại. */
   pendingTaskCount: number;
@@ -30,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectPage,
   currentPersona,
   onSelectPersona,
+  onLogout,
   personas,
   pendingTaskCount,
   activeConversationId,
@@ -163,6 +166,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
         />
+        <button
+          type="button"
+          onClick={onLogout}
+          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+        >
+          <MorphIcon icon={LogOut} size={14} />
+          <span>{t('auth.logout', 'Đăng xuất')}</span>
+        </button>
       </div>
     </aside>
   );

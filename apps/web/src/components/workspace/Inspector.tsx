@@ -7,6 +7,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { X, Clock } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { getRefDisplay, RefAvatar } from './identityDisplay';
 
 interface InspectorProps {
   /** Agent vẫn là dữ liệu mô phỏng: GET /api/v1/agents còn trả 501. */
@@ -70,21 +71,30 @@ export const Inspector: React.FC<InspectorProps> = ({
           {taskDetailLoading && <ApiLoading label="Đang đọc chi tiết task…" />}
           {taskDetailError && <ApiErrorBanner error={taskDetailError} onRetry={onReloadTaskDetail} />}
 
-          <dl className="property-list text-xs">
-            <dt>Người giao</dt>
-            <dd className="mono">{task.requester_ref}</dd>
+          <dl className="grid grid-cols-[88px,1fr] gap-x-3 gap-y-2.5 text-xs items-center">
+            <dt className="text-[var(--muted-foreground)]">Người giao</dt>
+            <dd className="flex items-center gap-1.5 min-w-0">
+              <RefAvatar refId={task.requester_ref} size="tiny" />
+              <span className="truncate">{getRefDisplay(task.requester_ref).label}</span>
+            </dd>
 
-            <dt>Người nhận</dt>
-            <dd className="mono">{task.assignee_ref}</dd>
+            <dt className="text-[var(--muted-foreground)]">Người nhận</dt>
+            <dd className="flex items-center gap-1.5 min-w-0">
+              <RefAvatar refId={task.assignee_ref} size="tiny" />
+              <span className="truncate">{getRefDisplay(task.assignee_ref).label}</span>
+            </dd>
 
-            <dt>Version</dt>
+            <dt className="text-[var(--muted-foreground)]">Version</dt>
             <dd className="mono">v{task.version}</dd>
 
-            <dt>Hội thoại</dt>
-            <dd className="mono">{task.conversation_id ?? '—'}</dd>
+            <dt className="text-[var(--muted-foreground)]">Hội thoại</dt>
+            <dd className="mono truncate">{task.conversation_id ?? '—'}</dd>
 
-            <dt>Task nguồn</dt>
-            <dd className="mono">{task.source_task_id ?? '—'}</dd>
+            <dt className="text-[var(--muted-foreground)]">Task nguồn</dt>
+            <dd className="mono truncate">{task.source_task_id ?? '—'}</dd>
+
+            <dt className="text-[var(--muted-foreground)]">Kết quả</dt>
+            <dd className="mono break-all">{task.result_ref ?? '—'}</dd>
           </dl>
 
           {/* Vùng đọc output: bố cục kiểu ChatGPT (card riêng, chữ giãn dòng thoải mái) để khi
