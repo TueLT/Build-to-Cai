@@ -64,9 +64,10 @@ class OutcomeKind(StrEnum):
 
 
 class SourceProvider(StrEnum):
-    """Spec 006 §2 SourceRef.provider."""
+    """Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09)."""
 
     SHAREPOINT = "sharepoint"
+    GOOGLE = "google"
     FIXTURE = "fixture"
 
 

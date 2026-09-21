@@ -20,6 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.types import UserDefinedType
 from sqlalchemy.dialects.postgresql import JSONB as _PgJSONB
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
@@ -527,4 +528,52 @@ audit_events = Table(
     Column("payload_digest", Text),
     _created(),
     Index("ix_audit_events_org_run", "org_id", "run_id"),
+)
+
+
+class PgVector(UserDefinedType):
+    """Cột pgvector; dimension ghim theo pin embedding trong configs/models.json (ADR 005).
+
+    Do dimension đổi là phải reindex toàn bộ corpus, migration phải sửa kèm
+    (hiện 1536 theo đề xuất T06 — ADR 008 §6, chờ Project Lead chốt).
+    """
+
+    cache_ok = True
+
+    def __init__(self, dimension: int = 1536) -> None:
+        self.dimension = dimension
+        super().__init__()
+
+    def get_col_spec(self, **_: object) -> str:
+        return f"vector({self.dimension})"
+
+
+# KB thật (ADR 008 giai đoạn 1): chunk đã ingest từ Google Drive, kèm vector và provenance.
+# Ghi qua integrations.google_drive (raw SQL với cast(:v as vector)); generation cũ bị thay
+# trọn vẹn trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
+knowledge_chunks = Table(
+    "knowledge_chunks", metadata,
+    Column("chunk_id", Text, primary_key=True),
+    Column("corpus_ref", Text, nullable=False),
+    Column("document_id", Text, nullable=False),
+    Column("source_version", Text, nullable=False),
+    Column("passage_locator", Text, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("content_hash", Text, nullable=False),
+    Column("source_ref_json", JSONB(), nullable=False),
+    Column("access_ref", Text, nullable=False),
+    Column("embedding", PgVector(1536), nullable=False),
+    Column("embedding_config_version", Text, nullable=False),
+    Column("index_generation", Text, nullable=False),
+    Column("ingested_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Index("ix_knowledge_chunks_corpus_generation", "corpus_ref", "index_generation"),
+)
+
+knowledge_index_current = Table(
+    "knowledge_index_current", metadata,
+    Column("corpus_ref", Text, primary_key=True),
+    Column("index_generation", Text, nullable=False),
+    Column("embedding_config_version", Text, nullable=False),
+    Column("dimension", Integer, nullable=False),
+    Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
