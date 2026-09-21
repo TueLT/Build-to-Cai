@@ -42,6 +42,8 @@ việc, và đăng xuất được để quay lại màn đăng nhập.
 - Thêm bất kỳ dependency mới nào vào `apps/web/package.json`.
 - Tài khoản `user-khong-quyen` trong [configs/demo-users.json](../../configs/demo-users.json): xem
   mục "Giới hạn đã biết".
+- I18n-hóa `MockDataBadge` / `MockDataNotice` (component hiện hardcode tiếng Việt) — tách task riêng.
+- Lưu theme vào `localStorage`; task này chỉ sửa phần lệch state/DOM do remount gây ra.
 
 ## Phạm vi file/module
 
@@ -59,9 +61,27 @@ Allowed paths:
 | `apps/web/src/i18n/locales/vi.ts` | sửa | Thêm namespace `auth.*` |
 | `apps/web/src/i18n/locales/en.ts` | sửa | Thêm namespace `auth.*` |
 | `apps/web/src/styles.css` | sửa | Class layout cho màn đăng nhập nếu cần, dùng token sẵn có |
+| `tests/e2e/scaffold.spec.ts` | sửa | Seed phiên trước khi `goto('/')` (bắt buộc, xem "Ảnh hưởng tới E2E") |
+| `tests/e2e/login.spec.ts` | mới | E2E cho màn đăng nhập và đăng xuất |
+| `docs/specs/README.md` | sửa | Thêm mục "Spec UI demo" để tìm được spec này |
 
 Không sửa file nào ngoài bảng trên. `apps/web/src/api/**`, `backend/**`, `contracts/**` và
 `configs/**` giữ nguyên.
+
+### Ảnh hưởng tới E2E hiện có — blocking
+
+[tests/e2e/scaffold.spec.ts](../../tests/e2e/scaffold.spec.ts) mở `/` rồi chờ response
+`/api/health` và kiểm `getByRole('status')` chứa "API sẵn sàng". Cả lời gọi `/api/health` lẫn phần
+tử `role="status"` đều nằm trong `WorkspaceApp`. Với gate đăng nhập, Playwright chạy trên browser
+context sạch nên `localStorage` trống, ứng dụng dừng ở màn đăng nhập và **cả hai assertion đều hỏng**,
+không chỉ assertion cuối.
+
+[.github/workflows/ci.yml](../../.github/workflows/ci.yml) chạy `npm run test:e2e` ở mọi
+`pull_request`, nên đây là lỗi CI chặn merge, không phải phần "chưa kiểm chứng".
+
+Cách xử lý: trong `scaffold.spec.ts` thêm `page.addInitScript` đặt sẵn `cai-session-user` trước
+`page.goto('/')`, để test giữ nguyên mục đích ban đầu là kiểm FE nối BE thật. Không đổi assertion,
+không đổi ý nghĩa test. Luồng đăng nhập được kiểm riêng trong `tests/e2e/login.spec.ts`.
 
 ## Thiết kế
 
@@ -81,6 +101,23 @@ App()
 hành không lệch nhau. Prop `key={session}` giữ nguyên hành vi reset state khi đổi danh tính.
 
 Điều hướng vẫn bằng React state, không thêm router.
+
+### Vòng đời theme
+
+State `theme` nằm trong `WorkspaceApp` và khởi tạo cứng bằng `'light'`, trong khi `toggleTheme` ghi
+trực tiếp vào `document.documentElement` (`data-theme` + class `dark`). Vì `WorkspaceApp` được
+remount theo `key`, state `theme` đã sẵn lệch khỏi DOM mỗi lần đổi persona; gate đăng nhập làm lỗi
+này xuất hiện thêm ở luồng đăng xuất rồi đăng nhập lại, với triệu chứng rõ hơn: giao diện vẫn tối
+nhưng nút toggle tưởng đang ở chế độ sáng, bấm một lần không có tác dụng.
+
+Xử lý, giữ ở mức tối thiểu và chỉ vì thay đổi này làm lộ lỗi:
+
+- Khởi tạo `theme` từ DOM thay vì hằng số: đọc `document.documentElement.dataset.theme` khi mount.
+- Đăng xuất **không** đụng tới `data-theme`: màn đăng nhập kế thừa theme đang dùng, không nhấp nháy
+  từ tối sang sáng.
+- `LoginView` không có nút đổi theme. Màn đăng nhập chỉ cần hiển thị đúng ở cả hai theme.
+
+Không đưa theme vào `localStorage` trong task này; đó là thay đổi hành vi riêng, ngoài phạm vi.
 
 ### Module `auth/session.ts`
 
@@ -111,9 +148,15 @@ Thành phần:
 5. Dải phân cách "hoặc".
 6. Nút **Đăng nhập với Google** (`.btn`, `type="button"`), logo Google bằng inline SVG — không
    thêm dependency, không tải tài nguyên ngoài.
-7. Nhãn mô phỏng: tái dùng
-   [MockDataBadge](../../apps/web/src/components/common/MockDataBadge.tsx) kèm một dòng ghi rõ
-   đây là đăng nhập mô phỏng cho demo và SSO thật thuộc T05 chưa triển khai.
+7. Nhãn mô phỏng: một khối `role="note"` **viết riêng trong `LoginView`**, nội dung lấy qua `t()`,
+   ghi rõ đây là đăng nhập mô phỏng cho demo và SSO thật thuộc T05 chưa triển khai. Dùng lại cặp
+   token `--amber` / `--amber-soft` cho đồng bộ hình thức với các nhãn mock khác.
+
+   Không tái dùng [MockDataBadge](../../apps/web/src/components/common/MockDataBadge.tsx): component
+   này hardcode chuỗi tiếng Việt `'Dữ liệu mô phỏng'` và `reason` mặc định, không dùng
+   `useTranslation`, nên sẽ vi phạm acceptance song ngữ. I18n-hóa nó là thay đổi chạm 6 điểm sử dụng
+   khác (`AgentsView`, `Inspector`, `SettingsView`, `StudioView`, `ToolsView`, `WorkspaceView`) —
+   ngoài phạm vi task này, nên tách thành task riêng.
 
 Accessibility: bọc trong `<form onSubmit>`; mỗi input có `<label htmlFor>`; input sai đặt
 `aria-invalid="true"`; thông báo lỗi đặt trong phần tử `role="alert"`; sau khi submit lỗi, focus
@@ -134,9 +177,14 @@ Mật khẩu **chỉ** được kiểm độ dài. Repo cấm commit credential
 ([CONTRIBUTING](../../CONTRIBUTING.md), [AGENTS](../../AGENTS.md)) nên không đặt cặp
 tên đăng nhập/mật khẩu cố định nào trong mã nguồn, tài liệu hay test.
 
-Thông báo cho tài khoản không tồn tại và cho mật khẩu sai là **một chuỗi duy nhất**, không phân
-biệt, để giao diện không tiết lộ tài khoản nào có tồn tại. Đây là hành vi UI; nó không thay thế
-kiểm soát ở backend.
+Dùng **một chuỗi lỗi duy nhất** cho trường hợp tài khoản không tồn tại, để thông báo không phải sửa
+lại khi T05 thay phần kiểm bằng backend.
+
+Không tuyên bố màn này "không tiết lộ tài khoản tồn tại": mật khẩu không hề được đối chiếu, nên bất
+kỳ tên đăng nhập hợp lệ nào kèm 6 ký tự tùy ý cũng vào được, và người dùng dò ra danh sách tài khoản
+sau vài lần thử. Điều đó chấp nhận được ở đây vì danh sách tài khoản demo vốn đã nằm công khai trong
+[configs/demo-users.json](../../configs/demo-users.json) và màn này không phải cơ chế xác thực.
+Chống dò tài khoản là việc của T05 ở phía backend.
 
 Nút "Đăng nhập với Google" gọi thẳng `onSuccess(DEFAULT_DEV_USER)`, không mở popup, không gọi
 mạng, không đọc biến môi trường.
@@ -180,14 +228,16 @@ Việt trong JSX ngoài giá trị fallback của `t()`, đúng kiểu đang dù
    không vào workspace.
 4. Submit với mật khẩu dưới 6 ký tự: hiển thị "Mật khẩu tối thiểu 6 ký tự"; không vào workspace.
 5. Submit với tên đăng nhập không thuộc `DEV_PERSONAS` và mật khẩu đủ dài: hiển thị "Tên đăng nhập
-   hoặc mật khẩu không đúng"; không vào workspace; thông báo **không** cho biết tài khoản có tồn tại
-   hay không.
+   hoặc mật khẩu không đúng" trong phần tử `role="alert"`; không vào workspace.
 6. Submit với `user-van-hanh` và mật khẩu đủ dài: vào workspace; `localStorage.cai-session-user`
    bằng `user-van-hanh`.
 7. Submit với `user-nhan-luc` và mật khẩu đủ dài: vào workspace với danh tính đó; dữ liệu trong
    workspace hiển thị theo quyền của danh tính này.
-8. Bấm "Đăng nhập với Google": vào workspace với `DEFAULT_DEV_USER`; không phát sinh request mạng
-   nào từ hành động này.
+8. Bấm "Đăng nhập với Google": vào workspace với `DEFAULT_DEV_USER`. Bản thân `LoginView` không
+   gọi mạng — đo bằng unit test: stub `fetch` rồi khẳng định `fetch` chưa được gọi lần nào tại thời
+   điểm `onSuccess` chạy. Các request mà workspace phát sinh **sau khi** vào (`/api/health`,
+   `listTasks`, `listNotifications`, `listConversations`) là hành vi bình thường và không thuộc
+   tiêu chí này.
 9. Bấm nút hiện mật khẩu: `type` của input đổi giữa `password` và `text`.
 10. Reload trang sau khi đăng nhập: vào thẳng workspace, không hỏi lại.
 11. Bấm Đăng xuất trong Sidebar: về màn đăng nhập; `cai-session-user` bị xóa khỏi `localStorage`.
@@ -199,6 +249,11 @@ Việt trong JSX ngoài giá trị fallback của `t()`, đúng kiểu đang dù
 15. Chuyển theme tối: màn đăng nhập đọc được, không có vùng chữ trùng màu nền; không có mã màu
     cứng trong `LoginView.tsx`.
 16. `LoginView.tsx` không chứa lời gọi `fetch` và không chứa cặp tên đăng nhập/mật khẩu cố định nào.
+17. Đang ở theme tối rồi đăng xuất: màn đăng nhập vẫn ở theme tối, không nhấp nháy sang sáng.
+18. Đang ở theme tối, đăng xuất rồi đăng nhập lại: nút đổi theme trong Topbar phản ánh đúng theme
+    hiện tại, bấm một lần là đổi sang sáng (không phải bấm hai lần).
+19. `npm run test:e2e` pass, gồm `tests/e2e/scaffold.spec.ts` đã cập nhật và
+    `tests/e2e/login.spec.ts` mới.
 
 ## Verification
 
@@ -208,6 +263,7 @@ Chạy từ root repo:
 | --- | --- |
 | `npm test` | Vitest: `LoginView.test.tsx`, `session.test.ts` và toàn bộ test hiện có |
 | `npm run build` | `tsc --noEmit` rồi `vite build` |
+| `npm run test:e2e` | **Bắt buộc.** Gate đăng nhập làm hỏng `scaffold.spec.ts`; CI chạy lệnh này ở mọi PR. Cần cổng 8000/5173 trống và `npx playwright install chromium` |
 
 Test dự kiến viết:
 
@@ -219,11 +275,19 @@ Test dự kiến viết:
 - `apps/web/src/App.test.tsx`: bổ sung `beforeEach` seed `cai-session-user` để các test hiện có
   tiếp tục kiểm workspace; thêm một test cho acceptance 1 và một test cho acceptance 12.
 
-Acceptance 7, 10, 11, 13, 15 kiểm bằng tay trên `npm run dev` (cần backend ở cổng 8000 cho phần
-dữ liệu workspace); ghi evidence bằng ảnh chụp màn hình trong PR.
+Playwright:
 
-Chưa lên kế hoạch bổ sung Playwright spec trong task này. Nếu không chạy `npm run test:e2e`, PR
-phải ghi vào mục "Phần chưa kiểm chứng" thay vì khẳng định đã chạy.
+- `tests/e2e/scaffold.spec.ts` (sửa): thêm `page.addInitScript` đặt `localStorage` key
+  `cai-session-user` = `user-van-hanh` trước `page.goto('/')`. Assertion giữ nguyên. Phủ acceptance 19.
+- `tests/e2e/login.spec.ts` (mới): context sạch vào thẳng màn đăng nhập (acceptance 1); đăng nhập
+  bằng `user-van-hanh` rồi thấy workspace (acceptance 6); reload giữ phiên (acceptance 10); bấm
+  Đăng xuất về màn đăng nhập (acceptance 11).
+
+Acceptance 7, 13, 15, 17, 18 kiểm bằng tay trên `npm run dev` (cần backend ở cổng 8000 cho phần dữ
+liệu workspace); ghi evidence bằng ảnh chụp màn hình trong PR.
+
+Không ghi kết quả của bất kỳ lệnh nào vào PR nếu chưa thực sự chạy; phần chưa chạy ghi vào mục
+"Phần chưa kiểm chứng".
 
 ## Giới hạn đã biết
 
@@ -234,8 +298,13 @@ phải ghi vào mục "Phần chưa kiểm chứng" thay vì khẳng định đ�
   `configs/demo-users.json` có thêm `user-khong-quyen`. Mở rộng type sẽ kéo theo `DEV_PERSONAS`,
   Sidebar và phần kiểm quyền, nên để ngoài phạm vi; `user-khong-quyen` không đăng nhập được qua
   màn này.
-- **Chạm file dùng chung.** `App.tsx`, `App.test.tsx` và `Sidebar.tsx` là file nhiều người sửa.
-  Diff giữ ở mức tối thiểu và phải nêu rõ trong PR.
+- **Form lộ danh sách tài khoản.** Vì mật khẩu chỉ kiểm độ dài, người dùng dò ra được các tài khoản
+  demo. Chấp nhận trong phạm vi demo; danh sách này vốn đã công khai trong repo.
+- **Chạm file dùng chung.** `App.tsx`, `App.test.tsx`, `Sidebar.tsx` và `tests/e2e/scaffold.spec.ts`
+  là file nhiều người sửa. Diff giữ ở mức tối thiểu và phải nêu rõ trong PR.
+- **Sửa một lỗi có sẵn.** Việc khởi tạo `theme` từ DOM là sửa lỗi đã tồn tại trước task này (state
+  lệch DOM khi remount theo `key`). Đưa vào đây vì gate đăng nhập làm lỗi xuất hiện thêm ở luồng
+  đăng xuất; nêu rõ trong PR để reviewer không phải đoán.
 - Nút "Đăng nhập với Google" không thực hiện OAuth. Phải giữ nhãn mô phỏng cho đến khi có T05.
 
 ## Kết quả review
