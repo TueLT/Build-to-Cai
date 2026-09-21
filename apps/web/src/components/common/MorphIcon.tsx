@@ -1,5 +1,9 @@
 import React from 'react';
-import { MorphIcon as BaseMorphIcon, type MorphIconProps as BaseMorphIconProps } from 'morphicons/react';
+import {
+  MorphIcon as BaseMorphIcon,
+  type MorphIconProps as BaseMorphIconProps,
+  type MorphHandle,
+} from 'morphicons/react';
 import type { IconNode as LucideIconNode } from 'lucide';
 import type { IconInput } from 'morphicons';
 
@@ -21,11 +25,11 @@ export interface MorphIconProps extends Omit<BaseMorphIconProps, 'icon' | 'from'
   to?: LucideOrMorphIcon;
 }
 
-export const MorphIcon = React.forwardRef<SVGSVGElement, MorphIconProps>(
+export const MorphIcon = React.forwardRef<MorphHandle, MorphIconProps>(
   ({ icon, from, to, ...props }, ref) => {
     return (
       <BaseMorphIcon
-        ref={ref as any}
+        ref={ref}
         icon={extractIconNode(icon)}
         from={extractIconNode(from)}
         to={extractIconNode(to)}

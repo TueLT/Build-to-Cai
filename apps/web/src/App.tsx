@@ -1,6 +1,5 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import React, { useCallback, useState } from 'react';
 import { NavPage, PersonaId } from './types/cai-workspace';
 import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
@@ -14,7 +13,9 @@ import {
   listTasks,
   markNotificationRead,
 } from './api/client';
-import { DEFAULT_DEV_USER, DEV_PERSONAS } from './api/identities';
+import { DEV_PERSONAS } from './api/identities';
+import { clearSession, loadSession, saveSession } from './auth/session';
+import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
@@ -31,67 +32,63 @@ import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 
-type Connection = 'checking' | 'ready' | 'failed';
-
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
 export default function App() {
-  const [devUser, setDevUser] = useState<PersonaId>(DEFAULT_DEV_USER);
-  return <WorkspaceApp key={devUser} devUser={devUser} setDevUser={setDevUser} />;
+  // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chờ T05.
+  const [session, setSession] = useState<PersonaId | null>(() => loadSession());
+
+  // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
+  const handleSelectUser = useCallback((principalId: PersonaId) => {
+    saveSession(principalId);
+    setSession(principalId);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    clearSession();
+    setSession(null);
+    // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
+  }, []);
+
+  if (session === null) {
+    return <LoginView onSuccess={handleSelectUser} />;
+  }
+
+  return (
+    <WorkspaceApp
+      key={session}
+      devUser={session}
+      setDevUser={handleSelectUser}
+      onLogout={handleLogout}
+    />
+  );
 }
 
-function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser: (user: PersonaId) => void }) {
-  const { t } = useTranslation();
-
+function WorkspaceApp({
+  devUser,
+  setDevUser,
+  onLogout,
+}: {
+  devUser: PersonaId;
+  setDevUser: (user: PersonaId) => void;
+  onLogout: () => void;
+}) {
   // --- Điều hướng và giao diện ---
   const [currentPage, setCurrentPage] = useState<NavPage>('workspace');
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
+  // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+  );
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
 
   const currentPersona = DEV_PERSONAS[devUser];
-
-  // --- Health của API (giữ nguyên contract kiểm tra kết nối) ---
-  const [connection, setConnection] = useState<Connection>('checking');
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    setConnection('checking');
-
-    async function checkHealth() {
-      try {
-        const response = await fetch('/api/health', { signal: controller.signal });
-        if (!response.ok) throw new Error('API không sẵn sàng');
-        const body: unknown = await response.json();
-        if (
-          !body ||
-          typeof body !== 'object' ||
-          !('status' in body) ||
-          body.status !== 'ok' ||
-          !('service' in body) ||
-          body.service !== 'cai-api'
-        ) {
-          throw new Error('Response không hợp lệ');
-        }
-        if (active) setConnection('ready');
-      } catch {
-        if (active) setConnection('failed');
-      }
-    }
-
-    void checkHealth();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [attempt]);
 
   const stream = useWorkspaceStream(devUser);
 
@@ -219,6 +216,7 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
         onSelectPage={setCurrentPage}
         currentPersona={currentPersona}
         onSelectPersona={setDevUser}
+        onLogout={onLogout}
         personas={DEV_PERSONAS}
         pendingTaskCount={pendingTaskCount}
         activeConversationId={conversation?.conversation_id ?? null}
@@ -374,35 +372,6 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
           }}
         />
       )}
-
-      {/* Floating System Health Bar */}
-      <aside
-        aria-label={t('health.systemStatus', 'Trạng thái hệ thống')}
-        className="fixed bottom-3 right-3 z-40 flex items-center gap-2 bg-zinc-900/90 text-white dark:bg-zinc-800/90 px-3 py-1.5 rounded-full text-xs shadow-md backdrop-blur border border-zinc-700/50"
-      >
-        <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
-          <span
-            className={`w-2 h-2 rounded-full ${connection === 'ready'
-                ? 'bg-emerald-400'
-                : connection === 'failed'
-                  ? 'bg-rose-500'
-                  : 'bg-amber-400 animate-pulse'
-              }`}
-          />
-          {connection === 'checking' && t('health.checking', 'Đang kiểm tra API…')}
-          {connection === 'ready' && t('health.ready', 'API sẵn sàng')}
-          {connection === 'failed' && t('health.failed', 'Không kết nối được API')}
-        </span>
-        {connection === 'failed' && (
-          <button
-            type="button"
-            onClick={() => setAttempt((value) => value + 1)}
-            className="underline hover:text-blue-300 ml-1 text-[11px]"
-          >
-            {t('health.retry', 'Thử lại')}
-          </button>
-        )}
-      </aside>
     </div>
     </WorkspaceStreamContext.Provider>
   );

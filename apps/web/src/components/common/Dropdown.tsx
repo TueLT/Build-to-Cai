@@ -226,11 +226,6 @@ export function Dropdown<T extends string = string>({
           </div>
 
           <div className="flex items-center gap-1.5 ml-2 flex-none">
-            {selectedOption?.badge && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--border)]">
-                {selectedOption.badge}
-              </span>
-            )}
             <MorphIcon
               icon={ChevronDown}
               size={size === 'sm' ? 12 : 14}
@@ -301,17 +296,6 @@ export function Dropdown<T extends string = string>({
                 </div>
 
                 <div className="flex items-center gap-1.5 ml-2 flex-none">
-                  {option.badge && (
-                    <span
-                      className={`text-[10px] px-1.5 py-0.2 rounded border ${
-                        isSelected
-                          ? 'bg-[var(--background)] text-[var(--blue)] border-[var(--blue)]/30 font-medium'
-                          : 'bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--border)]'
-                      }`}
-                    >
-                      {option.badge}
-                    </span>
-                  )}
                   {showCheckmark && isSelected && (
                     <MorphIcon icon={Check} size={14} className="text-[var(--blue)]" />
                   )}
