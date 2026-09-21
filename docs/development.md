@@ -1,6 +1,6 @@
 # Chạy scaffold local
 
-Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Hero flow và platform vẫn chưa hoàn chỉnh.
+Hiện có React nối API task/chat/approval, worker LangGraph và PostgreSQL. Flow chat nhiều lượt và human input/reply đã được nối xuyên suốt; xem [flow cơ bản](implementation/basic-conversation-flows.md). Routine và nested delegation xem [hướng dẫn test fixture](implementation/demo-fixture-testing.md). Hero flow với SharePoint/RAG thật và toàn platform vẫn chưa hoàn chỉnh.
 
 ## Môi trường
 
@@ -171,3 +171,9 @@ Xem [ADR 007](decisions/007-runtime-demo-config.md) và `.env.example`. Không c
 Restart API/worker sau khi đổi environment hoặc policy (policy được cache). `VITE_CAI_POLL_INTERVAL_MS`/`VITE_CAI_POLL_MAX_ATTEMPTS` đọc từ `.env` ở root repo; restart Vite/rebuild FE. Không đưa secret vào `VITE_*`. FE vẫn polling cho đến task SSE riêng.
 
 `npm run seed:demo` đọc users từ `configs/demo-users.json`; grant nằm trong `configs/policies/org-cai-demo.json`. Negative user tồn tại nhưng không có quyền. T04 config demo không thay việc kiểm membership/policy trong từng route. T05 và T01/T02 tiếp tục chờ quyết định.
+
+## Bổ sung hero flow — 21/09/2026
+
+Sau khi cập nhật branch: chạy `npm run db:migrate` đến migration `0007`, rồi restart API và worker. Không xóa DB/checkpoint để nâng cấp. Run cũ thiếu snapshot/context contract không được tự khôi phục bằng cấu hình mới; tạo request mới. FE cần worker/outbox dispatcher để nhận SSE; xem config stream trong `.env.example`. Thử demo trên desktop.
+
+Phạm vi code và giới hạn hiện hành: [week1-code-completion](implementation/week1-code-completion.md). Dataset do Project Lead cung cấp sau; không tự chỉnh fixtures để làm test nghiệp vụ pass.

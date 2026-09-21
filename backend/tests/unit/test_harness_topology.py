@@ -562,7 +562,7 @@ def test_graph_itself_ignores_decision_for_stale_revision():
 
 def test_specialist_has_no_path_to_dispatch_another_specialist():
     for graph in make_harness().specialist_graphs.values():
-        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "fail", "__end__"}
+        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "prepare_access", "await_access", "fail", "__end__"}
 
     def sharepoint_wants_help(_: ModelContext):
         return DelegateOutcome(

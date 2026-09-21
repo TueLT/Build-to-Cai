@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { HEALTH_OK, errorResponse, jsonResponse, stubFetch } from './test/apiStub';
@@ -44,6 +44,9 @@ const NOTIFICATIONS = {
 function defaultRoutes(url: string): Response | undefined {
   if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
   if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+  if (url.endsWith('/api/v1/stream')) return errorResponse(503, 'unavailable', 'Stream unavailable in this REST test');
+  if (url.endsWith('/tasks/task-001/detail')) return jsonResponse({ task: TASKS.items[0], canonical_payload: null, source_refs: [], proposal_id: null, proposal_revision: null });
+  if (url.endsWith('/tasks/task-001')) return jsonResponse(TASKS.items[0]);
   if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
   if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
   return undefined;
@@ -96,7 +99,7 @@ describe('Danh sách task lấy từ API', () => {
     const stub = stubFetch(defaultRoutes);
     render(<App />);
 
-    expect(await screen.findByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible());
 
     openTasksPage();
     expect(await screen.findByText('Tổng hợp số liệu tài xế không hoạt động')).toBeVisible();
@@ -136,8 +139,8 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    expect(await screen.findByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible();
-    expect(screen.getByText(/correlation_id/)).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/correlation_id/)).toBeVisible());
   });
 
   it('báo phụ thuộc chưa sẵn sàng khi API trả 503', async () => {
@@ -152,9 +155,7 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    expect(
-      await screen.findByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)
-    ).toBeVisible();
+    await waitFor(() => expect(screen.getByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)).toBeVisible());
   });
 });
 

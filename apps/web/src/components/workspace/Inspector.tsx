@@ -1,14 +1,17 @@
+import { TaskDetailPanel } from './TaskDetailPanel';
 import React, { useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MockDataBadge } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
-import { X, Clock } from 'lucide';
+import { X } from 'lucide';
+import { RoutinePanel } from './RoutinePanel';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 
 interface InspectorProps {
+  devUser: string;
+  onOpenConversation: (id: string) => void;
   /** Agent vẫn là dữ liệu mô phỏng: GET /api/v1/agents còn trả 501. */
   selectedAgent: Agent | null;
   /** Task từ danh sách thật (GET /api/v1/tasks). */
@@ -28,10 +31,8 @@ interface InspectorProps {
 export const Inspector: React.FC<InspectorProps> = ({
   selectedAgent,
   selectedTask,
-  taskDetail,
-  taskDetailLoading,
-  taskDetailError,
-  onReloadTaskDetail,
+  devUser,
+  onOpenConversation,
   onClose,
   onSelectAgent,
   onSelectTask,
@@ -45,58 +46,7 @@ export const Inspector: React.FC<InspectorProps> = ({
   }
 
   if (selectedTask) {
-    // Ưu tiên bản chi tiết vừa đọc lại; danh sách có thể đã cũ hơn một version.
-    const task = taskDetail && taskDetail.task_id === selectedTask.task_id ? taskDetail : selectedTask;
-    return (
-      <aside className="inspector">
-        <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
-          <div className="flex items-center gap-2">
-            <span className="mono text-xs font-semibold text-[var(--muted-foreground)]">
-              {task.task_id}
-            </span>
-            <span className={`status ${TASK_STATUS_TONE[task.status]}`}>
-              <span className="dot" />
-              <span>{TASK_STATUS_LABEL[task.status]}</span>
-            </span>
-          </div>
-          <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
-            <MorphIcon icon={X} size={16} />
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
-
-          {taskDetailLoading && <ApiLoading label="Đang đọc chi tiết task…" />}
-          {taskDetailError && <ApiErrorBanner error={taskDetailError} onRetry={onReloadTaskDetail} />}
-
-          <dl className="property-list text-xs">
-            <dt>Người giao</dt>
-            <dd className="mono">{task.requester_ref}</dd>
-
-            <dt>Người nhận</dt>
-            <dd className="mono">{task.assignee_ref}</dd>
-
-            <dt>Version</dt>
-            <dd className="mono">v{task.version}</dd>
-
-            <dt>Hội thoại</dt>
-            <dd className="mono">{task.conversation_id ?? '—'}</dd>
-
-            <dt>Task nguồn</dt>
-            <dd className="mono">{task.source_task_id ?? '—'}</dd>
-
-            <dt>Kết quả</dt>
-            <dd className="mono break-all">{task.result_ref ?? '—'}</dd>
-          </dl>
-
-          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed border-t border-[var(--border)] pt-3">
-            Contract TaskView chỉ có các field trên. Tiến độ từng bước, nguồn dẫn chứng và lịch sử
-            thao tác cần route khác (Spec 004 §3) nên chưa hiển thị được — không dựng số liệu thay thế.
-          </p>
-        </div>
-      </aside>
-    );
+    return <TaskDetailPanel key={`${devUser}:${selectedTask.task_id}`} taskId={selectedTask.task_id} devUser={devUser} onClose={onClose} />;
   }
 
   if (!selectedAgent) {
@@ -284,32 +234,7 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {activeTab === 'routines' && (
-        <div className="space-y-3 text-xs">
-          <MockDataBadge reason="GET /api/v1/routines chưa triển khai (501)." />
-          <p className="text-[var(--muted-foreground)]">
-            Lịch chạy tự động mô phỏng của {selectedAgent.name}.
-          </p>
-          {selectedAgent.routines.length > 0 ? (
-            selectedAgent.routines.map((routine, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)]"
-              >
-                <div>
-                  <strong className="block font-medium">{routine}</strong>
-                  <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1 mt-0.5">
-                    <MorphIcon icon={Clock} size={12} /> Hằng tuần · Asia/Ho_Chi_Minh
-                  </span>
-                </div>
-                <span className="badge green">Active</span>
-              </div>
-            ))
-          ) : (
-            <p className="text-xs text-[var(--muted-foreground)]">Không có routine.</p>
-          )}
-        </div>
-      )}
+      {activeTab === 'routines' && <RoutinePanel key={devUser} devUser={devUser} onOpenConversation={onOpenConversation} />}
     </aside>
   );
 };

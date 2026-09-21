@@ -56,6 +56,8 @@ cAI là platform cộng tác giữa con người và nhiều agent trong doanh n
 
 ### F05 — Agent registry và configuration
 
+- **Tuần 1, xác nhận 21/09:** tester cấu hình agent từ FE và chạy thử nhiều cấu hình; không chỉ sửa file/seed. Chi tiết lát cắt, quyền và acceptance xem [Spec 007](specs/007-week1-configuration.md). Tester sửa agent có sẵn và lưu/apply trực tiếp, không draft/approval config. Google Sheet do Project Lead quản lý riêng, không thuộc integration. Quyền tool/source và human approval nghiệp vụ giữ nguyên.
+
 - **Actor/hành vi:** người có quyền tạo/xem/sửa agent, role chuyên môn, instructions, skill/tool selections và access/memory settings.
 - **Dữ liệu/quyền:** config version có thể xác định lại; agent identity khác config version. Tool selection trong registry không thay tool catalog/schema và quyền thực thi.
 - **Kiểm chứng đề xuất:** run dùng đúng config đã chọn; thay config không âm thầm đổi context của run đang chạy; người không có quyền không sửa agent.

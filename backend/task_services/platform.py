@@ -25,6 +25,7 @@ from governance.auth.decision import Authorization
 from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.repository import FilePolicyRepository
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
+from persistence.audit import PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
 from persistence.queue import IdempotencyConflict, TurnQueue
@@ -119,6 +120,7 @@ class PlatformServices:
     ) -> None:
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
+        PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
         if decision.authorization is not Authorization.ALLOW:
             raise Denied(decision.reason_code.value)
 
@@ -195,6 +197,17 @@ class PlatformServices:
             statement = statement.limit(limit + 1)
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+        for row in rows:
+            try:
+                for source in row.get("source_refs") or []:
+                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
+            except Denied:
+                # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
+                row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+                row["content_ref"] = None
+                row["source_refs"] = []
+                if "attachment_refs" in row:
+                    row["attachment_refs"] = []
         return paginate(
             rows,
             limit=limit,
@@ -251,7 +264,7 @@ class PlatformServices:
             return False
         return True
 
-    def history_for_request(self, verified_user_id: str, *, request_id: str) -> list[dict[str, str]]:
+    def history_for_request(self, verified_user_id: str, *, request_id: str) -> list[dict[str, Any]]:
         """Lượt trước của cùng agent; loại message của request đang queued/phía sau.
 
         History là dữ liệu tham khảo, không phải quyền/instructions. Budget cấu hình riêng,
@@ -288,7 +301,7 @@ class PlatformServices:
                 continue
             if len(row.text) > budget:
                 break  # giữ nguyên message; không cắt giữa một chỉ dẫn/câu trả lời
-            selected.append({"author_ref": row.author_ref, "text": row.text})
+            selected.append({"author_ref": row.author_ref, "text": row.text, "source_refs": row.source_refs})
             budget -= len(row.text)
         return list(reversed(selected))
 
@@ -373,10 +386,10 @@ class PlatformServices:
         if replay is not None:
             return {"run_id": run_id, "wait_id": wait_id, "wait_revision": wait_revision,
                     "message_id": replay.message_id, "correlation_id": uuid.uuid4().hex}
-        # Endpoint này chỉ phục vụ input wait; approval có endpoint và binding riêng (Spec 004 §2).
-        if run["status"] != "waiting_human" or run["wait_reason"] != "input":
+        # Input/access là reply để retry, không thay approval hoặc tự cấp quyền.
+        if run["status"] != "waiting_human" or run["wait_reason"] not in {"input", "access"}:
             raise Conflict(
-                f"run không chờ input (status={run['status']}, wait_reason={run['wait_reason']})"
+                f"run không chờ reply (status={run['status']}, wait_reason={run['wait_reason']})"
             )
         if (run["wait_id"], run["wait_revision"]) != (wait_id, wait_revision):
             raise Conflict("wait_id/wait_revision không khớp wait hiện tại của run")
@@ -434,6 +447,14 @@ class PlatformServices:
             verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
         )
         self.authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
+        payload = (task.get("result_payload") or {}).get("handoff_payload")
+        if payload:
+            # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
+            source_ids = set(payload.get("source_refs", []))
+            for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
+                source_ids.update(item.get("source_refs", []))
+            for source_id in source_ids:
+                self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         return task
 
     # --- Approval và handoff ---
@@ -446,6 +467,12 @@ class PlatformServices:
             verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member"
         )
         self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
+        payload = proposal.get("payload") or {}
+        source_ids = set(payload.get("source_refs", []))
+        for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
+            source_ids.update(item.get("source_refs", []))
+        for source_id in source_ids:
+            self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         effect = self._effect_for(context.org_id, proposal_id)
         proposal["effect_ref"] = effect["effect_key"] if effect else None
         return proposal
@@ -536,10 +563,23 @@ class PlatformServices:
                 )
                 .order_by(notifications.c.sequence)
             ).all()
-        return [dict(row._mapping) for row in rows]
+        visible = []
+        for row in rows:
+            if row.kind == "task.assigned":
+                try:
+                    self._read_task(context, verified_user_id, row.target_ref)
+                except (Denied, NotFound):
+                    continue
+            visible.append(dict(row._mapping))
+        return visible
 
     def mark_notification_read(self, verified_user_id: str, *, notification_id: str) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
+        notification = self._row(notifications, notifications.c.notification_id == notification_id, org_id=context.org_id)
+        if notification["recipient_id"] != verified_user_id:
+            raise NotFound(notification_id)
+        if notification["kind"] == "task.assigned":
+            self._read_task(context, verified_user_id, notification["target_ref"])
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(notifications)
@@ -562,6 +602,8 @@ class PlatformServices:
                 ).one_or_none()
                 if row is None:
                     raise NotFound(notification_id)
+        if row.kind == "task.assigned":
+            self._read_task(context, verified_user_id, row.target_ref)
         return dict(row._mapping)
 
     # --- Setup demo ---
@@ -583,6 +625,10 @@ class PlatformServices:
         parent_scope = self.resolver.resolve_scope(parent_run.org_id, parent_run.scope_ref)
         if parent_scope is None:
             raise Denied("parent_scope_unresolved")
+        requester = self.viewer(parent_scope.initiator_user_id)
+        if requester.org_id != parent_run.org_id:
+            raise Denied("org_mismatch")
+        self.authorize(requester, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         entries = narrow_scope_entries(
             parent_scope, self._policies.current_policy(parent_run.org_id), agent_id=target_agent_id
         )

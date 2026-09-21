@@ -24,6 +24,10 @@ Khi đọc: ADR này → Spec 002–007 hiện hành → checklist todo. Hai rev
 | D10 | Dedupe POST bằng Idempotency-Key, bỏ client_message_id; API discovery conversation/task và mark-read notification | Không hardcode conversation ID; API routes/field cụ thể ở Spec 004 |
 | D11 | REST xuất FastAPI OpenAPI; SSE event xuất Pydantic JSON Schema riêng; FE generate types | Không dùng app.webhooks cho SSE. Công cụ event typegen cụ thể chưa chọn |
 
+## Cập nhật D05 — 21/09/2026
+
+Project Lead cho tester sửa config agent có sẵn và lưu/apply trực tiếp trong môi trường demo tuần 1; không draft/approval config. Cấu hình chuẩn quản lý trên Google Sheet riêng, không yêu cầu integration/sync. Thay phần approval config của D05; giữ version pinning, validation, audit, quyền tool/source và human approval nghiệp vụ. Xem Spec 007.
+
 ## Ranh giới và phần mở
 
 - Chấp nhận thêm outbox/replay và API handoff vào tuần 1; không thêm event sourcing toàn hệ thống, Kafka/Redis hoặc service mới.

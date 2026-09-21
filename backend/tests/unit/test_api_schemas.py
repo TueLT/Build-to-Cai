@@ -54,8 +54,8 @@ VALID_COMMANDS = [
         {
             "agent_id": "agt_1",
             "task_content": "đọc tin",
-            "schedule": "unpinned",
-            "timezone": "unpinned",
+            "schedule": "09:00",
+            "timezone": "Asia/Ho_Chi_Minh",
             "enabled": True,
         },
     ),

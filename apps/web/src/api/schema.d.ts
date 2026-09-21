@@ -74,6 +74,10 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/demo/headline": {
+    /** Get Headline Fixture */
+    get: operations["get_headline_fixture"];
+  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -121,6 +125,10 @@ export interface paths {
      */
     post: operations["post_run_reply"];
   };
+  "/api/v1/sources/{source_id}": {
+    /** Get Source Content */
+    get: operations["get_source_content"];
+  };
   "/api/v1/stream": {
     /**
      * Open Stream
@@ -141,6 +149,10 @@ export interface paths {
   "/api/v1/tasks/{task_id}": {
     /** Get Task */
     get: operations["get_task"];
+  };
+  "/api/v1/tasks/{task_id}/detail": {
+    /** Get Task Detail */
+    get: operations["get_task_detail"];
   };
 }
 
@@ -454,6 +466,37 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
+    /** HandoffPayload */
+    HandoffPayload: {
+      /** Assignee User Id */
+      assignee_user_id: string;
+      /**
+       * Hypotheses
+       * @default []
+       */
+      hypotheses?: components["schemas"]["Hypothesis"][];
+      /**
+       * Limitations
+       * @default []
+       */
+      limitations?: string[];
+      /**
+       * Observations
+       * @default []
+       */
+      observations?: components["schemas"]["Observation"][];
+      /** Requested Followup */
+      requested_followup: string;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: string[];
+      /** Summary */
+      summary: string;
+      /** Title */
+      title: string;
+    };
     /**
      * HandoffStatus
      * @description Spec 004 §3, Spec 003 §5, ADR 004 D03.
@@ -478,6 +521,21 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** HeadlineView */
+    HeadlineView: {
+      /** Body */
+      body: string;
+      /** Content Hash */
+      content_hash: string;
+      /** Source Id */
+      source_id: string;
+      /** Synthetic */
+      synthetic: boolean;
+      /** Title */
+      title: string;
+      /** Version */
+      version: string;
+    };
     /** HealthResponse */
     HealthResponse: {
       /**
@@ -492,6 +550,23 @@ export interface components {
        * @constant
        */
       status?: "ok";
+    };
+    /**
+     * Hypothesis
+     * @description Giả thuyết: ghi cơ sở và phần cần xác minh, không phải ground truth.
+     */
+    Hypothesis: {
+      /** Basis */
+      basis: string;
+      /** Needs Verification */
+      needs_verification: string;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: string[];
+      /** Statement */
+      statement: string;
     };
     /**
      * Message
@@ -550,6 +625,20 @@ export interface components {
       summary: string;
       /** Target Ref */
       target_ref: string;
+    };
+    /**
+     * Observation
+     * @description Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.
+     */
+    Observation: {
+      /** Formula Ref */
+      formula_ref?: string | null;
+      /** Metric Id */
+      metric_id?: string | null;
+      /** Source Refs */
+      source_refs: string[];
+      /** Statement */
+      statement: string;
     };
     /**
      * PostMessageCommand
@@ -626,6 +715,8 @@ export interface components {
      * @description Chạy thử có trigger identity riêng, không giả scheduled occurrence.
      */
     RoutineTriggerReceipt: {
+      /** Conversation Id */
+      conversation_id?: string | null;
       /** Correlation Id */
       correlation_id: string;
       /** Request Id */
@@ -641,12 +732,16 @@ export interface components {
     RoutineView: {
       /** Agent Id */
       agent_id: string;
+      /** Conversation Id */
+      conversation_id?: string | null;
       /** Creator Ref */
       creator_ref: string;
       /** Enabled */
       enabled: boolean;
       /** Last Occurrence At */
       last_occurrence_at?: string | null;
+      /** Last Occurrence Status */
+      last_occurrence_status?: string | null;
       /** Last Run Id */
       last_run_id?: string | null;
       /** Next Scheduled At */
@@ -715,6 +810,25 @@ export interface components {
       /** Site Id */
       site_id: string;
     };
+    /** SourceContentView */
+    SourceContentView: {
+      /** Body */
+      body: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "metrics" | "knowledge";
+      /** Passage Locator */
+      passage_locator: string | null;
+      /** Rows */
+      rows: {
+          [key: string]: unknown;
+        }[];
+      source_ref: components["schemas"]["SourceRef"];
+      /** Title */
+      title: string;
+    };
     /**
      * SourceProvider
      * @description Spec 006 §2 SourceRef.provider.
@@ -743,6 +857,17 @@ export interface components {
       source_version: string;
       /** Synthetic */
       synthetic: boolean;
+    };
+    /** TaskDetailView */
+    TaskDetailView: {
+      canonical_payload: components["schemas"]["HandoffPayload"] | null;
+      /** Proposal Id */
+      proposal_id: string | null;
+      /** Proposal Revision */
+      proposal_revision: number | null;
+      /** Source Refs */
+      source_refs: components["schemas"]["SourceRef"][];
+      task: components["schemas"]["TaskView"];
     };
     /** TaskPage */
     TaskPage: {
@@ -1512,6 +1637,31 @@ export interface operations {
       };
     };
   };
+  /** Get Headline Fixture */
+  get_headline_fixture: {
+    parameters: {
+      query?: {
+        expected_hash?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["HeadlineView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   /**
    * List Notifications
    * @description Recipient resolve từ identity, không nhận từ query.
@@ -1692,6 +1842,9 @@ export interface operations {
         cursor?: string | null;
         limit?: number | null;
       };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
     };
     responses: {
       /** @description Successful Response */
@@ -1737,6 +1890,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
     };
     requestBody: {
@@ -1792,6 +1946,9 @@ export interface operations {
   /** Get Routine */
   get_routine: {
     parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
       path: {
         routine_id: string;
       };
@@ -1840,6 +1997,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         routine_id: string;
@@ -1900,6 +2058,7 @@ export interface operations {
     parameters: {
       header: {
         "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
       };
       path: {
         routine_id: string;
@@ -2065,6 +2224,64 @@ export interface operations {
       };
     };
   };
+  /** Get Source Content */
+  get_source_content: {
+    parameters: {
+      query: {
+        expected_hash: string;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        source_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SourceContentView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /**
    * Open Stream
    * @description Một SSE stream theo viewer; cursor reconnect gửi qua header.
@@ -2221,6 +2438,61 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Get Task Detail */
+  get_task_detail: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        task_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TaskDetailView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
