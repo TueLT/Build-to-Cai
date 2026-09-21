@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from domain.canonical import canonical_json
 
@@ -35,6 +35,19 @@ class AgentConfig(BaseModel):
     delegate_agent_ids: tuple[str, ...] = ()
     supervisor_agent_id: str | None = None
     instructions: str = Field(min_length=1)
+    description: str = ""
+    tool_ids: tuple[str, ...] | None = None
+    skill_ids: tuple[str, ...] = ()
+    config_revision: int = 0
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        value = handler(self)
+        # Giữ digest của snapshot cũ trước khi thêm các field editor.
+        for field in ("description", "tool_ids", "skill_ids", "config_revision"):
+            if field not in self.model_fields_set:
+                value.pop(field, None)
+        return value
 
     @property
     def config_version(self) -> str:

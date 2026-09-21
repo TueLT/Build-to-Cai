@@ -257,6 +257,7 @@ function RunTree({ run, runs, onOpenApproval, ancestors = [] }: {
     <div className="flex items-center gap-2 flex-wrap">
       <span className="font-medium break-all">{run.agent_ref}</span>
       <span className={`status ${RUN_STATUS_TONE[run.status]}`}><span className="dot" />{RUN_STATUS_LABEL[run.status]}</span>
+      {run.config_version && <span className="text-xs break-all" title={run.config_version}>Config {run.agent_config_revision != null ? `v${run.agent_config_revision} · ` : ''}{run.config_version.slice(0, 12)}</span>}
       {run.wait_reason && <span>({WAIT_REASON_LABEL[run.wait_reason]})</span>}
       {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id &&
         <button type="button" onClick={() => onOpenApproval(run.proposal_id!)} className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5">
