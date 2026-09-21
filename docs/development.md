@@ -147,17 +147,18 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/conversations/
 ```
 
 Worker sẽ chạy coordinator, giao việc hai specialist, rồi dừng ở `waiting_human`. Đọc approval qua
-`GET /api/v1/approvals/<run_id>:proposal`, duyệt bằng `POST .../decisions`, sau đó worker tạo task
+`GET /api/v1/approvals/{proposal_id}` với ID từ RunView/notification, duyệt bằng `POST .../decisions`, sau đó worker tạo task
 và notification cho `user-nhan-luc`.
 
 ## Phần chưa triển khai
 
-UI library/router chưa chọn; FE mới có trang kiểm tra health. Backend đã có schema, store PostgreSQL,
-queue FIFO, outbox (ghi), checkpoint bền, policy nối vào API, worker chạy nền và **gọi model thật**.
-Chưa có: SSO thật, SSE/outbox dispatcher, SharePoint connector và RAG thật, skill synthesis,
-UI cấu hình agent/routine, eval. Các folder tương ứng được giữ lại cho team; không thêm implementation giả.
+FE đã nối chat/history, human reply/resume, approval, task và notification. Backend có PostgreSQL,
+queue FIFO, outbox dispatcher, SSE server, checkpoint, policy, worker và **gọi model thật**.
+Xem [chat/human input](implementation/basic-conversation-flows.md) và [approval/handoff](implementation/approval-handoff-flow.md).
+Chưa hoàn tất: SSO thật, SSE FE, audit DB, routine/headline, SharePoint connector và RAG thật,
+skill synthesis, UI cấu hình agent/routine và bộ eval đầy đủ.
 
-CI chạy build và test, không lint/format. Required checks/branch protection là cấu hình riêng trên GitHub, chưa được tự bật bởi file workflow.
+Theo quyết định 21/09: ưu tiên CD/redeploy, không đầu tư thêm CI ở giai đoạn này. Workflow hiện có chưa bị xóa; vẫn chạy kiểm chứng cục bộ cho flow thay đổi. CD chờ chốt provider/môi trường, chưa tự cấu hình deployment.
 
 ## File đưa vào Git
 

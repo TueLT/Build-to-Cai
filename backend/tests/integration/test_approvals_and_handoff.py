@@ -11,7 +11,7 @@ from governance.approvals.records import DispatchIntent, ProposalStatus
 from harness.runtime.types import HandoffPayload, HandoffRequest
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.handoff import GateVerdict, PgHandoffPort
-from persistence.schema import execution_scopes, notifications, outbox_events, principals, receipts, runs, tasks
+from persistence.schema import execution_scopes, notifications, outbox_events, principals, proposals, receipts, runs, tasks
 
 NOW = datetime.now(UTC)
 PAYLOAD = HandoffPayload(
@@ -145,13 +145,13 @@ def test_handoff_commits_everything_once(engine, org, run_id, people):
     again = port.create_hr_handoff(handoff_request(run_id, people))
 
     assert first.status == "succeeded" and again == first
-    assert counts(engine, org) == (1, 1, 1)
+    assert counts(engine, org) == (1, 2, 1)  # một approval notification + một HR notification
     with engine.connect() as conn:
         types = sorted(
             conn.execute(select(outbox_events.c.event_type).where(outbox_events.c.org_id == org)).scalars()
         )
         task = conn.execute(select(tasks).where(tasks.c.task_id == first.task_ref)).one()
-    assert types == ["handoff.status_changed", "notification.created", "task.created"]
+    assert types == ["approval.requested", "handoff.status_changed", "notification.created", "notification.created", "task.created"]
     assert task.status == "open" and task.assignee_ref == people["hr"]  # task HR giữ open (P01.4)
 
 
@@ -171,7 +171,7 @@ def test_concurrent_handoffs_create_one_task(engine, org, run_id, people):
         thread.join()
     assert len(results) == 6
     assert len({r.task_ref for r in results}) == 1
-    assert counts(engine, org) == (1, 1, 1)
+    assert counts(engine, org) == (1, 2, 1)
 
 
 def test_gate_failure_creates_nothing_then_succeeds_after_access_granted(engine, org, run_id, people):
@@ -184,12 +184,12 @@ def test_gate_failure_creates_nothing_then_succeeds_after_access_granted(engine,
     port = PgHandoffPort(engine, gates=gates)
     blocked = port.create_hr_handoff(handoff_request(run_id, people))
     assert blocked.status == "waiting_access" and blocked.task_ref is None
-    assert counts(engine, org) == (0, 0, 0)
+    assert counts(engine, org) == (0, 1, 0)  # chỉ notification cho approver, chưa có HR effect
 
     access["granted"] = True
     done = port.create_hr_handoff(handoff_request(run_id, people))
     assert done.status == "succeeded" and done.handoff_id == blocked.handoff_id
-    assert counts(engine, org) == (1, 1, 1)
+    assert counts(engine, org) == (1, 2, 1)
 
 
 def test_handoff_rolls_back_when_gate_raises(engine, org, run_id, people):
@@ -201,4 +201,41 @@ def test_handoff_rolls_back_when_gate_raises(engine, org, run_id, people):
     port = PgHandoffPort(engine, gates=exploding)
     with pytest.raises(RuntimeError):
         port.create_hr_handoff(handoff_request(run_id, people))
-    assert counts(engine, org) == (0, 0, 0)
+    assert counts(engine, org) == (0, 1, 0)
+
+
+def test_proposal_replay_and_revision_notify_only_approver(engine, org, run_id, people):
+    store = PgApprovalStore(engine)
+    first = make_proposal(store, org, run_id, people)
+    make_proposal(store, org, run_id, people)
+    make_proposal(store, org, run_id, people, revision=2)
+    with engine.connect() as conn:
+        rows = conn.execute(select(notifications).where(notifications.c.org_id == org)
+                            .order_by(notifications.c.sequence)).all()
+    assert len(rows) == 2
+    assert [row.sequence for row in rows] == [1, 2]
+    assert all(row.recipient_id == people['ops'] and row.target_ref == first.proposal_id for row in rows)
+    assert all(row.kind == 'approval.requested' for row in rows)
+    assert '2' in rows[1].summary
+
+
+def test_notification_failure_rolls_back_proposal(engine, org, run_id, people, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError('outbox unavailable')
+    monkeypatch.setattr('persistence.approvals.append_event', fail)
+    with pytest.raises(RuntimeError):
+        make_proposal(PgApprovalStore(engine), org, run_id, people)
+    with engine.connect() as conn:
+        assert conn.execute(select(proposals).where(proposals.c.run_id == run_id)).first() is None
+        assert conn.execute(select(notifications).where(notifications.c.org_id == org)).first() is None
+
+
+def test_expired_proposal_cannot_be_decided(engine, org, run_id, people):
+    from sqlalchemy import update
+    store = PgApprovalStore(engine)
+    proposal = make_proposal(store, org, run_id, people)
+    with engine.begin() as conn:
+        conn.execute(update(proposals).where(proposals.c.proposal_id == proposal.proposal_id)
+                     .values(expires_at=NOW - timedelta(hours=1)))
+    with pytest.raises(ApprovalConflict):
+        store.append_decision(org, proposal.proposal_id, 1, people['ops'], 'approve', proposal.version)

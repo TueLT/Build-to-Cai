@@ -170,7 +170,10 @@ def test_hero_flow_over_http(client, worker, engine):
     assert len(run["child_refs"]) == 2
 
     # 3. Người duyệt đọc đúng nội dung sẽ được thực hiện.
-    proposal_id = f"{processed.run_id}:proposal"
+    proposal_id = run['proposal_id']
+    pending_notifications = client.get('/api/v1/notifications', headers=as_user(OPS)).json()['items']
+    assert any(n['kind'] == 'approval.requested' and n['target_ref'] == proposal_id for n in pending_notifications)
+    assert client.get('/api/v1/notifications', headers=as_user(HR)).json()['items'] == []
     approval = client.get(f"/api/v1/approvals/{proposal_id}", headers=as_user(OPS))
     assert approval.status_code == 200
     approval_body = approval.json()
@@ -205,7 +208,8 @@ def test_hero_flow_over_http(client, worker, engine):
     assert hr_task.status_code == 200 and hr_task.json()["status"] == "open"
     hr_notifications = client.get("/api/v1/notifications", headers=as_user(HR)).json()["items"]
     assert [item["target_ref"] for item in hr_notifications] == [handoff["task_ref"]]
-    assert client.get("/api/v1/notifications", headers=as_user(OPS)).json()["items"] == []
+    assert all(n['kind'] == 'approval.requested' for n in
+               client.get('/api/v1/notifications', headers=as_user(OPS)).json()['items'])
 
     # Vận hành là requester của task nhưng không có grant đọc việc của HR.
     assert client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=as_user(OPS)).status_code == 403
