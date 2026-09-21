@@ -166,11 +166,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       <div className="w-full max-w-5xl flex flex-col space-y-2.5 pt-1">
         <form
           onSubmit={handleSubmit}
-          className="w-full rounded-2xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] shadow-md p-2 sm:p-2.5 flex items-center gap-2 focus-within:ring-2 focus-within:ring-blue-500/40 transition-all"
+          className="w-full rounded-[28px] border border-[var(--border)] bg-[var(--card)] shadow-xs p-2 pl-4 flex items-center gap-2 transition-colors focus-within:border-[var(--foreground)]/25"
         >
-          <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 flex items-center justify-center flex-none">
+          <span className="flex h-8 w-8 flex-none items-center justify-center text-[var(--muted-foreground)]">
             <MorphIcon icon={MessageSquare} size={16} />
-          </div>
+          </span>
 
           <input
             id="workspace-chat-prompt"
@@ -178,15 +178,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             onChange={(event) => setPromptText(event.target.value)}
             aria-label="Nội dung giao việc"
             placeholder="Nhập yêu cầu…"
-            className="text-sm flex-1 bg-transparent border-none outline-none py-1.5 px-2 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
+            className="text-sm flex-1 bg-transparent border-none outline-none py-1.5 px-1 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
 
           <button
             type="submit"
             disabled={!promptText.trim() || sending}
-            className="btn primary !rounded-xl !h-9 !px-4 text-xs flex items-center gap-1.5 flex-none font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex h-9 flex-none items-center gap-1.5 rounded-full bg-[var(--foreground)] px-4 text-xs font-semibold text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <span>{sending ? 'Đang gửi…' : 'Giao việc / Gửi lệnh'}</span>
+            <span>{sending ? 'Đang gửi…' : 'Giao việc'}</span>
             <MorphIcon icon={Send} size={13} />
           </button>
         </form>
