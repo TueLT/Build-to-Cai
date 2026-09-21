@@ -51,16 +51,24 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ agents, onSelectAgent })
     .map((key) => ({ key, agents: filteredAgents.filter((a) => getTierGroupKey(a) === key) }))
     .filter((group) => group.agents.length > 0);
 
+  // Đại diện 3 tầng cho cụm mascot ở header — lấy agent thật đầu tiên của mỗi tầng, không bịa nhân vật.
+  const tierRepresentatives = ['1', '2', '3']
+    .map((key) => agents.find((a) => getTierGroupKey(a) === key))
+    .filter((a): a is Agent => Boolean(a));
+
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="page-head flex items-start justify-between">
+      <div className="page-head flex items-start gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Đội ngũ Agent</h1>
-          <p className="text-base text-[var(--muted-foreground)] mt-1.5">
-            Danh sách các "nhân viên ảo" đang làm việc trong hệ thống — mỗi agent đảm nhận một vai
-            trò riêng (ví dụ: phân tích dữ liệu, gửi thông báo, kiểm tra chất lượng...). Bấm vào
-            một agent để xem chi tiết công việc và quyền hạn.
+          <p className="text-base text-[var(--muted-foreground)] mt-1.5 max-w-2xl">
+            Danh sách các "nhân viên ảo" đang làm việc trong hệ thống, chia theo 3 tầng tổ chức —
+            mỗi agent đảm nhận một vai trò riêng như{' '}
+            <span className="badge blue">phân tích dữ liệu</span>{' '}
+            <span className="badge purple">gửi thông báo</span>{' '}
+            <span className="badge amber">kiểm tra chất lượng</span>. Bấm vào một agent để xem chi
+            tiết công việc và quyền hạn.
           </p>
         </div>
       </div>
@@ -77,8 +85,8 @@ export const AgentsView: React.FC<AgentsViewProps> = ({ agents, onSelectAgent })
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <span className="text-sm text-[var(--muted-foreground)]">
-          Hiển thị {filteredAgents.length}/{agents.length} agent
+        <span className="text-sm font-medium text-[var(--blue)] bg-[var(--blue-soft)] rounded-full px-2.5 py-1">
+          {filteredAgents.length}/{agents.length} agent
         </span>
       </div>
 
