@@ -11,7 +11,7 @@ test('gác trước workspace, giữ phiên qua reload và đăng xuất đượ
   await expect(page.getByRole('status')).toHaveCount(0);
 
   await page.getByLabel('Tên đăng nhập').fill('user-van-hanh');
-  await page.getByLabel('Mật khẩu').fill(MAT_KHAU);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(MAT_KHAU);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
   await expect(page.getByRole('status')).toContainText('API sẵn sàng');
@@ -27,7 +27,7 @@ test('từ chối tên đăng nhập không thuộc danh tính demo', async ({ p
   await page.goto('/');
 
   await page.getByLabel('Tên đăng nhập').fill('khong-ton-tai');
-  await page.getByLabel('Mật khẩu').fill(MAT_KHAU);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(MAT_KHAU);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
   await expect(page.getByRole('alert')).toContainText('Tên đăng nhập hoặc mật khẩu không đúng');
