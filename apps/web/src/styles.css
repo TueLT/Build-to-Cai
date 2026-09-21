@@ -32,6 +32,7 @@
   --red: #b42318;
   --red-soft: #fff1ef;
   --connector: #b1b5bc;
+  --brand-chip: oklch(.205 0 0);
 
   --radius: .5rem;
   --radius-sm: calc(var(--radius) * .6);
@@ -94,6 +95,7 @@
   --red: #fda29b;
   --red-soft: #452623;
   --connector: #676b73;
+  --brand-chip: oklch(.23 0 0);
   --ring: #91b6ff;
   --backdrop: rgb(0 0 0 / .6);
 }
@@ -474,4 +476,27 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
+}
+
+/* --- Màn đăng nhập demo (SPEC 008) --- */
+.login-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s6);
+  background: var(--background);
+}
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  padding: var(--s8) var(--s6);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow);
+}
+.btn.block {
+  width: 100%;
+  height: 38px;
 }
