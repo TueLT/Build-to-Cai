@@ -1,7 +1,7 @@
 # SPEC 008 — Màn đăng nhập demo (UI-only)
 
 - Trạng thái: Draft
-- Issue/PR: bổ sung liên kết khi mở PR
+- Issue/PR: [PR #22 → dev_fe](https://github.com/HoangPhong210703/vsf-cAI-prj/pull/22)
 - Owner và nhóm phối hợp: FE; cần Project Lead xác nhận phạm vi
 - Người/ngày phê duyệt: chưa có
 
