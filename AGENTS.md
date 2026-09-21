@@ -2,6 +2,8 @@
 
 ## Config agent cho tester — 21/09/2026
 
+Implementation mới: docs/implementation/agent-config-editor.md. Migration 0008, FE/API lưu trực tiếp, DB effective registry và runtime snapshot đã có; không còn 501 cho config agent. Skill catalog hiện trống, model_ref seed cùng trỏ một model, direct tools chỉ hỗ trợ leaf specialist. Đọc doc này thay ghi chú config UI chưa xong ở các entry lịch sử; không coi các màn mock khác đã nối registry.
+
 Project Lead xác nhận config agent từ FE để tester thử nhiều cấu hình thuộc deliverable tuần 1. Đọc bổ sung trong docs/specs/007-week1-configuration.md; không trì hoãn feature chỉ vì hero flow đã chạy. Đã chốt sửa agent có sẵn, không cần clone; instructions, model, role/delegation, skills và tools trong catalog được phép. Tester được lưu/apply trực tiếp config trong môi trường demo, không draft/approval config. Project Lead quản lý cấu hình chuẩn trên Google Sheet riêng; không tự tích hợp Sheet. Giữ validation/version/audit và quyền tool/source; approval nghiệp vụ không thay đổi. Đây là cập nhật scope, chưa phải bằng chứng UI/API đã triển khai.
 
 ## Ưu tiên delivery — 21/09/2026

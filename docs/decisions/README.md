@@ -5,7 +5,7 @@
 | ADR | Nội dung | Quyết định trong trao đổi | Trạng thái tài liệu |
 | --- | --- | --- | --- |
 | [001](001-core-stack.md) | Stack lõi | Đã xác nhận | Proposed — chờ duyệt |
-| [002](002-sharepoint-rag.md) | SharePoint làm demo source cho RAG | Đã xác nhận | Proposed — chờ duyệt |
+| [002](002-sharepoint-rag.md) | SharePoint làm demo source cho RAG | Đã xác nhận | **Superseded** bởi [ADR 008](008-google-workspace-demo-source.md) |
 | [003](003-templates-and-skills.md) | Versioned template và skill synthesis | Đã xác nhận | Proposed — chờ duyệt |
 | [008](008-typography-system.md) | Hệ thống typography frontend (Inter + JetBrains Mono, self-host) | Chưa xác nhận với Project Lead | Proposed — chờ duyệt |
 
@@ -32,3 +32,4 @@ Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý
 - Các phần chưa chọn vẫn ở todo T01–T10/P01.6; việc duyệt hướng không tự duyệt physical schema/matrix/parameter hay thay team-lead review.
 
 - [ADR 007 — Config runtime/demo](007-runtime-demo-config.md): T08 qua environment, T04 demo users/grants; T05 và T01/T02 vẫn pending.
+- [ADR 008 — Google thay SharePoint làm demo source](008-google-workspace-demo-source.md): Accepted 21/09; Drive/Docs làm KB, Sheets làm bảng số liệu, supersede ADR 002, F22 đổi chủ thể, `SourceRef.provider` thêm `"google"`. Scope OAuth, giá trị T06, cách xử lý lệch quyền và hạn 7 ngày của refresh token còn mở; F23 pause.

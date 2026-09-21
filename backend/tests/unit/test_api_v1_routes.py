@@ -65,7 +65,7 @@ MUTATIONS = [
             "name": "Agent",
             "description": "",
             "role": "r",
-            "instructions": "", "model_ref": "model-test-1",
+            "instructions": "test instructions", "model_ref": "model-test-1",
             "skill_ids": [],
             "tool_ids": [],
             "delegation_role": "specialist",
@@ -96,6 +96,10 @@ MUTATIONS = [
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
 IMPLEMENTED = {
+    ("get", "/api/v1/agents"),
+    ("get", "/api/v1/agents/{agent_id}/configuration"),
+    ("post", "/api/v1/agents/{agent_id}/configuration-revisions"),
+    ("post", "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply"),
     ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),

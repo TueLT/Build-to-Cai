@@ -39,6 +39,7 @@ from persistence.schema import (
     proposals,
     receipts,
     runs,
+    run_config_snapshots,
     tasks,
     turn_requests,
 )
@@ -345,6 +346,11 @@ class PlatformServices:
                 select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id)
             ).scalars()
             run["child_refs"] = list(children)
+            bundle = conn.execute(select(run_config_snapshots.c.snapshot).where(
+                run_config_snapshots.c.org_id == context.org_id,
+                run_config_snapshots.c.run_id == run_id)).scalar_one_or_none()
+            run["agent_config_revision"] = next((a.get("config_revision", 0) for a in
+                (bundle or {}).get("agents", []) if a["agent_id"] == run["agent_id"]), None)
         return run
 
     def reply_to_run(

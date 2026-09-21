@@ -3,6 +3,7 @@ import {
   SCHEMES,
   PALETTE,
   GRID,
+  CHARACTER_CENTER_COL,
   frameRows,
   getFrameBBox,
   MascotSchemeName,
@@ -57,8 +58,9 @@ export const PixelMascotSvgNode: React.FC<PixelMascotSvgNodeProps> = ({
     }
   });
 
-  const spriteW = GRID.w * scale;
-  const leftX = cx !== undefined ? cx - spriteW / 2 : 0;
+  // Neo theo cột trung tâm của đầu/thân (không đổi giữa các frame), không dùng GRID.w/2 — xem
+  // ghi chú ở CHARACTER_CENTER_COL trong lib/mascotSprites.ts.
+  const leftX = cx !== undefined ? cx - CHARACTER_CENTER_COL * scale : 0;
   const posY = topY !== undefined ? topY : 0;
 
   return (

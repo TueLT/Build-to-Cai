@@ -63,44 +63,6 @@ beforeEach(() => {
   window.localStorage.setItem(SESSION_STORAGE_KEY, 'user-van-hanh');
 });
 
-describe('Kết nối API', () => {
-  it('hiển thị trạng thái chờ khi request chưa hoàn tất', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    render(<App />);
-    expect(screen.getByRole('status')).toHaveTextContent('Đang kiểm tra API');
-  });
-
-  it('hiển thị thành công khi API trả đúng health response', async () => {
-    stubFetch(defaultRoutes);
-    render(<App />);
-    expect(await screen.findByText('API sẵn sàng')).toBeVisible();
-  });
-
-  it('cho phép thử lại sau lỗi HTTP', async () => {
-    let healthCalls = 0;
-    const stub = stubFetch((url) => {
-      if (url.endsWith('/api/health')) {
-        healthCalls += 1;
-        return healthCalls === 1 ? new Response(null, { status: 503 }) : jsonResponse(HEALTH_OK);
-      }
-      return defaultRoutes(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Thử lại' }));
-    expect(await screen.findByText('API sẵn sàng')).toBeVisible();
-    expect(stub.callsTo('/api/health')).toHaveLength(2);
-  });
-
-  it('không coi response sai contract là kết nối thành công', async () => {
-    stubFetch((url) => {
-      if (url.endsWith('/api/health')) return jsonResponse({ status: 'ok' });
-      return defaultRoutes(url);
-    });
-    render(<App />);
-    expect(await screen.findByText('Không kết nối được API')).toBeVisible();
-  });
-});
-
 describe('Danh sách task lấy từ API', () => {
   it('hiển thị task thật từ payload GET /api/v1/tasks', async () => {
     const stub = stubFetch(defaultRoutes);
@@ -222,16 +184,15 @@ describe('Gate đăng nhập', () => {
     fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'abcdef' } });
     fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-    expect(await screen.findByText('API sẵn sàng')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Đăng xuất' })).toBeVisible();
     expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-van-hanh');
   });
 
   it('đăng xuất đưa về màn đăng nhập và xóa phiên', async () => {
     stubFetch(defaultRoutes);
     render(<App />);
-    await screen.findByText('API sẵn sàng');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
 
     expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
     expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();

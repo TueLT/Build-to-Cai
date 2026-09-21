@@ -41,7 +41,7 @@ VALID_COMMANDS = [
             "name": "Agent 1",
             "description": "",
             "role": "analyst",
-            "instructions": "",
+            "instructions": "Valid instructions",
             "model_ref": "model-test-1",
             "skill_ids": [],
             "tool_ids": [],

@@ -38,13 +38,6 @@ export const en: Translations = {
       settings: 'Settings & Governance',
     },
   },
-  health: {
-    checking: 'Checking API…',
-    ready: 'API ready',
-    failed: 'Cannot connect to API',
-    retry: 'Retry',
-    systemStatus: 'System Status',
-  },
   conversation: {
     placeholder: 'Ask anything or request metrics analysis (e.g. "Show me sales dynamics chart")…',
     send: 'Send',

@@ -1,0 +1,147 @@
+{
+  "version": "2026-09-21.1",
+  "source_id": "fixture-danh-muc-tham-chieu",
+  "synthetic": true,
+  "purpose": "D07 — Danh mục tham chiếu chung để các nguồn fixture khớp nhau: mã khu vực, cửa sổ ngày, mã trạng thái, metric, source ID/version. TOÀN BỘ LÀ MÔ PHỎNG; timezone đã chốt Asia/Ho_Chi_Minh, các mapping còn lại chờ Project Lead chốt. File này do evals/harness/reference_check.py đối chiếu với các file fixture; sửa file nguồn phải sửa ở đây cùng lúc.",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "date_windows": {
+    "baseline": {
+      "label": "Mức nền tham chiếu (D03)",
+      "start": "2026-09-01",
+      "end": "2026-09-13",
+      "note": "13 ngày đầu tháng, gồm hai cuối tuần; chưa được duyệt là baseline chính thức."
+    },
+    "current": {
+      "label": "Tuần quan sát",
+      "start": "2026-09-14",
+      "end": "2026-09-18",
+      "note": "Bảng metrics.json chỉ có dữ liệu đến 2026-09-18; hỏi sau mốc này tool trả no_data."
+    },
+    "anomaly_days": {
+      "label": "Ngày tăng đột biến tại khu-vuc-a",
+      "dates": ["2026-09-17", "2026-09-18"],
+      "note": "Nhãn 'đột biến' chỉ là mô tả trong kịch bản demo; ngưỡng anomaly chưa được duyệt (T01). Hai ngày này là thứ Năm và thứ Sáu, không phải cuối tuần."
+    }
+  },
+  "regions": [
+    {
+      "region_id": "khu-vuc-a",
+      "display_name": "Khu vực A (mô phỏng)",
+      "data_status": "co-du-lieu",
+      "note": "Khu vực trung tâm; nơi xảy ra đột biến 17–18/09 và mưa ngập trong bản tin thời tiết."
+    },
+    {
+      "region_id": "khu-vuc-b",
+      "display_name": "Khu vực B (mô phỏng)",
+      "data_status": "co-du-lieu",
+      "note": "Khu vực đối chứng; không đột biến, mưa nhẹ không ngập."
+    },
+    {
+      "region_id": "khu-vuc-c",
+      "display_name": "Khu vực C (mô phỏng, mới triển khai)",
+      "data_status": "chua-bao-cao",
+      "note": "Chỉ có số tài xế đăng ký hiệu lực; chưa báo cáo dữ liệu hoạt động — dùng để kiểm no_data."
+    }
+  ],
+  "driver_statuses": [
+    {
+      "status_id": "hoat_dong",
+      "metric_id": "tai_xe_hoat_dong",
+      "meaning": "Có ít nhất một chuyến hoàn thành trong ngày; đếm theo lượt tài xế-ngày."
+    },
+    {
+      "status_id": "nghi_lam_co_phep",
+      "metric_id": "tai_xe_nghi_lam_co_phep",
+      "meaning": "Có đơn phép được duyệt trong hệ thống chấm công; tách riêng, không trộn với không hoạt động."
+    },
+    {
+      "status_id": "khong_hoat_dong",
+      "metric_id": "tai_xe_khong_hoat_dong",
+      "meaning": "Không có chuyến nào trong ngày; KHÔNG suy ra nghỉ việc từ trạng thái này."
+    },
+    {
+      "status_id": "nghi_viec",
+      "metric_id": null,
+      "meaning": "Đã chấm dứt hợp tác; chỉ xác định qua hồ sơ nhân sự, KHÔNG có trong bảng metrics."
+    }
+  ],
+  "metric_catalog": [
+    {"metric_id": "tai_xe_hoat_dong", "unit": "tài xế-ngày", "formula_ref": "fixture:tong-so-tai-xe-hoat-dong-theo-ngay"},
+    {"metric_id": "tai_xe_nghi_lam_co_phep", "unit": "tài xế-ngày", "formula_ref": "fixture:tong-so-tai-xe-nghi-lam-co-phep-theo-ngay"},
+    {"metric_id": "tai_xe_khong_hoat_dong", "unit": "tài xế-ngày", "formula_ref": "fixture:tong-so-tai-xe-khong-hoat-dong-theo-ngay"},
+    {"metric_id": "tai_xe_dang_ky_hieu_luc", "unit": "tài xế", "formula_ref": "fixture:tong-so-tai-xe-dang-ky-hieu-luc-trong-ngay"}
+  ],
+  "source_registry": [
+    {
+      "source_id": "fixture-headline-monitor",
+      "kind": "headline",
+      "provider": "fixture",
+      "version": "demo-headline-v2",
+      "file": "configs/fixtures/headline.json",
+      "citation_ref": "fixture-headline-monitor",
+      "note": "Tin mô phỏng về 'một nền tảng gọi xe'; không gán cho bài báo thật."
+    },
+    {
+      "source_id": "fixture-bang-hoat-dong-tai-xe",
+      "kind": "metrics_table",
+      "provider": "fixture",
+      "version": "2026-09-21.1",
+      "file": "configs/fixtures/metrics.json",
+      "citation_ref": "fixture-bang-hoat-dong-tai-xe",
+      "note": "Bảng tổng hợp theo ngày/khu vực/metric; unique (date, region_id, metric_id)."
+    },
+    {
+      "source_id": "fixture-corpus-nghiep-vu",
+      "kind": "knowledge_corpus",
+      "provider": "fixture",
+      "version": "2026-09-21.1",
+      "file": "configs/fixtures/knowledge.json",
+      "citation_ref": "fixture-corpus-nghiep-vu",
+      "note": "Corpus KB mô phỏng; adapter khớp từ khóa, chưa phải RAG semantic."
+    },
+    {
+      "source_id": "fixture-dinh-nghia-trang-thai-tai-xe",
+      "kind": "knowledge_document",
+      "provider": "fixture",
+      "version": "2026-09-21.1",
+      "file": "configs/fixtures/knowledge.json",
+      "citation_ref": "fixture-dinh-nghia-trang-thai-tai-xe",
+      "covers": "D04",
+      "note": "Citation của tài liệu trỏ document_id; source_version bằng version corpus."
+    },
+    {
+      "source_id": "fixture-quy-trinh-chuyen-nhan-su",
+      "kind": "knowledge_document",
+      "provider": "fixture",
+      "version": "2026-09-21.1",
+      "file": "configs/fixtures/knowledge.json",
+      "citation_ref": "fixture-quy-trinh-chuyen-nhan-su",
+      "covers": "D06",
+      "note": "Human approval trước khi tạo task/notification HR; demo dừng sau đó."
+    },
+    {
+      "source_id": "fixture-ban-tin-thoi-tiet",
+      "kind": "knowledge_document",
+      "provider": "fixture",
+      "version": "2026-09-21.1",
+      "file": "configs/fixtures/knowledge.json",
+      "citation_ref": "fixture-ban-tin-thoi-tiet",
+      "covers": "D05",
+      "note": "Bằng chứng thời tiết 17–18/09 khu-vuc-a; mưa lụt chỉ là giả thuyết nguyên nhân, chưa xác minh."
+    }
+  ],
+  "citation_rule": "citation_ref trỏ tới source/document fixture trong repo, mở qua API có kiểm quyền (source.read); không dùng URL báo thật hoặc link preauthenticated làm citation.",
+  "demo_actors": {
+    "requester": "user-van-hanh",
+    "hr_recipient": "user-nhan-luc",
+    "negative_account": "user-khong-quyen",
+    "agents": ["agent-headline", "agent-coordinator", "agent-sharepoint-specialist", "agent-kb-specialist"],
+    "note": "ID khớp configs/demo-users.json và configs/policies/org-cai-demo.json; approval không tự cấp quyền."
+  },
+  "known_gaps": [
+    "Định nghĩa chỉ số, baseline và ngưỡng anomaly chưa được Project Lead duyệt (T01).",
+    "Mưa lụt chỉ là giả thuyết nguyên nhân; chưa có bằng chứng xác nhận quan hệ nhân quả.",
+    "Nghỉ việc/nghỉ làm/không hoạt động: bản định nghĩa trong KB là nháp chờ chốt.",
+    "Số liệu 30.000/2.000 trong kịch bản gốc là minh họa, không dùng trong dataset này."
+  ]
+}

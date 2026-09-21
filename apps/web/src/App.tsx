@@ -1,6 +1,5 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import React, { useCallback, useState } from 'react';
 import { NavPage, PersonaId } from './types/cai-workspace';
 import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
@@ -9,6 +8,7 @@ import {
   POLL_INTERVAL_MS,
   TaskView,
   getTask,
+  createConversation,
   listNotifications,
   listTasks,
   markNotificationRead,
@@ -31,8 +31,6 @@ import { SettingsView } from './components/workspace/SettingsView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
-
-type Connection = 'checking' | 'ready' | 'failed';
 
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
@@ -77,8 +75,6 @@ function WorkspaceApp({
   setDevUser: (user: PersonaId) => void;
   onLogout: () => void;
 }) {
-  const { t } = useTranslation();
-
   // --- Điều hướng và giao diện ---
   const [currentPage, setCurrentPage] = useState<NavPage>('workspace');
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
@@ -93,43 +89,6 @@ function WorkspaceApp({
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
 
   const currentPersona = DEV_PERSONAS[devUser];
-
-  // --- Health của API (giữ nguyên contract kiểm tra kết nối) ---
-  const [connection, setConnection] = useState<Connection>('checking');
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    setConnection('checking');
-
-    async function checkHealth() {
-      try {
-        const response = await fetch('/api/health', { signal: controller.signal });
-        if (!response.ok) throw new Error('API không sẵn sàng');
-        const body: unknown = await response.json();
-        if (
-          !body ||
-          typeof body !== 'object' ||
-          !('status' in body) ||
-          body.status !== 'ok' ||
-          !('service' in body) ||
-          body.service !== 'cai-api'
-        ) {
-          throw new Error('Response không hợp lệ');
-        }
-        if (active) setConnection('ready');
-      } catch {
-        if (active) setConnection('failed');
-      }
-    }
-
-    void checkHealth();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [attempt]);
 
   const stream = useWorkspaceStream(devUser);
 
@@ -274,7 +233,7 @@ function WorkspaceApp({
           currentPage={currentPage}
           theme={theme}
           onToggleTheme={toggleTheme}
-          isInspectorOpen={isInspectorOpen}
+          isInspectorOpen={isInspectorOpen && currentPage !== 'agents'}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
@@ -345,7 +304,12 @@ function WorkspaceApp({
             )}
 
             {currentPage === 'agents' && (
-              <AgentsView agents={mockAgents} onSelectAgent={handleSelectAgent} />
+              <AgentsView devUser={devUser} onTryAgent={async (id) => {
+                try {
+                  const conversation = await createConversation(id, { devUser });
+                  chat.openConversation(conversation); setCurrentPage('conversation'); conversationsResource.reload();
+                } catch (cause) { setNotificationActionError(toApiError(cause)); }
+              }} />
             )}
 
             {currentPage === 'studio' && (
@@ -362,7 +326,7 @@ function WorkspaceApp({
             {currentPage === 'settings' && <SettingsView currentPersona={currentPersona} />}
           </main>
 
-          {isInspectorOpen && (
+          {isInspectorOpen && currentPage !== 'agents' && (
             <Inspector
               devUser={devUser}
               onOpenConversation={id => void openConversationById(id)}
@@ -408,35 +372,6 @@ function WorkspaceApp({
           }}
         />
       )}
-
-      {/* Floating System Health Bar */}
-      <aside
-        aria-label={t('health.systemStatus', 'Trạng thái hệ thống')}
-        className="fixed bottom-3 right-3 z-40 flex items-center gap-2 bg-zinc-900/90 text-white dark:bg-zinc-800/90 px-3 py-1.5 rounded-full text-xs shadow-md backdrop-blur border border-zinc-700/50"
-      >
-        <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
-          <span
-            className={`w-2 h-2 rounded-full ${connection === 'ready'
-                ? 'bg-emerald-400'
-                : connection === 'failed'
-                  ? 'bg-rose-500'
-                  : 'bg-amber-400 animate-pulse'
-              }`}
-          />
-          {connection === 'checking' && t('health.checking', 'Đang kiểm tra API…')}
-          {connection === 'ready' && t('health.ready', 'API sẵn sàng')}
-          {connection === 'failed' && t('health.failed', 'Không kết nối được API')}
-        </span>
-        {connection === 'failed' && (
-          <button
-            type="button"
-            onClick={() => setAttempt((value) => value + 1)}
-            className="underline hover:text-blue-300 ml-1 text-[11px]"
-          >
-            {t('health.retry', 'Thử lại')}
-          </button>
-        )}
-      </aside>
     </div>
     </WorkspaceStreamContext.Provider>
   );

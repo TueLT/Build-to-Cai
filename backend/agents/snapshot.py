@@ -2,7 +2,7 @@
 import hashlib
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serializer
 
 from agents.registry import AgentConfig, FileAgentRegistry, ModelBinding, UnknownAgent, UnknownModelRef
 from domain.canonical import canonical_json
@@ -16,6 +16,14 @@ class RuntimeSnapshot(BaseModel):
     models: dict[str, ModelBinding]
     max_output_tokens: int = Field(gt=0)
     model_timeout_seconds: float = Field(gt=0)
+    skills: dict[str, str] = Field(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        value = handler(self)
+        if "skills" not in self.model_fields_set:
+            value.pop("skills", None)
+        return value
 
     @model_validator(mode="after")
     def validate_references(self):
@@ -23,6 +31,8 @@ class RuntimeSnapshot(BaseModel):
         if len(ids) != len(self.agents):
             raise ValueError("agent_id trùng trong snapshot")
         for agent in self.agents:
+            if not set(agent.skill_ids) <= self.skills.keys():
+                raise ValueError("Skill đã chọn không có instructions trong snapshot")
             if agent.model_ref not in self.models:
                 raise ValueError("model_ref không có trong snapshot")
             if not set(agent.delegate_agent_ids) <= ids:
@@ -38,7 +48,8 @@ class RuntimeSnapshot(BaseModel):
     @classmethod
     def capture(cls, registry: FileAgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
-        return cls(context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
+        extra = {"skills": registry.skill_instructions()} if hasattr(registry, "skill_instructions") else {}
+        return cls(**extra, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
 
@@ -64,3 +75,6 @@ class SnapshotAgentRegistry:
 
     def binding_for_agent(self, agent_id):
         return self.model_binding(self.get(agent_id).model_ref)
+
+    def skills_for_agent(self, agent_id):
+        return [self._snapshot.skills[key] for key in self.get(agent_id).skill_ids]
