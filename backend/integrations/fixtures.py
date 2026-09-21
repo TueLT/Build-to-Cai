@@ -1,7 +1,9 @@
-"""Adapter dữ liệu mô phỏng cho specialist trong lúc chờ SharePoint thật (T05).
+"""Adapter dữ liệu mô phỏng cho specialist (nguồn demo mặc định, CAI_SOURCE_PROVIDER=fixture).
 
 Mọi SourceRef sinh ra ở đây có `provider="fixture"` và `synthetic=True`: báo cáo không được
-trình bày nội dung này như dữ liệu thật. **Không thay thế real connector trong acceptance A03.**
+trình bày nội dung này như dữ liệu thật. Nguồn thật là Google Drive/Sheets theo ADR 008
+(SharePoint đã superseded): xem `google_sheets.py` và `google_drive.py`; acceptance A03
+cần ingest/embed/retrieve thật, không dùng adapter này thay.
 Metric được tính xác định từ bảng fixture, không phải do model tự tính.
 """
 

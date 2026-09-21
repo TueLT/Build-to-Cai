@@ -41,10 +41,21 @@ const NOTIFICATIONS = {
   ],
 };
 
+/** TaskDetailView theo contract: task + canonical_payload + source_refs. */
+const TASK_DETAIL = {
+  task: TASKS.items[0],
+  canonical_payload: null,
+  source_refs: [],
+  proposal_id: 'proposal-1',
+  proposal_revision: 1,
+};
+
 /** Route mặc định: health ok, tasks/notifications trả payload thật theo contract. */
 function defaultRoutes(url: string): Response | undefined {
   if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
   if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+  // Kiểm /detail trước: URL cũng chứa '/api/v1/tasks'.
+  if (url.includes('/api/v1/tasks') && url.includes('/detail')) return jsonResponse(TASK_DETAIL);
   if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
   if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
   return undefined;
@@ -68,7 +79,7 @@ describe('Danh sách task lấy từ API', () => {
     const stub = stubFetch(defaultRoutes);
     render(<App />);
 
-    expect(await screen.findByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible();
+    await vi.waitFor(() => expect(screen.getByText('Chuyển việc cho nhân sự theo báo cáo tuần')).toBeVisible());
 
     openTasksPage();
     expect(await screen.findByText('Tổng hợp số liệu tài xế không hoạt động')).toBeVisible();
@@ -107,7 +118,7 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    expect(await screen.findByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible();
+    await vi.waitFor(() => expect(screen.getByText('Không đủ quyền với danh tính đang chọn.')).toBeVisible());
     expect(screen.getByText(/correlation_id/)).toBeVisible();
   });
 
@@ -123,9 +134,7 @@ describe('Danh sách task lấy từ API', () => {
     });
     render(<App />);
 
-    expect(
-      await screen.findByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)
-    ).toBeVisible();
+    await vi.waitFor(() => expect(screen.getByText(/Phụ thuộc chưa sẵn sàng \(thường là chưa cấu hình database/)).toBeVisible());
   });
 });
 
@@ -152,6 +161,50 @@ describe('Thông báo lấy từ API', () => {
     expect(call.method).toBe('POST');
     expect(call.headers['Idempotency-Key']).toBeTruthy();
     expect(call.headers['X-Dev-User']).toBe('user-van-hanh');
+  });
+});
+
+describe('Giao việc mới mở chat mới', () => {
+  it('submit "Giao việc mới" tạo conversation mới rồi gửi message vào đó', async () => {
+    const stub = stubFetch((url, init) => {
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/health')) return jsonResponse(HEALTH_OK);
+      if (url.includes('/api/v1/tasks') && url.includes('/detail')) return jsonResponse(TASK_DETAIL);
+      if (url.includes('/api/v1/tasks')) return jsonResponse(TASKS);
+      if (url.includes('/api/v1/notifications')) return jsonResponse(NOTIFICATIONS);
+      if (url.endsWith('/api/v1/conversations') && method === 'POST') {
+        return jsonResponse({ conversation_id: 'conv-new', created_at: '2026-09-21T00:00:00Z', target_agent_id: 'agent-coordinator', version: 0 }, 201);
+      }
+      if (/\/api\/v1\/conversations\/conv-new\/messages$/.test(url) && method === 'POST') {
+        return jsonResponse({ conversation_id: 'conv-new', correlation_id: 'corr-1', message_id: 'msg-1', request_id: 'req-1' }, 202);
+      }
+      if (/\/api\/v1\/conversations\/conv-new\//.test(url)) return jsonResponse({ items: [], next_cursor: null });
+      if (url.includes('/api/v1/conversations')) return jsonResponse({ items: [], next_cursor: null });
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByText('Chuyển việc cho nhân sự theo báo cáo tuần');
+
+    openTasksPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Giao việc mới' }));
+    fireEvent.change(await screen.findByLabelText('Nội dung yêu cầu'), {
+      target: { value: 'Kiểm tra số liệu tài xế tuần này' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
+
+    // Chat mới: đúng một lần POST tạo conversation, message gửi vào conversation đó.
+    await vi.waitFor(() => {
+      expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST' && call.url.endsWith('/conversations'))).toHaveLength(1);
+    });
+    await vi.waitFor(() => expect(stub.calls.some(call => call.method === 'POST' && call.url.includes('/messages'))).toBe(true));
+    const messagePost = stub.calls.find(
+      (call) => call.method === 'POST' && call.url.includes('/messages')
+    );
+    expect(messagePost?.url).toContain('/api/v1/conversations/conv-new/messages');
+    expect(messagePost?.body).toMatchObject({
+      text: 'Kiểm tra số liệu tài xế tuần này',
+      target_agent_id: 'agent-coordinator',
+    });
   });
 });
 
@@ -197,4 +250,17 @@ describe('Gate đăng nhập', () => {
     expect(screen.getByLabelText('Tên đăng nhập')).toBeVisible();
     expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
+});
+
+it('notification tải task theo ID khi task ngoài trang đầu', async () => {
+  const stub = stubFetch(url => {
+    if (url.endsWith('/api/v1/tasks/task-001')) return jsonResponse(TASKS.items[0]);
+    if (url.includes('/api/v1/tasks') && !url.includes('/detail')) return jsonResponse({ items: [], next_cursor: null });
+    return defaultRoutes(url);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /Thông báo|Notifications/ }));
+  fireEvent.click(await screen.findByText('Bạn được giao một việc mới'));
+  await vi.waitFor(() => expect(stub.callsTo('/api/v1/tasks/task-001').length).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Chuyển việc cho nhân sự theo báo cáo tuần' })).toBeVisible());
 });

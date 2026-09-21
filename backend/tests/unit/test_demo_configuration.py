@@ -56,7 +56,7 @@ def test_coordinator_scope_covers_what_specialists_need(policy, registry):
     kb_scope = narrow_scope_entries(parent, policy, agent_id="agent-kb-specialist")
 
     assert {entry.action for entry in metrics_scope} == {Action.SOURCE_READ}
-    assert {entry.action for entry in kb_scope} == {Action.KNOWLEDGE_RETRIEVE}
+    assert {entry.action for entry in kb_scope} == {Action.KNOWLEDGE_RETRIEVE, Action.SOURCE_READ}
     assert set(metrics_scope) <= set(parent.entries) and set(kb_scope) <= set(parent.entries)
 
 

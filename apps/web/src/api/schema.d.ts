@@ -839,10 +839,10 @@ export interface components {
     };
     /**
      * SourceProvider
-     * @description Spec 006 §2 SourceRef.provider.
+     * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "fixture";
+    SourceProvider: "sharepoint" | "google" | "fixture";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
