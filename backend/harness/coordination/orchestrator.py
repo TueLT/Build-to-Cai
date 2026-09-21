@@ -347,11 +347,13 @@ class Coordinator:
         parent = self._runs.get(parent_run_id)
         for raw in delegations:
             item = DelegationRequest.model_validate(raw)
-            # Scope con do Coordination dẫn xuất; giá trị trong outcome của model chỉ là đề xuất.
+            # Scope con do Coordination dẫn xuất; giá trị trong outcome của model chỉ là đề xuất
+            # và KHÔNG được dùng (Spec 005 §2). Khi không có factory, dùng scope cha (an toàn:
+            # child scope = parent scope, không mở rộng quyền).
             allowed_scope_ref = (
                 self._child_scopes.narrow(parent, target_agent_id=item.target_agent_id)
                 if self._child_scopes is not None
-                else item.allowed_scope_ref
+                else parent.scope_ref
             )
             self._assignments.create(
                 AssignmentRecord(

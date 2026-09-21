@@ -419,6 +419,8 @@ def test_assignments_recorded_before_any_child_dispatch():
     rows = h.assignments.list_for_parent(parent.run_id)
     assert {r.delegation_key for r in rows} == {"metrics", "knowledge"}
     assert all(r.status == "pending_dispatch" for r in rows)
+    # Spec 005 §2: fallback khi không có ChildScopeFactory dùng parent.scope_ref, không lấy từ model
+    assert all(r.allowed_scope_ref == parent.scope_ref for r in rows)
     assert h.model.phases(SHAREPOINT) == [] and h.model.phases(KB) == []
 
     h.coordinator.dispatch_pending(parent.run_id)
@@ -642,3 +644,55 @@ def test_unsupported_claim_repaired_once_then_recorded():
     assert state["proposal"]["revision"] == 1
     assert [o["statement"] for o in state["proposal"]["payload"]["observations"]] == [FIXTURE_OBSERVATION.statement]
     assert h.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]
+
+
+@pytest.mark.parametrize("status", ["no_data", "denied", "error"])
+def test_t10_missing_metrics_never_records_approval_or_handoff(status):
+    h = make_harness()
+    result = FIXTURE_METRICS_RESULT.model_copy(update={"status": status, "value": None})
+
+    class MissingMetrics:
+        def read_metrics(self, query, *, scope_ref):
+            return result
+
+    h.specialist_graphs[SHAREPOINT] = build_specialist_graph(
+        model=h.model, checkpointer=h.checkpointer, metrics=MissingMetrics()
+    )
+    h.coordinator._specialists[SHAREPOINT] = h.specialist_graphs[SHAREPOINT]
+    parent = run_to_approval(h)
+    assert parent.status == "succeeded"
+    assert parent.proposal is None and h.handoff.calls == []
+    assert parent.output["handoff"] == "not_transferred"
+    assert parent.output["report"]["limitations"]
+    assert not h.coordinator_graph.get_state(thread_config(parent.run_id)).interrupts
+
+
+def test_t10_no_metrics_tool_call_cannot_request_hr_approval():
+    h = make_harness({(SHAREPOINT, "act"): lambda _: FinalOutcome(summary="no metrics")})
+    parent = run_to_approval(h)
+    assert parent.status == "succeeded" and parent.proposal is None
+    assert parent.output["handoff"] == "not_transferred" and not h.handoff.calls
+
+
+def test_t10_missing_kb_is_recorded_in_payload_before_approval():
+    h = make_harness({(KB, "act"): lambda _: FinalOutcome(summary="no evidence")})
+    parent = run_to_approval(h)
+    assert parent.status == "waiting_human"
+    assert any("Thiếu evidence từ KB" in item for item in parent.proposal["payload"]["limitations"])
+    state = h.coordinator_graph.get_state(thread_config(parent.run_id)).values
+    assert any("Thiếu evidence từ KB" in item for item in state["report"]["limitations"])
+    assert not h.handoff.calls
+
+
+def test_t10_preexisting_approval_with_missing_metrics_cannot_create_effect():
+    h = make_harness()
+    parent = run_to_approval(h)
+    config = thread_config(parent.run_id)
+    # Mô phỏng checkpoint của approval cũ được tạo trước bản sửa T10.
+    children = h.coordinator_graph.get_state(config).values["child_results"]
+    for child in children.values():
+        child["metrics_results"] = []
+    h.coordinator_graph.update_state(config, {"child_results": children})
+    done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
+    assert done.status == "succeeded" and done.output["handoff"] == "not_transferred"
+    assert not h.handoff.calls
