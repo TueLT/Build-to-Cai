@@ -78,6 +78,35 @@ nhưng không có producer; các cột board `in_progress`/`waiting` luôn trố
 được chứng minh bằng integration test; trigger tự nhiên sẽ có khi investigation task (P01.6) được
 implement. Không tuyên bố flow nghiệp vụ nào đã "có tiến độ".
 
+## 5. Task điều tra khi "Giao việc mới" (P01.2, P01.6) — cập nhật cùng ngày
+
+**Trước:** lệnh mục 4 chỉ được chứng minh bằng test vì không có loại task nào có run trỏ tới. Task
+duy nhất tồn tại là task HR sau approval; gửi "Giao việc mới" không bao giờ sinh task trên board.
+
+**Sau:** `PgInvestigationTaskSink.ensure_for_run` (`backend/persistence/tasks.py`) — orchestrator
+gọi qua port `InvestigationTaskSink` (Protocol trong `orchestrator.py`, inject ở `runner.py`) đúng
+một điểm: sau khi delegation được admit, trước khi run ghi `waiting_children` (P01.6: task điều tra
+chỉ tạo khi agent top-level trả outcome `delegate`; chat thường và run bị deny vẫn là run không
+task — P01.1). Một transaction: khoá run row → chỉ root run chưa có task mới tạo → task `open`
+(requester = người giao, assignee = agent nhận việc, objective = text lệnh) → gắn `runs.task_id` →
+outbox `task.created` (aggregate_version 0, audience người giao). Idempotent theo run: gọi lại trả
+task đã có; child/nested run không tạo task (P01.3 — delegation không sinh task riêng, các child
+run cùng thuộc task điều tra).
+
+Từ đó producer mục 4 có trigger tự nhiên: task đi `waiting` (waiting_children) → `in_progress`
+→ `completed`/`failed` theo root run, kèm `task.status_changed` nên bảng/Kanban tự cập nhật qua SSE.
+
+- Config demo (T04, `configs/policies/org-cai-demo.json`): thêm grant `task.read` trên
+  `task:agent-coordinator` và `task:agent-headline` cho `user-van-hanh` — thiếu grant này thì
+  requester không thấy task điều tra của chính mình (cả list lẫn SSE đều thẩm định
+  `task:<assignee_ref>`). FilePolicyRepository reload theo fingerprint nên không cần restart vì grant.
+- `handoff.py`: task HR lấy `source_task_id` từ `runs.task_id` khi graph state không có (P01.4
+  "liên kết task điều tra"; task điều tra sinh sau khi run start nên state không mang được ID).
+  Lưu ý bảng `effects` không có cột `source_task_id` — không đưa vào insert effects.
+- FE: "Giao việc mới" (Tasks tab) và composer workspace luôn mở **chat mới**:
+  `sendMessage(text, { newConversation: true })` tạo conversation mới thay vì tái dụng hội thoại
+  đang mở, đồng thời dọn history/requests/runs của hội thoại cũ để view không trộn state.
+
 ## Kiểm chứng
 
 - Backend unit: 363 passed, 3 skipped (`npm run test:api`).
@@ -90,10 +119,16 @@ implement. Không tuyên bố flow nghiệp vụ nào đã "có tiến độ".
   section (200/403/409/thu hồi quyền).
 - Lưu ý: 2 test trong `App.test.tsx` ("báo không đủ quyền 403", "báo phụ thuộc chưa sẵn sàng 503")
   fail sẵn trên branch gốc trước thay đổi này (đã xác nhận bằng stash) — không thuộc phạm vi task.
+- Phần mục 5 (cập nhật muộn 21/09): test đã viết — `test_investigation_task.py` (delegate tạo đúng
+  một task đi hết lifecycle, chat thường không tạo task, mất grant thì ẩn khỏi board),
+  `useConversation.test.tsx` (newConversation luôn mở chat mới), `App.test.tsx` (modal → chat mới).
+  **Chưa chạy test/typecheck/build cho phần này** theo yêu cầu review thủ công trực tiếp; kết quả
+  kiểm chứng sẽ cập nhật sau khi chạy lại bộ lệnh chuẩn.
 
 ## Chưa làm / cần quyết định riêng
 
 - UI phân trang đầy đủ (số trang, jump) — hiện mới "tải thêm".
 - Requests/notifications lists vẫn phân trang sau lọc quyền (cùng pattern cũ).
-- Trigger tự nhiên cho task status (investigation task P01.6) và grammar P01.6 còn mở.
+- Grammar/rule chi tiết P01.6 còn mở; sink hiện bám đúng hướng đã duyệt "delegate → task, chat → không".
 - Sửa 2 test FE pre-existing nêu trên.
+- Chạy lại bộ kiểm chứng chuẩn cho phần mục 5 (hiện đang nợ theo ghi nhận ở trên).
