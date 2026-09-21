@@ -261,6 +261,23 @@ export function frameRows(name: string): { rows: string[]; dy: number } {
   return { rows: HEAD.concat(bodyRows), dy: f.dy };
 }
 
+function contentBounds(rows: string[]): { minX: number; maxX: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const row of rows) {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] !== '.') {
+        if (c < minX) minX = c;
+        if (c > maxX) maxX = c;
+      }
+    }
+  }
+  return { minX, maxX };
+}
+
+const HEAD_BOUNDS = contentBounds(HEAD);
+export const CHARACTER_CENTER_COL = (HEAD_BOUNDS.minX + HEAD_BOUNDS.maxX) / 2;
+
 export function drawSprite(
   ctx: CanvasRenderingContext2D,
   name: string,

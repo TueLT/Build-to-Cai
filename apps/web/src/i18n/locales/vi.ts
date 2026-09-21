@@ -36,13 +36,6 @@ export const vi = {
       settings: 'Cài đặt & Quyền truy cập',
     },
   },
-  health: {
-    checking: 'Đang kiểm tra API…',
-    ready: 'API sẵn sàng',
-    failed: 'Không kết nối được API',
-    retry: 'Thử lại',
-    systemStatus: 'Trạng thái hệ thống',
-  },
   conversation: {
     placeholder: 'Hỏi bất kỳ điều gì hoặc yêu cầu phân tích số liệu (ví dụ: "Cho tôi xem biểu đồ doanh số")…',
     send: 'Gửi',
@@ -112,13 +105,6 @@ export interface Translations {
       tools: string;
       settings: string;
     };
-  };
-  health: {
-    checking: string;
-    ready: string;
-    failed: string;
-    retry: string;
-    systemStatus: string;
   };
   conversation?: {
     placeholder: string;

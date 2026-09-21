@@ -87,16 +87,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
           <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">
             Nhiệm vụ / Công việc
           </h1>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">
-            Dữ liệu thật từ <span className="mono">GET /api/v1/tasks</span>; danh sách chỉ gồm task mà
-            danh tính hiện tại được phép đọc.
-          </p>
         </div>
         <div className="flex items-center gap-2 flex-none">
-          <button type="button" onClick={onReload} className="btn ghost">
+          {/* <button type="button" onClick={onReload} className="btn ghost">
             <MorphIcon icon={RefreshCw} size={15} />
             <span>Tải lại</span>
-          </button>
+          </button> */}
           <button type="button" onClick={onOpenNewTask} className="btn primary">
             <MorphIcon icon={Plus} size={16} />
             <span>Giao việc mới</span>
