@@ -333,33 +333,12 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
         } px-1`}
       >
         <div className="flex items-center gap-2">
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`animate-ping absolute inline-flex h-full w-full rounded-full ${
-                isDark ? 'bg-cyan-400' : 'bg-blue-400'
-              } opacity-75`}
-            />
-            <span
-              className={`relative inline-flex rounded-full h-2 w-2 ${
-                isDark ? 'bg-cyan-500' : 'bg-blue-600'
-              }`}
-            />
-          </span>
           <span
             className={`text-xs font-semibold tracking-wide ${
               isDark ? 'text-slate-200' : 'text-slate-700'
             }`}
           >
-            Sơ đồ phân cấp 1-3-6 Multi-Agent
-          </span>
-          <span
-            className={`hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-full font-mono ${
-              isDark
-                ? 'bg-zinc-800/80 text-zinc-400 border border-zinc-700/50'
-                : 'bg-slate-100 text-slate-500 border border-slate-200/60'
-            }`}
-          >
-            {isDark ? 'Dark Mode' : 'Light Mode'}
+            Sơ đồ phân cấp Multi-Agent
           </span>
         </div>
 

@@ -7,6 +7,7 @@
 | [001](001-core-stack.md) | Stack lõi | Đã xác nhận | Proposed — chờ duyệt |
 | [002](002-sharepoint-rag.md) | SharePoint làm demo source cho RAG | Đã xác nhận | Proposed — chờ duyệt |
 | [003](003-templates-and-skills.md) | Versioned template và skill synthesis | Đã xác nhận | Proposed — chờ duyệt |
+| [008](008-typography-system.md) | Hệ thống typography frontend (Inter + JetBrains Mono, self-host) | Chưa xác nhận với Project Lead | Proposed — chờ duyệt |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 

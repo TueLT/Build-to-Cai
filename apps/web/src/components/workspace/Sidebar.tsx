@@ -69,7 +69,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <MorphIcon icon={Search} size={14} />
         <span className="flex-1">{t('common.search', 'Tìm kiếm không gian làm việc…')}</span>
-        <kbd className="text-[10px] bg-[var(--secondary)] px-1 py-0.5 rounded border border-[var(--border)]">{t('common.searchKbd', 'Ctrl K')}</kbd>
       </button>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
@@ -126,15 +125,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="px-2 pb-2 text-[11px] font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
           {t('common.activePersona', 'Danh tính đang dùng')}
         </div>
-        <p className="px-2 pb-1.5 text-[10px] text-[var(--muted-foreground)] leading-snug">
-          Mọi request gửi kèm header <span className="mono">X-Dev-User</span> theo lựa chọn này (nhận
-          diện tạm cho local, chờ SSO).
-        </p>
         <Dropdown<PersonaId>
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,
             label: p.full,
-            badge: p.role,
+            badge: p.name,
             icon: (
               <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
                 {p.initials}
@@ -159,9 +154,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
                   {currentPersona.full}
-                </div>
-                <div className="text-[10px] text-[var(--muted-foreground)] leading-tight">
-                  {currentPersona.role}
                 </div>
               </div>
               <MorphIcon
