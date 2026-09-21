@@ -49,6 +49,7 @@ class AgentConfigurationView(ContractModel):
     delegation_role: DelegationRole
     delegate_agent_ids: list[OpaqueId]
     model_catalog: list[OpaqueId]
+    model_labels: dict[str, str] = Field(default_factory=dict)
     skill_catalog: list[OpaqueId]
     tool_catalog: list[OpaqueId]
     applied_revision: Revision | None = None
@@ -57,18 +58,25 @@ class AgentConfigurationView(ContractModel):
 
 
 class CreateConfigurationRevisionCommand(CommandModel):
-    """Tạo draft version đầy đủ từ expected_version; draft chưa có hiệu lực."""
+    """Lưu và apply version atomically; không draft/approval config trong demo."""
 
     expected_version: Version
-    name: str = Field(min_length=1)
-    description: str
-    role: str
-    instructions: str
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(max_length=4000)
+    role: str = Field(min_length=1, max_length=1000)
+    instructions: str = Field(min_length=1, max_length=30000)
     model_ref: OpaqueId
     skill_ids: list[OpaqueId]
     tool_ids: list[OpaqueId]
     delegation_role: DelegationRole
     delegate_agent_ids: list[OpaqueId]
+
+    @field_validator("name", "role", "instructions")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("Không được để trống")
+        return value
 
 
 class AgentConfigurationRevisionView(ContractModel):

@@ -1,5 +1,7 @@
 # Hoàn thiện code hero flow — 21/09/2026
 
+**Cập nhật tiếp theo:** config agent FE đã có implementation lưu/apply trực tiếp; xem [agent-config-editor.md](agent-config-editor.md). Các ghi chú config chưa xong bên dưới mô tả baseline trước task editor, không còn là blocker approver hoặc route 501.
+
 Dataset chưa được Project Lead cung cấp/chốt. Thay đổi này giữ nguyên fixture business; không xác nhận metric, ngưỡng, khoảng ngày hay giả thuyết mưa lụt.
 
 ## Phần đã nối

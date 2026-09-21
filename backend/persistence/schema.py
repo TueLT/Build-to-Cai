@@ -75,6 +75,26 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
 PRINCIPAL_KINDS = ("user", "agent", "service")
 PRINCIPAL_STATUSES = ("active", "disabled")
 
+# Bundle theo org: một transaction validate toàn topology và áp dụng một agent revision.
+agent_config_bundles = Table(
+    "agent_config_bundles", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agents", JSONB(), nullable=False),
+    _version(), _updated(),
+)
+agent_config_revisions = Table(
+    "agent_config_revisions", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("actor_id", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_digest", Text, nullable=False),
+    Column("response", JSONB(), nullable=False),
+    _created(),
+    UniqueConstraint("org_id", "actor_id", "idempotency_key"),
+)
+
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
 principals = Table(
     "principals",

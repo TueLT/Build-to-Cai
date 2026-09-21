@@ -1,5 +1,7 @@
 # SPEC 007 — Cấu hình agent và routine phục vụ showcase
 
+Implementation editor và các giới hạn catalog/runtime: [agent-config-editor.md](../implementation/agent-config-editor.md). Feature không tạo/clone agent; chỉnh config không cấp thêm quyền nguồn/tool.
+
 > v0.1 · 19/09/2026 · phạm vi/hướng được Project Lead duyệt theo [ADR 004](../decisions/004-week1-contract-alignment.md). FE/BE/AI phải cụ thể hóa field validation, UI và schema trước code; không bao gồm toàn bộ Agent Studio/F01–F34 tuần 1.
 
 ## 1. Phạm vi và owner

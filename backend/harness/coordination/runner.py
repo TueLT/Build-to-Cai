@@ -18,11 +18,13 @@ from pathlib import Path
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
-from persistence.schema import runs
+from persistence.schema import runs, principals
 
 from runtime_config import positive_number
 
 from agents.registry import FileAgentRegistry
+from agents.effective import EffectiveAgentRegistry
+from agents.catalog import effective_tools
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
 from governance.auth.repository import FilePolicyRepository
@@ -138,7 +140,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         run_store = PgPinnedRunStore(engine, snapshot)
         specialists = {
             config.agent_id: build_specialist_graph(
-                model=model, checkpointer=checkpointer, metrics=metrics, knowledge=knowledge)
+                model=model, checkpointer=checkpointer,
+                metrics=metrics if "read_metrics" in effective_tools(config) else None,
+                knowledge=knowledge if "retrieve_evidence" in effective_tools(config) else None)
             for config in registry.agents().values()
             if config.delegation_role == "specialist" and config.supervisor_agent_id is None
         }
@@ -156,11 +160,19 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
                 child_scopes=ChildScopes(services), nested_coordinators=coordinators,
                 allowed_delegate_agent_ids=tuple(config.delegate_agent_ids))
-        return coordinators
+        # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn.
+        roots = {key: Coordinator(coordinator_agent_id=key, coordinator_graph=graph,
+            specialist_graphs={}, runs=run_store, assignments=PgAssignmentStore(engine),
+            allowed_delegate_agent_ids=()) for key, graph in specialists.items()}
+        return {**roots, **coordinators}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # New request có thể dùng config mới; không tái sử dụng FileAgentRegistry cache cũ.
-        registry = FileAgentRegistry(settings.config_dir / "agents", settings.config_dir / "models.json")
+        with engine.connect() as conn:
+            org = conn.execute(select(principals.c.org_id).where(
+                principals.c.principal_id == agent_id, principals.c.kind == "agent",
+                principals.c.status == "active")).scalar_one()
+        registry = EffectiveAgentRegistry(engine, settings.config_dir, org)
         snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=settings.max_output_tokens,
             model_timeout_seconds=settings.model_timeout_seconds)
         coordinators = family(snapshot)

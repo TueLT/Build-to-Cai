@@ -9,6 +9,7 @@ import {
   POLL_INTERVAL_MS,
   TaskView,
   getTask,
+  createConversation,
   listNotifications,
   listTasks,
   markNotificationRead,
@@ -234,7 +235,7 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
           currentPage={currentPage}
           theme={theme}
           onToggleTheme={toggleTheme}
-          isInspectorOpen={isInspectorOpen}
+          isInspectorOpen={isInspectorOpen && currentPage !== 'agents'}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
@@ -305,7 +306,12 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
             )}
 
             {currentPage === 'agents' && (
-              <AgentsView agents={mockAgents} onSelectAgent={handleSelectAgent} />
+              <AgentsView devUser={devUser} onTryAgent={async (id) => {
+                try {
+                  const conversation = await createConversation(id, { devUser });
+                  chat.openConversation(conversation); setCurrentPage('conversation'); conversationsResource.reload();
+                } catch (cause) { setNotificationActionError(toApiError(cause)); }
+              }} />
             )}
 
             {currentPage === 'studio' && (
@@ -322,7 +328,7 @@ function WorkspaceApp({ devUser, setDevUser }: { devUser: PersonaId; setDevUser:
             {currentPage === 'settings' && <SettingsView currentPersona={currentPersona} />}
           </main>
 
-          {isInspectorOpen && (
+          {isInspectorOpen && currentPage !== 'agents' && (
             <Inspector
               devUser={devUser}
               onOpenConversation={id => void openConversationById(id)}
