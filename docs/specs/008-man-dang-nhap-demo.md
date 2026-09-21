@@ -210,8 +210,8 @@ Việt trong JSX ngoài giá trị fallback của `t()`, đúng kiểu đang dù
 - Không thêm dependency; `apps/web/package.json` và lockfile giữ nguyên.
 - Phụ thuộc mã nguồn hiện có: `DEV_PERSONAS`, `DEFAULT_DEV_USER`
   ([api/identities.ts](../../apps/web/src/api/identities.ts)), `PersonaId`
-  ([types/cai-workspace.ts](../../apps/web/src/types/cai-workspace.ts)), `MockDataBadge`, token CSS
-  trong `styles.css`, `lucide-react`, `react-i18next`.
+  ([types/cai-workspace.ts](../../apps/web/src/types/cai-workspace.ts)), token CSS trong
+  `styles.css`, `lucide-react`, `react-i18next`.
 - Backend không bị ảnh hưởng: sau khi đăng nhập, mọi lời gọi vẫn gửi `X-Dev-User` như trước.
 - Tương thích ngược: người đang dùng app sẽ thấy màn đăng nhập ở lần mở tiếp theo. Không có dữ liệu
   nào cần migrate.
