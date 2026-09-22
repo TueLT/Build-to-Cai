@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
-import { MockDataBadge } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
-import { X, Clock } from 'lucide';
+import { X, HelpCircle } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { getTagDefinition } from '../../data/tagGlossary';
+import { RoutinePanel } from './RoutinePanel';
+import { TaskEvidenceSection } from './TaskDetailPanel';
 
 interface InspectorProps {
   devUser?: string;
@@ -29,6 +31,8 @@ interface InspectorProps {
 }
 
 export const Inspector: React.FC<InspectorProps> = ({
+  devUser,
+  onOpenConversation,
   selectedAgent,
   selectedTask,
   taskDetail,
@@ -42,6 +46,19 @@ export const Inspector: React.FC<InspectorProps> = ({
   allTasks,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'work' | 'routines'>('profile');
+  const [showConceptGlossary, setShowConceptGlossary] = useState(false);
+  const conceptGlossaryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showConceptGlossary) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (conceptGlossaryRef.current && !conceptGlossaryRef.current.contains(event.target as Node)) {
+        setShowConceptGlossary(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showConceptGlossary]);
 
   if (!selectedAgent && !selectedTask) {
     return null;
@@ -116,17 +133,25 @@ export const Inspector: React.FC<InspectorProps> = ({
             ) : (
               <div className="rounded-xl border border-dashed border-[var(--border)] px-3.5 py-3">
                 <p className="text-xs text-[var(--muted-foreground)] italic">
-                  Task chưa có kết quả — có thể chưa hoàn tất, hoặc route trả nội dung đầy đủ
-                  (Spec 004 §3) chưa triển khai.
+                  Task chưa có kết quả — có thể chưa hoàn tất; nội dung bàn giao (nếu có) hiển thị
+                  ở phần bên dưới.
                 </p>
               </div>
             )}
           </div>
 
           <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed border-t border-[var(--border)] pt-3">
-            Contract TaskView chỉ có các field trên. Tiến độ từng bước, nguồn dẫn chứng và lịch sử
-            thao tác cần route khác (Spec 004 §3) nên chưa hiển thị được — không dựng số liệu thay thế.
+            Contract TaskView chỉ có các field trên; tiến độ từng bước và lịch sử thao tác cần
+            route khác nên chưa hiển thị — không dựng số liệu thay thế.
           </p>
+
+          {/* Nội dung bàn giao đã duyệt + bằng chứng nguồn (GET /tasks/{id}/detail).
+              BE thẩm định lại toàn bộ quyền mỗi lần đọc; thiếu một quyền là không hiển thị. */}
+          {devUser && (
+            <div className="border-t border-[var(--border)] pt-3">
+              <TaskEvidenceSection taskId={task.task_id} devUser={devUser} />
+            </div>
+          )}
         </div>
       </aside>
     );
@@ -141,12 +166,11 @@ export const Inspector: React.FC<InspectorProps> = ({
 
   return (
     <aside className="inspector">
-      <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
+      <div className="inspect-header flex items-center justify-between border-b border-[var(--border)] mb-4">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            Hồ sơ tác tử
+            Hồ sơ
           </span>
-          <MockDataBadge reason="GET /api/v1/agents chưa triển khai (501); hồ sơ tác tử là dữ liệu mô phỏng." />
         </div>
         <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
           <MorphIcon icon={X} size={16} />
@@ -170,10 +194,6 @@ export const Inspector: React.FC<InspectorProps> = ({
           <h2 className="text-base font-semibold leading-tight truncate">{selectedAgent.name}</h2>
           <p className="text-xs text-[var(--muted-foreground)] truncate">{selectedAgent.role}</p>
         </div>
-        <span className={`status ${selectedAgent.status} ml-auto flex-none`}>
-          <span className="dot" />
-          <span className="capitalize">{selectedAgent.status}</span>
-        </span>
       </div>
 
       <div className="tabs mb-4">
@@ -204,6 +224,38 @@ export const Inspector: React.FC<InspectorProps> = ({
         <div className="space-y-4 text-xs">
           <p className="text-[var(--muted-foreground)] leading-relaxed">{selectedAgent.description}</p>
 
+          <div className="relative" ref={conceptGlossaryRef}>
+            <button
+              type="button"
+              onClick={() => setShowConceptGlossary((v) => !v)}
+              className="inline-flex items-center gap-1 text-[var(--blue)] font-medium"
+              aria-expanded={showConceptGlossary}
+            >
+              <MorphIcon icon={HelpCircle} size={13} />
+              Role, Skill, Tool khác nhau thế nào?
+            </button>
+
+            {showConceptGlossary && (
+              <div
+                role="note"
+                className="absolute z-10 mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 shadow-lg space-y-1.5"
+              >
+                <p>
+                  <strong className="text-[var(--foreground)]">Role</strong> — vai trò/trách nhiệm
+                  chính của agent trong hệ thống (agent này phụ trách việc gì).
+                </p>
+                <p>
+                  <strong className="text-[var(--foreground)]">Skill</strong> — năng lực nghiệp vụ
+                  mà agent có thể thực hiện được.
+                </p>
+                <p>
+                  <strong className="text-[var(--foreground)]">Tool</strong> — công cụ/hệ thống cụ
+                  thể agent dùng để thực hiện các skill đó.
+                </p>
+              </div>
+            )}
+          </div>
+
           <dl className="property-list">
             <dt>Owner</dt>
             <dd className="font-medium text-[var(--foreground)]">{selectedAgent.owner}</dd>
@@ -216,7 +268,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dt>Skills</dt>
             <dd className="flex flex-wrap gap-1">
               {selectedAgent.skills.map((skill) => (
-                <span key={skill} className="badge">
+                <span key={skill} className="badge" title={getTagDefinition(skill)}>
                   {skill}
                 </span>
               ))}
@@ -225,7 +277,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dt>Tools</dt>
             <dd className="flex flex-wrap gap-1">
               {selectedAgent.tools.map((tool) => (
-                <span key={tool} className="badge blue">
+                <span key={tool} className="badge blue" title={getTagDefinition(tool)}>
                   {tool}
                 </span>
               ))}
@@ -291,31 +343,8 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {activeTab === 'routines' && (
-        <div className="space-y-3 text-xs">
-          <MockDataBadge reason="GET /api/v1/routines chưa triển khai (501)." />
-          <p className="text-[var(--muted-foreground)]">
-            Lịch chạy tự động mô phỏng của {selectedAgent.name}.
-          </p>
-          {selectedAgent.routines.length > 0 ? (
-            selectedAgent.routines.map((routine, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)]"
-              >
-                <div>
-                  <strong className="block font-medium">{routine}</strong>
-                  <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1 mt-0.5">
-                    <MorphIcon icon={Clock} size={12} /> Hằng tuần · Asia/Ho_Chi_Minh
-                  </span>
-                </div>
-                <span className="badge green">Active</span>
-              </div>
-            ))
-          ) : (
-            <p className="text-xs text-[var(--muted-foreground)]">Không có routine.</p>
-          )}
-        </div>
+      {activeTab === 'routines' && devUser && onOpenConversation && (
+        <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
       )}
     </aside>
   );

@@ -20,7 +20,8 @@ class _Model(BaseModel):
 class SourceRef(_Model):
     source_id: str
     connection_ref: str
-    provider: Literal["sharepoint", "fixture"]
+    # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
+    provider: Literal["sharepoint", "google", "fixture"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -59,7 +60,7 @@ class MetricsResult(_Model):
 
 class KnowledgeQuery(_Model):
     query: str
-    corpus_refs: list[str]
+    corpus_refs: list[str] = Field(min_length=1)
     filter_refs: list[str] = []
 
 

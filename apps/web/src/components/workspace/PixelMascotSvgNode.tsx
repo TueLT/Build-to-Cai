@@ -5,6 +5,7 @@ import {
   GRID,
   CHARACTER_CENTER_COL,
   frameRows,
+  getFrameBBox,
   MascotSchemeName,
 } from '../../lib/mascotSprites';
 
@@ -88,27 +89,24 @@ export const PixelMascotAvatar: React.FC<{
   size?: number;
   className?: string;
 }> = ({ frame = 'idle', scheme = 'phosphor', size = 44, className = '' }) => {
-  const scale = size / 26;
-  const svgH = GRID.h * scale;
+  const scale = size / GRID.w;
+
+  // Khung lưới 26x24 rộng hơn phần "mực" thật của mascot (khác nhau tuỳ frame), nên canh giữa
+  // theo bounding box thật thay vì giả định nội dung phủ đủ khung — tránh mascot lệch trong avatar.
+  const bbox = getFrameBBox(frame);
+  const contentMidC = (bbox.minCol + bbox.maxCol + 1) / 2;
+  const contentMidR = (bbox.minRow + bbox.maxRow + 1) / 2;
+  const spriteW = GRID.w * scale;
+  const cx = spriteW / 2 + size / 2 - contentMidC * scale;
+  const topY = size / 2 - contentMidR * scale;
 
   return (
     <div
       className={`flex items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 ${className}`}
       style={{ width: size, height: size }}
     >
-      <svg
-        width={size}
-        height={svgH}
-        viewBox={`0 0 ${GRID.w * scale} ${GRID.h * scale}`}
-        className="overflow-visible"
-      >
-        <PixelMascotSvgNode
-          frame={frame}
-          scheme={scheme}
-          scale={scale}
-          cx={(GRID.w * scale) / 2}
-          topY={0}
-        />
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="overflow-visible">
+        <PixelMascotSvgNode frame={frame} scheme={scheme} scale={scale} cx={cx} topY={topY} />
       </svg>
     </div>
   );

@@ -64,7 +64,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Quick Search trigger */}
       <button
         type="button"
-        className="flex items-center gap-2 w-full px-2.5 py-1.5 mb-4 text-xs text-[var(--muted-foreground)] bg-[var(--background)] border border-[var(--border)] rounded-md hover:border-[var(--connector)] transition-colors text-left"
+        className="flex items-center gap-2 w-full px-2.5 py-1.5 mb-4 text-xs text-[var(--muted-foreground)] bg-transparent rounded-md hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors text-left"
         onClick={() => onSelectPage('tasks')}
       >
         <MorphIcon icon={Search} size={14} />
@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className={isActive ? 'text-[var(--blue)]' : ''}>{item.icon}</span>
                 <span className="flex-1 text-left">{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="count bg-[var(--amber-soft)] text-[var(--amber)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
+                  <span className="count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
                     {item.badge}
                   </span>
                 )}
@@ -97,11 +97,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <section aria-label="Danh sách hội thoại" className="pt-2 border-t border-[var(--border)] space-y-2">
           <div className="flex items-center justify-between px-2">
             <span className="text-xs font-semibold">Hội thoại</span>
-            <button type="button" className="btn ghost text-xs" onClick={onNewConversation}>Chat mới</button>
+            <button type="button" className="btn ghost text-xs" onClick={onNewConversation} title="Chat mới" aria-label="Chat mới">+</button>
           </div>
           {conversationsLoading && <ApiLoading label="Đang tải hội thoại…" />}
-          {conversationsError && <ApiErrorBanner error={conversationsError} />}
-          <button type="button" className="btn ghost text-xs" onClick={onReloadConversations}>Tải lại hội thoại</button>
+          {conversationsError && <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />}
           {!conversationsLoading && !conversationsError && conversations.length === 0 &&
             <p className="px-2 text-xs text-[var(--muted-foreground)]">Chưa có hội thoại. Chọn Chat mới để bắt đầu.</p>}
           {conversations.map(item => (
@@ -111,9 +110,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className={`nav-item w-full text-left ${activeConversationId === item.conversation_id ? 'active' : ''}`}>
               <span className="min-w-0">
                 <span className="block truncate text-xs">{item.target_agent_id}</span>
-                <span className="block text-[11px] text-[var(--muted-foreground)]">
-                  {new Date(item.created_at).toLocaleString('vi-VN')}
-                </span>
               </span>
             </button>
           ))}

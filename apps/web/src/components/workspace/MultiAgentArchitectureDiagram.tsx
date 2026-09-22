@@ -59,7 +59,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Manager',
     level: 2,
     role: 'Data Analysis & Synthesis',
-    frame: 'laptop',
+    frame: 'idle',
     scheme: 'mint',
     x: 600,
     y: 272,
@@ -71,7 +71,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Manager',
     level: 2,
     role: 'Event Dispatch & Gateway',
-    frame: 'mailA',
+    frame: 'idle',
     scheme: 'ember',
     x: 930,
     y: 272,
@@ -84,7 +84,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'ETL Pipeline Worker',
-    frame: 'laptop',
+    frame: 'idle',
     scheme: 'ice',
     x: 200,
     y: 495,
@@ -118,7 +118,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'Vector Indexer',
-    frame: 'laptop',
+    frame: 'idle',
     scheme: 'copper',
     x: 670,
     y: 495,
@@ -129,7 +129,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'Payload Formatter',
-    frame: 'laptop',
+    frame: 'idle',
     scheme: 'bubblegum',
     x: 860,
     y: 495,
@@ -572,7 +572,7 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             />
           </g>
 
-          {/* MANAGER 2 (GIỮA): ĐANG ON THE LAPTOP (TĨNH) */}
+          {/* MANAGER 2 (GIỮA) */}
           <g
             id="agent-node-manager-2"
             className="cursor-pointer agent-mascot-node"
@@ -597,9 +597,9 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               />
             )}
 
-            {/* Mascot: Manager 2 (Mint scheme, Laptop frame) */}
+            {/* Mascot: Manager 2 (Mint scheme) */}
             <PixelMascotSvgNode
-              frame="laptop"
+              frame="idle"
               scheme="mint"
               scale={2.7}
               cx={600}
@@ -607,7 +607,7 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             />
           </g>
 
-          {/* MANAGER 3 (PHẢI): ĐANG GỬI THƯ (DELIVERING MAIL TĨNH) */}
+          {/* MANAGER 3 (PHẢI) */}
           <g
             id="agent-node-manager-3"
             className="cursor-pointer agent-mascot-node"
@@ -632,9 +632,9 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               />
             )}
 
-            {/* Mascot: Manager 3 (Ember scheme, Mail frame) */}
+            {/* Mascot: Manager 3 (Ember scheme) */}
             <PixelMascotSvgNode
-              frame="mailA"
+              frame="idle"
               scheme="ember"
               scale={2.7}
               cx={930}

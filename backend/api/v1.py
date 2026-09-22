@@ -28,6 +28,7 @@ from runtime_config import ConfigurationError
 from api.errors import unavailable
 from task_services.platform import Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
+from task_services.agent_configuration import AgentConfigurationServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -290,8 +291,7 @@ def list_tasks(
     caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
 ) -> TaskPage:
     """Chỉ trả task viewer được phép đọc; task bị deny không xuất hiện trong danh sách."""
-    page = paginate_authorized(services.list_tasks(caller), limit=limit, kind="tasks", cursor=cursor,
-        key_of=lambda row: {"created_at": row["created_at"].isoformat(), "task_id": row["task_id"]}, descending=True)
+    page = services.list_tasks(caller, cursor=cursor, limit=limit)
     return TaskPage(items=[mappers.task_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
@@ -420,8 +420,9 @@ def open_stream(
 
 
 @router.get("/agents", response_model=AgentPage, responses=_READ_ERRORS, tags=["agents"])
-def list_agents(cursor: PageCursor = None, limit: PageLimit = None) -> None:
-    raise NotImplementedRoute
+def list_agents(caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None) -> AgentPage:
+    page = AgentConfigurationServices(services).list(caller, cursor=cursor, limit=limit)
+    return AgentPage(items=page.items, next_cursor=page.next_cursor)
 
 
 @router.get(
@@ -430,8 +431,8 @@ def list_agents(cursor: PageCursor = None, limit: PageLimit = None) -> None:
     responses=_READ_ERRORS,
     tags=["agents"],
 )
-def get_agent_configuration(agent_id: OpaqueId) -> None:
-    raise NotImplementedRoute
+def get_agent_configuration(agent_id: OpaqueId, caller: Caller, services: Services) -> AgentConfigurationView:
+    return AgentConfigurationView.model_validate(AgentConfigurationServices(services).get(caller, agent_id))
 
 
 @router.post(
@@ -445,8 +446,11 @@ def create_configuration_revision(
     agent_id: OpaqueId,
     body: CreateConfigurationRevisionCommand,
     idempotency_key: IdempotencyKey,
-) -> None:
-    raise NotImplementedRoute
+    caller: Caller,
+    services: Services,
+) -> AgentConfigurationRevisionView:
+    return AgentConfigurationRevisionView.model_validate(
+        AgentConfigurationServices(services).save(caller, agent_id, body, idempotency_key))
 
 
 @router.post(
@@ -461,8 +465,15 @@ def apply_configuration_revision(
     revision: Revision,
     body: ApplyConfigurationCommand,
     idempotency_key: IdempotencyKey,
-) -> None:
-    raise NotImplementedRoute
+    caller: Caller,
+    services: Services,
+) -> ConfigurationApplyReceipt:
+    # Compatibility endpoint: save đã apply atomically; không rollback revision cũ.
+    current = AgentConfigurationServices(services).get(caller, agent_id)
+    if revision != current["version"] or body.expected_version != current["version"]:
+        raise Conflict("Revision không còn là cấu hình hiện hành.")
+    return ConfigurationApplyReceipt(agent_id=agent_id, revision=revision,
+        processing_status="applied", correlation_id=uuid4().hex)
 
 
 # --- Routines (Spec 007) ---

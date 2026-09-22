@@ -209,6 +209,13 @@
             "title": "Model Catalog",
             "type": "array"
           },
+          "model_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Labels",
+            "type": "object"
+          },
           "model_ref": {
             "minLength": 1,
             "title": "Model Ref",
@@ -612,7 +619,7 @@
       },
       "CreateConfigurationRevisionCommand": {
         "additionalProperties": false,
-        "description": "Tạo draft version đầy đủ từ expected_version; draft chưa có hiệu lực.",
+        "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
         "properties": {
           "delegate_agent_ids": {
             "items": {
@@ -626,6 +633,7 @@
             "$ref": "#/components/schemas/DelegationRole"
           },
           "description": {
+            "maxLength": 4000,
             "title": "Description",
             "type": "string"
           },
@@ -635,6 +643,8 @@
             "type": "integer"
           },
           "instructions": {
+            "maxLength": 30000,
+            "minLength": 1,
             "title": "Instructions",
             "type": "string"
           },
@@ -644,11 +654,14 @@
             "type": "string"
           },
           "name": {
+            "maxLength": 200,
             "minLength": 1,
             "title": "Name",
             "type": "string"
           },
           "role": {
+            "maxLength": 1000,
+            "minLength": 1,
             "title": "Role",
             "type": "string"
           },
@@ -1802,6 +1815,18 @@
         "additionalProperties": false,
         "description": "Không chứa raw checkpoint.",
         "properties": {
+          "agent_config_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Config Revision"
+          },
           "agent_ref": {
             "minLength": 1,
             "title": "Agent Ref",
@@ -1814,6 +1839,17 @@
             },
             "title": "Child Refs",
             "type": "array"
+          },
+          "config_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
           },
           "output_refs": {
             "items": {
@@ -1976,9 +2012,10 @@
         "type": "object"
       },
       "SourceProvider": {
-        "description": "Spec 006 §2 SourceRef.provider.",
+        "description": "Spec 006 §2 SourceRef.provider. \"google\" thêm theo ADR 008 (duyệt 21/09).",
         "enum": [
           "sharepoint",
+          "google",
           "fixture"
         ],
         "title": "SourceProvider",
@@ -2418,6 +2455,22 @@
               ],
               "title": "Limit"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -2500,6 +2553,22 @@
               "minLength": 1,
               "title": "Agent Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2593,6 +2662,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],
@@ -2716,6 +2801,22 @@
               "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
             }
           }
         ],

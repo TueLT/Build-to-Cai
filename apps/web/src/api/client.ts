@@ -242,8 +242,10 @@ async function listAllPages<T>(path: string, options: CallOptions): Promise<{ it
 
 // --- Tasks ---
 
-export function listTasks(options: CallOptions): Promise<TaskPage> {
-  return listAllPages<TaskView>('/tasks', options);
+/** Đọc MỘT trang task (default 50 / max 100 theo ADR 007). Trang sau qua `cursor`
+ * từ `next_cursor`; UI phân trang tự quản cursor thay vì kéo toàn bộ danh sách. */
+export function listTasksPage({ cursor, ...options }: CallOptions & { cursor?: string }): Promise<TaskPage> {
+  return request<TaskPage>('/tasks', { ...options, query: { cursor } });
 }
 
 export function getTask(taskId: string, options: CallOptions): Promise<TaskView> {
@@ -383,3 +385,11 @@ export function getTaskDetail(taskId: string, options: CallOptions): Promise<Tas
 export function getSourceContent(sourceId: string, expectedHash: string, options: CallOptions): Promise<SourceContentView> {
   return request(`/sources/${encodeURIComponent(sourceId)}`, { ...options, query: { expected_hash: expectedHash } });
 }
+
+
+export type AgentSummary = Schemas['AgentSummary'];
+export type AgentConfigurationView = Schemas['AgentConfigurationView'];
+export type CreateConfigurationRevisionCommand = Schemas['CreateConfigurationRevisionCommand'];
+export const listAgents = (options: CallOptions, cursor?: string) => request<Schemas['AgentPage']>('/agents', { ...options, query: { cursor } });
+export const getAgentConfiguration = (id: string, options: CallOptions) => request<AgentConfigurationView>(`/agents/${encodeURIComponent(id)}/configuration`, options);
+export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });

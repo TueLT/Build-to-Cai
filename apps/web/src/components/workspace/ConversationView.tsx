@@ -1,17 +1,17 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
   ApiError,
   Message,
   ConversationView as ConversationResource,
-  RequestView,
   RunView,
 } from '../../api/client';
 import { MessageSources } from './MessageSources';
 import { TARGET_AGENTS } from '../../api/identities';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
+import { Dropdown } from '../common/Dropdown';
 import {
   BarChart3,
   FileText,
@@ -20,11 +20,10 @@ import {
   MessageSquare,
   Paperclip,
   Send,
-  Users,
   Zap,
 } from 'lucide';
 
-/** Tin nhắn người dùng đã gửi trong phiên hiện tại (local echo của POST /messages). */
+/** Tin nhan nguoi dung da gui trong phien hien tai (local echo cua POST /messages). */
 export interface SentMessage {
   localId: string;
   text: string;
@@ -40,7 +39,6 @@ interface ConversationViewProps {
   onChangeTargetAgent: (agentId: string) => void;
   history: Message[];
   outbox: SentMessage[];
-  requests: RequestView[];
   runs: Record<string, RunView>;
   sending: boolean;
   replyPending: boolean;
@@ -49,7 +47,6 @@ interface ConversationViewProps {
   pollExhausted: boolean;
   onResumePolling: () => void;
   onSendMessage: (text: string) => void;
-  onOpenApproval: (proposalId: string) => void;
   onReply: (run: RunView, text: string) => void;
   currentPersona: Persona;
 }
@@ -81,6 +78,28 @@ const starterCards = [
   },
 ] as const;
 
+function nextTypingChunkSize(text: string, cursor: number): number {
+  const char = text[cursor] ?? '';
+  const next = text[cursor + 1] ?? '';
+  if (!char) return 1;
+  if (char === '\n' || /[.!?]/.test(char)) return 1;
+  if (/[,;:)]/.test(char)) return 2;
+  if (char === ' ') return Math.min(2, text.length - cursor);
+  const nextBreak = text.slice(cursor).search(/[\s.,!?;:\n]/);
+  const wordRemaining = nextBreak === -1 ? text.length - cursor : nextBreak;
+  if (wordRemaining <= 2) return wordRemaining;
+  if (next && next !== ' ' && cursor % 4 !== 0) return Math.min(3, wordRemaining);
+  return Math.min(2, wordRemaining);
+}
+
+function nextTypingDelay(char: string, previousChar: string, cursor: number): number {
+  if (/[.!?]/.test(previousChar)) return 260;
+  if (/[,;:]/.test(previousChar)) return 150;
+  if (previousChar === '\n') return 190;
+  if (char === ' ') return 36;
+  return 42 + ((cursor % 4) * 14);
+}
+
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
   targetAgentId,
@@ -100,11 +119,73 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 }) => {
   const { t } = useTranslation();
   const [inputValue, setInputValue] = useState('');
+  const [composerMenuOpen, setComposerMenuOpen] = useState(false);
+  const [typedMessages, setTypedMessages] = useState<Record<string, string>>({});
   const feedEndRef = useRef<HTMLDivElement>(null);
+  const typingTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [history, outbox, runs]);
+  }, [history, outbox, runs, typedMessages]);
+
+  useEffect(() => {
+    const latestAgentMessage = [...history]
+      .reverse()
+      .find((message) => message.author_ref !== currentPersona.id && typeof message.text === 'string');
+
+    setTypedMessages((current) => {
+      const next = { ...current };
+      for (const message of history) {
+        if (message.author_ref === currentPersona.id || typeof message.text !== 'string') {
+          next[message.message_id] = message.text ?? 'Nội dung đính kèm';
+          continue;
+        }
+        if (next[message.message_id] === undefined) {
+          next[message.message_id] = message.message_id === latestAgentMessage?.message_id ? '' : message.text;
+        }
+      }
+      return next;
+    });
+
+    if (!latestAgentMessage?.text) return;
+    const messageId = latestAgentMessage.message_id;
+    const fullText = latestAgentMessage.text;
+
+    if (typingTimerRef.current !== null) {
+      window.clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
+
+    let cursor = typedMessages[messageId]?.length ?? 0;
+    if (cursor >= fullText.length) return;
+
+    const typeNextChunk = () => {
+      const currentChar = fullText[cursor] ?? '';
+      const previousChar = fullText[Math.max(0, cursor - 1)] ?? '';
+      const chunkSize = nextTypingChunkSize(fullText, cursor);
+      cursor = Math.min(cursor + chunkSize, fullText.length);
+      setTypedMessages((current) => ({ ...current, [messageId]: fullText.slice(0, cursor) }));
+
+      if (cursor >= fullText.length) {
+        typingTimerRef.current = null;
+        return;
+      }
+
+      typingTimerRef.current = window.setTimeout(
+        typeNextChunk,
+        nextTypingDelay(currentChar || previousChar, previousChar, cursor)
+      );
+    };
+
+    typingTimerRef.current = window.setTimeout(typeNextChunk, 180);
+
+    return () => {
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+    };
+  }, [history, currentPersona.id]);
 
   const inputWait = Object.values(runs).find(
     run => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
@@ -116,6 +197,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (inputWait) onReply(inputWait, value);
     else onSendMessage(value);
     setInputValue('');
+    setComposerMenuOpen(false);
   };
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -124,39 +206,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
+  const agentOptions = TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }));
 
   return (
-    <div className="flex h-[calc(100vh-var(--topbar-height)-4rem)] max-w-6xl mx-auto flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
-      <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--card)] px-6 py-4">
-        <div className="min-w-0">
-          <h2 className="text-base font-bold leading-tight tracking-tight text-[var(--foreground)]">
-            Agent Conversation &amp; Live Workspace
-          </h2>
-        </div>
-
-        <label className="flex min-w-[250px] items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 shadow-xs">
-          <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-[var(--blue-soft)] text-[var(--blue)]">
-            <MorphIcon icon={Users} size={18} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-              Agent đích
-            </span>
-            <select
-              className="mt-0.5 w-full truncate border-0 bg-transparent p-0 text-xs font-semibold text-[var(--foreground)] outline-none"
-              aria-label="Chọn agent đích"
-              disabled={Boolean(conversation) || sending}
-              value={targetAgentId}
-              onChange={(event) => onChangeTargetAgent(event.target.value)}
-            >
-              {TARGET_AGENTS.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.label}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
+    <div className="flex h-[calc(100vh-var(--topbar-height)-4rem)] max-w-6xl mx-auto flex-col overflow-hidden bg-[var(--card)]">
+      <div className="flex items-center justify-end px-6 py-3">
+        <Dropdown
+          options={agentOptions}
+          value={targetAgentId}
+          onChange={onChangeTargetAgent}
+          disabled={Boolean(conversation) || sending}
+          aria-label="Chọn agent đích"
+          size="sm"
+          align="right"
+        />
       </div>
 
       <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
@@ -195,6 +258,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-7">
             {history.map(message => {
               const isOwnMessage = message.author_ref === currentPersona.id;
+              const typedText = typedMessages[message.message_id] ?? '';
+              const messageText = message.text ?? 'Nội dung đính kèm';
+              const sourcesReady = typedText.length >= messageText.length;
+
               return (
                 <article
                   key={message.message_id}
@@ -203,7 +270,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 >
                   {isOwnMessage ? (
                     <div className="max-w-[76%] rounded-[1.35rem] bg-[var(--secondary)] px-4 py-2.5 text-left text-sm leading-6 text-[var(--foreground)] shadow-xs whitespace-pre-wrap break-words">
-                      {message.text ?? 'Nội dung đính kèm'}
+                      {messageText}
                     </div>
                   ) : (
                     <>
@@ -215,9 +282,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                           {message.author_ref}
                         </div>
                         <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
-                          {message.text ?? 'Nội dung đính kèm'}
+                          {typedText}
                         </div>
-                        <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
+                        {sourcesReady && (
+                          <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
+                        )}
                       </div>
                     </>
                   )}
@@ -231,7 +300,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   <div className="rounded-[1.35rem] bg-[var(--secondary)] px-4 py-2.5 text-left text-sm leading-6 text-[var(--foreground)] shadow-xs whitespace-pre-wrap break-words">
                     {message.text}
                   </div>
-                  <span className="px-2 text-[10px] text-[var(--muted-foreground)]">Đang gửi…</span>
+                  <span className="px-2 text-[10px] text-[var(--muted-foreground)]">Đang gửi...</span>
                   {message.error && (
                     <div className="mt-1 w-full text-left">
                       <ApiErrorBanner error={message.error} />
@@ -248,7 +317,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   AI
                 </div>
                 <div className="pt-2 text-sm text-[var(--muted-foreground)]">
-                  Agent đang suy nghĩ…
+                  Agent đang suy nghĩ...
                 </div>
               </div>
             )}
@@ -264,44 +333,57 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <div ref={feedEndRef} />
       </div>
 
-      {inputWait && (
-        <p role="status" className="border-t border-[var(--border)] bg-[var(--amber-soft)] px-5 py-2 text-sm text-[var(--foreground)]">
-          {replyPending
-            ? 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…'
-            : inputWait.wait_reason === 'access'
-              ? 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.'
-              : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
-        </p>
-      )}
-
-      <form onSubmit={handleSubmit} className="border-t border-[var(--border)] bg-[var(--card)] p-5">
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 shadow-xs focus-within:border-[var(--blue)] focus-within:ring-2 focus-within:ring-blue-500/15">
+      <form onSubmit={handleSubmit} className="bg-[var(--card)] px-5 pb-5 pt-3">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-[28px] border border-[var(--border)] bg-[var(--background)] p-2.5 pl-5 shadow-xs transition-colors focus-within:border-[var(--foreground)]/25">
           <input
             type="text"
             value={inputValue}
             onChange={(event) => setInputValue(event.target.value)}
-            aria-label={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử…')}
-            placeholder='Nhập tin nhắn của bạn... (ví dụ: "Phân tích hiệu suất bán hàng tháng này")'
-            className="w-full border-0 bg-transparent px-1 py-1.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
+            aria-label={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử...')}
+            placeholder="Nhập tin nhắn của bạn"
+            className="w-full border-0 bg-transparent py-1.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
           />
 
-          <div className="mt-3 flex items-center gap-2">
-            <button type="button" className="btn ghost !h-8 !px-3 text-xs">
-              <MorphIcon icon={Paperclip} size={15} />
-              <span>Đính kèm</span>
-            </button>
-            <button type="button" className="btn ghost !h-8 !px-3 text-xs">
-              <MorphIcon icon={Grid2X2} size={15} />
-              <span>Công cụ</span>
-            </button>
+          <div className="flex items-center gap-1.5">
+            <div className="relative">
+              <button
+                type="button"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-lg font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                aria-label="Mở công cụ soạn tin"
+                aria-expanded={composerMenuOpen}
+                onClick={() => setComposerMenuOpen((value) => !value)}
+              >
+                +
+              </button>
+              {composerMenuOpen && (
+                <div className="absolute bottom-10 left-0 z-20 w-44 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg">
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
+                    onClick={() => setComposerMenuOpen(false)}
+                  >
+                    <MorphIcon icon={Paperclip} size={16} />
+                    <span>Đính kèm</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
+                    onClick={() => setComposerMenuOpen(false)}
+                  >
+                    <MorphIcon icon={Grid2X2} size={16} />
+                    <span>Công cụ</span>
+                  </button>
+                </div>
+              )}
+            </div>
             <span className="flex-1" />
             <button
               type="submit"
               disabled={!inputValue.trim() || sending || replyPending}
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[var(--blue)] px-5 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label={sending ? 'Đang gửi...' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
-              <MorphIcon icon={Send} size={15} />
-              <span>{sending ? 'Đang gửi…' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}</span>
+              <MorphIcon icon={Send} size={16} />
             </button>
           </div>
         </div>

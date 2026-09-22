@@ -20,6 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.types import UserDefinedType
 from sqlalchemy.dialects.postgresql import JSONB as _PgJSONB
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
@@ -74,6 +75,26 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
 
 PRINCIPAL_KINDS = ("user", "agent", "service")
 PRINCIPAL_STATUSES = ("active", "disabled")
+
+# Bundle theo org: một transaction validate toàn topology và áp dụng một agent revision.
+agent_config_bundles = Table(
+    "agent_config_bundles", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agents", JSONB(), nullable=False),
+    _version(), _updated(),
+)
+agent_config_revisions = Table(
+    "agent_config_revisions", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("actor_id", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_digest", Text, nullable=False),
+    Column("response", JSONB(), nullable=False),
+    _created(),
+    UniqueConstraint("org_id", "actor_id", "idempotency_key"),
+)
 
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
 principals = Table(
@@ -218,6 +239,11 @@ tasks = Table(
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["source_task_id"], "tasks", ["task_id"]),
 )
+
+# List task lọc membership (requester/assignee) trong SQL kèm cursor created_at/task_id
+# (ADR 007: "cần tối ưu query khi tăng dữ liệu"); hai index cho planner quét bitmap OR.
+Index("ix_tasks_org_id_requester_id_created_at_task_id", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_at, tasks.c.task_id)
+Index("ix_tasks_org_id_assignee_ref_created_at_task_id", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_at, tasks.c.task_id)
 
 runs = Table(
     "runs",
@@ -502,4 +528,52 @@ audit_events = Table(
     Column("payload_digest", Text),
     _created(),
     Index("ix_audit_events_org_run", "org_id", "run_id"),
+)
+
+
+class PgVector(UserDefinedType):
+    """Cột pgvector; dimension ghim theo pin embedding trong configs/models.json (ADR 005).
+
+    Do dimension đổi là phải reindex toàn bộ corpus, migration phải sửa kèm
+    (hiện 1536 theo đề xuất T06 — ADR 008 §6, chờ Project Lead chốt).
+    """
+
+    cache_ok = True
+
+    def __init__(self, dimension: int = 1536) -> None:
+        self.dimension = dimension
+        super().__init__()
+
+    def get_col_spec(self, **_: object) -> str:
+        return f"vector({self.dimension})"
+
+
+# KB thật (ADR 008 giai đoạn 1): chunk đã ingest từ Google Drive, kèm vector và provenance.
+# Ghi qua integrations.google_drive (raw SQL với cast(:v as vector)); generation cũ bị thay
+# trọn vẹn trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
+knowledge_chunks = Table(
+    "knowledge_chunks", metadata,
+    Column("chunk_id", Text, primary_key=True),
+    Column("corpus_ref", Text, nullable=False),
+    Column("document_id", Text, nullable=False),
+    Column("source_version", Text, nullable=False),
+    Column("passage_locator", Text, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("content_hash", Text, nullable=False),
+    Column("source_ref_json", JSONB(), nullable=False),
+    Column("access_ref", Text, nullable=False),
+    Column("embedding", PgVector(1536), nullable=False),
+    Column("embedding_config_version", Text, nullable=False),
+    Column("index_generation", Text, nullable=False),
+    Column("ingested_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Index("ix_knowledge_chunks_corpus_generation", "corpus_ref", "index_generation"),
+)
+
+knowledge_index_current = Table(
+    "knowledge_index_current", metadata,
+    Column("corpus_ref", Text, primary_key=True),
+    Column("index_generation", Text, nullable=False),
+    Column("embedding_config_version", Text, nullable=False),
+    Column("dimension", Integer, nullable=False),
+    Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
