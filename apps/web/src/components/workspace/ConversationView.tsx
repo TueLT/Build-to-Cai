@@ -1,18 +1,21 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
   ApiError,
   Message,
   ConversationView as ConversationResource,
+  RequestView,
   RunView,
 } from '../../api/client';
 import { MessageSources } from './MessageSources';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { RUN_STATUS_LABEL, RUN_STATUS_TONE, WAIT_REASON_LABEL } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import {
+  AlertCircle,
   BarChart3,
   FileText,
   Grid2X2,
@@ -20,6 +23,7 @@ import {
   MessageSquare,
   Paperclip,
   Send,
+  ShieldCheck,
   Zap,
 } from 'lucide';
 
@@ -39,6 +43,7 @@ interface ConversationViewProps {
   onChangeTargetAgent: (agentId: string) => void;
   history: Message[];
   outbox: SentMessage[];
+  requests: RequestView[];
   runs: Record<string, RunView>;
   sending: boolean;
   replyPending: boolean;
@@ -47,6 +52,7 @@ interface ConversationViewProps {
   pollExhausted: boolean;
   onResumePolling: () => void;
   onSendMessage: (text: string) => void;
+  onOpenApproval: (proposalId: string) => void;
   onReply: (run: RunView, text: string) => void;
   currentPersona: Persona;
 }
@@ -84,6 +90,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onChangeTargetAgent,
   history,
   outbox,
+  requests,
+  onOpenApproval,
   runs,
   sending,
   replyPending,
@@ -237,8 +245,33 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
+        {requests.length > 0 && (
+          <section className="mx-auto mt-5 w-full max-w-3xl space-y-3" aria-label="Tiến độ công việc">
+            {requests.map(request => request.run_id && runs[request.run_id]
+              ? <RunTree key={request.request_id} run={runs[request.run_id]} runs={runs} onOpenApproval={onOpenApproval} />
+              : <p key={request.request_id} className="text-sm text-[var(--muted-foreground)]">Yêu cầu: {request.status}</p>)}
+          </section>
+        )}
         <div ref={feedEndRef} />
       </div>
+
+      {inputWait && (
+        <div className="px-5 pb-2">
+          <div
+            role="status"
+            className="mx-auto flex max-w-3xl items-start gap-2 rounded-2xl border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)]"
+          >
+            <MorphIcon icon={AlertCircle} size={16} className="mt-0.5 flex-none text-[var(--amber)]" />
+            <span>
+              {replyPending
+                ? 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…'
+                : inputWait.wait_reason === 'access'
+                  ? 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.'
+                  : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
+            </span>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="bg-[var(--card)] px-5 pb-5 pt-3">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-[28px] border border-[var(--border)] bg-[var(--background)] p-2.5 pl-5 shadow-xs transition-colors focus-within:border-[var(--foreground)]/25">
@@ -273,3 +306,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
   );
 };
+
+function RunTree({ run, runs, onOpenApproval, ancestors = [] }: {
+  run: RunView; runs: Record<string, RunView>; onOpenApproval: (id: string) => void; ancestors?: string[];
+}) {
+  if (ancestors.includes(run.run_id)) return null;
+  return <div className="space-y-2" aria-label={`Tiến độ ${run.agent_ref}`}>
+    <div className="flex items-center gap-2 flex-wrap">
+      <span className="font-medium break-all">{run.agent_ref}</span>
+      <span className={`status ${RUN_STATUS_TONE[run.status]}`}><span className="dot" />{RUN_STATUS_LABEL[run.status]}</span>
+      {run.config_version && <span className="text-xs break-all" title={run.config_version}>Config {run.agent_config_revision != null ? `v${run.agent_config_revision} · ` : ''}{run.config_version.slice(0, 12)}</span>}
+      {run.wait_reason && <span>({WAIT_REASON_LABEL[run.wait_reason]})</span>}
+      {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id &&
+        <button type="button" onClick={() => onOpenApproval(run.proposal_id!)} className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5">
+          <MorphIcon icon={ShieldCheck} size={13} /> Mở phiếu duyệt
+        </button>}
+    </div>
+    {run.child_refs.map(id => runs[id] && <div key={id} className="pl-3 border-l border-[var(--border)]">
+      <RunTree run={runs[id]} runs={runs} onOpenApproval={onOpenApproval} ancestors={[...ancestors, run.run_id]} />
+    </div>)}
+  </div>;
+}
