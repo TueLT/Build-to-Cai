@@ -218,6 +218,22 @@
       "resource_id": "user-nhan-luc"
     },
     {
+      "grant_id": "demo-user-van-hanh-task.read-agent-coordinator",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "task.read",
+      "resource_type": "task",
+      "resource_id": "agent-coordinator"
+    },
+    {
+      "grant_id": "demo-user-van-hanh-task.read-agent-headline",
+      "principal_type": "user",
+      "principal_id": "user-van-hanh",
+      "action": "task.read",
+      "resource_type": "task",
+      "resource_id": "agent-headline"
+    },
+    {
       "grant_id": "g-nhanluc-notification-read",
       "principal_type": "user",
       "principal_id": "user-nhan-luc",
@@ -405,6 +421,30 @@
       "grant_id": "demo-agent-coordinator-source.read-fixture-ban-tin-thoi-tiet",
       "principal_type": "agent",
       "principal_id": "agent-coordinator",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-ban-tin-thoi-tiet"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-dinh-nghia-trang-thai-tai-xe",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-dinh-nghia-trang-thai-tai-xe"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-quy-trinh-chuyen-nhan-su",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
+      "action": "source.read",
+      "resource_type": "source",
+      "resource_id": "fixture-quy-trinh-chuyen-nhan-su"
+    },
+    {
+      "grant_id": "demo-agent-kb-specialist-source.read-fixture-ban-tin-thoi-tiet",
+      "principal_type": "agent",
+      "principal_id": "agent-kb-specialist",
       "action": "source.read",
       "resource_type": "source",
       "resource_id": "fixture-ban-tin-thoi-tiet"

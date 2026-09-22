@@ -11,13 +11,13 @@ import {
   getTask,
   createConversation,
   listNotifications,
-  listTasks,
   markNotificationRead,
 } from './api/client';
 import { DEV_PERSONAS } from './api/identities';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
+import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
@@ -120,11 +120,11 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
 
   // --- Dữ liệu thật ---
-  const tasksResource = useApiResource(
-    (signal) => listTasks({ devUser, signal }),
-    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
+  // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
+  const tasksResource = useTaskList(
+    devUser, [stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
-  const tasks: TaskView[] = tasksResource.data?.items ?? [];
+  const tasks: TaskView[] = tasksResource.tasks;
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
@@ -156,10 +156,12 @@ function WorkspaceApp({
     navigate(`/conversations/${conversationId}`);
   }, [navigate]);
 
+  // "Giao việc mới" (Tasks tab) và composer workspace: luôn mở chat mới cho lượt giao việc,
+  // không tái dụng hội thoại đang mở; task điều tra do backend sinh khi agent nhận việc (P01.6).
   const handleAssignWork = useCallback(
     (prompt: string) => {
       changePage('conversation');
-      void sendMessage(prompt);
+      void sendMessage(prompt, { newConversation: true });
     },
     [sendMessage, changePage]
   );
@@ -206,7 +208,7 @@ function WorkspaceApp({
   }, [currentPage, conversationIdParam, conversation, navigate, openConversationById]);
 
   const handleOpenNotificationTarget = useCallback(
-    (notification: NotificationView) => {
+    async (notification: NotificationView) => {
       if (['routine.alert', 'access.requested'].includes(notification.kind)) {
         goToConversation(notification.target_ref);
         return;
@@ -216,13 +218,16 @@ function WorkspaceApp({
         return;
       }
       // kind "task.assigned" trỏ tới task_id; mở bảng task để đọc bằng quyền hiện tại.
-      const target = tasks.find((task) => task.task_id === notification.target_ref) ?? null;
-      setSelectedTask(target);
-      changePage('tasks');
-      setIsInspectorOpen(true);
-      if (!target) tasksResource.reload();
+      setNotificationActionError(null);
+      try {
+        const target = tasks.find((task) => task.task_id === notification.target_ref)
+          ?? await getTask(notification.target_ref, { devUser });
+        setSelectedTask(target);
+        changePage('tasks');
+        setIsInspectorOpen(true);
+      } catch (cause) { setNotificationActionError(toApiError(cause)); }
     },
-    [tasks, tasksResource, goToConversation, changePage]
+    [tasks, devUser, goToConversation, changePage]
   );
 
   const toggleTheme = () => {
@@ -359,6 +364,9 @@ function WorkspaceApp({
                     loading={tasksResource.loading}
                     error={tasksResource.error}
                     onReload={tasksResource.reload}
+                    hasMore={tasksResource.hasMore}
+                    loadingMore={tasksResource.loadingMore}
+                    onLoadMore={tasksResource.loadMore}
                     onSelectTask={handleSelectTask}
                     onOpenNewTask={() => setIsNewTaskModalOpen(true)}
                   />

@@ -9,6 +9,7 @@ from harness.coordination.orchestrator import AssignmentRecord, RunRecord
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
+from persistence.tasks import transition_task_for_run
 
 # RunRecord.scope_ref ↔ cột execution_scope_ref; các field khác trùng tên cột.
 _RUN_FIELD_TO_COLUMN = {"scope_ref": "execution_scope_ref"}
@@ -67,6 +68,9 @@ class PgRunStore:
                              "wait_reason": row.wait_reason if row.status == "waiting_human" else None},
                     audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id,
                 )
+            if row is not None:
+                # Root workflow owner tổng hợp task; no-op với run không gắn task/child run.
+                transition_task_for_run(conn, row)
         if row is None:
             if expected_status is None:
                 raise KeyError(run_id)

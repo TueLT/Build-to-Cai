@@ -344,6 +344,29 @@ def test_khong_lo_event_cua_nguoi_khac(client, engine, dispatcher):
     assert hr_event in hr_ids and hr_event not in ops_ids
 
 
+def test_task_status_changed_den_nguoi_duoc_grant_bo_qua_nguoi_khong_quyen(
+    client, engine, dispatcher
+):
+    """Producer mới (PgRunStore) phát task.status_changed; quyền xem vẫn do TASK_READ quyết định."""
+    task_id = f"task-status-{SUFFIX}"
+    event_id = emit(
+        engine,
+        event_type="task.status_changed",
+        aggregate_type="task",
+        aggregate_id=task_id,
+        aggregate_version=3,
+        payload={"task_id": task_id},
+        audience={"user_ids": [OPS, HR]},
+    )
+    dispatcher.drain(batch_size=BATCH)
+
+    hr_ids = event_ids(open_stream(client, HR, cursor=from_start(HR)))
+    ops_ids = event_ids(open_stream(client, OPS, cursor=from_start(OPS)))
+
+    # HR có grant task.read trên 'HR' nên nhận; OPS không có grant task.read nên bị skip.
+    assert event_id in hr_ids and event_id not in ops_ids
+
+
 def test_event_conversation_chi_den_thanh_vien(client, services, engine, dispatcher):
     conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
     services.post_message(
