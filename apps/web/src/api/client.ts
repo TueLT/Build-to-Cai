@@ -38,6 +38,9 @@ export type DecisionCommand = Schemas['DecisionCommand'];
 export type DecisionReceipt = Schemas['DecisionReceipt'];
 export type HandoffView = Schemas['HandoffView'];
 export type HandoffStatus = Schemas['HandoffStatus'];
+export type HandoffPayload = Schemas['HandoffPayload'];
+export type Observation = Schemas['Observation'];
+export type Hypothesis = Schemas['Hypothesis'];
 export type NotificationView = Schemas['NotificationView'];
 export type NotificationPage = Schemas['NotificationPage'];
 
