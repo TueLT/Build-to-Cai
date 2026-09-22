@@ -142,7 +142,7 @@ function WorkspaceApp({
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
   }, { revision: stream.revision, fallback: stream.status === 'fallback' });
-  const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
+  const { conversation, targetAgentId, setTargetAgentId, history, outbox, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
   // Đổi trang thì tự đóng Inspector — panel bên phải không nên "dính" sang tab khác.
@@ -341,7 +341,6 @@ function WorkspaceApp({
                     onChangeTargetAgent={setTargetAgentId}
                     history={history}
                     outbox={outbox}
-                    requests={requests}
                     runs={runs}
                     sending={sending}
                     error={conversationError}
@@ -349,7 +348,6 @@ function WorkspaceApp({
                     pollExhausted={pollExhausted}
                     onResumePolling={startPolling}
                     onSendMessage={(text) => void sendMessage(text)}
-                    onOpenApproval={setActiveProposalId}
                     onReply={(run, text) => void chat.replyToRun(run, text)}
                     currentPersona={currentPersona}
                   />
