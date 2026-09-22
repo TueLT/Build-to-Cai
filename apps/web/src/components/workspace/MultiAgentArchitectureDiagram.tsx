@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MascotSchemeName } from '../../lib/mascotSprites';
+import { MascotSchemeName, GRID } from '../../lib/mascotSprites';
 import { PixelMascotSvgNode, MascotActionFrame } from './PixelMascotSvgNode';
 
 export interface MultiAgentArchitectureDiagramProps {
@@ -47,7 +47,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Manager',
     level: 2,
     role: 'Operations & Queue Guard',
-    frame: 'idle',
+    frame: 'laptop',
     scheme: 'blueprint',
     x: 270,
     y: 272,
@@ -71,7 +71,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Manager',
     level: 2,
     role: 'Event Dispatch & Gateway',
-    frame: 'idle',
+    frame: 'mailA',
     scheme: 'ember',
     x: 930,
     y: 272,
@@ -84,7 +84,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'ETL Pipeline Worker',
-    frame: 'idle',
+    frame: 'laptop',
     scheme: 'ice',
     x: 200,
     y: 495,
@@ -107,7 +107,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'Inference Worker',
-    frame: 'idle',
+    frame: 'laptop',
     scheme: 'copper',
     x: 530,
     y: 495,
@@ -129,7 +129,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'Payload Formatter',
-    frame: 'idle',
+    frame: 'mailA',
     scheme: 'bubblegum',
     x: 860,
     y: 495,
@@ -140,7 +140,7 @@ const AGENTS_DATA: AgentNodeData[] = [
     tier: 'Worker',
     level: 3,
     role: 'Notification Assistant',
-    frame: 'idle',
+    frame: 'mailA',
     scheme: 'bubblegum',
     x: 1000,
     y: 495,
@@ -224,6 +224,17 @@ const MAIL_PACKET_ROUTES = [
     dur: '6.5s',
     begin: '5.8s',
   },
+];
+
+// Hạt dữ liệu nền trôi lặp vô hạn trên các nhánh mạch, độc lập với chu kỳ "Phát lại thư"
+// (giữ nền không "đứng im" ngoài lúc replay) — nhỏ, mờ, không cạnh tranh với mascot.
+const AMBIENT_PARTICLE_ROUTES = [
+  { id: 'amb-master-mgr1', path: 'M 600 140 V 215 H 270 V 272', dur: '9s', begin: '0s' },
+  { id: 'amb-master-mgr2', path: 'M 600 140 V 272', dur: '7.5s', begin: '1.6s' },
+  { id: 'amb-master-mgr3', path: 'M 600 140 V 215 H 930 V 272', dur: '9s', begin: '3.2s' },
+  { id: 'amb-mgr1-w1a', path: 'M 270 336 V 435 H 200 V 495', dur: '8s', begin: '0.8s' },
+  { id: 'amb-mgr2-w2b', path: 'M 600 336 V 435 H 670 V 495', dur: '8.5s', begin: '2.4s' },
+  { id: 'amb-mgr3-w3b', path: 'M 930 336 V 435 H 1000 V 495', dur: '8s', begin: '4.4s' },
 ];
 
 export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagramProps> = ({
@@ -313,7 +324,16 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
     envelopeGlow: isDark ? '#38bdf8' : '#2563eb',
     envelopeGlowOpacity: isDark ? 0.28 : 0.12,
     sealDot: isDark ? '#f87171' : '#ef4444',
+    gridLine: isDark ? '#1e293b' : '#e2e8f0',
+    gridDot: isDark ? '#334155' : '#cbd5e1',
+    nodeShadow: isDark ? '#38bdf8' : '#2563eb',
+    nodeShadowOpacity: isDark ? 0.32 : 0.16,
+    roleLabel: isDark ? '#94a3b8' : '#64748b',
+    ambientParticle: isDark ? '#7dd3fc' : '#60a5fa',
   };
+
+  // Tọa độ Y chân mascot (dùng để neo bóng đổ + nhãn vai trò) theo chiều cao lưới sprite thật
+  const getMascotBottomY = (topY: number, scale: number) => topY + GRID.h * scale;
 
   return (
     <div
@@ -412,18 +432,44 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               {/* Dấu niêm phong tròn */}
               <circle cx="0" cy="1.5" r="2.2" fill={colors.sealDot} />
             </g>
+
+            {/* Hạt dữ liệu nền nhỏ, có quầng sáng mờ, dùng cho tuyến trôi lặp vô hạn */}
+            <g id="ambientDataBit">
+              <circle r="4.5" fill={colors.ambientParticle} fillOpacity="0.22" />
+              <circle r="1.7" fill={colors.ambientParticle} fillOpacity="0.9" />
+            </g>
+
+            {/* Lưới chấm mạch điện tử rất mờ phủ nền, tránh cảm giác trống trải quanh mascot */}
+            <pattern id="circuitGridPattern" width="60" height="60" patternUnits="userSpaceOnUse">
+              <path
+                d="M 30 0 L 30 60 M 0 30 L 60 30"
+                stroke={colors.gridLine}
+                strokeWidth="1"
+                fill="none"
+              />
+              <circle cx="30" cy="30" r="1.4" fill={colors.gridDot} />
+            </pattern>
+
+            {/* Quầng bóng đổ dưới chân mỗi mascot, neo mascot xuống nền thay vì lơ lửng */}
+            <radialGradient id="nodeShadowGradient" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={colors.nodeShadow} stopOpacity={colors.nodeShadowOpacity} />
+              <stop offset="100%" stopColor={colors.nodeShadow} stopOpacity="0" />
+            </radialGradient>
           </defs>
+
+          {/* Nền lưới mạch mờ phủ toàn canvas */}
+          <rect x="0" y="0" width="1200" height="660" fill="url(#circuitGridPattern)" />
 
           {/* ========================================================= */}
           {/* MẠNG LƯỚI ĐƯỜNG NỐI PHÂN CẤP (LIGHT / DARK TƯƠNG PHẢN CAO) */}
           {/* ========================================================= */}
           <g className="circuits-static" strokeLinecap="round" strokeLinejoin="round">
-            {/* Tầng 1 -> Tầng 2 */}
-            <path d="M 600 140 V 215" stroke={colors.primaryCircuit} strokeWidth="2.8" fill="none" />
+            {/* Tầng 1 -> Tầng 2: chừa 20px phía dưới Master, 10px phía trên mỗi Manager */}
+            <path d="M 600 160 V 215" stroke={colors.primaryCircuit} strokeWidth="2.8" fill="none" />
             <path d="M 270 215 H 930" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
-            <path d="M 270 215 V 272" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
-            <path d="M 600 215 V 272" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
-            <path d="M 930 215 V 272" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
+            <path d="M 270 215 V 262" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
+            <path d="M 600 215 V 262" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
+            <path d="M 930 215 V 262" stroke={colors.primaryCircuit} strokeWidth="2.5" fill="none" />
 
             {/* Các điểm tiếp hợp mạng lưới vi mạch */}
             <circle cx="600" cy="215" r="4.5" fill={colors.junctionCenter} />
@@ -432,9 +478,9 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             <circle cx="930" cy="215" r="4" fill={colors.junctionDot} />
 
             {/* Tầng 2 -> Tầng 3: Rẽ nhánh xuống 6 Worker */}
-            {/* Dưới Manager 1 */}
+            {/* Dưới Manager 1: chừa 20px phía dưới Manager, 10px phía trên mỗi Worker */}
             <path
-              d="M 270 336 V 435 M 200 435 H 340 M 200 435 V 495 M 340 435 V 495"
+              d="M 270 356 V 435 M 200 435 H 340 M 200 435 V 485 M 340 435 V 485"
               stroke={colors.secondaryCircuit}
               strokeWidth="2.2"
               fill="none"
@@ -443,9 +489,9 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             <circle cx="200" cy="435" r="3" fill={colors.junctionWorker} />
             <circle cx="340" cy="435" r="3" fill={colors.junctionWorker} />
 
-            {/* Dưới Manager 2 */}
+            {/* Dưới Manager 2: chừa 20px phía dưới Manager, 10px phía trên mỗi Worker */}
             <path
-              d="M 600 336 V 435 M 530 435 H 670 M 530 435 V 495 M 670 435 V 495"
+              d="M 600 356 V 435 M 530 435 H 670 M 530 435 V 485 M 670 435 V 485"
               stroke={colors.secondaryCircuit}
               strokeWidth="2.2"
               fill="none"
@@ -454,9 +500,9 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             <circle cx="530" cy="435" r="3" fill={colors.junctionWorker} />
             <circle cx="670" cy="435" r="3" fill={colors.junctionWorker} />
 
-            {/* Dưới Manager 3 */}
+            {/* Dưới Manager 3: chừa 20px phía dưới Manager, 10px phía trên mỗi Worker */}
             <path
-              d="M 930 336 V 435 M 860 435 H 1000 M 860 435 V 495 M 1000 435 V 495"
+              d="M 930 356 V 435 M 860 435 H 1000 M 860 435 V 485 M 1000 435 V 485"
               stroke={colors.secondaryCircuit}
               strokeWidth="2.2"
               fill="none"
@@ -496,6 +542,33 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
           </g>
 
           {/* ========================================================= */}
+          {/* HẠT DỮ LIỆU NỀN TRÔI LẶP VÔ HẠN (KHÔNG PHỤ THUỘC REPLAY)  */}
+          {/* ========================================================= */}
+          <g className="ambient-particles" pointerEvents="none">
+            {AMBIENT_PARTICLE_ROUTES.map((route) => (
+              <g key={route.id} opacity="0.75">
+                <animate
+                  attributeName="opacity"
+                  values="0;0.75;0.75;0"
+                  keyTimes="0;0.15;0.85;1"
+                  dur={route.dur}
+                  begin={route.begin}
+                  repeatCount="indefinite"
+                />
+                <g>
+                  <animateMotion
+                    dur={route.dur}
+                    begin={route.begin}
+                    repeatCount="indefinite"
+                    path={route.path}
+                  />
+                  <use href="#ambientDataBit" />
+                </g>
+              </g>
+            ))}
+          </g>
+
+          {/* ========================================================= */}
           {/* TẦNG 1: MASTER AGENT MASCOT (STANDBY TĨNH)                */}
           {/* ========================================================= */}
           <g
@@ -507,14 +580,23 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             onClick={() => handleAgentClick('master-1')}
             onKeyDown={(e) => handleAgentKeyDown(e, 'master-1')}
           >
+            {/* Bóng đổ dưới chân mascot */}
+            <ellipse
+              cx={600}
+              cy={getMascotBottomY(70, 3.5) - 4}
+              rx={32}
+              ry={6}
+              fill="url(#nodeShadowGradient)"
+            />
+
             {/* Vòng viền đánh dấu mascot đang được chọn */}
             {isNodeSelected('master-1', 'nova') && (
               <rect
-                x="555"
-                y="63"
-                width="90"
-                height="82"
-                rx="14"
+                x="546"
+                y="55"
+                width="108"
+                height="98"
+                rx="16"
                 fill={colors.selectionFill}
                 fillOpacity={colors.selectionOpacity}
                 stroke={colors.selectionStroke}
@@ -527,10 +609,23 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             <PixelMascotSvgNode
               frame="idle"
               scheme="phosphor"
-              scale={2.9}
+              scale={3.5}
               cx={600}
               topY={70}
             />
+
+            {/* Nhãn vai trò nhỏ dưới mascot */}
+            <text
+              x={600}
+              y={getMascotBottomY(70, 3.5) + 12}
+              textAnchor="middle"
+              fontSize="10"
+              fontWeight="600"
+              fill={colors.roleLabel}
+              fontFamily="ui-sans-serif, system-ui, sans-serif"
+            >
+              Central Orchestration & Strategy
+            </text>
           </g>
 
           {/* ========================================================= */}
@@ -547,13 +642,22 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             onClick={() => handleAgentClick('manager-1')}
             onKeyDown={(e) => handleAgentKeyDown(e, 'manager-1')}
           >
+            {/* Bóng đổ dưới chân mascot */}
+            <ellipse
+              cx={270}
+              cy={getMascotBottomY(272, 3.2) - 4}
+              rx={28}
+              ry={5.5}
+              fill="url(#nodeShadowGradient)"
+            />
+
             {isNodeSelected('manager-1', 'atlas') && (
               <rect
-                x="228"
-                y="266"
-                width="84"
-                height="76"
-                rx="12"
+                x="220"
+                y="259"
+                width="100"
+                height="90"
+                rx="14"
                 fill={colors.selectionFill}
                 fillOpacity={colors.selectionOpacity}
                 stroke={colors.selectionStroke}
@@ -562,14 +666,27 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               />
             )}
 
-            {/* Mascot: Manager 1 (Blueprint scheme, Standby/idle frame) */}
+            {/* Mascot: Manager 1 (Blueprint scheme, làm việc trên laptop) */}
             <PixelMascotSvgNode
-              frame="idle"
+              frame="laptop"
               scheme="blueprint"
-              scale={2.7}
+              scale={3.2}
               cx={270}
               topY={272}
             />
+
+            {/* Nhãn vai trò nhỏ dưới mascot */}
+            <text
+              x={270}
+              y={getMascotBottomY(272, 3.2) + 11}
+              textAnchor="middle"
+              fontSize="9"
+              fontWeight="600"
+              fill={colors.roleLabel}
+              fontFamily="ui-sans-serif, system-ui, sans-serif"
+            >
+              Operations & Queue Guard
+            </text>
           </g>
 
           {/* MANAGER 2 (GIỮA) */}
@@ -582,13 +699,22 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             onClick={() => handleAgentClick('manager-2')}
             onKeyDown={(e) => handleAgentKeyDown(e, 'manager-2')}
           >
+            {/* Bóng đổ dưới chân mascot */}
+            <ellipse
+              cx={600}
+              cy={getMascotBottomY(272, 3.2) - 4}
+              rx={28}
+              ry={5.5}
+              fill="url(#nodeShadowGradient)"
+            />
+
             {isNodeSelected('manager-2', 'sage') && (
               <rect
-                x="558"
-                y="266"
-                width="84"
-                height="76"
-                rx="12"
+                x="550"
+                y="259"
+                width="100"
+                height="90"
+                rx="14"
                 fill={colors.selectionFill}
                 fillOpacity={colors.selectionOpacity}
                 stroke={colors.selectionStroke}
@@ -597,14 +723,27 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               />
             )}
 
-            {/* Mascot: Manager 2 (Mint scheme) */}
+            {/* Mascot: Manager 2 (Mint scheme, Standby/idle frame) */}
             <PixelMascotSvgNode
               frame="idle"
               scheme="mint"
-              scale={2.7}
+              scale={3.2}
               cx={600}
               topY={272}
             />
+
+            {/* Nhãn vai trò nhỏ dưới mascot */}
+            <text
+              x={600}
+              y={getMascotBottomY(272, 3.2) + 11}
+              textAnchor="middle"
+              fontSize="9"
+              fontWeight="600"
+              fill={colors.roleLabel}
+              fontFamily="ui-sans-serif, system-ui, sans-serif"
+            >
+              Data Analysis & Synthesis
+            </text>
           </g>
 
           {/* MANAGER 3 (PHẢI) */}
@@ -617,13 +756,22 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
             onClick={() => handleAgentClick('manager-3')}
             onKeyDown={(e) => handleAgentKeyDown(e, 'manager-3')}
           >
+            {/* Bóng đổ dưới chân mascot */}
+            <ellipse
+              cx={930}
+              cy={getMascotBottomY(272, 3.2) - 4}
+              rx={28}
+              ry={5.5}
+              fill="url(#nodeShadowGradient)"
+            />
+
             {isNodeSelected('manager-3', 'quill') && (
               <rect
-                x="888"
-                y="266"
-                width="84"
-                height="76"
-                rx="12"
+                x="880"
+                y="259"
+                width="100"
+                height="90"
+                rx="14"
                 fill={colors.selectionFill}
                 fillOpacity={colors.selectionOpacity}
                 stroke={colors.selectionStroke}
@@ -632,14 +780,27 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
               />
             )}
 
-            {/* Mascot: Manager 3 (Ember scheme) */}
+            {/* Mascot: Manager 3 (Ember scheme, đang phát thư) */}
             <PixelMascotSvgNode
-              frame="idle"
+              frame="mailA"
               scheme="ember"
-              scale={2.7}
+              scale={3.2}
               cx={930}
               topY={272}
             />
+
+            {/* Nhãn vai trò nhỏ dưới mascot */}
+            <text
+              x={930}
+              y={getMascotBottomY(272, 3.2) + 11}
+              textAnchor="middle"
+              fontSize="9"
+              fontWeight="600"
+              fill={colors.roleLabel}
+              fontFamily="ui-sans-serif, system-ui, sans-serif"
+            >
+              Event Dispatch & Gateway
+            </text>
           </g>
 
           {/* ========================================================= */}
@@ -659,13 +820,22 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
                 onClick={() => handleAgentClick(worker.id)}
                 onKeyDown={(e) => handleAgentKeyDown(e, worker.id)}
               >
+                {/* Bóng đổ dưới chân mascot */}
+                <ellipse
+                  cx={worker.x}
+                  cy={getMascotBottomY(worker.y, 2.9) - 4}
+                  rx={22}
+                  ry={4.5}
+                  fill="url(#nodeShadowGradient)"
+                />
+
                 {selected && (
                   <rect
-                    x={worker.x - 38}
-                    y={worker.y - 6}
-                    width={76}
-                    height={70}
-                    rx="10"
+                    x={worker.x - 46}
+                    y={worker.y - 13}
+                    width={92}
+                    height={84}
+                    rx="12"
                     fill={colors.selectionFill}
                     fillOpacity={colors.selectionOpacity}
                     stroke={colors.selectionStroke}
@@ -678,10 +848,23 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
                 <PixelMascotSvgNode
                   frame={worker.frame}
                   scheme={worker.scheme}
-                  scale={2.4}
+                  scale={2.9}
                   cx={worker.x}
                   topY={worker.y}
                 />
+
+                {/* Nhãn vai trò nhỏ dưới mascot */}
+                <text
+                  x={worker.x}
+                  y={getMascotBottomY(worker.y, 2.9) + 10}
+                  textAnchor="middle"
+                  fontSize="8"
+                  fontWeight="600"
+                  fill={colors.roleLabel}
+                  fontFamily="ui-sans-serif, system-ui, sans-serif"
+                >
+                  {worker.role}
+                </text>
               </g>
             );
           })}
