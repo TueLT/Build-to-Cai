@@ -1,5 +1,5 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { NavPage, PersonaId } from './types/cai-workspace';
 import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
@@ -36,6 +36,12 @@ import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
+
+// Phải khớp thời gian transition của .inspector-wrap trong styles.css.
+const INSPECTOR_SLIDE_MS = 220;
+
+// Inspector hiển thị chi tiết agent/task — không liên quan tới nội dung của các trang này.
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'tools', 'settings', 'conversation'];
 
 /** Mỗi tab có URL riêng để F5/deep link không rơi về workspace; router chưa chọn ở ADR 006/Q06,
  * đây là phần FE-only (điều hướng client), không đổi API/contract. */
@@ -116,6 +122,31 @@ function WorkspaceApp({
   );
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
+  // Inspector cần mount trước rồi mới thêm class "open" ở khung hình sau (để CSS transition
+  // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
+  // trượt ra kịp chạy hết thay vì panel biến mất tức thì.
+  const isInspectorRelevantPage = !INSPECTOR_IRRELEVANT_PAGES.includes(currentPage);
+  const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage;
+  const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
+  const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
+  const rafRef = useRef<number>(0);
+  useEffect(() => {
+    if (wantInspectorOpen) {
+      setIsInspectorMounted(true);
+      // Một rAF là chưa đủ: khi mount và đổi class xảy ra trong cùng lượt cập nhật, trình duyệt
+      // có thể gộp cả hai vào một lần paint và bỏ qua transition. rAF lồng nhau đảm bảo khung
+      // hình "đóng" đã được vẽ trước khi bật class "open".
+      const raf1 = requestAnimationFrame(() => {
+        const raf2 = requestAnimationFrame(() => setIsInspectorSlidIn(true));
+        rafRef.current = raf2;
+      });
+      rafRef.current = raf1;
+      return () => cancelAnimationFrame(rafRef.current);
+    }
+    setIsInspectorSlidIn(false);
+    const timer = setTimeout(() => setIsInspectorMounted(false), INSPECTOR_SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [wantInspectorOpen]);
 
   const currentPersona = DEV_PERSONAS[devUser];
 
@@ -309,8 +340,9 @@ function WorkspaceApp({
           theme={theme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={() => setIsMobileSidebarOpen((value) => !value)}
-          isInspectorOpen={isInspectorOpen && currentPage !== 'agents'}
+          isInspectorOpen={wantInspectorOpen}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
+          showInspectorToggle={isInspectorRelevantPage}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
           notificationsError={notificationsResource.error ?? notificationActionError}
@@ -424,7 +456,7 @@ function WorkspaceApp({
             </Routes>
           </main>
 
-          {isInspectorOpen && currentPage !== 'agents' && (
+          {wantInspectorOpen && (
             <div
               className="mobile-drawer-backdrop"
               onClick={() => setIsInspectorOpen(false)}
@@ -432,22 +464,24 @@ function WorkspaceApp({
             />
           )}
 
-          {isInspectorOpen && currentPage !== 'agents' && (
-            <Inspector
-              devUser={devUser}
-              onOpenConversation={id => goToConversation(id)}
-              selectedAgent={activeAgent}
-              selectedTask={selectedTask}
-              taskDetail={taskDetailResource.data}
-              taskDetailLoading={taskDetailResource.loading}
-              taskDetailError={taskDetailResource.error}
-              onReloadTaskDetail={taskDetailResource.reload}
-              onClose={() => setIsInspectorOpen(false)}
-              onSelectAgent={handleSelectAgent}
-              onSelectTask={handleSelectTask}
-              allAgents={mockAgents}
-              allTasks={tasks}
-            />
+          {isInspectorMounted && (
+            <div className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}>
+              <Inspector
+                devUser={devUser}
+                onOpenConversation={id => goToConversation(id)}
+                selectedAgent={activeAgent}
+                selectedTask={selectedTask}
+                taskDetail={taskDetailResource.data}
+                taskDetailLoading={taskDetailResource.loading}
+                taskDetailError={taskDetailResource.error}
+                onReloadTaskDetail={taskDetailResource.reload}
+                onClose={() => setIsInspectorOpen(false)}
+                onSelectAgent={handleSelectAgent}
+                onSelectTask={handleSelectTask}
+                allAgents={mockAgents}
+                allTasks={tasks}
+              />
+            </div>
           )}
         </div>
       </div>

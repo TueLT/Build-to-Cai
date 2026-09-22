@@ -12,6 +12,11 @@ function command(view: AgentConfigurationView): CreateConfigurationRevisionComma
     skill_ids: [...view.skill_ids], tool_ids: [...view.tool_ids] };
 }
 
+const DELEGATION_ROLE_HEADING: Record<string, string> = {
+  coordinator: 'Coordinator · Điều phối',
+  specialist: 'Specialist · Chuyên môn',
+};
+
 export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgent: (id: string) => void }) {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -20,6 +25,7 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [viewMode, setViewMode] = useState<'edit' | 'gallery'>('edit');
   useEffect(() => {
     const controller = new AbortController(); let active = true;
     setLoading(true); setError(null);
@@ -33,13 +39,30 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
   }, [devUser, attempt]);
+  const goToAgent = (agentId: string) => {
+    if (agentId === selected || viewMode !== 'edit' || !dirty || window.confirm('Bỏ thay đổi chưa lưu để chuyển agent?')) {
+      setSelected(agentId); setViewMode('edit');
+    }
+  };
   return <section className="space-y-5" aria-label="Cấu hình agent">
-    <div className="page-head"><h1 className="text-xl font-bold">Cấu hình agent</h1>
-      <p className="mt-1 text-sm text-[var(--muted-foreground)]">Sửa agent có sẵn để thử các cấu hình. Lưu sẽ áp dụng cho run mới, không cần duyệt.</p></div>
+    <div className="page-head flex items-start justify-between gap-4 flex-wrap">
+      <div>
+        <h1 className="text-xl font-bold">Cấu hình agent</h1>
+        <p className="mt-1 text-sm text-[var(--muted-foreground)]">Sửa agent có sẵn để thử các cấu hình. Lưu sẽ áp dụng cho run mới, không cần duyệt.</p>
+      </div>
+      {!loading && !error && agents.length > 0 && (
+        <button type="button" className="btn ghost" onClick={() => setViewMode(v => v === 'gallery' ? 'edit' : 'gallery')}>
+          {viewMode === 'gallery' ? 'Quay lại sửa cấu hình' : `Xem tất cả agent (${agents.length})`}
+        </button>
+      )}
+    </div>
     {loading && <ApiLoading label="Đang tải agent…" />}
     {error && <ApiErrorBanner error={error} onRetry={() => setAttempt(v => v + 1)} />}
     {!loading && !error && !agents.length && <p>Chưa có agent được cấu hình trong môi trường này.</p>}
-    {!error && agents.length > 0 && <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+    {!error && agents.length > 0 && viewMode === 'gallery' && (
+      <AgentsGallery agents={agents} search={search} onSearchChange={setSearch} onSelectAgent={goToAgent} />
+    )}
+    {!error && agents.length > 0 && viewMode === 'edit' && <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
       <aside className="space-y-2">
         <label className="block text-sm" htmlFor="agent-search">Tìm agent</label>
         <input id="agent-search" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} />
@@ -47,7 +70,7 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
           {agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(search.toLowerCase())).map(a =>
             <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
               className={`w-full text-left rounded-lg p-3 text-sm ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
-              onClick={() => { if (a.agent_id === selected || !dirty || window.confirm('Bỏ thay đổi chưa lưu để chuyển agent?')) setSelected(a.agent_id); }}><span className="block font-semibold">{a.name}</span>
+              onClick={() => goToAgent(a.agent_id)}><span className="block font-semibold">{a.name}</span>
               <span className="block text-xs mt-1">{a.delegation_role} · v{a.applied_revision ?? 0}</span></button>)}
         </nav>
       </aside>
@@ -55,6 +78,59 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
         agents={agents} onDirtyChange={setDirty} onSaved={() => setAttempt(v => v + 1)} onTryAgent={onTryAgent} />}
     </div>}
   </section>;
+}
+
+/** Xem toàn bộ agent đã cấu hình trong môi trường này, nhóm theo vai trò điều phối — bấm vào một
+    thẻ để mở sửa cấu hình. Dữ liệu thật từ GET /api/v1/agents/configurations (không phải mock). */
+function AgentsGallery({ agents, search, onSearchChange, onSelectAgent }: {
+  agents: AgentSummary[]; search: string; onSearchChange: (value: string) => void; onSelectAgent: (agentId: string) => void;
+}) {
+  const filtered = agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(search.toLowerCase()));
+  const groups = ['coordinator', 'specialist']
+    .map(role => ({ role, agents: filtered.filter(a => a.delegation_role === role) }))
+    .filter(group => group.agents.length > 0);
+  return <div className="space-y-4">
+    <div className="flex items-center gap-3 flex-wrap">
+      <label className="sr-only" htmlFor="agent-gallery-search">Tìm agent</label>
+      <input id="agent-gallery-search" className={`${inputClass} max-w-sm`} placeholder="Tìm theo tên hoặc role…"
+        value={search} onChange={e => onSearchChange(e.target.value)} />
+      <span className="text-sm font-medium text-[var(--blue)] bg-[var(--blue-soft)] rounded-full px-2.5 py-1">
+        {filtered.length}/{agents.length} agent
+      </span>
+    </div>
+    {filtered.length === 0 ? (
+      <div className="p-8 rounded-xl border border-dashed border-[var(--border)] text-center text-sm text-[var(--muted-foreground)]">
+        Không tìm thấy agent nào khớp với "{search}". Thử xoá bớt từ khoá tìm kiếm.
+      </div>
+    ) : groups.map(group => (
+      <div key={group.role} className="space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+          {DELEGATION_ROLE_HEADING[group.role] ?? group.role}
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {group.agents.map(agent => (
+            <div key={agent.agent_id} role="button" tabIndex={0}
+              onClick={() => onSelectAgent(agent.agent_id)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectAgent(agent.agent_id); } }}
+              className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--blue)] transition-all cursor-pointer flex flex-col justify-between outline-none focus-visible:ring-2 focus-visible:ring-[var(--blue)] focus-visible:ring-offset-2"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-base font-semibold text-[var(--foreground)]">{agent.name}</h3>
+                  <span className="badge text-sm">v{agent.applied_revision ?? 0}{agent.pending_revision ? ` · chờ v${agent.pending_revision}` : ''}</span>
+                </div>
+                <p className="text-sm text-[var(--muted-foreground)] line-clamp-2 leading-relaxed">{agent.role}</p>
+              </div>
+              <div className="mt-4 pt-2 border-t border-[var(--border)]/60 flex items-center justify-between text-sm text-[var(--blue)] font-medium">
+                <span>{agent.delegation_role}</span>
+                <span>Sửa cấu hình →</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>;
 }
 
 function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyChange }: {

@@ -240,8 +240,44 @@ body {
   .sidebar.sidebar-mobile-open {
     transform: translateX(0);
   }
+}
 
-  /* Inspector nổi đè lên nội dung thay vì đẩy layout — cùng lý do với sidebar ở trên. */
+.inspector-wrap {
+  flex: none;
+  width: 0;
+  overflow-x: hidden;
+  transition: width 220ms ease;
+}
+
+.inspector-wrap.open {
+  width: var(--inspector-width);
+}
+
+.inspector {
+  width: var(--inspector-width);
+  border-left: 1px solid var(--border);
+  padding: var(--s5);
+  position: sticky;
+  top: var(--topbar-height);
+  height: calc(100vh - var(--topbar-height));
+  overflow-y: auto;
+  background: var(--background);
+  transform: translateX(100%);
+  transition: transform 220ms ease;
+}
+
+.inspector-wrap.open .inspector {
+  transform: translateX(0);
+}
+
+/* Dưới 768px, Inspector nổi đè (fixed) lên nội dung thay vì đẩy layout — cùng lý do với sidebar
+   ở trên. .inspector-wrap không cần giữ chỗ 320px khi .open nữa vì .inspector đã tự định vị; đặt
+   SAU rule gốc của .inspector phía trên để thắng cascade (cùng specificity .inspector, rule đứng
+   sau ghi đè position/width/height — animation trượt transform vẫn giữ nguyên từ rule gốc). */
+@media (max-width: 767px) {
+  .inspector-wrap.open {
+    width: 0;
+  }
   .inspector {
     position: fixed;
     inset: var(--topbar-height) 0 0 auto;
@@ -250,18 +286,6 @@ body {
     z-index: 45;
     box-shadow: var(--shadow);
   }
-}
-
-.inspector {
-  width: var(--inspector-width);
-  flex: none;
-  border-left: 1px solid var(--border);
-  padding: var(--s5);
-  position: sticky;
-  top: var(--topbar-height);
-  height: calc(100vh - var(--topbar-height));
-  overflow-y: auto;
-  background: var(--background);
 }
 
 /* Buttons */
@@ -311,6 +335,38 @@ body {
 .icon-button:hover {
   background: var(--secondary);
   color: var(--foreground);
+}
+
+/* Nền ảnh vũ trụ của sơ đồ Multi-Agent trôi rất chậm — object phủ rộng hơn khung (-inset-4) rồi
+   dịch chuyển nhẹ để mép trôi luôn nằm ngoài vùng nhìn thấy (overflow-hidden ở container cha). */
+@keyframes starfield-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1.06); }
+  50% { transform: translate3d(-1.5%, -1%, 0) scale(1.06); }
+  100% { transform: translate3d(0, 0, 0) scale(1.06); }
+}
+.starfield-drift {
+  animation: starfield-drift 50s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .starfield-drift {
+    animation: none;
+  }
+}
+
+/* Câu CTA xoay vòng ở trạng thái rỗng "Nhiệm vụ" — mỗi lần đổi câu remount qua `key`, chạy lại
+   fade-in này để chuyển mượt thay vì nhảy chữ đột ngột. */
+@keyframes cta-fade-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.cta-fade-in {
+  animation: cta-fade-in 400ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cta-fade-in {
+    animation: none;
+  }
 }
 
 .bell-count {

@@ -26,6 +26,8 @@ interface TopbarProps {
   onToggleSidebar: () => void;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
+  /** false trên các trang mà panel chi tiết agent/task không liên quan (tools, settings, conversation…). */
+  showInspectorToggle?: boolean;
   /** Dữ liệu thật từ GET /api/v1/notifications (recipient resolve từ X-Dev-User). */
   notifications: NotificationView[];
   notificationsLoading: boolean;
@@ -43,6 +45,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   onToggleSidebar,
   isInspectorOpen,
   onToggleInspector,
+  showInspectorToggle = true,
   notifications,
   notificationsLoading,
   notificationsError,
@@ -321,16 +324,18 @@ export const Topbar: React.FC<TopbarProps> = ({
           </span>
         </button>
 
-        {/* Inspector Toggle */}
-        <button
-          type="button"
-          onClick={onToggleInspector}
-          className={`icon-button ${isInspectorOpen ? 'text-[var(--foreground)] bg-[var(--secondary)]' : ''}`}
-          title={isInspectorOpen ? t('common.collapseInspector', 'Collapse Inspector') : t('common.expandInspector', 'Expand Inspector')}
-          aria-label={t('common.toggleInspector', 'Toggle Inspector')}
-        >
-          <MorphIcon icon={isInspectorOpen ? PanelRightClose : PanelRightOpen} size={16} spring="snappy" />
-        </button>
+        {/* Inspector Toggle — chỉ hiện ở trang có panel chi tiết agent/task liên quan */}
+        {showInspectorToggle && (
+          <button
+            type="button"
+            onClick={onToggleInspector}
+            className={`icon-button ${isInspectorOpen ? 'text-[var(--foreground)] bg-[var(--secondary)]' : ''}`}
+            title={isInspectorOpen ? t('common.collapseInspector', 'Collapse Inspector') : t('common.expandInspector', 'Expand Inspector')}
+            aria-label={t('common.toggleInspector', 'Toggle Inspector')}
+          >
+            <MorphIcon icon={isInspectorOpen ? PanelRightClose : PanelRightOpen} size={16} spring="snappy" />
+          </button>
+        )}
       </div>
     </header>
   );
