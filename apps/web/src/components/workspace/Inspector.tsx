@@ -3,11 +3,13 @@ import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
-import { X, Clock, HelpCircle } from 'lucide';
+import { X, HelpCircle } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
 import { getTagDefinition } from '../../data/tagGlossary';
+import { RoutinePanel } from './RoutinePanel';
+import { TaskEvidenceSection } from './TaskDetailPanel';
 
 interface InspectorProps {
   devUser?: string;
@@ -29,6 +31,8 @@ interface InspectorProps {
 }
 
 export const Inspector: React.FC<InspectorProps> = ({
+  devUser,
+  onOpenConversation,
   selectedAgent,
   selectedTask,
   taskDetail,
@@ -129,17 +133,25 @@ export const Inspector: React.FC<InspectorProps> = ({
             ) : (
               <div className="rounded-xl border border-dashed border-[var(--border)] px-3.5 py-3">
                 <p className="text-xs text-[var(--muted-foreground)] italic">
-                  Task chưa có kết quả — có thể chưa hoàn tất, hoặc route trả nội dung đầy đủ
-                  (Spec 004 §3) chưa triển khai.
+                  Task chưa có kết quả — có thể chưa hoàn tất; nội dung bàn giao (nếu có) hiển thị
+                  ở phần bên dưới.
                 </p>
               </div>
             )}
           </div>
 
           <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed border-t border-[var(--border)] pt-3">
-            Contract TaskView chỉ có các field trên. Tiến độ từng bước, nguồn dẫn chứng và lịch sử
-            thao tác cần route khác (Spec 004 §3) nên chưa hiển thị được — không dựng số liệu thay thế.
+            Contract TaskView chỉ có các field trên; tiến độ từng bước và lịch sử thao tác cần
+            route khác nên chưa hiển thị — không dựng số liệu thay thế.
           </p>
+
+          {/* Nội dung bàn giao đã duyệt + bằng chứng nguồn (GET /tasks/{id}/detail).
+              BE thẩm định lại toàn bộ quyền mỗi lần đọc; thiếu một quyền là không hiển thị. */}
+          {devUser && (
+            <div className="border-t border-[var(--border)] pt-3">
+              <TaskEvidenceSection taskId={task.task_id} devUser={devUser} />
+            </div>
+          )}
         </div>
       </aside>
     );
@@ -331,30 +343,8 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {activeTab === 'routines' && (
-        <div className="space-y-3 text-xs">
-          <p className="text-[var(--muted-foreground)]">
-            Lịch chạy tự động mô phỏng của {selectedAgent.name}.
-          </p>
-          {selectedAgent.routines.length > 0 ? (
-            selectedAgent.routines.map((routine, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)]"
-              >
-                <div>
-                  <strong className="block font-medium">{routine}</strong>
-                  <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1 mt-0.5">
-                    <MorphIcon icon={Clock} size={12} /> Hằng tuần · Asia/Ho_Chi_Minh
-                  </span>
-                </div>
-                <span className="badge green">Active</span>
-              </div>
-            ))
-          ) : (
-            <p className="text-xs text-[var(--muted-foreground)]">Không có routine.</p>
-          )}
-        </div>
+      {activeTab === 'routines' && devUser && onOpenConversation && (
+        <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
       )}
     </aside>
   );

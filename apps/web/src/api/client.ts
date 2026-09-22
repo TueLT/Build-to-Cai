@@ -242,8 +242,10 @@ async function listAllPages<T>(path: string, options: CallOptions): Promise<{ it
 
 // --- Tasks ---
 
-export function listTasks(options: CallOptions): Promise<TaskPage> {
-  return listAllPages<TaskView>('/tasks', options);
+/** Đọc MỘT trang task (default 50 / max 100 theo ADR 007). Trang sau qua `cursor`
+ * từ `next_cursor`; UI phân trang tự quản cursor thay vì kéo toàn bộ danh sách. */
+export function listTasksPage({ cursor, ...options }: CallOptions & { cursor?: string }): Promise<TaskPage> {
+  return request<TaskPage>('/tasks', { ...options, query: { cursor } });
 }
 
 export function getTask(taskId: string, options: CallOptions): Promise<TaskView> {

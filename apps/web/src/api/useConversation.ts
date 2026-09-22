@@ -104,7 +104,7 @@ export function useConversation(devUser: string, onChanged: () => void, updates:
     return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback]);
 
-  const sendMessage = useCallback(async (text: string) => {
+  const sendMessage = useCallback(async (text: string, options?: { newConversation?: boolean }) => {
     if (busy.current) return;
     busy.current = true;
     const current = generation.current;
@@ -113,9 +113,17 @@ export function useConversation(devUser: string, onChanged: () => void, updates:
     setSending(true); setError(null);
     setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString() }]);
     try {
-      const target = conversation ?? await createConversation(targetAgentId, { devUser });
+      // "Giao việc mới" luôn mở chat riêng: tạo conversation mới thay vì gửi vào hội thoại đang mở.
+      const target = options?.newConversation || conversation === null
+        ? await createConversation(targetAgentId, { devUser })
+        : conversation;
       if (!valid()) return;
+      if (target.conversation_id !== conversation?.conversation_id) {
+        // Hội thoại khác đang mở: dọn state cũ để view không trộn history/request.
+        setHistory([]); setRequests([]); setRuns({}); setPendingWait(null);
+      }
       setConversation(target);
+      setTargetAgentId(target.target_agent_id);
       const receipt = await postMessage(target.conversation_id, { text, target_agent_id: target.target_agent_id }, { devUser });
       if (!valid()) return;
       setOutbox(items => items.map(item => item.localId === localId ?

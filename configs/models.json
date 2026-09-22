@@ -11,5 +11,10 @@
       "note": "Dùng chung model với coordinator cho tuần 1; tách khi có số liệu chi phí."
     }
   },
-  "embeddings": {}
+  "embeddings": {
+    "model": "text-embedding-3-small",
+    "dimension": 1536,
+    "embedding_config_version": "t06-de-xuat-2026-09-21",
+    "note": "ĐỀ XUẤT T06 (ADR 008 §6) — CHƯA được Project Lead chốt. Đổi model/dimension phải reindex toàn bộ corpus, tạo index_generation mới và sửa cột embedding vector(1536) trong migration 0010 kèm configs này."
+  }
 }

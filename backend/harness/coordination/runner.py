@@ -42,6 +42,7 @@ from persistence.handoff import PgHandoffPort
 from persistence.handoff_gates import PolicyHandoffGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
+from persistence.tasks import PgInvestigationTaskSink
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 
@@ -70,10 +71,14 @@ class RunnerSettings:
     max_output_tokens: int
     approval_ttl: timedelta
     outbox_batch_size: int
+    source_provider: str = "fixture"
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
         config_dir = Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs"))
+        source_provider = os.environ.get("CAI_SOURCE_PROVIDER", "fixture")
+        if source_provider not in ("fixture", "google"):
+            raise MissingSetting("CAI_SOURCE_PROVIDER chỉ nhận 'fixture' hoặc 'google'")
         return cls(
             config_dir=config_dir,
             policy_dir=Path(os.environ.get("CAI_POLICY_DIR", config_dir / "policies")),
@@ -83,6 +88,7 @@ class RunnerSettings:
             max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
             approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
+            source_provider=source_provider,
         )
 
 
@@ -119,14 +125,51 @@ class CurrentToolAccess:
             return False
 
 
+def build_source_ports(settings: RunnerSettings, engine, client, fixtures: Path, guard) -> tuple:
+    """Chọn adapter nguồn theo CAI_SOURCE_PROVIDER (ADR 008 giai đoạn 1).
+
+    'fixture' (mặc định) giữ hành vi cũ cho mọi test và demo cơ chế. 'google' đọc
+    số liệu từ Google Sheets và KB từ Google Drive; cần CAI_GOOGLE_* trong .env và
+    corpus đã ingest (`npm run google:ingest`) — thiếu sẽ dừng khởi động hoặc trả
+    kết quả lỗi có cấu trúc, không fallback ngầm sang fixture.
+    """
+    if settings.source_provider == "fixture":
+        return (
+            FixtureMetricsPort(fixtures / "metrics.json", guard.permits),
+            FixtureKnowledgePort(fixtures / "knowledge.json", guard.permits),
+        )
+    from integrations.google_auth import GoogleCredentials
+    from integrations.google_drive import GoogleDriveKnowledgePort, _load_embed_config
+    from integrations.google_sheets import GoogleSheetsMetricsPort
+
+    credentials = GoogleCredentials.from_env()
+    embed_config = _load_embed_config(settings.config_dir)
+    metrics = GoogleSheetsMetricsPort(
+        credentials,
+        sheet_id=_required("CAI_GOOGLE_SHEET_ID"),
+        range_name=os.environ.get("CAI_GOOGLE_SHEET_RANGE", "Sheet1"),
+        definitions_path=fixtures / "metrics.json",
+        access_check=guard.permits,
+    )
+    knowledge = GoogleDriveKnowledgePort(
+        credentials,
+        folder_id=_required("CAI_GOOGLE_DRIVE_FOLDER_ID"),
+        engine=engine,
+        embed_client=client,
+        config_dir=settings.config_dir,
+        access_check=guard.permits,
+        min_similarity=float(_required("CAI_GOOGLE_RAG_MIN_SIMILARITY")),
+    )
+    return metrics, knowledge
+
+
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     policies = FilePolicyRepository(settings.policy_dir)
     services = PlatformServices(engine, policies=policies)
     client = OpenAI(api_key=_required("OPENAI_API_KEY"))
     fixtures = settings.config_dir / "fixtures"
     guard = CurrentToolAccess(services)
-    metrics = FixtureMetricsPort(fixtures / "metrics.json", guard.permits)
-    knowledge = FixtureKnowledgePort(fixtures / "knowledge.json", guard.permits)
+    metrics, knowledge = build_source_ports(settings, engine, client, fixtures, guard)
     handoff = PgHandoffPort(engine, gates=PolicyHandoffGates(engine, policies=policies))
     approvals = PgApprovalStore(engine)
 
@@ -159,7 +202,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 assignments=PgAssignmentStore(engine),
                 proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
                 child_scopes=ChildScopes(services), nested_coordinators=coordinators,
-                allowed_delegate_agent_ids=tuple(config.delegate_agent_ids))
+                allowed_delegate_agent_ids=tuple(config.delegate_agent_ids),
+                task_sink=PgInvestigationTaskSink(engine))
         # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn.
         roots = {key: Coordinator(coordinator_agent_id=key, coordinator_graph=graph,
             specialist_graphs={}, runs=run_store, assignments=PgAssignmentStore(engine),

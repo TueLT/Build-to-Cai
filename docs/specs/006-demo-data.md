@@ -16,7 +16,7 @@ Tài liệu KB có thể ở cùng site SharePoint. Không đưa toàn bộ bả
 
 | Type | Field bắt buộc; dấu `?` là nullable |
 | --- | --- |
-| `SourceRef` | `source_id`, `connection_ref`, `provider: sharepoint|fixture`, `locator`, `source_version`, `content_hash`, `citation_ref`, `synthetic`, `access_ref` |
+| `SourceRef` | `source_id`, `connection_ref`, `provider: sharepoint\|google\|fixture` ("google" thêm theo [ADR 008](../decisions/008-google-workspace-demo-source.md)), `locator`, `source_version`, `content_hash`, `citation_ref`, `synthetic`, `access_ref` |
 | `MetricDefinition` | `metric_id`, `meaning`, `unit`, `grain`, `formula`, `population`, `exclusions`, `aggregation_rule`, `version` |
 | `MetricRow` | `row_id`, `date`, `region_id`, `metric_id`, `value`, `unit`; liên hệ source/version qua manifest |
 | `MetricQuery` | `metric_id`, `window_start`, `window_end`, `region_ids[]`, `baseline_ref?` |

@@ -18,6 +18,10 @@ interface TasksViewProps {
   loading: boolean;
   error: ApiError | null;
   onReload: () => void;
+  /** Còn trang kế (next_cursor); hiện nút "Tải thêm" để không kéo cả bảng mỗi lần refresh. */
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   onSelectTask: (task: TaskView) => void;
   onOpenNewTask: () => void;
 }
@@ -54,6 +58,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
   loading,
   error,
   onReload,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onSelectTask,
   onOpenNewTask,
 }) => {
@@ -341,6 +348,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {hasMore && !loading && !error && (
+        <div className="flex justify-center">
+          <button type="button" onClick={onLoadMore} disabled={loadingMore} className="btn ghost">
+            {loadingMore ? 'Đang tải thêm…' : 'Tải thêm task'}
+          </button>
         </div>
       )}
     </div>
