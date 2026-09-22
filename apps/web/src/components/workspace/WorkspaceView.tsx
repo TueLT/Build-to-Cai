@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ApiError, TaskView } from '../../api/client';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { AnalyticsChartWidget } from './AnalyticsChartWidget';
@@ -19,6 +19,47 @@ function isDataQuery(text: string): boolean {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return false;
   return DATA_QUERY_KEYWORDS.some((keyword) => normalized.includes(keyword));
+}
+
+// Xoay vòng khi không có task nào cần xử lý — mời giao việc mới thay vì để trạng thái trống tĩnh.
+const EMPTY_TASKS_CTAS = [
+  'Bạn muốn giao việc gì tiếp theo?',
+  'Đội agent đang sẵn sàng nhận việc mới.',
+  'Gõ một yêu cầu, để agent lo phần còn lại.',
+  'Có báo cáo cần tổng hợp? Giao ngay cho agent.',
+  'Nghĩ ra việc thú vị nào đó cho đội ngũ hôm nay?',
+];
+const EMPTY_TASKS_CTA_INTERVAL_MS = 7000;
+
+function EmptyTasksCta() {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    const id = setInterval(
+      () => setIndex((i) => (i + 1) % EMPTY_TASKS_CTAS.length),
+      EMPTY_TASKS_CTA_INTERVAL_MS
+    );
+    return () => clearInterval(id);
+  }, [paused]);
+
+  return (
+    <p
+      key={index}
+      tabIndex={0}
+      role="status"
+      aria-live="polite"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      style={{ fontFamily: '"Times New Roman", Times, serif' }}
+      className="cta-fade-in text-xl sm:text-2xl text-[var(--muted-foreground)] whitespace-nowrap outline-none rounded"
+    >
+      "{EMPTY_TASKS_CTAS[index]}"
+    </p>
+  );
 }
 
 interface WorkspaceViewProps {
@@ -145,6 +186,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <strong className="text-sm font-semibold text-[var(--foreground)]">
                   Không có công việc cần xử lý.
                 </strong>
+                <EmptyTasksCta />
               </div>
             )}
           </div>

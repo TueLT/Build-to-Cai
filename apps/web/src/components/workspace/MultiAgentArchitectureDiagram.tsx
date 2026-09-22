@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { MascotSchemeName } from '../../lib/mascotSprites';
 import { PixelMascotSvgNode, MascotActionFrame } from './PixelMascotSvgNode';
 
@@ -235,38 +235,6 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
   const [internalSelectedId, setInternalSelectedId] = useState<string>('master-1');
   const [transmissionKey, setTransmissionKey] = useState<number>(0);
 
-  // Nhận diện Theme (Light / Dark) theo prop hoặc DOM data-theme
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (theme) return theme === 'dark';
-    if (typeof document !== 'undefined') {
-      return (
-        document.documentElement.getAttribute('data-theme') === 'dark' ||
-        document.documentElement.classList.contains('dark')
-      );
-    }
-    return false;
-  });
-
-  useEffect(() => {
-    if (theme) {
-      setIsDark(theme === 'dark');
-      return;
-    }
-    const checkTheme = () => {
-      const darkActive =
-        document.documentElement.getAttribute('data-theme') === 'dark' ||
-        document.documentElement.classList.contains('dark');
-      setIsDark(darkActive);
-    };
-    checkTheme();
-    const observer = new MutationObserver(checkTheme);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme', 'class'],
-    });
-    return () => observer.disconnect();
-  }, [theme]);
-
   const currentId = selectedAgentId || internalSelectedId;
 
   const isNodeSelected = (id: string, alias?: string) => {
@@ -296,48 +264,47 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
     setTransmissionKey((k) => k + 1);
   };
 
-  // Bảng màu thích ứng theo Light / Dark mode
+  // Canvas luôn là nền không gian sao (space-bg.jpg) bất kể light/dark mode của app — ảnh nền tối
+  // nên bảng màu cố định theo tông sáng/neon để chữ và đường nối luôn đọc rõ trên nền ảnh, thay vì
+  // đổi theo theme (constrast phải theo bối cảnh nền thật, không theo category light/dark).
   const colors = {
-    canvasBg: isDark ? '#090d16' : '#ffffff',
-    primaryCircuit: isDark ? '#38bdf8' : '#2563eb', // Xanh cyan neon rực rỡ trong darkmode
-    secondaryCircuit: isDark ? '#60a5fa' : '#3b82f6',
-    junctionCenter: isDark ? '#0284c7' : '#1d4ed8',
-    junctionDot: isDark ? '#38bdf8' : '#2563eb',
-    junctionInner: isDark ? '#e0f2fe' : '#ffffff',
-    junctionWorker: isDark ? '#60a5fa' : '#3b82f6',
-    selectionStroke: isDark ? '#38bdf8' : '#2563eb',
-    selectionFill: isDark ? '#38bdf8' : '#2563eb',
-    selectionOpacity: isDark ? 0.12 : 0.06,
-    envelopeBody: isDark ? '#0f172a' : '#ffffff',
-    envelopeStroke: isDark ? '#38bdf8' : '#2563eb',
-    envelopeGlow: isDark ? '#38bdf8' : '#2563eb',
-    envelopeGlowOpacity: isDark ? 0.28 : 0.12,
-    sealDot: isDark ? '#f87171' : '#ef4444',
+    primaryCircuit: '#7dd3fc',
+    secondaryCircuit: '#93c5fd',
+    junctionCenter: '#38bdf8',
+    junctionDot: '#7dd3fc',
+    junctionInner: '#f0f9ff',
+    junctionWorker: '#93c5fd',
+    selectionStroke: '#7dd3fc',
+    selectionFill: '#7dd3fc',
+    selectionOpacity: 0.16,
+    envelopeBody: '#0f172a',
+    envelopeStroke: '#7dd3fc',
+    envelopeGlow: '#7dd3fc',
+    envelopeGlowOpacity: 0.32,
+    sealDot: '#f87171',
   };
 
   return (
     <div
-      className={`relative w-full rounded-2xl border ${
-        isDark
-          ? 'border-zinc-800/90 bg-[#090d16] shadow-2xl'
-          : 'border-slate-200/90 bg-white shadow-sm'
-      } select-none flex flex-col items-center justify-center p-3 sm:p-5 ${className}`}
-      style={{
-        background: colors.canvasBg,
-      }}
+      className={`relative w-full overflow-hidden rounded-2xl border border-white/10 shadow-2xl select-none flex flex-col items-center justify-center p-3 sm:p-5 ${className}`}
     >
-      {/* Khung viền thanh điều khiển phía trên (Header Control Bar) */}
+      {/* Lớp ảnh nền vũ trụ, trôi rất chậm để canvas không tĩnh hoàn toàn — xem .starfield-drift
+          trong styles.css. Tắt hẳn khi prefers-reduced-motion để không gây khó chịu. */}
       <div
-        className={`w-full flex items-center justify-between pb-3 mb-2 border-b ${
-          isDark ? 'border-zinc-800/80' : 'border-slate-100'
-        } px-1`}
-      >
+        aria-hidden="true"
+        className="starfield-drift absolute -inset-4 bg-cover bg-center"
+        style={{ backgroundImage: 'url(/space-bg-1.jpg)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0"
+        style={{ background: 'linear-gradient(rgba(4,7,18,.6), rgba(4,7,18,.72))' }}
+      />
+
+      {/* Khung viền thanh điều khiển phía trên (Header Control Bar) */}
+      <div className="relative z-10 w-full flex items-center justify-between pb-3 mb-2 border-b border-white/10 px-1">
         <div className="flex items-center gap-2">
-          <span
-            className={`text-xs font-semibold tracking-wide ${
-              isDark ? 'text-slate-200' : 'text-slate-700'
-            }`}
-          >
+          <span className="text-xs font-semibold tracking-wide text-slate-200">
             Sơ đồ phân cấp Multi-Agent
           </span>
         </div>
@@ -347,11 +314,7 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
           type="button"
           onClick={handleReplayTransmission}
           title="Phát lại chu kỳ truyền thư 1 lần với vận tốc chậm"
-          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-            isDark
-              ? 'bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-800/60'
-              : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/70'
-          }`}
+          className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-all bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-800/60"
         >
           <svg
             className="w-3.5 h-3.5"
@@ -370,11 +333,11 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
       </div>
 
       {/* Main Diagram Canvas */}
-      <div className="relative w-full flex-1 flex items-center justify-center max-w-[1200px]">
+      <div className="relative z-10 w-full flex-1 flex items-center justify-center max-w-[1200px]">
         <svg
           viewBox="0 0 1200 660"
           className="w-full h-auto max-h-[660px]"
-          style={{ overflow: 'visible', background: colors.canvasBg }}
+          style={{ overflow: 'visible' }}
         >
           <defs>
             {/* Biểu tượng phong thư kỹ thuật số sắc nét theo Light / Dark Mode */}
