@@ -113,6 +113,8 @@ function WorkspaceApp({
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
+  // Drawer sidebar trên mobile (< 768px); không dùng ở desktop — xem `.sidebar-mobile-open` trong styles.css.
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
   // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
@@ -177,15 +179,29 @@ function WorkspaceApp({
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
   // Đổi trang thì tự đóng Inspector — panel bên phải không nên "dính" sang tab khác.
+  // Cũng tự đóng drawer sidebar mobile: mọi điều hướng từ Sidebar đều đi qua đây hoặc
+  // goToConversation, nên không cần gắn onClick đóng drawer riêng lẻ trong Sidebar.tsx.
   const changePage = useCallback((page: NavPage) => {
     setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
     navigate(pathForPage(page));
   }, [navigate]);
 
   const goToConversation = useCallback((conversationId: string) => {
     setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
     navigate(`/conversations/${conversationId}`);
   }, [navigate]);
+
+  // Đóng drawer sidebar mobile bằng phím Escape, cùng kiểu xử lý với popover thông báo ở Topbar.
+  useEffect(() => {
+    if (!isMobileSidebarOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsMobileSidebarOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileSidebarOpen]);
 
   // "Giao việc mới" (Tasks tab) và composer workspace: luôn mở chat mới cho lượt giao việc,
   // không tái dụng hội thoại đang mở; task điều tra do backend sinh khi agent nhận việc (P01.6).
@@ -314,6 +330,8 @@ function WorkspaceApp({
         onReloadConversations={conversationsResource.reload}
         onNewConversation={() => { chat.openConversation(null); changePage('conversation'); }}
         onSelectConversation={item => { chat.openConversation(item); goToConversation(item.conversation_id); }}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
 
       <div className="app-body">
@@ -321,6 +339,7 @@ function WorkspaceApp({
           currentPage={currentPage}
           theme={theme}
           onToggleTheme={toggleTheme}
+          onToggleSidebar={() => setIsMobileSidebarOpen((value) => !value)}
           isInspectorOpen={wantInspectorOpen}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
           showInspectorToggle={isInspectorRelevantPage}
@@ -436,6 +455,14 @@ function WorkspaceApp({
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>
+
+          {wantInspectorOpen && (
+            <div
+              className="mobile-drawer-backdrop"
+              onClick={() => setIsInspectorOpen(false)}
+              aria-hidden="true"
+            />
+          )}
 
           {isInspectorMounted && (
             <div className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}>

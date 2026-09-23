@@ -7,6 +7,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import {
   Sun,
   Moon,
+  Menu,
   PanelRightClose,
   PanelRightOpen,
   Bell,
@@ -21,6 +22,8 @@ interface TopbarProps {
   currentPage: NavPage;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  /** Mở/đóng drawer sidebar trên mobile (< 768px); nút chỉ hiện ở breakpoint đó. */
+  onToggleSidebar: () => void;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
   /** false trên các trang mà panel chi tiết agent/task không liên quan (tools, settings, conversation…). */
@@ -39,6 +42,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   currentPage,
   theme,
   onToggleTheme,
+  onToggleSidebar,
   isInspectorOpen,
   onToggleInspector,
   showInspectorToggle = true,
@@ -53,6 +57,8 @@ export const Topbar: React.FC<TopbarProps> = ({
   const { t, i18n } = useTranslation();
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const notificationRef = useRef<HTMLDivElement>(null);
+  const notificationBellRef = useRef<HTMLButtonElement>(null);
+  const notificationPanelRef = useRef<HTMLDivElement>(null);
 
   const isVi = i18n.language.startsWith('vi');
 
@@ -61,9 +67,16 @@ export const Topbar: React.FC<TopbarProps> = ({
     changeLanguage(nextLang);
   };
 
-  // Close notifications popup when clicking outside or pressing Escape
+  const FOCUSABLE_SELECTOR =
+    'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+  // Popover khai báo role="dialog" aria-modal="true" nên phải cư xử như dialog thật: focus vào
+  // trong khi mở, giữ Tab bên trong panel, và trả focus về nút chuông khi đóng (Escape/click ngoài).
   useEffect(() => {
     if (!isNotificationsOpen) return;
+
+    const panel = notificationPanelRef.current;
+    panel?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
 
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -77,6 +90,19 @@ export const Topbar: React.FC<TopbarProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsNotificationsOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab' || !panel) return;
+      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
@@ -85,6 +111,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
+      notificationBellRef.current?.focus();
     };
   }, [isNotificationsOpen]);
 
@@ -107,9 +134,20 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   return (
     <header className="topbar">
-      {/* Breadcrumb */}
+      {/* Nút mở drawer sidebar — chỉ hiện < 768px, xem .sidebar-mobile-open trong styles.css */}
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        className="icon-button md:hidden -ml-1 flex-none"
+        title={t('common.toggleSidebar', 'Mở menu')}
+        aria-label={t('common.toggleSidebar', 'Mở menu')}
+      >
+        <MorphIcon icon={Menu} size={18} />
+      </button>
+
+      {/* Breadcrumb: cắt gọn một dòng để không phá chiều cao cố định của header khi tên trang dài */}
       <div className="breadcrumb">
-        <strong className="text-[var(--foreground)]">{pageTitle}</strong>
+        <strong className="block truncate text-[var(--foreground)]">{pageTitle}</strong>
       </div>
 
       {/* Actions */}
@@ -117,6 +155,7 @@ export const Topbar: React.FC<TopbarProps> = ({
         {/* Notifications Popover */}
         <div ref={notificationRef} className="relative">
           <button
+            ref={notificationBellRef}
             type="button"
             onClick={() => setIsNotificationsOpen((prev) => !prev)}
             className={`icon-button relative ${isNotificationsOpen ? 'bg-[var(--secondary)] text-[var(--foreground)]' : ''}`}
@@ -132,6 +171,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           {/* Popup Panel */}
           {isNotificationsOpen && (
             <div
+              ref={notificationPanelRef}
               className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl z-50 overflow-hidden animate-fadeIn"
               role="dialog"
               aria-modal="true"

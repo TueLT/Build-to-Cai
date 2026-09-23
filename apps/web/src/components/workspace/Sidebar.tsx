@@ -5,7 +5,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
-import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown, LogOut } from 'lucide';
+import { LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown, ChevronRight, LogOut } from 'lucide';
 
 
 interface SidebarProps {
@@ -25,6 +25,9 @@ interface SidebarProps {
   onReloadConversations: () => void;
   onNewConversation: () => void;
   onSelectConversation: (c: ConversationView) => void;
+  /** Trạng thái drawer sidebar trên mobile (< 768px); không ảnh hưởng layout desktop. */
+  isMobileOpen: boolean;
+  onCloseMobile: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -37,8 +40,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pendingTaskCount,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
+  isMobileOpen, onCloseMobile,
 }) => {
   const { t } = useTranslation();
+  const [conversationsOpen, setConversationsOpen] = React.useState(true);
 
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace', 'Không gian làm việc'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
@@ -50,8 +55,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="sidebar">
-      {/* Brand Header */}
+    <>
+      {/* Lớp phủ tối phía sau drawer sidebar trên mobile; chỉ hiện < 768px (xem styles.css) */}
+      {isMobileOpen && (
+        <div className="mobile-drawer-backdrop" onClick={onCloseMobile} aria-hidden="true" />
+      )}
+
+      <aside className={`sidebar ${isMobileOpen ? 'sidebar-mobile-open' : ''}`}>
+        {/* Brand Header */}
       <div className="flex items-center gap-2.5 px-2 py-3 mb-2 font-semibold text-sm tracking-tight text-[var(--foreground)]">
         <img
           src="/logo-dark.svg"
@@ -62,14 +73,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Quick Search trigger */}
-      <button
+      {/* <button
         type="button"
         className="flex items-center gap-2 w-full px-2.5 py-1.5 mb-4 text-xs text-[var(--muted-foreground)] bg-transparent rounded-md hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors text-left"
         onClick={() => onSelectPage('tasks')}
       >
         <MorphIcon icon={Search} size={14} />
         <span className="flex-1">{t('common.search', 'Tìm kiếm không gian làm việc…')}</span>
-      </button>
+      </button> */}
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
       <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-3">
@@ -96,31 +107,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <section aria-label="Danh sách hội thoại" className="pt-2 border-t border-[var(--border)] space-y-2">
           <div className="flex items-center justify-between px-2">
-            <span className="text-xs font-semibold">Hội thoại</span>
+            <button
+              type="button"
+              className="flex items-center gap-1 text-xs font-semibold text-[var(--foreground)]"
+              onClick={() => setConversationsOpen((value) => !value)}
+              aria-expanded={conversationsOpen}
+              aria-controls="conversation-list"
+            >
+              <MorphIcon icon={conversationsOpen ? ChevronDown : ChevronRight} size={13} className="text-[var(--muted-foreground)]" />
+              Hội thoại
+            </button>
             <button type="button" className="btn ghost text-xs" onClick={onNewConversation} title="Chat mới" aria-label="Chat mới">+</button>
           </div>
-          {conversationsLoading && <ApiLoading label="Đang tải hội thoại…" />}
-          {conversationsError && <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />}
-          {!conversationsLoading && !conversationsError && conversations.length === 0 &&
-            <p className="px-2 text-xs text-[var(--muted-foreground)]">Chưa có hội thoại. Chọn Chat mới để bắt đầu.</p>}
-          {conversations.map(item => (
-            <button type="button" key={item.conversation_id} title={item.conversation_id}
-              aria-current={activeConversationId === item.conversation_id ? 'page' : undefined}
-              onClick={() => onSelectConversation(item)}
-              className={`nav-item w-full text-left ${activeConversationId === item.conversation_id ? 'active' : ''}`}>
-              <span className="min-w-0">
-                <span className="block truncate text-xs">{item.target_agent_id}</span>
-              </span>
-            </button>
-          ))}
+          <div id="conversation-list" className={`collapsible-list ${conversationsOpen ? 'open' : ''}`}>
+            <div className="collapsible-list-inner space-y-2">
+              {conversationsLoading && <ApiLoading label="Đang tải hội thoại…" />}
+              {conversationsError && <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />}
+              {!conversationsLoading && !conversationsError && conversations.length === 0 &&
+                <p className="px-2 text-xs text-[var(--muted-foreground)]">Chưa có hội thoại. Chọn Chat mới để bắt đầu.</p>}
+              {conversations.map(item => (
+                <button type="button" key={item.conversation_id} title={item.conversation_id}
+                  aria-current={activeConversationId === item.conversation_id ? 'page' : undefined}
+                  onClick={() => onSelectConversation(item)}
+                  className={`nav-item w-full text-left ${activeConversationId === item.conversation_id ? 'active' : ''}`}>
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs">{item.target_agent_id}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
       </div>
 
       {/* Team / Organization info */}
       <div className="pt-3 border-t border-[var(--border)]">
-        <div className="px-2 pb-2 text-[11px] font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
-          {t('common.activePersona', 'Danh tính đang dùng')}
-        </div>
         <Dropdown<PersonaId>
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,
@@ -171,6 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>{t('auth.logout', 'Đăng xuất')}</span>
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };

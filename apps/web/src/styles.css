@@ -204,6 +204,44 @@ body {
   z-index: 20;
 }
 
+/* min-width: 0 bắt buộc để truncate hoạt động trong item flex — mặc định item flex không co
+   dưới kích thước nội dung, nên thiếu dòng này thì "text-overflow: ellipsis" trên <strong> vô hiệu. */
+.breadcrumb {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+/* Lớp phủ tối dùng chung cho drawer sidebar và Inspector khi chúng nổi trên nội dung ở mobile.
+   Ẩn theo mặc định: chỉ 2 drawer đó bật lại ở khối @media bên dưới, không lộ ra trên desktop. */
+.mobile-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop);
+    z-index: 40;
+  }
+
+  /* Sidebar chuyển thành drawer trượt từ trái thay vì chiếm cứng 232px của viewport hẹp —
+     đây là nguyên nhân gốc khiến header (+ 2 nút hành động) bị đẩy ra ngoài màn hình. */
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    transform: translateX(-100%);
+    transition: transform var(--transition);
+    z-index: 50;
+    box-shadow: var(--shadow);
+  }
+  .sidebar.sidebar-mobile-open {
+    transform: translateX(0);
+  }
+}
+
 .inspector-wrap {
   flex: none;
   width: 0;
@@ -230,6 +268,24 @@ body {
 
 .inspector-wrap.open .inspector {
   transform: translateX(0);
+}
+
+/* Dưới 768px, Inspector nổi đè (fixed) lên nội dung thay vì đẩy layout — cùng lý do với sidebar
+   ở trên. .inspector-wrap không cần giữ chỗ 320px khi .open nữa vì .inspector đã tự định vị; đặt
+   SAU rule gốc của .inspector phía trên để thắng cascade (cùng specificity .inspector, rule đứng
+   sau ghi đè position/width/height — animation trượt transform vẫn giữ nguyên từ rule gốc). */
+@media (max-width: 767px) {
+  .inspector-wrap.open {
+    width: 0;
+  }
+  .inspector {
+    position: fixed;
+    inset: var(--topbar-height) 0 0 auto;
+    width: min(320px, 88vw);
+    height: calc(100vh - var(--topbar-height));
+    z-index: 45;
+    box-shadow: var(--shadow);
+  }
 }
 
 /* Buttons */
@@ -266,8 +322,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-md);
   color: var(--muted-foreground);
   background: transparent;
@@ -570,10 +626,28 @@ body {
   color: var(--foreground);
 }
 
+.agent-mascot-node {
+  outline: none;
+}
 .agent-mascot-node:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
   border-radius: 8px;
+}
+
+.collapsible-list {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.2s ease, opacity 0.15s ease;
+}
+.collapsible-list.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.collapsible-list-inner {
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* Attention Section */
