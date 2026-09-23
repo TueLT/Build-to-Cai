@@ -16,7 +16,14 @@ const APPROVAL = {
   approver_ref: 'user-van-hanh',
   canonical_payload: {
     title: 'Xác minh danh sách tài xế không hoạt động',
-    regions: ['HN', 'HCM'],
+    summary: 'Chưa đủ dữ liệu để kết luận có bất thường; đề nghị nhân sự phối hợp xác minh.',
+    requested_followup: 'Phê duyệt việc chuyển báo cáo cho nhân sự xử lý.',
+    assignee_user_id: 'user-nhan-luc',
+    observations: [{ statement: 'Số liệu không có dòng nào cho khu vực yêu cầu.', source_refs: [] }],
+    hypotheses: [
+      { statement: 'Có thể bất thường nhưng chưa xác minh.', basis: 'Thiếu baseline.', needs_verification: 'Bổ sung số liệu vận hành.', source_refs: [] },
+    ],
+    limitations: ['Nguồn là fixture mô phỏng, chưa qua retrieval thật.'],
   },
   content_digest: 'a'.repeat(64),
   expires_at: '2099-01-01T00:00:00Z',
@@ -55,34 +62,39 @@ describe('Màn duyệt', () => {
   it.each(['approved', 'rejected', 'superseded'])('không cho gửi lại phiếu %s', async (status) => {
     stubFetch(url => url.includes('/approvals/') ? jsonResponse({ ...APPROVAL, status }) : undefined);
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
-    await screen.findByLabelText('canonical payload');
+    await screen.findByLabelText('Nội dung đề xuất');
     expect(screen.queryByRole('button', { name: 'Gửi quyết định' })).not.toBeInTheDocument();
   });
 
   it('không cho gửi phiếu hết hạn', async () => {
     stubFetch(url => url.includes('/approvals/') ? jsonResponse({ ...APPROVAL, expires_at: '2000-01-01T00:00:00Z' }) : undefined);
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
-    await screen.findByLabelText('canonical payload');
+    await screen.findByLabelText('Nội dung đề xuất');
     expect(screen.queryByRole('button', { name: 'Gửi quyết định' })).not.toBeInTheDocument();
   });
 
-  it('hiển thị canonical payload đầy đủ, recipient, revision, digest và hạn duyệt', async () => {
+  it('hiển thị tóm tắt dễ hiểu: agent đề xuất gì, chuyển cho ai, cần làm gì tiếp', async () => {
     stubFetch(routes);
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
 
-    const payload = await screen.findByLabelText('canonical payload');
-    expect(payload).toHaveTextContent('Xác minh danh sách tài xế không hoạt động');
-    expect(payload).toHaveTextContent('HN');
-    expect(screen.getByText('user-nhan-luc')).toBeVisible();
+    await screen.findByLabelText('Nội dung đề xuất');
+    expect(screen.getByText('Xác minh danh sách tài xế không hoạt động')).toBeVisible();
+    expect(screen.getByText('Trưởng phòng nhân lực (demo)')).toBeVisible();
+    expect(screen.getByText(APPROVAL.canonical_payload.summary)).toBeVisible();
+    expect(screen.getByText(APPROVAL.canonical_payload.requested_followup)).toBeVisible();
+    expect(screen.getByText('Chờ duyệt')).toBeVisible();
+
+    // Chi tiết kỹ thuật (revision/digest/run) thu gọn mặc định, chỉ hiện khi mở.
+    expect(screen.queryByText('a'.repeat(64))).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết kỹ thuật' }));
     expect(screen.getByText('r2 · v5')).toBeVisible();
     expect(screen.getByText('a'.repeat(64))).toBeVisible();
-    expect(screen.getByText('Chờ duyệt')).toBeVisible();
   });
 
   it('gửi quyết định duyệt đúng endpoint, body và header rồi đọc trạng thái handoff', async () => {
     const stub = stubFetch(routes);
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
-    await screen.findByLabelText('canonical payload');
+    await screen.findByLabelText('Nội dung đề xuất');
 
     fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
 
@@ -109,7 +121,7 @@ describe('Màn duyệt', () => {
   it('bắt buộc có comment khi chọn yêu cầu sửa', async () => {
     const stub = stubFetch(routes);
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
-    await screen.findByLabelText('canonical payload');
+    await screen.findByLabelText('Nội dung đề xuất');
 
     fireEvent.click(screen.getByRole('radio', { name: /Yêu cầu sửa/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
@@ -139,7 +151,7 @@ describe('Màn duyệt', () => {
       return routes(url, init);
     });
     render(<ApprovalPanel proposalId={PROPOSAL_ID} devUser="user-van-hanh" onClose={() => {}} />);
-    await screen.findByLabelText('canonical payload');
+    await screen.findByLabelText('Nội dung đề xuất');
 
     fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
 

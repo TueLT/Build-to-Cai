@@ -11,12 +11,14 @@ import type {
 import { MessageSources } from './MessageSources';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { RUN_STATUS_LABEL, RUN_STATUS_TONE, WAIT_REASON_LABEL } from './apiLabels';
+import { RUN_STATUS_LABEL, RUN_STATUS_TONE, TERMINAL_RUN_STATUSES, WAIT_REASON_LABEL } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import {
   AlertCircle,
   BarChart3,
+  ChevronDown,
+  ChevronRight,
   FileText,
   Grid2X2,
   ListTodo,
@@ -264,43 +266,67 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
         {!isEmpty && (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-7">
-            {history.map(message => {
-              const isOwnMessage = message.author_ref === currentPersona.id;
-              const typedText = typedMessages[message.message_id] ?? '';
-              const messageText = message.text ?? 'Nội dung đính kèm';
-              const sourcesReady = typedText.length >= messageText.length;
+            {(() => {
+              // Gắn tiến độ (run tree) ngay sau message cuối của chính request đó, tránh dồn hết
+              // các request trong 1 hội thoại thành một khối dính vào nhau ở cuối trang.
+              const lastIndexForRequest = new Map<string, number>();
+              history.forEach((message, index) => {
+                if (message.request_id) lastIndexForRequest.set(message.request_id, index);
+              });
+              const attached = new Set(lastIndexForRequest.keys());
+              const leftoverRequests = requests.filter(request => !attached.has(request.request_id));
+
+              const renderProgress = (request: RequestView) => (
+                <RequestProgress key={request.request_id} request={request} runs={runs} onOpenApproval={onOpenApproval} />
+              );
 
               return (
-                <article
-                  key={message.message_id}
-                  className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
-                  aria-label={`Tin nhắn từ ${message.author_ref}`}
-                >
-                  {isOwnMessage ? (
-                    <div className="max-w-[76%] rounded-[1.35rem] bg-[var(--secondary)] px-4 py-2.5 text-left text-sm leading-6 text-[var(--foreground)] shadow-xs whitespace-pre-wrap break-words">
-                      {messageText}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
-                        AI
-                      </div>
-                      <div className="min-w-0 flex-1 pt-1">
-                        <div className="mb-1 text-xs font-semibold text-[var(--foreground)]">
-                          {message.author_ref}
-                        </div>
-                        <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
-                          {typedText}
-                        </div>
-                        {sourcesReady && (
-                          <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
-                        )}
-                      </div>
-                    </>
-                  )}
-                </article>
+                <>
+                  {history.map((message, index) => {
+                    const isOwnMessage = message.author_ref === currentPersona.id;
+                    const typedText = typedMessages[message.message_id] ?? '';
+                    const messageText = message.text ?? 'Nội dung đính kèm';
+                    const sourcesReady = typedText.length >= messageText.length;
+                    const request = message.request_id && lastIndexForRequest.get(message.request_id) === index
+                      ? requests.find(item => item.request_id === message.request_id)
+                      : undefined;
+                    return (
+                      <React.Fragment key={message.message_id}>
+                        <article
+                          className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
+                          aria-label={`Tin nhắn từ ${message.author_ref}`}
+                        >
+                          {isOwnMessage ? (
+                            <div className="max-w-[76%] rounded-[1.35rem] bg-[var(--secondary)] px-4 py-2.5 text-left text-sm leading-6 text-[var(--foreground)] shadow-xs whitespace-pre-wrap break-words">
+                              {messageText}
+                            </div>
+                          ) : (
+                            <>
+                              <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
+                                AI
+                              </div>
+                              <div className="min-w-0 flex-1 pt-1">
+                                <div className="mb-1 text-xs font-semibold text-[var(--foreground)]">
+                                  {message.author_ref}
+                                </div>
+                                <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
+                                  {typedText}
+                                </div>
+                                {sourcesReady && (
+                                  <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </article>
+                        {request && renderProgress(request)}
+                      </React.Fragment>
+                    );
+                  })}
+                  {leftoverRequests.map(renderProgress)}
+                </>
               );
-            })}
+            })()}
 
             {outbox.map((message) => (
               <article key={message.localId} className="flex justify-end" aria-label="Tin nhắn đang gửi">
@@ -338,13 +364,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
-        {requests.length > 0 && (
-          <section className="mx-auto mt-5 w-full max-w-3xl space-y-3" aria-label="Tiến độ công việc">
-            {requests.map(request => request.run_id && runs[request.run_id]
-              ? <RunTree key={request.request_id} run={runs[request.run_id]} runs={runs} onOpenApproval={onOpenApproval} />
-              : <p key={request.request_id} className="text-sm text-[var(--muted-foreground)]">Yêu cầu: {request.status}</p>)}
-          </section>
-        )}
         <div ref={feedEndRef} />
       </div>
 
@@ -424,6 +443,63 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
   );
 };
+
+/** Gộp cây run thành danh sách phẳng để đếm tổng agent/số thất bại và tìm phiếu duyệt đang chờ. */
+function flattenRunTree(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
+  if (ancestors.includes(run.run_id)) return [];
+  const next = [...ancestors, run.run_id];
+  return [run, ...run.child_refs.flatMap(id => (runs[id] ? flattenRunTree(runs[id], runs, next) : []))];
+}
+
+/** Thu nhỏ tiến độ 1 request thành 1 dòng tóm tắt; mặc định mở khi còn chạy hoặc cần người xử lý. */
+function RequestProgress({ request, runs, onOpenApproval }: {
+  request: RequestView; runs: Record<string, RunView>; onOpenApproval: (id: string) => void;
+}) {
+  const root = request.run_id ? runs[request.run_id] : undefined;
+  const flat = root ? flattenRunTree(root, runs) : [];
+  const needsAttention = flat.some(run => run.status === 'waiting_human');
+  const isActive = flat.some(run => !TERMINAL_RUN_STATUSES.includes(run.status));
+  const [expanded, setExpanded] = useState(needsAttention || isActive);
+
+  if (!root) return <p className="text-sm text-[var(--muted-foreground)]">Yêu cầu: {request.status}</p>;
+
+  const failedCount = flat.filter(run => run.status === 'failed').length;
+  const pendingApproval = flat.find(run => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
+
+  return (
+    <section className="space-y-2" aria-label="Tiến độ công việc">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setExpanded(value => !value)}
+          aria-expanded={expanded}
+          className="flex flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/50 px-3 py-1.5 text-left text-xs transition hover:bg-[var(--secondary)]"
+        >
+          <MorphIcon icon={expanded ? ChevronDown : ChevronRight} size={13} className="flex-none text-[var(--muted-foreground)]" />
+          <span className={`status ${RUN_STATUS_TONE[root.status]}`}><span className="dot" />{RUN_STATUS_LABEL[root.status]}</span>
+          <span className="font-medium text-[var(--foreground)]">{root.agent_ref}</span>
+          {failedCount > 0 && (
+            <span className="text-[var(--muted-foreground)]">· {failedCount} thất bại</span>
+          )}
+        </button>
+        {!expanded && pendingApproval && (
+          <button
+            type="button"
+            onClick={() => onOpenApproval(pendingApproval.proposal_id!)}
+            className="btn primary !h-7 !px-3 text-xs inline-flex flex-none items-center gap-1.5"
+          >
+            <MorphIcon icon={ShieldCheck} size={13} /> Mở phiếu duyệt
+          </button>
+        )}
+      </div>
+      {expanded && (
+        <div className="pl-1">
+          <RunTree run={root} runs={runs} onOpenApproval={onOpenApproval} />
+        </div>
+      )}
+    </section>
+  );
+}
 
 function RunTree({ run, runs, onOpenApproval, ancestors = [] }: {
   run: RunView; runs: Record<string, RunView>; onOpenApproval: (id: string) => void; ancestors?: string[];
