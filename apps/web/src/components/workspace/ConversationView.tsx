@@ -14,6 +14,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { RUN_STATUS_LABEL, RUN_STATUS_TONE, WAIT_REASON_LABEL } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
+import { ChatComposer } from '../common/ChatComposer';
 import {
   AlertCircle,
   BarChart3,
@@ -218,17 +219,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   return (
     <div className="flex h-[calc(100vh-var(--topbar-height)-4rem)] max-w-6xl mx-auto flex-col overflow-hidden bg-[var(--card)]">
-      <div className="flex items-center justify-end px-6 py-3">
-        <Dropdown
-          options={agentOptions}
-          value={targetAgentId}
-          onChange={onChangeTargetAgent}
-          disabled={Boolean(conversation) || sending}
-          aria-label="Chọn agent đích"
-          size="sm"
-          align="right"
-        />
-      </div>
 
       <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {isEmpty && (
@@ -366,19 +356,16 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-[var(--card)] px-5 pb-5 pt-3">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-[28px] border border-[var(--border)] bg-[var(--background)] p-2.5 pl-5 shadow-xs transition-colors focus-within:border-[var(--foreground)]/25">
-          <input
-            type="text"
-            value={inputValue}
-            onChange={(event) => setInputValue(event.target.value)}
-            aria-label={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử...')}
-            placeholder="Nhập tin nhắn của bạn"
-            className="w-full border-0 bg-transparent py-1.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
-          />
-
-          <div className="flex items-center gap-1.5">
-            <div className="relative">
+      <div className="bg-[var(--card)] px-5 pb-5 pt-3">
+        <ChatComposer
+          className="mx-auto w-full max-w-3xl"
+          value={inputValue}
+          onChange={setInputValue}
+          onSubmit={handleSubmit}
+          ariaLabel={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử...')}
+          placeholder="Nhập tin nhắn của bạn"
+          leading={
+            <div className="relative flex-none">
               <button
                 type="button"
                 className="flex h-8 w-8 items-center justify-center rounded-full text-lg font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
@@ -409,7 +396,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 </div>
               )}
             </div>
-            <span className="flex-1" />
+          }
+          trailing={
             <button
               type="submit"
               disabled={!inputValue.trim() || sending || replyPending}
@@ -418,9 +406,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             >
               <MorphIcon icon={Send} size={16} />
             </button>
-          </div>
-        </div>
-      </form>
+          }
+        />
+      </div>
     </div>
   );
 };
