@@ -323,6 +323,7 @@ function WorkspaceApp({
         onLogout={onLogout}
         personas={DEV_PERSONAS}
         pendingTaskCount={pendingTaskCount}
+        agents={mockAgents}
         activeConversationId={conversation?.conversation_id ?? null}
         conversations={conversationsResource.data?.items ?? []}
         conversationsLoading={conversationsResource.loading}
@@ -469,6 +470,8 @@ function WorkspaceApp({
               <Inspector
                 devUser={devUser}
                 onOpenConversation={id => goToConversation(id)}
+                onStartAgentConversation={() => changePage('conversation')}
+                onConfigureAgent={() => changePage('agents')}
                 selectedAgent={activeAgent}
                 selectedTask={selectedTask}
                 taskDetail={taskDetailResource.data}

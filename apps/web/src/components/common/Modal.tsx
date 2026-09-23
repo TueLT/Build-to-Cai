@@ -98,24 +98,24 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby={title ? titleId : undefined}
       aria-describedby={description ? descId : undefined}
       onClick={handleBackdropClick}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto animate-fadeIn ${backdropClassName}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-sm p-4 overflow-y-auto animate-fadeIn ${backdropClassName}`}
     >
       <div
         ref={contentRef}
         tabIndex={-1}
-        className={`bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-2xl w-full ${sizeClasses} shadow-2xl overflow-hidden focus:outline-none flex flex-col max-h-[90vh] transition-all duration-150 ${className}`}
+        className={`bg-[var(--background)] text-[var(--foreground)] rounded-[var(--radius-xl)] shadow-[var(--shadow)] w-full ${sizeClasses} p-[var(--s6)] overflow-y-auto focus:outline-none max-h-[calc(100dvh-48px)] transition-all duration-150 ${className}`}
       >
         {/* Header */}
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border)] flex-none">
-            <div className="min-w-0 flex-1 mr-3">
+          <div className="flex items-center justify-between gap-4 mb-[var(--s5)]">
+            <div className="min-w-0 flex-1">
               {title && (
-                <h2 id={titleId} className="text-sm font-semibold text-[var(--foreground)] leading-tight">
+                <h2 id={titleId} className="text-[length:var(--text-lg)] font-semibold text-[var(--foreground)] leading-tight">
                   {title}
                 </h2>
               )}
               {description && (
-                <p id={descId} className="text-xs text-[var(--muted-foreground)] mt-1 leading-normal">
+                <p id={descId} className="text-[length:var(--text-sm)] text-[var(--muted-foreground)] mt-1 leading-normal">
                   {description}
                 </p>
               )}
@@ -125,7 +125,7 @@ export const Modal: React.FC<ModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="icon-button flex-none -mr-1"
+                className="icon-button flex-none -mr-1 -mt-1"
                 aria-label="Đóng"
                 title="Đóng (Esc)"
               >
@@ -136,13 +136,13 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto flex-1 text-xs text-[var(--foreground)]">
+        <div className="text-xs text-[var(--foreground)]">
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border)] bg-[var(--secondary)]/40 flex-none">
+          <div className="flex items-center justify-end gap-2 mt-[var(--s6)]">
             {footer}
           </div>
         )}
