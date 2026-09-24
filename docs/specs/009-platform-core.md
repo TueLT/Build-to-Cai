@@ -1,6 +1,7 @@
 # SPEC 009 — Core platform: Template, member, assignment
 
 - Trạng thái: **Approved** — 24/09/2026, Project Lead giao chốt S1–S8 theo đề xuất
+- Implementation: phase A–F đã làm trên nhánh `feat/platform-core` (25/09/2026), **chờ review/merge**. Trạng thái từng acceptance ở mục "Trạng thái triển khai" cuối file; cách core chạy: [platform-core](../implementation/platform-core.md)
 - Issue/PR: bổ sung
 - Owner và nhóm phối hợp: Project Lead; BE (Template, member, assignment, migration), AI (runtime, Template mẫu, knowledge), TESTING (isolation, route coverage)
 - Người/ngày phê duyệt: Project Lead, 24/09/2026 (trong trao đổi)
@@ -285,40 +286,42 @@ Dữ liệu hoàn toàn tổng hợp, không dùng từ ngữ GSM. Kiểm tra is
 - grep core không còn ID hay từ khóa kịch bản;
 - test chạy cùng bộ kiểm với cả hai Template (pytest parametrize theo template).
 
-## 9. Migration (đề xuất)
+## 9. Migration
 
-- `0011`:
-  - `template_versions` (org, version, nội dung đã validate, digest, `created_by`, `created_at`; bất biến bằng trigger như 0007/0008);
-  - `template_current` (org → version).
-- `0012`:
-  - `member_profiles`;
-  - `role_memberships` (org, principal, role_id, template_version): policy hiện không có khái niệm role, grant chỉ theo principal ID;
-  - `assignments.assignee_kind`; `tasks.source_run_id`;
-  - `effects.effect_type`;
-  - `corpora`.
-- `0013` — knowledge:
-  - `knowledge_chunks.org_id`, `corpus_id`;
-  - `knowledge_index_current` đổi PK từ `corpus_ref` (global) sang `(org_id, corpus_id)`;
-  - dữ liệu chunk hiện có là tổng hợp, được xóa và ingest lại, không backfill.
-- **Không đổi:** `effects.handoff_id` và giá trị status (S6); `vector(1536)` (pin của platform); `routines` (đã tổng quát; grammar lịch mở rộng sau); `notifications` (`task.assigned`, `source_effect_key` đã tổng quát).
-- **Nguyên tắc:** không sửa migration cũ. Migration mới không import bảng từ `persistence.schema` (0006–0008 đang làm vậy, khiến migration cũ đổi theo schema hiện tại).
-- **Dữ liệu demo cũ:** không backfill. DB local reset theo `docs/development.md`.
+Thiết kế ban đầu gom 3 migration; khi triển khai tách theo phase thành 5 migration. Tất cả viết SQL tường minh, không import bảng từ `persistence.schema`; `alembic check` sạch; không sửa 0001–0010.
 
-**Policy với role (đề xuất):** giữ evaluator thuần. Lúc load policy, grant theo role được **mở rộng** thành grant theo từng principal từ `role_memberships`, nên `PrincipalType` và thuật toán khớp chính xác không đổi. `FilePolicyRepository` được thay bằng repository đọc Template version hiện hành + memberships; `policy_version` = digest của Template version + memberships.
+| Migration | Nội dung |
+| --- | --- |
+| `0011_template_versions` | `template_versions` (org, version, template_id, content JSONB đã validate, digest, `created_by`, `created_at`; UPDATE/DELETE bị trigger chặn như 0007/0008) và `template_current` (org → version hiện hành). |
+| `0012_member_profiles` | `member_profiles` (org, template_version, principal, position, responsibilities, `reports_to_principal_id`, `supervisor_principal_id`, `availability`) và `role_memberships` (org, template_version, principal, role_id); khóa ngoại kèm `org_id` tới `principals` và `template_versions`. |
+| `0013_effect_type` | `effects.effect_type` (backfill từ `proposals.action` của đúng proposal/revision; nullable vì `effects.proposal_id` nullable từ 0001) và `proposals.recipient_candidates` JSONB (ứng viên theo role, nằm ngoài `content_digest`). |
+| `0014_knowledge_corpora` | `corpora` (org, template_version, corpus_id, source, strategy `full_context`/`indexed`, description, `max_tokens`, `top_k`, `min_similarity`); dựng lại `knowledge_chunks` và `knowledge_index_current` theo `(org_id, corpus_id)` thay cho `corpus_ref` toàn cục. Chunk cũ (tổng hợp) bị xóa, không backfill: ingest lại bằng `npm run google:ingest -- --org <org> --corpus <corpus>`. |
+| `0015_human_task_assignment` | `assignments.assignee_kind` (`agent`/`user`, default `agent`), `child_run_id` bỏ NOT NULL, `assignments.task_id` (unique, FK cùng org tới `tasks`), status thêm `pending_approval`; `tasks.source_run_id` + index (không FK tới `runs` để tránh vòng khóa ngoại). |
+
+- **Không đổi:** `effects.handoff_id` và giá trị status (S6); `vector(1536)` (pin của platform); `routines` (grammar lịch mở rộng sau); `notifications` (thêm kind `task.cancelled` chỉ là giá trị mới, không đổi schema).
+- **Không dùng nữa nhưng giữ bảng:** `agent_config_bundles` (0008) — config editor giờ tạo Template version mới; xóa bảng cần migration riêng.
+- **Dữ liệu demo cũ:** không backfill. DB local reset theo `docs/development.md`; run tạo trước khi pin Template version fail với `missing_run_configuration`.
+
+**Policy với role (đã làm):** evaluator giữ nguyên. Lúc load policy, grant theo role được **mở rộng** thành grant theo từng principal từ `role_memberships`, nên `PrincipalType` và thuật toán khớp chính xác không đổi. `FilePolicyRepository` không còn nối vào API/worker: `TemplatePolicyRepository` đọc Template version hiện hành + memberships, `policy_version` = digest của Template version + memberships + quy tắc sinh (`DERIVATION_VERSION`). Org chưa có Template → `TemplateNotConfigured` (fail closed).
 
 ## 10. API thay đổi (để FE nối sau)
 
+Trạng thái đã triển khai (contract trong `contracts/openapi.json` và `contracts/events/`, FE type sinh bằng `npm run gen:types --workspace @cai/web`):
+
 - **Mới:**
-  - `GET /members`, `GET /members/{id}`;
-  - `POST /tasks/{id}/result`;
-  - `GET /templates/current` (tóm tắt: roles, agents, corpora; lọc theo quyền).
+  - `GET /members` (phân trang, lọc `kind`, `role`), `GET /members/{member_id}`: trường danh bạ cho mọi member của org; `agent` (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`.
+  - `GET /templates/current`: tóm tắt Template version hiện hành (roles, agents, `investigate_gate`); corpus chỉ khi viewer được `knowledge.retrieve`/`source.read`, effect chỉ khi viewer chạy/đọc được agent bind effect đó hoặc giữ role nhận; `details` của agent chỉ khi có `agent.read`.
+  - `POST /tasks/{task_id}/result` body `{outcome: done | cannot_do, summary, refs}`, header `Idempotency-Key`: chỉ assignee, một lần mỗi task; trả `TaskResultReceipt {task_id, status, outcome, version, processing_status: accepted}` (202). Worker mới resume run cha.
+  - `POST /tasks/{task_id}/cancel` body `{reason?}`: chỉ requester (S4); task `cancelled`, run cha nhận `cannot_do` (`reason = cancelled_by_requester`).
 - **Đổi:**
-  - approval payload: `action` là `effect_type`, có danh sách ứng viên người nhận;
-  - task view: thêm `assignee_kind` và `source_run_id`.
-- **Đổi tên:** `GET /approvals/{id}/handoff` → `/approvals/{id}/effect`; `HandoffView`/`HandoffStatus` → `EffectView`/`EffectStatus`; event `handoff.status_changed` → `effect.status_changed`.
-- **Bỏ:** `GET /demo/headline`.
-- `GET /sources/{id}` giữ nguyên, nhưng đọc qua source registry thay vì file fixture.
-- Regenerate `contracts/openapi.json` và event schemas. Event mới `assignment.completed` (hiện đã có trong contract nhưng chưa được phát).
+  - Approval view: `action` là `effect_type` trong catalog của Template; thêm `candidates` (ứng viên người nhận theo role, rỗng với proposal duyệt giao việc cho người).
+  - Task view: thêm `assignee_kind` (`agent`/`user`), `source_run_id`, `human_result {outcome, summary, refs, reason}` với `reason ∈ submitted | cancelled_by_requester | not_approved | parent_run_ended`.
+  - Event `assignment.completed` (đã phát): payload `{assignment_id, parent_run_id, child_run_id, task_id, assignee_kind}`, audience là conversation của run cha; phát cho cả child run của agent và human task.
+  - Notification kind mới `task.cancelled` (human task bị đóng vì run cha `failed`/`cancelled`); cùng quy tắc đọc như `task.assigned`.
+  - Org chưa có Template hiện hành: mọi route cần policy trả **409** `ErrorBody{code: "template_not_configured"}`.
+- **Đổi tên:** `GET /approvals/{id}/handoff` → `GET /approvals/{id}/effect`; `HandoffView`/`HandoffStatus` → `EffectView`/`EffectStatus`; event `handoff.status_changed` → `effect.status_changed`.
+- **Bỏ:** `GET /demo/headline`; route `/approvals/{id}/handoff`.
+- `GET /sources/{id}` giữ nguyên contract, đọc qua source registry dựng từ binding của Template version hiện hành; không còn viewer đọc file fixture cố định.
 
 ## 11. Chuyển test
 
@@ -344,6 +347,8 @@ Không giảm độ phủ các nhánh governance: deny, delegation widened, gate
 - `tools/demo/run_hero_flow.py`, `tools/google/manual-upload/*`, `docs/guides/demo-week1.md`.
 
 Giữ: `configs/models.json` (config platform); `tools/setup/seed_demo.py` (thành loader seed Template); `tools/google/*.py` (cơ chế, trỏ sang manifest corpus).
+
+Thực hiện ở Phase F (25/09/2026): danh sách trên đã xóa khỏi cây (còn ở `legacy/full-scope`). Khác đề xuất: `tools/setup/seed_demo.py` bị bỏ thay vì chuyển thành loader, vì `template.cli` đã là loader (`npm run template:seed`, thêm `npm run template:seed-samples`); `tools/google/upload_demo_data.py` bị xóa vì chỉ đẩy fixture GSM lên Google, còn `tools/google/ingest_demo_corpus.py` giữ và nhận `--org/--corpus`.
 
 ## Dependency và contract
 
@@ -396,6 +401,21 @@ Dự kiến (chưa chạy):
 | S6 | Tên cột `handoff_*` trong DB | Giữ trong DB, đổi ở code/API (API đổi route `/handoff` → `/effect`) |
 | S7 | Vị trí people file demo | `configs/environments/local/people.yaml` |
 | S8 | Role trong policy | Mở rộng role → grant theo principal lúc load; evaluator không đổi |
+
+## Mặc định đã duyệt sau khi chốt spec
+
+| Setting | Mặc định | Duyệt |
+| --- | --- | --- |
+| `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (trần kỹ thuật 16) | Project Lead, 25/09/2026 |
+| `CAI_RUN_MAX_MODEL_STEPS` | 16 | Project Lead, 25/09/2026 |
+
+## Trạng thái triển khai (25/09/2026, nhánh `feat/platform-core`)
+
+Phase A–F đã commit trên `feat/platform-core`, chưa merge. Đánh giá acceptance và cổng platform (ADR 009 §6) kèm bằng chứng nằm trong báo cáo bàn giao Phase F; tóm tắt:
+
+- Acceptance 1–5: đạt, kiểm bằng test (`test_core_isolation`, `test_template_loader`, `test_template_store`, `test_template_platform`, `test_effect_routing`, `test_human_task`, `test_routine_followup_runner`, `test_governance_policy`, `test_template_policy`).
+- Acceptance 6: `npm run test:api`, integration, `npm run build`, `npm test` pass; **E2E Playwright chưa cập nhật** (FE còn persona GSM cũ, chờ mockup UI).
+- Cổng platform: phần governance gaps/route-coverage thuộc bước 5 (hardening), chưa làm.
 
 ## Kết quả review
 

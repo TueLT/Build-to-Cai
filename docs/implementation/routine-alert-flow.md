@@ -1,5 +1,7 @@
 # Routine → alert — F routine / Spec 002, 004, 005, 007
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 Routine gọi cùng queue/worker/harness như chat. Scheduler chỉ ghi request; notification alert chỉ xuất hiện sau khi run thành công và output được ghi bền. Headline là fixture có nhãn mô phỏng, không phải tin VnExpress thật. Chỉ số GSM và dataset T01/T02 vẫn chưa được chốt.
 
 ## Contract

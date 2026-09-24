@@ -1,5 +1,7 @@
 # HR task evidence và cập nhật workspace
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 ## Task và evidence
 
 - `GET /tasks/{task_id}/detail` đọc bản payload đã được human duyệt, bind với effect/receipt; trả observations, hypotheses, limitations, follow-up và SourceRef đầy đủ. SourceRef lấy từ kết quả tool của assignment, không lấy locator do model tự khai.

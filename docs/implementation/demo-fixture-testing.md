@@ -1,5 +1,7 @@
 # Kiểm thử flow khi chưa chốt dữ liệu nghiệp vụ
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 ## Phần chạy thật và phần mô phỏng
 
 | Phần | Hiện trạng |

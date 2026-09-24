@@ -1,5 +1,7 @@
 # F03 — Tab "Nhiệm vụ / Công việc": tối ưu list, phân trang FE, evidence UI và task status
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 Ngày: 21/09/2026 · Branch: `feat/f03-tasks-tab-backend` · Feature: F03 (roadmap.md §3.1) · Spec: 003, 004 · ADR liên quan: 004, 007
 
 Bốn thay đổi cho backend + FE của tab task. Tất cả giữ nguyên contract hiện hành: không thêm

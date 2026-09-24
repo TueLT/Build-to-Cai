@@ -1,12 +1,12 @@
 # cAI — Nền tảng cộng tác đa agent
 
-> Bản nháp chờ Project Lead phê duyệt. Các lựa chọn đã xác nhận được phân biệt với đề xuất trong từng tài liệu. Đã có development scaffold tối thiểu; chưa triển khai nghiệp vụ.
+> Giai đoạn platform (ADR 009): core chạy theo Template dữ liệu, có PostgreSQL, gọi model thật, policy/RBAC sinh từ Template và hai Template mẫu `_sample`/`_sample_b` cho dev/E2E. Chưa có vertical nghiệp vụ (GSM v1), SSO hay CD. Các lựa chọn đã xác nhận được phân biệt với đề xuất trong từng tài liệu.
 
 cAI giúp các nhóm trong doanh nghiệp giao việc cho AI agent, phối hợp giữa coordinator và specialist, sử dụng dữ liệu được phép truy cập, yêu cầu con người phê duyệt và theo dõi kết quả cùng nguồn dẫn chứng. Người dùng có thể trò chuyện với một agent hoặc giao một công việc cho nhóm agent.
 
 ## Phạm vi và thứ tự triển khai
 
-Final PoC hướng đến toàn bộ nền tảng với các tính năng được duyệt. Tuần đầu ưu tiên một hero flow end-to-end để review ở iteration đầu; đây là thứ tự triển khai, không phải cắt giảm phạm vi cuối cùng. Tuần 1 đã chọn hero flow GSM: routine headline fixture → hỏi tiếp → coordinator và hai specialist SharePoint/KB → human approval → task/notification nhân lực rồi dừng. Mốc review 22/09/2026; A01–A06 và hướng contract đã duyệt theo [ADR 004](docs/decisions/004-week1-contract-alignment.md); chỉ số, môi trường và thông số còn mở. Tuần 1 gồm UI/API cấu hình agent/delegation/routine theo [Spec 007](docs/specs/007-week1-configuration.md).
+Theo [ADR 009](docs/decisions/009-platform-first-scope-reset.md) và [Scope v1.0](docs/scope.md): làm platform trước, vertical sau. Một use case được mô tả hoàn toàn bằng một Template trong `templates/<name>/` (agent, role, quyền, corpus, tool binding, effect, rule, trigger); con người và agent là member cùng loại, giao và nhận việc qua một cơ chế assignment. Core đã tách khỏi kịch bản GSM ([Spec 009](docs/specs/009-platform-core.md)); nội dung GSM v0 nằm ở nhánh `legacy/full-scope` và sẽ được xây lại thành Template GSM v1 ở giai đoạn vertical. Cách core hoạt động: [platform core](docs/implementation/platform-core.md).
 
 ## Đọc từ đâu
 
@@ -24,8 +24,9 @@ Final PoC hướng đến toàn bộ nền tảng với các tính năng đượ
 | Quy ước cần thống nhất | [Conventions](docs/conventions.md) |
 | Các quyết định kỹ thuật | [ADR](docs/decisions/README.md) |
 | Quyết định policy framework đã xác nhận | [Policy framework](docs/decisions/policy-framework-decisions.md) |
-| Hero flow GSM, nguồn fixture và lưu ý trước khi làm | [Demo tuần 1](docs/decisions/week1-gsm-demo-reminders.md) |
-| Spec demo GSM và bộ contract kỹ thuật tuần 1 — draft review | [Spec 002–006](docs/specs/README.md) |
+| Core platform: Template, member, assignment (approved) | [Spec 009](docs/specs/009-platform-core.md), [Platform core](docs/implementation/platform-core.md) |
+| Lưu ý GSM (tham khảo cho GSM v1) | [Demo tuần 1](docs/decisions/week1-gsm-demo-reminders.md) |
+| Spec tuần 1 và contract nền — tham khảo | [Spec 002–008](docs/specs/README.md) |
 | Mẫu mô tả công việc | [Spec template](docs/specs/template.md) |
 | Trạng thái duyệt và xử lý tài liệu cũ | [Document review](docs/document-review.md) |
 
@@ -77,23 +78,23 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-### 4. PostgreSQL local và demo
+### 4. PostgreSQL local và Template mẫu
 
 Cần Docker Desktop đang chạy.
 
 ```shell
-copy .env.example .env   # rồi điền OPENAI_API_KEY
-npm run db:up            # PostgreSQL + pgvector, cổng 5433
-npm run db:migrate
-npm run seed:demo        # principal demo cho org trong CAI_ORG_ID
-npm run test:db          # test integration trên DB thật
+copy .env.example .env         # rồi điền OPENAI_API_KEY
+npm run db:up                  # PostgreSQL + pgvector, cổng 5433
+npm run db:migrate             # tới head (0015)
+npm run template:seed-samples  # seed _sample (org-sample) và _sample_b (org-sample-b)
+npm run test:db                # test integration trên DB thật
 ```
 
-Chi tiết và cách chạy hero flow với model thật: [hướng dẫn local](docs/development.md#chạy-demo-với-model-thật).
+Chi tiết, ví dụ gọi API và ingest corpus: [hướng dẫn local](docs/development.md#quick-start-với-template-mẫu).
 
 ### 5. Chạy ứng dụng
 
-Mở hai terminal: `npm run dev:api` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs.
+Mở ba terminal: `npm run dev:api`, `npm run dev:worker` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. FE còn dùng persona GSM cũ nên đăng nhập demo trên UI chưa khớp Template mẫu; gọi API bằng `X-Dev-User` như trong hướng dẫn local.
 
 ### 6. Quy tắc khi code hằng ngày
 
@@ -113,4 +114,4 @@ Code Python nằm trong `backend/` nên IDE mở từ root sẽ báo "Import cou
 
 Xem [hướng dẫn local](docs/development.md) cho environment, proxy và cách chạy E2E bằng Edge khi không tải được Chromium.
 
-Scaffold có React/TypeScript/Vite, FastAPI/Pydantic, LangGraph smoke graph, npm/uv lockfile và CI build/test. Chưa có nghiệp vụ, DB connection, OpenAI call, SSO/RBAC hoặc SharePoint RAG. [Folder map](docs/repository-layout.md) vẫn bao phủ toàn bộ platform.
+Hiện có: React/TypeScript/Vite, FastAPI/Pydantic, worker LangGraph, PostgreSQL + pgvector (migration tới 0015), gọi OpenAI thật, policy/RBAC sinh từ Template (fail-closed), approval/effect/human task, SSE và nguồn Google Drive/Sheets qua binding của Template. Chưa có: SSO thật (T05, local dùng nhận diện tạm), vertical GSM v1, CD, và FE nối với member/assignment mới. [Folder map](docs/repository-layout.md) là bản đồ cũ, còn liệt kê vài thư mục đã chuyển sang legacy.

@@ -1,5 +1,7 @@
 # Hoàn thiện code hero flow — 21/09/2026
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 **Cập nhật tiếp theo:** config agent FE đã có implementation lưu/apply trực tiếp; xem [agent-config-editor.md](agent-config-editor.md). Các ghi chú config chưa xong bên dưới mô tả baseline trước task editor, không còn là blocker approver hoặc route 501.
 
 Dataset chưa được Project Lead cung cấp/chốt. Thay đổi này giữ nguyên fixture business; không xác nhận metric, ngưỡng, khoảng ngày hay giả thuyết mưa lụt.

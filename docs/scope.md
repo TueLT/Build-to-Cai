@@ -96,7 +96,9 @@ Thứ tự công việc (không kèm lịch):
 1. **Tài liệu:** ADR 009/010, scope v1.0, domain model, AGENTS.md, đánh dấu superseded.
 2. **Legacy:** ✅ nhánh `legacy/full-scope` tại `0e33a68` (24/09/2026).
 3. **Cắt:** xóa các feature legacy, các màn mock, thư mục chỉ có `.gitkeep`, nội dung GSM v0 (corpus, fixture, headline, prompt, eval dataset, script demo, policy demo).
+   - Trạng thái 25/09/2026: ✅ phần backend, cấu hình, tool, eval và tài liệu demo đã gỡ trên nhánh `feat/platform-core` (Spec 009 Phase F), **chờ merge**. Màn mock FE chưa cắt: FE chỉ giữ build/test pass, chờ mockup UI (bước 6).
 4. **Core (cần spec trước):**
+   - Trạng thái 25/09/2026: ✅ [Spec 009](specs/009-platform-core.md) phase A–F đã làm trên nhánh `feat/platform-core`, **chờ merge**. Còn mở: FE chưa nối (chữ theo kịch bản và persona GSM cũ vẫn nằm trong FE), E2E Playwright chưa cập nhật theo Template mẫu.
    - Tách GSM khỏi core: handoff HR → effect/assignment tổng quát; bỏ agent ID hardcode; chữ theo kịch bản trên FE lấy từ config.
    - Định dạng và loader Template; seed và export; hai Template `_sample` và `_sample_b`.
    - Member thống nhất, sơ đồ tổ chức, người giám sát agent.

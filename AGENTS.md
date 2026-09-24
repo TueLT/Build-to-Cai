@@ -41,9 +41,9 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 **Lệnh (chạy từ root):**
 
 - Cài đặt: `npm ci`, `uv sync --directory backend --locked`.
-- Kiểm tra: `npm run build`, `npm test`, `npm run test:api`, `npm run test:e2e`.
-- E2E cần browser và cổng 8000/5173 còn trống. Worker chạy bằng `npm run dev:worker`; thiếu worker thì run không được xử lý.
-- DB cần migrate tới 0010. Xem thêm docs/development.md.
+- Kiểm tra: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db` (integration, cần `npm run db:up`), `npm run test:e2e`.
+- DB cần migrate tới head (0015): `npm run db:migrate`. Seed hai Template mẫu `_sample` (org-sample) và `_sample_b` (org-sample-b) bằng `npm run template:seed-samples`; seed/export từng Template bằng `npm run template:seed -- <dir> --org <org>` và `npm run template:export -- --org <org> <dir>`. Org chưa có Template bị từ chối (`template_not_configured`); không còn `seed:demo`/cấu hình file.
+- E2E cần browser và cổng 8000/5173 còn trống; hiện còn dùng persona GSM cũ của FE. Worker chạy bằng `npm run dev:worker`; thiếu worker thì run không được xử lý. Xem thêm docs/development.md.
 
 **Báo cáo:**
 

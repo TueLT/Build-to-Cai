@@ -1,0 +1,141 @@
+# Platform core — Template, member, assignment (Spec 009)
+
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+
+**Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
+
+## 1. Template
+
+### Định dạng
+
+```
+templates/<template_id>/
+  template.yaml        # format_version, template_id, org_id, name, description
+  roles.yaml           # role con người + quyền theo role
+  agents/<agent>.yaml  # agent member (tên file = member_id)
+  corpora.yaml         # corpus: nguồn, chiến lược, mô tả, cap/top_k, readers
+  tools.yaml           # binding tool built-in (read_metrics, retrieve_evidence) → connector + tham số
+  rules.yaml           # investigate_gate, interaction rule, evidence rule
+  triggers.yaml        # routine theo lịch (tùy chọn)
+  effects.yaml         # loại effect: gửi task/notification tới một role
+  fixtures/  eval/     # dữ liệu tổng hợp / dataset cho team AI (tùy chọn)
+```
+
+YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo (`backend/template/validate.py`). Mỗi lỗi báo dạng `<file>: <đường dẫn trường>: <message>` và loader gom mọi lỗi, không tự sửa. Luật chính: ID duy nhất; mọi tham chiếu (delegate, supervisor_role, reports_to, corpus, tool, role trong rule/effect, target của trigger) phải tồn tại; tuyến báo cáo và delegation không có vòng; con người không báo cáo cho agent; mỗi agent có `supervisor_role` là role của con người; specialist không delegate; chỉ coordinator được bind effect; `full_context` không vượt `max_tokens` và trần platform `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS`; connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
+
+Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
+
+| | `_sample` (`org-sample`) | `_sample_b` (`org-sample-b`) |
+| --- | --- | --- |
+| Agent | orchestrator + 2 specialist | orchestrator → agent dẫn nhóm → specialist (lồng 2 cấp) |
+| Effect | `assign_task` → role `reviewer` | `request_follow_up` → role `ops-lead` |
+| Knowledge | 1 corpus `full_context` | 1 `indexed` + 1 `full_context` |
+| Số liệu | `read_metrics` từ `fixtures/stock-metrics.json` | không có |
+| Trigger / cổng | routine hằng ngày 07:30 | cổng "có điều tra không?" |
+| Human task | không | `triage-lead` giao kỹ thuật viên (`field-tech`) |
+| Evidence rule | số liệu phải từ `read_metrics` status ok | giả thuyết phải cite corpus |
+
+### Vòng đời: seed, version, export
+
+- `npm run template:seed -- <dir> --org <org> [--people <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate, gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-samples` seed cả hai mẫu với `--skip-existing`.
+- Sau lần seed đầu, **DB là nguồn sự thật**. `npm run template:export -- --org <org> <dir>` ghi version hiện hành ra thư mục rỗng; export rồi seed lại cho cùng digest (acceptance 5).
+- Seed đồng bộ phần runtime: principal agent của version mới `active`, agent bị bỏ thì `disabled`; mỗi trigger thành một routine (`routine_tpl_...`, creator = người giám sát agent đích), trigger bị bỏ thì routine tắt; mỗi corpus thành một row `corpora` của đúng version; `member_profiles` + `role_memberships` theo version.
+- **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (người giám sát tự có). Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
+- **Run pin version:** request mới chụp `RuntimeSnapshot` (agent, model binding, budget, `template: {org_id, version, digest}`) vào `run_config_snapshots`; child run kế thừa snapshot của cha. Run giữ version đã pin tới khi kết thúc dù Template có version mới. Snapshot thiếu hoặc không pin Template → `missing_run_configuration`, cần tạo request mới.
+
+## 2. Member, people file, danh bạ
+
+- `principals` là danh tính; `member_profiles` (vị trí, trách nhiệm, `reports_to`, người giám sát, `availability`) và `role_memberships` theo từng Template version.
+- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people.yaml` (người tổng hợp, trong git); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
+- `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
+- Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.
+
+## 3. Policy sinh từ Template
+
+`TemplatePolicyRepository` (`backend/template/repository.py`) đọc lại version hiện hành + member mỗi lần kiểm (quyền đổi có hiệu lực ngay, run không pin quyền) và sinh `PolicyDocument` bằng `build_template_policy` (`backend/template/policy.py`). Evaluator không đổi: khớp chính xác sau khi mở rộng, không wildcard, fail-closed; quyền của run là requester ∩ agent ∩ scope, delegation chỉ thu hẹp.
+
+| Nguồn | Grant sinh ra |
+| --- | --- |
+| `roles.yaml` permission | Mở rộng thành grant cho từng principal giữ role. Resource `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID. |
+| Owner rule (S2) | Mọi user member đọc/xử lý item của chính mình: conversation, request, notification, routine, approval mình duyệt, trạng thái effect của run mình khởi tạo, task giao cho mình hoặc do mình yêu cầu (`backend/governance/auth/owner.py`). |
+| `readers` của corpus | Member giữ role reader có `knowledge.retrieve` + `source.read` trên corpus. |
+| Binding của agent | Tool `read_metrics` → `source.read` trên `read_metrics`; corpus được bind → `knowledge.retrieve` + `source.read`; coordinator kế thừa quyền đọc của mọi delegate (bắc cầu). |
+| Effect agent bind | `task.create` + `notification.create` tới từng member giữ `recipient_role`. |
+| Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; coordinator kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
+| Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
+
+`policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions).
+
+## 4. Effect catalog và routing theo role
+
+- `effects.yaml` khai `effect_type`, `recipient_role`, `requires_approval` (hiện chỉ hỗ trợ `true`) và `payload_schema` (tập con JSON Schema, `backend/domain/payload_schema.py`). Agent chỉ đề xuất effect nằm trong `effects` của chính nó.
+- Coordinator trả proposal `{action: effect_type, recipient_ref, payload}`. Server kiểm (`backend/harness/runtime/effects.py`): effect có trong catalog của Template version đã pin, agent được bind, payload đúng schema. Ứng viên = member **hiện hành** khả dụng, principal active, giữ `recipient_role` (`resolve_candidates`). 0 ứng viên, hoặc từ 2 ứng viên mà requester chưa xác nhận người được chọn (kể cả khi model chọn người ngoài danh sách) → hỏi requester bằng wait `input`, không đoán; chỉ có một ứng viên mà model chọn người khác → trả model sửa (1 lần). Proposal ghi `recipient_ref` + `candidates`.
+- Sau khi con người duyệt, `PgEffectPort` áp dụng trong một transaction, idempotent theo `effect_key`: 3 gate (binding của approval, caller, recipient) → task cho người nhận + notification `task.assigned` + receipt + event `effect.status_changed`. Gate recipient còn kiểm người nhận vẫn giữ role và vẫn khả dụng lúc thực thi; run không pin Template thì gate từ chối. Người nhận hoặc caller thiếu quyền đọc nguồn được trích → `waiting_access`, không tạo task một phần.
+- Kết quả run chỉ mang key trung tính (`effect: applied | not_applied`, `reason`); câu chữ lấy từ catalog thông báo platform (`backend/harness/runtime/messages.py`).
+
+## 5. Nguồn dữ liệu, corpus và evidence
+
+- **Source registry** (`backend/integrations/source_registry.py`) dựng từ binding của Template version run đã pin: `read_metrics` → file source (`fixtures/*.json` của Template) hoặc Google Sheets; corpus → router theo chiến lược, nguồn `fixture_file` hoặc Google Drive. `GET /sources/{id}` chỉ tra ID có trong binding (không nhận đường dẫn), hash lệch nội dung hiện tại → 409. Thiếu biến `env:` hoặc credential → kết quả `status: error` có cấu trúc, không fallback.
+- Số liệu: `MetricQuery.dimensions` là dict chiều → giá trị do nguồn khai (không có chiều cố định); giá trị tính xác định từ dòng nguồn.
+- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất pgvector qua `retrieve_evidence` với `top_k`, `min_similarity` của corpus. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
+- **Ingest** corpus `indexed`: `npm run google:ingest -- --org <org> --corpus <corpus>` đọc cấu hình từ DB, chunk theo heading (tiền tố tiêu đề + đường dẫn heading, locator duy nhất), embed bằng model pin trong `configs/models.json`, ghi generation mới cho `(org, corpus)` trong một transaction; lỗi thì giữ generation cũ.
+- **Evidence rule** (`rules.yaml` → `backend/harness/runtime/evidence_rules.py`): khai loại claim (`metric`, `observation`, `hypothesis`) phải cite source do tool nào trả về với status nào **trong chính run**; `on_missing: block` chặn trước phê duyệt (trả model sửa 1 lần, còn vi phạm thì đóng run, không tạo proposal), `add_limitation` thêm câu cảnh báo vào payload/report. Report cuối/routine alert: sau một lần sửa, `block` hạ thành limitation. Bất biến platform (mọi observation phải cite nguồn trả về thật, `backend/harness/runtime/checks.py`) áp cho mọi run. Core không còn luật evidence theo kịch bản.
+
+## 6. Assignment: delegation, human task, dispatch, cổng, budget
+
+- **Một cơ chế assignment** cho agent và người (`assignments.assignee_kind`). Coordinator trả outcome `delegate`; runtime nhìn `kind` của principal đích.
+- **Human task** (`backend/task_services/human_tasks.py`): chỉ khi agent giao việc có interaction rule tới role người nhận đang giữ, người nhận khả dụng, và `task.create` được phép trong requester ∩ agent. Người nhận ngoài chuỗi của requester (không phải requester và không nằm dưới requester theo `reports_to`, S5) hoặc rule khai `requires_approval` → assignment `pending_approval`, proposal duyệt giao việc trước, chưa tạo task; từ chối → run nhận `cannot_do` (`not_approved`). Được giao → task (`source_run_id` = run cha) + notification `task.assigned`; run cha chờ như chờ child.
+- Người nhận gửi `POST /tasks/{id}/result` `{outcome: done | cannot_do, summary, refs}` (chỉ assignee, một lần, có Idempotency-Key); requester hủy bằng `POST /tasks/{id}/cancel` (S4, không tự timeout). API chỉ ghi kết quả; worker (`resume_human_results`) ghi vào assignment như kết quả child và resume run cha khi mọi sibling xong. Kết quả của người là dữ liệu, không phải chỉ dẫn.
+- **Run cha dừng** (`failed`/`cancelled`): human task còn mở của nó bị hủy trong cùng transaction đổi status run (`close_for_ended_parent`): task `cancelled` với `cannot_do` (`reason = parent_run_ended`), notification `task.cancelled` cho người nhận, assignment ghi kết quả để worker không resume run đã dừng. Chỉ áp cho human task mà chính run đó giao (không lan xuống run con).
+- Event `assignment.completed` phát khi assignment có kết quả (agent hoặc người).
+- **Dispatch song song:** worker dispatch mọi assignment `pending_dispatch` của cùng run cha trong một vòng, tối đa `CAI_DISPATCH_MAX_CONCURRENCY` (mặc định 4, trần 16).
+- **Cổng "có điều tra không?"** (`rules.yaml: investigate_gate: true`): trước lần delegate đầu tiên của run gốc, hỏi requester bằng wait `input`; chỉ câu mở đầu bằng từ đồng ý rõ ràng mới tiếp tục, còn lại kết thúc run không giao việc.
+- **Loop budget (B4):** tối đa `CAI_RUN_MAX_MODEL_STEPS` lượt model/tool mỗi run (mặc định 16); vượt thì run `failed` với `loop_budget_exceeded`. Recursion limit của LangGraph đặt theo budget.
+- Trigger: routine sinh từ `triggers.yaml` chạy bằng quyền hiện hành của creator; nội dung lấy qua tool binding bình thường.
+
+## 7. Chạy local
+
+```shell
+npm run db:up
+npm run db:migrate              # head 0015
+npm run template:seed-samples   # org-sample + org-sample-b
+npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
+npm run dev:api                 # terminal 1
+npm run dev:worker              # terminal 2
+npm run dev:web                 # terminal 3 (FE còn persona GSM cũ)
+```
+
+Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orchestrator`, `user-b-desk-head` → `desk-orchestrator`); ví dụ đầy đủ trong [development.md](../development.md). DB local có dữ liệu trước Spec 009 thì reset, không backfill.
+
+## 8. Thiết lập môi trường
+
+| Biến | Mặc định | Dùng cho |
+| --- | --- | --- |
+| `CAI_DATABASE_URL` | (bắt buộc) | API, worker, CLI Template, ingest |
+| `CAI_ENV`, `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User` chỉ khi `local`/`test` |
+| `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding |
+| `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
+| `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
+| `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` |
+| `CAI_CONFIG_DIR` | `configs/` của repo | Chỉ để tìm `models.json` |
+| `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (duyệt 25/09/2026; trần 16) | Dispatch song song mỗi run cha |
+| `CAI_RUN_MAX_MODEL_STEPS` | 16 (duyệt 25/09/2026) | Loop budget mỗi run |
+| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
+| `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
+| `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
+| `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 20 / 12000 | History đưa vào context |
+| `CAI_GOOGLE_CLIENT_ID`, `CAI_GOOGLE_CLIENT_SECRET`, `CAI_GOOGLE_INGESTION_REFRESH_TOKEN` | — | Chỉ khi Template bind `google_drive`/`google_sheets`; thư mục/sheet là biến `env:NAME` do Template khai ([runbook](../guides/google-workspace-setup.md)) |
+
+Đã bỏ: `CAI_SOURCE_PROVIDER`, `CAI_POLICY_DIR`, `CAI_GOOGLE_DRIVE_FOLDER_ID`, `CAI_GOOGLE_SHEET_ID`, `CAI_GOOGLE_SHEET_RANGE`, `CAI_GOOGLE_RAG_MIN_SIMILARITY`.
+
+## 9. Giới hạn đã biết
+
+- **FE chưa nối:** màn đăng nhập/persona, `RoutinePanel` và một số chữ vẫn dùng ID/câu của GSM v0; E2E Playwright chưa pass với Template mẫu. FE chỉ được giữ build/test pass cho tới khi có mockup UI.
+- Governance gaps (bước 5) chưa làm: route-coverage test, `CAI_ENV` bắt buộc, audit cho routine/worker, lease/reclaim request (B3).
+- Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
+- `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
+- Tool chỉ có hai built-in (`read_metrics`, `retrieve_evidence`); Template chưa tự khai tool, chưa có skill.
+- Credential Google một bộ cho mỗi deployment (O2); chưa có sync incremental, hybrid search/rerank, kiểm ACL nguồn.
+- Human task không tự timeout; khi run cha dừng chỉ task do chính run đó giao bị hủy.
+- Contract còn giữ enum `SourceProvider.sharepoint` và `SharePointLocator` (không còn adapter); dọn khi FE nối lại contract.
+- `docs/repository-layout.md` và một số tài liệu cũ còn nhắc thư mục/flow GSM v0.
