@@ -85,7 +85,7 @@ Cần Docker Desktop đang chạy.
 ```shell
 copy .env.example .env         # rồi điền OPENAI_API_KEY
 npm run db:up                  # PostgreSQL + pgvector, cổng 5433
-npm run db:migrate             # tới head (0015)
+npm run db:migrate             # tới head (0016)
 npm run template:seed-samples  # seed _sample (org-sample) và _sample_b (org-sample-b)
 npm run test:db                # test integration trên DB thật
 ```
@@ -114,4 +114,4 @@ Code Python nằm trong `backend/` nên IDE mở từ root sẽ báo "Import cou
 
 Xem [hướng dẫn local](docs/development.md) cho environment, proxy và cách chạy E2E bằng Edge khi không tải được Chromium.
 
-Hiện có: React/TypeScript/Vite, FastAPI/Pydantic, worker LangGraph, PostgreSQL + pgvector (migration tới 0015), gọi OpenAI thật, policy/RBAC sinh từ Template (fail-closed), approval/effect/human task, SSE và nguồn Google Drive/Sheets qua binding của Template. Chưa có: SSO thật (T05, local dùng nhận diện tạm), vertical GSM v1, CD, và FE nối với member/assignment mới. [Folder map](docs/repository-layout.md) là bản đồ cũ, còn liệt kê vài thư mục đã chuyển sang legacy.
+Hiện có: React/TypeScript/Vite, FastAPI/Pydantic, worker LangGraph, PostgreSQL + pgvector (migration tới 0016), gọi OpenAI thật, policy/RBAC sinh từ Template (fail-closed), approval/effect/human task, SSE và nguồn Google Drive/Sheets qua binding của Template. Chưa có: SSO thật (T05, local dùng nhận diện tạm), vertical GSM v1, CD, và FE nối với member/assignment mới. [Folder map](docs/repository-layout.md) là bản đồ cũ, còn liệt kê vài thư mục đã chuyển sang legacy.

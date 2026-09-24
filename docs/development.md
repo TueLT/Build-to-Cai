@@ -27,7 +27,7 @@ HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@
 
 ```shell
 npm run db:up                  # PostgreSQL 17 + pgvector ở cổng 5433 (database cai và cai_test)
-npm run db:migrate             # migrate tới head (0015)
+npm run db:migrate             # migrate tới head (0016)
 npm run template:seed-samples  # seed _sample → org-sample và _sample_b → org-sample-b
 ```
 
@@ -65,7 +65,9 @@ Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `wai
 
 Route của `/api/v1` đã nối persistence + policy sinh từ Template; danh sách route xem [Spec 009 §10](specs/009-platform-core.md) và `contracts/openapi.json`. Org chưa có Template hiện hành bị từ chối với HTTP 409 `template_not_configured`; không có policy/agent file-based.
 
-SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User`, chỉ hoạt động khi `CAI_DEV_IDENTITY=1` và `CAI_ENV` là `local` hoặc `test`. Ngoài hai môi trường đó, `create_app()` từ chối khởi động. Đây chỉ là bước authentication giả; authorize, approval, gate và audit phía sau vẫn chạy thật. **Xóa `backend/api/dev_identity.py` khi có SSO.**
+`CAI_ENV` là **bắt buộc** (`local | test | production`, không có mặc định): thiếu hoặc sai thì API (`create_app()`) và worker (`RunnerSettings.from_env()`) từ chối khởi động. `.env.example` đặt `local`; pytest đặt `test` qua `backend/tests/conftest.py`; Playwright đặt `test` cho API của E2E; compose production đặt `production` tường minh. API chạy bằng app factory: `uvicorn --factory api.main:create_app` (`npm run dev:api`, `Dockerfile.api`).
+
+SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User`, chỉ hoạt động khi `CAI_DEV_IDENTITY=1` và `CAI_ENV` là `local` hoặc `test`. Bật nhận diện tạm với `CAI_ENV=production` thì `create_app()` từ chối khởi động. Đây chỉ là bước authentication giả; authorize, approval, gate và audit phía sau vẫn chạy thật. **Xóa `backend/api/dev_identity.py` khi có SSO.**
 
 `/api/health` chỉ xác nhận API process sống; không xác nhận PostgreSQL, OpenAI hoặc nguồn Google sẵn sàng. Vite proxy chuyển `/api` sang FastAPI nên chưa cần mở CORS; không đưa secret vào biến `VITE_*`.
 
@@ -108,7 +110,7 @@ npm run test:db        # test integration trên cai_test; tự xóa/dựng lại
 npm run db:down        # tắt; dữ liệu giữ trong volume cai-pgdata
 ```
 
-- Schema nằm ở `backend/persistence/schema.py`; migration ở `backend/migrations/versions/` (head `0015`). Không sửa migration cũ; migration mới viết SQL tường minh, không import bảng từ `persistence.schema`. `alembic check` phải sạch.
+- Schema nằm ở `backend/persistence/schema.py`; migration ở `backend/migrations/versions/` (head `0016`). Không sửa migration cũ; migration mới viết SQL tường minh, không import bảng từ `persistence.schema`. `alembic check` phải sạch.
 - Bảng checkpoint của LangGraph do `PostgresSaver.setup()` tự tạo, không thuộc migration platform.
 - Dữ liệu demo GSM cũ trong DB local không được backfill: DB local có dữ liệu trước Spec 009 thì reset (`npm run db:down`, xóa volume `cai-pgdata`, `npm run db:up`, migrate, seed lại). Run tạo trước khi pin Template version không chạy tiếp được (`missing_run_configuration`); tạo request mới.
 - `CAI_TEST_DATABASE_URL` đổi database test.

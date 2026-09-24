@@ -64,7 +64,7 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; coordinator kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
 | Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
 
-`policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions).
+`policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions). Policy sinh từ Template hiện chưa sinh approval rule (Template chưa có cú pháp khai); cách xử lý approval rule xem §10.
 
 ## 4. Effect catalog và routing theo role
 
@@ -97,7 +97,7 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 
 ```shell
 npm run db:up
-npm run db:migrate              # head 0015
+npm run db:migrate              # head 0016
 npm run template:seed-samples   # org-sample + org-sample-b
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
@@ -112,7 +112,8 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | Biến | Mặc định | Dùng cho |
 | --- | --- | --- |
 | `CAI_DATABASE_URL` | (bắt buộc) | API, worker, CLI Template, ingest |
-| `CAI_ENV`, `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User` chỉ khi `local`/`test` |
+| `CAI_ENV` | (bắt buộc: `local`/`test`/`production`) | API và worker từ chối khởi động khi thiếu/sai; production đặt tường minh trong compose |
+| `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User`, chỉ khi `CAI_ENV` là `local`/`test` |
 | `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
@@ -131,7 +132,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 ## 9. Giới hạn đã biết
 
 - **FE chưa nối:** màn đăng nhập/persona, `RoutinePanel` và một số chữ vẫn dùng ID/câu của GSM v0; E2E Playwright chưa pass với Template mẫu. FE chỉ được giữ build/test pass cho tới khi có mockup UI.
-- Governance gaps (bước 5) chưa làm: route-coverage test, `CAI_ENV` bắt buộc, audit cho routine/worker, lease/reclaim request (B3).
+- Governance gaps (bước 5) đã đóng, xem §10. Hardening còn lại của bước 5 (idempotency B2, lease/reclaim B3, độ bền worker B5, event rơi B7, effect theo revision B8) chưa làm.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
 - Tool chỉ có hai built-in (`read_metrics`, `retrieve_evidence`); Template chưa tự khai tool, chưa có skill.
@@ -139,3 +140,12 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - Human task không tự timeout; khi run cha dừng chỉ task do chính run đó giao bị hủy.
 - Contract còn giữ enum `SourceProvider.sharepoint` và `SharePointLocator` (không còn adapter); dọn khi FE nối lại contract.
 - `docs/repository-layout.md` và một số tài liệu cũ còn nhắc thư mục/flow GSM v0.
+
+## 10. Governance (bước 5)
+
+- **Một đường kiểm quyền có audit:** API, routine (API lẫn scheduler) và worker đều gọi `PlatformServices.authorize`; mỗi decision (allow/deny) ghi một dòng `audit_events` (`authorization:<action>`). Không còn nơi gọi evaluator trần ngoài effect gate (`AuditedAuthorizer`, cũng ghi audit trong transaction của effect). Deny ở tầng membership (không phải chủ record, principal không resolve được) vẫn trả 403/404 mà không có dòng audit, như trước.
+- **Grant cho cancel/notification:** `POST /requests/{id}/cancel` cần `request.cancel` (bind digest request + version); `GET /notifications` cần `notification.read`; `POST /notifications/{id}/read` cần `notification.mark_read` (bind digest notification). Chủ item có sẵn qua owner rule (S2); người khác bị chặn ở membership (cancel 403, notification 404 để che sự tồn tại).
+- **Approval rule:** evaluator trả `approval: required` khi policy có approval rule khớp. `authorize` ném `ApprovalRequired` (403 `approval_required`, audit ghi `allow` với reason `approval_required`) trừ khi caller có luồng duyệt và khai `approval_handled=True`. Hiện chỉ admission human task có luồng duyệt: approval rule trên `task.create` đưa assignment vào `pending_approval` (proposal duyệt giao việc) như interaction rule `requires_approval`. Routine, worker (`agent.execute`, `routine.trigger`) và mọi route khác fail closed. Effect gate lúc thực thi không xét lại approval rule vì effect đã được con người duyệt.
+- **`CAI_ENV` bắt buộc:** xem §8 và [development](../development.md).
+- **Route-coverage:** `backend/tests/route_authorization.py` là bảng kỳ vọng cho mọi route (mặc định 403 khi gọi bằng member không role; 200/404 có ghi lý do). `tests/unit/test_route_authorization_table.py` fail khi app có route chưa có entry; `tests/integration/test_route_authorization_coverage.py` gọi từng route bằng `user-sample-no-role` trên resource của người khác trong `org-sample` và gọi không danh tính (401).
+- **Thứ tự list:** conversation và task list "mới nhất trước" theo `created_seq` (identity, migration 0016), không theo `created_at`: đồng hồ server DB có thể lùi giữa hai connection (đo trên Postgres Docker/WSL2: lùi tới ~1,16 s trong 3000 insert tuần tự). Cursor cũ dạng `created_at` trả 422 `invalid_cursor`.
