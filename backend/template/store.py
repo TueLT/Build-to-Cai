@@ -2,20 +2,38 @@
 
 Sau lần seed đầu, DB là nguồn sự thật (ADR 009 §2): seed lại cho org đã có Template bị từ chối
 trừ khi chủ động `force_new_version`, để thay đổi từ UI không bị ghi đè âm thầm. Mỗi lần seed là
-một transaction; lock theo org tránh hai lệnh seed cấp trùng số version.
+một transaction; lock theo org tránh hai lệnh seed (hoặc seed và config editor) cấp trùng version.
+
+Seed còn đồng bộ phần runtime suy ra từ Template (Spec 009 §6):
+
+- principal agent của version mới luôn `active`; agent bị bỏ khỏi version mới bị `disabled`;
+- mỗi trigger trong `triggers.yaml` thành một routine, creator là người giám sát agent đích
+  (quyết định 24/09); trigger bị bỏ thì routine bị tắt, không xóa lịch sử occurrence.
+
+Config editor (Spec 007) sửa agent bằng `append_edited_version`: version mới, member/role giữ
+nguyên như version gốc, profile agent cập nhật theo nội dung mới.
 """
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
-from sqlalchemy import Engine, func, insert, select, text, update
+from sqlalchemy import Connection, Engine, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from agents.snapshot import TemplatePin
 from domain.canonical import content_digest
-from persistence.schema import member_profiles, principals, role_memberships, template_current, template_versions
+from persistence.outbox import append_event
+from persistence.schema import (
+    conversations, member_profiles, principals, role_memberships, routines, template_current, template_versions,
+)
 from template.loader import export_template_dir, template_content, template_from_content
 from template.model import Template
 from template.people import MemberProfile
+
+# routine_id của routine sinh từ trigger: tất định theo org + trigger để seed lại cập nhật đúng row.
+ROUTINE_ID_PREFIX = "routine_tpl_"
 
 
 class TemplateAlreadySeeded(RuntimeError):
@@ -47,6 +65,33 @@ class StoredTemplate:
     template: Template
 
 
+def routine_id_for(org_id: str, trigger_id: str) -> str:
+    return f"{ROUTINE_ID_PREFIX}{org_id}__{trigger_id}"
+
+
+def lock_org(conn: Connection, org_id: str) -> None:
+    """Serialize mọi thao tác tạo version Template của một org trong transaction hiện tại."""
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"template:{org_id}"})
+
+
+def _insert_version(conn: Connection, template: Template, *, created_by: str) -> tuple[int, str]:
+    org_id = template.org_id
+    content = template_content(template)
+    digest = content_digest(content)
+    version = (conn.execute(
+        select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
+    ).scalar_one() or 0) + 1
+    conn.execute(insert(template_versions).values(
+        org_id=org_id, version=version, template_id=template.template_id,
+        content=content, digest=digest, created_by=created_by,
+    ))
+    conn.execute(
+        pg_insert(template_current).values(org_id=org_id, version=version)
+        .on_conflict_do_update(index_elements=["org_id"], set_={"version": version, "updated_at": func.now()})
+    )
+    return version, digest
+
+
 class TemplateStore:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -60,10 +105,8 @@ class TemplateStore:
         force_new_version: bool = False,
     ) -> SeedResult:
         org_id = template.org_id
-        content = template_content(template)
-        digest = content_digest(content)
         with self._engine.begin() as conn:
-            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"template:{org_id}"})
+            lock_org(conn, org_id)
             current = conn.execute(
                 select(template_current.c.version).where(template_current.c.org_id == org_id)
             ).scalar_one_or_none()
@@ -72,17 +115,7 @@ class TemplateStore:
                     f"Org {org_id} đã có Template (version {current}); DB là nguồn sự thật. "
                     "Dùng --force-new-version nếu chủ động tạo version mới."
                 )
-            version = (conn.execute(
-                select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
-            ).scalar_one() or 0) + 1
-            conn.execute(insert(template_versions).values(
-                org_id=org_id, version=version, template_id=template.template_id,
-                content=content, digest=digest, created_by=created_by,
-            ))
-            conn.execute(
-                pg_insert(template_current).values(org_id=org_id, version=version)
-                .on_conflict_do_update(index_elements=["org_id"], set_={"version": version, "updated_at": func.now()})
-            )
+            version, digest = _insert_version(conn, template, created_by=created_by)
             for profile in profiles:
                 self._ensure_principal(conn, org_id, profile)
             # Profile tham chiếu principal khác (reports_to/supervisor) nên ghi sau khi đủ principal.
@@ -102,12 +135,15 @@ class TemplateStore:
             ]
             if memberships:
                 conn.execute(insert(role_memberships), memberships)
+            if current is not None:
+                self._disable_dropped_agents(conn, org_id, current, {agent.member_id for agent in template.agents})
+            self._sync_routines(conn, template, profiles)
         return SeedResult(org_id, template.template_id, version, digest, len(profiles))
 
     @staticmethod
     def _ensure_principal(conn, org_id: str, profile: MemberProfile) -> None:
         row = conn.execute(
-            select(principals.c.org_id, principals.c.kind, principals.c.display_name)
+            select(principals.c.org_id, principals.c.kind, principals.c.display_name, principals.c.status)
             .where(principals.c.principal_id == profile.principal_id)
         ).one_or_none()
         if row is None:
@@ -120,11 +156,137 @@ class TemplateStore:
                 f"principal '{profile.principal_id}' đã tồn tại (org {row.org_id}, kind {row.kind}); "
                 f"không gắn được vào org {org_id} với kind {profile.kind}"
             )
+        changes = {}
         if row.display_name != profile.display_name:
+            changes["display_name"] = profile.display_name
+        # Agent có trong version mới thì phải chạy được; trạng thái người do quản trị danh tính quyết.
+        if profile.kind == "agent" and row.status != "active":
+            changes["status"] = "active"
+        if changes:
             conn.execute(
                 update(principals).where(principals.c.principal_id == profile.principal_id)
-                .values(display_name=profile.display_name, version=principals.c.version + 1)
+                .values(**changes, version=principals.c.version + 1)
             )
+
+    @staticmethod
+    def _disable_dropped_agents(conn, org_id: str, previous_version: int, keep: set[str]) -> None:
+        previous = set(conn.execute(
+            select(member_profiles.c.principal_id)
+            .join(principals, principals.c.principal_id == member_profiles.c.principal_id)
+            .where(member_profiles.c.org_id == org_id, member_profiles.c.template_version == previous_version,
+                   principals.c.kind == "agent")
+        ).scalars())
+        dropped = sorted(previous - keep)
+        if dropped:
+            conn.execute(
+                update(principals)
+                .where(principals.c.org_id == org_id, principals.c.principal_id.in_(dropped),
+                       principals.c.status == "active")
+                .values(status="disabled", version=principals.c.version + 1)
+            )
+
+    @staticmethod
+    def _sync_routines(conn, template: Template, profiles: tuple[MemberProfile, ...]) -> None:
+        """Trigger → routine; creator là người giám sát agent đích (quyền creator kiểm lúc chạy)."""
+        from task_services.routines import next_daily
+
+        org_id = template.org_id
+        supervisors = {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"}
+        existing = {
+            row["routine_id"]: row
+            for row in conn.execute(
+                select(routines).where(
+                    routines.c.org_id == org_id,
+                    routines.c.routine_id.startswith(routine_id_for(org_id, ""), autoescape=True),
+                ).with_for_update()
+            ).mappings().all()
+        }
+        now = datetime.now(UTC)
+
+        def conversation(creator: str, agent_id: str) -> str:
+            conversation_id = f"conv_{uuid4().hex}"
+            conn.execute(insert(conversations).values(
+                conversation_id=conversation_id, org_id=org_id, created_by=creator, target_agent_id=agent_id))
+            return conversation_id
+
+        def changed(row) -> None:
+            append_event(conn, org_id=org_id, aggregate_type="routine", aggregate_id=row["routine_id"],
+                         aggregate_version=row["version"], event_type="routine.changed",
+                         payload={"routine_id": row["routine_id"], "version": row["version"]},
+                         audience={"recipient_id": row["creator_id"]}, correlation_id=uuid4().hex)
+
+        for trigger in template.triggers:
+            routine_id = routine_id_for(org_id, trigger.trigger_id)
+            values = {"creator_id": supervisors[trigger.target], "agent_id": trigger.target,
+                      "task_content": trigger.task_content, "schedule": trigger.schedule, "timezone": trigger.timezone}
+            row = existing.pop(routine_id, None)
+            if row is None:
+                row = conn.execute(insert(routines).values(
+                    routine_id=routine_id, org_id=org_id, enabled=True,
+                    conversation_id=conversation(values["creator_id"], trigger.target),
+                    next_scheduled_at=next_daily(trigger.schedule, trigger.timezone, now), **values,
+                ).returning(routines)).mappings().one()
+                changed(row)
+                continue
+            changes = {key: value for key, value in values.items() if row[key] != value}
+            if not row["enabled"]:
+                changes["enabled"] = True
+            if not changes:
+                continue
+            if {"creator_id", "agent_id"} & changes.keys():
+                # Conversation thuộc creator + agent cũ; routine đổi chủ thì mở conversation mới.
+                changes["conversation_id"] = conversation(values["creator_id"], trigger.target)
+            if {"schedule", "timezone", "enabled"} & changes.keys():
+                changes["next_scheduled_at"] = next_daily(trigger.schedule, trigger.timezone, now)
+            row = conn.execute(update(routines).where(routines.c.routine_id == routine_id).values(
+                **changes, version=row["version"] + 1, updated_at=now).returning(routines)).mappings().one()
+            changed(row)
+        for routine_id, row in existing.items():
+            if row["enabled"]:
+                row = conn.execute(update(routines).where(routines.c.routine_id == routine_id).values(
+                    enabled=False, next_scheduled_at=None, version=row["version"] + 1, updated_at=now,
+                ).returning(routines)).mappings().one()
+                changed(row)
+
+    @staticmethod
+    def append_edited_version(conn: Connection, template: Template, *, base_version: int, created_by: str) -> TemplatePin:
+        """Version mới từ config editor; caller đã `lock_org` và validate Template trong cùng transaction.
+
+        Member và role giữ như version gốc (sửa agent không đổi người); profile agent lấy lại vị trí,
+        trách nhiệm, tuyến báo cáo từ nội dung mới. Người giám sát giữ nguyên.
+        """
+        org_id = template.org_id
+        version, digest = _insert_version(conn, template, created_by=created_by)
+        agents = {agent.member_id: agent for agent in template.agents}
+        rows = conn.execute(select(member_profiles).where(
+            member_profiles.c.org_id == org_id, member_profiles.c.template_version == base_version)).mappings().all()
+        copied = []
+        for row in rows:
+            item = {key: row[key] for key in (
+                "principal_id", "position", "responsibilities", "reports_to_principal_id",
+                "supervisor_principal_id", "availability")}
+            agent = agents.get(row["principal_id"])
+            if agent is not None:
+                item |= {"position": agent.position, "responsibilities": agent.responsibilities,
+                         "reports_to_principal_id": agent.reports_to}
+            copied.append(item | {"org_id": org_id, "template_version": version})
+        if copied:
+            conn.execute(insert(member_profiles), copied)
+        roles = conn.execute(select(role_memberships.c.principal_id, role_memberships.c.role_id).where(
+            role_memberships.c.org_id == org_id, role_memberships.c.template_version == base_version)).all()
+        if roles:
+            conn.execute(insert(role_memberships), [
+                {"org_id": org_id, "template_version": version, "principal_id": principal_id, "role_id": role_id}
+                for principal_id, role_id in roles
+            ])
+        for agent in template.agents:
+            conn.execute(
+                update(principals)
+                .where(principals.c.org_id == org_id, principals.c.principal_id == agent.member_id,
+                       principals.c.display_name != agent.display_name)
+                .values(display_name=agent.display_name, version=principals.c.version + 1)
+            )
+        return TemplatePin(org_id=org_id, version=version, digest=digest)
 
     def current(self, org_id: str) -> StoredTemplate:
         with self._engine.connect() as conn:

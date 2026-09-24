@@ -8,6 +8,15 @@ from agents.registry import AgentConfig, FileAgentRegistry, ModelBinding, Unknow
 from domain.canonical import canonical_json
 
 
+class TemplatePin(BaseModel):
+    """Template version mà run pin (Spec 009 §1): run giữ version này tới khi kết thúc."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    org_id: str = Field(min_length=1)
+    version: int = Field(ge=1)
+    digest: str = Field(min_length=1)
+
+
 class RuntimeSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     schema_version: Literal[1] = 1
@@ -17,12 +26,15 @@ class RuntimeSnapshot(BaseModel):
     max_output_tokens: int = Field(gt=0)
     model_timeout_seconds: float = Field(gt=0)
     skills: dict[str, str] = Field(default_factory=dict)
+    # Chỉ org dùng Template; snapshot legacy không có field này nên digest cũ giữ nguyên.
+    template: TemplatePin | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
-        if "skills" not in self.model_fields_set:
-            value.pop("skills", None)
+        for field in ("skills", "template"):
+            if field not in self.model_fields_set:
+                value.pop(field, None)
         return value
 
     @model_validator(mode="after")
@@ -49,6 +61,9 @@ class RuntimeSnapshot(BaseModel):
     def capture(cls, registry: FileAgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
         extra = {"skills": registry.skill_instructions()} if hasattr(registry, "skill_instructions") else {}
+        pin = getattr(registry, "template_pin", None)
+        if pin is not None:
+            extra["template"] = pin
         return cls(**extra, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
@@ -75,6 +90,10 @@ class SnapshotAgentRegistry:
 
     def binding_for_agent(self, agent_id):
         return self.model_binding(self.get(agent_id).model_ref)
+
+    @property
+    def template_pin(self) -> TemplatePin | None:
+        return self._snapshot.template
 
     def skills_for_agent(self, agent_id):
         return [self._snapshot.skills[key] for key in self.get(agent_id).skill_ids]

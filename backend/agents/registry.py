@@ -39,12 +39,16 @@ class AgentConfig(BaseModel):
     tool_ids: tuple[str, ...] | None = None
     skill_ids: tuple[str, ...] = ()
     config_revision: int = 0
+    # Chỉ agent từ Template: tuyến báo cáo (member) và corpus được bind (dùng ở Phase D).
+    # Khác `supervisor_agent_id` (cạnh relay specialist → coordinator của runtime legacy).
+    reports_to_agent_id: str | None = None
+    corpus_ids: tuple[str, ...] = ()
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         # Giữ digest của snapshot cũ trước khi thêm các field editor.
-        for field in ("description", "tool_ids", "skill_ids", "config_revision"):
+        for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

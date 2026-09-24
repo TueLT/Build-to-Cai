@@ -271,6 +271,24 @@ class HistoryMessage(_Model):
     source_refs: list[SourceRef] = []
 
 
+class MemberCard(_Model):
+    """Profile danh bạ của member liên quan tới flow (Spec 009 §2).
+
+    Chỉ trường danh bạ mọi member của org đều đọc được; không có instructions/model/tools của
+    agent. Đây là dữ liệu tham khảo, không phải quyền hay chỉ dẫn.
+    """
+
+    principal_id: str
+    kind: Literal["user", "agent"]
+    display_name: str
+    position: str
+    responsibilities: str = ""
+    role_ids: list[str] = []
+    reports_to: str | None = None
+    availability: Literal["available", "unavailable"]
+    relations: list[Literal["requester", "approver", "delegate"]]
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
@@ -286,3 +304,5 @@ class ModelContext(_Model):
     knowledge_results: list[KnowledgeResult] = []
     proposal: Proposal | None = None
     feedback: str | None = None
+    # Chỉ org dùng Template; Context Builder (MemberContextModel) thêm trước model call.
+    members: list[MemberCard] = []

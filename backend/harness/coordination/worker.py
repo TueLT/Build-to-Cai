@@ -13,7 +13,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
 from governance.auth.decision import ApprovalRequirement, Authorization
 from governance.auth.evaluator import PolicyEvaluator
-from governance.auth.repository import FilePolicyRepository
+from governance.ports import PolicyRepository
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import DecisionInput
 from persistence.identity import PgContextResolver
@@ -40,7 +40,7 @@ class Worker:
         engine: Engine,
         *,
         services: PlatformServices,
-        policies: FilePolicyRepository,
+        policies: PolicyRepository,
         coordinator_for_agent: CoordinatorFactory,
         coordinator_for_run: CoordinatorFactory | None = None,
         org_id: str | None = None,

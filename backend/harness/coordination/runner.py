@@ -23,15 +23,15 @@ from persistence.schema import runs, principals
 from runtime_config import positive_number
 
 from agents.registry import FileAgentRegistry
-from agents.effective import EffectiveAgentRegistry
+from agents.effective import effective_registry
 from agents.catalog import effective_tools
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
-from governance.auth.repository import FilePolicyRepository
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import Worker
 from harness.runtime.context_access import AuthorizedContextModel
+from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
 from integrations.headlines import RoutineHeadlineModel
@@ -45,6 +45,7 @@ from persistence.outbox import OutboxDispatcher
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
+from template.repository import policy_repository
 
 logger = logging.getLogger("cai.worker")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -164,7 +165,8 @@ def build_source_ports(settings: RunnerSettings, engine, client, fixtures: Path,
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
-    policies = FilePolicyRepository(settings.policy_dir)
+    # Org có Template: policy sinh từ Template version hiện hành; org khác: file policy (Spec 009).
+    policies = policy_repository(engine, settings.policy_dir)
     services = PlatformServices(engine, policies=policies)
     client = OpenAI(api_key=_required("OPENAI_API_KEY"))
     fixtures = settings.config_dir / "fixtures"
@@ -179,6 +181,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
             request_timeout_seconds=snapshot.model_timeout_seconds)
         model = RoutineHeadlineModel(model, services, fixtures / "headline.json", {"agent-headline"})
+        if snapshot.template is not None:
+            model = MemberContextModel(model, engine, registry)
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
         specialists = {
@@ -216,7 +220,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             org = conn.execute(select(principals.c.org_id).where(
                 principals.c.principal_id == agent_id, principals.c.kind == "agent",
                 principals.c.status == "active")).scalar_one()
-        registry = EffectiveAgentRegistry(engine, settings.config_dir, org)
+        registry = effective_registry(engine, settings.config_dir, org)
         snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=settings.max_output_tokens,
             model_timeout_seconds=settings.model_timeout_seconds)
         coordinators = family(snapshot)
@@ -253,7 +257,7 @@ def main() -> None:
 
     engine = create_engine_from_env()
     dispatcher = OutboxDispatcher(engine)
-    routines = RoutineServices(PlatformServices(engine, policies=FilePolicyRepository(settings.policy_dir)))
+    routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine, settings.policy_dir)))
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)

@@ -17,7 +17,7 @@ from governance.approvals.records import DispatchIntent
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
 from governance.auth.evaluator import PolicyEvaluator
-from governance.auth.repository import FilePolicyRepository
+from governance.ports import PolicyRepository
 from persistence.audit import AuditedAuthorizer
 from persistence.approvals import PgApprovalStore
 from persistence.handoff import GateVerdict, HandoffContext
@@ -31,7 +31,7 @@ class PolicyHandoffGates:
         self,
         engine: Engine,
         *,
-        policies: FilePolicyRepository,
+        policies: PolicyRepository,
         approvals: PgApprovalStore | None = None,
         resolver: PgContextResolver | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),

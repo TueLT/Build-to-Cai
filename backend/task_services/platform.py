@@ -23,7 +23,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import Authorization
 from governance.auth.evaluator import PolicyEvaluator
-from governance.auth.repository import FilePolicyRepository
+from governance.ports import PolicyRepository
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
 from persistence.audit import PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
@@ -76,7 +76,7 @@ class PlatformServices:
         self,
         engine: Engine,
         *,
-        policies: FilePolicyRepository,
+        policies: PolicyRepository,
         resolver: PgContextResolver | None = None,
         queue: TurnQueue | None = None,
         approvals: PgApprovalStore | None = None,

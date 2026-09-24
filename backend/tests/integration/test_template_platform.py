@@ -1,0 +1,350 @@
+"""Org dùng Template trên PostgreSQL + HTTP + runner thật (Spec 009 phase B).
+
+Model scripted và nguồn số liệu là fixture tổng hợp của test (source ID theo quy ước binding
+`read_metrics`); không gọi model/network thật. Source registry theo Template là Phase D.
+"""
+
+import json
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, update
+
+from agents.effective import EffectiveAgentRegistry, effective_registry
+from api.main import create_app
+from governance.auth.policy import PolicyDocument
+from harness.coordination import runner
+from harness.runtime.types import (
+    DelegateOutcome, DelegationRequest, FinalOutcome, HandoffPayload, HumanRequestOutcome, MetricQuery,
+    Observation, ProposalDraft, Report, ToolRequestOutcome,
+)
+from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
+from persistence.checkpoint import postgres_checkpointer
+from persistence.schema import (
+    member_profiles, notifications, principals, role_memberships, routines, run_config_snapshots,
+    template_current, template_versions, turn_requests,
+)
+from task_services.platform import PlatformServices
+from template.loader import load_template_dir
+from template.model import Template
+from template.people import bind_people, load_people_file
+from template.policy import TemplatePolicyDocument
+from template.repository import TemplatePolicyRepository, policy_repository
+from template.runtime import TemplateAgentRegistry
+from template.store import TemplateStore, routine_id_for
+
+REPO = Path(__file__).resolve().parents[3]
+CONFIG = REPO / "configs"
+PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
+ORG = "org-sample"
+MANAGER, DIRECTOR = "user-sample-manager", "user-sample-director"
+REVIEWER, NO_ROLE = "user-sample-reviewer-1", "user-sample-no-role"
+ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
+ROUTINE = routine_id_for(ORG, "daily-stock-review")
+
+
+def seed(engine, template: Template | None = None):
+    """Seed version mới của _sample (force nếu org đã có); trả version."""
+    template = template or load_template_dir(REPO / "templates" / "_sample")
+    with engine.connect() as conn:
+        seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one_or_none()
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    return TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=seeded is not None).version
+
+
+def current_version(engine):
+    with engine.connect() as conn:
+        return conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one()
+
+
+@pytest.fixture
+def sample(engine, monkeypatch):
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
+    seed(engine)
+    services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
+    app = create_app()
+    app.state.services = services
+    with TestClient(app) as client:
+        def headers(user=MANAGER):
+            return {"X-Dev-User": user, "Idempotency-Key": uuid.uuid4().hex}
+        yield client, services, headers
+
+
+def test_seed_syncs_agent_principals_and_routines(engine):
+    base = load_template_dir(REPO / "templates" / "_sample")
+    seed(engine, base)
+    with engine.connect() as conn:
+        routine = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()
+        statuses = dict(conn.execute(select(principals.c.principal_id, principals.c.status).where(principals.c.org_id == ORG)).all())
+    # Creator là người giám sát của agent đích (quyết định 24/09), không phải scheduler.
+    assert (routine["creator_id"], routine["agent_id"], routine["schedule"], routine["timezone"]) == (
+        MANAGER, ORCH, "07:30", "Asia/Ho_Chi_Minh")
+    assert routine["enabled"] and routine["next_scheduled_at"] is not None and routine["conversation_id"]
+    assert all(statuses[agent] == "active" for agent in (ORCH, ANALYST, READER))
+
+    # Version mới bỏ policy-reader và trigger: agent bị disable, routine tắt (không xóa).
+    content = base.model_dump(mode="json")
+    content["agents"] = [a for a in content["agents"] if a["member_id"] != READER]
+    next(a for a in content["agents"] if a["member_id"] == ORCH)["delegation"]["delegates"] = [ANALYST]
+    content["triggers"] = []
+    seed(engine, Template.model_validate(content))
+    with engine.connect() as conn:
+        assert conn.execute(select(principals.c.status).where(principals.c.principal_id == READER)).scalar_one() == "disabled"
+        dropped = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()
+    assert not dropped["enabled"] and dropped["next_scheduled_at"] is None and dropped["version"] == routine["version"] + 1
+    assert READER not in effective_registry(engine, CONFIG, ORG).agents()
+
+    seed(engine, base)
+    with engine.connect() as conn:
+        assert conn.execute(select(principals.c.status).where(principals.c.principal_id == READER)).scalar_one() == "active"
+        restored = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()
+    assert restored["enabled"] and restored["creator_id"] == MANAGER and restored["conversation_id"] == routine["conversation_id"]
+
+
+def test_policy_repository_follows_transitional_rule(engine):
+    seed(engine)
+    repository = policy_repository(engine, CONFIG / "policies")
+    template_policy = repository.current_policy(ORG)
+    assert isinstance(template_policy, TemplatePolicyDocument)
+    assert repository.get_policy(ORG, template_policy.policy_version) is template_policy
+    # Org legacy không có Template: vẫn đọc file policy như trước.
+    legacy = repository.current_policy("org-cai-demo")
+    assert type(legacy) is PolicyDocument and not isinstance(legacy, TemplatePolicyDocument)
+    assert isinstance(effective_registry(engine, CONFIG, "org-cai-demo"), EffectiveAgentRegistry)
+    assert isinstance(effective_registry(engine, CONFIG, ORG), TemplateAgentRegistry)
+    # Cùng nội dung + cùng member → cùng policy_version dù là version Template khác.
+    seed(engine)
+    assert repository.current_policy(ORG).policy_version == template_policy.policy_version
+    # Member đổi (role gán thêm) → policy đổi ngay, không cần restart.
+    with engine.begin() as conn:
+        conn.execute(role_memberships.insert().values(org_id=ORG, template_version=current_version(engine),
+                                                      principal_id=NO_ROLE, role_id="ops-manager"))
+    changed = repository.current_policy(ORG)
+    assert changed.policy_version != template_policy.policy_version
+    assert any(g.principal_id == NO_ROLE and g.action.value == "agent.execute" for g in changed.grants)
+    seed(engine)
+    with pytest.raises(LookupError):
+        TemplatePolicyRepository(engine).current_policy("org-no-template-no-file")
+
+
+def _save(client, headers, agent_id, **changes):
+    view = client.get(f"/api/v1/agents/{agent_id}/configuration", headers=headers(MANAGER)).json()
+    body = {key: view[key] for key in ("name", "description", "role", "instructions", "model_ref", "skill_ids",
+                                       "tool_ids", "delegation_role", "delegate_agent_ids")}
+    return body | {"expected_version": view["version"]} | changes
+
+
+def test_config_editor_creates_template_version_for_supervisor_only(sample, engine):
+    client, services, headers = sample
+    listed = client.get("/api/v1/agents", headers=headers(REVIEWER))
+    # Danh bạ agent đọc được với mọi member; cấu hình đầy đủ cần agent.read.
+    assert listed.status_code == 200 and {a["agent_id"] for a in listed.json()["items"]} == {ORCH, ANALYST, READER}
+    assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(REVIEWER)).status_code == 403
+    assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
+    assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
+    view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
+    assert view["tool_catalog"] == ["read_metrics"] and view["skill_catalog"] == []
+    assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["read_metrics"])
+
+    before = current_version(engine)
+    body = _save(client, headers, ANALYST, instructions="Chỉ dùng read_metrics; ghi rõ kho và ngày.",
+                 role="Specialist số liệu kho (đã sửa)")
+    for user in (DIRECTOR, REVIEWER, NO_ROLE):
+        denied = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body, headers=headers(user))
+        assert denied.status_code == 403, (user, denied.text)
+    assert current_version(engine) == before
+
+    key = uuid.uuid4().hex
+    saved = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body,
+                        headers=headers() | {"Idempotency-Key": key})
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["revision"] == body["expected_version"] + 1
+    replay = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body,
+                         headers=headers() | {"Idempotency-Key": key})
+    assert replay.json() == saved.json() and current_version(engine) == before + 1
+    stale = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body, headers=headers())
+    assert stale.status_code == 409
+
+    stored = TemplateStore(engine).current(ORG)
+    edited = next(a for a in stored.template.agents if a.member_id == ANALYST)
+    assert edited.instructions.startswith("Chỉ dùng read_metrics") and edited.position == "Specialist số liệu kho (đã sửa)"
+    with engine.connect() as conn:
+        created_by = conn.execute(select(template_versions.c.created_by).where(
+            template_versions.c.org_id == ORG, template_versions.c.version == before + 1)).scalar_one()
+        copied = conn.execute(select(func.count()).select_from(member_profiles).where(
+            member_profiles.c.org_id == ORG, member_profiles.c.template_version == before + 1)).scalar_one()
+        profile = conn.execute(select(member_profiles.c.position, member_profiles.c.supervisor_principal_id).where(
+            member_profiles.c.org_id == ORG, member_profiles.c.template_version == before + 1,
+            member_profiles.c.principal_id == ANALYST)).one()
+        roles = conn.execute(select(func.count()).select_from(role_memberships).where(
+            role_memberships.c.org_id == ORG, role_memberships.c.template_version == before + 1)).scalar_one()
+    assert created_by == MANAGER and copied == 8 and roles == 4
+    assert tuple(profile) == ("Specialist số liệu kho (đã sửa)", MANAGER)
+    assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()["instructions"] == edited.instructions
+
+    # Validator của Template chặn cấu hình sai; version hiện hành không đổi.
+    for changes in [{"model_ref": "unknown"}, {"skill_ids": ["x"]}, {"delegate_agent_ids": ["ghost"],
+                    "delegation_role": "coordinator", "tool_ids": []}, {"tool_ids": ["retrieve_evidence"]},
+                    {"delegation_role": "coordinator", "delegate_agent_ids": [READER]}]:
+        response = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions",
+                               json=_save(client, headers, ANALYST, **changes), headers=headers())
+        assert response.status_code == 422, (changes, response.text)
+    assert current_version(engine) == before + 1
+
+
+def _metrics_fixture(tmp_path):
+    rows = [{"row_id": f"r{i}", "metric_id": "don-xuat-tre", "region_id": "kho-a", "date": f"2026-09-0{i}", "value": v}
+            for i, v in [(1, 4), (2, 6), (3, 9)]]
+    path = tmp_path / "metrics.json"
+    path.write_text(json.dumps({
+        "source_id": "read_metrics", "version": "test-1", "note": "Dữ liệu tổng hợp cho test.",
+        "definitions": {"don-xuat-tre": {"unit": "đơn", "formula_ref": "test:tong", "baseline_value": 10}},
+        "rows": rows,
+    }), encoding="utf-8")
+    return path
+
+
+class TemplateFlowModel:
+    """Model scripted cho _sample; ghi lại instructions thấy được và context đã nhận."""
+
+    contexts: list = []
+    instructions: list = []
+
+    def __init__(self, client, registry, **settings):
+        self.registry = registry
+
+    def decide(self, c):
+        type(self).contexts.append(c)
+        type(self).instructions.append((c.agent_id, self.registry.get(c.agent_id).instructions))
+
+        def delegate(agent_id, key):
+            return DelegationRequest(delegation_key=key, target_agent_id=agent_id,
+                                     objective="Phân tích tổng hợp cho test", allowed_scope_ref="ignored")
+        if c.agent_id == ORCH and c.phase == "plan":
+            return DelegateOutcome(assignments=[delegate(ANALYST, "metrics"), delegate(READER, "policy")])
+        if c.agent_id == ANALYST:
+            if c.metrics_results:
+                return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
+            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                metric_id="don-xuat-tre", window_start="2026-09-01", window_end="2026-09-03", region_ids=["kho-a"]))
+        if c.agent_id == READER:
+            return FinalOutcome(summary="Chưa có corpus trong context (Phase D)")
+        source_ids = sorted({s.source_id for child in c.child_results.values()
+                             for metric in child.metrics_results for s in metric.source_refs})
+        observation = Observation(statement="Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", source_refs=source_ids)
+        report = Report(observations=[observation], source_refs=source_ids, limitations=["Dữ liệu tổng hợp."])
+        return HumanRequestOutcome(wait_reason="approval", report=report, proposal=ProposalDraft(
+            action="create_hr_handoff", recipient_ref=REVIEWER, payload=HandoffPayload(
+                title="Rà soát kho-a", summary="Kiểm tra đơn xuất trễ", observations=[observation],
+                requested_followup="Kiểm tra thực tế", source_refs=source_ids, assignee_user_id=REVIEWER)))
+
+
+def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, engine, database_url, tmp_path, monkeypatch):
+    client, services, headers = sample
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
+    TemplateFlowModel.contexts, TemplateFlowModel.instructions = [], []
+    monkeypatch.setattr(runner, "OpenAIModelPort", TemplateFlowModel)
+    metrics_path = _metrics_fixture(tmp_path)
+    monkeypatch.setattr(runner, "build_source_ports", lambda settings, engine, client, fixtures, guard: (
+        FixtureMetricsPort(metrics_path, guard.permits), FixtureKnowledgePort(tmp_path / "unused.json", guard.permits)))
+    settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", ORG, .1, 10, 1000, timedelta(hours=1), 100)
+    pinned = current_version(engine)
+    original = TemplateStore(engine).current(ORG).template
+    original_instructions = next(a.instructions for a in original.agents if a.member_id == ORCH)
+
+    # Không có role → không mở được conversation với agent.
+    assert client.post("/api/v1/conversations", json={"target_agent_id": ORCH}, headers=headers(NO_ROLE)).status_code == 403
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": ORCH}, headers=headers())
+    assert conversation.status_code == 201, conversation.text
+    cid = conversation.json()["conversation_id"]
+    posted = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),
+                         json={"target_agent_id": ORCH, "text": "Phân tích đơn xuất trễ ở kho-a."})
+    assert posted.status_code == 202, posted.text
+
+    with postgres_checkpointer(database_url) as cp:
+        worker = runner.build_worker(engine, cp, settings)
+        processed = worker.poll_once()
+        assert processed.status == "waiting_human", processed
+        run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
+        assert len(run["child_refs"]) == 2 and run["proposal_id"]
+        with engine.connect() as conn:
+            snapshot = conn.execute(select(run_config_snapshots.c.snapshot).where(
+                run_config_snapshots.c.run_id == processed.run_id)).scalar_one()
+        assert snapshot["template"]["version"] == pinned and snapshot["template"]["org_id"] == ORG
+
+        # Context Builder: requester (cũng là người duyệt) + delegate, chỉ trường danh bạ.
+        plan = next(c for c in TemplateFlowModel.contexts if c.agent_id == ORCH)
+        members = {m.principal_id: m for m in plan.members}
+        assert set(members) == {MANAGER, ANALYST, READER}
+        assert members[MANAGER].relations == ["requester", "approver"] and members[MANAGER].role_ids == ["ops-manager"]
+        assert members[ANALYST].relations == ["delegate"] and members[ANALYST].kind == "agent"
+        dumped = json.dumps(plan.model_dump(mode="json")["members"], ensure_ascii=False)
+        assert "instructions" not in dumped and "model_ref" not in dumped
+        specialist = next(c for c in TemplateFlowModel.contexts if c.agent_id == ANALYST)
+        assert {m.principal_id for m in specialist.members} == {MANAGER}
+
+        # Sửa agent giữa chừng: Template version mới, run đang chờ vẫn dùng version đã pin.
+        body = _save(client, headers, ORCH, instructions="Instructions mới sau khi sửa.")
+        assert client.post(f"/api/v1/agents/{ORCH}/configuration-revisions", json=body, headers=headers()).status_code == 201
+        assert current_version(engine) == pinned + 1
+
+        proposal = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers()).json()
+        assert client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(REVIEWER), json={
+            "proposal_revision": proposal["revision"], "expected_version": proposal["version"],
+            "choice": "approve"}).status_code == 403
+        decided = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(), json={
+            "proposal_revision": proposal["revision"], "expected_version": proposal["version"], "choice": "approve"})
+        assert decided.status_code == 202, decided.text
+        resumed = worker.resume_decided_runs()
+        assert resumed[0].status == "succeeded", resumed
+        orchestrator_seen = {text for agent, text in TemplateFlowModel.instructions if agent == ORCH}
+        assert orchestrator_seen == {original_instructions}
+
+        # Effect qua cơ chế handoff hiện có: task + notification cho reviewer (tổng quát hóa là Phase C).
+        handoff = client.get(f"/api/v1/approvals/{run['proposal_id']}/handoff",
+                             params={"revision": proposal["revision"]}, headers=headers()).json()
+        assert handoff["status"] == "succeeded" and handoff["task_ref"]
+        task = client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=headers(REVIEWER))
+        assert task.status_code == 200, task.text
+        assert client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=headers(DIRECTOR)).status_code in {403, 404}
+        inbox = client.get("/api/v1/notifications", headers=headers(REVIEWER)).json()["items"]
+        assert any(n["kind"] == "task.assigned" and n["target_ref"] == handoff["task_ref"] for n in inbox)
+
+        # Run mới pin version mới và thấy instructions mới.
+        second = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),
+                             json={"target_agent_id": ORCH, "text": "Phân tích lại."})
+        assert second.status_code == 202
+        TemplateFlowModel.instructions = []
+        again = worker.poll_once()
+        assert again.status == "waiting_human"
+        assert {text for agent, text in TemplateFlowModel.instructions if agent == ORCH} == {"Instructions mới sau khi sửa."}
+        with engine.connect() as conn:
+            assert conn.execute(select(run_config_snapshots.c.snapshot).where(
+                run_config_snapshots.c.run_id == again.run_id)).scalar_one()["template"]["version"] == pinned + 1
+        again_run = client.get(f"/api/v1/runs/{again.run_id}", headers=headers()).json()
+        latest = client.get(f"/api/v1/approvals/{again_run['proposal_id']}", headers=headers()).json()
+        client.post(f"/api/v1/approvals/{again_run['proposal_id']}/decisions", headers=headers(), json={
+            "proposal_revision": latest["revision"], "expected_version": latest["version"], "choice": "reject"})
+        assert worker.resume_decided_runs()[0].status == "succeeded"
+
+        # Trigger từ triggers.yaml: routine do seed tạo, creator là người giám sát, chạy bằng quyền creator.
+        page = client.get("/api/v1/routines", headers=headers()).json()["items"]
+        assert [r["routine_id"] for r in page] == [ROUTINE]
+        assert client.post(f"/api/v1/routines/{ROUTINE}/trigger", headers=headers(DIRECTOR)).status_code in {403, 404}
+        triggered = client.post(f"/api/v1/routines/{ROUTINE}/trigger", headers=headers())
+        assert triggered.status_code == 202, triggered.text
+        routine_run = worker.poll_once()
+        assert routine_run.status == "waiting_human", routine_run
+        routine_view = client.get(f"/api/v1/runs/{routine_run.run_id}", headers=headers()).json()
+        latest = client.get(f"/api/v1/approvals/{routine_view['proposal_id']}", headers=headers()).json()
+        client.post(f"/api/v1/approvals/{routine_view['proposal_id']}/decisions", headers=headers(), json={
+            "proposal_revision": latest["revision"], "expected_version": latest["version"], "choice": "reject"})
+        assert worker.resume_decided_runs()[0].status == "succeeded"
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(turn_requests).where(
+            turn_requests.c.org_id == ORG, turn_requests.c.status.in_(["queued", "running"]))).scalar_one() == 0

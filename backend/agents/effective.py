@@ -24,3 +24,12 @@ class EffectiveAgentRegistry(FileAgentRegistry):
         selected = {key for agent in self.agents().values() for key in agent.skill_ids}
         catalog = skill_catalog(self._config_dir)
         return {key: catalog[key].instructions for key in selected}
+
+
+def effective_registry(engine, config_dir, org_id):
+    """Quy tắc chuyển tiếp (Spec 009, tới Phase F): org có Template dùng version hiện hành,
+    org chưa có giữ nguồn DB bundle/seed file như trước."""
+    from template.repository import load_template_registry
+
+    registry = load_template_registry(engine, org_id, models_file=config_dir / "models.json")
+    return registry if registry is not None else EffectiveAgentRegistry(engine, config_dir, org_id)

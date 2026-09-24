@@ -11,9 +11,9 @@ from pathlib import Path
 from fastapi import Request
 
 from api.errors import unavailable
-from governance.auth.repository import FilePolicyRepository
 from persistence.db import DatabaseNotConfigured, create_engine_from_env
 from task_services.platform import PlatformServices
+from template.repository import policy_repository
 
 POLICY_DIR_ENV = "CAI_POLICY_DIR"
 DEFAULT_POLICY_DIR = Path(__file__).resolve().parents[2] / "configs" / "policies"
@@ -25,7 +25,9 @@ def policy_directory() -> Path:
 
 @lru_cache(maxsize=1)
 def _services_from_env() -> PlatformServices:
-    return PlatformServices(create_engine_from_env(), policies=FilePolicyRepository(policy_directory()))
+    engine = create_engine_from_env()
+    # Quy tắc chuyển tiếp Spec 009: org có Template dùng policy sinh từ Template, org khác dùng file.
+    return PlatformServices(engine, policies=policy_repository(engine, policy_directory()))
 
 
 def reset_services_cache() -> None:

@@ -1,0 +1,50 @@
+"""Platform rule S2 (Spec 009 §4, O5): owner luôn truy cập item của chính mình.
+
+Item "của mình" là conversation, request, notification, routine của principal, approval mà
+principal là người duyệt và trạng thái handoff/effect của run do principal khởi tạo. Các resource
+này mang ID của owner (quy ước `resource_id = principal_id`, xem `task_services.platform`), nên
+rule được vật chất hóa thành grant theo principal lúc load policy (S8): evaluator giữ nguyên ngữ
+nghĩa khớp chính xác, fail-closed. Membership của record (created_by, approver_ref, recipient...)
+vẫn do PlatformServices kiểm; grant này không mở item của người khác.
+
+Chỉ áp dụng cho org dùng Template; org legacy vẫn khai grant self trong file policy.
+`task.read` trên việc được giao cho mình KHÔNG nằm trong rule (S2 chưa liệt kê task); Template
+vẫn khai `task.read: self` theo role.
+"""
+
+from governance.auth.actions import ACTION_REGISTRY, Action
+from governance.auth.policy import Grant, PrincipalType
+
+OWNER_ACTIONS: tuple[Action, ...] = (
+    Action.CONVERSATION_READ,
+    Action.CONVERSATION_CREATE,
+    Action.CONVERSATION_WRITE,
+    Action.REQUEST_READ,
+    Action.REQUEST_REPLY,
+    Action.REQUEST_CANCEL,
+    Action.NOTIFICATION_READ,
+    Action.NOTIFICATION_MARK_READ,
+    Action.ROUTINE_READ,
+    Action.ROUTINE_CONFIGURE,
+    Action.ROUTINE_TRIGGER,
+    Action.APPROVAL_READ,
+    Action.APPROVAL_DECIDE,
+    Action.HANDOFF_READ,
+)
+
+OWNER_GRANT_PREFIX = "platform:owner"
+
+
+def owner_grants(principal_id: str) -> list[Grant]:
+    """Grant owner của một user principal; resource_id là chính principal."""
+    return [
+        Grant(
+            grant_id=f"{OWNER_GRANT_PREFIX}:{principal_id}:{action.value}",
+            principal_type=PrincipalType.USER,
+            principal_id=principal_id,
+            action=action,
+            resource_type=ACTION_REGISTRY[action].resource_type,
+            resource_id=principal_id,
+        )
+        for action in OWNER_ACTIONS
+    ]
