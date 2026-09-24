@@ -3,14 +3,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from governance.approvals.handoff_gates import (
+from governance.approvals.effect_gates import (
     AccessRequirement,
     GateOutcome,
     GateReason,
-    HandoffGate,
+    EffectGate,
     binding_gate,
     caller_authority_gate,
-    evaluate_hr_handoff_gates,
+    evaluate_effect_gates,
     recipient_access_gate,
 )
 from governance.approvals.records import DispatchIntent, ProposalRecord, ProposalStatus
@@ -169,7 +169,7 @@ EVIDENCE = [AccessRequirement(action=Action.TASK_READ, resource=SOURCE_TASK)]
 def test_binding_gate_passes_on_exact_match():
     result = binding_gate(proposal(), intent(), PAYLOAD, digest=fake_digest, now=NOW)
     assert result.passed
-    assert result.gate is HandoffGate.BINDING
+    assert result.gate is EffectGate.BINDING
 
 
 @pytest.mark.parametrize(
@@ -221,7 +221,7 @@ def test_hr_recipient_allow_does_not_compensate_caller_deny():
     assert caller_result.outcome is GateOutcome.WAITING_ACCESS
     assert caller_result.reason is GateReason.CALLER_ACCESS_MISSING
 
-    full = evaluate_hr_handoff_gates(
+    full = evaluate_effect_gates(
         EVALUATOR,
         proposal=proposal(),
         intent=intent(),
@@ -235,7 +235,7 @@ def test_hr_recipient_allow_does_not_compensate_caller_deny():
         content=CONTENT,
         evidence=EVIDENCE,
     )
-    assert full.gate is HandoffGate.CALLER_AUTHORITY
+    assert full.gate is EffectGate.CALLER_AUTHORITY
     assert full.outcome is GateOutcome.WAITING_ACCESS
 
 
@@ -277,7 +277,7 @@ def test_recipient_requirement_rejects_effect_action():
 
 
 def test_all_gates_pass_end_to_end():
-    result = evaluate_hr_handoff_gates(
+    result = evaluate_effect_gates(
         EVALUATOR,
         proposal=proposal(),
         intent=intent(),
@@ -292,11 +292,11 @@ def test_all_gates_pass_end_to_end():
         evidence=EVIDENCE,
     )
     assert result.passed
-    assert result.gate is HandoffGate.RECIPIENT_ACCESS
+    assert result.gate is EffectGate.RECIPIENT_ACCESS
 
 
 def test_binding_failure_stops_before_access_checks():
-    result = evaluate_hr_handoff_gates(
+    result = evaluate_effect_gates(
         EVALUATOR,
         proposal=proposal(),
         intent=intent(revision=1),
@@ -310,7 +310,7 @@ def test_binding_failure_stops_before_access_checks():
         content=CONTENT,
         evidence=EVIDENCE,
     )
-    assert result.gate is HandoffGate.BINDING
+    assert result.gate is EffectGate.BINDING
     assert result.outcome is GateOutcome.BINDING_FAILED
 
 

@@ -27,6 +27,7 @@ from governance.ports import PolicyRepository
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
 from persistence.audit import PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
+from persistence.effect import effect_payload_of
 from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
 from persistence.queue import IdempotencyConflict, TurnQueue
 from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlreadyAnswered
@@ -496,7 +497,7 @@ class PlatformServices:
             self.authorize(context, Action.TASK_READ, ResourceType.TASK, row.assignee_ref)
         except Denied:
             return False
-        payload = (row.result_payload or {}).get("handoff_payload")
+        payload = effect_payload_of(row.result_payload)
         if payload:
             # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
             source_ids = set(payload.get("source_refs", []))
@@ -515,7 +516,7 @@ class PlatformServices:
             verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
         )
         self.authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
-        payload = (task.get("result_payload") or {}).get("handoff_payload")
+        payload = effect_payload_of(task.get("result_payload"))
         if payload:
             # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
             source_ids = set(payload.get("source_refs", []))
@@ -525,7 +526,7 @@ class PlatformServices:
                 self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         return task
 
-    # --- Approval và handoff ---
+    # --- Approval và effect ---
 
     def get_approval(self, verified_user_id: str, *, proposal_id: str, revision: int | None = None) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
@@ -585,15 +586,15 @@ class PlatformServices:
             "status": updated.status.value,
         }
 
-    def get_handoff(self, verified_user_id: str, *, proposal_id: str, revision: int) -> dict[str, Any]:
+    def get_effect(self, verified_user_id: str, *, proposal_id: str, revision: int) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
         proposal = self._latest_proposal(context.org_id, proposal_id, revision)
         run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
-        # Requester đọc được trạng thái handoff mà không cần quyền notification của HR (Spec 004 §3).
+        # Requester đọc được trạng thái effect mà không cần quyền notification của người nhận (Spec 004 §3).
         self._require_member(
-            verified_user_id in {run["initiator_id"], proposal["approver_ref"]}, "handoff_not_member"
+            verified_user_id in {run["initiator_id"], proposal["approver_ref"]}, "effect_not_member"
         )
-        self.authorize(context, Action.HANDOFF_READ, ResourceType.HANDOFF, run["initiator_id"])
+        self.authorize(context, Action.EFFECT_READ, ResourceType.EFFECT, run["initiator_id"])
         with self._engine.connect() as conn:
             row = conn.execute(
                 select(effects).where(
@@ -608,7 +609,8 @@ class PlatformServices:
                 select(receipts).where(receipts.c.effect_key == row.effect_key)
             ).one_or_none()
         return {
-            "handoff_id": row.handoff_id,
+            "effect_id": row.handoff_id,  # cột DB giữ tên cũ (S6)
+            "effect_type": row.effect_type,
             "proposal_id": proposal_id,
             "proposal_revision": revision,
             "status": row.status,

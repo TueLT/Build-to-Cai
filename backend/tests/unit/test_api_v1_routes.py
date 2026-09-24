@@ -14,7 +14,7 @@ READ_ROUTES = [
     ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/approvals/{proposal_id}"),
-    ("get", "/api/v1/approvals/{proposal_id}/handoff"),
+    ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
     ("get", "/api/v1/stream"),
     ("get", "/api/v1/agents"),
@@ -120,7 +120,7 @@ IMPLEMENTED = {
     ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("post", "/api/v1/approvals/{proposal_id}/decisions"),
-    ("get", "/api/v1/approvals/{proposal_id}/handoff"),
+    ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
     ("post", "/api/v1/notifications/{notification_id}/read"),
     # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
@@ -139,7 +139,7 @@ READ_REQUESTS = [
     ("/api/v1/sources/{source_id}", "/api/v1/sources/s1?expected_hash=hash1"),
     ("/api/v1/runs/{run_id}", "/api/v1/runs/run1"),
     ("/api/v1/approvals/{proposal_id}", "/api/v1/approvals/p1"),
-    ("/api/v1/approvals/{proposal_id}/handoff", "/api/v1/approvals/p1/handoff?revision=1"),
+    ("/api/v1/approvals/{proposal_id}/effect", "/api/v1/approvals/p1/effect?revision=1"),
     ("/api/v1/notifications", "/api/v1/notifications"),
     ("/api/v1/stream", "/api/v1/stream"),
     ("/api/v1/agents", "/api/v1/agents"),
@@ -293,7 +293,7 @@ def test_unknown_body_field_is_422_before_handler(client, stub_services):
 
 
 def test_handoff_requires_revision_query(client, stub_services):
-    assert client.get("/api/v1/approvals/p1/handoff", headers=stub_services).status_code == 422
+    assert client.get("/api/v1/approvals/p1/effect", headers=stub_services).status_code == 422
 
 
 def test_health_behaviour_unchanged(client):
@@ -310,7 +310,7 @@ def test_response_models_are_declared(openapi):
     assert ref("post", "/api/v1/conversations/{conversation_id}/messages", "202") == "AcceptedRequest"
     assert ref("post", "/api/v1/approvals/{proposal_id}/decisions", "202") == "DecisionReceipt"
     assert ref("get", "/api/v1/approvals/{proposal_id}", "200") == "ApprovalView"
-    assert ref("get", "/api/v1/approvals/{proposal_id}/handoff", "200") == "HandoffView"
+    assert ref("get", "/api/v1/approvals/{proposal_id}/effect", "200") == "EffectView"
     assert ref("get", "/api/v1/runs/{run_id}", "200") == "RunView"
     assert ref("get", "/api/v1/tasks/{task_id}", "200") == "TaskView"
     assert ref("post", "/api/v1/conversations", "201") == "ConversationView"

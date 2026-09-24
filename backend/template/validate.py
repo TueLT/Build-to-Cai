@@ -118,6 +118,7 @@ def validate_template(template: Template, *, model_refs: set[str], full_context_
     agents = {agent.member_id: agent for agent in template.agents}
     corpus_ids = {corpus.corpus_id for corpus in template.corpora}
     tool_ids = {tool.tool_id for tool in template.tools}
+    effect_types = {effect.effect_type for effect in template.effects}
 
     # ID duy nhất; role và agent chung một không gian tên member.
     issues += _duplicates(
@@ -185,6 +186,12 @@ def validate_template(template: Template, *, model_refs: set[str], full_context_
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
+        for j, effect_type in enumerate(agent.effects):
+            if effect_type not in effect_types:
+                issues.append(Issue(file, f"effects[{j}]", f"effect '{effect_type}' không có trong effects.yaml"))
+            elif agent.delegation.role != "coordinator":
+                # Specialist không có bước đề xuất/phê duyệt trong harness.
+                issues.append(Issue(file, f"effects[{j}]", "chỉ agent coordinator được bind effect"))
     issues += _cycles(
         {a.member_id: a.reports_to for a in template.agents},
         lambda start, path: Issue(agent_file(start), "reports_to", f"vòng báo cáo: {' → '.join(path)}"),
@@ -233,6 +240,9 @@ def validate_template(template: Template, *, model_refs: set[str], full_context_
     for i, effect in enumerate(template.effects):
         if effect.recipient_role not in role_ids:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "recipient_role")), f"role '{effect.recipient_role}' không tồn tại"))
+        if not effect.requires_approval:
+            issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "requires_approval")),
+                                "requires_approval: false chưa được hỗ trợ (ADR 009: phê duyệt trước mọi effect)"))
 
     for path, text in sorted(template.files.items()):
         reason = scan_file_text(text)

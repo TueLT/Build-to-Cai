@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime.types import HandoffPayload
+from harness.runtime.types import EffectPayload
 from integrations.fixtures import _source_ref
 from task_services.evidence import read_fixture_source, resolve_payload_sources, source_refs_from_result
 from task_services.platform import Conflict, NotFound
@@ -12,8 +12,7 @@ FIXTURES = Path(__file__).resolve().parents[3] / 'configs' / 'fixtures'
 
 
 def payload(source_id):
-    return HandoffPayload(title='Fixture task', summary='Fixture summary', requested_followup='Fixture check',
-                          assignee_user_id='fixture-hr', source_refs=[source_id])
+    return EffectPayload(title='Fixture task', summary='Fixture summary', requested_followup='Fixture check', source_refs=[source_id])
 
 
 def test_fixture_content_hash_matches_tool_port_sources():

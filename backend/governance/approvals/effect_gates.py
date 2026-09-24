@@ -1,4 +1,4 @@
-"""Ba gate CreateHRHandoff (Spec 005 §5, ADR 004 D01): hàm thuần trên dữ liệu đã resolve.
+"""Ba gate của effect (Spec 005 §5, ADR 004 D01, Spec 009 §5): hàm thuần trên dữ liệu đã resolve.
 
 Kết quả chỉ là pass, binding_failed hoặc waiting_access; không bao giờ tạo task/notification một phần.
 """
@@ -16,7 +16,7 @@ from governance.auth.context import ExecutionContext, ResourceRef
 from governance.ports import Authorizer, PayloadDigest
 
 
-class HandoffGate(StrEnum):
+class EffectGate(StrEnum):
     BINDING = "binding"
     CALLER_AUTHORITY = "caller_authority"
     RECIPIENT_ACCESS = "recipient_access"
@@ -43,13 +43,15 @@ class GateReason(StrEnum):
     CALLER_ACCESS_MISSING = "caller_access_missing"
     RECIPIENT_CONTEXT_INVALID = "recipient_context_invalid"
     RECIPIENT_ACCESS_MISSING = "recipient_access_missing"
+    # Org Template: người nhận không còn giữ recipient_role của effect hoặc không khả dụng (Spec 009 §5).
+    RECIPIENT_NOT_ELIGIBLE = "recipient_not_eligible"
     ACCESS_CHECK_FAILED = "access_check_failed"
 
 
 class GateResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    gate: HandoffGate
+    gate: EffectGate
     outcome: GateOutcome
     reason: GateReason
 
@@ -59,7 +61,7 @@ class GateResult(BaseModel):
 
 
 class AccessRequirement(BaseModel):
-    """Một read action HR cần có để hiểu nội dung bàn giao (nội dung hoặc evidence provenance)."""
+    """Một read action người nhận cần có để hiểu nội dung effect (nội dung hoặc evidence provenance)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -73,7 +75,7 @@ class AccessRequirement(BaseModel):
         return self
 
 
-def _result(gate: HandoffGate, outcome: GateOutcome, reason: GateReason) -> GateResult:
+def _result(gate: EffectGate, outcome: GateOutcome, reason: GateReason) -> GateResult:
     return GateResult(gate=gate, outcome=outcome, reason=reason)
 
 
@@ -90,7 +92,7 @@ def binding_gate(
     Digest recompute trên {action, recipient_ref, canonical_payload} như Spec 004 §1,
     nên `digest` là hàm canonical digest tổng quát (api.schemas.canonical.content_digest).
     """
-    gate = HandoffGate.BINDING
+    gate = EffectGate.BINDING
 
     def fail(reason: GateReason) -> GateResult:
         return _result(gate, GateOutcome.BINDING_FAILED, reason)
@@ -134,9 +136,9 @@ def caller_authority_gate(
 ) -> GateResult:
     """Initiator + actor agent + execution_scope_ref của run được task.create và notification.create.
 
-    Context HR không được dùng ở đây: quyền nhận của HR không bù quyền create của caller.
+    Context người nhận không được dùng ở đây: quyền nhận không bù quyền create của caller.
     """
-    gate = HandoffGate.CALLER_AUTHORITY
+    gate = EffectGate.CALLER_AUTHORITY
     if caller.actor_agent_id is None or caller.execution_scope_ref is None or caller.run_id is None:
         return _result(gate, GateOutcome.WAITING_ACCESS, GateReason.CALLER_CONTEXT_INCOMPLETE)
     if (
@@ -165,8 +167,8 @@ def recipient_access_gate(
     content: Sequence[AccessRequirement],
     evidence: Sequence[AccessRequirement],
 ) -> GateResult:
-    """Context HR (human, không run) đọc được toàn bộ nội dung và evidence provenance bắt buộc."""
-    gate = HandoffGate.RECIPIENT_ACCESS
+    """Context người nhận (human, không run) đọc được toàn bộ nội dung và evidence provenance bắt buộc."""
+    gate = EffectGate.RECIPIENT_ACCESS
     if recipient.is_agent_execution or recipient.execution_scope_ref is not None:
         return _result(gate, GateOutcome.WAITING_ACCESS, GateReason.RECIPIENT_CONTEXT_INVALID)
     for requirement in (*content, *evidence):
@@ -179,7 +181,7 @@ def recipient_access_gate(
     return _result(gate, GateOutcome.PASS, GateReason.OK)
 
 
-def evaluate_hr_handoff_gates(
+def evaluate_effect_gates(
     authorizer: Authorizer,
     *,
     proposal: ProposalRecord | None,

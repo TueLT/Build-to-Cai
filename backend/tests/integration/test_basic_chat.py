@@ -31,8 +31,8 @@ class ScriptedModel:
         return self.outcomes.pop(0)
 
 
-class NoHandoff:
-    def create_hr_handoff(self, request):
+class NoEffect:
+    def apply(self, request):
         raise AssertionError("chat/input không được tạo handoff")
 
 
@@ -64,7 +64,7 @@ def chat(engine, database_url, tmp_path, monkeypatch):
         def worker(model):
             with postgres_checkpointer(database_url) as saver:
                 coordinator = Coordinator(coordinator_agent_id=agent,
-                    coordinator_graph=build_coordinator_graph(model=model, handoff=NoHandoff(), checkpointer=saver),
+                    coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
                     specialist_graphs={}, runs=PgRunStore(engine), assignments=PgAssignmentStore(engine))
                 yield Worker(engine, services=services, policies=policies,
                              coordinator_for_agent=lambda _: coordinator, org_id=org)

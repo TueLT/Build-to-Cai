@@ -5,7 +5,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 import test_harness_topology as topo
 from harness.coordination.graphs import ACCESS_QUESTION, build_coordinator_graph, build_specialist_graph, thread_config
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
-from harness.runtime.types import FinalOutcome, HumanRequestOutcome, DecisionInput, HandoffReceipt
+from harness.runtime.types import FinalOutcome, HumanRequestOutcome, DecisionInput, EffectReceipt
 from task_services.platform import Denied
 
 
@@ -35,7 +35,7 @@ def leaf_harness():
         topo.KB: build_specialist_graph(model=model, knowledge=topo.FakeKnowledgePort(), checkpointer=cp),
     }
     coordinator = Coordinator(coordinator_agent_id=topo.COORDINATOR,
-        coordinator_graph=build_coordinator_graph(model=model, handoff=topo.FakeHandoffPort(), checkpointer=cp),
+        coordinator_graph=build_coordinator_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp),
         specialist_graphs=specialists, runs=runs, assignments=assignments)
     parent = coordinator.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
         objective="FIXTURE investigate", scope_ref="ROOT_SCOPE")
@@ -104,27 +104,27 @@ def test_delegation_denied_preserves_assignments_and_rechecks_before_dispatch():
     assert len(h.assignments.list_for_parent(run.run_id)) == 2
 
 
-def test_handoff_access_retry_uses_original_approved_effect_without_model_call():
-    class Handoff(topo.FakeHandoffPort):
+def test_effect_access_retry_uses_original_approved_effect_without_model_call():
+    class Effect(topo.FakeEffectPort):
         allowed = False
-        def create_hr_handoff(self, request):
+        def apply(self, request):
             if self.allowed:
-                return super().create_hr_handoff(request)
+                return super().apply(request)
             self.calls.append(request)
-            return HandoffReceipt(effect_key=request.effect_key, handoff_id="h1", status="waiting_access")
-    handoff = Handoff()
-    h = topo.make_harness(handoff=handoff)
+            return EffectReceipt(effect_key=request.effect_key, effect_id="h1", status="waiting_access")
+    effect = Effect()
+    h = topo.make_harness(effect=effect)
     run = topo.run_to_approval(h)
     waiting = h.coordinator.decide(run.run_id, DecisionInput(choice="approve", proposal_revision=1))
     assert waiting.wait_reason == "access"
     calls_before = len(h.model.calls)
     again = reply(h.coordinator, waiting)
     assert again.wait_reason == "access" and again.wait_revision == 2
-    handoff.allowed = True
+    effect.allowed = True
     done = reply(h.coordinator, again)
     assert done.status == "succeeded" and len(h.model.calls) == calls_before
-    assert len({call.effect_key for call in handoff.calls}) == 1
-    assert len(handoff.committed) == 1
+    assert len({call.effect_key for call in effect.calls}) == 1
+    assert len(effect.committed) == 1
 
 
 def test_access_reply_tool_exception_finishes_child_and_delivers_failure_once():

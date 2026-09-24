@@ -64,8 +64,8 @@ class ApprovalPayload(ContractModel):
     revision: Revision
 
 
-class HandoffStatusChangedPayload(ContractModel):
-    handoff_id: OpaqueId
+class EffectStatusChangedPayload(ContractModel):
+    effect_id: OpaqueId
     proposal_id: OpaqueId
     proposal_revision: Revision
     version: Version
@@ -112,9 +112,9 @@ class ApprovalDecidedEvent(WireEventBase):
     payload: ApprovalPayload
 
 
-class HandoffStatusChangedEvent(WireEventBase):
-    event_type: Literal["handoff.status_changed"]
-    payload: HandoffStatusChangedPayload
+class EffectStatusChangedEvent(WireEventBase):
+    event_type: Literal["effect.status_changed"]
+    payload: EffectStatusChangedPayload
 
 
 class MessageCreatedEvent(WireEventBase):
@@ -158,7 +158,7 @@ EVENT_MODELS: dict[str, type[WireEventBase]] = {
         AssignmentCompletedEvent,
         ApprovalRequestedEvent,
         ApprovalDecidedEvent,
-        HandoffStatusChangedEvent,
+        EffectStatusChangedEvent,
         MessageCreatedEvent,
         TaskCreatedEvent,
         TaskStatusChangedEvent,
@@ -177,7 +177,7 @@ WireEvent = Annotated[
     | AssignmentCompletedEvent
     | ApprovalRequestedEvent
     | ApprovalDecidedEvent
-    | HandoffStatusChangedEvent
+    | EffectStatusChangedEvent
     | MessageCreatedEvent
     | TaskCreatedEvent
     | TaskStatusChangedEvent

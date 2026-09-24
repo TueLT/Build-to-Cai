@@ -49,7 +49,8 @@ REQUEST_STATUSES = ("queued", "active", "finished", "cancelled")
 ASSIGNMENT_STATUSES = ("pending_dispatch", "dispatched", "completed")
 PROPOSAL_STATUSES = tuple(status.value for status in ProposalStatus)
 DECISION_CHOICES = ("approve", "reject", "revise")
-HANDOFF_STATUSES = ("pending", "waiting_access", "succeeded", "failed")
+# Giá trị status giữ nguyên trong DB (S6); chỉ đổi tên hằng trong code.
+EFFECT_STATUSES = ("pending", "waiting_access", "succeeded", "failed")
 OUTCOME_KINDS = ("tool_request", "delegate", "human_request", "final", "failure")
 
 
@@ -425,6 +426,8 @@ proposals = Table(
     Column("payload_ref", Text, nullable=False, unique=True),
     Column("payload", JSONB(), nullable=False),
     Column("content_digest", Text, nullable=False),
+    # Ứng viên người nhận platform giải từ role lúc đề xuất (Spec 009 §4); ngoài digest, chỉ để hiển thị.
+    Column("recipient_candidates", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
     Column("status", Text, nullable=False, server_default=text("'pending'")),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
     _created(),
@@ -457,7 +460,10 @@ effects = Table(
     metadata,
     Column("effect_key", Text, primary_key=True),
     Column("org_id", Text, nullable=False),
+    # Tên cột giữ nguyên (S6); code/API gọi là effect_id.
     Column("handoff_id", Text, unique=True),
+    # effect_type trong catalog của Template (hoặc alias legacy); 0013, row cũ backfill từ proposal.
+    Column("effect_type", Text),
     Column("proposal_id", Text),
     Column("proposal_revision", Integer),
     Column("requester_id", Text, nullable=False),
@@ -469,7 +475,7 @@ effects = Table(
     _updated(),
     _version(),
     UniqueConstraint("org_id", "effect_key"),
-    CheckConstraint(_in("status", HANDOFF_STATUSES), name="status"),
+    CheckConstraint(_in("status", EFFECT_STATUSES), name="status"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["proposal_id", "proposal_revision"], "proposals", ["proposal_id", "revision"]),
 )

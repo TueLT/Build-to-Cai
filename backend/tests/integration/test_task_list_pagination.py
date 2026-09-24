@@ -56,7 +56,7 @@ def policy_document():
 
 
 def handoff_payload(*source_ids):
-    return {"handoff_payload": {"source_refs": list(source_ids), "observations": []}}
+    return {"effect_payload": {"source_refs": list(source_ids), "observations": []}}
 
 
 @pytest.fixture(scope="module")

@@ -16,7 +16,7 @@ from harness.runtime.types import DelegateOutcome, DelegationRequest, FinalOutco
 from persistence.checkpoint import postgres_checkpointer
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.schema import notifications, turn_requests
-from test_basic_chat import chat, NoHandoff
+from test_basic_chat import chat, NoEffect
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 import test_harness_topology as topo
 
@@ -61,7 +61,7 @@ def test_leaf_access_wait_reply_retry_after_restart_and_current_wait_binding(cha
     def worker():
         with postgres_checkpointer(chat.database_url) as saver:
             coordinator = Coordinator(coordinator_agent_id=chat.agent,
-                coordinator_graph=build_coordinator_graph(model=model, handoff=NoHandoff(), checkpointer=saver),
+                coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
                 specialist_graphs={leaf: build_specialist_graph(model=model, metrics=metrics, checkpointer=saver)},
                 runs=PgRunStore(chat.engine), assignments=PgAssignmentStore(chat.engine), child_scopes=Scopes())
             yield Worker(chat.engine, services=chat.services, policies=chat.policies, org_id=chat.org,

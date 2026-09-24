@@ -1,21 +1,23 @@
-"""CreateHRHandoff trên PostgreSQL (Spec 003 §4, P03.8): HandoffPort của harness.
+"""Áp dụng effect đã duyệt trên PostgreSQL (Spec 003 §4, P03.8, Spec 009 §5): EffectPort của harness.
 
-Một transaction: effect → gate → task HR + notification + receipt + effect succeeded + outbox.
-Idempotent theo effect_key: gọi lại (resume, retry, crash sau commit) trả receipt đã commit,
-không tạo task/notification thứ hai. Gate (binding/caller/recipient, Spec 005 §5) được inject;
-thiếu gate thì không dựng được port.
+Một transaction: effect → gate → task cho người nhận + notification + receipt + effect succeeded
++ outbox. Idempotent theo effect_key: gọi lại (resume, retry, crash sau commit) trả receipt đã
+commit, không tạo task/notification thứ hai. Gate (binding/caller/recipient, Spec 005 §5) được
+inject; thiếu gate thì không dựng được port.
+
+DB giữ bảng/cột `effects.handoff_id` và giá trị status (S6); code/API gọi là effect_id.
 """
 
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.canonical import content_digest
-from harness.runtime.types import HandoffReceipt, HandoffRequest
+from harness.runtime.types import EffectReceipt, EffectRequest
 from persistence.audit import append_audit
 from persistence.outbox import append_event
 from persistence.notifications import next_notification_sequence
@@ -30,25 +32,35 @@ class GateVerdict:
 
 
 @dataclass(frozen=True)
-class HandoffContext:
+class EffectContext:
     org_id: str
     requester_id: str
-    request: HandoffRequest
+    request: EffectRequest
 
 
-HandoffGates = Callable[[Connection, HandoffContext], GateVerdict]
+EffectGates = Callable[[Connection, EffectContext], GateVerdict]
+
+# Khóa nội dung effect trong `tasks.result_payload`. Row tạo trước Spec 009 dùng khóa cũ.
+EFFECT_PAYLOAD_KEY = "effect_payload"
+_LEGACY_PAYLOAD_KEY = "handoff_payload"
+
+
+def effect_payload_of(result_payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Nội dung effect gắn với task (đọc được cả row cũ); None với task không do effect tạo."""
+    result_payload = result_payload or {}
+    return result_payload.get(EFFECT_PAYLOAD_KEY) or result_payload.get(_LEGACY_PAYLOAD_KEY)
 
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}"
 
 
-class PgHandoffPort:
-    def __init__(self, engine: Engine, *, gates: HandoffGates) -> None:
+class PgEffectPort:
+    def __init__(self, engine: Engine, *, gates: EffectGates) -> None:
         self._engine = engine
         self._gates = gates
 
-    def create_hr_handoff(self, request: HandoffRequest) -> HandoffReceipt:
+    def apply(self, request: EffectRequest) -> EffectReceipt:
         with self._engine.begin() as conn:
             run = conn.execute(
                 select(runs.c.org_id, runs.c.initiator_id, runs.c.task_id).where(runs.c.run_id == request.run_id)
@@ -59,7 +71,8 @@ class PgHandoffPort:
                 .values(
                     effect_key=request.effect_key,
                     org_id=org_id,
-                    handoff_id=_new_id("handoff"),
+                    handoff_id=_new_id("effect"),
+                    effect_type=request.effect_type,
                     proposal_id=request.proposal_id,
                     proposal_revision=request.proposal_revision,
                     requester_id=run.initiator_id,
@@ -75,15 +88,15 @@ class PgHandoffPort:
             if effect.status == "succeeded":
                 return self._receipt(conn, effect)
 
-            verdict = self._gates(conn, HandoffContext(org_id, run.initiator_id, request))
+            verdict = self._gates(conn, EffectContext(org_id, run.initiator_id, request))
             append_audit(conn, org_id=org_id, actor_id=run.initiator_id,
-                event="handoff.intent", resource_type="handoff", resource_id=effect.effect_key,
+                event="effect.intent", resource_type="effect", resource_id=effect.effect_key,
                 decision="allow" if verdict.passed else "deny", run_id=request.run_id,
                 reason_code=verdict.reason or ("allowed" if verdict.passed else verdict.status),
                 payload_digest=effect.payload_digest)
             if not verdict.passed:
                 self._set_status(conn, effect, verdict.status, failure_code=verdict.reason or verdict.status)
-                return HandoffReceipt(effect_key=effect.effect_key, handoff_id=effect.handoff_id, status=verdict.status)
+                return EffectReceipt(effect_key=effect.effect_key, effect_id=effect.handoff_id, status=verdict.status)
 
             task_id, notification_id = _new_id("task"), _new_id("ntf")
             payload = request.payload
@@ -99,7 +112,7 @@ class PgHandoffPort:
                     # điều tra sinh sau khi run đã start.
                     source_task_id=request.source_task_id or run.task_id,
                     status="open",
-                    result_payload={"handoff_payload": payload.model_dump(mode="json")},
+                    result_payload={EFFECT_PAYLOAD_KEY: payload.model_dump(mode="json")},
                 )
             )
             conn.execute(
@@ -151,12 +164,12 @@ class PgHandoffPort:
             append_event(
                 conn,
                 org_id=org_id,
-                aggregate_type="handoff",
+                aggregate_type="effect",
                 aggregate_id=effect.handoff_id,
                 aggregate_version=version,
-                event_type="handoff.status_changed",
+                event_type="effect.status_changed",
                 payload={
-                    "handoff_id": effect.handoff_id,
+                    "effect_id": effect.handoff_id,
                     "proposal_id": request.proposal_id,
                     "proposal_revision": request.proposal_revision,
                     "status": "succeeded",
@@ -164,17 +177,17 @@ class PgHandoffPort:
                 audience={"user_ids": [run.initiator_id]},
                 correlation_id=correlation,
             )
-        return HandoffReceipt(
-            effect_key=request.effect_key, handoff_id=effect.handoff_id, status="succeeded", task_ref=task_id
+        return EffectReceipt(
+            effect_key=request.effect_key, effect_id=effect.handoff_id, status="succeeded", task_ref=task_id
         )
 
     @staticmethod
-    def _receipt(conn: Connection, effect) -> HandoffReceipt:
+    def _receipt(conn: Connection, effect) -> EffectReceipt:
         task_id = conn.execute(
             select(receipts.c.task_id).where(receipts.c.effect_key == effect.effect_key)
         ).scalar_one()
-        return HandoffReceipt(
-            effect_key=effect.effect_key, handoff_id=effect.handoff_id, status="succeeded", task_ref=task_id
+        return EffectReceipt(
+            effect_key=effect.effect_key, effect_id=effect.handoff_id, status="succeeded", task_ref=task_id
         )
 
     @staticmethod

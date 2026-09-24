@@ -57,7 +57,7 @@ def policy_document():
             grant("g-ops-read", OPS, "conversation.read", "conversation", OPS),
             grant("g-ops-write", OPS, "conversation.write", "conversation", OPS),
             grant("g-ops-execute", OPS, "agent.execute", "agent", AGENT),
-            grant("g-ops-handoff-read", OPS, "handoff.read", "handoff", OPS),
+            grant("g-ops-effect-read", OPS, "effect.read", "effect", OPS),
             grant("g-hr-task-read", HR, "task.read", "task", HR),
         ],
         "approval_rules": [],
@@ -140,17 +140,17 @@ def emit_task_for_hr(engine, task_id=None):
     )
 
 
-def emit_handoff_for_ops(engine):
-    handoff_id = f"ho-{uuid.uuid4().hex[:8]}"
+def emit_effect_for_ops(engine):
+    effect_id = f"ef-{uuid.uuid4().hex[:8]}"
     return emit(
         engine,
-        event_type="handoff.status_changed",
-        aggregate_type="handoff",
-        aggregate_id=handoff_id,
+        event_type="effect.status_changed",
+        aggregate_type="effect",
+        aggregate_id=effect_id,
         aggregate_version=1,
         payload={
-            "handoff_id": handoff_id,
-            "proposal_id": f"prop-{handoff_id}",
+            "effect_id": effect_id,
+            "proposal_id": f"prop-{effect_id}",
             "proposal_revision": 1,
             "status": "succeeded",
         },
@@ -300,7 +300,7 @@ def test_dispatch_lai_khong_doi_seq_va_khong_tao_row_moi(engine, dispatcher):
 
 
 def test_bootstrap_gui_ready_kem_cursor(client, engine, dispatcher):
-    emit_handoff_for_ops(engine)
+    emit_effect_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)
 
     frames = open_stream(client, OPS)
@@ -313,13 +313,13 @@ def test_bootstrap_gui_ready_kem_cursor(client, engine, dispatcher):
 
 def test_replay_roi_chuyen_live_khong_ho(client, engine, dispatcher):
     cursor = cursor_at_head(engine, OPS)
-    replayed = emit_handoff_for_ops(engine)
+    replayed = emit_effect_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)
     live_holder = {}
 
     def emit_while_streaming():
         time.sleep(0.2)
-        live_holder["event_id"] = emit_handoff_for_ops(engine)
+        live_holder["event_id"] = emit_effect_for_ops(engine)
         dispatcher.drain(batch_size=BATCH)
 
     emitter = threading.Thread(target=emit_while_streaming)
@@ -327,13 +327,13 @@ def test_replay_roi_chuyen_live_khong_ho(client, engine, dispatcher):
     frames = open_stream(client, OPS, cursor=cursor)
     emitter.join()
 
-    ids = event_ids(frames, "handoff.status_changed")
+    ids = event_ids(frames, "effect.status_changed")
     # Replay trước, live sau, trong cùng một kết nối và không mất event ở ranh giới.
     assert ids == [replayed, live_holder["event_id"]]
 
 
 def test_khong_lo_event_cua_nguoi_khac(client, engine, dispatcher):
-    ops_event = emit_handoff_for_ops(engine)
+    ops_event = emit_effect_for_ops(engine)
     hr_event = emit_task_for_hr(engine)
     dispatcher.drain(batch_size=BATCH)
 
@@ -406,7 +406,7 @@ def test_replay_khong_tra_noi_dung_cu_sau_khi_thu_hoi_quyen(
 
 
 def test_cursor_khong_hop_le_hoac_cua_nguoi_khac_yeu_cau_reset(client, engine, dispatcher):
-    emit_handoff_for_ops(engine)
+    emit_effect_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)
 
     for cursor in ("cursor-bia-dat", from_start(HR)):
@@ -416,7 +416,7 @@ def test_cursor_khong_hop_le_hoac_cua_nguoi_khac_yeu_cau_reset(client, engine, d
 
 
 def test_cursor_het_han_yeu_cau_reset(client, engine, dispatcher, monkeypatch):
-    emit_handoff_for_ops(engine)
+    emit_effect_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)
     monkeypatch.setenv("CAI_STREAM_RETENTION_SECONDS", "60")
     # Dùng timestamp hết hạn thật; config retention=0 giờ là không hợp lệ.
@@ -433,7 +433,7 @@ def test_cursor_het_han_yeu_cau_reset(client, engine, dispatcher, monkeypatch):
 
 def test_nhan_trung_khong_tao_effect(client, engine, dispatcher, services):
     """At-least-once: đọc lại cùng cursor cho đúng event_id cũ, không sinh thêm gì."""
-    event_id = emit_handoff_for_ops(engine)
+    event_id = emit_effect_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)
 
     first = event_ids(open_stream(client, OPS, cursor=from_start(OPS)))

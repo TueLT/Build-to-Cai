@@ -28,7 +28,7 @@ roles:
     title: Chuyên viên rà soát tồn kho
     responsibilities: Kiểm tra thực tế các mặt hàng được giao rà soát
     reports_to: ops-manager
+    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
     permissions:
-      - {action: task.read, resource: self}
       - {action: source.read, resource: tool:read_metrics}
       - {action: source.read, resource: corpus:stock-policy}

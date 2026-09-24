@@ -42,12 +42,12 @@ export interface paths {
      */
     post: operations["post_decision"];
   };
-  "/api/v1/approvals/{proposal_id}/handoff": {
+  "/api/v1/approvals/{proposal_id}/effect": {
     /**
-     * Get Handoff
-     * @description Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.
+     * Get Effect
+     * @description Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận.
      */
-    get: operations["get_handoff"];
+    get: operations["get_effect"];
   };
   "/api/v1/conversations": {
     /**
@@ -294,6 +294,11 @@ export interface components {
       action: string;
       /** Approver Ref */
       approver_ref: string;
+      /**
+       * Candidates
+       * @default []
+       */
+      candidates?: string[];
       /** Canonical Payload */
       canonical_payload: {
         [key: string]: unknown;
@@ -452,6 +457,79 @@ export interface components {
      */
     DelegationRole: "coordinator" | "specialist";
     /**
+     * EffectPayload
+     * @description Nội dung effect "gửi task/notification tới role" (Spec 009 §5).
+     *
+     * Phần chung của platform: title/summary của task, claim kèm nguồn (checks.py kiểm cite) và
+     * việc cần làm. `fields` là field riêng của effect type; nội dung task
+     * `{title, summary, **fields}` được validate theo `payload_schema` trong `effects.yaml`.
+     * Người nhận nằm ở `recipient_ref` của proposal, không nằm trong payload.
+     */
+    EffectPayload: {
+      /**
+       * Fields
+       * @default {}
+       */
+      fields?: {
+        [key: string]: string | number | boolean;
+      };
+      /**
+       * Hypotheses
+       * @default []
+       */
+      hypotheses?: components["schemas"]["Hypothesis"][];
+      /**
+       * Limitations
+       * @default []
+       */
+      limitations?: string[];
+      /**
+       * Observations
+       * @default []
+       */
+      observations?: components["schemas"]["Observation"][];
+      /**
+       * Requested Followup
+       * @default
+       */
+      requested_followup?: string;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: string[];
+      /** Summary */
+      summary: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * EffectStatus
+     * @description Spec 004 §3, Spec 003 §5, ADR 004 D03; đổi tên từ HandoffStatus (Spec 009 §10), giá trị giữ nguyên.
+     * @enum {string}
+     */
+    EffectStatus: "pending" | "waiting_access" | "succeeded" | "failed";
+    /** EffectView */
+    EffectView: {
+      /** Effect Id */
+      effect_id: string;
+      /** Effect Type */
+      effect_type?: string | null;
+      /** Proposal Id */
+      proposal_id: string;
+      /** Proposal Revision */
+      proposal_revision: number;
+      /** Reason */
+      reason?: string | null;
+      /** Receipt Ref */
+      receipt_ref?: string | null;
+      status: components["schemas"]["EffectStatus"];
+      /** Task Ref */
+      task_ref?: string | null;
+      /** Version */
+      version: number;
+    };
+    /**
      * ErrorBody
      * @description Error shape chung; danh sách `code` cuối chưa chốt nên để chuỗi mở.
      */
@@ -469,61 +547,6 @@ export interface components {
     HTTPValidationError: {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
-    };
-    /** HandoffPayload */
-    HandoffPayload: {
-      /** Assignee User Id */
-      assignee_user_id: string;
-      /**
-       * Hypotheses
-       * @default []
-       */
-      hypotheses?: components["schemas"]["Hypothesis"][];
-      /**
-       * Limitations
-       * @default []
-       */
-      limitations?: string[];
-      /**
-       * Observations
-       * @default []
-       */
-      observations?: components["schemas"]["Observation"][];
-      /** Requested Followup */
-      requested_followup: string;
-      /**
-       * Source Refs
-       * @default []
-       */
-      source_refs?: string[];
-      /** Summary */
-      summary: string;
-      /** Title */
-      title: string;
-    };
-    /**
-     * HandoffStatus
-     * @description Spec 004 §3, Spec 003 §5, ADR 004 D03.
-     * @enum {string}
-     */
-    HandoffStatus: "pending" | "waiting_access" | "succeeded" | "failed";
-    /** HandoffView */
-    HandoffView: {
-      /** Handoff Id */
-      handoff_id: string;
-      /** Proposal Id */
-      proposal_id: string;
-      /** Proposal Revision */
-      proposal_revision: number;
-      /** Reason */
-      reason?: string | null;
-      /** Receipt Ref */
-      receipt_ref?: string | null;
-      status: components["schemas"]["HandoffStatus"];
-      /** Task Ref */
-      task_ref?: string | null;
-      /** Version */
-      version: number;
     };
     /** HeadlineView */
     HeadlineView: {
@@ -868,7 +891,7 @@ export interface components {
     };
     /** TaskDetailView */
     TaskDetailView: {
-      canonical_payload: components["schemas"]["HandoffPayload"] | null;
+      canonical_payload: components["schemas"]["EffectPayload"] | null;
       /** Proposal Id */
       proposal_id: string | null;
       /** Proposal Revision */
@@ -1314,10 +1337,10 @@ export interface operations {
     };
   };
   /**
-   * Get Handoff
-   * @description Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.
+   * Get Effect
+   * @description Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận.
    */
-  get_handoff: {
+  get_effect: {
     parameters: {
       query: {
         revision: number;
@@ -1333,7 +1356,7 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
-          "application/json": components["schemas"]["HandoffView"];
+          "application/json": components["schemas"]["EffectView"];
         };
       };
       /** @description Unauthorized */

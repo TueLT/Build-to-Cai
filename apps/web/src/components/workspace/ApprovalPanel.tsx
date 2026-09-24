@@ -3,12 +3,12 @@ import {
   ApiError,
   DecisionChoice,
   DecisionReceipt,
-  HandoffPayload,
-  HandoffView,
+  EffectPayload,
+  EffectView,
   POLL_INTERVAL_MS,
   POLL_MAX_ATTEMPTS,
   getApproval,
-  getHandoff,
+  getEffect,
   postDecision,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
@@ -64,7 +64,7 @@ function formatDateTime(value: string): string {
 /**
  * Màn duyệt: hiển thị **canonical payload đầy đủ** (đúng nội dung effect sẽ chạy, không phải tóm tắt)
  * rồi ghi quyết định kèm proposal_revision + expected_version. Sau khi duyệt, theo dõi
- * `GET /approvals/{id}/handoff?revision=` vì "approved" chưa có nghĩa là đã chuyển việc xong.
+ * `GET /approvals/{id}/effect?revision=` vì "approved" chưa có nghĩa là đã chuyển việc xong.
  */
 export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUser, onClose, onAccepted }) => {
   const approval = useApiResource(
@@ -79,7 +79,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const [commentError, setCommentError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<DecisionReceipt | null>(null);
 
-  const [handoff, setHandoff] = useState<HandoffView | null>(null);
+  const [handoff, setHandoff] = useState<EffectView | null>(null);
   const [handoffError, setHandoffError] = useState<ApiError | null>(null);
   const [handoffPolling, setHandoffPolling] = useState(false);
   const [handoffExhausted, setHandoffExhausted] = useState(false);
@@ -131,7 +131,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
     const run = async () => {
       try {
-        const result = await getHandoff(proposalId, view.revision, {
+        const result = await getEffect(proposalId, view.revision, {
           devUser,
           signal: controller.signal,
         });
@@ -197,7 +197,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           {approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
 
           {view && (() => {
-            const payload = view.canonical_payload as unknown as HandoffPayload;
+            const payload = view.canonical_payload as unknown as EffectPayload;
             const observations = payload.observations ?? [];
             const hypotheses = payload.hypotheses ?? [];
             const limitations = payload.limitations ?? [];

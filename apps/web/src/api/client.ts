@@ -36,9 +36,9 @@ export type ProposalStatus = Schemas['ProposalStatus'];
 export type DecisionChoice = Schemas['DecisionChoice'];
 export type DecisionCommand = Schemas['DecisionCommand'];
 export type DecisionReceipt = Schemas['DecisionReceipt'];
-export type HandoffView = Schemas['HandoffView'];
-export type HandoffStatus = Schemas['HandoffStatus'];
-export type HandoffPayload = Schemas['HandoffPayload'];
+export type EffectView = Schemas['EffectView'];
+export type EffectStatus = Schemas['EffectStatus'];
+export type EffectPayload = Schemas['EffectPayload'];
 export type Observation = Schemas['Observation'];
 export type Hypothesis = Schemas['Hypothesis'];
 export type NotificationView = Schemas['NotificationView'];
@@ -294,7 +294,7 @@ export function getRun(runId: string, options: CallOptions): Promise<RunView> {
   return request<RunView>(`/runs/${encodeURIComponent(runId)}`, options);
 }
 
-// --- Approvals / handoff ---
+// --- Approvals / effect ---
 
 export function getApproval(proposalId: string, options: CallOptions): Promise<ApprovalView> {
   return request<ApprovalView>(`/approvals/${encodeURIComponent(proposalId)}`, options);
@@ -313,12 +313,12 @@ export function postDecision(
   });
 }
 
-export function getHandoff(
+export function getEffect(
   proposalId: string,
   revision: number,
   options: CallOptions
-): Promise<HandoffView> {
-  return request<HandoffView>(`/approvals/${encodeURIComponent(proposalId)}/handoff`, {
+): Promise<EffectView> {
+  return request<EffectView>(`/approvals/${encodeURIComponent(proposalId)}/effect`, {
     ...options,
     query: { revision },
   });

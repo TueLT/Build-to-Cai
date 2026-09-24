@@ -15,7 +15,7 @@ from api.main import create_app
 from domain.canonical import content_digest, proposal_content_digest
 from governance.auth.policy import load_policy
 from governance.auth.repository import FilePolicyRepository
-from harness.runtime.types import HandoffPayload, Observation
+from harness.runtime.types import EffectPayload, Observation
 from integrations.fixtures import _source_ref
 from persistence.schema import assignments, effects, notifications, proposals, receipts, runs, tasks
 from task_services.platform import PlatformServices
@@ -47,9 +47,9 @@ def evidence_case(engine, tmp_path, monkeypatch):
         services.identities.ensure_principal(org_id=org, principal_id=principal, kind=kind, display_name=principal)
     scope = services.identities.create_scope(org_id=org, initiator_user_id=ops, agent_id=agent, entries=[])
     run, proposal, effect, task, notification = [f'{prefix}_{uuid4().hex}' for prefix in ('run', 'proposal', 'effect', 'task', 'ntf')]
-    payload = HandoffPayload(title='Fixture approved task', summary='Fixture approved summary',
+    payload = EffectPayload(title='Fixture approved task', summary='Fixture approved summary',
         observations=[Observation(statement='Fixture observation', source_refs=[refs[0].source_id])],
-        requested_followup='Fixture approved follow-up', assignee_user_id=hr,
+        requested_followup='Fixture approved follow-up',
         source_refs=[ref.source_id for ref in refs]).model_dump(mode='json')
     with engine.begin() as conn:
         conn.execute(insert(runs).values(run_id=run, org_id=org, initiator_id=ops, agent_id=agent,
@@ -61,7 +61,7 @@ def evidence_case(engine, tmp_path, monkeypatch):
         conn.execute(insert(effects).values(effect_key=effect, org_id=org, proposal_id=proposal,
             proposal_revision=1, requester_id=ops, run_id=run, payload_digest=content_digest(payload), status='succeeded'))
         conn.execute(insert(tasks).values(task_id=task, org_id=org, requester_id=ops, assignee_ref=hr,
-            objective=payload['title'], result_payload={'handoff_payload':payload}, status='open'))
+            objective=payload['title'], result_payload={'effect_payload':payload}, status='open'))
         conn.execute(insert(notifications).values(notification_id=notification, org_id=org, recipient_id=hr,
             sequence=1, kind='task.assigned', target_ref=task, summary=payload['title'], source_effect_key=effect))
         conn.execute(insert(receipts).values(effect_key=effect, org_id=org, proposal_id=proposal,
@@ -120,7 +120,7 @@ def test_source_endpoint_checks_exact_hash_and_returns_real_fixture_rows(evidenc
 def test_mutated_task_copy_is_not_presented_as_approved(evidence_case, engine):
     c = evidence_case
     with engine.begin() as conn:
-        conn.execute(update(tasks).where(tasks.c.task_id == c['task']).values(result_payload={'handoff_payload':{**c['payload'],'summary':'unapproved'}}))
+        conn.execute(update(tasks).where(tasks.c.task_id == c['task']).values(result_payload={'effect_payload':{**c['payload'],'summary':'unapproved'}}))
     response = c['client'].get(f"/api/v1/tasks/{c['task']}/detail", headers={'X-Dev-User':c['hr']})
     assert response.status_code == 409
     assert 'unapproved' not in response.text

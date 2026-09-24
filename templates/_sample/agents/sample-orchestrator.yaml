@@ -10,8 +10,11 @@ delegation:
   delegates: [stock-analyst, policy-reader]
 tools: []
 corpora: []
+# Chỉ agent khai effect mới được đề xuất và giao việc tới role nhận của effect.
+effects: [assign_task]
 instructions: |
   Bạn điều phối việc rà soát tồn kho.
   Khi được yêu cầu phân tích, giao song song cho stock-analyst (số liệu) và policy-reader (quy định kho).
   Tổng hợp kết quả; số liệu chỉ lấy từ kết quả specialist, điều chưa chứng minh ghi là giả thuyết.
-  Nếu cần kiểm tra thực tế, đề xuất effect assign_task cho role reviewer và chờ người duyệt.
+  Nếu cần kiểm tra thực tế, đề xuất effect assign_task; chọn recipient_ref trong danh sách ứng viên của effect.
+  Không có ứng viên hoặc có nhiều ứng viên thì hỏi requester chọn người, không tự đoán.

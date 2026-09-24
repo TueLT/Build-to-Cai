@@ -1,15 +1,16 @@
 """Platform rule S2 (Spec 009 §4, O5): owner luôn truy cập item của chính mình.
 
 Item "của mình" là conversation, request, notification, routine của principal, approval mà
-principal là người duyệt và trạng thái handoff/effect của run do principal khởi tạo. Các resource
+principal là người duyệt, trạng thái effect của run do principal khởi tạo và task được giao cho
+principal (assignee là owner của task để đọc; phase sau cả gửi kết quả). Các resource
 này mang ID của owner (quy ước `resource_id = principal_id`, xem `task_services.platform`), nên
 rule được vật chất hóa thành grant theo principal lúc load policy (S8): evaluator giữ nguyên ngữ
 nghĩa khớp chính xác, fail-closed. Membership của record (created_by, approver_ref, recipient...)
 vẫn do PlatformServices kiểm; grant này không mở item của người khác.
 
 Chỉ áp dụng cho org dùng Template; org legacy vẫn khai grant self trong file policy.
-`task.read` trên việc được giao cho mình KHÔNG nằm trong rule (S2 chưa liệt kê task); Template
-vẫn khai `task.read: self` theo role.
+`task.read` theo quy ước resource_id = assignee_ref (`task_services.platform`), nên grant owner
+chỉ mở task giao cho chính principal; task của người khác vẫn cần grant theo role.
 """
 
 from governance.auth.actions import ACTION_REGISTRY, Action
@@ -29,7 +30,8 @@ OWNER_ACTIONS: tuple[Action, ...] = (
     Action.ROUTINE_TRIGGER,
     Action.APPROVAL_READ,
     Action.APPROVAL_DECIDE,
-    Action.HANDOFF_READ,
+    Action.EFFECT_READ,
+    Action.TASK_READ,
 )
 
 OWNER_GRANT_PREFIX = "platform:owner"

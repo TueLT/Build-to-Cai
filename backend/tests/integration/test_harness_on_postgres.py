@@ -1,4 +1,4 @@
-"""Hero flow của harness chạy trên PostgreSQL: store thật + PostgresSaver + HandoffPort thật.
+"""Hero flow của harness chạy trên PostgreSQL: store thật + PostgresSaver + EffectPort thật.
 
 Model/metrics/knowledge vẫn là fake (FIXTURE) của test unit; chỉ persistence là thật.
 Binding gate là gate thật của governance, đọc proposal/payload từ PostgreSQL.
@@ -17,12 +17,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 import test_harness_topology as topo  # noqa: E402
 
 from domain.canonical import content_digest, proposal_content_digest  # noqa: E402
-from governance.approvals.handoff_gates import GateOutcome, binding_gate  # noqa: E402
+from governance.approvals.effect_gates import GateOutcome, binding_gate  # noqa: E402
 from governance.approvals.records import DispatchIntent  # noqa: E402
 from harness.runtime.types import DecisionInput  # noqa: E402
 from persistence.approvals import PgApprovalStore, PgProposalRecorder  # noqa: E402
 from persistence.checkpoint import postgres_checkpointer  # noqa: E402
-from persistence.handoff import GateVerdict, PgHandoffPort  # noqa: E402
+from persistence.effect import GateVerdict, PgEffectPort  # noqa: E402
 from persistence.harness_stores import PgAssignmentStore, PgRunStore  # noqa: E402
 from persistence.schema import (  # noqa: E402
     conversations,
@@ -118,7 +118,7 @@ def binding_only_gates(approvals: PgApprovalStore):
 def pg_harness(engine, checkpointer):
     approvals = PgApprovalStore(engine)
     return topo.make_harness(
-        handoff=PgHandoffPort(engine, gates=binding_only_gates(approvals)),
+        effect=PgEffectPort(engine, gates=binding_only_gates(approvals)),
         runs=PgRunStore(engine),
         assignments=PgAssignmentStore(engine),
         proposals=PgProposalRecorder(approvals, approval_ttl=TEST_APPROVAL_TTL),
@@ -154,7 +154,7 @@ def test_hero_flow_persists_and_resumes_in_a_fresh_process(engine, checkpointer)
     done = fresh.coordinator.decide(parent.run_id, approve)
     again = fresh.coordinator.decide(parent.run_id, approve)
 
-    assert done.status == "succeeded" and done.output["handoff"] == "transferred"
+    assert done.status == "succeeded" and done.output["effect"] == "applied"
     assert again == done
     with engine.connect() as conn:
         hr_tasks = conn.execute(
@@ -169,7 +169,7 @@ def test_resume_without_governance_decision_creates_no_hr_task(engine, checkpoin
 
     done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
 
-    assert done.status == "failed" and done.failure["code"] == "handoff_not_succeeded"
+    assert done.status == "failed" and done.failure["code"] == "effect_not_succeeded"
     with engine.connect() as conn:
         effect = conn.execute(select(effects).where(effects.c.run_id == parent.run_id)).one()
         receipt_count = conn.execute(
@@ -179,7 +179,7 @@ def test_resume_without_governance_decision_creates_no_hr_task(engine, checkpoin
     assert receipt_count == 0  # không có task/notification HR nào được commit
 
 
-def test_reject_persists_without_handoff(engine, checkpointer):
+def test_reject_persists_without_effect(engine, checkpointer):
     h = pg_harness(engine, checkpointer)
     parent = topo.run_to_approval(h)
     store = PgApprovalStore(engine)
@@ -187,12 +187,12 @@ def test_reject_persists_without_handoff(engine, checkpointer):
     store.append_decision(parent.org_id, proposal.proposal_id, 1, parent.initiator_id,
                           'reject', proposal.version)
     done = h.coordinator.decide(parent.run_id, DecisionInput(choice='reject', proposal_revision=1))
-    assert done.status == 'succeeded' and done.output['handoff'] == 'not_transferred'
+    assert done.status == 'succeeded' and done.output['effect'] == 'not_applied'
     with engine.connect() as conn:
         assert conn.execute(select(effects).where(effects.c.run_id == parent.run_id)).first() is None
 
 
-def test_revise_requires_new_approval_before_handoff(engine, checkpointer):
+def test_revise_requires_new_approval_before_effect(engine, checkpointer):
     from persistence.schema import notifications
     h = pg_harness(engine, checkpointer)
     parent = topo.run_to_approval(h)
@@ -212,7 +212,7 @@ def test_revise_requires_new_approval_before_handoff(engine, checkpointer):
     approve_in_governance(engine, revised)
     fresh = pg_harness(engine, checkpointer)
     done = fresh.coordinator.decide(parent.run_id, DecisionInput(choice='approve', proposal_revision=2))
-    assert done.status == 'succeeded' and done.output['handoff'] == 'transferred'
+    assert done.status == 'succeeded' and done.output['effect'] == 'applied'
     with engine.connect() as conn:
         effect = conn.execute(select(effects).where(effects.c.run_id == parent.run_id)).one()
         assert effect.proposal_revision == 2

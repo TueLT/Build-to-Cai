@@ -16,18 +16,18 @@ roles:
       - {action: task.create, resource: role:ops-lead}
       - {action: notification.create, resource: role:ops-lead}
       - {action: task.create, resource: role:field-tech}
+      - {action: notification.create, resource: role:field-tech}
 
   - role_id: ops-lead
     title: Trưởng nhóm vận hành
     responsibilities: Nhận và phân công việc khắc phục sau điều tra
     reports_to: desk-manager
+    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
     permissions:
-      - {action: task.read, resource: self}
       - {action: source.read, resource: corpus:service-handbook}
 
   - role_id: field-tech
     title: Kỹ thuật viên hiện trường
     responsibilities: Kiểm tra thiết bị tại chỗ khi agent hoặc quản lý giao việc
     reports_to: ops-lead
-    permissions:
-      - {action: task.read, resource: self}
+    permissions: []

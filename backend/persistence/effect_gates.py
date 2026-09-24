@@ -1,9 +1,11 @@
-"""Nối 3 gate CreateHRHandoff (Spec 005 §5) với policy và dữ liệu thật.
+"""Nối 3 gate của effect (Spec 005 §5, Spec 009 §5) với policy và dữ liệu thật.
 
 Quy ước resource (đề xuất, cần chốt cùng registry ở T04):
 - Quyền tạo việc cho người nhận: `task.create` và `notification.create` trên resource mang ID
   của người nhận, nghĩa là "được giao việc cho người này".
-- Nội dung HR phải đọc được: task vừa tạo và mọi source được trích dẫn trong payload.
+- Người nhận phải đọc được nội dung: task vừa tạo và mọi source được trích dẫn trong payload.
+- Org Template: gate recipient còn kiểm người nhận vẫn giữ `recipient_role` của effect và vẫn
+  khả dụng lúc thực thi (member có thể đổi sau khi proposal được duyệt).
 """
 
 from collections.abc import Callable
@@ -12,7 +14,7 @@ from datetime import UTC, datetime
 from sqlalchemy import Engine
 
 from domain.canonical import content_digest, proposal_content_digest
-from governance.approvals.handoff_gates import AccessRequirement, GateOutcome, evaluate_hr_handoff_gates
+from governance.approvals.effect_gates import AccessRequirement, GateOutcome, GateReason, evaluate_effect_gates
 from governance.approvals.records import DispatchIntent
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
@@ -20,12 +22,13 @@ from governance.auth.evaluator import PolicyEvaluator
 from governance.ports import PolicyRepository
 from persistence.audit import AuditedAuthorizer
 from persistence.approvals import PgApprovalStore
-from persistence.handoff import GateVerdict, HandoffContext
+from persistence.effect import EffectContext, GateVerdict
 from persistence.identity import PgContextResolver
+from template.effects import recipient_eligible
 
 
-class PolicyHandoffGates:
-    """Callable dùng làm `gates` cho PgHandoffPort."""
+class PolicyEffectGates:
+    """Callable dùng làm `gates` cho PgEffectPort."""
 
     def __init__(
         self,
@@ -35,13 +38,15 @@ class PolicyHandoffGates:
         approvals: PgApprovalStore | None = None,
         resolver: PgContextResolver | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        eligibility: Callable[..., bool | None] = recipient_eligible,
     ) -> None:
         self._policies = policies
         self._approvals = approvals or PgApprovalStore(engine)
         self._resolver = resolver or PgContextResolver(engine)
         self._clock = clock
+        self._eligibility = eligibility
 
-    def __call__(self, conn, ctx: HandoffContext) -> GateVerdict:
+    def __call__(self, conn, ctx: EffectContext) -> GateVerdict:
         request = ctx.request
         proposal = self._approvals.get_proposal(ctx.org_id, request.proposal_id, request.proposal_revision)
         if proposal is None:
@@ -73,7 +78,7 @@ class PolicyHandoffGates:
             recipient_ref=request.recipient_ref,
         )
         target = _ref(ctx.org_id, ResourceType.TASK, request.recipient_ref)
-        result = evaluate_hr_handoff_gates(
+        result = evaluate_effect_gates(
             authorizer,
             proposal=proposal,
             intent=intent,
@@ -99,6 +104,9 @@ class PolicyHandoffGates:
                     _ref(ctx.org_id, ResourceType.SOURCE, source_id))
                 if not decision.allowed:
                     return GateVerdict(passed=False, status="waiting_access", reason="caller_source_access_missing")
+            # Gate recipient của org Template: vẫn giữ recipient_role và vẫn khả dụng lúc thực thi.
+            if self._eligibility(conn, request.run_id, request.effect_type, request.recipient_ref) is False:
+                return GateVerdict(passed=False, status="waiting_access", reason=GateReason.RECIPIENT_NOT_ELIGIBLE.value)
             return GateVerdict(passed=True)
         status = "failed" if result.outcome is GateOutcome.BINDING_FAILED else "waiting_access"
         return GateVerdict(passed=False, status=status, reason=result.reason.value)

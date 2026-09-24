@@ -3,8 +3,8 @@
 from typing import Protocol
 
 from harness.runtime.types import (
-    HandoffReceipt,
-    HandoffRequest,
+    EffectReceipt,
+    EffectRequest,
     KnowledgeQuery,
     KnowledgeResult,
     MetricQuery,
@@ -32,11 +32,11 @@ class KnowledgePort(Protocol):
     def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult: ...
 
 
-class HandoffPort(Protocol):
-    """CreateHRHandoff; bắt buộc idempotent theo effect_key.
+class EffectPort(Protocol):
+    """Áp dụng effect đã duyệt (task + notification cho người nhận); idempotent theo effect_key.
 
     Cùng effect_key phải trả lại receipt đã commit, không tạo task/notification
-    thứ hai. Ba gate binding/caller/recipient (Spec 003 §5) thuộc adapter.
+    thứ hai. Ba gate binding/caller/recipient (Spec 003 §5, Spec 009 §5) thuộc adapter.
     """
 
-    def create_hr_handoff(self, request: HandoffRequest) -> HandoffReceipt: ...
+    def apply(self, request: EffectRequest) -> EffectReceipt: ...

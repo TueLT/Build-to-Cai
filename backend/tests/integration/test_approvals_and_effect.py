@@ -6,16 +6,16 @@ import pytest
 from sqlalchemy import func, insert, select
 
 from domain.canonical import content_digest, proposal_content_digest
-from governance.approvals.handoff_gates import binding_gate
+from governance.approvals.effect_gates import binding_gate
 from governance.approvals.records import DispatchIntent, ProposalStatus
-from harness.runtime.types import HandoffPayload, HandoffRequest
+from harness.runtime.types import EffectPayload, EffectRequest
 from persistence.approvals import ApprovalConflict, PgApprovalStore
-from persistence.handoff import GateVerdict, PgHandoffPort
+from persistence.effect import GateVerdict, PgEffectPort
 from persistence.schema import execution_scopes, notifications, outbox_events, principals, proposals, receipts, runs, tasks
 
 NOW = datetime.now(UTC)
-PAYLOAD = HandoffPayload(
-    title="Chuyển việc nhân lực", summary="tóm tắt", requested_followup="xem xét", assignee_user_id="user-hr"
+PAYLOAD = EffectPayload(
+    title="Chuyển việc nhân lực", summary="tóm tắt", requested_followup="xem xét"
 )
 
 
@@ -114,9 +114,10 @@ def test_new_revision_supersedes_pending_one(engine, org, run_id, people):
         store.load_approved_payload(org, first.payload_ref)
 
 
-def handoff_request(run_id, people):
-    return HandoffRequest(
+def effect_request(run_id, people):
+    return EffectRequest(
         effect_key=f"{run_id}:proposal:r1:create_hr_handoff",
+        effect_type="create_hr_handoff",
         proposal_id=f"{run_id}:proposal",
         proposal_revision=1,
         run_id=run_id,
@@ -138,11 +139,11 @@ def always(conn, ctx):
     return GateVerdict(passed=True)
 
 
-def test_handoff_commits_everything_once(engine, org, run_id, people):
+def test_effect_commits_everything_once(engine, org, run_id, people):
     make_proposal(PgApprovalStore(engine), org, run_id, people)
-    port = PgHandoffPort(engine, gates=always)
-    first = port.create_hr_handoff(handoff_request(run_id, people))
-    again = port.create_hr_handoff(handoff_request(run_id, people))
+    port = PgEffectPort(engine, gates=always)
+    first = port.apply(effect_request(run_id, people))
+    again = port.apply(effect_request(run_id, people))
 
     assert first.status == "succeeded" and again == first
     assert counts(engine, org) == (1, 2, 1)  # một approval notification + một HR notification
@@ -151,18 +152,18 @@ def test_handoff_commits_everything_once(engine, org, run_id, people):
             conn.execute(select(outbox_events.c.event_type).where(outbox_events.c.org_id == org)).scalars()
         )
         task = conn.execute(select(tasks).where(tasks.c.task_id == first.task_ref)).one()
-    assert types == ["approval.requested", "handoff.status_changed", "notification.created", "notification.created", "task.created"]
+    assert types == ["approval.requested", "effect.status_changed", "notification.created", "notification.created", "task.created"]
     assert task.status == "open" and task.assignee_ref == people["hr"]  # task HR giữ open (P01.4)
 
 
-def test_concurrent_handoffs_create_one_task(engine, org, run_id, people):
+def test_concurrent_effects_create_one_task(engine, org, run_id, people):
     make_proposal(PgApprovalStore(engine), org, run_id, people)
-    port = PgHandoffPort(engine, gates=always)
+    port = PgEffectPort(engine, gates=always)
     results, barrier = [], threading.Barrier(6)
 
     def call():
         barrier.wait()
-        results.append(port.create_hr_handoff(handoff_request(run_id, people)))
+        results.append(port.apply(effect_request(run_id, people)))
 
     threads = [threading.Thread(target=call) for _ in range(6)]
     for thread in threads:
@@ -181,26 +182,26 @@ def test_gate_failure_creates_nothing_then_succeeds_after_access_granted(engine,
     def gates(conn, ctx):
         return GateVerdict(passed=access["granted"], reason="recipient_access_missing")
 
-    port = PgHandoffPort(engine, gates=gates)
-    blocked = port.create_hr_handoff(handoff_request(run_id, people))
+    port = PgEffectPort(engine, gates=gates)
+    blocked = port.apply(effect_request(run_id, people))
     assert blocked.status == "waiting_access" and blocked.task_ref is None
     assert counts(engine, org) == (0, 1, 0)  # chỉ notification cho approver, chưa có HR effect
 
     access["granted"] = True
-    done = port.create_hr_handoff(handoff_request(run_id, people))
-    assert done.status == "succeeded" and done.handoff_id == blocked.handoff_id
+    done = port.apply(effect_request(run_id, people))
+    assert done.status == "succeeded" and done.effect_id == blocked.effect_id
     assert counts(engine, org) == (1, 2, 1)
 
 
-def test_handoff_rolls_back_when_gate_raises(engine, org, run_id, people):
+def test_effect_rolls_back_when_gate_raises(engine, org, run_id, people):
     make_proposal(PgApprovalStore(engine), org, run_id, people)
 
     def exploding(conn, ctx):
         raise RuntimeError("policy repository down")
 
-    port = PgHandoffPort(engine, gates=exploding)
+    port = PgEffectPort(engine, gates=exploding)
     with pytest.raises(RuntimeError):
-        port.create_hr_handoff(handoff_request(run_id, people))
+        port.apply(effect_request(run_id, people))
     assert counts(engine, org) == (0, 1, 0)
 
 

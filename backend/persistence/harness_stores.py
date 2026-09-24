@@ -6,6 +6,7 @@ from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
+from harness.runtime.messages import platform_message
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
@@ -89,10 +90,13 @@ class PgRunStore:
             return
         if row.status == "succeeded":
             body = output.get("summary")
-            if output.get("handoff") == "transferred":
-                body = "Đã chuyển việc và gửi thông báo cho người nhận."
-            elif output.get("handoff") == "not_transferred":
-                body = "Đã ghi nhận từ chối. Không chuyển việc."
+            # Kết quả effect là key trung tính; văn bản lấy từ catalog thông báo (Spec 009 §5).
+            if output.get("effect") == "applied":
+                body = platform_message("effect.applied")
+            elif output.get("effect") == "not_applied" and output.get("reason") == "rejected":
+                body = platform_message("effect.rejected")
+            elif output.get("effect") == "not_applied":
+                body = None  # lý do (vd thiếu evidence) nằm trong limitation của report bên dưới
             report = output.get("report")
             if report:
                 parts = [body] if body else []

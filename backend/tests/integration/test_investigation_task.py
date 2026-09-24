@@ -35,8 +35,8 @@ class ScriptedModel:
         return self.outcomes.pop(0)
 
 
-class NoHandoff:
-    def create_hr_handoff(self, request):
+class NoEffect:
+    def apply(self, request):
         raise AssertionError("task điều tra không tạo handoff HR")
 
 
@@ -73,7 +73,7 @@ def work(engine, database_url, tmp_path, monkeypatch):
         def worker(model):
             with postgres_checkpointer(database_url) as saver:
                 coordinator = Coordinator(coordinator_agent_id=agent,
-                    coordinator_graph=build_coordinator_graph(model=model, handoff=NoHandoff(), checkpointer=saver),
+                    coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
                     specialist_graphs={}, runs=PgRunStore(engine), assignments=PgAssignmentStore(engine),
                     task_sink=PgInvestigationTaskSink(engine))
                 yield Worker(engine, services=services, policies=policies,

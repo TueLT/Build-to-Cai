@@ -52,7 +52,7 @@ EVENT_ACCESS: dict[str, EventAccess] = {
     "assignment.completed": EventAccess("conversation"),
     "approval.requested": EventAccess("user", (Action.APPROVAL_READ, ResourceType.APPROVAL)),
     "approval.decided": EventAccess("user", (Action.APPROVAL_READ, ResourceType.APPROVAL)),
-    "handoff.status_changed": EventAccess("user", (Action.HANDOFF_READ, ResourceType.HANDOFF)),
+    "effect.status_changed": EventAccess("user", (Action.EFFECT_READ, ResourceType.EFFECT)),
     "task.created": EventAccess("user", (Action.TASK_READ, ResourceType.TASK)),
     "task.status_changed": EventAccess("user", (Action.TASK_READ, ResourceType.TASK)),
     "notification.created": EventAccess("user"),

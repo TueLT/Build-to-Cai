@@ -5,7 +5,7 @@ Field theo contract logic Spec 003/004/006 (v0.2). Đây chưa phải schema API
 """
 
 from datetime import date, datetime
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -82,7 +82,7 @@ class KnowledgeResult(_Model):
     limitations: list[str] = []
 
 
-# --- Report và nội dung chuyển HR (Spec 006 §5) ---
+# --- Report và nội dung effect (Spec 006 §5, Spec 009 §5) ---
 
 
 class Observation(_Model):
@@ -111,32 +111,50 @@ class Report(_Model):
     source_refs: list[str] = []
 
 
-class HandoffPayload(_Model):
+# Giá trị field riêng của effect: scalar JSON, validate theo `payload_schema` của Template.
+EffectFieldValue = str | int | float | bool
+
+
+class EffectPayload(_Model):
+    """Nội dung effect "gửi task/notification tới role" (Spec 009 §5).
+
+    Phần chung của platform: title/summary của task, claim kèm nguồn (checks.py kiểm cite) và
+    việc cần làm. `fields` là field riêng của effect type; nội dung task
+    `{title, summary, **fields}` được validate theo `payload_schema` trong `effects.yaml`.
+    Người nhận nằm ở `recipient_ref` của proposal, không nằm trong payload.
+    """
+
     title: str
     summary: str
     observations: list[Observation] = []
     hypotheses: list[Hypothesis] = []
     limitations: list[str] = []
-    requested_followup: str
+    requested_followup: str = ""
     source_refs: list[str] = []
-    assignee_user_id: str
+    fields: dict[str, EffectFieldValue] = {}
+
+
+# effect_type theo catalog của Template (`effects.yaml`); validate ở harness, không bằng Literal.
+EffectTypeRef = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class ProposalDraft(_Model):
     """Nội dung model đề xuất; revision/ID do harness gán, không do model khai."""
 
-    action: Literal["create_hr_handoff"]
+    action: EffectTypeRef
     recipient_ref: str
-    payload: HandoffPayload
+    payload: EffectPayload
 
 
 class Proposal(_Model):
     proposal_id: str
     run_id: str
     revision: int
-    action: Literal["create_hr_handoff"]
+    action: EffectTypeRef
     recipient_ref: str
-    payload: HandoffPayload
+    # Ứng viên người nhận platform đã giải từ role lúc đề xuất (Spec 009 §4); rỗng với org legacy.
+    candidates: list[str] = []
+    payload: EffectPayload
 
 
 class DecisionInput(_Model):
@@ -151,21 +169,23 @@ class DecisionInput(_Model):
         return self
 
 
-class HandoffRequest(_Model):
-    """Dữ liệu cho command CreateHRHandoff (Spec 004 §4)."""
+class EffectRequest(_Model):
+    """Dữ liệu cho command áp dụng effect (Spec 004 §4, Spec 009 §5)."""
 
     effect_key: str
+    effect_type: EffectTypeRef
     proposal_id: str
     proposal_revision: int
     run_id: str
     source_task_id: str | None
     recipient_ref: str
-    payload: HandoffPayload
+    payload: EffectPayload
 
 
-class HandoffReceipt(_Model):
+class EffectReceipt(_Model):
     effect_key: str
-    handoff_id: str
+    # DB giữ cột `effects.handoff_id` (S6); code/API gọi là effect_id.
+    effect_id: str
     status: Literal["pending", "waiting_access", "succeeded", "failed"]
     task_ref: str | None = None
 
@@ -286,7 +306,21 @@ class MemberCard(_Model):
     role_ids: list[str] = []
     reports_to: str | None = None
     availability: Literal["available", "unavailable"]
-    relations: list[Literal["requester", "approver", "delegate"]]
+    relations: list[Literal["requester", "approver", "delegate", "effect_candidate"]]
+
+
+class EffectOption(_Model):
+    """Effect mà agent được bind trong Template, kèm ứng viên người nhận đã giải từ role.
+
+    Agent chỉ chọn `recipient_ref` trong `candidates`; 0 hoặc từ 2 ứng viên trở lên thì hỏi
+    requester (ADR 009 §3). Dữ liệu tham khảo, không cấp quyền.
+    """
+
+    effect_type: str
+    description: str = ""
+    recipient_role: str
+    payload_schema: dict[str, Any]
+    candidates: list[MemberCard] = []
 
 
 class ModelContext(_Model):
@@ -306,3 +340,5 @@ class ModelContext(_Model):
     feedback: str | None = None
     # Chỉ org dùng Template; Context Builder (MemberContextModel) thêm trước model call.
     members: list[MemberCard] = []
+    # Chỉ org dùng Template và agent có effect được bind (Spec 009 §5).
+    effects: list[EffectOption] = []

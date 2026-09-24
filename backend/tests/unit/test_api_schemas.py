@@ -18,14 +18,14 @@ from api.schemas.configuration import (
 )
 from api.schemas.enums import (
     DecisionChoice,
-    HandoffStatus,
+    EffectStatus,
     OutcomeKind,
     ProposalStatus,
     RunStatus,
     TaskStatus,
     WaitReason,
 )
-from api.schemas.views import AcceptedRequest, HandoffView, Message, RunView
+from api.schemas.views import AcceptedRequest, EffectView, Message, RunView
 
 VALID_COMMANDS = [
     (CreateConversationCommand, {"target_agent_id": "agt_1"}),
@@ -97,7 +97,7 @@ def test_post_message_has_no_client_message_id_or_intent():
         ),
         (WaitReason, ["approval", "access", "input"]),
         (TaskStatus, ["open", "in_progress", "waiting", "completed", "failed", "cancelled"]),
-        (HandoffStatus, ["pending", "waiting_access", "succeeded", "failed"]),
+        (EffectStatus, ["pending", "waiting_access", "succeeded", "failed"]),
         (DecisionChoice, ["approve", "reject", "revise"]),
         (ProposalStatus, ["pending", "approved", "rejected", "superseded"]),
         (OutcomeKind, ["tool_request", "delegate", "human_request", "final", "failure"]),
@@ -129,17 +129,17 @@ def test_revise_requires_feedback():
     assert DecisionCommand.model_validate({**base, "comment": "sửa số liệu"}).comment
 
 
-def test_handoff_status_rejects_unknown_value():
+def test_effect_status_rejects_unknown_value():
     body = {
-        "handoff_id": "h1",
+        "effect_id": "h1",
         "proposal_id": "p1",
         "proposal_revision": 1,
         "status": "waiting_access",
         "version": 1,
     }
-    HandoffView.model_validate(body)
+    EffectView.model_validate(body)
     with pytest.raises(ValidationError):
-        HandoffView.model_validate({**body, "status": "delivered"})
+        EffectView.model_validate({**body, "status": "delivered"})
 
 
 def test_run_wait_reason_only_with_waiting_human():

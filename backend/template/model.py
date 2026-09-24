@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from agents.catalog import TOOL_IDS
+from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
 from harness.runtime.types import KnowledgeResult, MetricsResult
 
@@ -75,6 +76,8 @@ class AgentMember(_Model):
     delegation: Delegation
     tools: tuple[ToolId, ...] = ()
     corpora: tuple[Slug, ...] = ()
+    # Effect agent được phép đề xuất (Spec 009 §5); chỉ agent này có quyền giao việc tới role nhận.
+    effects: tuple[EffectType, ...] = ()
     instructions: NonEmpty
 
 
@@ -187,8 +190,17 @@ class Trigger(_Model):
         return value
 
 
+# Nội dung task luôn có title + summary (bảng tasks, notification); field khác tùy effect.
+TASK_CONTENT_FIELDS = ("title", "summary")
+
+
 class Effect(_Model):
-    """Effect 'gửi task/notification tới role'; payload_schema là JSON Schema object của nội dung."""
+    """Effect 'gửi task/notification tới role'.
+
+    `payload_schema` là JSON Schema (tập con, xem `domain.payload_schema`) của nội dung task
+    `{title, summary, **fields}`. `requires_approval` giữ cho tương thích về sau; hiện validate
+    từ chối `false` (ADR 009: phê duyệt trước mọi effect).
+    """
 
     effect_type: EffectType
     recipient_role: Slug
@@ -199,8 +211,15 @@ class Effect(_Model):
     @field_validator("payload_schema")
     @classmethod
     def _object_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
-        if value.get("type") != "object" or not isinstance(value.get("properties", {}), dict):
-            raise ValueError("payload_schema phải là JSON Schema type=object")
+        issues = schema_issues(value)
+        properties = value.get("properties", {}) if isinstance(value, dict) else {}
+        required = value.get("required", []) if isinstance(value, dict) else []
+        for name in TASK_CONTENT_FIELDS:
+            field = properties.get(name) if isinstance(properties, dict) else None
+            if not isinstance(field, dict) or field.get("type") != "string" or name not in required:
+                issues.append(f"phải khai '{name}' kiểu string và nằm trong required (nội dung task)")
+        if issues:
+            raise ValueError("payload_schema: " + "; ".join(issues))
         return value
 
 

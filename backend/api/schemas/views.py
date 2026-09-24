@@ -15,7 +15,7 @@ from api.schemas.common import (
 )
 from api.schemas.enums import (
     DecisionChoice,
-    HandoffStatus,
+    EffectStatus,
     ProposalStatus,
     RunStatus,
     SourceProvider,
@@ -182,6 +182,8 @@ class ApprovalView(ContractModel):
     source_refs: list[SourceRef]
     approver_ref: OpaqueId
     effect_ref: OpaqueId | None = None
+    # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng với org legacy.
+    candidates: list[OpaqueId] = []
 
 
 class DecisionReceipt(ContractModel):
@@ -194,11 +196,12 @@ class DecisionReceipt(ContractModel):
     processing_status: str = Field(min_length=1)
 
 
-class HandoffView(ContractModel):
-    handoff_id: OpaqueId
+class EffectView(ContractModel):
+    effect_id: OpaqueId
+    effect_type: str | None = None
     proposal_id: OpaqueId
     proposal_revision: Revision
-    status: HandoffStatus
+    status: EffectStatus
     version: Version
     reason: str | None = None
     task_ref: OpaqueId | None = None

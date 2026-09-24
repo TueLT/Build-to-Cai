@@ -12,7 +12,7 @@ from api.main import create_app
 from governance.auth.repository import FilePolicyRepository
 from harness.coordination import runner
 from harness.runtime.types import (DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome,
-    ToolRequestOutcome, MetricQuery, KnowledgeQuery, Report, Observation, ProposalDraft, HandoffPayload)
+    ToolRequestOutcome, MetricQuery, KnowledgeQuery, Report, Observation, ProposalDraft, EffectPayload)
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import runs, messages
 from task_services.platform import PlatformServices
@@ -54,9 +54,9 @@ class FlowModel:
         observation = Observation(statement='Báo cáo kiểm thử từ fixture, chưa phải kết luận nghiệp vụ.', source_refs=source_ids)
         report = Report(observations=[observation], source_refs=source_ids, limitations=['Dữ liệu mô phỏng.'])
         return HumanRequestOutcome(wait_reason='approval', report=report, proposal=ProposalDraft(
-            action='create_hr_handoff', recipient_ref=HR, payload=HandoffPayload(
+            action='create_hr_handoff', recipient_ref=HR, payload=EffectPayload(
                 title='[Mô phỏng] Yêu cầu kiểm tra', summary='Kiểm thử handoff', observations=[observation],
-                requested_followup='Kiểm tra fixture', source_refs=source_ids, assignee_user_id=HR)))
+                requested_followup='Kiểm tra fixture', source_refs=source_ids)))
 
 
 def test_routine_followup_through_actual_runner_and_child_approval(engine, database_url, monkeypatch):

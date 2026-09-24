@@ -4,7 +4,7 @@
  */
 
 import type {
-  HandoffStatus,
+  EffectStatus,
   ProposalStatus,
   RunStatus,
   TaskStatus,
@@ -85,14 +85,14 @@ export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
   superseded: 'Đã bị thay thế',
 };
 
-export const HANDOFF_STATUS_LABEL: Record<HandoffStatus, string> = {
+export const HANDOFF_STATUS_LABEL: Record<EffectStatus, string> = {
   pending: 'Đang chuyển việc',
   waiting_access: 'Chờ cấp quyền',
   succeeded: 'Đã chuyển việc',
   failed: 'Chuyển việc thất bại',
 };
 
-export const HANDOFF_STATUS_TONE: Record<HandoffStatus, StatusTone> = {
+export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   pending: 'progress',
   waiting_access: 'waiting',
   succeeded: 'done',

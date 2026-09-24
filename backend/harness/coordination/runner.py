@@ -27,7 +27,7 @@ from agents.effective import effective_registry
 from agents.catalog import effective_tools
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
+from harness.coordination.graphs import LEGACY_EVIDENCE_GATES, build_coordinator_graph, build_specialist_graph
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import Worker
 from harness.runtime.context_access import AuthorizedContextModel
@@ -38,13 +38,14 @@ from integrations.headlines import RoutineHeadlineModel
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.checkpoint import postgres_checkpointer
 from persistence.db import create_engine_from_env, database_url
-from persistence.handoff import PgHandoffPort
-from persistence.handoff_gates import PolicyHandoffGates
+from persistence.effect import PgEffectPort
+from persistence.effect_gates import PolicyEffectGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
+from template.effects import PgEffectCatalog, evidence_gates_for, template_version
 from template.repository import policy_repository
 
 logger = logging.getLogger("cai.worker")
@@ -172,7 +173,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     fixtures = settings.config_dir / "fixtures"
     guard = CurrentToolAccess(services)
     metrics, knowledge = build_source_ports(settings, engine, client, fixtures, guard)
-    handoff = PgHandoffPort(engine, gates=PolicyHandoffGates(engine, policies=policies))
+    effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies))
+    effect_catalog = PgEffectCatalog(engine)
     approvals = PgApprovalStore(engine)
 
     def family(snapshot: RuntimeSnapshot):
@@ -181,8 +183,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
             request_timeout_seconds=snapshot.model_timeout_seconds)
         model = RoutineHeadlineModel(model, services, fixtures / "headline.json", {"agent-headline"})
+        evidence_gates = LEGACY_EVIDENCE_GATES
         if snapshot.template is not None:
-            model = MemberContextModel(model, engine, registry)
+            model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
+            with engine.connect() as conn:
+                template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
+            evidence_gates = evidence_gates_for(template)
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
         specialists = {
@@ -193,13 +199,15 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             for config in registry.agents().values()
             if config.delegation_role == "specialist" and config.supervisor_agent_id is None
         }
-        coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
+        coordinator_graph = build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
+            effect_catalog=effect_catalog, evidence_gates=evidence_gates)
         coordinators = {}
         for config in registry.agents().values():
             if config.delegation_role != "coordinator" and config.supervisor_agent_id is None:
                 continue
-            graph = (build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer,
-                         relay_child_result=True) if config.supervisor_agent_id else coordinator_graph)
+            graph = (build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
+                         relay_child_result=True, effect_catalog=effect_catalog, evidence_gates=evidence_gates)
+                     if config.supervisor_agent_id else coordinator_graph)
             coordinators[config.agent_id] = Coordinator(
                 coordinator_agent_id=config.agent_id, coordinator_graph=graph,
                 specialist_graphs=specialists, runs=run_store,

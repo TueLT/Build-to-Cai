@@ -8,15 +8,15 @@ from domain.canonical import proposal_content_digest
 from governance.approvals.records import ProposalRecord
 from governance.auth.actions import Action
 from governance.auth.context import ExecutionContext
-from harness.runtime.types import HandoffPayload, HandoffRequest, Observation, Hypothesis
-from persistence.handoff import HandoffContext
-from persistence.handoff_gates import PolicyHandoffGates
+from harness.runtime.types import EffectPayload, EffectRequest, Observation, Hypothesis
+from persistence.effect import EffectContext
+from persistence.effect_gates import PolicyEffectGates
 
 
 @pytest.mark.parametrize('denied_principal', ['ops', 'hr'])
 @pytest.mark.parametrize('kind', ['observation', 'hypothesis'])
-def test_nested_citation_current_source_access_stops_handoff(monkeypatch, kind, denied_principal):
-    payload = HandoffPayload(title='Fixture', summary='Fixture', assignee_user_id='hr', requested_followup='Fixture',
+def test_nested_citation_current_source_access_stops_effect(monkeypatch, kind, denied_principal):
+    payload = EffectPayload(title='Fixture', summary='Fixture', requested_followup='Fixture',
         observations=[Observation(statement='Fixture', source_refs=['nested-source'])] if kind == 'observation' else [],
         hypotheses=[Hypothesis(statement='Fixture', basis='Fixture', needs_verification='Fixture', source_refs=['nested-source'])] if kind == 'hypothesis' else [],
         source_refs=[])
@@ -31,11 +31,11 @@ def test_nested_citation_current_source_access_stops_handoff(monkeypatch, kind, 
     def authorize(context, action, resource, payload_digest=None):
         checked.append((context.initiator_user_id, action, resource.resource_id))
         return SimpleNamespace(allowed=not (action == Action.SOURCE_READ and context.initiator_user_id == denied_principal))
-    monkeypatch.setattr('persistence.handoff_gates.AuditedAuthorizer', lambda *args: SimpleNamespace(authorize=authorize))
-    monkeypatch.setattr('persistence.handoff_gates.PolicyEvaluator', lambda *args: None)
-    gate = PolicyHandoffGates(None, resolver=resolver, policies=SimpleNamespace(current_policy=lambda _: None),
+    monkeypatch.setattr('persistence.effect_gates.AuditedAuthorizer', lambda *args: SimpleNamespace(authorize=authorize))
+    monkeypatch.setattr('persistence.effect_gates.PolicyEvaluator', lambda *args: None)
+    gate = PolicyEffectGates(None, resolver=resolver, policies=SimpleNamespace(current_policy=lambda _: None),
         approvals=SimpleNamespace(get_proposal=lambda *args: proposal, load_approved_payload=lambda *args: payload.model_dump(mode='json')))
-    request = HandoffRequest(effect_key='effect', proposal_id='p', proposal_revision=1, run_id='run', recipient_ref='hr', source_task_id=None, payload=payload)
-    verdict = gate(None, HandoffContext('org', 'ops', request))
+    request = EffectRequest(effect_key='effect', effect_type='create_hr_handoff', proposal_id='p', proposal_revision=1, run_id='run', recipient_ref='hr', source_task_id=None, payload=payload)
+    verdict = gate(None, EffectContext('org', 'ops', request))
     assert not verdict.passed and verdict.status == 'waiting_access'
     assert (denied_principal, Action.SOURCE_READ, 'nested-source') in checked

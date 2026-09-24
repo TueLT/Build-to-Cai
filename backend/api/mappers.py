@@ -5,7 +5,7 @@ from typing import Any
 from api.schemas.views import (
     ApprovalView,
     ConversationView,
-    HandoffView,
+    EffectView,
     Message,
     NotificationView,
     RequestView,
@@ -100,11 +100,12 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
         source_refs=[],
         approver_ref=row["approver_ref"],
         effect_ref=row.get("effect_ref"),
+        candidates=row.get("recipient_candidates") or [],
     )
 
 
-def handoff_view(row: dict[str, Any]) -> HandoffView:
-    return HandoffView(**row)
+def effect_view(row: dict[str, Any]) -> EffectView:
+    return EffectView(**row)
 
 
 def notification_view(row: dict[str, Any]) -> NotificationView:

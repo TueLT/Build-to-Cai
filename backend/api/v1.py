@@ -57,7 +57,7 @@ from api.schemas.views import (
     ConversationPage,
     ConversationView,
     DecisionReceipt,
-    HandoffView,
+    EffectView,
     MessagePage,
     NotificationPage,
     NotificationView,
@@ -300,7 +300,7 @@ def get_task(task_id: OpaqueId, caller: Caller, services: Services) -> TaskView:
     return mappers.task_view(services.get_task(caller, task_id=task_id))
 
 
-# --- Approvals / handoff ---
+# --- Approvals / effect ---
 
 
 @router.get(
@@ -347,16 +347,16 @@ def post_decision(
 
 
 @router.get(
-    "/approvals/{proposal_id}/handoff",
-    response_model=HandoffView,
+    "/approvals/{proposal_id}/effect",
+    response_model=EffectView,
     responses=_READ_ERRORS,
     tags=["approvals"],
 )
-def get_handoff(
+def get_effect(
     proposal_id: OpaqueId, revision: Annotated[Revision, Query()], caller: Caller, services: Services
-) -> HandoffView:
-    """Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR."""
-    return mappers.handoff_view(services.get_handoff(caller, proposal_id=proposal_id, revision=revision))
+) -> EffectView:
+    """Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận."""
+    return mappers.effect_view(services.get_effect(caller, proposal_id=proposal_id, revision=revision))
 
 
 # --- Notifications / stream ---

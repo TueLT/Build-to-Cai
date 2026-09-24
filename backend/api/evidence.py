@@ -9,7 +9,7 @@ from api.dev_identity import verified_user_id
 from api.mappers import task_view
 from api.schemas.common import ContractModel, ErrorBody, OpaqueId
 from api.schemas.views import SourceRef, TaskView
-from harness.runtime.types import HandoffPayload
+from harness.runtime.types import EffectPayload
 from task_services.evidence import EvidenceServices
 
 router = APIRouter(prefix='/api/v1', tags=['evidence'])
@@ -20,7 +20,7 @@ READ_ERRORS = {code: {'model': ErrorBody} for code in (401, 403, 404, 409, 503)}
 
 class TaskDetailView(ContractModel):
     task: TaskView
-    canonical_payload: HandoffPayload | None
+    canonical_payload: EffectPayload | None
     source_refs: list[SourceRef]
     proposal_id: str | None
     proposal_revision: int | None

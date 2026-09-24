@@ -126,9 +126,11 @@ def test_owner_rule_covers_own_items_only():
         for action in OWNER_ACTIONS:
             resource_type = {"conversation": ResourceType.CONVERSATION, "request": ResourceType.REQUEST,
                              "notification": ResourceType.NOTIFICATION, "routine": ResourceType.ROUTINE,
-                             "approval": ResourceType.APPROVAL, "handoff": ResourceType.HANDOFF}[action.value.split(".")[0]]
+                             "approval": ResourceType.APPROVAL, "effect": ResourceType.EFFECT,
+                             "task": ResourceType.TASK}[action.value.split(".")[0]]
             digest = DIGEST if action not in {Action.CONVERSATION_READ, Action.REQUEST_READ, Action.NOTIFICATION_READ,
-                                              Action.ROUTINE_READ, Action.APPROVAL_READ, Action.HANDOFF_READ} else None
+                                              Action.ROUTINE_READ, Action.APPROVAL_READ, Action.EFFECT_READ,
+                                              Action.TASK_READ} else None
             assert _allows(policy, _viewer(user), action, resource_type, user, digest=digest).allowed, (user, action)
     # Non-owner vẫn bị deny: grant owner khớp chính xác theo principal.
     for action, resource_type, digest in [
@@ -278,3 +280,38 @@ def test_model_payload_carries_member_directory_only_when_present():
     assert body["members"][0]["principal_id"] == MANAGER and "scope_ref" not in body
     assert set(body["members"][0]) == {"principal_id", "kind", "display_name", "position", "responsibilities",
                                        "role_ids", "reports_to", "availability", "relations"}
+
+
+def test_effect_grants_follow_agent_binding_only():
+    policy = _policy()
+    # sample-orchestrator khai effects: [assign_task] → giao việc tới mọi người giữ role reviewer.
+    for reviewer in (REVIEWER_1, REVIEWER_2):
+        for action in (Action.TASK_CREATE, Action.NOTIFICATION_CREATE):
+            assert _has(policy, ORCH, action, reviewer)
+            assert not _has(policy, ANALYST, action, reviewer) and not _has(policy, READER, action, reviewer)
+    # Bỏ binding → coordinator không còn quyền giao việc tới role nhận (không suy ra theo vai coordinator).
+    template, members = _loaded("_sample")
+    content = template.model_dump(mode="json")
+    next(a for a in content["agents"] if a["member_id"] == ORCH)["effects"] = []
+    unbound = type(template).model_validate(content)
+    policy = build_template_policy(unbound, template_digest=template_digest(unbound), members=members)
+    assert not any(g.principal_id == ORCH and g.action in {Action.TASK_CREATE, Action.NOTIFICATION_CREATE}
+                   for g in policy.grants)
+    # _sample_b: chỉ desk-orchestrator giao được tới ops-lead; triage-lead chỉ theo interaction rule.
+    policy_b = _policy("_sample_b")
+    assert _has(policy_b, "desk-orchestrator", Action.TASK_CREATE, "user-b-ops-lead")
+    assert not _has(policy_b, "triage-lead", Action.TASK_CREATE, "user-b-ops-lead")
+    # desk-manager có cả task.create lẫn notification.create tới field-tech (human task cần cả hai).
+    for tech in ("user-b-tech-1", "user-b-tech-2"):
+        assert _has(policy_b, "user-b-desk-head", Action.TASK_CREATE, tech)
+        assert _has(policy_b, "user-b-desk-head", Action.NOTIFICATION_CREATE, tech)
+
+
+def test_assignee_reads_only_own_tasks_via_owner_rule():
+    policy = _policy()
+    assert _allows(policy, _viewer(REVIEWER_1), Action.TASK_READ, ResourceType.TASK, REVIEWER_1).allowed
+    denied = _allows(policy, _viewer(REVIEWER_1), Action.TASK_READ, ResourceType.TASK, REVIEWER_2)
+    assert not denied.allowed and denied.reason_code is ReasonCode.VIEWER_DENIED
+    # Template mẫu không còn khai `task.read: self`.
+    template, _ = _loaded("_sample")
+    assert not any(p.action is Action.TASK_READ and p.resource == "self" for role in template.roles for p in role.permissions)

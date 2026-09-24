@@ -10,8 +10,8 @@ Grant không viết tay mà được mở rộng lúc load:
   - corpus được bind → `knowledge.retrieve` + `source.read` trên corpus;
   - coordinator → quyền đọc của mọi delegate (bắc cầu), vì kết quả con đi qua context của
     coordinator và evidence được trích lại trong proposal (tương đương policy demo legacy);
-  - coordinator → `task.create` + `notification.create` tới member của `recipient_role` trong
-    `effects.yaml` (đề xuất tạm tới khi Phase C gắn effect với agent);
+  - effect agent khai trong `effects` → `task.create` + `notification.create` tới member của
+    `recipient_role` của effect đó (chỉ agent được bind, Spec 009 §5);
   - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`.
 - **Người giám sát** → `agent.configure` + `agent.read` trên agent mình giám sát.
 
@@ -34,10 +34,8 @@ from governance.auth.policy import Grant, PolicyDocument, PrincipalType
 from template.model import AgentMember, Template
 
 # Tăng khi đổi quy tắc sinh grant; nằm trong policy_version để decision cũ không bị hiểu nhầm.
-DERIVATION_VERSION = 1
-
-# Action đọc mà coordinator kế thừa từ delegate.
-_READ_ACTIONS = (Action.SOURCE_READ, Action.KNOWLEDGE_RETRIEVE)
+# 2: grant effect theo binding `effects` của agent thay cho mọi coordinator (Spec 009 phase C).
+DERIVATION_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -159,15 +157,17 @@ def build_template_policy(
             grants.extend(owner_grants(member.principal_id))
 
     # Agent → grant suy ra từ binding.
-    effect_recipients = sorted({p for effect in template.effects for p in role_members.get(effect.recipient_role, [])})
+    effects = {effect.effect_type: effect for effect in template.effects}
     for agent in template.agents:
         reads = set(agent_read_resources(agent))
         if agent.delegation.role == "coordinator":
             for target in _transitive_delegates(agent.member_id, agents):
                 reads |= agent_read_resources(agents[target])
-            for recipient in effect_recipients:
-                grants.add("effect", PrincipalType.AGENT, agent.member_id, Action.TASK_CREATE, recipient)
-                grants.add("effect", PrincipalType.AGENT, agent.member_id, Action.NOTIFICATION_CREATE, recipient)
+        for effect_type in agent.effects:
+            effect = effects.get(effect_type)
+            for recipient in role_members.get(effect.recipient_role, []) if effect else []:
+                grants.add(f"effect:{effect_type}", PrincipalType.AGENT, agent.member_id, Action.TASK_CREATE, recipient)
+                grants.add(f"effect:{effect_type}", PrincipalType.AGENT, agent.member_id, Action.NOTIFICATION_CREATE, recipient)
         for action, resource_id in sorted(reads):
             grants.add("binding", PrincipalType.AGENT, agent.member_id, action, resource_id)
 

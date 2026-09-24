@@ -18,7 +18,7 @@ from api.main import create_app
 from governance.auth.policy import PolicyDocument
 from harness.coordination import runner
 from harness.runtime.types import (
-    DelegateOutcome, DelegationRequest, FinalOutcome, HandoffPayload, HumanRequestOutcome, MetricQuery,
+    DelegateOutcome, DelegationRequest, FinalOutcome, EffectPayload, HumanRequestOutcome, MetricQuery,
     Observation, ProposalDraft, Report, ToolRequestOutcome,
 )
 from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
@@ -238,10 +238,13 @@ class TemplateFlowModel:
                              for metric in child.metrics_results for s in metric.source_refs})
         observation = Observation(statement="Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", source_refs=source_ids)
         report = Report(observations=[observation], source_refs=source_ids, limitations=["Dữ liệu tổng hợp."])
+        # recipient_ref chọn trong ứng viên platform đưa vào context, không chép từ prompt.
+        (effect,) = c.effects
+        recipient = effect.candidates[0].principal_id
         return HumanRequestOutcome(wait_reason="approval", report=report, proposal=ProposalDraft(
-            action="create_hr_handoff", recipient_ref=REVIEWER, payload=HandoffPayload(
+            action=effect.effect_type, recipient_ref=recipient, payload=EffectPayload(
                 title="Rà soát kho-a", summary="Kiểm tra đơn xuất trễ", observations=[observation],
-                requested_followup="Kiểm tra thực tế", source_refs=source_ids, assignee_user_id=REVIEWER)))
+                requested_followup="Kiểm tra thực tế", source_refs=source_ids, fields={"due_date": "2026-09-30"})))
 
 
 def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, engine, database_url, tmp_path, monkeypatch):
@@ -305,15 +308,18 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         orchestrator_seen = {text for agent, text in TemplateFlowModel.instructions if agent == ORCH}
         assert orchestrator_seen == {original_instructions}
 
-        # Effect qua cơ chế handoff hiện có: task + notification cho reviewer (tổng quát hóa là Phase C).
-        handoff = client.get(f"/api/v1/approvals/{run['proposal_id']}/handoff",
+        # Effect tổng quát: proposal ghi ứng viên theo role (reviewer-2 không khả dụng bị loại),
+        # task + notification cho người được chọn.
+        assert proposal["action"] == "assign_task" and proposal["recipient_ref"] == REVIEWER
+        assert proposal["candidates"] == [REVIEWER]
+        effect = client.get(f"/api/v1/approvals/{run['proposal_id']}/effect",
                              params={"revision": proposal["revision"]}, headers=headers()).json()
-        assert handoff["status"] == "succeeded" and handoff["task_ref"]
-        task = client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=headers(REVIEWER))
+        assert effect["status"] == "succeeded" and effect["task_ref"]
+        task = client.get(f"/api/v1/tasks/{effect['task_ref']}", headers=headers(REVIEWER))
         assert task.status_code == 200, task.text
-        assert client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=headers(DIRECTOR)).status_code in {403, 404}
+        assert client.get(f"/api/v1/tasks/{effect['task_ref']}", headers=headers(DIRECTOR)).status_code in {403, 404}
         inbox = client.get("/api/v1/notifications", headers=headers(REVIEWER)).json()["items"]
-        assert any(n["kind"] == "task.assigned" and n["target_ref"] == handoff["task_ref"] for n in inbox)
+        assert any(n["kind"] == "task.assigned" and n["target_ref"] == effect["task_ref"] for n in inbox)
 
         # Run mới pin version mới và thấy instructions mới.
         second = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),

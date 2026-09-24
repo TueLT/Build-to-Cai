@@ -103,8 +103,28 @@ def _compute_policy_version(document: PolicyDocument) -> str:
     return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+# Tên cũ trong file policy legacy (trước Spec 009 §5) → tên hiện hành. Chỉ áp lúc load file,
+# không nhận trong Template; xóa cùng file policy legacy ở Phase F.
+LEGACY_POLICY_ALIASES: dict[str, str] = {"handoff.read": "effect.read", "handoff": "effect"}
+
+
+def _legacy_aliases(data: Mapping[str, Any]) -> dict[str, Any]:
+    def entry(item: Any, keys: tuple[str, ...]) -> Any:
+        if not isinstance(item, Mapping):
+            return item
+        return {key: LEGACY_POLICY_ALIASES.get(value, value) if key in keys and isinstance(value, str) else value
+                for key, value in item.items()}
+
+    document = dict(data)
+    if isinstance(document.get("grants"), list):
+        document["grants"] = [entry(item, ("action", "resource_type")) for item in document["grants"]]
+    if isinstance(document.get("approval_rules"), list):
+        document["approval_rules"] = [entry(item, ("action",)) for item in document["approval_rules"]]
+    return document
+
+
 def load_policy(data: PolicyDocument | Mapping[str, Any]) -> PolicyDocument:
     """Validate policy từ object/dict; wildcard, action lạ hoặc field lạ → ValidationError."""
     if isinstance(data, PolicyDocument):
         return PolicyDocument.model_validate(data.model_dump())
-    return PolicyDocument.model_validate(data)
+    return PolicyDocument.model_validate(_legacy_aliases(data))

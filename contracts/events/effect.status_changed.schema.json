@@ -1,11 +1,11 @@
 {
   "$defs": {
-    "HandoffStatusChangedPayload": {
+    "EffectStatusChangedPayload": {
       "additionalProperties": false,
       "properties": {
-        "handoff_id": {
+        "effect_id": {
           "minLength": 1,
-          "title": "Handoff Id",
+          "title": "Effect Id",
           "type": "string"
         },
         "proposal_id": {
@@ -25,12 +25,12 @@
         }
       },
       "required": [
-        "handoff_id",
+        "effect_id",
         "proposal_id",
         "proposal_revision",
         "version"
       ],
-      "title": "HandoffStatusChangedPayload",
+      "title": "EffectStatusChangedPayload",
       "type": "object"
     }
   },
@@ -83,7 +83,7 @@
       "type": "string"
     },
     "event_type": {
-      "const": "handoff.status_changed",
+      "const": "effect.status_changed",
       "title": "Event Type",
       "type": "string"
     },
@@ -93,7 +93,7 @@
       "type": "string"
     },
     "payload": {
-      "$ref": "#/$defs/HandoffStatusChangedPayload"
+      "$ref": "#/$defs/EffectStatusChangedPayload"
     },
     "schema_version": {
       "minLength": 1,
@@ -124,6 +124,6 @@
     "event_type",
     "payload"
   ],
-  "title": "HandoffStatusChangedEvent",
+  "title": "EffectStatusChangedEvent",
   "type": "object"
 }

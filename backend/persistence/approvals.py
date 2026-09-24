@@ -52,6 +52,7 @@ class PgApprovalStore:
         payload: Any,
         content_digest: str,
         expires_at: datetime,
+        recipient_candidates: list[str] | None = None,
     ) -> ProposalRecord:
         """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction."""
         with self._engine.begin() as conn:
@@ -79,6 +80,7 @@ class PgApprovalStore:
                     payload=payload,
                     content_digest=content_digest,
                     expires_at=expires_at,
+                    recipient_candidates=list(recipient_candidates or []),
                 )
                 .on_conflict_do_nothing(index_elements=["proposal_id", "revision"])
                 .returning(proposals)
@@ -214,4 +216,5 @@ class PgProposalRecorder:
                 action=proposal["action"], recipient_ref=proposal["recipient_ref"], canonical_payload=payload
             ),
             expires_at=self._clock() + self._ttl,
+            recipient_candidates=proposal.get("candidates", []),
         )

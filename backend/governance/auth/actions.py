@@ -14,7 +14,7 @@ class ResourceType(StrEnum):
     KNOWLEDGE = "knowledge"
     REPORT = "report"
     APPROVAL = "approval"
-    HANDOFF = "handoff"
+    EFFECT = "effect"
     NOTIFICATION = "notification"
 
 
@@ -46,7 +46,7 @@ class Action(StrEnum):
     REPORT_PUBLISH = "report.publish"
     APPROVAL_READ = "approval.read"
     APPROVAL_DECIDE = "approval.decide"
-    HANDOFF_READ = "handoff.read"
+    EFFECT_READ = "effect.read"
     NOTIFICATION_READ = "notification.read"
     NOTIFICATION_CREATE = "notification.create"
     NOTIFICATION_MARK_READ = "notification.mark_read"
@@ -86,7 +86,7 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.REPORT_PUBLISH: ActionSpec(ResourceType.REPORT, _EFFECT),
     Action.APPROVAL_READ: ActionSpec(ResourceType.APPROVAL, _READ),
     Action.APPROVAL_DECIDE: ActionSpec(ResourceType.APPROVAL, _EFFECT),
-    Action.HANDOFF_READ: ActionSpec(ResourceType.HANDOFF, _READ),
+    Action.EFFECT_READ: ActionSpec(ResourceType.EFFECT, _READ),
     Action.NOTIFICATION_READ: ActionSpec(ResourceType.NOTIFICATION, _READ),
     Action.NOTIFICATION_CREATE: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),
     Action.NOTIFICATION_MARK_READ: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),

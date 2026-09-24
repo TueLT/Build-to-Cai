@@ -209,7 +209,7 @@ def _approve(base: str, args, proposal_id: str, revision: int) -> None:
         code, view = call(
             base,
             "GET",
-            f"/approvals/{proposal_id}/handoff",
+            f"/approvals/{proposal_id}/effect",
             user=args.requester,
             query={"revision": revision},
         )
@@ -249,7 +249,7 @@ def _reject(base: str, args, proposal_id: str, revision: int, run_id: str) -> No
     run = poll("run kết thúc sau reject", args.timeout, args.interval, probe_terminal)
     print(f"    run.status = {run['status']}")
     code, _ = call(
-        base, "GET", f"/approvals/{proposal_id}/handoff", user=args.requester, query={"revision": revision}
+        base, "GET", f"/approvals/{proposal_id}/effect", user=args.requester, query={"revision": revision}
     )
     print(f"    GET handoff: HTTP {code} (mong đợi 404 — không có effect nào được tạo)")
     _, notifications = call(base, "GET", "/notifications", user=args.recipient)

@@ -1,4 +1,4 @@
-"""Nội dung bàn giao đã duyệt và nguồn fixture theo quyền hiện hành.
+"""Nội dung effect đã duyệt và nguồn fixture theo quyền hiện hành.
 
 Không nhận đường dẫn từ caller; source_id chỉ lookup trong hai file fixture cố định.
 Reference trên report được resolve từ tool result bền, không tin locator do model khai.
@@ -7,12 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import and_, select
 
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
-from harness.runtime.types import HandoffPayload, SourceRef
+from harness.runtime.types import EffectPayload, SourceRef
 from integrations.fixtures import _source_ref
+from persistence.effect import effect_payload_of
 from persistence.schema import assignments, effects, proposals, receipts
 from task_services.platform import Conflict, NotFound
 
@@ -21,7 +23,7 @@ MAX_SOURCE_ROWS = 2_000
 MAX_LINEAGE_RUNS = 256
 
 
-def required_source_ids(payload: HandoffPayload) -> set[str]:
+def required_source_ids(payload: EffectPayload) -> set[str]:
     return set(payload.source_refs).union(*(set(item.source_refs) for item in [*payload.observations, *payload.hypotheses]))
 
 
@@ -34,7 +36,7 @@ def source_refs_from_result(result: dict[str, Any] | None) -> list[SourceRef]:
     return [SourceRef.model_validate(ref) for ref in refs]
 
 
-def resolve_payload_sources(payload: HandoffPayload, refs: list[SourceRef]) -> list[dict[str, Any]]:
+def resolve_payload_sources(payload: EffectPayload, refs: list[SourceRef]) -> list[dict[str, Any]]:
     resolved = []
     for source_id in sorted(required_source_ids(payload)):
         candidates = { (ref.source_version, ref.content_hash): ref for ref in refs if ref.source_id == source_id }
@@ -64,15 +66,18 @@ class EvidenceServices:
                     proposals.c.revision == effects.c.proposal_revision)))
                 .where(receipts.c.org_id == context.org_id, receipts.c.task_id == task_id)).mappings().one_or_none()
             if binding is None:
-                if (task.get('result_payload') or {}).get('handoff_payload'):
+                if effect_payload_of(task.get('result_payload')):
                     raise Conflict('Task thiếu receipt bàn giao đã duyệt.')
                 return {'task': task, 'canonical_payload': None, 'source_refs': [], 'proposal_id': None, 'proposal_revision': None}
-            payload = HandoffPayload.model_validate(binding['payload'])
+            try:
+                payload = EffectPayload.model_validate(binding['payload'])
+            except ValidationError as exc:
+                # Row tạo trước Spec 009 §5 có payload dạng cũ; không hiển thị lệch bản đã duyệt.
+                raise Conflict('Nội dung task không khớp bản bàn giao đã duyệt.') from exc
             if (binding['proposal_status'] != 'approved' or binding['effect_status'] != 'succeeded'
                 or binding['recipient_ref'] != task['assignee_ref']
-                or payload.assignee_user_id != task['assignee_ref']
                 or content_digest(payload.model_dump(mode='json')) != binding['payload_digest']
-                or (task.get('result_payload') or {}).get('handoff_payload') != binding['payload']):
+                or effect_payload_of(task.get('result_payload')) != binding['payload']):
                 raise Conflict('Nội dung task không khớp bản bàn giao đã duyệt.')
             # Gate trước trả cả title/summary/claim. Source grant không đến từ quyền task.read.
             for source_id in required_source_ids(payload):

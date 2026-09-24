@@ -414,6 +414,15 @@
             "title": "Approver Ref",
             "type": "string"
           },
+          "candidates": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
           "canonical_payload": {
             "additionalProperties": true,
             "title": "Canonical Payload",
@@ -857,6 +866,178 @@
         "title": "DelegationRole",
         "type": "string"
       },
+      "EffectPayload": {
+        "additionalProperties": false,
+        "description": "Nội dung effect \"gửi task/notification tới role\" (Spec 009 §5).\n\nPhần chung của platform: title/summary của task, claim kèm nguồn (checks.py kiểm cite) và\nviệc cần làm. `fields` là field riêng của effect type; nội dung task\n`{title, summary, **fields}` được validate theo `payload_schema` trong `effects.yaml`.\nNgười nhận nằm ở `recipient_ref` của proposal, không nằm trong payload.",
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "default": {},
+            "title": "Fields",
+            "type": "object"
+          },
+          "hypotheses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "limitations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "observations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "requested_followup": {
+            "default": "",
+            "title": "Requested Followup",
+            "type": "string"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary"
+        ],
+        "title": "EffectPayload",
+        "type": "object"
+      },
+      "EffectStatus": {
+        "description": "Spec 004 §3, Spec 003 §5, ADR 004 D03; đổi tên từ HandoffStatus (Spec 009 §10), giá trị giữ nguyên.",
+        "enum": [
+          "pending",
+          "waiting_access",
+          "succeeded",
+          "failed"
+        ],
+        "title": "EffectStatus",
+        "type": "string"
+      },
+      "EffectView": {
+        "additionalProperties": false,
+        "properties": {
+          "effect_id": {
+            "minLength": 1,
+            "title": "Effect Id",
+            "type": "string"
+          },
+          "effect_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect Type"
+          },
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "proposal_revision": {
+            "minimum": 0.0,
+            "title": "Proposal Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "receipt_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Ref"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EffectStatus"
+          },
+          "task_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Ref"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect_id",
+          "proposal_id",
+          "proposal_revision",
+          "status",
+          "version"
+        ],
+        "title": "EffectView",
+        "type": "object"
+      },
       "ErrorBody": {
         "additionalProperties": false,
         "description": "Error shape chung; danh sách `code` cuối chưa chốt nên để chuỗi mở.",
@@ -900,150 +1081,6 @@
           }
         },
         "title": "HTTPValidationError",
-        "type": "object"
-      },
-      "HandoffPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "assignee_user_id": {
-            "title": "Assignee User Id",
-            "type": "string"
-          },
-          "hypotheses": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/Hypothesis"
-            },
-            "title": "Hypotheses",
-            "type": "array"
-          },
-          "limitations": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Limitations",
-            "type": "array"
-          },
-          "observations": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/Observation"
-            },
-            "title": "Observations",
-            "type": "array"
-          },
-          "requested_followup": {
-            "title": "Requested Followup",
-            "type": "string"
-          },
-          "source_refs": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Source Refs",
-            "type": "array"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "summary",
-          "requested_followup",
-          "assignee_user_id"
-        ],
-        "title": "HandoffPayload",
-        "type": "object"
-      },
-      "HandoffStatus": {
-        "description": "Spec 004 §3, Spec 003 §5, ADR 004 D03.",
-        "enum": [
-          "pending",
-          "waiting_access",
-          "succeeded",
-          "failed"
-        ],
-        "title": "HandoffStatus",
-        "type": "string"
-      },
-      "HandoffView": {
-        "additionalProperties": false,
-        "properties": {
-          "handoff_id": {
-            "minLength": 1,
-            "title": "Handoff Id",
-            "type": "string"
-          },
-          "proposal_id": {
-            "minLength": 1,
-            "title": "Proposal Id",
-            "type": "string"
-          },
-          "proposal_revision": {
-            "minimum": 0.0,
-            "title": "Proposal Revision",
-            "type": "integer"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "receipt_ref": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Receipt Ref"
-          },
-          "status": {
-            "$ref": "#/components/schemas/HandoffStatus"
-          },
-          "task_ref": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task Ref"
-          },
-          "version": {
-            "minimum": 0.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "handoff_id",
-          "proposal_id",
-          "proposal_revision",
-          "status",
-          "version"
-        ],
-        "title": "HandoffView",
         "type": "object"
       },
       "HeadlineView": {
@@ -2093,7 +2130,7 @@
           "canonical_payload": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HandoffPayload"
+                "$ref": "#/components/schemas/EffectPayload"
               },
               {
                 "type": "null"
@@ -3138,10 +3175,10 @@
         ]
       }
     },
-    "/api/v1/approvals/{proposal_id}/handoff": {
+    "/api/v1/approvals/{proposal_id}/effect": {
       "get": {
-        "description": "Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.",
-        "operationId": "get_handoff",
+        "description": "Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận.",
+        "operationId": "get_effect",
         "parameters": [
           {
             "in": "path",
@@ -3185,7 +3222,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HandoffView"
+                  "$ref": "#/components/schemas/EffectView"
                 }
               }
             },
@@ -3242,7 +3279,7 @@
             "description": "Not Implemented"
           }
         },
-        "summary": "Get Handoff",
+        "summary": "Get Effect",
         "tags": [
           "approvals"
         ]

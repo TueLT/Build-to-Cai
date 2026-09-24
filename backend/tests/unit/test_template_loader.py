@@ -184,7 +184,18 @@ CASES = [
     ("_sample", "effects.yaml", lambda d: d["effects"][0].update(recipient_role="ghost"),
      "effects.yaml: effects[0].recipient_role: role 'ghost' không tồn tại"),
     ("_sample", "effects.yaml", lambda d: d["effects"][0].update(payload_schema={"type": "string"}),
-     "effects.yaml: effects[0].payload_schema: Value error, payload_schema phải là JSON Schema type=object"),
+     "effects.yaml: effects[0].payload_schema: Value error, payload_schema: type phải là object"),
+    # Effect gắn với agent (Spec 009 phase C).
+    ("_sample", "agents/sample-orchestrator.yaml", _set(effects=["ghost_effect"]),
+     "agents/sample-orchestrator.yaml: effects[0]: effect 'ghost_effect' không có trong effects.yaml"),
+    ("_sample", "agents/stock-analyst.yaml", _set(effects=["assign_task"]),
+     "agents/stock-analyst.yaml: effects[0]: chỉ agent coordinator được bind effect"),
+    ("_sample", "effects.yaml", lambda d: d["effects"][0].update(requires_approval=False),
+     "effects.yaml: effects[0].requires_approval: requires_approval: false chưa được hỗ trợ"),
+    ("_sample", "effects.yaml", lambda d: d["effects"][0]["payload_schema"]["required"].remove("summary"),
+     "effects.yaml: effects[0].payload_schema: Value error, payload_schema: phải khai 'summary' kiểu string"),
+    ("_sample", "effects.yaml", lambda d: d["effects"][0]["payload_schema"]["properties"]["title"].update(pattern="x"),
+     "effects.yaml: effects[0].payload_schema: Value error, payload_schema: properties.title: keyword 'pattern' không được hỗ trợ"),
 ]
 
 

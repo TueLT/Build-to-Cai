@@ -5,20 +5,23 @@ node từ đầu khi resume. Model call và effect nằm ở node riêng. State 
 dict JSON để checkpoint không phụ thuộc class Python.
 """
 
+from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
-from harness.runtime.ports import HandoffPort, KnowledgePort, MetricsPort, ModelPort
+from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
+from harness.runtime.messages import platform_message
+from harness.runtime.ports import EffectPort, KnowledgePort, MetricsPort, ModelPort
 from harness.runtime.types import (
     OUTCOME_ADAPTER,
     ChildResult,
     DecisionInput,
     DelegateOutcome,
+    EffectRequest,
     FinalOutcome,
-    HandoffRequest,
     HumanRequestOutcome,
     ModelContext,
     Proposal,
@@ -34,6 +37,23 @@ ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ n
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08).
 MAX_EVIDENCE_REPAIRS = 1
+
+
+@dataclass(frozen=True)
+class EvidenceGates:
+    """Luật T10 hardcode trước effect; Phase D thay bằng evidence rule engine của Template (Spec 009 §7).
+
+    Org legacy bật cả hai với văn bản trong catalog platform. Org Template chỉ bật luật mà
+    `rules.yaml` khai tương ứng (xem `template.effects.evidence_gates_for`), văn bản lấy từ rule.
+    """
+
+    require_metrics: bool = True
+    missing_metrics_message: str | None = None
+    knowledge_limitation: bool = True
+    knowledge_limitation_message: str | None = None
+
+
+LEGACY_EVIDENCE_GATES = EvidenceGates()
 
 
 def thread_config(run_id: str) -> dict[str, Any]:
@@ -88,12 +108,12 @@ class CoordinatorState(TypedDict, total=False):
     access_retry: str
 
 
-def _repair_or_fail(state: CoordinatorState, violations: list[str]) -> dict[str, Any]:
+def _repair_or_fail(state: CoordinatorState, violations: list[str], code: str = "unsupported_claim") -> dict[str, Any]:
     message = "; ".join(violations)
     used = state.get("evidence_repairs", 0)
     if used < MAX_EVIDENCE_REPAIRS:
         return {"repair_feedback": message, "evidence_repairs": used + 1}
-    return _failed("unsupported_claim", message)
+    return _failed(code, message)
 
 
 def _child_results(state: CoordinatorState) -> dict[str, ChildResult]:
@@ -121,8 +141,20 @@ def _coordinator_context(
     )
 
 
-def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpointer: Any, relay_child_result: bool = False):
-    """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist."""
+def build_coordinator_graph(
+    *,
+    model: ModelPort,
+    effect: EffectPort,
+    checkpointer: Any,
+    relay_child_result: bool = False,
+    effect_catalog: EffectCatalogPort | None = None,
+    evidence_gates: EvidenceGates = LEGACY_EVIDENCE_GATES,
+):
+    """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist.
+
+    `effect_catalog` None hoặc trả None cho run → org legacy: chỉ nhận alias legacy, người nhận
+    do model khai. Org Template: proposal phải khớp catalog effect và ứng viên theo role.
+    """
 
     def plan(state: CoordinatorState) -> dict[str, Any]:
         return {"status": "running", "access_retry": "plan",
@@ -175,22 +207,25 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
             for metric in metrics
         )
 
+    def blocked_by_metrics(state: CoordinatorState) -> bool:
+        return evidence_gates.require_metrics and missing_metrics(state)
+
     def close_missing_metrics() -> dict[str, Any]:
-        message = "Thiếu số liệu để xác minh; chỉ báo lại requester, không chuyển HR (T10)."
+        message = evidence_gates.missing_metrics_message or platform_message("evidence.missing_metrics")
         report = Report(limitations=[message]).model_dump(mode="json")
         return {
             "status": "succeeded",
             "proposal": None,
             "report": report,
             "repair_feedback": None,
-            "result": {"handoff": "not_transferred", "summary": message, "report": report},
+            "result": {"effect": "not_applied", "reason": "evidence_missing", "summary": message, "report": report},
         }
 
     def record_proposal(state: CoordinatorState) -> dict[str, Any]:
         outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
         if outcome.wait_reason != "approval" or outcome.proposal is None:
             return _failed("wait_reason_not_supported", f"harness chưa hỗ trợ wait_reason={outcome.wait_reason}")
-        if missing_metrics(state):
+        if blocked_by_metrics(state):
             return close_missing_metrics()
         children = _child_results(state).values()
         known = collect_source_ids(children)
@@ -202,8 +237,9 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
             if child.status == "succeeded"
             for result in child.knowledge_results
         )
-        if not has_knowledge:
-            limitation = "Thiếu evidence từ KB; diễn giải/nguyên nhân chưa được xác minh (T10)."
+        if evidence_gates.knowledge_limitation and not has_knowledge:
+            limitation = (evidence_gates.knowledge_limitation_message
+                          or platform_message("evidence.missing_knowledge"))
             payload = payload.model_copy(update={
                 "limitations": list(dict.fromkeys([*payload.limitations, limitation]))
             })
@@ -220,6 +256,15 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
             violations += report_violations(report, known)
         if violations:
             return _repair_or_fail(state, violations)
+        # Catalog effect + routing theo role (Spec 009 §4, §5): kiểm ở server, không tin model.
+        view = effect_catalog.view(state["run_id"], state["agent_id"]) if effect_catalog is not None else None
+        check = check_effect_proposal(outcome.proposal, view, state.get("history", []))
+        if check.kind == "repair":
+            return _repair_or_fail(state, [check.message], code="invalid_effect_proposal")
+        if check.kind == "ask":
+            # Không chọn được người nhận hợp lệ: hỏi requester bằng wait input, không đoán.
+            question = HumanRequestOutcome(wait_reason="input", question=check.message)
+            return {"last_outcome": question.model_dump(mode="json"), "repair_feedback": None}
         previous = state.get("proposal")
         proposal = Proposal(
             proposal_id=proposal_id_for(state["run_id"]),
@@ -227,6 +272,7 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
             revision=(previous["revision"] + 1) if previous else 1,
             action=outcome.proposal.action,
             recipient_ref=outcome.proposal.recipient_ref,
+            candidates=list(check.candidates),
             payload=payload,
         )
         report = report.model_dump(mode="json") if report else state.get("report")
@@ -266,12 +312,13 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
 
     def apply_effect(state: CoordinatorState) -> dict[str, Any]:
-        if missing_metrics(state):
+        if blocked_by_metrics(state):
             return close_missing_metrics()
         proposal = Proposal.model_validate(state["proposal"])
-        receipt = handoff.create_hr_handoff(
-            HandoffRequest(
+        receipt = effect.apply(
+            EffectRequest(
                 effect_key=effect_key_for(proposal),
+                effect_type=proposal.action,
                 proposal_id=proposal.proposal_id,
                 proposal_revision=proposal.revision,
                 run_id=state["run_id"],
@@ -283,12 +330,12 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
         update: dict[str, Any] = {"receipt": receipt.model_dump(mode="json")}
         if receipt.status != "succeeded":
             if receipt.status == "waiting_access":
-                return update | {"access_retry": "handoff"}
-            return update | _failed("handoff_not_succeeded", f"handoff status={receipt.status}")
+                return update | {"access_retry": "effect"}
+            return update | _failed("effect_not_succeeded", f"effect status={receipt.status}")
         return update | {
             "status": "succeeded",
             "result": {
-                "handoff": "transferred",
+                "effect": "applied",
                 "proposal_revision": proposal.revision,
                 "effect_key": receipt.effect_key,
                 "task_ref": receipt.task_ref,
@@ -298,7 +345,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     def close_rejected(state: CoordinatorState) -> dict[str, Any]:
         return {
             "status": "succeeded",
-            "result": {"handoff": "not_transferred", "proposal_revision": state["proposal"]["revision"]},
+            "result": {"effect": "not_applied", "reason": "rejected",
+                       "proposal_revision": state["proposal"]["revision"]},
         }
 
     def revise(state: CoordinatorState) -> dict[str, Any]:
@@ -351,7 +399,12 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     def route_after_proposal(state: CoordinatorState) -> str:
         if state.get("status") in {"failed", "succeeded"}:
             return END
-        return "repair" if state.get("repair_feedback") else "await_decision"
+        if state.get("repair_feedback"):
+            return "repair"
+        last = state["last_outcome"]
+        if last["outcome_kind"] == "human_request" and last["wait_reason"] == "input":
+            return "prepare_input"  # routing cần requester chọn người nhận
+        return "await_decision"
 
     def route_after_complete(state: CoordinatorState) -> str:
         return "repair" if state.get("repair_feedback") else END
@@ -386,7 +439,8 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     builder.add_edge("prepare_input", "await_input")
     builder.add_edge("await_input", "plan")
     builder.add_edge("prepare_access", "await_access")
-    builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") == "handoff"
+    # "handoff": giá trị của checkpoint tạo trước khi đổi tên (Spec 009 §5), vẫn retry đúng effect.
+    builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") in {"effect", "handoff"}
         else state.get("access_retry", "plan"), ["apply_effect", "plan", "synthesize", "revise", "repair"])
     model_routes = ["await_children", "record_proposal", "prepare_input", "prepare_access", "complete", "fail"]
     builder.add_conditional_edges("plan", route_outcome, model_routes)
@@ -399,7 +453,7 @@ def build_coordinator_graph(*, model: ModelPort, handoff: HandoffPort, checkpoin
     builder.add_conditional_edges("synthesize", route_outcome, model_routes)
     builder.add_conditional_edges("revise", route_outcome, model_routes)
     builder.add_conditional_edges("repair", route_outcome, model_routes)
-    builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", END])
+    builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", "prepare_input", END])
     builder.add_conditional_edges("complete", route_after_complete, ["repair", END])
     builder.add_conditional_edges(
         "await_decision", route_decision, ["await_decision", "apply_effect", "close_rejected", "revise"]

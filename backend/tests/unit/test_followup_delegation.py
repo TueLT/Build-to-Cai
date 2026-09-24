@@ -37,7 +37,7 @@ def setup_nested(*, final=False, headline_target=topo.COORDINATOR, coordinator_p
         (topo.SHAREPOINT, "act"): topo.sharepoint_act,
         (topo.KB, "act"): topo.kb_act,
     })
-    handoff = topo.FakeHandoffPort()
+    effect = topo.FakeEffectPort()
     specialists = {
         topo.SHAREPOINT: build_specialist_graph(model=model, checkpointer=checkpointer, metrics=topo.FakeMetricsPort()),
         topo.KB: build_specialist_graph(model=model, checkpointer=checkpointer, knowledge=topo.FakeKnowledgePort()),
@@ -46,14 +46,14 @@ def setup_nested(*, final=False, headline_target=topo.COORDINATOR, coordinator_p
     for agent, targets, relay in [(HEADLINE, (topo.COORDINATOR,), True),
                                   (topo.COORDINATOR, (topo.SHAREPOINT, topo.KB), False)]:
         coordinators[agent] = Coordinator(coordinator_agent_id=agent,
-            coordinator_graph=build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer, relay_child_result=relay),
+            coordinator_graph=build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer, relay_child_result=relay),
             specialist_graphs=specialists, runs=runs, assignments=assignments,
             child_scopes=scopes, nested_coordinators=coordinators, allowed_delegate_agent_ids=targets)
     root = coordinators[HEADLINE].start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
         objective="FIXTURE follow-up", scope_ref="FIXTURE_ROOT", conversation_id="FIXTURE_conversation",
         request_id="FIXTURE_request", history=[{"author_ref":HEADLINE, "text":"FIXTURE private previous unrelated turn"}])
     coordinators[HEADLINE].dispatch_pending(root.run_id)
-    return runs, assignments, coordinators, root, model, handoff, scopes, checkpointer
+    return runs, assignments, coordinators, root, model, effect, scopes, checkpointer
 
 
 def nested_child(runs, assignments, root):
@@ -61,7 +61,7 @@ def nested_child(runs, assignments, root):
 
 
 def test_followup_waits_on_child_approval_and_keeps_context_authority_isolated():
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested()
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested()
     child = nested_child(runs, assignments, root)
     assert runs.get(root.run_id).status == "waiting_children"
     assert child.status == "waiting_human"
@@ -71,7 +71,7 @@ def test_followup_waits_on_child_approval_and_keeps_context_authority_isolated()
     assert child.proposal["run_id"] == child.run_id
     assert child.output["publish_to_conversation"] is True
     assert child.output["report"]["source_refs"]
-    assert not handoff.calls
+    assert not effect.calls
     assert len(assignments.list_for_parent(child.run_id)) == 2
     nested_context = next(c for c in model.calls if c.agent_id == topo.COORDINATOR and c.phase == "plan")
     assert nested_context.history == []
@@ -84,45 +84,45 @@ def test_followup_waits_on_child_approval_and_keeps_context_authority_isolated()
 
 @pytest.mark.parametrize("choice", ["approve", "reject"])
 def test_child_decision_completes_root_without_duplicate_summary(choice):
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested()
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested()
     child = nested_child(runs, assignments, root)
     decision = DecisionInput(choice=choice, proposal_revision=1)
     coordinators[topo.COORDINATOR].decide(child.run_id, decision)
     assert runs.get(root.run_id).status == "succeeded"
     assert runs.get(root.run_id).output == {"delegated_child_run_ids": [child.run_id], "suppress_conversation_message": True}
     assert model.phases(HEADLINE) == ["plan"]
-    assert len(handoff.committed) == (1 if choice == "approve" else 0)
-    assert len(handoff.calls) == (1 if choice == "approve" else 0)
+    assert len(effect.committed) == (1 if choice == "approve" else 0)
+    assert len(effect.calls) == (1 if choice == "approve" else 0)
     coordinators[topo.COORDINATOR].decide(child.run_id, decision)
     coordinators[HEADLINE].dispatch_pending(root.run_id)
-    assert len(handoff.calls) == (1 if choice == "approve" else 0)
+    assert len(effect.calls) == (1 if choice == "approve" else 0)
     result = assignments.list_for_parent(root.run_id)[0].result
     assert result["metrics_results"] and result["knowledge_results"]
     assert assignments.list_for_parent(root.run_id)[0].status == "completed"
 
 
 def test_child_revise_keeps_root_waiting_until_new_approval():
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested()
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested()
     child = nested_child(runs, assignments, root)
     coordinators[topo.COORDINATOR].decide(child.run_id, DecisionInput(choice="revise", proposal_revision=1, comment="FIXTURE clarify"))
     assert runs.get(root.run_id).status == "waiting_children"
     assert runs.get(child.run_id).proposal["revision"] == 2
-    assert not handoff.calls
+    assert not effect.calls
     coordinators[topo.COORDINATOR].decide(child.run_id, DecisionInput(choice="approve", proposal_revision=2))
     assert runs.get(root.run_id).status == "succeeded"
-    assert len(handoff.calls) == 1
+    assert len(effect.calls) == 1
 
 
 def test_nested_final_propagates_without_forcing_hr():
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested(final=True)
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(final=True)
     assert runs.get(root.run_id).status == "succeeded"
     child = nested_child(runs, assignments, root)
     assert child.status == "succeeded" and child.output["summary"] == "FIXTURE report"
-    assert not handoff.calls
+    assert not effect.calls
 
 
 def test_headline_cannot_dispatch_specialist_directly():
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested(headline_target=topo.KB)
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(headline_target=topo.KB)
     assert runs.get(root.run_id).status == "failed"
     assert runs.get(root.run_id).failure["code"] == "delegation_not_allowed"
     assert not assignments.rows
@@ -133,12 +133,12 @@ def test_headline_cannot_dispatch_specialist_directly():
 def test_unauthorized_child_delegation_fails_root_without_running_targets():
     plan = lambda c: DelegateOutcome(assignments=[DelegationRequest(delegation_key="bad", target_agent_id=HEADLINE,
         objective="FIXTURE cycle", allowed_scope_ref="FAKE")])
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested(coordinator_plan=plan)
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(coordinator_plan=plan)
     child = nested_child(runs, assignments, root)
     assert child.status == "failed"
     assert runs.get(root.run_id).status == "failed"
     assert model.phases(HEADLINE) == ["plan"]
-    assert not handoff.calls
+    assert not effect.calls
 
 def test_nested_human_input_stays_on_child_then_resumes_investigation():
     def plan(context):
@@ -146,7 +146,7 @@ def test_nested_human_input_stays_on_child_then_resumes_investigation():
             return HumanRequestOutcome(wait_reason="input", question="FIXTURE cần chọn phạm vi?")
         return topo.plan_delegate(context)
 
-    runs, assignments, coordinators, root, model, handoff, scopes, cp = setup_nested(coordinator_plan=plan)
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(coordinator_plan=plan)
     child = nested_child(runs, assignments, root)
     assert child.wait_reason == "input"
     assert child.output["question"] == "FIXTURE cần chọn phạm vi?"
