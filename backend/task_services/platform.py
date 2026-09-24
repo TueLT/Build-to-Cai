@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, or_, select, tuple_, update
+from sqlalchemy import Engine, func, or_, select, update
 
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
@@ -46,7 +46,7 @@ from persistence.schema import (
     turn_requests,
 )
 from runtime_config import positive_number
-from task_services.pagination import Page, decode_cursor, encode_cursor, paginate, resolve_limit
+from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, paginate, resolve_limit
 
 
 # Notification trỏ tới task: chỉ hiện/đánh dấu đọc khi viewer vẫn đọc được task đó.
@@ -179,15 +179,12 @@ class PlatformServices:
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
         limit = resolve_limit(limit)
-        key = decode_cursor(self.CONVERSATION_CURSOR, cursor)
-        if key:
-            statement = statement.where(
-                tuple_(conversations.c.created_at, conversations.c.conversation_id)
-                < (datetime.fromisoformat(key["created_at"]), key["conversation_id"])
-            )
-        statement = statement.order_by(
-            conversations.c.created_at.desc(), conversations.c.conversation_id.desc()
-        )
+        boundary = self._sequence_boundary(self.CONVERSATION_CURSOR, cursor)
+        if boundary is not None:
+            statement = statement.where(conversations.c.created_seq < boundary)
+        # Thứ tự theo `created_seq` (đơn điệu lúc insert), không theo `created_at`: đồng hồ DB có
+        # thể lùi giữa hai connection nên "mới nhất trước" theo timestamp có lúc đảo (0016).
+        statement = statement.order_by(conversations.c.created_seq.desc())
         if limit is not None:
             statement = statement.limit(limit + 1)  # đọc dư 1 dòng để biết còn trang sau
         with self._engine.connect() as conn:
@@ -196,11 +193,19 @@ class PlatformServices:
             rows,
             limit=limit,
             kind=self.CONVERSATION_CURSOR,
-            key_of=lambda row: {
-                "created_at": row["created_at"].isoformat(),
-                "conversation_id": row["conversation_id"],
-            },
+            key_of=lambda row: {"created_seq": row["created_seq"]},
         )
+
+    @staticmethod
+    def _sequence_boundary(kind: str, cursor: str | None) -> int | None:
+        """Cursor của list theo `created_seq`; cursor cũ (theo created_at) hoặc sai kiểu → 422."""
+        key = decode_cursor(kind, cursor)
+        if not key:
+            return None
+        value = key.get("created_seq")
+        if set(key) != {"created_seq"} or isinstance(value, bool) or not isinstance(value, int):
+            raise InvalidCursor(kind)
+        return value
 
     def list_messages(
         self,
@@ -475,8 +480,7 @@ class PlatformServices:
         """
         context = self.viewer(verified_user_id)
         page_limit = resolve_limit(limit)
-        key = decode_cursor(self.TASK_CURSOR, cursor)
-        boundary = (datetime.fromisoformat(key["created_at"]), key["task_id"]) if key else None
+        boundary = self._sequence_boundary(self.TASK_CURSOR, cursor)
 
         items: list[dict[str, Any]] = []
         has_more = False
@@ -490,15 +494,14 @@ class PlatformServices:
                 ),
             )
             if boundary is not None:
-                statement = statement.where(tuple_(tasks.c.created_at, tasks.c.task_id) < boundary)
-            statement = statement.order_by(
-                tasks.c.created_at.desc(), tasks.c.task_id.desc()
-            ).limit(requested)
+                statement = statement.where(tasks.c.created_seq < boundary)
+            # Mới nhất trước theo `created_seq` (đơn điệu), không theo đồng hồ DB (0016).
+            statement = statement.order_by(tasks.c.created_seq.desc()).limit(requested)
             with self._engine.connect() as conn:
                 rows = conn.execute(self._with_assignee_kind(statement)).all()
             if not rows:
                 break
-            boundary = (rows[-1].created_at, rows[-1].task_id)
+            boundary = rows[-1].created_seq
             for row in rows:
                 if len(items) >= page_limit:
                     # Row này chưa thẩm định; trang sau xét tiếp từ cursor mới.
@@ -509,10 +512,7 @@ class PlatformServices:
             # Chunk đầy nghĩa là có thể còn dòng sau; chunk thiếu là đã cạn dữ liệu.
             has_more = has_more or len(rows) == requested
         next_cursor = (
-            encode_cursor(
-                self.TASK_CURSOR,
-                {"created_at": items[-1]["created_at"].isoformat(), "task_id": items[-1]["task_id"]},
-            )
+            encode_cursor(self.TASK_CURSOR, {"created_seq": items[-1]["created_seq"]})
             if has_more and items
             else None
         )

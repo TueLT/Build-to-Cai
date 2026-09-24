@@ -176,6 +176,28 @@ def test_list_conversations_pages_with_cursor(client):
     assert [item["conversation_id"] for item in following["items"]] == [first]
 
 
+def test_newest_first_follows_insert_order_not_db_clock(client, engine):
+    """Đồng hồ server DB có thể lùi giữa hai connection của pool (Postgres trong Docker/WSL2 đo được
+    lùi tới ~1 s), nên `created_at` không phải khóa thứ tự. Mô phỏng: conversation tạo trước mang
+    timestamp muộn hơn; list và cursor vẫn theo thứ tự tạo (`created_seq`, migration 0016)."""
+    from sqlalchemy import text, update
+
+    first = new_conversation(client)
+    with engine.begin() as conn:
+        conn.execute(update(conversations).where(conversations.c.conversation_id == first)
+                     .values(created_at=text("now() + interval '1 hour'")))
+    second = new_conversation(client)
+
+    page = client.get("/api/v1/conversations?limit=1", headers=as_user(OWNER)).json()
+    assert [item["conversation_id"] for item in page["items"]] == [second]
+    following = client.get(f"/api/v1/conversations?limit=1&cursor={page['next_cursor']}", headers=as_user(OWNER)).json()
+    assert [item["conversation_id"] for item in following["items"]] == [first]
+    # Cursor dạng cũ (theo created_at) không còn hợp lệ: 422, không bị hiểu sai thành trang khác.
+    from task_services.pagination import encode_cursor
+    stale = encode_cursor("conversations", {"created_at": "2026-09-25T00:00:00+00:00", "conversation_id": first})
+    assert client.get(f"/api/v1/conversations?cursor={stale}", headers=as_user(OWNER)).status_code == 422
+
+
 def test_unknown_cursor_is_rejected_not_ignored(client):
     response = client.get("/api/v1/conversations?cursor=khong-phai-cursor", headers=as_user(OWNER))
     assert response.status_code == 422

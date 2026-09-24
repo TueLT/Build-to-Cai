@@ -12,6 +12,7 @@ from sqlalchemy import (
     Column,
     Double,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     MetaData,
@@ -64,6 +65,15 @@ def _in(column: str, values: tuple[str, ...]) -> str:
 
 def _created() -> Column:
     return Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+def _created_seq() -> Column:
+    """Thứ tự tạo đơn điệu cho list "mới nhất trước" (migration 0016).
+
+    `created_at` theo đồng hồ server DB có thể lùi giữa hai connection nên không dùng làm khóa thứ
+    tự/cursor; identity cấp lúc insert thì dòng insert sau luôn lớn hơn.
+    """
+    return Column("created_seq", BigInteger, Identity(), nullable=False)
 
 
 def _updated() -> Column:
@@ -215,6 +225,9 @@ conversations = Table(
     _version(),
     UniqueConstraint("org_id", "conversation_id"),
 )
+conversations.append_column(_created_seq())
+Index("ix_conversations_org_id_created_by_created_seq", conversations.c.org_id, conversations.c.created_by,
+      conversations.c.created_seq)
 
 messages = Table(
     "messages",
@@ -308,10 +321,11 @@ tasks = Table(
 tasks.append_column(Column("source_run_id", Text))
 Index("ix_tasks_source_run_id", tasks.c.source_run_id)
 
-# List task lọc membership (requester/assignee) trong SQL kèm cursor created_at/task_id
+# List task lọc membership (requester/assignee) trong SQL kèm cursor created_seq (0016)
 # (ADR 007: "cần tối ưu query khi tăng dữ liệu"); hai index cho planner quét bitmap OR.
-Index("ix_tasks_org_id_requester_id_created_at_task_id", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_at, tasks.c.task_id)
-Index("ix_tasks_org_id_assignee_ref_created_at_task_id", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_at, tasks.c.task_id)
+tasks.append_column(_created_seq())
+Index("ix_tasks_org_id_requester_id_created_seq", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_seq)
+Index("ix_tasks_org_id_assignee_ref_created_seq", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_seq)
 
 runs = Table(
     "runs",
