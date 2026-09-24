@@ -13,8 +13,10 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], channel: process.env.PLAYWRIGHT_CHANNEL } }],
   webServer: [
     {
-      command: 'uv run --directory backend uvicorn api.main:app --host 127.0.0.1 --port 8000',
+      command: 'uv run --directory backend uvicorn --factory api.main:create_app --host 127.0.0.1 --port 8000',
       url: 'http://127.0.0.1:8000/api/health',
+      // CAI_ENV bắt buộc (API không có mặc định); E2E chạy như môi trường test.
+      env: { CAI_ENV: process.env.CAI_ENV ?? 'test' },
       reuseExistingServer: false,
       timeout: 60000,
     },

@@ -20,7 +20,7 @@ from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs, principals
 
-from runtime_config import ConfigurationError, positive_number
+from runtime_config import ConfigurationError, deployment_environment, positive_number
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
@@ -95,6 +95,8 @@ class RunnerSettings:
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
+        # CAI_ENV bắt buộc như API: thiếu/sai thì worker không khởi động (không mặc định local).
+        deployment_environment()
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
             org_id=os.environ.get("CAI_ORG_ID") or None,

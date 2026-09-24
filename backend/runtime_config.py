@@ -28,3 +28,19 @@ def page_limits() -> tuple[int, int]:
     if default > maximum:
         raise ConfigurationError("CAI_PAGE_DEFAULT_LIMIT không được vượt CAI_PAGE_MAX_LIMIT")
     return default, maximum
+
+
+ENVIRONMENT_ENV = "CAI_ENV"
+# `test` chỉ dùng cho pytest/E2E; môi trường thật (kể cả demo public) là `production`.
+ENVIRONMENTS = ("local", "test", "production")
+
+
+def deployment_environment() -> str:
+    """`CAI_ENV` bắt buộc cho API và worker; không có mặc định để môi trường thật không vô tình
+    chạy như local (nhận diện tạm `X-Dev-User`, config editor demo)."""
+    value = os.environ.get(ENVIRONMENT_ENV)
+    if not value:
+        raise ConfigurationError(f"Chưa đặt {ENVIRONMENT_ENV} ({' | '.join(ENVIRONMENTS)}); xem .env.example")
+    if value not in ENVIRONMENTS:
+        raise ConfigurationError(f"{ENVIRONMENT_ENV} phải là một trong: {', '.join(ENVIRONMENTS)}")
+    return value

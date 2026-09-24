@@ -31,6 +31,9 @@ services:
     env_file: ../../../.env
     environment:
       CAI_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
+      # Đặt tường minh, không lấy từ .env: production không bao giờ chạy như local (không nhận diện
+      # tạm X-Dev-User; API từ chối khởi động nếu .env còn CAI_DEV_IDENTITY=1).
+      CAI_ENV: production
     ports:
       - "127.0.0.1:8000:8000"    # Nginx proxy trên host trỏ vào đây
     depends_on:
@@ -47,6 +50,7 @@ services:
     env_file: ../../../.env
     environment:
       CAI_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
+      CAI_ENV: production
     command: ["python", "-m", "harness.coordination.runner"]
     depends_on:
       postgres:

@@ -45,3 +45,53 @@ def test_cursor_continues_without_duplicates_when_new_rows_arrive():
     assert [r["sequence"] for r in first.items + second.items] == [1, 2, 3, 4]
     with pytest.raises(InvalidCursor):
         paginate_authorized(rows, limit=2, kind="requests", cursor=first.next_cursor, key_of=key)
+
+
+@pytest.mark.parametrize("raw", [None, "", "staging", "Local", "prod"])
+def test_cai_env_is_required_and_validated(monkeypatch, raw):
+    """Không có mặc định `local`: thiếu hoặc sai thì API/worker không khởi động."""
+    from runtime_config import deployment_environment
+
+    if raw is None:
+        monkeypatch.delenv("CAI_ENV", raising=False)
+    else:
+        monkeypatch.setenv("CAI_ENV", raw)
+    with pytest.raises(ConfigurationError, match="CAI_ENV"):
+        deployment_environment()
+    with pytest.raises(ConfigurationError, match="CAI_ENV"):
+        create_app()
+
+
+def test_worker_settings_require_cai_env(monkeypatch):
+    from harness.coordination.runner import RunnerSettings
+
+    for name, value in {"CAI_WORKER_POLL_SECONDS": "1", "CAI_MODEL_TIMEOUT_SECONDS": "1",
+                        "CAI_MODEL_MAX_OUTPUT_TOKENS": "1", "CAI_APPROVAL_TTL_HOURS": "1",
+                        "CAI_OUTBOX_DISPATCH_BATCH": "1"}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("CAI_ENV", raising=False)
+    with pytest.raises(ConfigurationError, match="CAI_ENV"):
+        RunnerSettings.from_env()
+    monkeypatch.setenv("CAI_ENV", "production")
+    assert RunnerSettings.from_env().poll_seconds == 1
+
+
+@pytest.mark.parametrize("environment", ["local", "test", "production"])
+def test_valid_environments_start_without_dev_identity(monkeypatch, environment):
+    monkeypatch.delenv("CAI_DEV_IDENTITY", raising=False)
+    monkeypatch.setenv("CAI_ENV", environment)
+    create_app()
+
+
+def test_production_refuses_dev_identity(monkeypatch):
+    monkeypatch.setenv("CAI_ENV", "production")
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    with pytest.raises(RuntimeError, match="CAI_DEV_IDENTITY"):
+        create_app()
+
+
+def test_contract_export_does_not_need_environment(monkeypatch):
+    from api.main import build_app
+
+    monkeypatch.delenv("CAI_ENV", raising=False)
+    assert "/api/health" in build_app().openapi()["paths"]

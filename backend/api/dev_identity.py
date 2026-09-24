@@ -1,7 +1,7 @@
 """Nhận diện người dùng TẠM cho môi trường local, thay cho SSO còn bị chặn ở T05.
 
-Chỉ bật khi `CAI_DEV_IDENTITY=1`, và chỉ cho phép khi `CAI_ENV` là `local` hoặc `test`.
-Khi tắt, mọi request tới route nghiệp vụ trả 401. **Xóa nguyên file này khi có SSO thật**:
+Chỉ bật khi `CAI_DEV_IDENTITY=1`, và chỉ cho phép khi `CAI_ENV` (bắt buộc, không có mặc định) là
+`local` hoặc `test`. Khi tắt, mọi request tới route nghiệp vụ trả 401. **Xóa nguyên file này khi có SSO thật**:
 đây là bước authentication giả, các bước authorize/approval/audit phía sau vẫn là thật.
 """
 
@@ -11,9 +11,9 @@ from typing import Annotated
 from fastapi import Header
 
 from api.errors import ApiError, unauthorized
+from runtime_config import ENVIRONMENT_ENV, deployment_environment
 
 DEV_IDENTITY_ENV = "CAI_DEV_IDENTITY"
-ENVIRONMENT_ENV = "CAI_ENV"
 DEV_USER_HEADER = "X-Dev-User"
 ALLOWED_ENVIRONMENTS = frozenset({"local", "test"})
 
@@ -23,10 +23,13 @@ def dev_identity_enabled() -> bool:
 
 
 def assert_dev_identity_is_safe() -> None:
-    """Chặn khởi động nếu bật nhận diện tạm ngoài môi trường local/test."""
+    """Chặn khởi động nếu bật nhận diện tạm ngoài môi trường local/test.
+
+    `CAI_ENV` thiếu/sai đã bị `create_app()` từ chối trước; đọc lại ở đây để hàm tự đứng được.
+    """
     if not dev_identity_enabled():
         return
-    environment = os.environ.get(ENVIRONMENT_ENV, "local")
+    environment = deployment_environment()
     if environment not in ALLOWED_ENVIRONMENTS:
         raise RuntimeError(
             f"{DEV_IDENTITY_ENV}=1 chỉ dùng được khi {ENVIRONMENT_ENV} là {sorted(ALLOWED_ENVIRONMENTS)}; "
