@@ -1,5 +1,7 @@
 # Roadmap cAI — Từ hiện tại đến demo cuối
 
+> **Superseded 24/09/2026** bởi [ADR 009](docs/decisions/009-platform-first-scope-reset.md) và [Scope v1.0](docs/scope.md). Giữ lại làm lịch sử; không dùng làm kế hoạch hiện hành.
+
 > Cập nhật 19/09/2026. Tuần 1 deadline **22/09/2026**, hero GSM/A01–A06 và hướng kỹ thuật/cấu hình đã duyệt theo [ADR 004](docs/decisions/004-week1-contract-alignment.md). Lịch tuần sau và phần scope ngoài quyết định này vẫn để review; không khẳng định implementation đã hoàn thành.
 
 ## 1. Tuần 1 — Deadline 22/09/2026

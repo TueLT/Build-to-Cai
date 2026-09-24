@@ -1,5 +1,7 @@
 # ADR 003 — Versioned template và skills
 
+> **Superseded một phần 24/09/2026** bởi [ADR 009](009-platform-first-scope-reset.md): "team template" được thay bằng Template (profile của org/use case); skill và skill synthesis chuyển sang legacy. Ý versioning để eval xác định đúng cấu hình vẫn áp dụng cho Template.
+
 - Trạng thái tài liệu: Proposed — chờ Project Lead duyệt
 - Ngày soạn: 2026-09-17
 - Decision owner: Project Lead

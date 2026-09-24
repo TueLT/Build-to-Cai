@@ -1,5 +1,7 @@
 # TODO — Các proposal cần chốt
 
+> **Superseded 24/09/2026** bởi [ADR 009](docs/decisions/009-platform-first-scope-reset.md) và [Scope v1.0](docs/scope.md). Giữ lại làm lịch sử; không dùng làm kế hoạch hiện hành.
+
 > Cập nhật 19/09/2026 · Project Lead đã duyệt hướng sửa và yêu cầu cập nhật/approve PR #6. Deadline tuần 1: 22/09/2026.
 
 Checklist đánh dấu hướng đã duyệt, không xác nhận implementation hoặc mọi thông số đã đủ. Quyết định: [ADR 004](docs/decisions/004-week1-contract-alignment.md) ngày 19/09 và [P01/P03/P04/P06](docs/decisions/p01-p03-p04-p06-decisions.md) ngày 18/09. Người duyệt: Project Lead trong hội thoại; không thay approval của team lead trên GitHub. P01.6 còn chi tiết mở, T01–T10 chưa tự được đóng.

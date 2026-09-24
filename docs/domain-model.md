@@ -1,6 +1,6 @@
 # Thuật ngữ và mô hình dữ liệu nền tảng
 
-> Draft v0.1 — 18/09/2026 — chờ review. Mô hình logic để thống nhất cách gọi và trách nhiệm dữ liệu; **không phải DDL, API schema hay state enum đã chốt**. Đọc cùng [Scope](scope.md) và [Module contracts](module-contracts.md).
+> Draft v0.1 — 18/09/2026, cập nhật 24/09/2026 theo [ADR 009](decisions/009-platform-first-scope-reset.md) và [ADR 010](decisions/010-knowledge-retrieval-strategies.md): Template, Member, Assignment, corpus/chiến lược. Mô hình logic để thống nhất cách gọi và trách nhiệm dữ liệu; **không phải DDL, API schema hay state enum đã chốt**. Đọc cùng [Scope](scope.md) và [Module contracts](module-contracts.md).
 
 ## 1. Quy ước đọc
 
@@ -14,16 +14,20 @@ Các phân biệt dưới đây phản ánh hướng thiết kế đã thảo lu
 | Organization / security scope | Phạm vi tổ chức dùng khi kiểm quyền/liên kết dữ liệu; tên ID và mapping cần chốt | Trường org do frontend/model tự gửi là bằng chứng đáng tin |
 | Workspace | Giao diện/phạm vi cộng tác: agent, conversation, task và output | C6 execution VM hoặc remote desktop đã ngoài scope |
 | Principal | Danh tính được hệ thống dùng khi kiểm quyền: user, agent hoặc service/actor được định nghĩa | Tên hiển thị, email, hoặc role chuyên môn |
+| Member | Thành viên của org, con người hoặc agent, với cùng một loại profile: vị trí, trách nhiệm, tuyến báo cáo, role. Agent có thêm instructions/model/tools và người giám sát là con người | Principal (danh tính) hoặc grant quyền |
+| Người giám sát (supervisor) | Con người sở hữu cấu hình của một agent và là điểm escalate của agent đó; tự có quyền cấu hình agent | Approver của mọi việc agent làm |
 | Role chuyên môn | Trách nhiệm như coordinator/specialist hoặc tên nghiệp vụ của agent | Access role/grant cho phép đọc dữ liệu hay gọi tool |
 | Task | Công việc/mục tiêu mà người dùng theo dõi | Một message, một model call hay một run duy nhất |
 | Run | Một execution có identity, lifecycle và state | Toàn bộ history của conversation |
-| Assignment / delegation | Phần việc được phân công trong quan hệ điều phối parent/child | Chuyển quyền truy cập hoặc RBAC approval delegation |
+| Assignment | Cơ chế giao việc duy nhất, hai chiều giữa con người và agent. Delegation cho specialist, chờ input, phê duyệt và handoff đều là các loại assignment | Chuyển quyền truy cập; giao việc không cấp quyền |
 | Activation / lượt runtime | Một lần runtime nhận context và xử lý cho agent; ranh giới lượt cần chốt | Run mới bắt buộc mỗi lần gọi model/tool |
 | Conversation | Dòng trao đổi có audience, participants và history | Task; một conversation có thể liên quan nhiều công việc |
 | Session state | State hỗ trợ tiếp tục conversation, như summary và context coverage | Browser session/controller trong C6 cũ |
 | Checkpoint | Execution snapshot/position để khôi phục graph | Persistent memory dùng lại tùy ý cho mọi agent |
 | Agent config version | Instruction/model/skill/tool selection tại một phiên bản | Agent identity hoặc permission hiện hành vĩnh viễn |
-| Team template | Cấu hình tái sử dụng của agents, roles và quan hệ | Team đang chạy hoặc một prompt đơn lẻ |
+| Template | Profile của một org hoặc use case: member, binding tool/nguồn, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, thuộc một org | Code/connector, màn UI, grant cho người cụ thể; "prompt template" (không dùng nữa) |
+| Role (access) | Tập quyền mà Template khai báo; người thật được gắn vào role lúc chạy | Role chuyên môn của agent; người cụ thể |
+| Corpus | Một tập knowledge có nguồn, chiến lược phục vụ (`full_context`/`indexed`/`live`), mô tả "khi nào dùng" và grant riêng | Toàn bộ KB; một thư mục Drive bất kỳ |
 | Skill | Procedural instruction: cách thực hiện một loại việc | Executable tool, fact hoặc credential |
 | Tool definition | Schema và mô tả capability thực tế trong catalog/version | Việc agent được chọn tool đồng nghĩa được phép gọi |
 | Connection | Binding tới external system/identity và credential reference | Tool definition chung cho mọi user |
@@ -42,7 +46,9 @@ Field dưới đây là **ý nghĩa cần có**, chưa chọn tên/type/nullabil
 | --- | --- | --- |
 | Principal | Internal identity, external identity mapping, status, organization scope | Identity/Governance; external IdP là nguồn xác thực |
 | Agent + config version | Agent identity, owner, role, instruction, model config, skills/tools đã chọn, lifecycle version | Registry trong platform services |
-| Prompt / team template version | Identity, version, instructions/agents/relations, provenance và review status | Registry/configuration; DB hay versioned artifact cần chọn |
+| Template version | Identity, org, version, member/binding/rule/flow/trigger/corpus/eval, provenance | Registry. File là bản seed/export, DB là nguồn sự thật sau seed (ADR 009) |
+| Member profile | Principal, kind, vị trí, trách nhiệm, tuyến báo cáo, role; agent có người giám sát | Registry/Identity. Người thật gắn vào role qua seed môi trường, không nằm trong git |
+| Corpus | Org, Template, nguồn, chiến lược, mô tả, cap, grant | Knowledge (ADR 010) |
 | Conversation + message | Conversation kind/audience, sender principal, order, content/ref, reply/correlation, run liên quan nếu có | Task Services |
 | Conversation summary | Conversation, phạm vi message đã tóm tắt, summary version/content/ref và nguồn | Task Services sở hữu session record; runtime đề xuất compaction |
 | Task | Objective/input, requester/audience, status, conversation/routine links và result refs | Task Services |
@@ -101,7 +107,7 @@ Tên enum, transition, retry identity và transaction boundary được chốt t
 ## 7. Source of truth, dẫn xuất và lưu trữ
 
 - **Authoritative:** task/conversation, agent/template/skill version được duyệt, run/assignment/wait, approval/decision, memory được chấp nhận, external action receipt và audit. Owner logic ở bảng trên; PostgreSQL đã chọn nhưng physical schema còn review.
-- **External authoritative source:** SharePoint giữ tài liệu gốc; connector/index không tự thành nguồn đúng nhất khi source/quyền thay đổi.
+- **External authoritative source:** hệ thống nguồn (hiện là Google Drive/Sheets theo ADR 008) giữ tài liệu gốc; connector/index không tự thành nguồn đúng nhất khi source/quyền thay đổi.
 - **Derived:** vector index, UI timeline/projection và policy cache nếu có. Phải biết nguồn rebuild và cursor/version; stale data không được dùng để vượt permission.
 - **Artifact:** output, instruction body, evidence passage, eval dataset/report có thể cần content/ref storage; backend lưu và policy retention chưa chọn. Không mặc định S3-compatible storage, Redis hoặc BYTEA embedding là quyết định đã duyệt.
 - **Secret:** credential value không đi vào các record nội dung thường; chỉ module có authority lấy secret theo purpose, các module khác giữ reference phù hợp.
