@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect, useId, useCallback } from 'react';
+import React, { useId, useCallback } from 'react';
 import { ChevronDown, Check } from 'lucide';
 import { MorphIcon } from './MorphIcon';
+import { usePopoverList } from './usePopoverList';
 
 export interface DropdownOption<T = string> {
   value: T;
@@ -51,136 +52,36 @@ export function Dropdown<T extends string = string>({
   'aria-label': ariaLabel,
   renderTrigger,
 }: DropdownProps<T>) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState<number>(-1);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const listboxRef = useRef<HTMLUListElement>(null);
-
   const reactId = useId();
   const dropdownId = customId || `cai-dropdown-${reactId}`;
   const listboxId = `${dropdownId}-listbox`;
 
   const selectedOption = options.find((opt) => opt.value === value);
 
-  const toggle = useCallback(() => {
-    if (disabled) return;
-    setIsOpen((prev) => !prev);
-  }, [disabled]);
-
-  const close = useCallback(() => {
-    setIsOpen(false);
-    setActiveIndex(-1);
-  }, []);
-
   const handleSelect = useCallback(
     (option: DropdownOption<T>) => {
-      if (option.disabled) return;
       onChange?.(option.value);
-      close();
-      triggerRef.current?.focus();
     },
-    [onChange, close]
+    [onChange]
   );
 
-  // Click outside to close
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
-        close();
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, close]);
-
-  // Set initial active index when opened
-  useEffect(() => {
-    if (isOpen) {
-      const idx = options.findIndex((opt) => opt.value === value);
-      setActiveIndex(idx >= 0 ? idx : 0);
-    }
-  }, [isOpen, options, value]);
-
-  // Scroll active item into view
-  useEffect(() => {
-    if (isOpen && activeIndex >= 0 && listboxRef.current) {
-      const activeEl = listboxRef.current.children[activeIndex] as HTMLElement;
-      if (activeEl?.scrollIntoView) {
-        activeEl.scrollIntoView({ block: 'nearest' });
-      }
-    }
-  }, [isOpen, activeIndex]);
-
-  // Keyboard navigation
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (disabled) return;
-
-    if (!isOpen) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        setIsOpen(true);
-      }
-      return;
-    }
-
-    switch (e.key) {
-      case 'Escape':
-        e.preventDefault();
-        close();
-        triggerRef.current?.focus();
-        break;
-
-      case 'ArrowDown': {
-        e.preventDefault();
-        let nextIndex = activeIndex + 1;
-        while (nextIndex < options.length && options[nextIndex]?.disabled) {
-          nextIndex++;
-        }
-        if (nextIndex < options.length) {
-          setActiveIndex(nextIndex);
-        }
-        break;
-      }
-
-      case 'ArrowUp': {
-        e.preventDefault();
-        let prevIndex = activeIndex - 1;
-        while (prevIndex >= 0 && options[prevIndex]?.disabled) {
-          prevIndex--;
-        }
-        if (prevIndex >= 0) {
-          setActiveIndex(prevIndex);
-        }
-        break;
-      }
-
-      case 'Enter':
-      case ' ': {
-        e.preventDefault();
-        if (activeIndex >= 0 && activeIndex < options.length) {
-          const opt = options[activeIndex];
-          if (opt && !opt.disabled) {
-            handleSelect(opt);
-          }
-        }
-        break;
-      }
-
-      case 'Tab':
-        close();
-        break;
-
-      default:
-        break;
-    }
-  };
+  const {
+    isOpen,
+    activeIndex,
+    setActiveIndex,
+    containerRef,
+    triggerRef,
+    listboxRef,
+    toggle,
+    activateOption,
+    handleKeyDown,
+  } = usePopoverList<DropdownOption<T>>({
+    options,
+    disabled,
+    closeOnActivate: true,
+    onActivate: handleSelect,
+    getInitialActiveIndex: () => options.findIndex((opt) => opt.value === value),
+  });
 
   const sizeClasses = {
     sm: 'h-7 px-2 text-xs gap-1.5',
@@ -261,7 +162,7 @@ export function Dropdown<T extends string = string>({
                 role="option"
                 aria-selected={isSelected}
                 aria-disabled={option.disabled}
-                onClick={() => handleSelect(option)}
+                onClick={() => activateOption(option)}
                 onMouseEnter={() => !option.disabled && setActiveIndex(idx)}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-md)] text-xs cursor-pointer select-none transition-colors ${
                   option.disabled

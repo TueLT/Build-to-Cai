@@ -1,0 +1,200 @@
+import React, { useId, useCallback } from 'react';
+import { ChevronDown } from 'lucide';
+import { MorphIcon } from './MorphIcon';
+import { usePopoverList } from './usePopoverList';
+
+export interface MultiSelectOption<T = string> {
+  value: T;
+  label: React.ReactNode;
+  sublabel?: React.ReactNode;
+  disabled?: boolean;
+}
+
+export interface MultiSelectProps<T = string> {
+  options: MultiSelectOption<T>[];
+  values: T[];
+  onChange: (values: T[]) => void;
+  placeholder?: string;
+  /** Hiện khi `options` rỗng, thay cho listbox — ví dụ "Catalog chưa có mục nào." */
+  emptyLabel?: React.ReactNode;
+  disabled?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+  align?: 'left' | 'right';
+  placement?: 'top' | 'bottom';
+  width?: 'auto' | 'full' | string;
+  className?: string;
+  menuClassName?: string;
+  id?: string;
+  'aria-label'?: string;
+}
+
+/** Dropdown chọn nhiều — cùng khung nhìn/tương tác với Dropdown (common), khác ở chỗ mỗi lựa chọn
+    chỉ bật/tắt một mục và menu không tự đóng sau khi chọn, cho phép chọn liên tiếp nhiều mục.
+    Logic mở/đóng, bàn phím, click-outside dùng chung với Dropdown qua usePopoverList. */
+export function MultiSelect<T extends string = string>({
+  options,
+  values,
+  onChange,
+  placeholder = 'Chọn…',
+  emptyLabel,
+  disabled = false,
+  size = 'md',
+  align = 'left',
+  placement = 'bottom',
+  width = 'auto',
+  className = '',
+  menuClassName = '',
+  id: customId,
+  'aria-label': ariaLabel,
+}: MultiSelectProps<T>) {
+  const reactId = useId();
+  const dropdownId = customId || `cai-multiselect-${reactId}`;
+  const listboxId = `${dropdownId}-listbox`;
+
+  const selectedOptions = options.filter((opt) => values.includes(opt.value));
+
+  const toggleOption = useCallback(
+    (option: MultiSelectOption<T>) => {
+      onChange(
+        values.includes(option.value)
+          ? values.filter((v) => v !== option.value)
+          : [...values, option.value]
+      );
+    },
+    [onChange, values]
+  );
+
+  const {
+    isOpen,
+    activeIndex,
+    setActiveIndex,
+    containerRef,
+    triggerRef,
+    listboxRef,
+    toggle,
+    activateOption,
+    handleKeyDown,
+  } = usePopoverList<MultiSelectOption<T>>({
+    options,
+    disabled,
+    onActivate: toggleOption,
+  });
+
+  const sizeClasses = {
+    sm: 'h-7 px-2 text-xs gap-1.5',
+    md: 'h-8 px-2.5 text-xs gap-2',
+    lg: 'h-9 px-3 text-sm gap-2.5',
+  }[size];
+
+  const widthStyle = width === 'full' ? 'w-full' : width === 'auto' ? 'w-auto' : width;
+
+  const triggerLabel =
+    selectedOptions.length === 0
+      ? placeholder
+      : selectedOptions.length <= 2
+      ? selectedOptions.map((opt) => opt.label).reduce<React.ReactNode[]>(
+          (acc, label, idx) => (idx === 0 ? [label] : [...acc, ', ', label]),
+          []
+        )
+      : `${selectedOptions.length} mục đã chọn`;
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative inline-block text-left ${widthStyle} ${className}`}
+      onKeyDown={handleKeyDown}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        id={dropdownId}
+        disabled={disabled}
+        onClick={toggle}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={listboxId}
+        aria-label={ariaLabel}
+        className={`flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--connector)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
+          width === 'full' ? 'w-full' : ''
+        }`}
+      >
+        <span className={`truncate font-medium text-left ${selectedOptions.length === 0 ? 'text-[var(--muted-foreground)]' : ''}`}>
+          {triggerLabel}
+        </span>
+        <div className="flex items-center gap-1.5 ml-2 flex-none">
+          <MorphIcon
+            icon={ChevronDown}
+            size={size === 'sm' ? 12 : 14}
+            className={`text-[var(--muted-foreground)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+          />
+        </div>
+      </button>
+
+      {isOpen && options.length === 0 && emptyLabel !== undefined && (
+        <div
+          className={`absolute z-50 min-w-[220px] rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-3 shadow-lg animate-fadeIn text-xs text-[var(--muted-foreground)] ${
+            placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          } ${align === 'right' ? 'right-0' : 'left-0'} ${width === 'full' ? 'w-full' : ''}`}
+        >
+          {emptyLabel}
+        </div>
+      )}
+
+      {isOpen && options.length > 0 && (
+        <ul
+          ref={listboxRef}
+          id={listboxId}
+          role="listbox"
+          aria-multiselectable="true"
+          aria-labelledby={dropdownId}
+          tabIndex={-1}
+          className={`absolute z-50 min-w-[220px] max-h-60 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg backdrop-blur-sm animate-fadeIn ${
+            placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          } ${align === 'right' ? 'right-0' : 'left-0'} ${width === 'full' ? 'w-full' : ''} ${menuClassName}`}
+        >
+          {options.map((option, idx) => {
+            const isSelected = values.includes(option.value);
+            const isActive = idx === activeIndex;
+
+            return (
+              <li
+                key={String(option.value)}
+                role="option"
+                aria-selected={isSelected}
+                aria-disabled={option.disabled}
+                onClick={() => activateOption(option)}
+                onMouseEnter={() => !option.disabled && setActiveIndex(idx)}
+                className={`flex items-start gap-2 px-2.5 py-1.5 rounded-[var(--radius-md)] text-xs cursor-pointer select-none transition-colors ${
+                  option.disabled
+                    ? 'opacity-40 cursor-not-allowed text-[var(--muted-foreground)]'
+                    : isActive
+                    ? 'bg-[var(--secondary)] text-[var(--foreground)]'
+                    : 'text-[var(--foreground)]'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5 flex-none pointer-events-none"
+                  checked={isSelected}
+                  disabled={option.disabled}
+                  readOnly
+                  tabIndex={-1}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className={`truncate leading-tight ${isSelected ? 'font-semibold text-[var(--blue)]' : 'font-medium'}`}>
+                    {option.label}
+                  </div>
+                  {option.sublabel && (
+                    <div className="truncate text-[10px] leading-tight mt-0.5 text-[var(--muted-foreground)]">
+                      {option.sublabel}
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

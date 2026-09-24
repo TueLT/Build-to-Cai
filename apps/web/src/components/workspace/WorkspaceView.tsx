@@ -3,6 +3,7 @@ import { ApiError, TaskView } from '../../api/client';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { AnalyticsChartWidget } from './AnalyticsChartWidget';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ChatComposer } from '../common/ChatComposer';
 import { MorphIcon } from '../common/MorphIcon';
 import { ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
@@ -206,32 +207,30 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       )}
 
       <div className="w-full max-w-5xl flex flex-col space-y-2.5 pt-1">
-        <form
+        <ChatComposer
+          id="workspace-chat-prompt"
+          value={promptText}
+          onChange={setPromptText}
           onSubmit={handleSubmit}
-          className="w-full rounded-[28px] border border-[var(--border)] bg-[var(--card)] shadow-xs p-2 pl-4 flex items-center gap-2 transition-colors focus-within:border-[var(--foreground)]/25"
-        >
-          <span className="flex h-8 w-8 flex-none items-center justify-center text-[var(--muted-foreground)]">
-            <MorphIcon icon={MessageSquare} size={16} />
-          </span>
-
-          <input
-            id="workspace-chat-prompt"
-            value={promptText}
-            onChange={(event) => setPromptText(event.target.value)}
-            aria-label="Nội dung giao việc"
-            placeholder="Nhập yêu cầu…"
-            className="text-sm flex-1 bg-transparent border-none outline-none py-1.5 px-1 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
-          />
-
-          <button
-            type="submit"
-            disabled={!promptText.trim() || sending}
-            className="flex h-9 flex-none items-center gap-1.5 rounded-full bg-[var(--foreground)] px-4 text-xs font-semibold text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <span>{sending ? 'Đang gửi…' : 'Giao việc'}</span>
-            <MorphIcon icon={Send} size={13} />
-          </button>
-        </form>
+          ariaLabel="Nội dung giao việc"
+          placeholder="Nhập yêu cầu…"
+          leading={
+            <span className="flex h-8 w-8 flex-none items-center justify-center text-[var(--muted-foreground)]">
+              <MorphIcon icon={MessageSquare} size={16} />
+            </span>
+          }
+          trailing={
+            <button
+              type="submit"
+              disabled={!promptText.trim() || sending}
+              aria-label={sending ? 'Đang gửi…' : 'Giao việc'}
+              title={sending ? 'Đang gửi…' : 'Giao việc'}
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <MorphIcon icon={Send} size={16} />
+            </button>
+          }
+        />
       </div>
     </div>
   );
