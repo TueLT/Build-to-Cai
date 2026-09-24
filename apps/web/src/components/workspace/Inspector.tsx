@@ -123,7 +123,23 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dd className="mono">v{task.version}</dd>
 
             <dt className="text-[var(--muted-foreground)]">Hội thoại</dt>
-            <dd className="mono truncate">{task.conversation_id ?? '—'}</dd>
+            <dd className="min-w-0 truncate">
+              {task.conversation_id ? (
+                onOpenConversation ? (
+                  <button
+                    type="button"
+                    className="mono inline-flex max-w-full items-center gap-1 truncate text-[var(--blue)] hover:underline"
+                    onClick={() => onOpenConversation(task.conversation_id!)}
+                    title="Mở hội thoại gốc của task này"
+                  >
+                    <MorphIcon icon={MessageSquare} size={12} className="flex-none" />
+                    <span className="truncate">{task.conversation_id}</span>
+                  </button>
+                ) : (
+                  <span className="mono truncate">{task.conversation_id}</span>
+                )
+              ) : '—'}
+            </dd>
 
             <dt className="text-[var(--muted-foreground)]">Task nguồn</dt>
             <dd className="mono truncate">{task.source_task_id ?? '—'}</dd>

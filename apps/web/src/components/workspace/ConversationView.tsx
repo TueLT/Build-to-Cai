@@ -11,7 +11,13 @@ import type {
 import { MessageSources } from './MessageSources';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { RUN_STATUS_LABEL, RUN_STATUS_TONE, WAIT_REASON_LABEL } from './apiLabels';
+import {
+  RUN_STATUS_LABEL,
+  RUN_STATUS_TONE,
+  STATUS_TONE_COLOR_VAR,
+  TERMINAL_RUN_STATUSES,
+  WAIT_REASON_LABEL,
+} from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
@@ -19,6 +25,7 @@ import { CaiMascot } from '../common/CaiMascot';
 import {
   AlertCircle,
   BarChart3,
+  Check,
   FileText,
   Grid2X2,
   ListTodo,
@@ -28,7 +35,6 @@ import {
   Zap,
 } from 'lucide';
 
-/** Tin nhan nguoi dung da gui trong phien hien tai (local echo cua POST /messages). */
 export interface SentMessage {
   localId: string;
   text: string;
@@ -107,6 +113,39 @@ function nextTypingDelay(char: string, previousChar: string, cursor: number): nu
   return 42 + ((cursor % 4) * 14);
 }
 
+const COMPACT_RUN_STATUS_LABEL: Record<RunView['status'], string> = {
+  queued: 'Chờ nhận',
+  running: 'Đang làm',
+  waiting_children: 'Đang làm',
+  waiting_human: 'Chờ xử lý',
+  succeeded: 'Xong',
+  failed: 'Lỗi',
+  cancelled: 'Đã hủy',
+};
+
+const AGENT_AVATAR_COLOR_VARS = ['--blue', '--green', '--amber', '--purple'] as const;
+
+function agentInitials(agentRef: string): string {
+  const label = agentRef.replace(/^agent-/, '');
+  const parts = label.split('-').filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return label.slice(0, 2).toUpperCase();
+}
+
+function agentAvatarColor(agentRef: string): string {
+  let hash = 0;
+  for (let i = 0; i < agentRef.length; i += 1) hash = (hash * 31 + agentRef.charCodeAt(i)) >>> 0;
+  return `var(${AGENT_AVATAR_COLOR_VARS[hash % AGENT_AVATAR_COLOR_VARS.length]})`;
+}
+
+function collectRuns(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
+  if (ancestors.includes(run.run_id)) return [];
+  const children = run.child_refs.flatMap((id) =>
+    runs[id] ? collectRuns(runs[id], runs, [...ancestors, run.run_id]) : []
+  );
+  return [run, ...children];
+}
+
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
   targetAgentId,
@@ -130,8 +169,43 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const [inputValue, setInputValue] = useState('');
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const [typedMessages, setTypedMessages] = useState<Record<string, string>>({});
+  const [expandedRunIds, setExpandedRunIds] = useState<Set<string>>(new Set());
   const feedEndRef = useRef<HTMLDivElement>(null);
   const typingTimerRef = useRef<number | null>(null);
+
+  const toggleRunDetail = (runId: string) => {
+    setExpandedRunIds((current) => {
+      const next = new Set(current);
+      if (next.has(runId)) next.delete(runId); else next.add(runId);
+      return next;
+    });
+  };
+
+  const messageByRunId = React.useMemo(() => {
+    const map = new Map<string, Message>();
+    for (const message of history) {
+      if (message.run_id) map.set(message.run_id, message);
+    }
+    return map;
+  }, [history]);
+
+  const topLevelRunIds = React.useMemo(
+    () => new Set(requests.map((request) => request.run_id).filter((id): id is string => !!id)),
+    [requests]
+  );
+
+  /* run_id của các request đã có tin kết luận trong history — WorkList tương ứng được vẽ ngay
+     trước tin đó (xem trong history.map), nên phần "Tiến độ công việc" ở cuối bỏ qua chúng để
+     không hiện trùng hai lần. */
+  const conclusionRunIds = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const message of history) {
+      if (message.run_id && topLevelRunIds.has(message.run_id) && runs[message.run_id]?.status === 'succeeded') {
+        set.add(message.run_id);
+      }
+    }
+    return set;
+  }, [history, topLevelRunIds, runs]);
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -200,6 +274,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     run => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
   );
 
+  /* Tiến độ của request gốc chưa xong (nếu có), để hiện thanh k/N tác vụ phía trên composer. */
+  const activeWorkProgress = React.useMemo(() => {
+    const activeRootRun = requests
+      .map((request) => (request.run_id ? runs[request.run_id] : undefined))
+      .find((run) => run && !TERMINAL_RUN_STATUSES.includes(run.status));
+    if (!activeRootRun) return null;
+    const childRuns = collectRuns(activeRootRun, runs).filter((run) => run.run_id !== activeRootRun.run_id);
+    if (childRuns.length === 0) return null;
+    const done = childRuns.filter((run) => run.status === 'succeeded').length;
+    return { total: childRuns.length, done, runs: childRuns };
+  }, [requests, runs]);
+
   const sendText = (text: string) => {
     const value = text.trim();
     if (!value || sending || replyPending) return;
@@ -259,10 +345,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const typedText = typedMessages[message.message_id] ?? '';
               const messageText = message.text ?? 'Nội dung đính kèm';
               const sourcesReady = typedText.length >= messageText.length;
+              const tiedRun = message.run_id ? runs[message.run_id] : undefined;
+              const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
 
               return (
+                <React.Fragment key={message.message_id}>
+                  {isConclusion && (
+                    <WorkList
+                      rootRun={tiedRun!}
+                      runs={runs}
+                      messageByRunId={messageByRunId}
+                      typedMessages={typedMessages}
+                      expandedRunIds={expandedRunIds}
+                      onToggleRun={toggleRunDetail}
+                      onOpenApproval={onOpenApproval}
+                    />
+                  )}
                 <article
-                  key={message.message_id}
                   className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
                   aria-label={`Tin nhắn từ ${message.author_ref}`}
                 >
@@ -279,9 +378,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                         <div className="mb-1 text-xs font-semibold text-[var(--foreground)]">
                           {message.author_ref}
                         </div>
-                        <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
-                          {typedText}
-                        </div>
+                        {isConclusion ? (
+                          <div className="rounded-xl border border-[var(--blue)]/25 bg-[var(--blue-soft)] px-4 py-3">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
+                              Kết luận
+                            </div>
+                            <div className="mt-1 whitespace-pre-wrap break-words text-sm font-medium leading-7 text-[var(--foreground)]">
+                              {typedText}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
+                            {typedText}
+                          </div>
+                        )}
                         {sourcesReady && (
                           <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
                         )}
@@ -289,6 +399,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     </>
                   )}
                 </article>
+                </React.Fragment>
               );
             })}
 
@@ -328,11 +439,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
-        {requests.length > 0 && (
+        {requests.some(request => !request.run_id || !conclusionRunIds.has(request.run_id)) && (
           <section className="mx-auto mt-5 w-full max-w-3xl space-y-3" aria-label="Tiến độ công việc">
-            {requests.map(request => request.run_id && runs[request.run_id]
-              ? <RunTree key={request.request_id} run={runs[request.run_id]} runs={runs} onOpenApproval={onOpenApproval} />
-              : <p key={request.request_id} className="text-sm text-[var(--muted-foreground)]">Yêu cầu: {request.status}</p>)}
+            {requests
+              .filter(request => !request.run_id || !conclusionRunIds.has(request.run_id))
+              .map(request => request.run_id && runs[request.run_id]
+                ? (
+                  <WorkList
+                    key={request.request_id}
+                    rootRun={runs[request.run_id]}
+                    runs={runs}
+                    messageByRunId={messageByRunId}
+                    typedMessages={typedMessages}
+                    expandedRunIds={expandedRunIds}
+                    onToggleRun={toggleRunDetail}
+                    onOpenApproval={onOpenApproval}
+                  />
+                )
+                : <p key={request.request_id} className="text-sm text-[var(--muted-foreground)]">Yêu cầu: {request.status}</p>)}
           </section>
         )}
         <div ref={feedEndRef} />
@@ -357,6 +481,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       )}
 
       <div className="bg-[var(--card)] px-5 pb-5 pt-3">
+        {activeWorkProgress && (
+          <div className="mx-auto mb-2.5 flex w-full max-w-3xl items-center gap-2.5 px-1 text-[11px] text-[var(--muted-foreground)]">
+            <span className="flex-none">
+              {activeWorkProgress.done}/{activeWorkProgress.total} tác vụ đã xong
+            </span>
+            <span className="flex flex-1 gap-1" aria-hidden="true">
+              {activeWorkProgress.runs.map((run) => (
+                <span
+                  key={run.run_id}
+                  className="h-1 flex-1 rounded-full"
+                  style={{ background: run.status === 'succeeded' ? 'var(--blue)' : 'var(--border)' }}
+                />
+              ))}
+            </span>
+          </div>
+        )}
         <ChatComposer
           className="mx-auto w-full max-w-3xl"
           value={inputValue}
@@ -413,23 +553,101 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   );
 };
 
-function RunTree({ run, runs, onOpenApproval, ancestors = [] }: {
-  run: RunView; runs: Record<string, RunView>; onOpenApproval: (id: string) => void; ancestors?: string[];
+function WorkList({ rootRun, runs, messageByRunId, typedMessages, expandedRunIds, onToggleRun, onOpenApproval }: {
+  rootRun: RunView;
+  runs: Record<string, RunView>;
+  messageByRunId: Map<string, Message>;
+  typedMessages: Record<string, string>;
+  expandedRunIds: Set<string>;
+  onToggleRun: (runId: string) => void;
+  onOpenApproval: (proposalId: string) => void;
 }) {
-  if (ancestors.includes(run.run_id)) return null;
-  return <div className="space-y-2" aria-label={`Tiến độ ${run.agent_ref}`}>
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className="font-medium break-all">{run.agent_ref}</span>
-      <span className={`status ${RUN_STATUS_TONE[run.status]}`}><span className="dot" />{RUN_STATUS_LABEL[run.status]}</span>
-      {run.config_version && <span className="text-xs break-all" title={run.config_version}>Config {run.agent_config_revision != null ? `v${run.agent_config_revision} · ` : ''}{run.config_version.slice(0, 12)}</span>}
-      {run.wait_reason && <span>({WAIT_REASON_LABEL[run.wait_reason]})</span>}
-      {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id &&
-        <button type="button" onClick={() => onOpenApproval(run.proposal_id!)} className="btn primary !h-7 !px-3 text-xs inline-flex items-center gap-1.5">
-          <MorphIcon icon={ShieldCheck} size={13} /> Mở phiếu duyệt
-        </button>}
+  const rows = collectRuns(rootRun, runs);
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--border)]" aria-label={`Tiến độ ${rootRun.agent_ref}`}>
+      {rows.map((run, index) => {
+        /* Run gốc đã có tin nhắn thật của nó hiện đầy đủ ở trên (bubble thường hoặc card kết
+           luận) — không lấy lại message ở đây để tránh lặp lại đúng một đoạn text hai lần. */
+        const isRoot = run.run_id === rootRun.run_id;
+        const message = isRoot ? undefined : messageByRunId.get(run.run_id);
+        const detailText = message?.text ? (typedMessages[message.message_id] ?? message.text) : null;
+        const expanded = expandedRunIds.has(run.run_id);
+        const isWorking = run.status === 'running' || run.status === 'waiting_children';
+        const contentLine = isWorking
+          ? RUN_STATUS_LABEL[run.status]
+          : run.status === 'waiting_human' && run.wait_reason
+            ? WAIT_REASON_LABEL[run.wait_reason]
+            : detailText;
+
+        return (
+          <div
+            key={run.run_id}
+            className={`flex items-start gap-2.5 px-3 py-2.5 ${index > 0 ? 'border-t border-[var(--border)]' : ''}`}
+          >
+            <span
+              className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-md text-[9px] font-bold text-white"
+              style={{ background: agentAvatarColor(run.agent_ref) }}
+              aria-hidden="true"
+            >
+              {agentInitials(run.agent_ref)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+                <span className="truncate">{run.agent_ref}</span>
+                <span className="font-mono text-[10px] font-normal text-[var(--muted-foreground)]" title={run.run_id}>
+                  {run.run_id.slice(0, 8)}
+                </span>
+                {run.config_version && (
+                  <span className="text-[10px] font-normal text-[var(--muted-foreground)]" title={run.config_version}>
+                    Config {run.agent_config_revision != null ? `v${run.agent_config_revision} · ` : ''}{run.config_version.slice(0, 8)}
+                  </span>
+                )}
+              </div>
+              {contentLine && (
+                <div className={`mt-0.5 truncate text-xs text-[var(--muted-foreground)]`}>
+                  {isWorking && (
+                    <span className="mr-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--blue)]" aria-hidden="true" />
+                  )}
+                  {contentLine}
+                </div>
+              )}
+              {run.status === 'succeeded' && detailText && (
+                <button
+                  type="button"
+                  className="btn ghost !h-6 !px-1.5 mt-1 text-[11px]"
+                  aria-expanded={expanded}
+                  onClick={() => onToggleRun(run.run_id)}
+                >
+                  {expanded ? 'Ẩn chi tiết' : 'Chi tiết'}
+                </button>
+              )}
+              {expanded && detailText && (
+                <p className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-[var(--border)] pl-2.5 text-xs text-[var(--muted-foreground)]">
+                  {detailText}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-none flex-col items-end gap-1">
+              <span
+                className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium"
+                style={{ color: STATUS_TONE_COLOR_VAR[RUN_STATUS_TONE[run.status]] }}
+              >
+                {run.status === 'succeeded' && <MorphIcon icon={Check} size={12} />}
+                {COMPACT_RUN_STATUS_LABEL[run.status]}
+              </span>
+              {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id && (
+                <button
+                  type="button"
+                  onClick={() => onOpenApproval(run.proposal_id!)}
+                  className="btn primary !h-7 !px-2.5 text-xs inline-flex items-center gap-1"
+                >
+                  <MorphIcon icon={ShieldCheck} size={12} /> Mở phiếu duyệt
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
-    {run.child_refs.map(id => runs[id] && <div key={id} className="pl-3 border-l border-[var(--border)]">
-      <RunTree run={runs[id]} runs={runs} onOpenApproval={onOpenApproval} ancestors={[...ancestors, run.run_id]} />
-    </div>)}
-  </div>;
+  );
 }
