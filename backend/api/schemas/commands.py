@@ -1,5 +1,7 @@
 """Request body của mutation REST (Spec 004 §2); client không khai intent/quyền."""
 
+from typing import Literal
+
 from pydantic import Field, model_validator
 
 from api.schemas.common import CommandModel, OpaqueId, Revision, Version
@@ -28,6 +30,20 @@ class RunReplyCommand(CommandModel):
     wait_revision: Revision
     text: str = Field(min_length=1)
     attachment_refs: list[OpaqueId] = Field(default_factory=list)
+
+
+class SubmitTaskResultCommand(CommandModel):
+    """Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task."""
+
+    outcome: Literal["done", "cannot_do"]
+    summary: str = Field(min_length=1)
+    refs: list[OpaqueId] = Field(default_factory=list)
+
+
+class CancelTaskCommand(CommandModel):
+    """Requester hủy human task (S4); run đang chờ nhận `cannot_do`."""
+
+    reason: str | None = None
 
 
 class DecisionCommand(CommandModel):

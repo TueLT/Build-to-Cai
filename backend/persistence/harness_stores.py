@@ -249,12 +249,39 @@ class PgAssignmentStore:
         return row is not None
 
     def record_result(self, assignment_id: str, result: dict[str, Any]) -> bool:
-        """Chỉ ghi lần đầu; kết quả trùng không ghi đè."""
+        """Chỉ ghi lần đầu; kết quả trùng không ghi đè.
+
+        Phát `assignment.completed` cùng transaction (Spec 009 §10) cho thành viên conversation
+        của run cha; run cha không thuộc conversation (ví dụ routine chưa gắn) thì không phát.
+        """
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(assignments)
                 .where(assignments.c.assignment_id == assignment_id, assignments.c.result.is_(None))
                 .values(result=result, status="completed", updated_at=func.now())
+                .returning(assignments)
+            ).one_or_none()
+            if row is not None:
+                conversation_id = conn.execute(select(runs.c.conversation_id).where(
+                    runs.c.org_id == row.org_id, runs.c.run_id == row.parent_run_id)).scalar_one_or_none()
+                if conversation_id:
+                    append_event(
+                        conn, org_id=row.org_id, aggregate_type="assignment", aggregate_id=row.assignment_id,
+                        aggregate_version=1, event_type="assignment.completed",
+                        payload={"assignment_id": row.assignment_id, "parent_run_id": row.parent_run_id,
+                                 "child_run_id": row.child_run_id, "task_id": row.task_id,
+                                 "assignee_kind": row.assignee_kind},
+                        audience={"conversation_id": conversation_id}, correlation_id=row.parent_run_id,
+                    )
+        return row is not None
+
+    def approve(self, assignment_id: str) -> bool:
+        """pending_approval → pending_dispatch sau khi người duyệt đồng ý giao việc (S5)."""
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(assignments)
+                .where(assignments.c.assignment_id == assignment_id, assignments.c.status == "pending_approval")
+                .values(status="pending_dispatch", updated_at=func.now())
                 .returning(assignments.c.assignment_id)
             ).one_or_none()
         return row is not None

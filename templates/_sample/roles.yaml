@@ -11,7 +11,7 @@ roles:
     responsibilities: Theo dõi tồn kho, yêu cầu phân tích, duyệt đề xuất giao việc rà soát
     reports_to: area-director
     # Conversation/request/notification/routine/approval của chính mình là platform rule (S2),
-    # không khai grant self ở đây.
+    # không khai grant self ở đây. Quyền đọc corpus sinh từ `readers` trong corpora.yaml.
     permissions:
       - {action: agent.execute, resource: agent:sample-orchestrator}
       - {action: agent.execute, resource: agent:stock-analyst}
@@ -19,8 +19,6 @@ roles:
       - {action: agent.read, resource: agent:sample-orchestrator}
       - {action: task.read, resource: agent:sample-orchestrator}
       - {action: source.read, resource: tool:read_metrics}
-      - {action: source.read, resource: corpus:stock-policy}
-      - {action: knowledge.retrieve, resource: corpus:stock-policy}
       - {action: task.create, resource: role:reviewer}
       - {action: notification.create, resource: role:reviewer}
 
@@ -31,4 +29,3 @@ roles:
     # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
     permissions:
       - {action: source.read, resource: tool:read_metrics}
-      - {action: source.read, resource: corpus:stock-policy}

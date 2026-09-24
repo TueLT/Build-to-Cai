@@ -2,15 +2,17 @@
 
 Item "của mình" là conversation, request, notification, routine của principal, approval mà
 principal là người duyệt, trạng thái effect của run do principal khởi tạo và task được giao cho
-principal (assignee là owner của task để đọc; phase sau cả gửi kết quả). Các resource
+principal hoặc do principal yêu cầu (assignee và requester đều là owner của task để đọc; assignee
+gửi kết quả human task, requester hủy — Spec 009 §3, S4). Các resource
 này mang ID của owner (quy ước `resource_id = principal_id`, xem `task_services.platform`), nên
 rule được vật chất hóa thành grant theo principal lúc load policy (S8): evaluator giữ nguyên ngữ
 nghĩa khớp chính xác, fail-closed. Membership của record (created_by, approver_ref, recipient...)
 vẫn do PlatformServices kiểm; grant này không mở item của người khác.
 
 Chỉ áp dụng cho org dùng Template; org legacy vẫn khai grant self trong file policy.
-`task.read` theo quy ước resource_id = assignee_ref (`task_services.platform`), nên grant owner
-chỉ mở task giao cho chính principal; task của người khác vẫn cần grant theo role.
+`task.read` xét resource_id = assignee_ref, và thêm resource_id = requester khi viewer là requester
+của task (`PlatformServices._task_read_resources`); grant owner vì vậy chỉ mở task giao cho hoặc do
+chính principal yêu cầu. Membership (requester/assignee) vẫn kiểm từ record.
 """
 
 from governance.auth.actions import ACTION_REGISTRY, Action

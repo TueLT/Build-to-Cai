@@ -7,7 +7,8 @@ lượt sau còn report trong history. Ở `_sample_b`, kb-researcher truy xuấ
 đã ingest (pgvector) và nhận corpus `full_context` đầu run.
 
 Model scripted và embedder giả (bag-of-words tất định, không gọi OpenAI); dữ liệu tổng hợp.
-Human task của `_sample_b` thuộc phase sau, chưa kiểm ở đây.
+`_sample_b` bật cổng "có điều tra không?": requester xác nhận trước khi orchestrator giao việc.
+Human task của `_sample_b` kiểm ở `test_human_task.py`.
 """
 
 import hashlib
@@ -196,6 +197,15 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
             assert posted.status_code == 202, posted.text
         processed = worker.poll_once()
         assert processed.status == "waiting_human", processed
+        if name == "_sample_b":
+            # Cổng điều tra (rules.yaml investigate_gate): hỏi requester trước lần delegate đầu tiên.
+            gate = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
+            assert (gate["wait_reason"], gate["wait_id"]) == ("input", f"{processed.run_id}:investigate")
+            assert {c.agent_id for c in case.contexts} == {case.root}
+            replied = client.post(f"/api/v1/runs/{processed.run_id}/replies", headers=headers(), json={
+                "wait_id": gate["wait_id"], "wait_revision": gate["wait_revision"], "text": "Có, điều tra đi"})
+            assert replied.status_code == 202, replied.text
+            assert worker.resume_replied_runs()[0].status == "waiting_human"
         assert {c.agent_id for c in case.contexts} == case.agents
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
         assert run["proposal_id"], run

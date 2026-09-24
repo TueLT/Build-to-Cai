@@ -74,6 +74,17 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/members": {
+    /**
+     * List Members
+     * @description Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`.
+     */
+    get: operations["list_members"];
+  };
+  "/api/v1/members/{member_id}": {
+    /** Get Member */
+    get: operations["get_member"];
+  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -146,9 +157,32 @@ export interface paths {
     /** Get Task */
     get: operations["get_task"];
   };
+  "/api/v1/tasks/{task_id}/cancel": {
+    /**
+     * Cancel Task
+     * @description Requester hủy human task (S4, không tự timeout); run đang chờ nhận `cannot_do`.
+     */
+    post: operations["cancel_task"];
+  };
   "/api/v1/tasks/{task_id}/detail": {
     /** Get Task Detail */
     get: operations["get_task_detail"];
+  };
+  "/api/v1/tasks/{task_id}/result": {
+    /**
+     * Submit Task Result
+     * @description Người nhận human task gửi kết quả (Spec 009 §3 bước 4): chỉ assignee, một lần mỗi task.
+     *
+     * Kết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.
+     */
+    post: operations["submit_task_result"];
+  };
+  "/api/v1/templates/current": {
+    /**
+     * Get Current Template
+     * @description Tóm tắt Template version hiện hành của org viewer, lọc theo quyền.
+     */
+    get: operations["get_current_template"];
   };
 }
 
@@ -253,6 +287,29 @@ export interface components {
       /** Version */
       version: number;
     };
+    /**
+     * AgentDetailsView
+     * @description Cấu hình agent; chỉ trả khi viewer có `agent.read` trên agent đó.
+     */
+    AgentDetailsView: {
+      /** Corpora */
+      corpora: string[];
+      /** Delegate Ids */
+      delegate_ids: string[];
+      /**
+       * Delegation Role
+       * @enum {string}
+       */
+      delegation_role: "coordinator" | "specialist";
+      /** Effects */
+      effects: string[];
+      /** Instructions */
+      instructions: string;
+      /** Model Ref */
+      model_ref: string;
+      /** Tools */
+      tools: string[];
+    };
     /** AgentPage */
     AgentPage: {
       /** Items */
@@ -326,6 +383,14 @@ export interface components {
     CancelRequestCommand: {
       /** Expected Version */
       expected_version: number;
+    };
+    /**
+     * CancelTaskCommand
+     * @description Requester hủy human task (S4); run đang chờ nhận `cannot_do`.
+     */
+    CancelTaskCommand: {
+      /** Reason */
+      reason?: string | null;
     };
     /**
      * ConfigurationApplyReceipt
@@ -560,6 +625,29 @@ export interface components {
       status?: "ok";
     };
     /**
+     * HumanTaskResultView
+     * @description Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối.
+     */
+    HumanTaskResultView: {
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "done" | "cannot_do";
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "submitted" | "cancelled_by_requester" | "not_approved";
+      /**
+       * Refs
+       * @default []
+       */
+      refs?: string[];
+      /** Summary */
+      summary: string;
+    };
+    /**
      * Hypothesis
      * @description Giả thuyết: ghi cơ sở và phần cần xác minh, không phải ground truth.
      */
@@ -575,6 +663,44 @@ export interface components {
       source_refs?: string[];
       /** Statement */
       statement: string;
+    };
+    /** MemberPage */
+    MemberPage: {
+      /** Items */
+      items: components["schemas"]["MemberView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * MemberView
+     * @description Trường danh bạ đọc được bởi mọi member của org; `agent` cần `agent.read`.
+     */
+    MemberView: {
+      agent?: components["schemas"]["AgentDetailsView"] | null;
+      /**
+       * Availability
+       * @enum {string}
+       */
+      availability: "available" | "unavailable";
+      /** Display Name */
+      display_name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "user" | "agent";
+      /** Member Id */
+      member_id: string;
+      /** Position */
+      position: string;
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities: string;
+      /** Role Ids */
+      role_ids: string[];
+      /** Supervisor Ref */
+      supervisor_ref?: string | null;
     };
     /**
      * Message
@@ -637,8 +763,14 @@ export interface components {
     /**
      * Observation
      * @description Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.
+     *
+     * `claim_type` là field bắt buộc trong structured output của model (`openai_model`); None chỉ
+     * để đọc checkpoint/test tạo trước khi có field. Rule engine vẫn coi observation có số mà
+     * không cite nguồn số liệu là claim `metric` dù model khai loại khác.
      */
     Observation: {
+      /** Claim Type */
+      claim_type?: ("metric" | "observation" | "hypothesis") | null;
       /** Formula Ref */
       formula_ref?: string | null;
       /** Metric Id */
@@ -870,6 +1002,21 @@ export interface components {
       /** Synthetic */
       synthetic: boolean;
     };
+    /**
+     * SubmitTaskResultCommand
+     * @description Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.
+     */
+    SubmitTaskResultCommand: {
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "done" | "cannot_do";
+      /** Refs */
+      refs?: string[];
+      /** Summary */
+      summary: string;
+    };
     /** TaskDetailView */
     TaskDetailView: {
       canonical_payload: components["schemas"]["EffectPayload"] | null;
@@ -889,6 +1036,27 @@ export interface components {
       next_cursor?: string | null;
     };
     /**
+     * TaskResultReceipt
+     * @description Kết quả đã ghi bền; worker resume run đang chờ sau (accepted ≠ run đã chạy tiếp).
+     */
+    TaskResultReceipt: {
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "done" | "cannot_do";
+      /**
+       * Processing Status
+       * @constant
+       */
+      processing_status: "accepted";
+      status: components["schemas"]["TaskStatus"];
+      /** Task Id */
+      task_id: string;
+      /** Version */
+      version: number;
+    };
+    /**
      * TaskStatus
      * @description Spec 003 §3: open → in_progress → waiting → completed|failed|cancelled.
      * @enum {string}
@@ -896,21 +1064,110 @@ export interface components {
     TaskStatus: "open" | "in_progress" | "waiting" | "completed" | "failed" | "cancelled";
     /** TaskView */
     TaskView: {
+      /**
+       * Assignee Kind
+       * @enum {string}
+       */
+      assignee_kind: "agent" | "user";
       /** Assignee Ref */
       assignee_ref: string;
       /** Conversation Id */
       conversation_id?: string | null;
+      human_result?: components["schemas"]["HumanTaskResultView"] | null;
       /** Objective */
       objective: string;
       /** Requester Ref */
       requester_ref: string;
       /** Result Ref */
       result_ref?: string | null;
+      /** Source Run Id */
+      source_run_id?: string | null;
       /** Source Task Id */
       source_task_id?: string | null;
       status: components["schemas"]["TaskStatus"];
       /** Task Id */
       task_id: string;
+      /** Version */
+      version: number;
+    };
+    /** TemplateAgentView */
+    TemplateAgentView: {
+      /** Delegate Ids */
+      delegate_ids: string[];
+      /**
+       * Delegation Role
+       * @enum {string}
+       */
+      delegation_role: "coordinator" | "specialist";
+      details?: components["schemas"]["AgentDetailsView"] | null;
+      /** Display Name */
+      display_name: string;
+      /** Member Id */
+      member_id: string;
+      /** Position */
+      position: string;
+      /** Supervisor Role */
+      supervisor_role: string;
+    };
+    /** TemplateCorpusView */
+    TemplateCorpusView: {
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Strategy
+       * @enum {string}
+       */
+      strategy: "full_context" | "indexed";
+    };
+    /** TemplateEffectView */
+    TemplateEffectView: {
+      /** Description */
+      description: string;
+      /** Effect Type */
+      effect_type: string;
+      /** Recipient Role */
+      recipient_role: string;
+      /** Requires Approval */
+      requires_approval: boolean;
+    };
+    /** TemplateRoleView */
+    TemplateRoleView: {
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities: string;
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * TemplateSummaryView
+     * @description Tóm tắt Template version hiện hành, lọc theo quyền của viewer (Spec 009 §10).
+     */
+    TemplateSummaryView: {
+      /** Agents */
+      agents: components["schemas"]["TemplateAgentView"][];
+      /** Corpora */
+      corpora: components["schemas"]["TemplateCorpusView"][];
+      /** Description */
+      description: string;
+      /** Digest */
+      digest: string;
+      /** Effects */
+      effects: components["schemas"]["TemplateEffectView"][];
+      /** Investigate Gate */
+      investigate_gate: boolean;
+      /** Name */
+      name: string;
+      /** Org Id */
+      org_id: string;
+      /** Roles */
+      roles: components["schemas"]["TemplateRoleView"][];
+      /** Template Id */
+      template_id: string;
       /** Version */
       version: number;
     };
@@ -1623,6 +1880,110 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["RequestPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Members
+   * @description Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`.
+   */
+  list_members: {
+    parameters: {
+      query?: {
+        kind?: ("user" | "agent") | null;
+        role?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Get Member */
+  get_member: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        member_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberView"];
         };
       };
       /** @description Unauthorized */
@@ -2439,6 +2800,70 @@ export interface operations {
       };
     };
   };
+  /**
+   * Cancel Task
+   * @description Requester hủy human task (S4, không tự timeout); run đang chờ nhận `cannot_do`.
+   */
+  cancel_task: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        task_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelTaskCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["TaskResultReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /** Get Task Detail */
   get_task_detail: {
     parameters: {
@@ -2488,6 +2913,121 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Submit Task Result
+   * @description Người nhận human task gửi kết quả (Spec 009 §3 bước 4): chỉ assignee, một lần mỗi task.
+   *
+   * Kết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.
+   */
+  submit_task_result: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        task_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubmitTaskResultCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["TaskResultReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Current Template
+   * @description Tóm tắt Template version hiện hành của org viewer, lọc theo quyền.
+   */
+  get_current_template: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateSummaryView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

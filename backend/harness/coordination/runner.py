@@ -20,14 +20,14 @@ from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs, principals
 
-from runtime_config import positive_number
+from runtime_config import ConfigurationError, positive_number
 
 from agents.registry import FileAgentRegistry
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
+from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import Worker
 from harness.runtime.context_access import AuthorizedContextModel
@@ -46,6 +46,7 @@ from persistence.effect_gates import PolicyEffectGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
 from persistence.tasks import PgInvestigationTaskSink
+from task_services.human_tasks import PgHumanAssignmentPort
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 from template.effects import PgEffectCatalog, evidence_rules_for, template_version
@@ -57,6 +58,19 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 class MissingSetting(RuntimeError):
     pass
+
+
+# Trần an toàn cho dispatch song song: mỗi nhánh mở connection DB ngắn hạn (pool SQLAlchemy mặc định
+# 5+10) và dispatch lồng nhau nhân số luồng, nên không cho đặt quá cao.
+MAX_DISPATCH_CONCURRENCY = 16
+
+
+def dispatch_concurrency_from_env() -> int:
+    """`CAI_DISPATCH_MAX_CONCURRENCY` (T08, Spec 009 §6): số assignment dispatch song song mỗi run cha."""
+    value = positive_number("CAI_DISPATCH_MAX_CONCURRENCY", integer=True, default="4")
+    if value > MAX_DISPATCH_CONCURRENCY:
+        raise ConfigurationError(f"CAI_DISPATCH_MAX_CONCURRENCY không được vượt {MAX_DISPATCH_CONCURRENCY}")
+    return value
 
 
 def _required(name: str) -> str:
@@ -77,6 +91,10 @@ class RunnerSettings:
     approval_ttl: timedelta
     outbox_batch_size: int
     source_provider: str = "fixture"
+    # Spec 009 §6: dispatch song song (CAI_DISPATCH_MAX_CONCURRENCY) và loop budget B4
+    # (CAI_RUN_MAX_MODEL_STEPS: số lượt model/tool tối đa mỗi run).
+    dispatch_max_concurrency: int = 4
+    max_model_steps: int = 16
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -94,6 +112,8 @@ class RunnerSettings:
             approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
             source_provider=source_provider,
+            dispatch_max_concurrency=dispatch_concurrency_from_env(),
+            max_model_steps=positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16"),
         )
 
 
@@ -171,6 +191,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies))
     effect_catalog = PgEffectCatalog(engine)
     approvals = PgApprovalStore(engine)
+    human_tasks = PgHumanAssignmentPort(services)
+    steps = settings.max_model_steps
+    recursion_limit = recursion_limit_for(steps)
 
     def family(snapshot: RuntimeSnapshot):
         # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
@@ -179,7 +202,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             request_timeout_seconds=snapshot.model_timeout_seconds)
         # Org legacy: nguồn theo CAI_SOURCE_PROVIDER, luật T10. Org Template: nguồn từ binding của
         # Template version đã pin, corpus full_context nạp đầu run, evidence rule của Template.
-        evidence_rules, context_loader, sources = None, None, None
+        evidence_rules, context_loader, sources, investigate_gate = None, None, None, False
         if snapshot.template is not None:
             model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
             with engine.connect() as conn:
@@ -188,6 +211,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             model = CorpusContextModel(model, sources.corpus_options)
             evidence_rules = evidence_rules_for(template)
             context_loader = sources.context_loader()
+            investigate_gate = template.rules.investigate_gate
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
 
@@ -202,18 +226,20 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 model=model, checkpointer=checkpointer,
                 metrics=metrics_for(config) if "read_metrics" in effective_tools(config) else None,
                 knowledge=knowledge_for(config) if "retrieve_evidence" in effective_tools(config) else None,
-                context_loader=context_loader)
+                context_loader=context_loader, max_model_steps=steps)
             for config in registry.agents().values()
             if config.delegation_role == "specialist" and config.supervisor_agent_id is None
         }
         coordinator_graph = build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-            effect_catalog=effect_catalog, evidence_rules=evidence_rules, context_loader=context_loader)
+            effect_catalog=effect_catalog, evidence_rules=evidence_rules, context_loader=context_loader,
+            max_model_steps=steps)
         coordinators = {}
         for config in registry.agents().values():
             if config.delegation_role != "coordinator" and config.supervisor_agent_id is None:
                 continue
             graph = (build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-                         relay_child_result=True, effect_catalog=effect_catalog, evidence_rules=evidence_rules)
+                         relay_child_result=True, effect_catalog=effect_catalog, evidence_rules=evidence_rules,
+                         max_model_steps=steps)
                      if config.supervisor_agent_id else coordinator_graph)
             coordinators[config.agent_id] = Coordinator(
                 coordinator_agent_id=config.agent_id, coordinator_graph=graph,
@@ -222,11 +248,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
                 child_scopes=ChildScopes(services), nested_coordinators=coordinators,
                 allowed_delegate_agent_ids=tuple(config.delegate_agent_ids),
-                task_sink=PgInvestigationTaskSink(engine))
+                task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
+                dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
+                investigate_gate=investigate_gate)
         # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn.
         roots = {key: Coordinator(coordinator_agent_id=key, coordinator_graph=graph,
             specialist_graphs={}, runs=run_store, assignments=PgAssignmentStore(engine),
-            allowed_delegate_agent_ids=()) for key, graph in specialists.items()}
+            allowed_delegate_agent_ids=(), recursion_limit=recursion_limit) for key, graph in specialists.items()}
         return {**roots, **coordinators}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
@@ -282,7 +310,8 @@ def main() -> None:
                 processed = worker.poll_once()
                 if processed is not None:
                     logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
-                for resumed in [*worker.resume_decided_runs(), *worker.resume_replied_runs()]:
+                for resumed in [*worker.resume_decided_runs(), *worker.resume_replied_runs(),
+                                *worker.resume_human_results()]:
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)
                 # Phát outbox sau mutation của lượt này; event commit trước mà chưa gán seq
                 # (worker chết giữa chừng) sẽ được gán ở lượt kế, không mất event.

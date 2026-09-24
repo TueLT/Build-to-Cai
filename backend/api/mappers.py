@@ -6,6 +6,7 @@ from api.schemas.views import (
     ApprovalView,
     ConversationView,
     EffectView,
+    HumanTaskResultView,
     Message,
     NotificationView,
     RequestView,
@@ -71,15 +72,22 @@ def run_view(row: dict[str, Any]) -> RunView:
 
 
 def task_view(row: dict[str, Any]) -> TaskView:
+    human = (row.get("result_payload") or {}).get("human_result")
     return TaskView(
         task_id=row["task_id"],
         objective=row["objective"],
         status=row["status"],
         requester_ref=row["requester_id"],
         assignee_ref=row["assignee_ref"],
+        # Kind lấy từ principal nhận task; thiếu principal (dữ liệu cũ) thì mặc định agent.
+        assignee_kind="user" if row.get("assignee_kind") == "user" else "agent",
+        source_run_id=row.get("source_run_id"),
         conversation_id=row["conversation_id"],
         source_task_id=row["source_task_id"],
         result_ref=row["result_ref"],
+        human_result=HumanTaskResultView(outcome=human["outcome"], summary=human["summary"],
+                                         refs=human.get("refs", []), reason=human.get("reason", "submitted"))
+        if human else None,
         version=row["version"],
     )
 

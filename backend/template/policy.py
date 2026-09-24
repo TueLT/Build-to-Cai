@@ -5,6 +5,8 @@ Grant không viết tay mà được mở rộng lúc load:
 - **Role** → mọi principal giữ role đó (`role_memberships` của đúng version). Resource:
   `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID.
 - **Owner (S2)** → platform rule trong `governance.auth.owner`, cho mọi user member của org.
+- **Reader của corpus** (`corpora.yaml` `readers`) → mọi member giữ role đó có
+  `knowledge.retrieve` + `source.read` trên corpus; không cần khai lại trong `roles.yaml`.
 - **Agent** → suy ra từ binding:
   - tool `read_metrics` → `source.read` trên nguồn của binding;
   - corpus được bind → `knowledge.retrieve` + `source.read` trên corpus;
@@ -12,7 +14,11 @@ Grant không viết tay mà được mở rộng lúc load:
     coordinator và evidence được trích lại trong proposal (tương đương policy demo legacy);
   - effect agent khai trong `effects` → `task.create` + `notification.create` tới member của
     `recipient_role` của effect đó (chỉ agent được bind, Spec 009 §5);
-  - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`.
+  - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`;
+    coordinator nhận thêm quyền này của mọi delegate (bắc cầu) như quyền đọc, vì scope của agent
+    con chỉ hẹp hơn scope cha (delegation không mở rộng quyền): thiếu ở cha thì con cũng không có.
+    Quyền không kèm rule không cho coordinator tự giao việc: admission human task còn kiểm
+    interaction rule của chính agent giao việc (`template.interactions`).
 - **Người giám sát** → `agent.configure` + `agent.read` trên agent mình giám sát.
 
 Quy ước ID resource nguồn (đề xuất, Phase D source registry phải phát đúng ID này):
@@ -35,7 +41,8 @@ from template.model import AgentMember, Template
 
 # Tăng khi đổi quy tắc sinh grant; nằm trong policy_version để decision cũ không bị hiểu nhầm.
 # 2: grant effect theo binding `effects` của agent thay cho mọi coordinator (Spec 009 phase C).
-DERIVATION_VERSION = 2
+# 3: grant theo `readers` của corpus; coordinator kế thừa quyền giao việc của delegate (phase E).
+DERIVATION_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -171,16 +178,34 @@ def build_template_policy(
         for action, resource_id in sorted(reads):
             grants.add("binding", PrincipalType.AGENT, agent.member_id, action, resource_id)
 
+    # Interaction rule agent → role/agent; coordinator kế thừa của delegate (bắc cầu).
+    assigns: dict[str, set[tuple[str, Action, str]]] = {}
     for rule in template.rules.interactions:
         prefix, assigner = rule.assigner.split(":", 1)
         if prefix != "agent":
-            continue  # Rule con người → agent thuộc Phase C (human_task/routing).
+            continue  # Rule con người → agent chưa sinh grant (routing theo role của con người).
         kind, key = rule.assignee.split(":", 1)
         targets = role_members.get(key, []) if kind == "role" else [key]
         for target in targets:
-            grants.add(f"interaction:{rule.rule_id}", PrincipalType.AGENT, assigner, Action.TASK_CREATE, target)
+            assigns.setdefault(assigner, set()).add((rule.rule_id, Action.TASK_CREATE, target))
             if kind == "role":
-                grants.add(f"interaction:{rule.rule_id}", PrincipalType.AGENT, assigner, Action.NOTIFICATION_CREATE, target)
+                assigns.setdefault(assigner, set()).add((rule.rule_id, Action.NOTIFICATION_CREATE, target))
+    for agent in template.agents:
+        inherited = (_transitive_delegates(agent.member_id, agents)
+                     if agent.delegation.role == "coordinator" else [])
+        for source in [agent.member_id, *inherited]:
+            for rule_id, action, target in sorted(assigns.get(source, ()), key=lambda item: (item[0], item[1].value, item[2])):
+                grants.add(f"interaction:{rule_id}", PrincipalType.AGENT, agent.member_id, action, target)
+
+    # Reader của corpus → knowledge.retrieve + source.read cho member giữ role (con người).
+    kinds = {member.principal_id: member.kind for member in members}
+    for corpus in template.corpora:
+        for role_id in corpus.readers:
+            for principal_id in role_members.get(role_id, []):
+                principal_type = PrincipalType.AGENT if kinds.get(principal_id) == "agent" else PrincipalType.USER
+                for action in (Action.KNOWLEDGE_RETRIEVE, Action.SOURCE_READ):
+                    grants.add(f"corpus:{corpus.corpus_id}:reader:{role_id}", principal_type, principal_id,
+                               action, corpus.corpus_id)
 
     # Người giám sát tự có quyền cấu hình và đọc đầy đủ agent của mình.
     for member in members:

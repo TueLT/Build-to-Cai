@@ -4,16 +4,13 @@ roles:
     responsibilities: Tiếp nhận sự cố lặp lại, yêu cầu điều tra, duyệt giao việc
     reports_to: null
     # Conversation/request/notification/routine/approval của chính mình là platform rule (S2).
+    # Quyền đọc corpus sinh từ `readers` trong corpora.yaml.
     permissions:
       - {action: agent.execute, resource: agent:desk-orchestrator}
       - {action: agent.execute, resource: agent:triage-lead}
       - {action: agent.execute, resource: agent:kb-researcher}
       - {action: agent.read, resource: agent:desk-orchestrator}
       - {action: task.read, resource: agent:desk-orchestrator}
-      - {action: knowledge.retrieve, resource: corpus:service-handbook}
-      - {action: knowledge.retrieve, resource: corpus:service-glossary}
-      - {action: source.read, resource: corpus:service-handbook}
-      - {action: source.read, resource: corpus:service-glossary}
       - {action: task.create, resource: role:ops-lead}
       - {action: notification.create, resource: role:ops-lead}
       - {action: task.create, resource: role:field-tech}
@@ -23,10 +20,9 @@ roles:
     title: Trưởng nhóm vận hành
     responsibilities: Nhận và phân công việc khắc phục sau điều tra
     reports_to: desk-manager
-    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
-    permissions:
-      - {action: source.read, resource: corpus:service-handbook}
-      - {action: source.read, resource: corpus:service-glossary}
+    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task); quyền đọc
+    # corpus sinh từ `readers` trong corpora.yaml.
+    permissions: []
 
   - role_id: field-tech
     title: Kỹ thuật viên hiện trường

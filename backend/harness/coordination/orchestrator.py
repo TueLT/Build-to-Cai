@@ -1,18 +1,38 @@
 """Coordination trong-process: start run, ghi assignment, dispatch child, resume parent.
 
 Store là Protocol; bản PostgreSQL, queue FIFO, authorization, SSE và
-timeout/retry/budget thuộc task khác (T08 còn mở).
+timeout/retry thuộc task khác (T08 còn mở).
+
+Assignment (Spec 009 §3) là một cơ chế cho hai loại người nhận:
+
+- agent: child run + graph của agent nhận (như trước);
+- con người (human task): port `HumanAssignmentPort` kiểm quyền/rule và tạo task cho người nhận;
+  run cha chờ như chờ child, kết quả người nhận gửi đi qua `deliver_child_result`. Giao việc
+  ngoài chuỗi requester (S5) hoặc theo interaction rule cần duyệt thì assignment ở
+  `pending_approval` và run cha chờ approval trước khi task được tạo.
+
+Assignment `pending_dispatch` của cùng run cha được dispatch song song, giới hạn bởi
+`dispatch_concurrency` (Spec 009 §6).
 """
 
 import uuid
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
 
 from harness.coordination.graphs import ACCESS_QUESTION, WAIT_CHILDREN, WAIT_HUMAN, thread_config
-from harness.runtime.types import ChildResult, DecisionInput, DelegationRequest, FailureInfo
+from harness.runtime.messages import platform_message
+from harness.runtime.types import (
+    ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, Proposal,
+)
+
+# Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
+HUMAN_TASK_ACTION = "assignment.human_task"
+_APPROVAL_SUFFIX = ":approval"
 
 RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed"]
 TERMINAL: frozenset[str] = frozenset({"succeeded", "failed"})
@@ -49,14 +69,18 @@ class AssignmentRecord(BaseModel):
     assignment_id: str
     org_id: str
     parent_run_id: str
-    child_run_id: str
+    # Human task không có child run.
+    child_run_id: str | None
     delegation_key: str
+    # Agent nhận việc, hoặc principal con người khi assignee_kind = user.
     target_agent_id: str
     objective: str
     input_refs: list[str]
     allowed_scope_ref: str
-    status: Literal["pending_dispatch", "dispatched", "completed"] = "pending_dispatch"
+    status: Literal["pending_approval", "pending_dispatch", "dispatched", "completed"] = "pending_dispatch"
     result: dict[str, Any] | None = None
+    assignee_kind: Literal["agent", "user"] = "agent"
+    task_id: str | None = None
 
 
 class RunStore(Protocol):
@@ -85,6 +109,33 @@ class AssignmentStore(Protocol):
     def record_result(self, assignment_id: str, result: dict[str, Any]) -> bool:
         """True nếu ghi lần đầu; kết quả trùng không ghi đè và trả False."""
         ...
+
+    def approve(self, assignment_id: str) -> bool:
+        """True nếu chuyển pending_approval → pending_dispatch."""
+        ...
+
+
+@dataclass(frozen=True)
+class HumanAdmission:
+    """Kết quả admission cho assignment tới con người (Spec 009 §3 bước 2)."""
+
+    requires_approval: bool
+    reason: str = ""
+
+
+class HumanAssignmentPort(Protocol):
+    """Adapter human task: admission + tạo task cho người nhận.
+
+    `admit` trả None khi người nhận không phải member con người của org (đi đường agent). Thiếu
+    quyền `task.create` trên người nhận trong requester ∩ agent raise `Denied` (run chờ access);
+    vi phạm interaction rule/người nhận không khả dụng raise `InvalidRunState`.
+    `dispatch` tạo task + notification và chuyển assignment sang `dispatched` trong một
+    transaction, idempotent theo assignment; trả task_id hoặc None nếu lượt khác đã dispatch.
+    """
+
+    def admit(self, parent: "RunRecord", request: DelegationRequest) -> HumanAdmission | None: ...
+
+    def dispatch(self, assignment: "AssignmentRecord") -> str | None: ...
 
 
 class ChildScopeFactory(Protocol):
@@ -148,6 +199,10 @@ class Coordinator:
         nested_coordinators: Mapping[str, "Coordinator"] | None = None,
         allowed_delegate_agent_ids: tuple[str, ...] | None = None,
         task_sink: InvestigationTaskSink | None = None,
+        human_tasks: HumanAssignmentPort | None = None,
+        dispatch_concurrency: int = 1,
+        recursion_limit: int | None = None,
+        investigate_gate: bool = False,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graph = coordinator_graph
@@ -160,6 +215,11 @@ class Coordinator:
         self._nested = nested_coordinators if nested_coordinators is not None else {}
         self._allowed_targets = allowed_delegate_agent_ids
         self._task_sink = task_sink
+        self._human_tasks = human_tasks
+        self._dispatch_concurrency = max(1, dispatch_concurrency)
+        self._recursion_limit = recursion_limit
+        # Cổng điều tra chỉ áp cho run gốc (start_run), không cho run con được dispatch.
+        self._investigate_gate = investigate_gate
 
     # --- Parent run ---
 
@@ -200,6 +260,7 @@ class Coordinator:
             "input_refs": input_refs or [],
             "scope_ref": scope_ref,
             "history": history or [],
+            "investigate_gate": self._investigate_gate,
         }
         return self._advance(run.run_id, state)
 
@@ -214,6 +275,8 @@ class Coordinator:
             raise StaleProposalRevision(
                 f"decision cho revision {decision.proposal_revision}, hiện tại {run.proposal['revision']}"
             )
+        if run.proposal.get("action") == HUMAN_TASK_ACTION:
+            return self._decide_assignment(run, decision)
         claimed = self._runs.update(
             run_id,
             expected_status={"waiting_human"},
@@ -260,14 +323,37 @@ class Coordinator:
     # --- Child runs ---
 
     def dispatch_pending(self, parent_run_id: str) -> None:
+        """Dispatch mọi assignment `pending_dispatch` của run cha trong một vòng (Spec 009 §6).
+
+        Chạy song song tối đa `dispatch_concurrency` luồng; mỗi assignment claim bằng CAS
+        (`mark_dispatched`/port human task) nên không dispatch trùng. Resume run cha chỉ xảy ra
+        một lần nhờ CAS `waiting_children → running` trong `deliver_child_result`. Lỗi của một
+        nhánh không hủy nhánh khác; lỗi đầu tiên được raise lại sau khi mọi nhánh kết thúc.
+        """
         if self._runs.get(parent_run_id).status != "waiting_children":
-            return  # Admission thiếu quyền: chưa dispatch các assignment ghi một phần.
-        for assignment in self._assignments.list_for_parent(parent_run_id):
-            if assignment.status == "pending_dispatch":
-                self.dispatch(assignment.assignment_id)
+            return  # Admission thiếu quyền/chờ duyệt giao việc: chưa dispatch.
+        pending = [item.assignment_id for item in self._assignments.list_for_parent(parent_run_id)
+                   if item.status == "pending_dispatch"]
+        if self._dispatch_concurrency <= 1 or len(pending) <= 1:
+            for assignment_id in pending:
+                self.dispatch(assignment_id)
+            return
+        with ThreadPoolExecutor(max_workers=min(len(pending), self._dispatch_concurrency),
+                                thread_name_prefix="cai-dispatch") as pool:
+            futures = [pool.submit(self.dispatch, assignment_id) for assignment_id in pending]
+        errors = [future.exception() for future in futures if future.exception() is not None]
+        if errors:
+            raise errors[0]
 
     def dispatch(self, assignment_id: str) -> None:
         assignment = self._assignments.get(assignment_id)
+        if assignment.assignee_kind == "user":
+            if self._human_tasks is not None:
+                self._human_tasks.dispatch(assignment)
+            elif self._assignments.mark_dispatched(assignment_id):
+                self.deliver_child_result(self._child_result(assignment, status="failed", failure=FailureInfo(
+                    code="human_task_not_supported", message="Coordinator không có adapter human task")))
+            return
         if not self._assignments.mark_dispatched(assignment_id):
             return
         nested = self._nested.get(assignment.target_agent_id)
@@ -314,7 +400,7 @@ class Coordinator:
 
     def _advance_specialist(self, assignment: AssignmentRecord, graph_input: Any, *, fail_on_error: bool = False) -> RunRecord:
         graph = self._specialists[assignment.target_agent_id]
-        config = thread_config(assignment.child_run_id)
+        config = thread_config(assignment.child_run_id, self._recursion_limit)
         try:
             graph.invoke(graph_input, config, durability="sync")
             snapshot = graph.get_state(config)
@@ -357,18 +443,85 @@ class Coordinator:
         return run
 
     def deliver_child_result(self, result: ChildResult) -> bool:
-        """Ghi kết quả theo assignment_id; chỉ resume parent khi đủ mọi assignment."""
+        """Ghi kết quả theo assignment_id; chỉ resume parent khi đủ mọi assignment.
+
+        Dùng chung cho child run của agent và kết quả human task (worker gọi sau khi người nhận
+        gửi kết quả hoặc requester hủy, S4).
+        """
         if not self._assignments.record_result(result.assignment_id, result.model_dump(mode="json")):
             return False
-        parent_run_id = self._assignments.get(result.assignment_id).parent_run_id
+        self._resume_if_complete(self._assignments.get(result.assignment_id).parent_run_id)
+        return True
+
+    def _resume_if_complete(self, parent_run_id: str) -> RunRecord | None:
+        """Resume run cha khi mọi sibling đã có kết quả; CAS bảo đảm chỉ một luồng resume."""
         siblings = self._assignments.list_for_parent(parent_run_id)
         if any(item.result is None for item in siblings):
-            return True
+            return None
         if self._runs.update(parent_run_id, expected_status={"waiting_children"}, status="running") is None:
-            return True  # parent đã được resume
+            return None  # parent đã được resume hoặc đang chờ duyệt giao việc
         self._advance(parent_run_id, Command(resume={item.assignment_id: item.result for item in siblings}), fail_on_error=True)
         self.dispatch_pending(parent_run_id)
-        return True
+        return self._runs.get(parent_run_id)
+
+    # --- Human task (Spec 009 §3) ---
+
+    def _open_assignment_approval(self, run_id: str) -> RunRecord | None:
+        """Run cha chờ duyệt assignment `pending_approval` đầu tiên (mỗi assignment một proposal).
+
+        Người duyệt là initiator của run như mọi proposal (`PgProposalRecorder`). None khi không
+        còn assignment chờ duyệt.
+        """
+        pending = next((item for item in self._assignments.list_for_parent(run_id)
+                        if item.status == "pending_approval"), None)
+        if pending is None:
+            return None
+        proposal = Proposal(
+            proposal_id=f"{pending.assignment_id}{_APPROVAL_SUFFIX}",
+            run_id=run_id,
+            revision=1,
+            action=HUMAN_TASK_ACTION,
+            recipient_ref=pending.target_agent_id,
+            payload=EffectPayload(
+                title=platform_message("human_task.approval_title", assignee=pending.target_agent_id),
+                summary=pending.objective,
+                requested_followup=pending.objective,
+            ),
+        ).model_dump(mode="json")
+        run = self._runs.get(run_id)
+        self._proposals.record_proposal(run, proposal)
+        return self._runs.update(
+            run_id, expected_status={"waiting_children"}, status="waiting_human", wait_reason="approval",
+            wait_id=proposal["proposal_id"], wait_revision=1, proposal=proposal,
+            output={"publish_to_conversation": True} if run.parent_run_id else None,
+        )
+
+    def _decide_assignment(self, run: RunRecord, decision: DecisionInput) -> RunRecord:
+        """Áp decision cho proposal giao việc: approve → assignment chờ dispatch (worker gọi
+        dispatch_pending); reject/revise → không tạo task, run cha nhận `cannot_do` cho assignment đó."""
+        payload = decision.model_dump(mode="json")
+        assignment_id = run.proposal["proposal_id"].removesuffix(_APPROVAL_SUFFIX)
+        claimed = self._runs.update(
+            run.run_id, expected_status={"waiting_human"}, expected_wait=(run.wait_id, run.wait_revision),
+            status="waiting_children", wait_reason=None, wait_id=None, wait_revision=None,
+            proposal=None, last_decision=payload, output=None,
+        )
+        if claimed is None:
+            raise InvalidRunState(f"run {run.run_id} đã được resume bởi decision khác")
+        assignment = self._assignments.get(assignment_id)
+        if decision.choice == "approve":
+            self._assignments.approve(assignment_id)
+        else:
+            summary = platform_message("human_task.not_approved")
+            if decision.comment:
+                summary = f"{summary} Ghi chú của người duyệt: {decision.comment}"
+            self._assignments.record_result(assignment_id, self._child_result(
+                assignment, status="succeeded", assignee_kind="user",
+                human_result=HumanTaskResult(assignee_ref=assignment.target_agent_id, outcome="cannot_do",
+                                             summary=summary, reason="not_approved"),
+            ).model_dump(mode="json"))
+        return (self._open_assignment_approval(run.run_id) or self._resume_if_complete(run.run_id)
+                or self._runs.get(run.run_id))
 
     # --- Internal ---
 
@@ -382,7 +535,7 @@ class Coordinator:
         )
 
     def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False) -> RunRecord:
-        config = thread_config(run_id)
+        config = thread_config(run_id, self._recursion_limit)
         try:
             self._graph.invoke(graph_input, config, durability="sync")
             snapshot = self._graph.get_state(config)
@@ -418,7 +571,9 @@ class Coordinator:
                 # chat thường và run bị deny vẫn là run không task.
                 if self._task_sink is not None:
                     self._task_sink.ensure_for_run(run_id)
-                return self._runs.update(run_id, status="waiting_children", output=None)
+                run = self._runs.update(run_id, status="waiting_children", output=None)
+                # Giao việc cho người cần duyệt trước (S5/interaction rule): chưa dispatch gì.
+                return self._open_assignment_approval(run_id) or run
             if wait["wait"] == WAIT_HUMAN:
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
                 if self._proposals is not None and wait.get("proposal"):
@@ -488,6 +643,27 @@ class Coordinator:
         parent = self._runs.get(parent_run_id)
         for raw in delegations:
             item = DelegationRequest.model_validate(raw)
+            admission = self._human_tasks.admit(parent, item) if self._human_tasks is not None else None
+            if admission is not None:
+                if admission.requires_approval and self._proposals is None:
+                    raise InvalidRunState("coordinator không ghi được proposal duyệt giao việc")
+                # Human task: không có child run/scope con; quyền của người nhận là của chính họ.
+                self._assignments.create(
+                    AssignmentRecord(
+                        assignment_id=self._new_id("asg"),
+                        org_id=parent.org_id,
+                        parent_run_id=parent_run_id,
+                        child_run_id=None,
+                        delegation_key=item.delegation_key,
+                        target_agent_id=item.target_agent_id,
+                        objective=item.objective,
+                        input_refs=item.input_refs,
+                        allowed_scope_ref=parent.scope_ref,
+                        assignee_kind="user",
+                        status="pending_approval" if admission.requires_approval else "pending_dispatch",
+                    )
+                )
+                continue
             if self._allowed_targets is not None and item.target_agent_id not in self._allowed_targets:
                 raise InvalidRunState(f"delegation target không được cấu hình: {item.target_agent_id}")
             ancestor = parent

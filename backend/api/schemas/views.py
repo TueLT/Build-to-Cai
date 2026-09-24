@@ -124,16 +124,39 @@ class ReplyReceipt(ContractModel):
     correlation_id: OpaqueId
 
 
+class HumanTaskResultView(ContractModel):
+    """Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối."""
+
+    outcome: Literal["done", "cannot_do"]
+    summary: str
+    refs: list[OpaqueId] = []
+    reason: Literal["submitted", "cancelled_by_requester", "not_approved"]
+
+
 class TaskView(ContractModel):
     task_id: OpaqueId
     objective: str
     status: TaskStatus
     requester_ref: OpaqueId
     assignee_ref: OpaqueId
+    # Spec 009 §10: người nhận là agent hay con người; run đã giao task (human task, effect).
+    assignee_kind: Literal["agent", "user"]
+    source_run_id: OpaqueId | None = None
     conversation_id: OpaqueId | None = None
     source_task_id: OpaqueId | None = None
     result_ref: OpaqueId | None = None
+    human_result: HumanTaskResultView | None = None
     version: Version
+
+
+class TaskResultReceipt(ContractModel):
+    """Kết quả đã ghi bền; worker resume run đang chờ sau (accepted ≠ run đã chạy tiếp)."""
+
+    task_id: OpaqueId
+    status: TaskStatus
+    outcome: Literal["done", "cannot_do"]
+    version: Version
+    processing_status: Literal["accepted"]
 
 
 class TaskPage(ContractModel):
@@ -220,3 +243,84 @@ class NotificationView(ContractModel):
 class NotificationPage(ContractModel):
     items: list[NotificationView]
     next_cursor: Cursor | None = None
+
+
+# --- Member và Template (Spec 009 §2, §10) ---
+
+
+class AgentDetailsView(ContractModel):
+    """Cấu hình agent; chỉ trả khi viewer có `agent.read` trên agent đó."""
+
+    instructions: str
+    model_ref: str
+    tools: list[str]
+    corpora: list[str]
+    effects: list[str]
+    delegation_role: Literal["coordinator", "specialist"]
+    delegate_ids: list[OpaqueId]
+
+
+class MemberView(ContractModel):
+    """Trường danh bạ đọc được bởi mọi member của org; `agent` cần `agent.read`."""
+
+    member_id: OpaqueId
+    kind: Literal["user", "agent"]
+    display_name: str
+    position: str
+    responsibilities: str
+    role_ids: list[str]
+    reports_to: OpaqueId | None = None
+    supervisor_ref: OpaqueId | None = None
+    availability: Literal["available", "unavailable"]
+    agent: AgentDetailsView | None = None
+
+
+class MemberPage(ContractModel):
+    items: list[MemberView]
+    next_cursor: Cursor | None = None
+
+
+class TemplateRoleView(ContractModel):
+    role_id: str
+    title: str
+    responsibilities: str
+    reports_to: str | None = None
+
+
+class TemplateAgentView(ContractModel):
+    member_id: OpaqueId
+    display_name: str
+    position: str
+    supervisor_role: str
+    delegation_role: Literal["coordinator", "specialist"]
+    delegate_ids: list[OpaqueId]
+    details: AgentDetailsView | None = None
+
+
+class TemplateCorpusView(ContractModel):
+    corpus_id: str
+    description: str
+    strategy: Literal["full_context", "indexed"]
+
+
+class TemplateEffectView(ContractModel):
+    effect_type: str
+    description: str
+    recipient_role: str
+    requires_approval: bool
+
+
+class TemplateSummaryView(ContractModel):
+    """Tóm tắt Template version hiện hành, lọc theo quyền của viewer (Spec 009 §10)."""
+
+    template_id: str
+    org_id: OpaqueId
+    name: str
+    description: str
+    version: Version
+    digest: str
+    investigate_gate: bool
+    roles: list[TemplateRoleView]
+    agents: list[TemplateAgentView]
+    corpora: list[TemplateCorpusView]
+    effects: list[TemplateEffectView]

@@ -47,7 +47,10 @@ WAIT_REASONS = ("approval", "access", "input")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
 REQUEST_STATUSES = ("queued", "active", "finished", "cancelled")
-ASSIGNMENT_STATUSES = ("pending_dispatch", "dispatched", "completed")
+# `pending_approval`: giao việc cho người ngoài chuỗi requester/theo interaction rule chờ duyệt (S5).
+ASSIGNMENT_STATUSES = ("pending_approval", "pending_dispatch", "dispatched", "completed")
+# Người nhận assignment (Spec 009 §3): agent (child run) hoặc con người (task).
+ASSIGNEE_KINDS = ("agent", "user")
 PROPOSAL_STATUSES = tuple(status.value for status in ProposalStatus)
 DECISION_CHOICES = ("approve", "reject", "revise")
 # Giá trị status giữ nguyên trong DB (S6); chỉ đổi tên hằng trong code.
@@ -299,6 +302,10 @@ tasks = Table(
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["source_task_id"], "tasks", ["task_id"]),
 )
+# Run đã giao task (human task, effect; Spec 009 §3, §10). Không FK tới `runs` vì `runs.task_id`
+# đã trỏ ngược về `tasks` (tránh vòng khóa ngoại); org của run được kiểm ở code.
+tasks.append_column(Column("source_run_id", Text))
+Index("ix_tasks_source_run_id", tasks.c.source_run_id)
 
 # List task lọc membership (requester/assignee) trong SQL kèm cursor created_at/task_id
 # (ADR 007: "cần tối ưu query khi tăng dữ liệu"); hai index cho planner quét bitmap OR.
@@ -363,7 +370,8 @@ assignments = Table(
     Column("org_id", Text, nullable=False),
     Column("parent_run_id", Text, nullable=False),
     # Child run được tạo lúc dispatch, sau assignment; không đặt FK để ghi assignment trước.
-    Column("child_run_id", Text, nullable=False, unique=True),
+    # Human task không có child run (NULL); kết quả đi qua task của người nhận.
+    Column("child_run_id", Text, unique=True),
     Column("delegation_key", Text, nullable=False),
     Column("target_agent_id", Text, nullable=False),
     Column("objective", Text, nullable=False),
@@ -373,9 +381,13 @@ assignments = Table(
     Column("result", JSONB()),
     _created(),
     _updated(),
+    Column("assignee_kind", Text, nullable=False, server_default=text("'agent'")),
+    Column("task_id", Text, unique=True),
     UniqueConstraint("org_id", "parent_run_id", "delegation_key"),
     CheckConstraint(_in("status", ASSIGNMENT_STATUSES), name="status"),
+    CheckConstraint(_in("assignee_kind", ASSIGNEE_KINDS), name="assignee_kind"),
     _same_org_fk(["parent_run_id"], "runs", ["run_id"]),
+    _same_org_fk(["task_id"], "tasks", ["task_id"]),
 )
 
 runtime_outcomes = Table(

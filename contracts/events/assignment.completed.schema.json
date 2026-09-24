@@ -2,26 +2,56 @@
   "$defs": {
     "AssignmentCompletedPayload": {
       "additionalProperties": false,
+      "description": "Assignment có kết quả; human task (Spec 009 §3) không có child run mà có task_id.",
       "properties": {
+        "assignee_kind": {
+          "default": "agent",
+          "enum": [
+            "agent",
+            "user"
+          ],
+          "title": "Assignee Kind",
+          "type": "string"
+        },
         "assignment_id": {
           "minLength": 1,
           "title": "Assignment Id",
           "type": "string"
         },
         "child_run_id": {
-          "minLength": 1,
-          "title": "Child Run Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Child Run Id"
         },
         "parent_run_id": {
           "minLength": 1,
           "title": "Parent Run Id",
           "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Id"
         }
       },
       "required": [
         "assignment_id",
-        "child_run_id",
         "parent_run_id"
       ],
       "title": "AssignmentCompletedPayload",

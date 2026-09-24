@@ -37,6 +37,7 @@ from persistence.schema import (
     effects,
     messages,
     notifications,
+    principals,
     proposals,
     receipts,
     runs,
@@ -125,6 +126,28 @@ class PlatformServices:
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
         if decision.authorization is not Authorization.ALLOW:
             raise Denied(decision.reason_code.value)
+
+    def authorize_any(
+        self,
+        context: ExecutionContext,
+        action: Action,
+        resource_type: ResourceType,
+        resource_ids: list[str],
+    ) -> None:
+        """Allow khi một trong các resource (theo thứ tự) được phép; chỉ audit decision cuối cùng.
+
+        Dùng khi cùng một item có nhiều quy ước resource hợp lệ (ví dụ task: grant theo assignee
+        hoặc owner rule của requester) để không ghi audit deny giả cho lần thử đầu.
+        """
+        evaluator = self._evaluator(context.org_id)
+        for index, resource_id in enumerate(resource_ids):
+            resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
+            decision = evaluator.authorize(context, action, resource)
+            if decision.authorization is Authorization.ALLOW or index == len(resource_ids) - 1:
+                PgAuditSink(self._engine).record_authorization(context, action, resource, decision, None)
+                if decision.authorization is not Authorization.ALLOW:
+                    raise Denied(decision.reason_code.value)
+                return
 
     @staticmethod
     def _require_member(is_member: bool, reason: str) -> None:
@@ -345,7 +368,9 @@ class PlatformServices:
             self._require_member(run["initiator_id"] == verified_user_id, "run_not_owner")
         with self._engine.connect() as conn:
             children = conn.execute(
-                select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id)
+                # Human task không có child run; task của người nhận đọc qua /tasks (source_run_id).
+                select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id,
+                                                         assignments.c.child_run_id.is_not(None))
             ).scalars()
             run["child_refs"] = list(children)
             bundle = conn.execute(select(run_config_snapshots.c.snapshot).where(
@@ -466,7 +491,7 @@ class PlatformServices:
                 tasks.c.created_at.desc(), tasks.c.task_id.desc()
             ).limit(requested)
             with self._engine.connect() as conn:
-                rows = conn.execute(statement).all()
+                rows = conn.execute(self._with_assignee_kind(statement)).all()
             if not rows:
                 break
             boundary = (rows[-1].created_at, rows[-1].task_id)
@@ -489,12 +514,31 @@ class PlatformServices:
         )
         return Page(items=items, next_cursor=next_cursor)
 
+    @staticmethod
+    def _task_read_resources(verified_user_id: str, requester_id: str, assignee_ref: str) -> list[str]:
+        """Resource `task.read` hợp lệ cho viewer (quy ước resource_id = người, S2).
+
+        Grant theo assignee (role/legacy) luôn được xét; requester của task cũng là owner để đọc
+        (owner rule mở rộng Spec 009 phase E) nên xét thêm grant owner trên chính requester.
+        """
+        resources = [assignee_ref]
+        if verified_user_id == requester_id and requester_id != assignee_ref:
+            resources.append(requester_id)
+        return resources
+
+    @staticmethod
+    def _with_assignee_kind(statement):
+        """Thêm `assignee_kind` (kind của principal nhận task) cho task view (Spec 009 §10)."""
+        return statement.add_columns(principals.c.kind.label("assignee_kind")).outerjoin(
+            principals, (principals.c.org_id == tasks.c.org_id) & (principals.c.principal_id == tasks.c.assignee_ref))
+
     def _task_visible(self, context: ExecutionContext, verified_user_id: str, row: Any) -> bool:
         """Chuỗi kiểm tra của `_read_task` áp lên row đã fetch, dạng boolean cho list."""
         if verified_user_id not in {row.requester_id, row.assignee_ref}:
             return False
         try:
-            self.authorize(context, Action.TASK_READ, ResourceType.TASK, row.assignee_ref)
+            self.authorize_any(context, Action.TASK_READ, ResourceType.TASK,
+                               self._task_read_resources(verified_user_id, row.requester_id, row.assignee_ref))
         except Denied:
             return False
         payload = effect_payload_of(row.result_payload)
@@ -511,11 +555,17 @@ class PlatformServices:
         return True
 
     def _read_task(self, context: ExecutionContext, verified_user_id: str, task_id: str) -> dict[str, Any]:
-        task = self._row(tasks, tasks.c.task_id == task_id, org_id=context.org_id)
+        with self._engine.connect() as conn:
+            row = conn.execute(self._with_assignee_kind(select(tasks).where(
+                tasks.c.task_id == task_id, tasks.c.org_id == context.org_id))).one_or_none()
+        if row is None:
+            raise NotFound(task_id)
+        task = dict(row._mapping)
         self._require_member(
             verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
         )
-        self.authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
+        self.authorize_any(context, Action.TASK_READ, ResourceType.TASK,
+                           self._task_read_resources(verified_user_id, task["requester_id"], task["assignee_ref"]))
         payload = effect_payload_of(task.get("result_payload"))
         if payload:
             # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.

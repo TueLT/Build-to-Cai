@@ -116,7 +116,9 @@ def test_nested_delegation_and_interaction_rule_grants_in_second_template():
     assert ("triage-lead", Action.KNOWLEDGE_RETRIEVE, "service-handbook") in agent_grants
     # Interaction rule agent:triage-lead → role:field-tech.
     assert ("triage-lead", Action.TASK_CREATE, "user-b-tech-1") in agent_grants
-    assert ("desk-orchestrator", Action.TASK_CREATE, "user-b-tech-1") not in agent_grants
+    # Coordinator kế thừa quyền giao việc của delegate (phase E) để scope con không hẹp hơn cần thiết;
+    # admission human task vẫn đòi interaction rule của chính agent giao việc.
+    assert ("desk-orchestrator", Action.TASK_CREATE, "user-b-tech-1") in agent_grants
     assert ("kb-researcher", Action.TASK_CREATE, "user-b-tech-1") not in agent_grants
 
 
@@ -176,10 +178,14 @@ def test_requester_and_agent_intersection_and_delegation_narrowing():
     root_entries = derive_scope_entries(policy, requester_id=MANAGER, agent_id=ORCH)
     pairs = {(e.action, e.resource_id) for e in root_entries}
     assert (Action.SOURCE_READ, "read_metrics") in pairs and (Action.TASK_CREATE, REVIEWER_1) in pairs
-    # Reviewer không có quyền giao việc/đọc KB nên scope của reviewer ∩ orchestrator không có các quyền đó.
+    # Reviewer không có quyền giao việc nên scope của reviewer ∩ orchestrator không có quyền đó; reviewer là
+    # reader của stock-policy (corpora.yaml `readers`, phase E) nên có quyền truy xuất corpus.
     reviewer_pairs = {(e.action, e.resource_id) for e in derive_scope_entries(policy, requester_id=REVIEWER_1, agent_id=ORCH)}
     assert (Action.TASK_CREATE, REVIEWER_1) not in reviewer_pairs
-    assert (Action.KNOWLEDGE_RETRIEVE, "stock-policy") not in reviewer_pairs
+    assert (Action.KNOWLEDGE_RETRIEVE, "stock-policy") in reviewer_pairs
+    director_pairs = {(e.action, e.resource_id) for e in derive_scope_entries(policy, requester_id="user-sample-director",
+                                                                              agent_id=ORCH)}
+    assert (Action.KNOWLEDGE_RETRIEVE, "stock-policy") not in director_pairs  # không phải reader
 
     root = ExecutionScope(scope_ref="scope-root", org_id="org-sample", initiator_user_id=MANAGER,
                           agent_id=ORCH, entries=frozenset(root_entries))
@@ -315,3 +321,21 @@ def test_assignee_reads_only_own_tasks_via_owner_rule():
     # Template mẫu không còn khai `task.read: self`.
     template, _ = _loaded("_sample")
     assert not any(p.action is Action.TASK_READ and p.resource == "self" for role in template.roles for p in role.permissions)
+
+
+def test_corpus_readers_generate_retrieve_and_source_grants():
+    """Phase E: `readers` trong corpora.yaml sinh knowledge.retrieve + source.read cho member giữ role."""
+    policy = _policy("_sample_b")
+    user_grants = {(g.principal_id, g.action, g.resource_id) for g in policy.grants if g.principal_type == "user"}
+    for user in ("user-b-desk-head", "user-b-desk-deputy", "user-b-ops-lead"):
+        for corpus in ("service-handbook", "service-glossary"):
+            assert (user, Action.KNOWLEDGE_RETRIEVE, corpus) in user_grants
+            assert (user, Action.SOURCE_READ, corpus) in user_grants
+    # field-tech chỉ là reader của glossary.
+    assert ("user-b-tech-1", Action.SOURCE_READ, "service-glossary") in user_grants
+    assert ("user-b-tech-1", Action.SOURCE_READ, "service-handbook") not in user_grants
+    assert ("user-b-no-role", Action.SOURCE_READ, "service-glossary") not in user_grants
+    # Template không còn khai tay các grant này.
+    template, _ = _loaded("_sample_b")
+    assert not [p for role in template.roles for p in role.permissions
+                if p.resource.startswith("corpus:") and p.action in {Action.KNOWLEDGE_RETRIEVE, Action.SOURCE_READ}]

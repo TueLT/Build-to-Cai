@@ -11,19 +11,26 @@ luật T10 hardcode cho org Template; org legacy giữ T10 (`graphs.EvidenceGate
   để người duyệt thấy.
 - Kết quả knowledge của mọi chiến lược (`indexed` qua tool, `full_context` nạp đầu run) tính là
   kết quả của `retrieve_evidence`: agent không biết chiến lược nằm sau corpus (ADR 010 §2).
-- Loại claim: `observation` = mọi observation; `metric` = observation có `metric_id` hoặc
-  `formula_ref`; `hypothesis` = mọi giả thuyết.
+- Loại claim: `observation` = mọi observation; `hypothesis` = mọi giả thuyết + observation model
+  khai `claim_type = hypothesis`; `metric` = observation model khai `claim_type = metric`, có
+  `metric_id`/`formula_ref`, **hoặc** có giá trị số trong câu mà không cite nguồn số liệu nào
+  (`read_metrics`) trả về trong run — số không có nguồn số liệu không được né luật bằng cách khai
+  loại khác.
+- Áp dụng cho mọi output: proposal (block chặn trước phê duyệt) và report cuối/routine alert
+  (không có gì để chặn: sau một lần sửa, `block` hạ thành `add_limitation`, xem `degrade_block`).
 
 Bất biến "claim chỉ cite source có thật trong run" (`checks.py`) vẫn chạy trước, cho mọi org.
 """
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from harness.runtime.types import ChildResult, Hypothesis, KnowledgeResult, MetricsResult, Observation
+from harness.runtime.types import ChildResult, ClaimType, Hypothesis, KnowledgeResult, MetricsResult, Observation
 
-ClaimType = Literal["metric", "observation", "hypothesis"]
+# Giá trị số trong câu claim (số nguyên/thập phân, kể cả phần trăm).
+_NUMBER = re.compile(r"\d")
 
 
 @dataclass(frozen=True)
@@ -74,14 +81,29 @@ def returned_sources(
     return returned
 
 
-def _claims(claim_type: ClaimType, observations: Sequence[Observation],
-            hypotheses: Sequence[Hypothesis]) -> list[tuple[str, list[str]]]:
+def _metric_sources(returned: dict[tuple[str, str], set[str]]) -> set[str]:
+    return set().union(*(ids for (tool, _), ids in returned.items() if tool == "read_metrics"))
+
+
+def is_metric_claim(item: Observation, metric_sources: set[str]) -> bool:
+    if item.claim_type == "metric" or item.metric_id is not None or item.formula_ref is not None:
+        return True
+    return bool(_NUMBER.search(item.statement)) and not set(item.source_refs) & metric_sources
+
+
+def _claims(claim_type: ClaimType, observations: Sequence[Observation], hypotheses: Sequence[Hypothesis],
+            returned: dict[tuple[str, str], set[str]]) -> list[tuple[str, list[str]]]:
     if claim_type == "hypothesis":
-        return [(f"hypotheses[{i}]", item.source_refs) for i, item in enumerate(hypotheses)]
+        return [
+            *((f"hypotheses[{i}]", item.source_refs) for i, item in enumerate(hypotheses)),
+            *((f"observations[{i}]", item.source_refs) for i, item in enumerate(observations)
+              if item.claim_type == "hypothesis"),
+        ]
+    metric_sources = _metric_sources(returned)
     return [
         (f"observations[{i}]", item.source_refs)
         for i, item in enumerate(observations)
-        if claim_type == "observation" or item.metric_id is not None or item.formula_ref is not None
+        if claim_type == "observation" or is_metric_claim(item, metric_sources)
     ]
 
 
@@ -91,16 +113,19 @@ def evaluate_rules(
     observations: Sequence[Observation],
     hypotheses: Sequence[Hypothesis],
     returned: dict[tuple[str, str], set[str]],
+    degrade_block: bool = False,
 ) -> RuleOutcome:
+    """`degrade_block`: output không có bước duyệt để chặn (report cuối, routine alert) nên rule
+    `block` được xử lý như `add_limitation` (sau khi đã dùng lượt sửa)."""
     outcome = RuleOutcome()
     for rule in rules:
         missing = [
-            label for label, refs in _claims(rule.claim_type, observations, hypotheses)
+            label for label, refs in _claims(rule.claim_type, observations, hypotheses, returned)
             if not all(set(refs) & returned.get((req.tool, req.status), set()) for req in rule.require)
         ]
         if not missing:
             continue
-        if rule.on_missing == "block":
+        if rule.on_missing == "block" and not degrade_block:
             outcome.blocked.append(f"{rule.message} (rule {rule.rule_id}: {', '.join(missing)})")
         elif rule.message not in outcome.limitations:
             outcome.limitations.append(rule.message)

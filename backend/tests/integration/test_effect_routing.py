@@ -91,6 +91,16 @@ def approve(client, headers, user, proposal_id):
     return view
 
 
+def answer_investigate_gate(client, headers, worker, user, run_id, text):
+    """_sample_b bật cổng "có điều tra không?": trả lời wait input rồi cho worker resume."""
+    gate = client.get(f"/api/v1/runs/{run_id}", headers=headers(user)).json()
+    assert (gate["wait_reason"], gate["wait_id"]) == ("input", f"{run_id}:investigate"), gate
+    replied = client.post(f"/api/v1/runs/{run_id}/replies", headers=headers(user),
+                          json={"wait_id": gate["wait_id"], "wait_revision": gate["wait_revision"], "text": text})
+    assert replied.status_code == 202, replied.text
+    return worker.resume_replied_runs()[0]
+
+
 def test_resolve_candidates_uses_current_available_members(engine):
     seed_sample(engine)
     with engine.connect() as conn:
@@ -201,6 +211,7 @@ def test_sample_b_end_to_end_effect_with_role_routing(api, engine, database_url,
         worker = worker_for(engine, cp, ORG_B)
         processed = worker.poll_once()
         assert processed.status == "waiting_human", processed
+        answer_investigate_gate(client, headers, worker, DESK_HEAD, processed.run_id, "Có")
         assert {c.agent_id for c in SampleBModel.contexts} == {DESK_ORCH, TRIAGE, KB_RESEARCHER}
         # Chỉ orchestrator có effect; ứng viên là ops-lead (một người, khả dụng).
         assert all(not c.effects for c in SampleBModel.contexts if c.agent_id != DESK_ORCH)

@@ -20,6 +20,18 @@ PLATFORM_MESSAGES: dict[str, str] = {
     # Luật T10 hardcode chỉ cho org legacy; org Template dùng evidence rule khai trong rules.yaml.
     "evidence.missing_metrics": "Thiếu số liệu để xác minh; chỉ báo lại requester, không thực hiện đề xuất (T10).",
     "evidence.missing_knowledge": "Thiếu evidence từ KB; diễn giải/nguyên nhân chưa được xác minh (T10).",
+    # Cổng "có điều tra không?" (rules.yaml `investigate_gate`, Spec 009 §6).
+    "investigate.confirm": (
+        "Yêu cầu này cần giao việc điều tra cho agent/người khác. Bạn có muốn tiến hành điều tra không? "
+        "Trả lời \"có\" để tiếp tục hoặc \"không\" để dừng."
+    ),
+    "investigate.declined": "Đã dừng theo xác nhận của bạn: không tiến hành điều tra.",
+    # Human task (Spec 009 §3; S4, S5).
+    "human_task.cancelled": "Requester đã hủy việc này; người nhận không cần gửi kết quả.",
+    "human_task.not_approved": "Người duyệt không đồng ý giao việc này; task không được tạo.",
+    "human_task.approval_title": "Giao việc cho {assignee}",
+    # Loop budget (B4, Spec 009 §6).
+    "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
 }
 
 

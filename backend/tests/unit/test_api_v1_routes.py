@@ -20,6 +20,9 @@ READ_ROUTES = [
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
+    ("get", "/api/v1/members"),
+    ("get", "/api/v1/members/{member_id}"),
+    ("get", "/api/v1/templates/current"),
 ]
 
 # (method, path template, request path, json body)
@@ -91,6 +94,8 @@ MUTATIONS = [
     ),
     ("patch", "/api/v1/routines/{routine_id}", "/api/v1/routines/rt1", {"expected_version": 1, "enabled": False}),
     ("post", "/api/v1/routines/{routine_id}/trigger", "/api/v1/routines/rt1/trigger", None),
+    ("post", "/api/v1/tasks/{task_id}/result", "/api/v1/tasks/t1/result", {"outcome": "done", "summary": "xong"}),
+    ("post", "/api/v1/tasks/{task_id}/cancel", "/api/v1/tasks/t1/cancel", {}),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -123,6 +128,12 @@ IMPLEMENTED = {
     ("post", "/api/v1/notifications/{notification_id}/read"),
     # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
     ("get", "/api/v1/stream"),
+    # Spec 009 phase E.
+    ("get", "/api/v1/members"),
+    ("get", "/api/v1/members/{member_id}"),
+    ("get", "/api/v1/templates/current"),
+    ("post", "/api/v1/tasks/{task_id}/result"),
+    ("post", "/api/v1/tasks/{task_id}/cancel"),
 }
 
 # (template, request path)
@@ -143,6 +154,9 @@ READ_REQUESTS = [
     ("/api/v1/agents/{agent_id}/configuration", "/api/v1/agents/a1/configuration"),
     ("/api/v1/routines", "/api/v1/routines"),
     ("/api/v1/routines/{routine_id}", "/api/v1/routines/rt1"),
+    ("/api/v1/members", "/api/v1/members?kind=user&role=r1"),
+    ("/api/v1/members/{member_id}", "/api/v1/members/m1"),
+    ("/api/v1/templates/current", "/api/v1/templates/current"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]
@@ -312,3 +326,18 @@ def test_response_models_are_declared(openapi):
     assert ref("get", "/api/v1/tasks/{task_id}", "200") == "TaskView"
     assert ref("post", "/api/v1/conversations", "201") == "ConversationView"
     assert ref("get", "/api/v1/runs/{run_id}", "501") == "ErrorBody"
+    assert ref("post", "/api/v1/tasks/{task_id}/result", "202") == "TaskResultReceipt"
+    assert ref("post", "/api/v1/tasks/{task_id}/cancel", "202") == "TaskResultReceipt"
+    assert ref("get", "/api/v1/members", "200") == "MemberPage"
+    assert ref("get", "/api/v1/members/{member_id}", "200") == "MemberView"
+    assert ref("get", "/api/v1/templates/current", "200") == "TemplateSummaryView"
+
+
+def test_task_result_rejects_unknown_outcome(client, stub_services):
+    response = client.post("/api/v1/tasks/t1/result", json={"outcome": "maybe", "summary": "x"},
+                           headers={"Idempotency-Key": "key-1", **stub_services})
+    assert response.status_code == 422
+
+
+def test_members_rejects_unknown_kind(client, stub_services):
+    assert client.get("/api/v1/members?kind=robot", headers=stub_services).status_code == 422

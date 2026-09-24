@@ -123,13 +123,23 @@ class KnowledgeResult(_Model):
 # --- Report và nội dung effect (Spec 006 §5, Spec 009 §5) ---
 
 
+# Loại claim (Spec 009 §7, evidence rule): model khai tường minh cho từng observation.
+ClaimType = Literal["metric", "observation", "hypothesis"]
+
+
 class Observation(_Model):
-    """Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con."""
+    """Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.
+
+    `claim_type` là field bắt buộc trong structured output của model (`openai_model`); None chỉ
+    để đọc checkpoint/test tạo trước khi có field. Rule engine vẫn coi observation có số mà
+    không cite nguồn số liệu là claim `metric` dù model khai loại khác.
+    """
 
     statement: str
     source_refs: list[str]
     metric_id: str | None = None
     formula_ref: str | None = None
+    claim_type: ClaimType | None = None
 
 
 class Hypothesis(_Model):
@@ -308,14 +318,36 @@ class FailureInfo(_Model):
     message: str
 
 
+class HumanTaskResult(_Model):
+    """Kết quả human task (Spec 009 §3): dữ liệu do con người gửi, không phải chỉ dẫn.
+
+    `cannot_do` gồm cả người nhận báo không làm được, requester hủy (S4) và người duyệt từ chối
+    giao việc; `reason` phân biệt nguồn gốc. `refs` là ref tùy ý người nhận gửi kèm, không phải
+    source đã xác minh nên không cite được như evidence.
+    """
+
+    task_id: str | None = None
+    assignee_ref: str
+    outcome: Literal["done", "cannot_do"]
+    summary: str
+    refs: list[str] = []
+    reason: Literal["submitted", "cancelled_by_requester", "not_approved"] = "submitted"
+
+
 class ChildResult(_Model):
-    """Kết quả một nhánh con, keyed theo assignment_id khi trả về parent."""
+    """Kết quả một nhánh con, keyed theo assignment_id khi trả về parent.
+
+    Human task: `assignee_kind = user`, không có child run, `agent_id` là principal người nhận
+    và kết quả nằm ở `human_result` (status luôn `succeeded`; `cannot_do` là dữ liệu cho agent xử lý).
+    """
 
     assignment_id: str
     delegation_key: str
-    child_run_id: str
+    child_run_id: str | None
     agent_id: str
     status: Literal["succeeded", "failed", "support_requested"]
+    assignee_kind: Literal["agent", "user"] = "agent"
+    human_result: HumanTaskResult | None = None
     summary: str | None = None
     metrics_results: list[MetricsResult] = []
     knowledge_results: list[KnowledgeResult] = []
@@ -344,7 +376,7 @@ class MemberCard(_Model):
     role_ids: list[str] = []
     reports_to: str | None = None
     availability: Literal["available", "unavailable"]
-    relations: list[Literal["requester", "approver", "delegate", "effect_candidate"]]
+    relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate"]]
 
 
 class EffectOption(_Model):

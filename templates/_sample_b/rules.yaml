@@ -1,10 +1,12 @@
 # Cổng "có điều tra không?": orchestrator hỏi requester trước khi delegate.
 investigate_gate: true
+# triage-lead giao kiểm tra hiện trường cho kỹ thuật viên. Không bắt duyệt theo rule: kỹ thuật viên
+# trong chuỗi của requester được giao thẳng; người ngoài chuỗi vẫn phải duyệt trước (S5).
 interactions:
   - rule_id: lead-assigns-field-tech
     assigner: agent:triage-lead
     assignee: role:field-tech
-    requires_approval: true
+    requires_approval: false
 evidence:
   - rule_id: hypothesis-cites-corpus
     claim_type: hypothesis

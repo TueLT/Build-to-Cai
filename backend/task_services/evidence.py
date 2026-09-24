@@ -108,7 +108,8 @@ class EvidenceServices:
                 for item in conn.execute(select(assignments.c.child_run_id, assignments.c.result).where(
                     assignments.c.org_id == context.org_id, assignments.c.parent_run_id == current)):
                     source_refs.extend(source_refs_from_result(item.result))
-                    pending.append(item.child_run_id)
+                    if item.child_run_id is not None:  # human task không có child run
+                        pending.append(item.child_run_id)
             # Corpus full_context agent đề xuất tự nạp đầu run không nằm trong assignment con;
             # tái lập từ Template version run đã pin (chỉ nguồn nằm trong Template).
             try:

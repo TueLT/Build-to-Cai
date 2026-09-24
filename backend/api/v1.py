@@ -5,7 +5,7 @@ Nhóm route của hero flow đã nối persistence + policy; các route còn l�
 (hiện là nhận diện tạm cho local, xem api/dev_identity.py).
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
@@ -29,13 +29,17 @@ from api.errors import unavailable
 from task_services.platform import Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
+from task_services.human_tasks import HumanTaskServices
+from task_services.members import MemberServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
+    CancelTaskCommand,
     CreateConversationCommand,
     DecisionCommand,
     PostMessageCommand,
     RunReplyCommand,
+    SubmitTaskResultCommand,
 )
 from api.schemas.common import Cursor, ErrorBody, OpaqueId, Revision, Sequence
 from api.schemas.configuration import (
@@ -58,6 +62,8 @@ from api.schemas.views import (
     ConversationView,
     DecisionReceipt,
     EffectView,
+    MemberPage,
+    MemberView,
     MessagePage,
     NotificationPage,
     NotificationView,
@@ -66,7 +72,9 @@ from api.schemas.views import (
     RequestView,
     RunView,
     TaskPage,
+    TaskResultReceipt,
     TaskView,
+    TemplateSummaryView,
 )
 
 API_V1_PREFIX = "/api/v1"
@@ -298,6 +306,81 @@ def list_tasks(
 @router.get("/tasks/{task_id}", response_model=TaskView, responses=_READ_ERRORS, tags=["tasks"])
 def get_task(task_id: OpaqueId, caller: Caller, services: Services) -> TaskView:
     return mappers.task_view(services.get_task(caller, task_id=task_id))
+
+
+def _task_receipt(receipt: dict[str, Any]) -> TaskResultReceipt:
+    return TaskResultReceipt(task_id=receipt["task_id"], status=receipt["status"], outcome=receipt["outcome"],
+                             version=receipt["version"], processing_status="accepted")
+
+
+@router.post(
+    "/tasks/{task_id}/result",
+    response_model=TaskResultReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["tasks"],
+)
+def submit_task_result(
+    task_id: OpaqueId,
+    body: SubmitTaskResultCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> TaskResultReceipt:
+    """Người nhận human task gửi kết quả (Spec 009 §3 bước 4): chỉ assignee, một lần mỗi task.
+
+    Kết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.
+    """
+    return _task_receipt(HumanTaskServices(services).submit_result(
+        caller, task_id=task_id, outcome=body.outcome, summary=body.summary, refs=body.refs,
+        idempotency_key=idempotency_key))
+
+
+@router.post(
+    "/tasks/{task_id}/cancel",
+    response_model=TaskResultReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["tasks"],
+)
+def cancel_task(
+    task_id: OpaqueId,
+    body: CancelTaskCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> TaskResultReceipt:
+    """Requester hủy human task (S4, không tự timeout); run đang chờ nhận `cannot_do`."""
+    return _task_receipt(HumanTaskServices(services).cancel(
+        caller, task_id=task_id, reason=body.reason, idempotency_key=idempotency_key))
+
+
+# --- Members / Template (Spec 009 §2, §10) ---
+
+
+@router.get("/members", response_model=MemberPage, responses=_READ_ERRORS, tags=["members"])
+def list_members(
+    caller: Caller,
+    services: Services,
+    kind: Annotated[Literal["user", "agent"] | None, Query()] = None,
+    role: Annotated[str | None, Query(min_length=1)] = None,
+    cursor: PageCursor = None,
+    limit: PageLimit = None,
+) -> MemberPage:
+    """Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`."""
+    page = MemberServices(services).list(caller, kind=kind, role=role, cursor=cursor, limit=limit)
+    return MemberPage(items=[MemberView.model_validate(row) for row in page.items], next_cursor=page.next_cursor)
+
+
+@router.get("/members/{member_id}", response_model=MemberView, responses=_READ_ERRORS, tags=["members"])
+def get_member(member_id: OpaqueId, caller: Caller, services: Services) -> MemberView:
+    return MemberView.model_validate(MemberServices(services).get(caller, member_id))
+
+
+@router.get("/templates/current", response_model=TemplateSummaryView, responses=_READ_ERRORS, tags=["templates"])
+def get_current_template(caller: Caller, services: Services) -> TemplateSummaryView:
+    """Tóm tắt Template version hiện hành của org viewer, lọc theo quyền."""
+    return TemplateSummaryView.model_validate(MemberServices(services).template_summary(caller))
 
 
 # --- Approvals / effect ---

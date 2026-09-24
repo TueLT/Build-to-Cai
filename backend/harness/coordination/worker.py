@@ -15,12 +15,15 @@ from governance.auth.decision import ApprovalRequirement, Authorization
 from governance.auth.evaluator import PolicyEvaluator
 from governance.ports import PolicyRepository
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
-from harness.runtime.types import DecisionInput
+from harness.runtime.types import ChildResult, DecisionInput, HumanTaskResult
+from persistence.human_tasks import TERMINAL_TASK_STATUSES, human_result_of
 from persistence.identity import PgContextResolver
 from persistence.queue import ClaimedRequest, TurnQueue
 from persistence.run_configs import MissingRunConfiguration
 from persistence.harness_stores import PgRunStore
-from persistence.schema import decisions, messages, proposals, runs, run_replies, routine_occurrences, routines
+from persistence.schema import (
+    assignments, decisions, messages, proposals, runs, run_replies, routine_occurrences, routines, tasks,
+)
 from domain.canonical import proposal_content_digest
 from task_services.platform import Denied, PlatformServices
 
@@ -118,6 +121,48 @@ class Worker:
             status = self._runs_status(resumed.run_id)
             self._release_request(resumed.run_id, status)
             processed.append(Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status))
+        return processed
+
+    def resume_human_results(self) -> list[Processed]:
+        """Đưa kết quả human task (người nhận gửi hoặc requester hủy, S4) vào run cha.
+
+        API chỉ ghi kết quả lên task; worker ghi vào assignment như kết quả child rồi resume run cha
+        khi mọi sibling xong (`deliver_child_result`, Spec 009 §3 bước 5). Idempotent: assignment
+        đã có kết quả không được ghi lại.
+        """
+        statement = (
+            select(assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.delegation_key,
+                   assignments.c.target_agent_id, tasks.c.task_id, tasks.c.result_payload)
+            .select_from(assignments.join(tasks, and_(tasks.c.org_id == assignments.c.org_id,
+                                                      tasks.c.task_id == assignments.c.task_id)))
+            .where(assignments.c.assignee_kind == "user", assignments.c.result.is_(None),
+                   tasks.c.status.in_(sorted(TERMINAL_TASK_STATUSES)))
+            .order_by(tasks.c.updated_at, tasks.c.task_id)
+        )
+        if self._org_id is not None:
+            statement = statement.where(assignments.c.org_id == self._org_id)
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement).all()
+        processed = []
+        for row in rows:
+            raw = human_result_of(row.result_payload)
+            if raw is None:
+                continue  # task đóng bởi đường khác, không có kết quả người nhận
+            result = ChildResult(
+                assignment_id=row.assignment_id, delegation_key=row.delegation_key, child_run_id=None,
+                agent_id=row.target_agent_id, status="succeeded", assignee_kind="user",
+                human_result=HumanTaskResult.model_validate(raw),
+            )
+            try:
+                coordinator = self._owner_for_run(row.parent_run_id)
+                coordinator.deliver_child_result(result)
+            except MissingRunConfiguration:
+                self._fail_missing_config(row.parent_run_id)
+                processed.append(Processed(request_id=row.task_id, run_id=row.parent_run_id, status="failed"))
+                continue
+            status = self._runs_status(row.parent_run_id)
+            self._release_request(row.parent_run_id, status)
+            processed.append(Processed(request_id=row.task_id, run_id=row.parent_run_id, status=status))
         return processed
 
     def _reply_coordinator(self, run):
@@ -251,7 +296,10 @@ class Worker:
                     ),
                 )
             )
-            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval")
+            # Một run có thể có nhiều proposal (duyệt giao việc cho người, rồi effect): chỉ decision
+            # của đúng proposal run đang chờ mới resume run.
+            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval",
+                   proposals.c.proposal_id == runs.c.proposal["proposal_id"].astext)
             .order_by(decisions.c.created_at)
         )
         if self._org_id is not None:

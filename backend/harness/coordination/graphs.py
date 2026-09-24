@@ -23,6 +23,7 @@ from harness.runtime.types import (
     DecisionInput,
     DelegateOutcome,
     EffectRequest,
+    FailureOutcome,
     FinalOutcome,
     HumanRequestOutcome,
     KnowledgeResult,
@@ -57,9 +58,52 @@ class EvidenceGates:
 LEGACY_EVIDENCE_GATES = EvidenceGates()
 
 
-def thread_config(run_id: str) -> dict[str, Any]:
-    """Mỗi run là một LangGraph thread riêng: thread_id = run_id (P03.1)."""
-    return {"configurable": {"thread_id": run_id}}
+def thread_config(run_id: str, recursion_limit: int | None = None) -> dict[str, Any]:
+    """Mỗi run là một LangGraph thread riêng: thread_id = run_id (P03.1).
+
+    `recursion_limit` (số superstep mỗi lượt invoke) đặt theo loop budget, xem `recursion_limit_for`.
+    """
+    config: dict[str, Any] = {"configurable": {"thread_id": run_id}}
+    if recursion_limit is not None:
+        config["recursion_limit"] = recursion_limit
+    return config
+
+
+def recursion_limit_for(max_model_steps: int) -> int:
+    """Recursion limit của LangGraph nhất quán với loop budget (B4).
+
+    Mỗi lượt model tốn tối đa 3 superstep (model → tool/route → chuẩn bị wait) cộng phần cố định
+    (nạp context, gate, kết thúc), nên budget luôn chặn trước recursion limit và run dừng bằng
+    lỗi `loop_budget_exceeded` rõ ràng thay vì GraphRecursionError.
+    """
+    return 3 * max_model_steps + 10
+
+
+def budget_exceeded(limit: int) -> dict[str, Any]:
+    """Outcome thay cho lượt model vượt budget; route sang node `fail` như failure của model."""
+    return FailureOutcome(code="loop_budget_exceeded",
+                          message=platform_message("run.loop_budget_exceeded", limit=str(limit))).model_dump(mode="json")
+
+
+# Trả lời cổng điều tra: chỉ câu mở đầu bằng từ đồng ý rõ ràng mới tiếp tục (fail closed).
+_YES = ("có", "co", "yes", "y", "ok", "okay", "đồng ý", "dong y", "tiếp tục", "tiep tuc", "ừ", "được", "duoc")
+_NO = ("không", "khong", "ko", "no", "thôi", "dừng", "hủy", "huỷ",
+       # "có thể/có lẽ" mở đầu bằng "có" nhưng không phải đồng ý rõ ràng.
+       "có thể", "co the", "có lẽ", "co le")
+
+
+def confirms_investigation(text: str) -> bool:
+    """True khi requester đồng ý điều tra; câu phủ định hoặc không rõ ràng đều là không."""
+    words = text.strip().casefold()
+    for mark in ",.!?;:":
+        words = words.replace(mark, " ")
+    words = words.split()
+    if not words:
+        return False
+    heads = {words[0], " ".join(words[:2])}
+    if heads & set(_NO):
+        return False
+    return bool(heads & set(_YES))
 
 
 def proposal_id_for(run_id: str) -> str:
@@ -109,6 +153,11 @@ class CoordinatorState(TypedDict, total=False):
     repair_feedback: str | None
     access_revision: int
     access_retry: str
+    # Cổng điều tra (Spec 009 §6): chỉ run gốc được Coordinator bật khi Template khai.
+    investigate_gate: bool
+    investigate_confirmed: bool
+    # Loop budget (B4): số lượt gọi model đã dùng trong run.
+    model_steps: int
 
 
 def _repair_or_fail(state: CoordinatorState, violations: list[str], code: str = "unsupported_claim") -> dict[str, Any]:
@@ -172,8 +221,12 @@ def build_coordinator_graph(
     evidence_gates: EvidenceGates = LEGACY_EVIDENCE_GATES,
     evidence_rules: Sequence[EvidenceRuleSpec] | None = None,
     context_loader: ContextKnowledgePort | None = None,
+    max_model_steps: int | None = None,
 ):
     """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist.
+
+    `max_model_steps` (B4): số lượt model tối đa mỗi run; vượt thì run `failed` với
+    `loop_budget_exceeded`. None = không giới hạn (test/đường legacy không cấu hình).
 
     `effect_catalog` None hoặc trả None cho run → org legacy: chỉ nhận alias legacy, người nhận
     do model khai. Org Template: proposal phải khớp catalog effect và ứng viên theo role.
@@ -187,9 +240,15 @@ def build_coordinator_graph(
         loaded = context_loader.load(state["agent_id"], state["scope_ref"]) if context_loader else []
         return {"knowledge_results": [result.model_dump(mode="json") for result in loaded]}
 
+    def step(state: CoordinatorState, context: ModelContext) -> dict[str, Any]:
+        """Một lượt model trong budget; vượt budget trả failure thay vì gọi model."""
+        used = state.get("model_steps", 0)
+        if max_model_steps is not None and used >= max_model_steps:
+            return {"last_outcome": budget_exceeded(max_model_steps)}
+        return {"last_outcome": _call_model(model, context), "model_steps": used + 1}
+
     def plan(state: CoordinatorState) -> dict[str, Any]:
-        return {"status": "running", "access_retry": "plan",
-                "last_outcome": _call_model(model, _coordinator_context(state, "plan"))}
+        return {"status": "running", "access_retry": "plan", **step(state, _coordinator_context(state, "plan"))}
 
     def await_children(state: CoordinatorState) -> dict[str, Any]:
         outcome = DelegateOutcome.model_validate(state["last_outcome"])
@@ -217,13 +276,12 @@ def build_coordinator_graph(
         if failed:
             return _failed("delegated_run_failed", "Coordinator được giao việc chưa hoàn tất yêu cầu")
         return {"status": "succeeded", "result": {
-            "delegated_child_run_ids": [child.child_run_id for child in children],
+            "delegated_child_run_ids": [child.child_run_id for child in children if child.child_run_id],
             "suppress_conversation_message": True,
         }}
 
     def synthesize(state: CoordinatorState) -> dict[str, Any]:
-        return {"access_retry": "synthesize",
-                "last_outcome": _call_model(model, _coordinator_context(state, "synthesize"))}
+        return {"access_retry": "synthesize", **step(state, _coordinator_context(state, "synthesize"))}
 
     def missing_metrics(state: CoordinatorState) -> bool:
         # T10: nguồn số liệu phải có kết quả thực, không chỉ citation do model khai.
@@ -413,7 +471,7 @@ def build_coordinator_graph(
     def revise(state: CoordinatorState) -> dict[str, Any]:
         feedback = state["decision"]["comment"]
         return {
-            "last_outcome": _call_model(model, _coordinator_context(state, "revise", feedback)),
+            **step(state, _coordinator_context(state, "revise", feedback)),
             "access_retry": "revise",
             "evidence_repairs": 0,
         }
@@ -421,23 +479,68 @@ def build_coordinator_graph(
     def repair(state: CoordinatorState) -> dict[str, Any]:
         """Trả vi phạm evidence cho model sửa; harness không tự sửa nội dung."""
         context = _coordinator_context(state, "repair", state["repair_feedback"])
-        outcome = _call_model(model, context)
+        update = step(state, context)
+        outcome = update["last_outcome"]
         access_wait = outcome["outcome_kind"] == "human_request" and outcome["wait_reason"] == "access"
-        return {"last_outcome": outcome, "access_retry": "repair",
+        return {**update, "access_retry": "repair",
                 "repair_feedback": state["repair_feedback"] if access_wait else None}
+
+    def final_rules(state: CoordinatorState, report: Report) -> tuple[Report, dict[str, Any] | None]:
+        """Evidence rule cho report cuối/routine alert (org Template).
+
+        Không có bước duyệt để chặn: claim vi phạm rule `block` được trả model sửa một lần; còn vi
+        phạm thì hạ thành limitation (message của rule) để người đọc thấy claim chưa được xác minh.
+        """
+        returned = returned_sources(_child_results(state).values(), _own_knowledge(state))
+        kwargs = {"observations": report.observations, "hypotheses": report.hypotheses, "returned": returned}
+        outcome = evaluate_rules(evidence_rules, **kwargs)
+        if outcome.blocked:
+            used = state.get("evidence_repairs", 0)
+            if used < MAX_EVIDENCE_REPAIRS:
+                return report, {"repair_feedback": "; ".join(outcome.blocked), "evidence_repairs": used + 1}
+        degraded = evaluate_rules(evidence_rules, degrade_block=True, **kwargs)
+        if degraded.limitations:
+            report = report.model_copy(update={
+                "limitations": list(dict.fromkeys([*report.limitations, *degraded.limitations]))})
+        return report, None
 
     def complete(state: CoordinatorState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
-        if outcome.report is not None:
-            violations = report_violations(outcome.report, _known_source_ids(state))
+        report = outcome.report
+        if report is not None:
+            violations = report_violations(report, _known_source_ids(state))
             if violations:
                 return _repair_or_fail(state, violations)
+            if evidence_rules is not None:
+                report, repair = final_rules(state, report)
+                if repair is not None:
+                    return repair
+        report_json = report.model_dump(mode="json") if report else None
         return {
             "status": "succeeded",
-            "report": outcome.report.model_dump(mode="json") if outcome.report else None,
-            "result": {"summary": outcome.summary, "report": outcome.report.model_dump(mode="json") if outcome.report else None,
+            "report": report_json,
+            "repair_feedback": None,
+            "result": {"summary": outcome.summary, "report": report_json,
                        "source_refs": [source.model_dump(mode="json") for source in outcome.source_refs]},
         }
+
+    def await_investigate(state: CoordinatorState) -> dict[str, Any]:
+        """Cổng "có điều tra không?" trước lần delegate đầu tiên của run gốc (Spec 009 §6).
+
+        Dùng wait `input` + reply hiện có; không side effect trước interrupt. Assignment chưa được
+        ghi: `last_outcome` delegate giữ nguyên để dispatch sau khi requester đồng ý.
+        """
+        question = platform_message("investigate.confirm")
+        reply = interrupt({"wait": WAIT_HUMAN, "wait_reason": "input",
+                           "wait_id": f"{state['run_id']}:investigate", "wait_revision": 1, "question": question})
+        return {"investigate_confirmed": confirms_investigation(str(reply.get("text", ""))),
+                "history": [*state.get("history", []),
+                            {"author_ref": state["agent_id"], "text": question},
+                            {"author_ref": reply["actor_id"], "text": reply["text"]}]}
+
+    def close_not_investigated(state: CoordinatorState) -> dict[str, Any]:
+        return {"status": "succeeded", "result": {"summary": platform_message("investigate.declined"),
+                                                  "investigation": "declined"}}
 
     def fail(state: CoordinatorState) -> dict[str, Any]:
         outcome = state["last_outcome"]
@@ -451,6 +554,8 @@ def build_coordinator_graph(
             return "prepare_input"
         if kind == "human_request" and state["last_outcome"]["wait_reason"] == "access":
             return "prepare_access"
+        if kind == "delegate" and state.get("investigate_gate") and not state.get("investigate_confirmed"):
+            return "await_investigate"
         return {
             "delegate": "await_children",
             "human_request": "record_proposal",
@@ -494,6 +599,8 @@ def build_coordinator_graph(
         ("revise", revise),
         ("repair", repair),
         ("complete", complete),
+        ("await_investigate", await_investigate),
+        ("close_not_investigated", close_not_investigated),
         ("fail", fail),
     ]:
         builder.add_node(name, node)
@@ -508,7 +615,8 @@ def build_coordinator_graph(
     # "handoff": giá trị của checkpoint tạo trước khi đổi tên (Spec 009 §5), vẫn retry đúng effect.
     builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") in {"effect", "handoff"}
         else state.get("access_retry", "plan"), ["apply_effect", "plan", "synthesize", "revise", "repair"])
-    model_routes = ["await_children", "record_proposal", "prepare_input", "prepare_access", "complete", "fail"]
+    model_routes = ["await_children", "await_investigate", "record_proposal", "prepare_input", "prepare_access",
+                    "complete", "fail"]
     builder.add_conditional_edges("plan", route_outcome, model_routes)
     if relay_child_result:
         builder.add_node("relay_complete", relay_complete)
@@ -525,7 +633,9 @@ def build_coordinator_graph(
         "await_decision", route_decision, ["await_decision", "apply_effect", "close_rejected", "revise"]
     )
     builder.add_conditional_edges("apply_effect", lambda state: "prepare_access" if (state.get("receipt") or {}).get("status") == "waiting_access" else END, ["prepare_access", END])
-    for terminal in ("close_rejected", "fail"):
+    builder.add_conditional_edges("await_investigate", lambda state: "await_children" if state.get("investigate_confirmed")
+        else "close_not_investigated", ["await_children", "close_not_investigated"])
+    for terminal in ("close_rejected", "close_not_investigated", "fail"):
         builder.add_edge(terminal, END)
     return builder.compile(checkpointer=checkpointer)
 
@@ -549,6 +659,7 @@ class SpecialistState(TypedDict, total=False):
     access_pending: bool
     access_revision: int
     access_retry: str
+    model_steps: int
 
 
 def build_specialist_graph(
@@ -558,8 +669,11 @@ def build_specialist_graph(
     metrics: MetricsPort | None = None,
     knowledge: KnowledgePort | None = None,
     context_loader: ContextKnowledgePort | None = None,
+    max_model_steps: int | None = None,
 ):
     """Builder chung cho specialist; tool khả dụng chỉ là port được inject.
+
+    `max_model_steps` (B4) giới hạn số vòng act/tool của run; vượt thì run `failed`.
 
     Specialist không có đường dispatch run khác: outcome delegate được trả về
     coordinator dưới dạng support_request. `context_loader` (org Template) nạp corpus
@@ -582,7 +696,10 @@ def build_specialist_graph(
             metrics_results=state.get("metrics_results", []),
             knowledge_results=state.get("knowledge_results", []),
         )
-        return {"status": "running", "last_outcome": _call_model(model, context)}
+        used = state.get("model_steps", 0)
+        if max_model_steps is not None and used >= max_model_steps:
+            return {"status": "running", "last_outcome": budget_exceeded(max_model_steps)}
+        return {"status": "running", "last_outcome": _call_model(model, context), "model_steps": used + 1}
 
     def run_tool(state: SpecialistState) -> dict[str, Any]:
         request = ToolRequestOutcome.model_validate(state["last_outcome"])

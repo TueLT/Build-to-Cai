@@ -111,6 +111,8 @@ class PgEffectPort:
                     # Liên kết task điều tra (P01.4); state của graph có thể thiếu vì task
                     # điều tra sinh sau khi run đã start.
                     source_task_id=request.source_task_id or run.task_id,
+                    # Run đã tạo task (Spec 009 §10); task effect không có run nào trỏ tới.
+                    source_run_id=request.run_id,
                     status="open",
                     result_payload={EFFECT_PAYLOAD_KEY: payload.model_dump(mode="json")},
                 )

@@ -54,9 +54,13 @@ class RunStatusChangedPayload(ContractModel):
 
 
 class AssignmentCompletedPayload(ContractModel):
+    """Assignment có kết quả; human task (Spec 009 §3) không có child run mà có task_id."""
+
     assignment_id: OpaqueId
-    child_run_id: OpaqueId
+    child_run_id: OpaqueId | None = None
     parent_run_id: OpaqueId
+    task_id: OpaqueId | None = None
+    assignee_kind: Literal["agent", "user"] = "agent"
 
 
 class ApprovalPayload(ContractModel):
