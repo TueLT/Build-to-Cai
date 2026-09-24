@@ -12,8 +12,6 @@ from api.schemas.configuration import (
 )
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
-from governance.auth.context import ResourceRef
-from governance.auth.decision import ApprovalRequirement
 from governance.auth.repository import PolicyNotFound
 from persistence.outbox import append_event
 from persistence.schema import (
@@ -42,13 +40,10 @@ class RoutineServices:
         self.clock = clock or (lambda: datetime.now(UTC))
 
     def _authorize(self, user, action, *, digest=None):
+        """Qua `PlatformServices.authorize`: mỗi decision được audit; approval rule → `ApprovalRequired`
+        (routine chưa có luồng duyệt nên không lưu/chạy)."""
         context = self.platform.viewer(user)
-        decision = self.platform._evaluator(context.org_id).authorize(context, action,
-            ResourceRef(org_id=context.org_id, resource_type=ResourceType.ROUTINE, resource_id=user), digest)
-        if not decision.allowed:
-            raise Denied(decision.reason_code.value)
-        if decision.approval is ApprovalRequirement.REQUIRED:
-            raise Denied("routine_approval_required")
+        self.platform.authorize(context, action, ResourceType.ROUTINE, user, payload_digest=digest)
         return context
 
     def _execution_authority(self, user, row):
@@ -59,12 +54,7 @@ class RoutineServices:
             (Action.CONVERSATION_READ, ResourceType.CONVERSATION, user),
             (Action.CONVERSATION_WRITE, ResourceType.CONVERSATION, user),
         ]:
-            decision = self.platform._evaluator(context.org_id).authorize(context, action,
-                ResourceRef(org_id=context.org_id, resource_type=kind, resource_id=resource), digest)
-            if not decision.allowed:
-                raise Denied(decision.reason_code.value)
-            if decision.approval is ApprovalRequirement.REQUIRED:
-                raise Denied("routine_approval_required")
+            self.platform.authorize(context, action, kind, resource, payload_digest=digest)
 
     @staticmethod
     def _digest(operation, payload):

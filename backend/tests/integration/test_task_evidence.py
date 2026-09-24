@@ -35,7 +35,9 @@ def evidence_case(engine, tmp_path, monkeypatch):
     refs = [_source_ref('fixture-metric-table', [{'row_id': 'r1', 'value': 1}], version='v1'),
             _source_ref('fixture-document', {'title': 'Tài liệu tổng hợp'}, version='v1')]
     grants = [{'grant_id': 'task', 'principal_type': 'user', 'principal_id': hr,
-               'action': 'task.read', 'resource_type': 'task', 'resource_id': hr}]
+               'action': 'task.read', 'resource_type': 'task', 'resource_id': hr},
+              {'grant_id': 'inbox', 'principal_type': 'user', 'principal_id': hr,
+               'action': 'notification.read', 'resource_type': 'notification', 'resource_id': hr}]
     grants += [{'grant_id': f'source-{i}', 'principal_type': 'user', 'principal_id': hr,
                 'action': 'source.read', 'resource_type': 'source', 'resource_id': ref.source_id}
                for i, ref in enumerate(refs)]
@@ -100,7 +102,7 @@ def test_revoked_source_blocks_entire_detail_and_direct_source(evidence_case, mo
     listing = c['client'].get('/api/v1/tasks', headers={'X-Dev-User':c['hr']})
     assert 'Fixture approved task' not in listing.text
     notices = c['client'].get('/api/v1/notifications', headers={'X-Dev-User':c['hr']})
-    assert 'Fixture approved task' not in notices.text
+    assert notices.status_code == 200 and 'Fixture approved task' not in notices.text
     source = c['refs'][0]
     assert c['client'].get(f'/api/v1/sources/{source.source_id}', params={'expected_hash':source.content_hash},
                           headers={'X-Dev-User':c['hr']}).status_code == 403

@@ -186,6 +186,34 @@ def test_outside_chain_assignment_requires_approval_before_task(flow, engine):
     assert client.get(f"/api/v1/tasks/{row.task_id}", headers=headers(TECH)).json()["source_run_id"] == triage_id
 
 
+def test_policy_approval_rule_on_task_create_routes_to_approval(flow, engine, monkeypatch):
+    """Approval rule của policy trên `task.create` được tôn trọng ở đường chính: người nhận trong chuỗi
+    (bình thường giao thẳng) vẫn phải qua proposal duyệt giao việc trước khi có task (gap 4)."""
+    from governance.auth.policy import ApprovalRule, PolicyDocument
+    from template.repository import TemplatePolicyRepository
+
+    original = TemplatePolicyRepository.current_policy
+
+    def with_rule(self, org_id):
+        policy = original(self, org_id)
+        return PolicyDocument(org_id=policy.org_id, grants=policy.grants, approval_rules=(
+            ApprovalRule(rule_id="approve-field-task", action="task.create", resource_id=TECH),))
+    monkeypatch.setattr(TemplatePolicyRepository, "current_policy", with_rule)
+
+    client, headers, worker = flow
+    root_id, _ = start_investigation(client, headers, worker, DESK_HEAD)
+    triage_id = triage_run(client, headers, DESK_HEAD, root_id)
+    row = human_assignment(engine, triage_id)
+    assert (row.status, row.task_id) == ("pending_approval", None)
+    triage = client.get(f"/api/v1/runs/{triage_id}", headers=headers(DESK_HEAD)).json()
+    assert (triage["status"], triage["wait_reason"]) == ("waiting_human", "approval")
+    view = approve(client, headers, DESK_HEAD, triage["proposal_id"])
+    assert (view["action"], view["recipient_ref"]) == (HUMAN_TASK_ACTION, TECH)
+    resumed = [p for p in worker.resume_decided_runs() if p.run_id == triage_id]
+    assert resumed and resumed[0].status == "waiting_children"
+    assert human_assignment(engine, triage_id).status == "dispatched"
+
+
 def test_requester_cancel_delivers_cannot_do(flow, engine):
     client, headers, worker = flow
     root_id, _ = start_investigation(client, headers, worker, DESK_HEAD)

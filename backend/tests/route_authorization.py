@@ -1,0 +1,142 @@
+"""Bảng kỳ vọng authorization cho MỌI route của API (scope §5 bước 5, route-coverage).
+
+Mỗi route (method, path) phải có đúng một entry: hoặc nằm trong `PUBLIC_ROUTES` (không cần danh
+tính), hoặc trong `ROUTES` với mã HTTP mong đợi khi gọi bằng **member không role/grant** của org mẫu
+(`user-sample-no-role` trong people file local) trên resource của người khác. Mặc định là 403; mã
+khác phải ghi lý do trong `reason`. Thêm route mới mà chưa review và khai entry ở đây thì
+`tests/unit/test_route_authorization_table.py` fail; hành vi thật được kiểm ở
+`tests/integration/test_route_authorization_coverage.py`.
+
+Placeholder trong `url` (`{conversation_id}`, `{task_id}`...) lấy từ dữ liệu seed của test
+integration (flow `_sample` thật: conversation/request/run/proposal/task/notification/routine
+của người khác).
+"""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+# Cùng lý do cho các route trả 200 vì chỉ lộ dữ liệu của chính viewer.
+OWN_ITEMS = ("200: owner rule S2 — danh sách chỉ gồm item của chính viewer (member nào cũng có grant "
+             "trên resource = chính mình); không lộ item của người khác.")
+DIRECTORY = ("200: danh bạ org (tên, vị trí, role, tuyến báo cáo) hiển thị cho mọi member (ADR 009 §3); "
+             "cấu hình agent chỉ trả khi có agent.read.")
+HIDDEN = "404: che sự tồn tại item của người khác (lọc theo owner trước khi kiểm grant)."
+
+
+@dataclass(frozen=True)
+class Expectation:
+    status: int
+    url: str
+    body: dict[str, Any] | None = None
+    reason: str = ""  # bắt buộc khi status != 403
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+PUBLIC_ROUTES: dict[tuple[str, str], str] = {
+    ("GET", "/api/health"): "Liveness, không trả dữ liệu nghiệp vụ.",
+    ("GET", "/openapi.json"): "Contract công khai của API (FastAPI).",
+    ("GET", "/docs"): "Swagger UI của FastAPI, chỉ đọc contract.",
+    ("GET", "/docs/oauth2-redirect"): "Trang redirect tĩnh của Swagger UI.",
+    ("GET", "/redoc"): "ReDoc của FastAPI, chỉ đọc contract.",
+}
+
+_CONFIGURATION = {
+    "expected_version": 0, "name": "Điều phối (sửa)", "description": "Mô tả tổng hợp", "role": "Điều phối",
+    "instructions": "Chỉ dẫn tổng hợp", "model_ref": "{model_ref}", "skill_ids": [], "tool_ids": [],
+    "delegation_role": "coordinator", "delegate_agent_ids": [],
+}
+
+V1 = "/api/v1"
+ROUTES: dict[tuple[str, str], Expectation] = {
+    # --- Conversation / request ---
+    ("GET", f"{V1}/conversations"): Expectation(200, f"{V1}/conversations", reason=OWN_ITEMS),
+    ("POST", f"{V1}/conversations"): Expectation(403, f"{V1}/conversations", {"target_agent_id": "{agent_id}"}),
+    ("POST", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/messages", {"text": "Xin chào", "target_agent_id": "{agent_id}"}),
+    ("GET", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/messages"),
+    ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/requests"),
+    ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
+    # --- Run / task ---
+    ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
+        403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),
+    ("GET", f"{V1}/runs/{{run_id}}"): Expectation(403, f"{V1}/runs/{{run_id}}"),
+    ("GET", f"{V1}/tasks"): Expectation(200, f"{V1}/tasks", reason=OWN_ITEMS),
+    ("GET", f"{V1}/tasks/{{task_id}}"): Expectation(403, f"{V1}/tasks/{{task_id}}"),
+    ("POST", f"{V1}/tasks/{{task_id}}/result"): Expectation(
+        403, f"{V1}/tasks/{{task_id}}/result", {"outcome": "done", "summary": "Xong"}),
+    ("POST", f"{V1}/tasks/{{task_id}}/cancel"): Expectation(403, f"{V1}/tasks/{{task_id}}/cancel", {}),
+    ("GET", f"{V1}/tasks/{{task_id}}/detail"): Expectation(403, f"{V1}/tasks/{{task_id}}/detail"),
+    ("GET", f"{V1}/sources/{{source_id}}"): Expectation(
+        403, f"{V1}/sources/{{source_id}}", params={"expected_hash": "sha256:khong-quan-trong"}),
+    # --- Member / Template ---
+    ("GET", f"{V1}/members"): Expectation(200, f"{V1}/members", reason=DIRECTORY),
+    ("GET", f"{V1}/members/{{member_id}}"): Expectation(200, f"{V1}/members/{{member_id}}", reason=DIRECTORY),
+    ("GET", f"{V1}/templates/current"): Expectation(200, f"{V1}/templates/current", reason=(
+        "200: tóm tắt Template (role, danh bạ agent) cho mọi member; corpus/effect/chi tiết agent lọc theo quyền.")),
+    # --- Approval / effect ---
+    ("GET", f"{V1}/approvals/{{proposal_id}}"): Expectation(403, f"{V1}/approvals/{{proposal_id}}"),
+    ("POST", f"{V1}/approvals/{{proposal_id}}/decisions"): Expectation(
+        403, f"{V1}/approvals/{{proposal_id}}/decisions",
+        {"proposal_revision": 1, "expected_version": 0, "choice": "approve"}),
+    ("GET", f"{V1}/approvals/{{proposal_id}}/effect"): Expectation(
+        403, f"{V1}/approvals/{{proposal_id}}/effect", params={"revision": 1}),
+    # --- Notification / stream ---
+    ("GET", f"{V1}/notifications"): Expectation(200, f"{V1}/notifications", reason=OWN_ITEMS),
+    ("POST", f"{V1}/notifications/{{notification_id}}/read"): Expectation(
+        404, f"{V1}/notifications/{{notification_id}}/read", reason=HIDDEN),
+    ("GET", f"{V1}/stream"): Expectation(200, f"{V1}/stream", reason=(
+        "200: stream theo viewer; mọi event (replay và live) lọc theo quyền hiện hành, không lộ event của "
+        "người khác.")),
+    # --- Config editor ---
+    ("GET", f"{V1}/agents"): Expectation(200, f"{V1}/agents", reason=(
+        "200: danh sách agent chỉ gồm trường danh bạ (tên, mô tả, role), như GET /members; instructions/"
+        "model/tools cần agent.read ở GET /agents/{id}/configuration.")),
+    ("GET", f"{V1}/agents/{{agent_id}}/configuration"): Expectation(403, f"{V1}/agents/{{agent_id}}/configuration"),
+    ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions"): Expectation(
+        403, f"{V1}/agents/{{agent_id}}/configuration-revisions", _CONFIGURATION),
+    ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(
+        403, f"{V1}/agents/{{agent_id}}/configuration-revisions/0/apply", {"expected_version": 0}),
+    # --- Routine ---
+    ("GET", f"{V1}/routines"): Expectation(200, f"{V1}/routines", reason=OWN_ITEMS),
+    ("GET", f"{V1}/routines/{{routine_id}}"): Expectation(404, f"{V1}/routines/{{routine_id}}", reason=HIDDEN),
+    ("POST", f"{V1}/routines"): Expectation(403, f"{V1}/routines", {
+        "agent_id": "{agent_id}", "task_content": "Rà soát (tổng hợp)", "schedule": "08:00",
+        "timezone": "Asia/Ho_Chi_Minh", "enabled": True}),
+    ("PATCH", f"{V1}/routines/{{routine_id}}"): Expectation(
+        404, f"{V1}/routines/{{routine_id}}", {"expected_version": 0, "enabled": False}, reason=HIDDEN),
+    ("POST", f"{V1}/routines/{{routine_id}}/trigger"): Expectation(
+        404, f"{V1}/routines/{{routine_id}}/trigger", reason=HIDDEN),
+}
+
+
+def app_routes(app) -> set[tuple[str, str]]:
+    """Mọi (method, path) app phục vụ, kể cả router được include; bỏ HEAD tự sinh."""
+    found: set[tuple[str, str]] = set()
+
+    def visit(route) -> None:
+        contexts = getattr(route, "effective_route_contexts", None)  # router include (FastAPI ≥0.14x)
+        if contexts is not None:
+            for context in contexts():
+                visit(context)
+            return
+        for method in getattr(route, "methods", None) or ():
+            if method != "HEAD":
+                found.add((method, route.path))
+
+    for route in app.routes:
+        visit(route)
+    return found
+
+
+def fill(template: Any, ids: dict[str, Any]) -> Any:
+    """Thay placeholder bằng ID seed; giữ nguyên kiểu của giá trị không phải chuỗi."""
+    if isinstance(template, str):
+        return template.format(**ids)
+    if isinstance(template, dict):
+        return {key: fill(value, ids) for key, value in template.items()}
+    if isinstance(template, list):
+        return [fill(value, ids) for value in template]
+    return template

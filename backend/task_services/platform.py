@@ -21,7 +21,7 @@ from sqlalchemy import Engine, func, or_, select, update
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
-from governance.auth.decision import Authorization
+from governance.auth.decision import ApprovalRequirement, Authorization, Decision
 from governance.auth.evaluator import PolicyEvaluator
 from governance.ports import PolicyRepository
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
@@ -59,6 +59,19 @@ class Denied(Exception):
     def __init__(self, reason_code: str) -> None:
         super().__init__(reason_code)
         self.reason_code = reason_code
+
+
+class ApprovalRequired(Denied):
+    """Policy cho phép nhưng approval rule bắt action phải được con người duyệt trước.
+
+    Caller nào có luồng duyệt cho action (ví dụ giao human task → proposal duyệt giao việc) gọi
+    `authorize(..., approval_handled=True)` và tự xử lý `decision.approval`. Caller khác không có
+    luồng duyệt nên fail closed: không thực hiện action, API trả 403 `approval_required`.
+    Approval không mở deny và không tự cấp quyền (policy decisions).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("approval_required")
 
 
 class NotFound(LookupError):
@@ -124,12 +137,27 @@ class PlatformServices:
         resource_type: ResourceType,
         resource_id: str,
         payload_digest: str | None = None,
-    ) -> None:
+        *,
+        approval_handled: bool = False,
+    ) -> Decision:
+        """Đường kiểm quyền có audit duy nhất cho API, routine và worker.
+
+        Mọi decision (allow/deny) được ghi audit trước khi caller làm gì tiếp. Deny → `Denied`.
+        Allow nhưng approval rule yêu cầu duyệt → `ApprovalRequired`, trừ khi caller khai
+        `approval_handled=True` (caller có luồng duyệt và tự đọc `decision.approval`).
+        """
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
+        return self._enforce(decision, approval_handled=approval_handled)
+
+    @staticmethod
+    def _enforce(decision: Decision, *, approval_handled: bool) -> Decision:
         if decision.authorization is not Authorization.ALLOW:
             raise Denied(decision.reason_code.value)
+        if decision.approval is ApprovalRequirement.REQUIRED and not approval_handled:
+            raise ApprovalRequired()
+        return decision
 
     def authorize_any(
         self,
@@ -137,11 +165,12 @@ class PlatformServices:
         action: Action,
         resource_type: ResourceType,
         resource_ids: list[str],
-    ) -> None:
+    ) -> Decision:
         """Allow khi một trong các resource (theo thứ tự) được phép; chỉ audit decision cuối cùng.
 
         Dùng khi cùng một item có nhiều quy ước resource hợp lệ (ví dụ task: grant theo assignee
-        hoặc owner rule của requester) để không ghi audit deny giả cho lần thử đầu.
+        hoặc owner rule của requester) để không ghi audit deny giả cho lần thử đầu. Approval rule
+        áp như `authorize` (không có luồng duyệt cho đọc → `ApprovalRequired`).
         """
         evaluator = self._evaluator(context.org_id)
         for index, resource_id in enumerate(resource_ids):
@@ -149,9 +178,8 @@ class PlatformServices:
             decision = evaluator.authorize(context, action, resource)
             if decision.authorization is Authorization.ALLOW or index == len(resource_ids) - 1:
                 PgAuditSink(self._engine).record_authorization(context, action, resource, decision, None)
-                if decision.authorization is not Authorization.ALLOW:
-                    raise Denied(decision.reason_code.value)
-                return
+                return self._enforce(decision, approval_handled=False)
+        raise Denied("resource_invalid")  # danh sách resource rỗng: fail closed
 
     @staticmethod
     def _require_member(is_member: bool, reason: str) -> None:
@@ -357,6 +385,12 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
         self._require_member(request["requester_id"] == verified_user_id, "request_not_owner")
+        # Hủy là effect: bind đúng request + version được hủy (Spec 005 §3). Owner rule (S2) cho
+        # requester `request.cancel` trên chính mình; người khác đã bị chặn ở membership.
+        digest = proposal_content_digest(action="request.cancel", recipient_ref=request_id,
+                                         canonical_payload={"expected_version": expected_version})
+        self.authorize(context, Action.REQUEST_CANCEL, ResourceType.REQUEST, request["requester_id"],
+                       payload_digest=digest)
         if not self.queue.cancel(
             org_id=context.org_id, request_id=request_id, expected_version=expected_version
         ):
@@ -678,6 +712,9 @@ class PlatformServices:
 
     def list_notifications(self, verified_user_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
+        # Inbox của chính viewer (recipient resolve từ identity); grant `notification.read` trên
+        # resource = viewer (owner rule S2) vẫn phải có, như conversation/request.
+        self.authorize(context, Action.NOTIFICATION_READ, ResourceType.NOTIFICATION, verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
                 select(notifications)
@@ -701,7 +738,12 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         notification = self._row(notifications, notifications.c.notification_id == notification_id, org_id=context.org_id)
         if notification["recipient_id"] != verified_user_id:
-            raise NotFound(notification_id)
+            raise NotFound(notification_id)  # che sự tồn tại notification của người khác
+        # Đánh dấu đã đọc là effect nhỏ: bind đúng notification (Spec 005 §3).
+        digest = proposal_content_digest(action="notification.mark_read", recipient_ref=notification_id,
+                                         canonical_payload={"notification_id": notification_id})
+        self.authorize(context, Action.NOTIFICATION_MARK_READ, ResourceType.NOTIFICATION,
+                       notification["recipient_id"], payload_digest=digest)
         if notification["kind"] in TASK_NOTIFICATION_KINDS:
             self._read_task(context, verified_user_id, notification["target_ref"])
         with self._engine.begin() as conn:

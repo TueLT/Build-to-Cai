@@ -4,6 +4,8 @@ import uuid
 
 from sqlalchemy import Connection, Engine, insert
 
+from governance.auth.decision import ApprovalRequirement
+
 from persistence.schema import audit_events
 
 
@@ -48,11 +50,15 @@ class PgAuditSink:
 
     @staticmethod
     def _record(conn, context, action, resource, decision, payload_digest, kind):
+        # Allow kèm approval rule vẫn là allow của policy; reason ghi rõ để audit phân biệt với
+        # allow thường (caller không có luồng duyệt sẽ không thực hiện action).
+        reason = ("approval_required" if decision.allowed and decision.approval is ApprovalRequirement.REQUIRED
+                  else decision.reason_code.value)
         append_audit(conn, org_id=context.org_id, actor_id=context.initiator_user_id,
             event=f"{kind}:{action}", resource_type=resource.resource_type.value,
             resource_id=resource.resource_id, decision=decision.authorization.value,
             run_id=context.run_id, agent_id=context.actor_agent_id,
-            policy_version=decision.policy_version, reason_code=decision.reason_code.value,
+            policy_version=decision.policy_version, reason_code=reason,
             payload_digest=payload_digest, decision_id=decision.decision_id)
 
 

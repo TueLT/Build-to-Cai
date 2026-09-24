@@ -11,9 +11,6 @@ from dataclasses import dataclass
 from sqlalchemy import Engine, and_, select, update
 
 from governance.auth.actions import Action, ResourceType
-from governance.auth.context import ResourceRef
-from governance.auth.decision import ApprovalRequirement, Authorization
-from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.repository import PolicyNotFound
 from governance.ports import PolicyRepository
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
@@ -211,24 +208,24 @@ class Worker:
 
     def _process(self, claimed: ClaimedRequest) -> Processed:
         context = self._resolver.resolve_viewer_context(claimed.org_id, claimed.requester_id)
-        agent_resource = ResourceRef(
-            org_id=claimed.org_id, resource_type=ResourceType.AGENT, resource_id=claimed.target_agent_id
-        )
         try:
-            evaluator = PolicyEvaluator(self._policies.current_policy(claimed.org_id), self._resolver)
+            # Org chưa có Template hiện hành: không có policy/agent để chạy (kiểm trước cả khi
+            # requester không còn resolve được, để lý do kết thúc rõ ràng).
+            self._policies.current_policy(claimed.org_id)
+            # Kiểm qua đường có audit của PlatformServices; approval rule trên agent.execute
+            # (chưa có luồng duyệt cho chạy agent) cũng chặn như deny.
+            allowed = context is not None and self._authorized(
+                context, Action.AGENT_EXECUTE, ResourceType.AGENT, claimed.target_agent_id)
+            # Routine dùng quyền creator hiện hành, không authority riêng của scheduler.
+            allowed = allowed and self._routine_allowed(claimed, context)
         except PolicyNotFound as exc:
-            # Org chưa có Template hiện hành: không có policy/agent để chạy. Kết thúc request với lý
-            # do rõ ràng thay vì lỗi lặp lại mỗi vòng (không có fallback file, Spec 009 Phase F).
+            # Kết thúc request với lý do rõ ràng thay vì lỗi lặp lại mỗi vòng (không có fallback
+            # file, Spec 009 Phase F).
             logger.warning("request %s thất bại: %s", claimed.request_id, exc)
             self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
             self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="failed",
                              reason="template_not_configured")
-        allowed = context is not None and (
-            evaluator.authorize(context, Action.AGENT_EXECUTE, agent_resource).authorization is Authorization.ALLOW
-        )
-        # Routine dùng quyền creator hiện hành, không authority riêng của scheduler.
-        allowed = allowed and self._routine_allowed(claimed, context, evaluator)
         if not allowed:
             # Quyền có thể đã bị thu hồi sau khi request xếp hàng: không chạy, giải phóng slot.
             self._queue.finish(
@@ -265,7 +262,14 @@ class Worker:
             )
         return Processed(request_id=claimed.request_id, run_id=run.run_id, status=status)
 
-    def _routine_allowed(self, claimed, context, evaluator) -> bool:
+    def _authorized(self, context, action, resource_type, resource_id, payload_digest=None) -> bool:
+        try:
+            self._services.authorize(context, action, resource_type, resource_id, payload_digest=payload_digest)
+        except Denied:  # gồm ApprovalRequired
+            return False
+        return True
+
+    def _routine_allowed(self, claimed, context) -> bool:
         with self._engine.connect() as conn:
             occurrence = conn.execute(select(routine_occurrences.c.routine_id, routines.c.creator_id)
                 .join(routines, and_(routines.c.org_id == routine_occurrences.c.org_id,
@@ -282,12 +286,8 @@ class Worker:
             (Action.ROUTINE_TRIGGER, ResourceType.ROUTINE),
             (Action.CONVERSATION_WRITE, ResourceType.CONVERSATION),
         ]
-        for action, resource_type in checks:
-            decision = evaluator.authorize(context, action, ResourceRef(org_id=claimed.org_id,
-                resource_type=resource_type, resource_id=claimed.requester_id), digest)
-            if decision.authorization is not Authorization.ALLOW or decision.approval is ApprovalRequirement.REQUIRED:
-                return False
-        return True
+        return all(self._authorized(context, action, resource_type, claimed.requester_id, digest)
+                   for action, resource_type in checks)
 
     def _deny_routine_occurrence(self, claimed) -> None:
         with self._engine.begin() as conn:

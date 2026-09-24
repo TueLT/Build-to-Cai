@@ -6,7 +6,8 @@
 2. Interaction rule của Template version run đã pin + member hiện hành (role, khả dụng, tuyến
    báo cáo) quyết định có được giao và có cần duyệt (`template.interactions`).
 3. `task.create` trên người nhận trong requester ∩ agent: authorize bằng execution context của
-   run cha (requester, agent, scope đã thu hẹp) — delegation không mở rộng quyền.
+   run cha (requester, agent, scope đã thu hẹp) — delegation không mở rộng quyền. Approval rule
+   của policy trên `task.create` đưa assignment vào `pending_approval` như luồng duyệt giao việc.
 
 `HumanTaskServices` phục vụ `POST /tasks/{id}/result` (chỉ assignee) và `POST /tasks/{id}/cancel`
 (chỉ requester, S4). Service chỉ ghi kết quả bền; worker mới resume run cha.
@@ -18,6 +19,7 @@ from sqlalchemy import select
 
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
+from governance.auth.decision import ApprovalRequirement
 from harness.coordination.orchestrator import (
     HUMAN_TASK_ACTION, AssignmentRecord, HumanAdmission, InvalidRunState, RunRecord,
 )
@@ -83,7 +85,12 @@ class PgHumanAssignmentPort:
         # task.create là action effect: bind đúng nội dung việc được giao (Spec 005 §3).
         digest = proposal_content_digest(action=HUMAN_TASK_ACTION, recipient_ref=target, canonical_payload={
             "delegation_key": request.delegation_key, "objective": request.objective, "input_refs": request.input_refs})
-        self._services.authorize(context, Action.TASK_CREATE, ResourceType.TASK, target, payload_digest=digest)
+        authorization = self._services.authorize(context, Action.TASK_CREATE, ResourceType.TASK, target,
+                                                 payload_digest=digest, approval_handled=True)
+        # Approval rule của policy trên `task.create` đi cùng luồng duyệt giao việc sẵn có (proposal
+        # trước khi tạo task), như interaction rule `requires_approval` hoặc người nhận ngoài chuỗi.
+        if authorization.approval is ApprovalRequirement.REQUIRED:
+            return HumanAdmission(requires_approval=True, reason="policy_approval_rule")
         return HumanAdmission(requires_approval=decision.requires_approval, reason=decision.reason)
 
     def dispatch(self, assignment: AssignmentRecord) -> str | None:

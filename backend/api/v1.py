@@ -29,7 +29,7 @@ from template.errors import TemplateNotConfigured
 from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
 from runtime_config import ConfigurationError
 from api.errors import unavailable
-from task_services.platform import Conflict, Denied, NotFound
+from task_services.platform import ApprovalRequired, Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.human_tasks import HumanTaskServices
@@ -620,6 +620,12 @@ async def _denied_handler(request: Request, exc: Exception) -> JSONResponse:
     return await api_error_handler(request, forbidden(exc.reason_code))
 
 
+async def _approval_required_handler(request: Request, _: Exception) -> JSONResponse:
+    # Policy cho phép nhưng approval rule bắt duyệt, mà route này chưa có luồng duyệt: fail closed.
+    return await api_error_handler(request, ApiError(
+        403, "approval_required", "Hành động cần con người phê duyệt; chưa có luồng duyệt cho hành động này."))
+
+
 async def _not_found_handler(request: Request, _: Exception) -> JSONResponse:
     return await api_error_handler(request, not_found())
 
@@ -651,6 +657,7 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(NotImplementedRoute, _not_implemented_handler)
     app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(Denied, _denied_handler)
+    app.add_exception_handler(ApprovalRequired, _approval_required_handler)
     app.add_exception_handler(NotFound, _not_found_handler)
     app.add_exception_handler(Conflict, _conflict_handler)
     app.add_exception_handler(InvalidCursor, _invalid_cursor_handler)

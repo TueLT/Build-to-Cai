@@ -14,7 +14,7 @@ from governance.auth.repository import FilePolicyRepository
 from governance.auth.policy import load_policy
 from harness.coordination.worker import Worker
 from persistence.schema import conversations, idempotency_keys, messages, routine_occurrences, turn_requests
-from task_services.platform import Conflict, Denied, PlatformServices
+from task_services.platform import ApprovalRequired, Conflict, Denied, PlatformServices
 from task_services.routines import RoutineServices
 
 
@@ -149,7 +149,7 @@ def test_routine_approval_policy_cannot_be_bypassed(routine_env):
     e["document"]["approval_rules"] = [{"rule_id": "approval-config", "action": "routine.configure"}]
     e["platform"]._policies.current_policy(e["org"])
     e["platform"]._policies._cache[e["org"]] = load_policy(e["document"])
-    with pytest.raises(Denied, match="routine_approval_required"):
+    with pytest.raises(ApprovalRequired, match="approval_required"):
         e["service"].create(e["owner"], e["body"], "create")
 
 

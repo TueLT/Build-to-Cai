@@ -70,6 +70,10 @@ def policy_document():
         grant("g-agent-task-create", "agent", topo.COORDINATOR, "task.create", "task", HR),
         grant("g-agent-notify", "agent", topo.COORDINATOR, "notification.create", "notification", HR),
         grant("g-hr-task-read", "user", HR, "task.read", "task", HR),
+        # Inbox của chính mình (tương đương owner rule S2 của policy sinh từ Template).
+        grant("g-ops-notification-read", "user", OPS, "notification.read", "notification", OPS),
+        grant("g-hr-notification-read", "user", HR, "notification.read", "notification", HR),
+        grant("g-hr-notification-mark-read", "user", HR, "notification.mark_read", "notification", HR),
         # HR phải đọc được nguồn được trích dẫn, nếu không recipient access gate sẽ chặn.
         grant("g-hr-metric-source", "user", HR, "source.read", "source", "FIXTURE_metric_table"),
         grant("g-hr-kb-source", "user", HR, "source.read", "source", "FIXTURE_kb_definition_doc"),
