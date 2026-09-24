@@ -1,0 +1,30 @@
+roles:
+  - role_id: desk-manager
+    title: Quản lý bàn dịch vụ
+    responsibilities: Tiếp nhận sự cố lặp lại, yêu cầu điều tra, duyệt giao việc
+    reports_to: null
+    permissions:
+      - {action: agent.execute, resource: agent:desk-orchestrator}
+      - {action: agent.read, resource: agent:desk-orchestrator}
+      - {action: knowledge.retrieve, resource: corpus:service-handbook}
+      - {action: knowledge.retrieve, resource: corpus:service-glossary}
+      - {action: source.read, resource: corpus:service-handbook}
+      - {action: task.create, resource: role:ops-lead}
+      - {action: notification.create, resource: role:ops-lead}
+      - {action: task.create, resource: role:field-tech}
+      - {action: approval.decide, resource: self}
+
+  - role_id: ops-lead
+    title: Trưởng nhóm vận hành
+    responsibilities: Nhận và phân công việc khắc phục sau điều tra
+    reports_to: desk-manager
+    permissions:
+      - {action: task.read, resource: self}
+      - {action: source.read, resource: corpus:service-handbook}
+
+  - role_id: field-tech
+    title: Kỹ thuật viên hiện trường
+    responsibilities: Kiểm tra thiết bị tại chỗ khi agent hoặc quản lý giao việc
+    reports_to: ops-lead
+    permissions:
+      - {action: task.read, resource: self}

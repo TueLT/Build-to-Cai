@@ -1,0 +1,8 @@
+# Template test (Spec 009 §8): chỉ dùng cho dev/E2E, không trình diễn. Dữ liệu hoàn toàn tổng hợp.
+format_version: 1
+template_id: _sample
+org_id: org-sample
+name: Mẫu rà soát tồn kho (test)
+description: >-
+  Orchestrator giao hai specialist song song (số liệu tồn kho và quy định kho), tổng hợp đề xuất
+  và giao việc rà soát cho role reviewer sau khi được duyệt. Có routine hằng ngày.

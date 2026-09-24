@@ -1,0 +1,241 @@
+"""Quy tắc validate chéo khi load Template (Spec 009 §1 "Quy tắc validate khi load").
+
+Mọi vi phạm trả về dạng Issue chỉ rõ file + trường; không tự sửa Template. Vị trí file suy ra từ
+layout chuẩn (agent nằm ở `agents/<member_id>.yaml`) nên Template đọc từ DB báo lỗi cùng dạng.
+"""
+
+import math
+from collections.abc import Callable, Iterable
+
+from pydantic import ValidationError
+
+from governance.auth.actions import ACTION_REGISTRY, ResourceType
+from runtime_config import positive_number
+from template.connectors import CONNECTORS
+from template.errors import Issue, field_path, pydantic_issues
+from template.model import Template
+from template.secret_scan import scan_file_text
+
+FULL_CONTEXT_MAX_ENV = "CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS"
+# Đề xuất, chưa chốt: mức tối đa cứng của platform cho một corpus full_context (ADR 010 §8).
+DEFAULT_FULL_CONTEXT_MAX_TOKENS = 50_000
+# Ước lượng thô, có chủ đích bảo thủ: ~3 ký tự/token (tiếng Việt có dấu tách token dày hơn
+# tiếng Anh ~4 ký tự/token). Chỉ dùng để chặn corpus quá cỡ, không dùng tính chi phí.
+CHARS_PER_TOKEN = 3
+
+# Loại resource mà mỗi tiền tố tham chiếu được phép dùng; `self` dùng với mọi action.
+RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
+    "agent": frozenset({ResourceType.AGENT, ResourceType.TASK}),
+    "corpus": frozenset({ResourceType.KNOWLEDGE, ResourceType.SOURCE}),
+    "role": frozenset({ResourceType.TASK, ResourceType.NOTIFICATION}),
+    "tool": frozenset({ResourceType.SOURCE}),
+}
+
+ROLES_FILE = "roles.yaml"
+CORPORA_FILE = "corpora.yaml"
+TOOLS_FILE = "tools.yaml"
+RULES_FILE = "rules.yaml"
+TRIGGERS_FILE = "triggers.yaml"
+EFFECTS_FILE = "effects.yaml"
+
+
+def agent_file(member_id: str) -> str:
+    return f"agents/{member_id}.yaml"
+
+
+def full_context_max_tokens() -> int:
+    return positive_number(FULL_CONTEXT_MAX_ENV, integer=True, default=str(DEFAULT_FULL_CONTEXT_MAX_TOKENS))
+
+
+def estimate_tokens(text: str) -> int:
+    return math.ceil(len(text) / CHARS_PER_TOKEN)
+
+
+def _duplicates(items: Iterable[tuple[str, str, tuple, str]]) -> list[Issue]:
+    """items: (file, id, loc, kind); ID trùng báo ở lần xuất hiện thứ hai trở đi."""
+    seen: dict[str, str] = {}
+    issues = []
+    for file, key, loc, kind in items:
+        if key in seen:
+            issues.append(Issue(file, field_path(loc), f"{kind} '{key}' trùng với ID đã khai ở {seen[key]}"))
+        else:
+            seen[key] = file
+    return issues
+
+
+def _cycles(parents: dict[str, str | None], report: Callable[[str, list[str]], Issue]) -> list[Issue]:
+    """Báo mỗi vòng một lần, tại node có ID nhỏ nhất trong vòng."""
+    issues = []
+    for start in sorted(parents):
+        path, node = [start], parents[start]
+        while node is not None and node in parents and node not in path:
+            path.append(node)
+            node = parents[node]
+        if node == start and start == min(path):
+            issues.append(report(start, [*path, start]))
+    return issues
+
+
+def _graph_cycles(edges: dict[str, tuple[str, ...]]) -> list[list[str]]:
+    """Vòng trong đồ thị delegate (một node có nhiều cạnh); trả mỗi vòng một lần."""
+    found, seen_keys = [], set()
+
+    def visit(node: str, stack: list[str]) -> None:
+        for nxt in edges.get(node, ()):
+            if nxt in stack:
+                cycle = stack[stack.index(nxt):]
+                key = frozenset(cycle)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    found.append([*cycle, nxt])
+            elif nxt in edges:
+                visit(nxt, [*stack, nxt])
+
+    for start in sorted(edges):
+        visit(start, [start])
+    return found
+
+
+def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage: str, template: Template) -> list[Issue]:
+    spec = CONNECTORS.get(connector)
+    if spec is None:
+        return [Issue(file, field_path((*loc, "connector")), f"connector '{connector}' không có trong connector library ({', '.join(sorted(CONNECTORS))})")]
+    if usage not in spec.usages:
+        return [Issue(file, field_path((*loc, "connector")), f"connector '{connector}' không dùng được cho {usage}")]
+    try:
+        parsed = spec.params.model_validate(params)
+    except ValidationError as exc:
+        return pydantic_issues(file, exc, (*loc, "params"))
+    path = getattr(parsed, "path", None)
+    if connector == "fixture_file" and path not in template.files:
+        return [Issue(file, field_path((*loc, "params", "path")), f"file fixture '{path}' không tồn tại trong Template")]
+    return []
+
+
+def validate_template(template: Template, *, model_refs: set[str], full_context_max: int) -> list[Issue]:
+    issues: list[Issue] = []
+    role_ids = {role.role_id for role in template.roles}
+    agents = {agent.member_id: agent for agent in template.agents}
+    corpus_ids = {corpus.corpus_id for corpus in template.corpora}
+    tool_ids = {tool.tool_id for tool in template.tools}
+
+    # ID duy nhất; role và agent chung một không gian tên member.
+    issues += _duplicates(
+        [(ROLES_FILE, r.role_id, ("roles", i, "role_id"), "ID") for i, r in enumerate(template.roles)]
+        + [(agent_file(a.member_id), a.member_id, ("member_id",), "ID") for a in template.agents]
+    )
+    issues += _duplicates((CORPORA_FILE, c.corpus_id, ("corpora", i, "corpus_id"), "corpus_id") for i, c in enumerate(template.corpora))
+    issues += _duplicates((TOOLS_FILE, t.tool_id, ("tools", i, "tool_id"), "tool_id") for i, t in enumerate(template.tools))
+    issues += _duplicates(
+        [(RULES_FILE, r.rule_id, ("interactions", i, "rule_id"), "rule_id") for i, r in enumerate(template.rules.interactions)]
+        + [(RULES_FILE, r.rule_id, ("evidence", i, "rule_id"), "rule_id") for i, r in enumerate(template.rules.evidence)]
+    )
+    issues += _duplicates((TRIGGERS_FILE, t.trigger_id, ("triggers", i, "trigger_id"), "trigger_id") for i, t in enumerate(template.triggers))
+    issues += _duplicates((EFFECTS_FILE, e.effect_type, ("effects", i, "effect_type"), "effect_type") for i, e in enumerate(template.effects))
+
+    def resource_exists(prefix: str, key: str) -> bool:
+        return {"agent": key in agents, "corpus": key in corpus_ids, "role": key in role_ids, "tool": key in tool_ids}[prefix]
+
+    # Role của con người.
+    for i, role in enumerate(template.roles):
+        loc = ("roles", i)
+        if role.reports_to is not None:
+            if role.reports_to in agents:
+                issues.append(Issue(ROLES_FILE, field_path((*loc, "reports_to")), f"con người không báo cáo cho agent '{role.reports_to}'"))
+            elif role.reports_to not in role_ids:
+                issues.append(Issue(ROLES_FILE, field_path((*loc, "reports_to")), f"role '{role.reports_to}' không tồn tại"))
+        for j, permission in enumerate(role.permissions):
+            ploc = field_path((*loc, "permissions", j, "resource"))
+            if permission.resource == "self":
+                continue
+            prefix, key = permission.resource.split(":", 1)
+            if not resource_exists(prefix, key):
+                issues.append(Issue(ROLES_FILE, ploc, f"{prefix} '{key}' không tồn tại"))
+            resource_type = ACTION_REGISTRY[permission.action].resource_type
+            if resource_type not in RESOURCE_TYPES_BY_PREFIX[prefix]:
+                issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} không áp dụng cho resource {prefix}:"))
+    issues += _cycles(
+        {r.role_id: r.reports_to for r in template.roles},
+        lambda start, path: Issue(ROLES_FILE, field_path(("roles", [r.role_id for r in template.roles].index(start), "reports_to")),
+                                  f"vòng báo cáo: {' → '.join(path)}"),
+    )
+
+    # Agent member.
+    for agent in template.agents:
+        file = agent_file(agent.member_id)
+        if agent.supervisor_role in agents:
+            issues.append(Issue(file, "supervisor_role", f"supervisor_role phải là role của con người, '{agent.supervisor_role}' là agent"))
+        elif agent.supervisor_role not in role_ids:
+            issues.append(Issue(file, "supervisor_role", f"role '{agent.supervisor_role}' không tồn tại"))
+        if agent.reports_to is not None and agent.reports_to not in agents:
+            detail = "là role; người giám sát khai ở supervisor_role" if agent.reports_to in role_ids else "không tồn tại"
+            issues.append(Issue(file, "reports_to", f"agent '{agent.reports_to}' {detail}"))
+        if agent.model_ref not in model_refs:
+            issues.append(Issue(file, "model_ref", f"model_ref '{agent.model_ref}' không có trong configs/models.json"))
+        if agent.delegation.role == "specialist" and agent.delegation.delegates:
+            issues.append(Issue(file, "delegation.delegates", "specialist không được delegate"))
+        for j, target in enumerate(agent.delegation.delegates):
+            if target == agent.member_id:
+                issues.append(Issue(file, f"delegation.delegates[{j}]", "agent không delegate cho chính mình"))
+            elif target not in agents:
+                issues.append(Issue(file, f"delegation.delegates[{j}]", f"member '{target}' không tồn tại hoặc không phải agent"))
+        for j, tool in enumerate(agent.tools):
+            if tool not in tool_ids:
+                issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' chưa được binding trong tools.yaml"))
+        for j, corpus in enumerate(agent.corpora):
+            if corpus not in corpus_ids:
+                issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
+    issues += _cycles(
+        {a.member_id: a.reports_to for a in template.agents},
+        lambda start, path: Issue(agent_file(start), "reports_to", f"vòng báo cáo: {' → '.join(path)}"),
+    )
+    for cycle in _graph_cycles({a.member_id: a.delegation.delegates for a in template.agents}):
+        issues.append(Issue(agent_file(cycle[0]), "delegation.delegates", f"vòng delegate: {' → '.join(cycle)}"))
+
+    # Corpus: connector, cap full_context, reader.
+    for i, corpus in enumerate(template.corpora):
+        loc = ("corpora", i)
+        issues += _connector_issues(CORPORA_FILE, (*loc, "source"), corpus.source.connector, corpus.source.params, "corpus", template)
+        if corpus.strategy == "full_context" and corpus.max_tokens is not None:
+            if corpus.max_tokens > full_context_max:
+                issues.append(Issue(CORPORA_FILE, field_path((*loc, "max_tokens")),
+                                    f"max_tokens {corpus.max_tokens} vượt mức tối đa của platform {full_context_max}"))
+            path = corpus.source.params.get("path")
+            if corpus.source.connector == "fixture_file" and path in template.files:
+                size = estimate_tokens(template.files[path])
+                if size > min(corpus.max_tokens, full_context_max):
+                    issues.append(Issue(CORPORA_FILE, field_path((*loc, "max_tokens")),
+                                        f"nội dung '{path}' ước lượng {size} token, vượt cap {min(corpus.max_tokens, full_context_max)}"))
+        for j, reader in enumerate(corpus.readers):
+            if reader not in role_ids:
+                issues.append(Issue(CORPORA_FILE, field_path((*loc, "readers", j)), f"role '{reader}' không tồn tại"))
+
+    for i, tool in enumerate(template.tools):
+        if tool.connector is not None:
+            issues += _connector_issues(TOOLS_FILE, ("tools", i), tool.connector, tool.params, "metrics", template)
+
+    # Rules.
+    for i, rule in enumerate(template.rules.interactions):
+        for field in ("assigner", "assignee"):
+            prefix, key = getattr(rule, field).split(":", 1)
+            if not resource_exists(prefix, key):
+                issues.append(Issue(RULES_FILE, field_path(("interactions", i, field)), f"{prefix} '{key}' không tồn tại"))
+    for i, rule in enumerate(template.rules.evidence):
+        for j, requirement in enumerate(rule.require):
+            if requirement.tool not in tool_ids:
+                issues.append(Issue(RULES_FILE, field_path(("evidence", i, "require", j, "tool")),
+                                    f"tool '{requirement.tool}' chưa được binding trong tools.yaml"))
+
+    for i, trigger in enumerate(template.triggers):
+        if trigger.target not in agents:
+            issues.append(Issue(TRIGGERS_FILE, field_path(("triggers", i, "target")), f"agent '{trigger.target}' không tồn tại"))
+
+    for i, effect in enumerate(template.effects):
+        if effect.recipient_role not in role_ids:
+            issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "recipient_role")), f"role '{effect.recipient_role}' không tồn tại"))
+
+    for path, text in sorted(template.files.items()):
+        reason = scan_file_text(text)
+        if reason:
+            issues.append(Issue(path, "", reason))
+    return issues

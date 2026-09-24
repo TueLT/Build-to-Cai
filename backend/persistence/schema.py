@@ -96,6 +96,29 @@ agent_config_revisions = Table(
     UniqueConstraint("org_id", "actor_id", "idempotency_key"),
 )
 
+MEMBER_AVAILABILITY = ("available", "unavailable")
+
+# Template theo org (Spec 009 §1, §9): mỗi version bất biến (migration 0011 thêm trigger chặn
+# UPDATE/DELETE); `content` là Template đã validate, `digest` là SHA-256 canonical JSON của nó.
+template_versions = Table(
+    "template_versions", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("template_id", Text, nullable=False),
+    Column("content", JSONB(), nullable=False),
+    Column("digest", Text, nullable=False),
+    Column("created_by", Text, nullable=False),
+    _created(),
+    CheckConstraint("version >= 1", name="version_positive"),
+)
+template_current = Table(
+    "template_current", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("version", Integer, nullable=False),
+    _updated(),
+    ForeignKeyConstraint(["org_id", "version"], ["template_versions.org_id", "template_versions.version"]),
+)
+
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
 principals = Table(
     "principals",
@@ -113,6 +136,41 @@ principals = Table(
     CheckConstraint(_in("kind", PRINCIPAL_KINDS), name="kind"),
     CheckConstraint(_in("status", PRINCIPAL_STATUSES), name="status"),
 )
+
+# Member profile chung cho người và agent theo version Template (Spec 009 §2, migration 0012).
+# supervisor_principal_id chỉ dùng cho agent; availability loại member khỏi routing.
+member_profiles = Table(
+    "member_profiles", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("position", Text, nullable=False),
+    Column("responsibilities", Text, nullable=False, server_default=text("''")),
+    Column("reports_to_principal_id", Text),
+    Column("supervisor_principal_id", Text),
+    Column("availability", Text, nullable=False, server_default=text("'available'")),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("availability", MEMBER_AVAILABILITY), name="availability"),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    _same_org_fk(["reports_to_principal_id"], "principals", ["principal_id"]),
+    _same_org_fk(["supervisor_principal_id"], "principals", ["principal_id"]),
+)
+
+# Người gắn vào role của Template lúc chạy; policy hiện chỉ có grant theo principal (S8).
+role_memberships = Table(
+    "role_memberships", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("role_id", Text, primary_key=True),
+    _created(),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+Index("ix_role_memberships_org_id_template_version_role_id",
+      role_memberships.c.org_id, role_memberships.c.template_version, role_memberships.c.role_id)
 
 # Execution scope đã resolve (Spec 005 §2): child bằng hoặc hẹp hơn parent.
 execution_scopes = Table(

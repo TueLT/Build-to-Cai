@@ -1,0 +1,9 @@
+investigate_gate: false
+interactions: []
+evidence:
+  - rule_id: metrics-from-tool
+    claim_type: metric
+    require:
+      - {tool: read_metrics, status: ok}
+    on_missing: block
+    message: Số liệu phải lấy từ read_metrics trả về trong chính run này.

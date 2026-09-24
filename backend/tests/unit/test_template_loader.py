@@ -1,0 +1,270 @@
+"""Loader/validate Template và people file (Spec 009 §1, §2, §8)."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from template.errors import TemplateError
+from template.loader import export_template_dir, load_template_dir, template_digest
+from template.people import bind_people, load_people_file
+
+REPO = Path(__file__).resolve().parents[3]
+TEMPLATES = REPO / "templates"
+PEOPLE = REPO / "configs" / "environments" / "local" / "people.yaml"
+SAMPLES = ("_sample", "_sample_b")
+SCENARIO_WORDS = ("gsm", "tài xế", "tai_xe", "driver", "nhân lực", "headline", "vnexpress",
+                  "user-van-hanh", "user-nhan-luc", "agent-coordinator", "agent-headline")
+
+
+def copy_sample(tmp_path: Path, name: str) -> Path:
+    target = tmp_path / name
+    shutil.copytree(TEMPLATES / name, target)
+    return target
+
+
+def edit(path: Path, change) -> None:
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    result = change(data)
+    path.write_text(yaml.safe_dump(data if result is None else result, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def errors(directory: Path, **kwargs) -> str:
+    with pytest.raises(TemplateError) as exc:
+        load_template_dir(directory, **kwargs)
+    return str(exc.value)
+
+
+@pytest.mark.parametrize("name", SAMPLES)
+def test_sample_templates_load_and_bind_people(name):
+    template = load_template_dir(TEMPLATES / name)
+    assert template.template_id == name
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    agents = {p.principal_id: p for p in profiles if p.kind == "agent"}
+    assert set(agents) == {a.member_id for a in template.agents}
+    assert all(p.supervisor_principal_id for p in agents.values())
+    # Mỗi org mẫu có một tài khoản không role để kiểm deny.
+    assert any(p.kind == "user" and not p.role_ids for p in profiles)
+
+
+def test_sample_shapes_differ_as_spec_table():
+    a, b = (load_template_dir(TEMPLATES / name) for name in SAMPLES)
+    assert [x.strategy for x in a.corpora] == ["full_context"]
+    assert sorted(x.strategy for x in b.corpora) == ["full_context", "indexed"]
+    assert {t.tool_id for t in a.tools} == {"read_metrics"} and a.triggers and not a.rules.investigate_gate
+    assert not any(t.tool_id == "read_metrics" for t in b.tools) and not b.triggers and b.rules.investigate_gate
+    assert a.effects[0].recipient_role == "reviewer" and b.effects[0].recipient_role == "ops-lead"
+    nested = {x.member_id: x for x in b.agents}
+    assert nested["desk-orchestrator"].delegation.delegates == ("triage-lead",)
+    assert nested["triage-lead"].delegation.delegates == ("kb-researcher",)
+    assert any(r.assignee.startswith("role:") and r.assigner.startswith("agent:") for r in b.rules.interactions)
+
+
+def test_supervisor_resolution():
+    people = load_people_file(PEOPLE)
+    a = {p.principal_id: p for p in bind_people(people, load_template_dir(TEMPLATES / "_sample"))}
+    assert a["sample-orchestrator"].supervisor_principal_id == "user-sample-manager"  # role có một người
+    b = {p.principal_id: p for p in bind_people(people, load_template_dir(TEMPLATES / "_sample_b"))}
+    assert b["kb-researcher"].supervisor_principal_id == "user-b-desk-deputy"  # chỉ định rõ (S3)
+
+
+@pytest.mark.parametrize("name", SAMPLES)
+def test_samples_have_no_scenario_words(name):
+    for path in (TEMPLATES / name).rglob("*"):
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            assert not any(word in text.lower() for word in SCENARIO_WORDS), path
+            assert "HR" not in text, path
+    people = PEOPLE.read_text(encoding="utf-8").lower()
+    assert not any(word in people for word in SCENARIO_WORDS)
+
+
+@pytest.mark.parametrize("name", SAMPLES)
+def test_export_then_load_gives_same_digest(tmp_path, name):
+    template = load_template_dir(TEMPLATES / name)
+    export_template_dir(template, tmp_path / "out")
+    assert template_digest(load_template_dir(tmp_path / "out")) == template_digest(template)
+    with pytest.raises(FileExistsError):
+        export_template_dir(template, tmp_path / "out")
+
+
+def _append(key, item):
+    return lambda data: data[key].append(item)
+
+
+def _set(**values):
+    return lambda data: data.update(values)
+
+
+CASES = [
+    # (template, file, change, expected)
+    ("_sample", "roles.yaml", _append("roles", {"role_id": "reviewer", "title": "x"}),
+     "roles.yaml: roles[3].role_id: ID 'reviewer' trùng"),
+    ("_sample", "roles.yaml", _append("roles", {"role_id": "stock-analyst", "title": "x"}),
+     "agents/stock-analyst.yaml: member_id: ID 'stock-analyst' trùng"),
+    ("_sample", "agents/sample-orchestrator.yaml", lambda d: d["delegation"].update(delegates=["stock-analyst", "x"]),
+     "agents/sample-orchestrator.yaml: delegation.delegates[1]: member 'x' không tồn tại"),
+    ("_sample", "agents/sample-orchestrator.yaml", lambda d: d["delegation"].update(delegates=["sample-orchestrator"]),
+     "delegation.delegates[0]: agent không delegate cho chính mình"),
+    ("_sample", "agents/stock-analyst.yaml", lambda d: d["delegation"].update(delegates=["policy-reader"]),
+     "agents/stock-analyst.yaml: delegation.delegates: specialist không được delegate"),
+    ("_sample", "agents/stock-analyst.yaml", _set(supervisor_role="nobody"),
+     "agents/stock-analyst.yaml: supervisor_role: role 'nobody' không tồn tại"),
+    ("_sample", "agents/stock-analyst.yaml", _set(supervisor_role="policy-reader"),
+     "supervisor_role: supervisor_role phải là role của con người"),
+    ("_sample", "agents/stock-analyst.yaml", _set(reports_to="ops-manager"),
+     "agents/stock-analyst.yaml: reports_to: agent 'ops-manager' là role"),
+    ("_sample", "agents/stock-analyst.yaml", _set(model_ref="model-x"),
+     "agents/stock-analyst.yaml: model_ref: model_ref 'model-x' không có trong configs/models.json"),
+    ("_sample", "agents/stock-analyst.yaml", _set(tools=["retrieve_evidence"]),
+     "agents/stock-analyst.yaml: tools[0]: tool 'retrieve_evidence' chưa được binding"),
+    ("_sample", "agents/policy-reader.yaml", _set(corpora=["missing"]),
+     "agents/policy-reader.yaml: corpora[0]: corpus 'missing' không tồn tại"),
+    ("_sample", "agents/policy-reader.yaml", _set(member_id="other-name"),
+     "agents/policy-reader.yaml: member_id: member_id 'other-name' phải trùng tên file"),
+    ("_sample", "agents/policy-reader.yaml", lambda d: d["delegation"].update(role="boss"),
+     "agents/policy-reader.yaml: delegation.role:"),
+    ("_sample", "roles.yaml", lambda d: d["roles"][1].update(reports_to="nobody"),
+     "roles.yaml: roles[1].reports_to: role 'nobody' không tồn tại"),
+    ("_sample", "roles.yaml", lambda d: d["roles"][1].update(reports_to="sample-orchestrator"),
+     "roles.yaml: roles[1].reports_to: con người không báo cáo cho agent 'sample-orchestrator'"),
+    ("_sample", "roles.yaml", lambda d: d["roles"][0].update(reports_to="reviewer"),
+     "roles.yaml: roles[0].reports_to: vòng báo cáo: area-director → reviewer → ops-manager → area-director"),
+    ("_sample", "agents/sample-orchestrator.yaml", _set(reports_to="policy-reader"),
+     "agents/policy-reader.yaml: reports_to: vòng báo cáo: policy-reader → sample-orchestrator → policy-reader"),
+    ("_sample_b", "agents/triage-lead.yaml", lambda d: d["delegation"].update(delegates=["kb-researcher", "desk-orchestrator"]),
+     "agents/desk-orchestrator.yaml: delegation.delegates: vòng delegate: desk-orchestrator → triage-lead → desk-orchestrator"),
+    ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "role:ghost"}),
+     "roles.yaml: roles[1].permissions[9].resource: role 'ghost' không tồn tại"),
+    ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "knowledge.retrieve", "resource": "role:reviewer"}),
+     "roles.yaml: roles[1].permissions[9].resource: action knowledge.retrieve không áp dụng cho resource role:"),
+    ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "*"}),
+     "roles.yaml: roles[1].permissions[9].resource: String should match pattern"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(readers=["ops-manager", "ghost"]),
+     "corpora.yaml: corpora[0].readers[1]: role 'ghost' không tồn tại"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(max_tokens=10),
+     "corpora.yaml: corpora[0].max_tokens: nội dung 'fixtures/stock-policy.md' ước lượng"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(max_tokens=900000),
+     "corpora.yaml: corpora[0].max_tokens: max_tokens 900000 vượt mức tối đa của platform 50000"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(strategy="indexed"),
+     "corpora.yaml: corpora[0]: Value error, indexed cần top_k"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(connector="sharepoint"),
+     "corpora.yaml: corpora[0].source.connector: connector 'sharepoint' không có trong connector library"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(params={"path": "fixtures/missing.md"}),
+     "corpora.yaml: corpora[0].source.params.path: file fixture 'fixtures/missing.md' không tồn tại"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(params={"path": "../secrets.md"}),
+     "corpora.yaml: corpora[0].source.params.path: Value error, path phải là đường dẫn tương đối trong fixtures/"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(connector="google_drive", params={"folder_ref": "1AbCdEf"}),
+     "corpora.yaml: corpora[0].source.params.folder_ref: String should match pattern"),
+    ("_sample", "tools.yaml", lambda d: d["tools"][0].update(connector="google_drive", params={"folder_ref": "env:X"}),
+     "tools.yaml: tools[0].connector: connector 'google_drive' không dùng được cho metrics"),
+    ("_sample", "tools.yaml", lambda d: d["tools"][0].update(connector="google_sheets", params={"spreadsheet_ref": "env:SHEET", "sheet": "x"}),
+     "tools.yaml: tools[0].params.sheet: Extra inputs are not permitted"),
+    ("_sample", "tools.yaml", lambda d: d["tools"][0]["params"].update(api_key="abc123"),
+     "tools.yaml: tools[0].params.api_key: trường dạng secret phải dùng env:NAME"),
+    ("_sample", "template.yaml", _set(description="khóa sk-abcdefghijklmnopqrstuvwx"),
+     "template.yaml: description: giá trị giống secret/credential"),
+    ("_sample", "template.yaml", _set(description="GOCSPX-anything"),
+     "template.yaml: description: giá trị giống secret/credential"),
+    ("_sample", "agents/policy-reader.yaml", _set(instructions="Dùng Zx9Qw3Er7Ty1Ui5Op2As8Df4Gh6Jk0L"),
+     "agents/policy-reader.yaml: instructions: giá trị giống token entropy cao"),
+    ("_sample", "template.yaml", _set(description="env:lower-case"),
+     "template.yaml: description: tham chiếu môi trường phải có dạng env:NAME"),
+    ("_sample", "rules.yaml", lambda d: d["evidence"][0]["require"].append({"tool": "retrieve_evidence", "status": "ok"}),
+     "rules.yaml: evidence[0].require[1].tool: tool 'retrieve_evidence' chưa được binding"),
+    ("_sample", "rules.yaml", lambda d: d["evidence"][0]["require"][0].update(status="no_evidence"),
+     "rules.yaml: evidence[0].require[0]: Value error, status của read_metrics phải thuộc"),
+    ("_sample_b", "rules.yaml", lambda d: d["interactions"][0].update(assignee="role:ghost"),
+     "rules.yaml: interactions[0].assignee: role 'ghost' không tồn tại"),
+    ("_sample", "triggers.yaml", lambda d: d["triggers"][0].update(target="ghost-agent"),
+     "triggers.yaml: triggers[0].target: agent 'ghost-agent' không tồn tại"),
+    ("_sample", "triggers.yaml", lambda d: d["triggers"][0].update(timezone="Mars/Base"),
+     "triggers.yaml: triggers[0].timezone: Value error, timezone phải là IANA timezone hợp lệ"),
+    ("_sample", "effects.yaml", lambda d: d["effects"][0].update(recipient_role="ghost"),
+     "effects.yaml: effects[0].recipient_role: role 'ghost' không tồn tại"),
+    ("_sample", "effects.yaml", lambda d: d["effects"][0].update(payload_schema={"type": "string"}),
+     "effects.yaml: effects[0].payload_schema: Value error, payload_schema phải là JSON Schema type=object"),
+]
+
+
+@pytest.mark.parametrize(("name", "file", "change", "expected"), CASES, ids=[c[3][:60] for c in CASES])
+def test_validation_rule_reports_file_and_field(tmp_path, name, file, change, expected):
+    directory = copy_sample(tmp_path, name)
+    edit(directory / file, change)
+    assert expected in errors(directory)
+
+
+def test_platform_max_from_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS", "1000")
+    assert "corpora.yaml: corpora[0].max_tokens: max_tokens 4000 vượt mức tối đa của platform 1000" in errors(TEMPLATES / "_sample")
+
+
+def test_env_reference_is_accepted(tmp_path):
+    directory = copy_sample(tmp_path, "_sample_b")
+    edit(directory / "corpora.yaml", lambda d: d["corpora"][0].update(
+        source={"connector": "google_drive", "params": {"folder_ref": "env:SAMPLE_DRIVE_FOLDER"}}))
+    load_template_dir(directory)
+
+
+def test_all_errors_are_collected(tmp_path):
+    directory = copy_sample(tmp_path, "_sample")
+    edit(directory / "agents/stock-analyst.yaml", _set(model_ref="model-x", supervisor_role="nobody"))
+    with pytest.raises(TemplateError) as exc:
+        load_template_dir(directory)
+    assert len(exc.value.issues) == 2
+
+
+def test_layout_and_yaml_errors(tmp_path):
+    directory = copy_sample(tmp_path, "_sample")
+    (directory / "notes.txt").write_text("x", encoding="utf-8")
+    assert "notes.txt: <root>: không thuộc layout Template" in errors(directory)
+    (directory / "notes.txt").unlink()
+    (directory / "roles.yaml").unlink()
+    assert "roles.yaml: <root>: thiếu file bắt buộc" in errors(directory)
+    (directory / "roles.yaml").write_text("roles: []\nroles: []\n", encoding="utf-8")
+    assert "roles.yaml: <root>: YAML không hợp lệ" in errors(directory)
+    (directory / "fixtures" / "secret.txt").write_text("token=sk-abcdefghijklmnopqrstuvwx", encoding="utf-8")
+    (directory / "roles.yaml").write_text(yaml.safe_dump(yaml.safe_load((TEMPLATES / "_sample/roles.yaml").read_text(encoding="utf-8"))), encoding="utf-8")
+    assert "fixtures/secret.txt: <root>: nội dung giống secret/credential" in errors(directory)
+
+
+def _people(tmp_path, change) -> Path:
+    path = tmp_path / "people.yaml"
+    shutil.copy(PEOPLE, path)
+    edit(path, change)
+    return path
+
+
+PEOPLE_CASES = [
+    ("_sample_b", lambda d: d.update(supervisors=[]),
+     "people.yaml: supervisors: agent 'desk-orchestrator': role 'desk-manager' có 2 người (user-b-desk-deputy, user-b-desk-head); cần chỉ định rõ"),
+    ("_sample", lambda d: d["people"][1].update(role_ids=[]),
+     "people.yaml: supervisors: agent 'policy-reader': role 'ops-manager' chưa có người nào trong org org-sample"),
+    ("_sample", lambda d: d["people"][2].update(reports_to="stock-analyst"),
+     "people.yaml: people[2].reports_to: con người không báo cáo cho agent 'stock-analyst'"),
+    ("_sample", lambda d: d["people"][2].update(role_ids=["ghost"]),
+     "people.yaml: people[2].role_ids[0]: role 'ghost' không có trong Template _sample"),
+    ("_sample", lambda d: d["people"][2].update(reports_to="user-b-ops-lead"),
+     "people.yaml: people[2].reports_to: người 'user-b-ops-lead' không có trong org org-sample"),
+    ("_sample", lambda d: d["people"][0].update(reports_to="user-sample-manager"),
+     "people.yaml: people[0].reports_to: vòng báo cáo: user-sample-director → user-sample-manager → user-sample-director"),
+    ("_sample_b", lambda d: d["supervisors"][0].update(principal_id="user-b-ops-lead"),
+     "people.yaml: supervisors[0].principal_id: 'user-b-ops-lead' không giữ role 'desk-manager' trong org org-sample-b"),
+    ("_sample", lambda d: d["people"][4].update(principal_id="stock-analyst"),
+     "people.yaml: people[4].principal_id: 'stock-analyst' đã là agent member của Template"),
+]
+
+
+@pytest.mark.parametrize(("name", "change", "expected"), PEOPLE_CASES, ids=[c[2][:60] for c in PEOPLE_CASES])
+def test_people_validation(tmp_path, name, change, expected):
+    template = load_template_dir(TEMPLATES / name)
+    with pytest.raises(TemplateError) as exc:
+        bind_people(load_people_file(_people(tmp_path, change)), template)
+    assert expected in str(exc.value)
+
+
+def test_people_file_rejects_duplicate_principal(tmp_path):
+    path = _people(tmp_path, lambda d: d["people"].append(dict(d["people"][0])))
+    with pytest.raises(TemplateError, match=r"people\[11\]\.principal_id: principal_id 'user-sample-director' trùng"):
+        load_people_file(path)

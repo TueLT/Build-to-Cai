@@ -1,0 +1,19 @@
+corpora:
+  - corpus_id: service-handbook
+    description: Sổ tay xử lý sự cố thiết bị; dùng khi cần quy trình khắc phục hoặc nguyên nhân đã ghi nhận
+    source:
+      connector: fixture_file
+      params: {path: fixtures/service-handbook.md}
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
+    readers: [desk-manager, ops-lead]
+
+  - corpus_id: service-glossary
+    description: Thuật ngữ bàn dịch vụ; dùng để hiểu đúng tên trạng thái và mức ưu tiên
+    source:
+      connector: fixture_file
+      params: {path: fixtures/service-glossary.md}
+    strategy: full_context
+    max_tokens: 2000
+    readers: [desk-manager, ops-lead, field-tech]

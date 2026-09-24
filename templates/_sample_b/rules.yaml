@@ -1,0 +1,14 @@
+# Cổng "có điều tra không?": orchestrator hỏi requester trước khi delegate.
+investigate_gate: true
+interactions:
+  - rule_id: lead-assigns-field-tech
+    assigner: agent:triage-lead
+    assignee: role:field-tech
+    requires_approval: true
+evidence:
+  - rule_id: hypothesis-cites-corpus
+    claim_type: hypothesis
+    require:
+      - {tool: retrieve_evidence, status: ok}
+    on_missing: block
+    message: Giả thuyết phải trích dẫn đoạn sổ tay trả về trong chính run này.

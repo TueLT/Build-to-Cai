@@ -19,6 +19,8 @@
     "demo:rehearse": "uv run --env-file ../.env --directory backend python ../tools/demo/run_hero_flow.py",
     "google:upload": "uv run --env-file ../.env --directory backend python ../tools/google/upload_demo_data.py",
     "google:ingest": "uv run --env-file ../.env --directory backend python ../tools/google/ingest_demo_corpus.py",
+    "template:seed": "uv run --env-file ../.env --directory backend python -m template.cli seed",
+    "template:export": "uv run --env-file ../.env --directory backend python -m template.cli export",
     "build": "npm run build --workspace @cai/web",
     "typecheck": "npm run typecheck --workspace @cai/web",
     "test": "npm run test --workspace @cai/web",

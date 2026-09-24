@@ -1,0 +1,31 @@
+roles:
+  - role_id: area-director
+    title: Giám đốc khu vực
+    responsibilities: Theo dõi chung các kho trong khu vực
+    reports_to: null
+    permissions:
+      - {action: agent.read, resource: agent:sample-orchestrator}
+
+  - role_id: ops-manager
+    title: Trưởng vận hành kho
+    responsibilities: Theo dõi tồn kho, yêu cầu phân tích, duyệt đề xuất giao việc rà soát
+    reports_to: area-director
+    permissions:
+      - {action: agent.execute, resource: agent:sample-orchestrator}
+      - {action: agent.read, resource: agent:sample-orchestrator}
+      - {action: source.read, resource: tool:read_metrics}
+      - {action: source.read, resource: corpus:stock-policy}
+      - {action: knowledge.retrieve, resource: corpus:stock-policy}
+      - {action: task.create, resource: role:reviewer}
+      - {action: notification.create, resource: role:reviewer}
+      - {action: approval.decide, resource: self}
+      - {action: routine.trigger, resource: self}
+
+  - role_id: reviewer
+    title: Chuyên viên rà soát tồn kho
+    responsibilities: Kiểm tra thực tế các mặt hàng được giao rà soát
+    reports_to: ops-manager
+    permissions:
+      - {action: task.read, resource: self}
+      - {action: source.read, resource: tool:read_metrics}
+      - {action: source.read, resource: corpus:stock-policy}

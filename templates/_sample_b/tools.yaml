@@ -1,0 +1,3 @@
+tools:
+  - tool_id: retrieve_evidence
+    description: Tìm đoạn trích trong corpus được bind cho agent

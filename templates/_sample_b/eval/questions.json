@@ -1,0 +1,7 @@
+{
+  "note": "Dataset retrieval tổng hợp cho team AI; runner ngoài scope platform.",
+  "items": [
+    {"question": "Vì sao máy in mạng hay mất kết nối?", "corpus_id": "service-handbook", "expected_locator": "1. Máy in mạng mất kết nối lặp lại"},
+    {"question": "Khi nào phải cử người kiểm tra tại chỗ?", "corpus_id": "service-handbook", "expected_locator": "4. Khi nào cần kiểm tra hiện trường"}
+  ]
+}

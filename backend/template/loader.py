@@ -1,0 +1,281 @@
+"""Đọc/ghi thư mục Template theo layout Spec 009 §1 và tính digest nội dung đã validate.
+
+```
+templates/<template_id>/
+  template.yaml  roles.yaml  agents/<member_id>.yaml
+  corpora.yaml  tools.yaml  rules.yaml  triggers.yaml  effects.yaml   # tuỳ chọn
+  fixtures/  eval/                                                    # tuỳ chọn, file text UTF-8
+```
+
+Nội dung lưu DB là `model_dump(mode="json")` của Template đã validate (kể cả file fixture/eval,
+để export ghi lại đủ thư mục); digest là SHA-256 canonical JSON (`domain.canonical`). Export ghi
+lại đúng layout nên load(export(x)) cho cùng digest.
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from domain.canonical import content_digest
+from template.errors import Issue, TemplateError, field_path, pydantic_issues
+from template.model import (
+    AgentMember, Corpus, Effect, Role, Rules, Template, TemplateMeta, ToolBinding, Trigger,
+)
+from template.secret_scan import scan_data
+from template.validate import full_context_max_tokens, validate_template
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TEMPLATE_FILE = "template.yaml"
+AGENTS_DIR = "agents"
+DATA_DIRS = ("fixtures", "eval")
+# Đề xuất: file fixture/eval lưu kèm version trong DB nên giới hạn kích thước từng file.
+MAX_DATA_FILE_BYTES = 1_000_000
+
+
+class _File(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class _RolesFile(_File):
+    roles: tuple[Role, ...] = ()
+
+
+class _CorporaFile(_File):
+    corpora: tuple[Corpus, ...] = ()
+
+
+class _ToolsFile(_File):
+    tools: tuple[ToolBinding, ...] = ()
+
+
+class _TriggersFile(_File):
+    triggers: tuple[Trigger, ...] = ()
+
+
+class _EffectsFile(_File):
+    effects: tuple[Effect, ...] = ()
+
+
+# file → (model, field của Template). rules.yaml là chính model Rules.
+SECTION_FILES: dict[str, tuple[type[BaseModel], str]] = {
+    "roles.yaml": (_RolesFile, "roles"),
+    "corpora.yaml": (_CorporaFile, "corpora"),
+    "tools.yaml": (_ToolsFile, "tools"),
+    "rules.yaml": (Rules, "rules"),
+    "triggers.yaml": (_TriggersFile, "triggers"),
+    "effects.yaml": (_EffectsFile, "effects"),
+}
+REQUIRED_FILES = (TEMPLATE_FILE, "roles.yaml")
+
+
+class _Loader(yaml.SafeLoader):
+    """SafeLoader không tự đổi ngày giờ thành datetime và từ chối key trùng."""
+
+
+_Loader.yaml_implicit_resolvers = {
+    key: [(tag, regexp) for tag, regexp in resolvers if tag != "tag:yaml.org,2002:timestamp"]
+    for key, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
+def _construct_mapping(loader: _Loader, node: yaml.MappingNode) -> dict:
+    loader.flatten_mapping(node)
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(None, None, f"key trùng '{key}'", key_node.start_mark)
+        seen.add(key)
+    return loader.construct_mapping(node, deep=True)
+
+
+_Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
+
+
+class _Dumper(yaml.SafeDumper):
+    """Chuỗi nhiều dòng (instructions) ghi dạng block `|` cho dễ đọc/diff."""
+
+
+def _represent_str(dumper: _Dumper, value: str):
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|" if "\n" in value else None)
+
+
+_Dumper.add_representer(str, _represent_str)
+
+
+def default_models_file() -> Path:
+    return Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")) / "models.json"
+
+
+def load_model_refs(models_file: Path | None = None) -> set[str]:
+    raw = json.loads((models_file or default_models_file()).read_text(encoding="utf-8"))
+    return set(raw["models"])
+
+
+def read_yaml(path: Path, label: str) -> tuple[Any, list[Issue]]:
+    try:
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader), []
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        return None, [Issue(label, "", f"YAML không hợp lệ: {exc}")]
+
+
+def _parse(model: type[BaseModel], data: Any, label: str) -> tuple[BaseModel | None, list[Issue]]:
+    issues = [Issue(label, field_path(loc), reason) for loc, reason in scan_data(data)]
+    try:
+        return model.model_validate({} if data is None else data), issues
+    except ValidationError as exc:
+        return None, issues + pydantic_issues(label, exc)
+
+
+def _read_data_files(directory: Path) -> tuple[dict[str, str], list[Issue]]:
+    files, issues = {}, []
+    for name in DATA_DIRS:
+        base = directory / name
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            relative = path.relative_to(directory).as_posix()
+            if any(part.startswith(".") for part in path.relative_to(directory).parts) or path.is_dir():
+                continue
+            if path.stat().st_size > MAX_DATA_FILE_BYTES:
+                issues.append(Issue(relative, "", f"file vượt {MAX_DATA_FILE_BYTES} byte"))
+                continue
+            try:
+                files[relative] = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                issues.append(Issue(relative, "", "chỉ nhận file text UTF-8"))
+    return files, issues
+
+
+def _check_layout(directory: Path) -> list[Issue]:
+    known = {TEMPLATE_FILE, AGENTS_DIR, *SECTION_FILES, *DATA_DIRS}
+    issues = [
+        Issue(entry.name, "", "không thuộc layout Template")
+        for entry in sorted(directory.iterdir())
+        if entry.name not in known and not entry.name.startswith(".")
+    ]
+    issues += [Issue(name, "", "thiếu file bắt buộc") for name in REQUIRED_FILES if not (directory / name).is_file()]
+    agents_dir = directory / AGENTS_DIR
+    if not agents_dir.is_dir():
+        issues.append(Issue(AGENTS_DIR, "", "thiếu thư mục agents/"))
+    else:
+        issues += [
+            Issue(f"{AGENTS_DIR}/{entry.name}", "", "chỉ nhận file agents/<member_id>.yaml")
+            for entry in sorted(agents_dir.iterdir())
+            if not entry.name.startswith(".") and not (entry.is_file() and entry.suffix == ".yaml")
+        ]
+    return issues
+
+
+def load_template_dir(
+    directory: Path, *, models_file: Path | None = None, full_context_max: int | None = None
+) -> Template:
+    """Đọc + validate một thư mục Template; lỗi → TemplateError liệt kê đủ file/trường."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        raise TemplateError([Issue(str(directory), "", "thư mục Template không tồn tại")])
+    issues = _check_layout(directory)
+    if issues:
+        raise TemplateError(issues)
+
+    data, read_issues = read_yaml(directory / TEMPLATE_FILE, TEMPLATE_FILE)
+    issues += read_issues
+    meta, parse_issues = _parse(TemplateMeta, data, TEMPLATE_FILE) if not read_issues else (None, [])
+    issues += parse_issues
+
+    sections: dict[str, Any] = {}
+    for name, (model, field) in SECTION_FILES.items():
+        path = directory / name
+        if not path.is_file():
+            continue
+        data, read_issues = read_yaml(path, name)
+        issues += read_issues
+        if read_issues:
+            continue
+        parsed, parse_issues = _parse(model, data, name)
+        issues += parse_issues
+        if parsed is not None:
+            sections[field] = parsed if field == "rules" else getattr(parsed, field)
+
+    agents = []
+    for path in sorted((directory / AGENTS_DIR).glob("*.yaml")):
+        label = f"{AGENTS_DIR}/{path.name}"
+        data, read_issues = read_yaml(path, label)
+        issues += read_issues
+        if read_issues:
+            continue
+        agent, parse_issues = _parse(AgentMember, data, label)
+        issues += parse_issues
+        if agent is not None:
+            if agent.member_id != path.stem:
+                issues.append(Issue(label, "member_id", f"member_id '{agent.member_id}' phải trùng tên file '{path.stem}'"))
+            agents.append(agent)
+
+    files, file_issues = _read_data_files(directory)
+    issues += file_issues
+    if issues or meta is None:
+        raise TemplateError(issues)
+
+    template = Template(**meta.model_dump(), **sections, agents=tuple(agents), files=files)
+    return check_template(template, models_file=models_file, full_context_max=full_context_max)
+
+
+def check_template(template: Template, *, models_file: Path | None = None, full_context_max: int | None = None) -> Template:
+    issues = validate_template(
+        template,
+        model_refs=load_model_refs(models_file),
+        full_context_max=full_context_max if full_context_max is not None else full_context_max_tokens(),
+    )
+    if issues:
+        raise TemplateError(issues)
+    return template
+
+
+def template_content(template: Template) -> dict[str, Any]:
+    """Nội dung JSON lưu vào `template_versions.content`."""
+    return template.model_dump(mode="json")
+
+
+def template_digest(template: Template) -> str:
+    return content_digest(template_content(template))
+
+
+def template_from_content(content: dict[str, Any]) -> Template:
+    """Dựng lại Template từ DB; chỉ kiểm hình dạng (đã validate đầy đủ lúc seed)."""
+    return Template.model_validate(content)
+
+
+def _dump(value: Any) -> str:
+    return yaml.dump(value, Dumper=_Dumper, allow_unicode=True, sort_keys=False, default_flow_style=False, width=100)
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def export_template_dir(template: Template, directory: Path) -> list[Path]:
+    """Ghi Template ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ)."""
+    directory = Path(directory)
+    if directory.exists() and any(directory.iterdir()):
+        raise FileExistsError(f"Thư mục export phải rỗng: {directory}")
+    written = []
+
+    def emit(relative: str, text: str) -> None:
+        _write(directory / relative, text)
+        written.append(directory / relative)
+
+    meta = {field: getattr(template, field) for field in TemplateMeta.model_fields}
+    emit(TEMPLATE_FILE, _dump(TemplateMeta(**meta).model_dump(mode="json", exclude_defaults=True)))
+    for name, (model, field) in SECTION_FILES.items():
+        value = template.rules if field == "rules" else model(**{field: getattr(template, field)})
+        emit(name, _dump(value.model_dump(mode="json", exclude_defaults=True)))
+    for agent in template.agents:
+        emit(f"{AGENTS_DIR}/{agent.member_id}.yaml", _dump(agent.model_dump(mode="json", exclude_defaults=True)))
+    for relative, text in sorted(template.files.items()):
+        emit(relative, text)
+    return written

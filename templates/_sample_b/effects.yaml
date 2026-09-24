@@ -1,0 +1,13 @@
+effects:
+  - effect_type: request_follow_up
+    recipient_role: ops-lead
+    requires_approval: true
+    description: Gửi việc khắc phục cho trưởng nhóm vận hành
+    payload_schema:
+      type: object
+      required: [title, summary, priority]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1}
+        summary: {type: string, minLength: 1}
+        priority: {type: string, enum: [thap, trung-binh, cao]}

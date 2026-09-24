@@ -1,0 +1,377 @@
+{
+  "source_id": "sample-stock-metrics",
+  "version": "2026-09-24.1",
+  "note": "DỮ LIỆU TỔNG HỢP cho Template test _sample; không phải số liệu thật.",
+  "definitions": {
+    "ton-kho-kha-dung": {
+      "unit": "đơn vị hàng",
+      "note": "Số đơn vị có thể xuất ngay cuối ngày, không gồm hàng giữ chỗ."
+    },
+    "don-xuat-tre": {
+      "unit": "đơn",
+      "note": "Số đơn chưa rời kho sau 24 giờ kể từ lúc xác nhận."
+    }
+  },
+  "rows": [
+    {
+      "row_id": "r001",
+      "date": "2026-09-01",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1200
+    },
+    {
+      "row_id": "r002",
+      "date": "2026-09-02",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1185
+    },
+    {
+      "row_id": "r003",
+      "date": "2026-09-03",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1190
+    },
+    {
+      "row_id": "r004",
+      "date": "2026-09-04",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1170
+    },
+    {
+      "row_id": "r005",
+      "date": "2026-09-05",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1160
+    },
+    {
+      "row_id": "r006",
+      "date": "2026-09-06",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1150
+    },
+    {
+      "row_id": "r007",
+      "date": "2026-09-07",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1140
+    },
+    {
+      "row_id": "r008",
+      "date": "2026-09-08",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 1010
+    },
+    {
+      "row_id": "r009",
+      "date": "2026-09-09",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 960
+    },
+    {
+      "row_id": "r010",
+      "date": "2026-09-10",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 940
+    },
+    {
+      "row_id": "r011",
+      "date": "2026-09-01",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 3
+    },
+    {
+      "row_id": "r012",
+      "date": "2026-09-02",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 2
+    },
+    {
+      "row_id": "r013",
+      "date": "2026-09-03",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 4
+    },
+    {
+      "row_id": "r014",
+      "date": "2026-09-04",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 3
+    },
+    {
+      "row_id": "r015",
+      "date": "2026-09-05",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 2
+    },
+    {
+      "row_id": "r016",
+      "date": "2026-09-06",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 3
+    },
+    {
+      "row_id": "r017",
+      "date": "2026-09-07",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 4
+    },
+    {
+      "row_id": "r018",
+      "date": "2026-09-08",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 7
+    },
+    {
+      "row_id": "r019",
+      "date": "2026-09-09",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 9
+    },
+    {
+      "row_id": "r020",
+      "date": "2026-09-10",
+      "dimensions": {
+        "kho": "kho-a"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 8
+    },
+    {
+      "row_id": "r021",
+      "date": "2026-09-01",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 860
+    },
+    {
+      "row_id": "r022",
+      "date": "2026-09-02",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 870
+    },
+    {
+      "row_id": "r023",
+      "date": "2026-09-03",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 865
+    },
+    {
+      "row_id": "r024",
+      "date": "2026-09-04",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 872
+    },
+    {
+      "row_id": "r025",
+      "date": "2026-09-05",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 868
+    },
+    {
+      "row_id": "r026",
+      "date": "2026-09-06",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 875
+    },
+    {
+      "row_id": "r027",
+      "date": "2026-09-07",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 870
+    },
+    {
+      "row_id": "r028",
+      "date": "2026-09-08",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 866
+    },
+    {
+      "row_id": "r029",
+      "date": "2026-09-09",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 871
+    },
+    {
+      "row_id": "r030",
+      "date": "2026-09-10",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "ton-kho-kha-dung",
+      "value": 869
+    },
+    {
+      "row_id": "r031",
+      "date": "2026-09-01",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    },
+    {
+      "row_id": "r032",
+      "date": "2026-09-02",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 2
+    },
+    {
+      "row_id": "r033",
+      "date": "2026-09-03",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    },
+    {
+      "row_id": "r034",
+      "date": "2026-09-04",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    },
+    {
+      "row_id": "r035",
+      "date": "2026-09-05",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 2
+    },
+    {
+      "row_id": "r036",
+      "date": "2026-09-06",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    },
+    {
+      "row_id": "r037",
+      "date": "2026-09-07",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    },
+    {
+      "row_id": "r038",
+      "date": "2026-09-08",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 2
+    },
+    {
+      "row_id": "r039",
+      "date": "2026-09-09",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    },
+    {
+      "row_id": "r040",
+      "date": "2026-09-10",
+      "dimensions": {
+        "kho": "kho-b"
+      },
+      "metric_id": "don-xuat-tre",
+      "value": 1
+    }
+  ]
+}
