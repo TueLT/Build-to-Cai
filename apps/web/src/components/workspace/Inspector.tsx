@@ -85,7 +85,7 @@ export const Inspector: React.FC<InspectorProps> = ({
     const task = taskDetail && taskDetail.task_id === selectedTask.task_id ? taskDetail : selectedTask;
     return (
       <aside className="inspector">
-        <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
+        {/* <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
           <div className="flex items-center gap-2">
             <span className="mono text-xs font-semibold text-[var(--muted-foreground)]">
               {task.task_id}
@@ -98,7 +98,7 @@ export const Inspector: React.FC<InspectorProps> = ({
           <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
             <MorphIcon icon={X} size={16} />
           </button>
-        </div>
+        </div> */}
 
         <div className="space-y-4">
           <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>

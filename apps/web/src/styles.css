@@ -827,6 +827,14 @@ a:focus-visible,
   background: var(--muted-foreground);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* --- Màn đăng nhập demo (SPEC 008) --- */
 .login-shell {
   min-height: 100vh;

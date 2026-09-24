@@ -15,13 +15,13 @@ import { RUN_STATUS_LABEL, RUN_STATUS_TONE, WAIT_REASON_LABEL } from './apiLabel
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
+import { CaiMascot } from '../common/CaiMascot';
 import {
   AlertCircle,
   BarChart3,
   FileText,
   Grid2X2,
   ListTodo,
-  MessageSquare,
   Paperclip,
   Send,
   ShieldCheck,
@@ -223,8 +223,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {isEmpty && (
           <div className="flex min-h-full flex-col items-center justify-center pt-2 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--secondary)] text-[var(--muted-foreground)] shadow-inner">
-              <MorphIcon icon={MessageSquare} size={28} />
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--secondary)] shadow-inner">
+              <CaiMascot color="blue" anim="wave" scale={3} />
             </div>
             <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">Chưa có hội thoại</h3>
 
