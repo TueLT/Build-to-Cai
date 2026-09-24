@@ -1,3 +1,0 @@
-# muc-1-quy-trinh
-
-Tài liệu mô phỏng, bản nháp chờ duyệt. Khi số tài xế không hoạt động tăng bất thường so với mức nền cùng ngày trong tuần, bộ phận vận hành điều tra thêm bằng cách so sánh với lịch sử baseline, tách theo khu vực và đối chiếu số nghỉ làm có phép để loại trừ. Khi chuyển việc cho trưởng phòng nhân sự, báo cáo phải có: tóm tắt tình huống, quan sát kèm số liệu và nguồn, giả thuyết kèm phần cần xác minh, giới hạn dữ liệu, và đề nghị tiếp theo cụ thể. Báo cáo phải tách phần quan sát được và phần còn là giả thuyết; người giao việc duyệt trước khi hệ thống tạo task và notification cho nhân sự. Trưởng phòng nhân sự chịu trách nhiệm đối chiếu hồ sơ nghỉ việc; vận hành không tự kết luận nghỉ việc thay nhân sự.

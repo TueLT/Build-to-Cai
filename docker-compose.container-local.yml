@@ -10,7 +10,8 @@ x-backend: &backend
     CAI_DATABASE_URL: postgresql://cai:cai-container-local-only@postgres:5432/cai
     CAI_ENV: local
     CAI_DEV_IDENTITY: "1"
-    CAI_ORG_ID: ${CAI_ORG_ID:-org-cai-demo}
+    # Trống = worker xử lý mọi org đã seed Template (org-sample, org-sample-b).
+    CAI_ORG_ID: ${CAI_ORG_ID:-}
     CAI_PAGE_DEFAULT_LIMIT: ${CAI_PAGE_DEFAULT_LIMIT:-50}
     CAI_PAGE_MAX_LIMIT: ${CAI_PAGE_MAX_LIMIT:-100}
     CAI_CONTEXT_HISTORY_MESSAGES: ${CAI_CONTEXT_HISTORY_MESSAGES:-20}
@@ -45,7 +46,8 @@ services:
 
   seed:
     <<: *backend
-    command: ["python", "../tools/setup/seed_demo.py"]
+    # Seed hai Template mẫu với người demo local; org đã có Template thì bỏ qua (DB là nguồn sự thật).
+    command: ["sh", "-c", "python -m template.cli seed /app/templates/_sample --org org-sample --people /app/configs/environments/local/people.yaml --skip-existing && python -m template.cli seed /app/templates/_sample_b --org org-sample-b --people /app/configs/environments/local/people.yaml --skip-existing"]
     depends_on:
       migrate:
         condition: service_completed_successfully

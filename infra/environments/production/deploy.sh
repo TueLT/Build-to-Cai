@@ -105,9 +105,10 @@ echo "  Chạy database migration..."
 docker compose -f "$COMPOSE_FILE" --env-file .env exec api \
   sh -c "cd /app/backend && .venv/bin/alembic upgrade head"
 
-echo "  Seed dữ liệu demo..."
+echo "  Seed hai Template mẫu (bỏ qua org đã có Template)..."
 docker compose -f "$COMPOSE_FILE" --env-file .env exec api \
-  sh -c ".venv/bin/python /app/tools/setup/seed_demo.py" || echo "  ⚠️  seed_demo đã chạy trước hoặc lỗi nhỏ — tiếp tục"
+  sh -c "cd /app/backend && .venv/bin/python -m template.cli seed /app/templates/_sample --org org-sample --people /app/configs/environments/local/people.yaml --skip-existing && .venv/bin/python -m template.cli seed /app/templates/_sample_b --org org-sample-b --people /app/configs/environments/local/people.yaml --skip-existing" \
+  || echo "  ⚠️  seed Template lỗi — kiểm tra log trước khi dùng"
 
 echo "  ✓ Docker services đang chạy"
 

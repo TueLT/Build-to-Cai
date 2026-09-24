@@ -4,14 +4,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     PATH="/app/backend/.venv/bin:$PATH" \
-    CAI_CONFIG_DIR=/app/configs \
-    CAI_POLICY_DIR=/app/configs/policies
+    CAI_CONFIG_DIR=/app/configs
 WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --locked --no-dev
 COPY backend/ ./
 COPY configs/ /app/configs/
-COPY tools/setup/ /app/tools/setup/
+COPY templates/ /app/templates/
 RUN useradd --uid 10001 --create-home cai
 USER cai
 EXPOSE 8000
