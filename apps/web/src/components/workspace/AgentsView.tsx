@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, getAgentConfiguration, listAgents, saveAgentConfiguration,
   type AgentConfigurationView, type AgentSummary, type CreateConfigurationRevisionCommand } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { Dropdown } from '../common/Dropdown';
+import { MultiSelect } from '../common/MultiSelect';
+import { Modal } from '../common/Modal';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-sm text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]';
@@ -20,6 +23,7 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [pendingAgentId, setPendingAgentId] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController(); let active = true;
     setLoading(true); setError(null);
@@ -33,27 +37,58 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
   }, [devUser, attempt]);
+  const goToAgent = (agentId: string) => {
+    if (agentId === selected) return;
+    if (!dirty) { setSelected(agentId); return; }
+    setPendingAgentId(agentId);
+  };
+  const confirmSwitchAgent = () => {
+    if (pendingAgentId) setSelected(pendingAgentId);
+    setPendingAgentId(null);
+  };
+  const groups: { role: 'coordinator' | 'specialist'; heading: string }[] = [
+    { role: 'coordinator', heading: 'Coordinator' },
+    { role: 'specialist', heading: 'Specialist' },
+  ];
   return <section className="space-y-5" aria-label="Cấu hình agent">
-    <div className="page-head"><h1 className="text-xl font-bold">Cấu hình agent</h1>
-      <p className="mt-1 text-sm text-[var(--muted-foreground)]">Sửa agent có sẵn để thử các cấu hình. Lưu sẽ áp dụng cho run mới, không cần duyệt.</p></div>
+    <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">Cấu hình agent</h1>
     {loading && <ApiLoading label="Đang tải agent…" />}
     {error && <ApiErrorBanner error={error} onRetry={() => setAttempt(v => v + 1)} />}
     {!loading && !error && !agents.length && <p>Chưa có agent được cấu hình trong môi trường này.</p>}
-    {!error && agents.length > 0 && <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <aside className="space-y-2">
-        <label className="block text-sm" htmlFor="agent-search">Tìm agent</label>
-        <input id="agent-search" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} />
-        <nav aria-label="Danh sách agent" className="space-y-1">
-          {agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(search.toLowerCase())).map(a =>
-            <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
-              className={`w-full text-left rounded-lg p-3 text-sm ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
-              onClick={() => { if (a.agent_id === selected || !dirty || window.confirm('Bỏ thay đổi chưa lưu để chuyển agent?')) setSelected(a.agent_id); }}><span className="block font-semibold">{a.name}</span>
-              <span className="block text-xs mt-1">{a.delegation_role} · v{a.applied_revision ?? 0}</span></button>)}
-        </nav>
+    {!error && agents.length > 0 && <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <aside className="space-y-4">
+        <div>
+          <label className="block text-sm" htmlFor="agent-search">Tìm agent</label>
+          <input id="agent-search" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        {groups.map(({ role, heading }) => {
+          const items = agents.filter(a => a.delegation_role === role && `${a.name} ${a.role}`.toLowerCase().includes(search.toLowerCase()));
+          if (!items.length) return null;
+          return (
+            <div key={role}>
+              <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{heading}</h2>
+              <nav aria-label={heading} className={`mt-1 space-y-1 ${role === 'specialist' ? 'ml-2 border-l border-[var(--border)] pl-3' : ''}`}>
+                {items.map(a =>
+                  <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
+                    className={`w-full text-left rounded-lg p-3 text-sm ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
+                    onClick={() => goToAgent(a.agent_id)}><span className="block font-semibold">{a.name}</span>
+                    <span className="block text-xs mt-1">v{a.applied_revision ?? 0}</span></button>)}
+              </nav>
+            </div>
+          );
+        })}
       </aside>
       {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
         agents={agents} onDirtyChange={setDirty} onSaved={() => setAttempt(v => v + 1)} onTryAgent={onTryAgent} />}
     </div>}
+    <Modal isOpen={pendingAgentId !== null} onClose={() => setPendingAgentId(null)} size="sm"
+      title="Bỏ thay đổi chưa lưu?"
+      footer={<>
+        <button type="button" className="btn ghost" onClick={() => setPendingAgentId(null)}>Hủy</button>
+        <button type="button" className="btn primary" onClick={confirmSwitchAgent}>Bỏ thay đổi, chuyển agent</button>
+      </>}>
+      Bạn có thay đổi chưa. Chuyển sang agent khác sẽ bỏ các thay đổi này.
+    </Modal>
   </section>;
 }
 
@@ -100,7 +135,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
-  const toggles = (field: 'skill_ids' | 'tool_ids' | 'delegate_agent_ids', options: { id: string; name: string }[]) =>
+  const toggles = (field: 'skill_ids' | 'tool_ids', options: { id: string; name: string }[]) =>
     options.length ? options.map(option => <label key={option.id} className="flex items-start gap-2 text-sm py-1">
       <input type="checkbox" className="mt-1" checked={draft![field].includes(option.id)} onChange={e => set(field,
         e.target.checked ? [...draft![field], option.id] : draft![field].filter(id => id !== option.id))} />
@@ -115,22 +150,31 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
       <fieldset disabled={busy} className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
           <label className="text-sm space-y-1 block">Tên agent<input className={inputClass} required maxLength={200} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
-          <label className="text-sm space-y-1 block">Role chuyên môn<input className={inputClass} required maxLength={1000} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
+          <label className="text-sm space-y-1 block">Chuyên môn<input className={inputClass} required maxLength={1000} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
         </div>
         <label className="text-sm space-y-1 block">Mô tả<textarea className={inputClass} rows={2} maxLength={4000} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
         <label className="text-sm space-y-1 block">Instructions<textarea className={inputClass} rows={10} required maxLength={30000} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="text-sm space-y-1 block">Model<select className={inputClass} value={draft.model_ref} onChange={e => set('model_ref', e.target.value)}>
-            {view.model_catalog.map(id => <option key={id} value={id}>{id}{view.model_labels?.[id] ? ` · ${view.model_labels[id]}` : ''}</option>)}</select></label>
-          <label className="text-sm space-y-1 block">Vai trò điều phối<select className={inputClass} value={draft.delegation_role} onChange={e => set('delegation_role', e.target.value as 'coordinator' | 'specialist')}>
-            <option value="coordinator">Coordinator</option><option value="specialist">Specialist</option></select></label>
+          <div className="text-sm space-y-1">
+            <span className="block">Model</span>
+            <Dropdown width="full" aria-label="Model" value={draft.model_ref} onChange={v => set('model_ref', v)}
+              options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
+          </div>
+          <div className="text-sm space-y-1">
+            <span className="block">Vai trò điều phối</span>
+            <Dropdown width="full" aria-label="Vai trò điều phối" value={draft.delegation_role}
+              onChange={v => set('delegation_role', v as 'coordinator' | 'specialist')}
+              options={[{ value: 'coordinator', label: 'Coordinator' }, { value: 'specialist', label: 'Specialist' }]} />
+          </div>
         </div>
-        <fieldset className="border-t border-[var(--border)] pt-3"><legend className="font-semibold text-sm">Giao việc cho</legend>
-          <p className="text-xs text-[var(--muted-foreground)] mb-2">Specialist chỉ chuyển tới một coordinator. Quan hệ vòng lặp sẽ bị từ chối khi lưu.</p>
-          {toggles('delegate_agent_ids', agents.filter(a => a.agent_id !== agentId).map(a => ({ id: a.agent_id, name: `${a.name} (${a.delegation_role})` })))}</fieldset>
+        <fieldset className=""><legend className="font-semibold text-sm">Giao việc cho</legend>
+          <MultiSelect width="full" aria-label="Giao việc cho" placeholder="Chưa giao việc cho ai" emptyLabel="Không còn agent nào khác để giao việc."
+            values={draft.delegate_agent_ids}
+            onChange={v => set('delegate_agent_ids', v)}
+            options={agents.filter(a => a.agent_id !== agentId).map(a => ({ value: a.agent_id, label: a.name, sublabel: a.delegation_role }))} />
+        </fieldset>
         <div className="grid gap-4 md:grid-cols-2">
-          <fieldset><legend className="font-semibold text-sm mb-2">Tools</legend>{toggles('tool_ids', view.tool_catalog.map(id => ({ id, name: id })))}
-            <p className="mt-2 text-xs text-[var(--muted-foreground)]">Tool trực tiếp hiện dành cho specialist không có delegation. Chọn tool không cấp thêm quyền dữ liệu.</p></fieldset>
+          <fieldset><legend className="font-semibold text-sm mb-2">Tools</legend>{toggles('tool_ids', view.tool_catalog.map(id => ({ id, name: id })))}</fieldset>
           <fieldset><legend className="font-semibold text-sm mb-2">Skills</legend>{toggles('skill_ids', view.skill_catalog.map(id => ({ id, name: id })))}</fieldset>
         </div>
       </fieldset>
@@ -139,7 +183,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         <button className="btn ghost" type="button" disabled={busy || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>Bỏ thay đổi</button>
         <button className="btn ghost" type="button" disabled={busy || dirty} onClick={() => onTryAgent(agentId)}>Mở chat thử</button>
       </div>
-      <p className="text-xs text-[var(--muted-foreground)]">Run đang chạy giữ version cũ. Chat thử mở hội thoại mới; quyền thực thi vẫn được kiểm tra.</p>
+      {/* <p className="text-xs text-[var(--muted-foreground)]">Run đang chạy giữ version cũ. Chat thử mở hội thoại mới; quyền thực thi vẫn được kiểm tra.</p> */}
     </form>}
   </div>;
 }

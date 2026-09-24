@@ -1,19 +1,33 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Agent } from '../../types/cai-workspace';
 import { ApiError, TaskView } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
-import { MockDataBadge } from '../common/MockDataBadge';
 import { MorphIcon } from '../common/MorphIcon';
-import { X, Clock } from 'lucide';
+import { X, HelpCircle, Plug, Settings, MessageSquare } from 'lucide';
 import { PixelMascotAvatar } from './PixelMascotSvgNode';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { getTagDefinition } from '../../data/tagGlossary';
 import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
+
+/** Nhãn trạng thái agent — chỉ 4 giá trị AgentStatus hỗ trợ (khác bộ status của task thật). */
+const AGENT_STATUS_LABEL: Record<Agent['status'], string> = {
+  running: 'Đang xử lý',
+  idle: 'Sẵn sàng',
+  waiting: 'Cần phản hồi',
+  review: 'Cần duyệt',
+};
 
 interface InspectorProps {
   devUser?: string;
   onOpenConversation?: (id: string) => void;
+  /** Mở hội thoại chung của team (composer) từ nút "Mở hội thoại" ở panel agent — chưa có luồng
+   * hội thoại 1-1 riêng theo agent, nên tái dùng đúng lối vào "Giao việc mới" hiện có. */
+  onStartAgentConversation?: () => void;
+  /** Điều hướng sang trang "Cấu hình agent" — panel chỉ đọc này không tự chọn sẵn agent ở đó vì
+   * id agent mô phỏng ở đây chưa map với agent_id thật của API cấu hình. */
+  onConfigureAgent?: () => void;
   /** Agent vẫn là dữ liệu mô phỏng: GET /api/v1/agents còn trả 501. */
   selectedAgent: Agent | null;
   /** Task từ danh sách thật (GET /api/v1/tasks). */
@@ -33,6 +47,8 @@ interface InspectorProps {
 export const Inspector: React.FC<InspectorProps> = ({
   devUser,
   onOpenConversation,
+  onStartAgentConversation,
+  onConfigureAgent,
   selectedAgent,
   selectedTask,
   taskDetail,
@@ -46,6 +62,19 @@ export const Inspector: React.FC<InspectorProps> = ({
   allTasks,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'work' | 'routines'>('profile');
+  const [showConceptGlossary, setShowConceptGlossary] = useState(false);
+  const conceptGlossaryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showConceptGlossary) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (conceptGlossaryRef.current && !conceptGlossaryRef.current.contains(event.target as Node)) {
+        setShowConceptGlossary(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showConceptGlossary]);
 
   if (!selectedAgent && !selectedTask) {
     return null;
@@ -150,15 +179,18 @@ export const Inspector: React.FC<InspectorProps> = ({
 
   const agentTasks = allTasks.filter((task) => task.assignee_ref === selectedAgent.id);
   const subagents = allAgents.filter((agent) => agent.parent === selectedAgent.id);
+  const reportsToAgent = selectedAgent.parent
+    ? allAgents.find((agent) => agent.id === selectedAgent.parent) ?? null
+    : null;
+  const currentTask = agentTasks.find((task) => task.status !== 'completed') ?? null;
 
   return (
     <aside className="inspector">
-      <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
+      <div className="inspect-header flex items-center justify-between border-b border-[var(--border)] mb-4">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            Hồ sơ tác tử
+            Hồ sơ
           </span>
-          <MockDataBadge reason="GET /api/v1/agents chưa triển khai (501); hồ sơ tác tử là dữ liệu mô phỏng." />
         </div>
         <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
           <MorphIcon icon={X} size={16} />
@@ -182,10 +214,6 @@ export const Inspector: React.FC<InspectorProps> = ({
           <h2 className="text-base font-semibold leading-tight truncate">{selectedAgent.name}</h2>
           <p className="text-xs text-[var(--muted-foreground)] truncate">{selectedAgent.role}</p>
         </div>
-        <span className={`status ${selectedAgent.status} ml-auto flex-none`}>
-          <span className="dot" />
-          <span className="capitalize">{selectedAgent.status}</span>
-        </span>
       </div>
 
       <div className="tabs mb-4">
@@ -217,8 +245,44 @@ export const Inspector: React.FC<InspectorProps> = ({
           <p className="text-[var(--muted-foreground)] leading-relaxed">{selectedAgent.description}</p>
 
           <dl className="property-list">
+            <dt>Trạng thái</dt>
+            <dd>
+              <span className={`status ${selectedAgent.status}`}>
+                <span className="dot" />
+                <span>{AGENT_STATUS_LABEL[selectedAgent.status]}</span>
+              </span>
+            </dd>
+
             <dt>Owner</dt>
             <dd className="font-medium text-[var(--foreground)]">{selectedAgent.owner}</dd>
+
+            <dt>Báo cáo cho</dt>
+            <dd>
+              {reportsToAgent ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectAgent(reportsToAgent.id)}
+                  className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] py-0.5"
+                >
+                  {reportsToAgent.name}
+                </button>
+              ) : (
+                'Workspace team'
+              )}
+            </dd>
+
+            {selectedAgent.tags.length > 0 && (
+              <>
+                <dt>Tags</dt>
+                <dd className="flex flex-wrap gap-1">
+                  {selectedAgent.tags.map((tag) => (
+                    <span key={tag} className="badge">
+                      {tag}
+                    </span>
+                  ))}
+                </dd>
+              </>
+            )}
 
             <dt>Scope</dt>
             <dd>
@@ -228,21 +292,64 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dt>Skills</dt>
             <dd className="flex flex-wrap gap-1">
               {selectedAgent.skills.map((skill) => (
-                <span key={skill} className="badge">
+                <span key={skill} className="badge" title={getTagDefinition(skill)}>
                   {skill}
                 </span>
               ))}
             </dd>
-
-            <dt>Tools</dt>
-            <dd className="flex flex-wrap gap-1">
-              {selectedAgent.tools.map((tool) => (
-                <span key={tool} className="badge blue">
-                  {tool}
-                </span>
-              ))}
-            </dd>
           </dl>
+
+          <div className="border-t border-[var(--border)] pt-4">
+            <h3 className="text-xs font-semibold text-[var(--muted-foreground)] mb-2">Việc đang làm</h3>
+            {currentTask ? (
+              <button
+                type="button"
+                onClick={() => onSelectTask(currentTask)}
+                className="inspect-task text-left"
+              >
+                <span className="mono">{currentTask.task_id}</span>
+                <strong className="text-xs">{currentTask.objective}</strong>
+                <span className="text-xs text-[var(--muted-foreground)]">
+                  {TASK_STATUS_LABEL[currentTask.status]}
+                </span>
+              </button>
+            ) : (
+              <p className="text-xs text-[var(--muted-foreground)]">Sẵn sàng nhận việc mới.</p>
+            )}
+          </div>
+
+          <div className="border-t border-[var(--border)] pt-4">
+            <h3 className="text-xs font-semibold text-[var(--muted-foreground)] mb-2">Tools khả dụng</h3>
+            <div className="space-y-2">
+              {selectedAgent.tools.map((tool) => (
+                <div key={tool} className="flex items-center gap-2 text-xs" title={getTagDefinition(tool)}>
+                  <MorphIcon icon={Plug} size={14} className="text-[var(--muted-foreground)]" />
+                  <span>{tool}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onStartAgentConversation}
+              disabled={!onStartAgentConversation}
+              className="btn w-full"
+            >
+              <MorphIcon icon={MessageSquare} size={14} />
+              Mở hội thoại
+            </button>
+            <button
+              type="button"
+              onClick={onConfigureAgent}
+              disabled={!onConfigureAgent}
+              className="btn ghost w-full"
+            >
+              <MorphIcon icon={Settings} size={14} />
+              Cấu hình agent
+            </button>
+          </div>
         </div>
       )}
 
@@ -300,6 +407,16 @@ export const Inspector: React.FC<InspectorProps> = ({
               </div>
             </div>
           )}
+
+          <div className="pt-3 border-t border-[var(--border)]">
+            <h3 className="text-xs font-semibold text-[var(--muted-foreground)] uppercase tracking-wider mb-2">
+              Nguồn đã dùng
+            </h3>
+            <p className="text-xs text-[var(--muted-foreground)]">
+              TaskView chưa có danh sách nguồn theo tác tử; xem bằng chứng nguồn của từng task ở
+              phần "Kết quả" khi mở chi tiết task đó.
+            </p>
+          </div>
         </div>
       )}
 

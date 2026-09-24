@@ -1,11 +1,67 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ApiError, TaskView } from '../../api/client';
 import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
 import { AnalyticsChartWidget } from './AnalyticsChartWidget';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ChatComposer } from '../common/ChatComposer';
 import { MorphIcon } from '../common/MorphIcon';
-import { Sparkles, ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
+import { ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+
+// Widget số liệu là mock, chưa nối analytics thật: chỉ hiện khi câu hỏi có vẻ liên quan số liệu,
+// tránh gây hiểu nhầm là biểu đồ luôn phản ánh nội dung đang hỏi.
+const DATA_QUERY_KEYWORDS = [
+  'số liệu', 'doanh số', 'doanh thu', 'chỉ số', 'thống kê', 'biểu đồ',
+  'báo cáo', 'phân tích', 'kpi', 'metric', 'dashboard', 'revenue',
+  'sales', 'analytics', 'report', 'chart',
+];
+
+function isDataQuery(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return false;
+  return DATA_QUERY_KEYWORDS.some((keyword) => normalized.includes(keyword));
+}
+
+// Xoay vòng khi không có task nào cần xử lý — mời giao việc mới thay vì để trạng thái trống tĩnh.
+const EMPTY_TASKS_CTAS = [
+  'Bạn muốn giao việc gì tiếp theo?',
+  'Đội agent đang sẵn sàng nhận việc mới.',
+  'Gõ một yêu cầu, để agent lo phần còn lại.',
+  'Có báo cáo cần tổng hợp? Giao ngay cho agent.',
+  'Nghĩ ra việc thú vị nào đó cho đội ngũ hôm nay?',
+];
+const EMPTY_TASKS_CTA_INTERVAL_MS = 7000;
+
+function EmptyTasksCta() {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    const id = setInterval(
+      () => setIndex((i) => (i + 1) % EMPTY_TASKS_CTAS.length),
+      EMPTY_TASKS_CTA_INTERVAL_MS
+    );
+    return () => clearInterval(id);
+  }, [paused]);
+
+  return (
+    <p
+      key={index}
+      tabIndex={0}
+      role="status"
+      aria-live="polite"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      style={{ fontFamily: '"Times New Roman", Times, serif' }}
+      className="cta-fade-in text-xl sm:text-2xl text-[var(--muted-foreground)] whitespace-nowrap outline-none rounded"
+    >
+      "{EMPTY_TASKS_CTAS[index]}"
+    </p>
+  );
+}
 
 interface WorkspaceViewProps {
   /** Task thật từ GET /api/v1/tasks. */
@@ -63,16 +119,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase flex items-center gap-2">
-              <span>Việc cần xử lý</span>
+              <span>Nhiệm vụ</span>
             </h2>
           </div>
 
           <button
             type="button"
             onClick={onViewAllTasks}
-            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 transition-colors"
+            className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1 transition-colors"
           >
-            <span>Xem tất cả công việc</span>
+            <span>Xem tất cả</span>
             <MorphIcon icon={ArrowRight} size={13} />
           </button>
         </div>
@@ -129,11 +185,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   <MorphIcon icon={CheckCircle2} size={20} />
                 </div>
                 <strong className="text-sm font-semibold text-[var(--foreground)]">
-                  Không có task nào đang chờ
+                  Không có công việc cần xử lý.
                 </strong>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  API không trả task nào ở trạng thái chờ cho danh tính hiện tại.
-                </p>
+                <EmptyTasksCta />
               </div>
             )}
           </div>
@@ -141,63 +195,42 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       </div>
 
       {/* Widget số liệu: giữ nguyên giao diện mockup, chưa có route analytics nên dữ liệu là mô phỏng. */}
-      <div className="w-full max-w-5xl flex flex-col space-y-2">
-        <div className="flex items-center gap-2 px-1">
-          <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
-            Biểu đồ số liệu
-          </h2>
+      {isDataQuery(promptText) && (
+        <div className="w-full max-w-5xl flex flex-col space-y-2">
+          <div className="flex items-center gap-2 px-1">
+            <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
+              Biểu đồ số liệu
+            </h2>
+          </div>
+          <AnalyticsChartWidget theme={theme} />
         </div>
-        <AnalyticsChartWidget theme={theme} />
-      </div>
+      )}
 
       <div className="w-full max-w-5xl flex flex-col space-y-2.5 pt-1">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs no-scrollbar">
-          <span className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase flex items-center gap-1 flex-none">
-            <MorphIcon icon={Sparkles} size={13} className="text-blue-500" />
-            Gợi ý:
-          </span>
-          {[
-            'Số tài xế không hoạt động tuần này thế nào?',
-            'Tổng hợp bằng chứng cho biến động tuần qua',
-          ].map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              onClick={() => onAssignWork(suggestion)}
-              disabled={sending}
-              className="px-3 py-1 rounded-full text-xs font-medium bg-slate-100 hover:bg-blue-50 hover:text-blue-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[var(--foreground)] border border-slate-200/80 dark:border-zinc-700/80 transition-all flex-none disabled:opacity-40"
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-
-        <form
+        <ChatComposer
+          id="workspace-chat-prompt"
+          value={promptText}
+          onChange={setPromptText}
           onSubmit={handleSubmit}
-          className="w-full rounded-2xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] shadow-md p-2 sm:p-2.5 flex items-center gap-2 focus-within:ring-2 focus-within:ring-blue-500/40 transition-all"
-        >
-          <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 flex items-center justify-center flex-none">
-            <MorphIcon icon={MessageSquare} size={16} />
-          </div>
-
-          <input
-            id="workspace-chat-prompt"
-            value={promptText}
-            onChange={(event) => setPromptText(event.target.value)}
-            aria-label="Nội dung giao việc"
-            placeholder="Nhập yêu cầu…"
-            className="text-sm flex-1 bg-transparent border-none outline-none py-1.5 px-2 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
-          />
-
-          <button
-            type="submit"
-            disabled={!promptText.trim() || sending}
-            className="btn primary !rounded-xl !h-9 !px-4 text-xs flex items-center gap-1.5 flex-none font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <span>{sending ? 'Đang gửi…' : 'Giao việc / Gửi lệnh'}</span>
-            <MorphIcon icon={Send} size={13} />
-          </button>
-        </form>
+          ariaLabel="Nội dung giao việc"
+          placeholder="Nhập yêu cầu…"
+          leading={
+            <span className="flex h-8 w-8 flex-none items-center justify-center text-[var(--muted-foreground)]">
+              <MorphIcon icon={MessageSquare} size={16} />
+            </span>
+          }
+          trailing={
+            <button
+              type="submit"
+              disabled={!promptText.trim() || sending}
+              aria-label={sending ? 'Đang gửi…' : 'Giao việc'}
+              title={sending ? 'Đang gửi…' : 'Giao việc'}
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <MorphIcon icon={Send} size={16} />
+            </button>
+          }
+        />
       </div>
     </div>
   );

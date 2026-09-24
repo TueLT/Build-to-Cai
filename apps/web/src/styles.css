@@ -123,6 +123,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 /* Task/run id, correlation id, timestamp… — không phải code, nên tắt ligature để mỗi ký tự rõ ràng 1-1.
    Ghi đè cả tiện ích `font-mono` của Tailwind để hai cách dùng mono trong dự án nhất quán. */
 .mono,
@@ -204,9 +211,57 @@ body {
   z-index: 20;
 }
 
+/* min-width: 0 bắt buộc để truncate hoạt động trong item flex — mặc định item flex không co
+   dưới kích thước nội dung, nên thiếu dòng này thì "text-overflow: ellipsis" trên <strong> vô hiệu. */
+.breadcrumb {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+/* Lớp phủ tối dùng chung cho drawer sidebar và Inspector khi chúng nổi trên nội dung ở mobile.
+   Ẩn theo mặc định: chỉ 2 drawer đó bật lại ở khối @media bên dưới, không lộ ra trên desktop. */
+.mobile-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop);
+    z-index: 40;
+  }
+
+  /* Sidebar chuyển thành drawer trượt từ trái thay vì chiếm cứng 232px của viewport hẹp —
+     đây là nguyên nhân gốc khiến header (+ 2 nút hành động) bị đẩy ra ngoài màn hình. */
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    transform: translateX(-100%);
+    transition: transform var(--transition);
+    z-index: 50;
+    box-shadow: var(--shadow);
+  }
+  .sidebar.sidebar-mobile-open {
+    transform: translateX(0);
+  }
+}
+
+.inspector-wrap {
+  flex: none;
+  width: 0;
+  overflow-x: hidden;
+  transition: width 220ms ease;
+}
+
+.inspector-wrap.open {
+  width: var(--inspector-width);
+}
+
 .inspector {
   width: var(--inspector-width);
-  flex: none;
   border-left: 1px solid var(--border);
   padding: var(--s5);
   position: sticky;
@@ -214,6 +269,30 @@ body {
   height: calc(100vh - var(--topbar-height));
   overflow-y: auto;
   background: var(--background);
+  transform: translateX(100%);
+  transition: transform 220ms ease;
+}
+
+.inspector-wrap.open .inspector {
+  transform: translateX(0);
+}
+
+/* Dưới 768px, Inspector nổi đè (fixed) lên nội dung thay vì đẩy layout — cùng lý do với sidebar
+   ở trên. .inspector-wrap không cần giữ chỗ 320px khi .open nữa vì .inspector đã tự định vị; đặt
+   SAU rule gốc của .inspector phía trên để thắng cascade (cùng specificity .inspector, rule đứng
+   sau ghi đè position/width/height — animation trượt transform vẫn giữ nguyên từ rule gốc). */
+@media (max-width: 767px) {
+  .inspector-wrap.open {
+    width: 0;
+  }
+  .inspector {
+    position: fixed;
+    inset: var(--topbar-height) 0 0 auto;
+    width: min(320px, 88vw);
+    height: calc(100vh - var(--topbar-height));
+    z-index: 45;
+    box-shadow: var(--shadow);
+  }
 }
 
 /* Buttons */
@@ -250,8 +329,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-md);
   color: var(--muted-foreground);
   background: transparent;
@@ -263,6 +342,38 @@ body {
 .icon-button:hover {
   background: var(--secondary);
   color: var(--foreground);
+}
+
+/* Nền ảnh vũ trụ của sơ đồ Multi-Agent trôi rất chậm — object phủ rộng hơn khung (-inset-4) rồi
+   dịch chuyển nhẹ để mép trôi luôn nằm ngoài vùng nhìn thấy (overflow-hidden ở container cha). */
+@keyframes starfield-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1.06); }
+  50% { transform: translate3d(-1.5%, -1%, 0) scale(1.06); }
+  100% { transform: translate3d(0, 0, 0) scale(1.06); }
+}
+.starfield-drift {
+  animation: starfield-drift 50s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .starfield-drift {
+    animation: none;
+  }
+}
+
+/* Câu CTA xoay vòng ở trạng thái rỗng "Nhiệm vụ" — mỗi lần đổi câu remount qua `key`, chạy lại
+   fade-in này để chuyển mượt thay vì nhảy chữ đột ngột. */
+@keyframes cta-fade-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.cta-fade-in {
+  animation: cta-fade-in 400ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cta-fade-in {
+    animation: none;
+  }
 }
 
 .bell-count {
@@ -310,6 +421,114 @@ body {
   background: var(--sidebar-accent);
   color: var(--foreground);
   font-weight: 600;
+}
+
+/* Sidebar — section header dùng chung cho "Group chats" và "Agents & conversations" */
+.sidebar-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  padding: var(--s2) var(--s3);
+  margin-top: var(--s2);
+}
+.sidebar-section:first-child {
+  margin-top: 0;
+}
+.sidebar section + section .sidebar-section {
+  margin-top: 0;
+}
+.sidebar-section .icon-button {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+.sidebar-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.sidebar-section-toggle span {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+.icon-button:disabled:hover {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+
+/* Hàng hội thoại — dùng chung cho "Group chats" và các thread trong .agent-threads */
+.conversation {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  text-align: left;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  background: transparent;
+  cursor: pointer;
+}
+.conversation:hover,
+.conversation.active {
+  background: var(--sidebar-accent);
+}
+.conversation .title {
+  display: block;
+  font-size: var(--text-sm);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation .sub {
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+
+/* Hàng agent expand/collapse trong "Agents & conversations" */
+.agent-toggle {
+  gap: 8px;
+}
+.agent-toggle > .avatar {
+  flex: 0 0 24px;
+}
+.agent-toggle > span:not(.avatar):not(.status) {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-toggle > .status {
+  flex: none;
+}
+.agent-threads {
+  margin: 0 0 6px 20px;
+  border-left: 1px solid var(--border);
+  padding-left: 8px;
+}
+.agent-threads .btn {
+  font-size: var(--text-xs);
+  margin: 4px 0;
+}
+
+.btn.small {
+  height: 26px;
+  padding: 0 var(--s2);
+  font-size: var(--text-xs);
 }
 
 /* Status dots & badges */
@@ -401,23 +620,19 @@ body {
 }
 
 .property-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: var(--s4) var(--s2);
+  font-size: var(--text-sm);
 }
 .property-list dt {
   margin: 0;
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-semibold);
   color: var(--muted-foreground);
-  text-transform: uppercase;
-  letter-spacing: .03em;
-}
-.property-list dt:not(:first-child) {
-  margin-top: var(--s3);
 }
 .property-list dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--foreground);
   font-weight: var(--font-weight-regular);
 }
@@ -491,7 +706,7 @@ body {
   flex-direction: column;
   justify-content: space-between;
   z-index: 1;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition: left 0.25s ease, top 0.25s ease, border-color var(--transition), box-shadow var(--transition);
 }
 .agent-node:hover {
   border-color: var(--ring);
@@ -501,11 +716,49 @@ body {
   border-color: var(--blue);
   background: var(--blue-soft);
 }
+.branch-toggle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  transition: left 0.25s ease, top 0.25s ease, border-color var(--transition), color var(--transition);
+}
+.branch-toggle:hover {
+  border-color: var(--ring);
+  color: var(--foreground);
+}
 
+.agent-mascot-node {
+  outline: none;
+}
 .agent-mascot-node:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
   border-radius: 8px;
+}
+
+.collapsible-list {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.2s ease, opacity 0.15s ease;
+}
+.collapsible-list.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.collapsible-list-inner {
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* Attention Section */
