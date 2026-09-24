@@ -61,15 +61,11 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Quyền của một run = requester ∩ agent ∩ task. Delegation không tăng quyền. Kiểm access trước khi dựng context.
 - Chỉ con người phê duyệt. Approval không tự cấp access. Agent không tự escalate; chỉ escalate lên cấp trên khi con người yêu cầu.
 - Mọi route API phải gọi authorization qua `PlatformServices.authorize` để quyết định được ghi audit.
-- Grant chuyển dần sang role do Template khai báo; người thật được gắn vào role lúc chạy.
+- Grant sinh từ role do Template khai báo; người thật được gắn vào role lúc chạy.
+- Route mới phải có dòng trong `backend/tests/route_authorization.py`; thiếu thì route-coverage test fail.
+- `CAI_ENV` bắt buộc (`local`/`test`/`production`); dev identity chỉ chạy ở `local`/`test`.
 
-**Governance gaps đã biết** (đóng ở bước 5):
-
-- Config editor chưa kiểm `agent.configure`.
-- Cancel và notification chưa kiểm grant.
-- Routine và worker chưa ghi audit.
-- Approval rule bị bỏ qua trên đường chính.
-- `CAI_ENV` mặc định là `local`.
+Năm governance gaps phát hiện ngày 24/09 đã đóng ở bước 5 (nhánh `feat/platform-core`); chi tiết trong `docs/implementation/platform-core.md`.
 
 ## Quy tắc kỹ thuật vẫn hiệu lực
 
