@@ -3,6 +3,7 @@ import {
   ApiError,
   DecisionChoice,
   DecisionReceipt,
+  HandoffPayload,
   HandoffView,
   POLL_INTERVAL_MS,
   POLL_MAX_ATTEMPTS,
@@ -13,12 +14,33 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
-import { X, ShieldCheck } from 'lucide';
+import { ChevronDown, ChevronRight, X, ShieldCheck } from 'lucide';
+import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { MessageSources } from './MessageSources';
 import {
   HANDOFF_STATUS_LABEL,
   HANDOFF_STATUS_TONE,
   PROPOSAL_STATUS_LABEL,
 } from './apiLabels';
+
+/** Toggle gọn cho các khối thông tin phụ (phân tích chi tiết, chi tiết kỹ thuật). */
+function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+      >
+        <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
+        {label}
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
 
 interface ApprovalPanelProps {
   proposalId: string;
@@ -164,7 +186,6 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           <div className="flex items-center gap-2">
             <MorphIcon icon={ShieldCheck} size={16} className="text-[var(--amber)]" />
             <h2 className="text-sm font-semibold text-[var(--foreground)]">Phiếu duyệt</h2>
-            <span className="mono text-[11px] text-[var(--muted-foreground)]">{proposalId}</span>
           </div>
           <button type="button" onClick={onClose} className="icon-button" aria-label="Đóng">
             <MorphIcon icon={X} size={16} />
@@ -175,60 +196,116 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           {approval.loading && <ApiLoading label="Đang tải phiếu duyệt…" />}
           {approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
 
-          {view && (
+          {view && (() => {
+            const payload = view.canonical_payload as unknown as HandoffPayload;
+            const observations = payload.observations ?? [];
+            const hypotheses = payload.hypotheses ?? [];
+            const limitations = payload.limitations ?? [];
+            const recipient = getRefDisplay(view.recipient_ref);
+            return (
             <>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
-                <dt className="text-[var(--muted-foreground)]">Trạng thái</dt>
-                <dd className="font-medium">{PROPOSAL_STATUS_LABEL[view.status]}</dd>
-
-                <dt className="text-[var(--muted-foreground)]">Hành động (action)</dt>
-                <dd className="mono">{view.action}</dd>
-
-                <dt className="text-[var(--muted-foreground)]">Người nhận (recipient_ref)</dt>
-                <dd className="mono">{view.recipient_ref}</dd>
-
-                <dt className="text-[var(--muted-foreground)]">Người duyệt (approver_ref)</dt>
-                <dd className="mono">{view.approver_ref}</dd>
-
-                <dt className="text-[var(--muted-foreground)]">Revision / version</dt>
-                <dd className="mono">
-                  r{view.revision} · v{view.version}
-                </dd>
-
-                <dt className="text-[var(--muted-foreground)]">Run</dt>
-                <dd className="mono">{view.run_id}</dd>
-
-                <dt className="text-[var(--muted-foreground)]">Digest nội dung</dt>
-                <dd className="mono break-all">{view.content_digest}</dd>
-
-                <dt className="text-[var(--muted-foreground)]">Hết hạn</dt>
-                <dd className={expired ? 'font-medium text-[var(--red)]' : 'font-medium'}>
-                  {formatDateTime(view.expires_at)}
+              <div className="flex items-center justify-between">
+                <span className="badge">{PROPOSAL_STATUS_LABEL[view.status]}</span>
+                <span className={expired ? 'font-medium text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
+                  Hết hạn: {formatDateTime(view.expires_at)}
                   {expired ? ' · đã quá hạn' : ''}
-                </dd>
+                </span>
+              </div>
 
-                {view.effect_ref && (
-                  <>
-                    <dt className="text-[var(--muted-foreground)]">Effect</dt>
-                    <dd className="mono break-all">{view.effect_ref}</dd>
-                  </>
-                )}
-              </dl>
-
-              <div>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-1.5">
-                  Canonical payload (nội dung sẽ được thực hiện)
-                </h3>
-                <pre
-                  aria-label="canonical payload"
-                  className="max-h-80 overflow-auto p-3 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] text-[11px] leading-relaxed whitespace-pre-wrap break-words"
-                >
-                  {JSON.stringify(view.canonical_payload, null, 2)}
-                </pre>
-                <p className="text-[11px] text-[var(--muted-foreground)] mt-1">
-                  Nguồn dẫn chứng kèm theo: {view.source_refs.length} source_ref.
+              <div aria-label="Nội dung đề xuất">
+                <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{payload.title}</h3>
+                <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
+                  <span>Đề xuất chuyển cho</span>
+                  <RefAvatar refId={view.recipient_ref} size="tiny" />
+                  <span className="font-medium text-[var(--foreground)]">{recipient.label}</span>
+                  <span>xử lý.</span>
                 </p>
               </div>
+
+              <p className="leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.summary}</p>
+
+              <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">
+                  Cần làm tiếp
+                </p>
+                <p className="text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.requested_followup}</p>
+              </div>
+
+              {(observations.length > 0 || hypotheses.length > 0 || limitations.length > 0) && (
+                <Disclosure label="Xem phân tích chi tiết">
+                  <div className="space-y-3">
+                    {observations.length > 0 && (
+                      <div>
+                        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                          Quan sát
+                        </h4>
+                        <ul className="list-disc space-y-1 pl-4">
+                          {observations.map((item, index) => <li key={index}>{item.statement}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {hypotheses.length > 0 && (
+                      <div>
+                        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                          Giả thuyết
+                        </h4>
+                        <ul className="list-disc space-y-1.5 pl-4">
+                          {hypotheses.map((item, index) => (
+                            <li key={index}>
+                              <p>{item.statement}</p>
+                              <p className="text-[var(--muted-foreground)]">Cơ sở: {item.basis}</p>
+                              <p className="text-[var(--muted-foreground)]">Cần xác minh: {item.needs_verification}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {limitations.length > 0 && (
+                      <div>
+                        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                          Giới hạn
+                        </h4>
+                        <ul className="list-disc space-y-1 pl-4">
+                          {limitations.map((item, index) => <li key={index}>{item}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </Disclosure>
+              )}
+
+              <MessageSources sources={view.source_refs} devUser={devUser} />
+
+              <Disclosure label="Chi tiết kỹ thuật">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  <dt className="text-[var(--muted-foreground)]">Proposal</dt>
+                  <dd className="mono break-all">{proposalId}</dd>
+
+                  <dt className="text-[var(--muted-foreground)]">Hành động (action)</dt>
+                  <dd className="mono">{view.action}</dd>
+
+                  <dt className="text-[var(--muted-foreground)]">Người duyệt (approver_ref)</dt>
+                  <dd className="mono">{view.approver_ref}</dd>
+
+                  <dt className="text-[var(--muted-foreground)]">Revision / version</dt>
+                  <dd className="mono">
+                    r{view.revision} · v{view.version}
+                  </dd>
+
+                  <dt className="text-[var(--muted-foreground)]">Run</dt>
+                  <dd className="mono break-all">{view.run_id}</dd>
+
+                  <dt className="text-[var(--muted-foreground)]">Digest nội dung</dt>
+                  <dd className="mono break-all">{view.content_digest}</dd>
+
+                  {view.effect_ref && (
+                    <>
+                      <dt className="text-[var(--muted-foreground)]">Effect</dt>
+                      <dd className="mono break-all">{view.effect_ref}</dd>
+                    </>
+                  )}
+                </dl>
+              </Disclosure>
 
               {!decided && view.status === 'pending' && !expired && (
                 <div className="space-y-3 pt-2 border-t border-[var(--border)]">
@@ -370,7 +447,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 </div>
               )}
             </>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>
