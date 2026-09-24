@@ -10,6 +10,7 @@ from harness.runtime.messages import platform_message
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
+from persistence.human_tasks import close_for_ended_parent
 from persistence.tasks import transition_task_for_run
 
 # RunRecord.scope_ref ↔ cột execution_scope_ref; các field khác trùng tên cột.
@@ -72,6 +73,8 @@ class PgRunStore:
             if row is not None:
                 # Root workflow owner tổng hợp task; no-op với run không gắn task/child run.
                 transition_task_for_run(conn, row)
+                # Run dừng (failed/cancelled): human task nó giao không còn ai chờ kết quả.
+                close_for_ended_parent(conn, row)
         if row is None:
             if expected_status is None:
                 raise KeyError(run_id)

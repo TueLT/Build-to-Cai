@@ -8,6 +8,7 @@ Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import uuid
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -18,13 +19,18 @@ from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, EffectPayload, FinalOutcome, HumanRequestOutcome, ProposalDraft,
 )
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import assignments, notifications, outbox_events, tasks
+from persistence.harness_stores import PgRunStore
+from persistence.schema import assignments, notifications, outbox_events, runs, tasks
+from template.loader import load_template_dir
+from template.policy import build_template_policy
+from template.repository import current_pin, load_members
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, DESK_ORCH, KB_RESEARCHER, OPS_LEAD, ORG_B, TRIAGE, answer_investigate_gate, api,
     approve, seed_template, start_chat, worker_for,
 )
 
 TECH, TECH_OFF = "user-b-tech-1", "user-b-tech-2"
+REPO_TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
 
 
 class HumanTaskModel:
@@ -201,6 +207,65 @@ def test_requester_cancel_delivers_cannot_do(flow, engine):
     assert client.get(f"/api/v1/runs/{root_id}", headers=headers(DESK_HEAD)).json()["wait_reason"] == "approval"
 
 
+def test_parent_run_failure_cancels_open_human_task(flow, engine):
+    """Run giao việc dừng (failed): task còn mở bị hủy, người nhận được báo, run không chờ nữa."""
+    client, headers, worker = flow
+    root_id, _ = start_investigation(client, headers, worker, DESK_HEAD)
+    triage_id = triage_run(client, headers, DESK_HEAD, root_id)
+    task_id = human_assignment(engine, triage_id).task_id
+    assert client.get(f"/api/v1/tasks/{task_id}", headers=headers(TECH)).json()["status"] == "open"
+
+    PgRunStore(engine).update(triage_id, status="failed", wait_reason=None, wait_id=None, wait_revision=None,
+                              failure={"code": "execution_failed", "message": "Lỗi thực thi (test)"})
+
+    row = human_assignment(engine, triage_id)
+    assert row.status == "completed"
+    assert (row.result["human_result"]["outcome"], row.result["human_result"]["reason"]) == ("cannot_do", "parent_run_ended")
+    view = client.get(f"/api/v1/tasks/{task_id}", headers=headers(TECH)).json()
+    assert view["status"] == "cancelled"
+    assert (view["human_result"]["outcome"], view["human_result"]["reason"]) == ("cannot_do", "parent_run_ended")
+    inbox = client.get("/api/v1/notifications", headers=headers(TECH)).json()["items"]
+    assert [n["kind"] for n in inbox if n["target_ref"] == task_id] == ["task.assigned", "task.cancelled"]
+    assert submit(client, headers, TECH, task_id).status_code == 409  # đã đóng, không gửi kết quả được
+    assert [p for p in worker.resume_human_results() if p.run_id == triage_id] == []
+    with engine.connect() as conn:
+        assert conn.execute(select(runs.c.status).where(runs.c.run_id == triage_id)).scalar_one() == "failed"
+        events = conn.execute(select(outbox_events.c.event_type).where(
+            outbox_events.c.aggregate_id == row.assignment_id)).scalars().all()
+    assert events == ["assignment.completed"]
+    # Idempotent: cập nhật lại run đã failed không tạo notification/kết quả thứ hai.
+    PgRunStore(engine).update(triage_id, status="failed")
+    again = client.get("/api/v1/notifications", headers=headers(TECH)).json()["items"]
+    assert [n["kind"] for n in again if n["target_ref"] == task_id] == ["task.assigned", "task.cancelled"]
+
+
+def test_coordinator_inheriting_assign_permission_cannot_assign_without_own_rule(flow, engine, monkeypatch):
+    """desk-orchestrator kế thừa `task.create` tới field-tech từ triage-lead (delegate) nhưng không có
+    interaction rule của chính mình: giao thẳng cho kỹ thuật viên bị từ chối, không tạo task."""
+    client, headers, worker = flow
+    with engine.connect() as conn:
+        pin = current_pin(conn, ORG_B)
+        members = load_members(conn, ORG_B, pin.version)
+    policy = build_template_policy(load_template_dir(REPO_TEMPLATES / "_sample_b"), template_digest=pin.digest,
+                                   members=members)
+    assert any(g.principal_id == DESK_ORCH and g.action.value == "task.create" and g.resource_id == TECH
+               for g in policy.grants), "tiền đề: quyền giao việc được kế thừa từ delegate"
+
+    def direct_to_tech(self, c):
+        type(self).contexts.append(c)
+        return DelegateOutcome(assignments=[DelegationRequest(
+            delegation_key="field", target_agent_id=TECH, allowed_scope_ref="ignored",
+            objective="Kiểm tra máy in tại chỗ (tổng hợp)")])
+    monkeypatch.setattr(HumanTaskModel, "decide", direct_to_tech)
+    root_id, resumed = start_investigation(client, headers, worker, DESK_HEAD)
+    assert resumed.status == "failed"
+    assert PgRunStore(engine).get(root_id).failure["code"] == "delegation_not_allowed"
+    with engine.connect() as conn:
+        assert conn.execute(select(tasks.c.task_id).where(tasks.c.source_run_id == root_id)).first() is None
+        assert conn.execute(select(assignments.c.assignment_id).where(
+            assignments.c.parent_run_id == root_id, assignments.c.assignee_kind == "user")).first() is None
+
+
 def test_investigate_gate_no_ends_run_without_delegation(flow, engine):
     client, headers, worker = flow
     start_chat(client, headers, DESK_HEAD, DESK_ORCH, "Có nên điều tra máy in không?")
@@ -269,5 +334,4 @@ def test_template_summary_is_filtered_by_permission(api, engine):
     # Người nhận effect thấy effect gửi tới role của mình.
     ops = client.get("/api/v1/templates/current", headers=headers(OPS_LEAD)).json()
     assert [e["effect_type"] for e in ops["effects"]] == ["request_follow_up"]
-    # Org legacy không có Template: 404 (hoặc 403 nếu người dùng demo legacy chưa được seed trong phiên test).
-    assert client.get("/api/v1/templates/current", headers=headers("user-van-hanh")).status_code in {403, 404}
+    # Org chưa có Template trả 409 template_not_configured: xem test_template_platform.

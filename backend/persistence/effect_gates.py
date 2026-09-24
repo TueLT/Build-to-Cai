@@ -4,8 +4,8 @@ Quy ước resource (đề xuất, cần chốt cùng registry ở T04):
 - Quyền tạo việc cho người nhận: `task.create` và `notification.create` trên resource mang ID
   của người nhận, nghĩa là "được giao việc cho người này".
 - Người nhận phải đọc được nội dung: task vừa tạo và mọi source được trích dẫn trong payload.
-- Org Template: gate recipient còn kiểm người nhận vẫn giữ `recipient_role` của effect và vẫn
-  khả dụng lúc thực thi (member có thể đổi sau khi proposal được duyệt).
+- Gate recipient còn kiểm người nhận vẫn giữ `recipient_role` của effect trong Template version
+  run đã pin và vẫn khả dụng lúc thực thi (member có thể đổi sau khi proposal được duyệt).
 """
 
 from collections.abc import Callable
@@ -38,7 +38,7 @@ class PolicyEffectGates:
         approvals: PgApprovalStore | None = None,
         resolver: PgContextResolver | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        eligibility: Callable[..., bool | None] = recipient_eligible,
+        eligibility: Callable[..., bool] = recipient_eligible,
     ) -> None:
         self._policies = policies
         self._approvals = approvals or PgApprovalStore(engine)
@@ -104,8 +104,8 @@ class PolicyEffectGates:
                     _ref(ctx.org_id, ResourceType.SOURCE, source_id))
                 if not decision.allowed:
                     return GateVerdict(passed=False, status="waiting_access", reason="caller_source_access_missing")
-            # Gate recipient của org Template: vẫn giữ recipient_role và vẫn khả dụng lúc thực thi.
-            if self._eligibility(conn, request.run_id, request.effect_type, request.recipient_ref) is False:
+            # Gate recipient: vẫn giữ recipient_role và vẫn khả dụng lúc thực thi.
+            if not self._eligibility(conn, request.run_id, request.effect_type, request.recipient_ref):
                 return GateVerdict(passed=False, status="waiting_access", reason=GateReason.RECIPIENT_NOT_ELIGIBLE.value)
             return GateVerdict(passed=True)
         status = "failed" if result.outcome is GateOutcome.BINDING_FAILED else "waiting_access"

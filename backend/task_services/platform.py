@@ -1,4 +1,4 @@
-"""Service cho các route hero flow: kiểm quyền rồi mới đọc/ghi persistence.
+"""Service cho các route platform: kiểm quyền rồi mới đọc/ghi persistence.
 
 Mọi method nhận `verified_user_id` là danh tính ĐÃ được xác minh ở tầng API. Org lấy từ record
 principal, không lấy từ client. Không có method nào trả dữ liệu trước khi authorize.
@@ -47,6 +47,10 @@ from persistence.schema import (
 )
 from runtime_config import positive_number
 from task_services.pagination import Page, decode_cursor, encode_cursor, paginate, resolve_limit
+
+
+# Notification trỏ tới task: chỉ hiện/đánh dấu đọc khi viewer vẫn đọc được task đó.
+TASK_NOTIFICATION_KINDS = frozenset({"task.assigned", "task.cancelled"})
 
 
 class Denied(Exception):
@@ -518,7 +522,7 @@ class PlatformServices:
     def _task_read_resources(verified_user_id: str, requester_id: str, assignee_ref: str) -> list[str]:
         """Resource `task.read` hợp lệ cho viewer (quy ước resource_id = người, S2).
 
-        Grant theo assignee (role/legacy) luôn được xét; requester của task cũng là owner để đọc
+        Grant theo assignee (role hoặc owner rule) luôn được xét; requester của task cũng là owner để đọc
         (owner rule mở rộng Spec 009 phase E) nên xét thêm grant owner trên chính requester.
         """
         resources = [assignee_ref]
@@ -685,7 +689,7 @@ class PlatformServices:
             ).all()
         visible = []
         for row in rows:
-            if row.kind == "task.assigned":
+            if row.kind in TASK_NOTIFICATION_KINDS:
                 try:
                     self._read_task(context, verified_user_id, row.target_ref)
                 except (Denied, NotFound):
@@ -698,7 +702,7 @@ class PlatformServices:
         notification = self._row(notifications, notifications.c.notification_id == notification_id, org_id=context.org_id)
         if notification["recipient_id"] != verified_user_id:
             raise NotFound(notification_id)
-        if notification["kind"] == "task.assigned":
+        if notification["kind"] in TASK_NOTIFICATION_KINDS:
             self._read_task(context, verified_user_id, notification["target_ref"])
         with self._engine.begin() as conn:
             row = conn.execute(

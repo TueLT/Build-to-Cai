@@ -1,8 +1,9 @@
-"""Evidence rule engine của org dùng Template (ADR 010 §6, Spec 009 §7).
+"""Evidence rule engine (ADR 010 §6, Spec 009 §7).
 
 Template khai trong `rules.yaml` loại claim bắt buộc có evidence, ví dụ "mọi số liệu phải đến từ
-`read_metrics` status ok trong run này" hay "mọi giả thuyết phải cite passage KB". Engine thay
-luật T10 hardcode cho org Template; org legacy giữ T10 (`graphs.EvidenceGates`).
+`read_metrics` status ok trong run này" hay "mọi giả thuyết phải cite passage KB". Core không có
+luật evidence theo kịch bản: chỉ luật đã khai được áp dụng. Bất biến platform (observation phải
+cite nguồn trả về thật, `harness.runtime.checks`) vẫn áp cho mọi run.
 
 - Claim thỏa một requirement khi **ít nhất một** source mà claim cite nằm trong tập source do
   tool đó trả về với đúng status **trong chính run** (kết quả con + context nạp đầu run). Claim

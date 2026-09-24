@@ -1,7 +1,9 @@
-"""Hero flow end-to-end qua HTTP: API + policy + worker + PostgreSQL.
+"""Flow coordinator → specialist → approval → effect end-to-end qua HTTP: API + policy + worker + PostgreSQL.
 
-Chỉ model/metrics/knowledge là fake (FIXTURE của test unit). Danh tính dùng nhận diện tạm cho
-local (`X-Dev-User`) vì SSO còn chờ T05; mọi bước authorize/approval/effect phía sau là thật.
+Chỉ model/metrics/knowledge và catalog effect là fake (FIXTURE của `test_harness_topology`); policy
+viết tay cho org tổng hợp. Gate recipient dùng test double khớp catalog giả (org không có Template
+nên gate thật fail closed, xem `test_effect_routing`). Danh tính dùng nhận diện tạm cho local
+(`X-Dev-User`) vì SSO còn chờ T05; mọi bước authorize/approval/effect phía sau là thật.
 """
 
 import json
@@ -30,7 +32,7 @@ from harness.coordination.worker import Worker  # noqa: E402
 
 ORG = "org-api-hero"
 OPS = "user-api-ops"
-HR = "FIXTURE_hr_lead"  # recipient mà fake model đề xuất
+HR = topo.FIXTURE_RECIPIENT  # recipient mà fake model đề xuất (ứng viên duy nhất của catalog giả)
 APPROVAL_TTL = timedelta(hours=1)  # chỉ dùng trong test; giá trị thật là T08
 
 
@@ -112,12 +114,19 @@ def dev_identity(monkeypatch):
     monkeypatch.setenv("CAI_ENV", "test")
 
 
+def _catalog_eligibility(conn, run_id, effect_type, recipient_ref):
+    """Gate recipient theo catalog giả: người nhận phải còn là ứng viên của effect."""
+    candidates = topo.FIXTURE_CATALOG.view(run_id, topo.COORDINATOR).candidates.get(effect_type, ())
+    return recipient_ref in {candidate.principal_id for candidate in candidates}
+
+
 @pytest.fixture
 def worker(engine, services, policies, database_url):
     with postgres_checkpointer(database_url) as checkpointer:
         approvals = PgApprovalStore(engine)
         harness = topo.make_harness(
-            effect=PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies)),
+            effect=PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies,
+                                                                eligibility=_catalog_eligibility)),
             runs=PgRunStore(engine),
             assignments=PgAssignmentStore(engine),
             proposals=PgProposalRecorder(approvals, approval_ttl=APPROVAL_TTL),

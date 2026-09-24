@@ -81,7 +81,8 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
 PRINCIPAL_KINDS = ("user", "agent", "service")
 PRINCIPAL_STATUSES = ("active", "disabled")
 
-# Bundle theo org: một transaction validate toàn topology và áp dụng một agent revision.
+# Bundle theo org của config editor cũ (trước Template). Bảng giữ trong DB (0008) nhưng không còn
+# code đọc/ghi: config editor tạo Template version mới (Spec 009). Xóa bảng cần migration riêng.
 agent_config_bundles = Table(
     "agent_config_bundles", metadata,
     Column("org_id", Text, primary_key=True),
@@ -475,7 +476,7 @@ effects = Table(
     Column("org_id", Text, nullable=False),
     # Tên cột giữ nguyên (S6); code/API gọi là effect_id.
     Column("handoff_id", Text, unique=True),
-    # effect_type trong catalog của Template (hoặc alias legacy); 0013, row cũ backfill từ proposal.
+    # effect_type trong catalog của Template; 0013, row cũ backfill từ proposal.
     Column("effect_type", Text),
     Column("proposal_id", Text),
     Column("proposal_revision", Integer),

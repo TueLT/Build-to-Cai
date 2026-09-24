@@ -78,6 +78,8 @@ def test_cli_seed_export_round_trip(engine, database_url, tmp_path, monkeypatch)
     base = _latest(engine, "org-sample-b")
     assert main(seed + (["--force-new-version"] if base else [])) == 0
     assert main(seed) == 1  # đã có version hiện hành
+    assert main(seed + ["--skip-existing"]) == 0  # bỏ qua, không tạo version mới
+    assert _latest(engine, "org-sample-b") == base + 1
     assert main(["seed", str(TEMPLATES / "_sample_b"), "--org", "org-sample", "--people", str(PEOPLE)]) == 1
     assert main(["export", "--org", "org-sample-b", str(tmp_path / "b")]) == 0
     assert main(["export", "--org", "org-sample-b", str(tmp_path / "b")]) == 1  # thư mục không rỗng

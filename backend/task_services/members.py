@@ -8,7 +8,7 @@
   được `knowledge.retrieve` hoặc `source.read` trên corpus; effect chỉ khi viewer được chạy
   (`agent.execute`) hoặc đọc (`agent.read`) một agent được bind effect đó, hoặc giữ role nhận.
 
-Org chưa dùng Template (legacy): danh sách member rỗng, `GET /templates/current` trả 404.
+Org chưa có Template hiện hành: `TemplateNotConfigured` (API 409 `template_not_configured`).
 Dữ liệu theo Template version hiện hành của org, không theo version run đã pin.
 """
 
@@ -20,6 +20,7 @@ from governance.auth.actions import Action, ResourceType
 from persistence.schema import member_profiles
 from task_services.pagination import paginate_authorized
 from task_services.platform import Denied, NotFound, PlatformServices
+from template.errors import TemplateNotConfigured
 from template.model import AgentMember, Template
 from template.repository import DirectoryEntry, current_pin, load_directory_entries, load_template
 
@@ -32,11 +33,7 @@ class MemberServices:
     def list(self, verified_user_id: str, *, kind: str | None = None, role: str | None = None,
              cursor: str | None = None, limit: int | None = None):
         context = self._services.viewer(verified_user_id)
-        loaded = self._load(context.org_id)
-        if loaded is None:
-            return paginate_authorized([], limit=limit, kind=f"members:{context.org_id}", cursor=cursor,
-                                       key_of=lambda row: {"member_id": row["member_id"]})
-        template, entries, supervisors = loaded
+        template, entries, supervisors = self._load(context.org_id)
         selected = [entry for entry in entries.values()
                     if (kind is None or entry.kind == kind) and (role is None or role in entry.role_ids)]
         rows = [self._view(context, template, entry, supervisors) for entry in sorted(selected, key=lambda e: e.principal_id)]
@@ -45,10 +42,9 @@ class MemberServices:
 
     def get(self, verified_user_id: str, member_id: str) -> dict[str, Any]:
         context = self._services.viewer(verified_user_id)
-        loaded = self._load(context.org_id)
-        if loaded is None or member_id not in loaded[1]:
+        template, entries, supervisors = self._load(context.org_id)
+        if member_id not in entries:
             raise NotFound(member_id)
-        template, entries, supervisors = loaded
         return self._view(context, template, entries[member_id], supervisors)
 
     def template_summary(self, verified_user_id: str) -> dict[str, Any]:
@@ -56,7 +52,7 @@ class MemberServices:
         with self._engine.connect() as conn:
             pin = current_pin(conn, context.org_id)
             if pin is None:
-                raise NotFound(context.org_id)
+                raise TemplateNotConfigured(context.org_id)
             template = load_template(conn, context.org_id, pin.version)
             role_ids = set(load_directory_entries(conn, context.org_id, pin.version, {verified_user_id})
                            .get(verified_user_id, _NO_ENTRY).role_ids)
@@ -97,11 +93,11 @@ class MemberServices:
 
     # --- Nội bộ ---
 
-    def _load(self, org_id: str) -> tuple[Template, dict[str, DirectoryEntry], dict[str, str | None]] | None:
+    def _load(self, org_id: str) -> tuple[Template, dict[str, DirectoryEntry], dict[str, str | None]]:
         with self._engine.connect() as conn:
             pin = current_pin(conn, org_id)
             if pin is None:
-                return None
+                raise TemplateNotConfigured(org_id)
             template = load_template(conn, org_id, pin.version)
             profiles = conn.execute(select(member_profiles.c.principal_id, member_profiles.c.supervisor_principal_id)
                                     .where(member_profiles.c.org_id == org_id,

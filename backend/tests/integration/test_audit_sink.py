@@ -26,7 +26,7 @@ def test_approval_and_effect_audit_transaction(engine, org, people, run_id, monk
     store = PgApprovalStore(engine)
     proposal = make_proposal(store, org, run_id, people)
     store.append_decision(org, proposal.proposal_id, 1, people["ops"], "approve", proposal.version)
-    request = EffectRequest(run_id=run_id, effect_key=f"{run_id}:effect", effect_type="create_hr_handoff",
+    request = EffectRequest(run_id=run_id, effect_key=f"{run_id}:effect", effect_type="assign_task",
         proposal_id=proposal.proposal_id, proposal_revision=1,
         recipient_ref=people["hr"], payload=PAYLOAD, source_task_id=None)
     port = PgEffectPort(engine, gates=lambda conn, ctx: GateVerdict(passed=True))

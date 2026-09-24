@@ -6,7 +6,6 @@ dict JSON để checkpoint không phụ thuộc class Python.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -41,21 +40,6 @@ ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ n
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08).
 MAX_EVIDENCE_REPAIRS = 1
-
-
-@dataclass(frozen=True)
-class EvidenceGates:
-    """Luật T10 hardcode trước effect, chỉ cho org legacy (chưa có Template).
-
-    Org Template dùng evidence rule engine (`evidence_rules`, Spec 009 §7): chỉ luật khai trong
-    `rules.yaml` được áp dụng, không có luật "thiếu số liệu thì đóng run" ngầm định.
-    """
-
-    require_metrics: bool = True
-    knowledge_limitation: bool = True
-
-
-LEGACY_EVIDENCE_GATES = EvidenceGates()
 
 
 def thread_config(run_id: str, recursion_limit: int | None = None) -> dict[str, Any]:
@@ -138,7 +122,7 @@ class CoordinatorState(TypedDict, total=False):
     history: list[dict[str, str]]
     last_outcome: dict[str, Any] | None
     child_results: dict[str, dict[str, Any]]
-    # Corpus full_context nạp đầu run (org Template); được cite như kết quả con.
+    # Corpus full_context nạp đầu run; được cite như kết quả con.
     knowledge_results: list[dict[str, Any]]
     report: dict[str, Any] | None
     proposal: dict[str, Any] | None
@@ -218,22 +202,20 @@ def build_coordinator_graph(
     checkpointer: Any,
     relay_child_result: bool = False,
     effect_catalog: EffectCatalogPort | None = None,
-    evidence_gates: EvidenceGates = LEGACY_EVIDENCE_GATES,
-    evidence_rules: Sequence[EvidenceRuleSpec] | None = None,
+    evidence_rules: Sequence[EvidenceRuleSpec] = (),
     context_loader: ContextKnowledgePort | None = None,
     max_model_steps: int | None = None,
 ):
     """Coordinator chỉ trả outcome delegate và chờ; không tự chạy specialist.
 
     `max_model_steps` (B4): số lượt model tối đa mỗi run; vượt thì run `failed` với
-    `loop_budget_exceeded`. None = không giới hạn (test/đường legacy không cấu hình).
+    `loop_budget_exceeded`. None = không giới hạn (test không cấu hình).
 
-    `effect_catalog` None hoặc trả None cho run → org legacy: chỉ nhận alias legacy, người nhận
-    do model khai. Org Template: proposal phải khớp catalog effect và ứng viên theo role.
+    `effect_catalog`: proposal phải khớp catalog effect của Template version run đã pin và ứng
+    viên theo role; không có catalog (None) thì mọi proposal bị trả model sửa (fail closed).
 
-    `evidence_rules` None → org legacy, áp luật T10 (`evidence_gates`). Có giá trị (kể cả rỗng)
-    → org Template: chỉ áp evidence rule của Template. `context_loader` nạp corpus full_context
-    của agent trước bước plan.
+    `evidence_rules`: evidence rule của Template (Spec 009 §7); chỉ luật đã khai được áp dụng.
+    `context_loader` nạp corpus full_context của agent trước bước plan.
     """
 
     def load_context(state: CoordinatorState) -> dict[str, Any]:
@@ -283,23 +265,6 @@ def build_coordinator_graph(
     def synthesize(state: CoordinatorState) -> dict[str, Any]:
         return {"access_retry": "synthesize", **step(state, _coordinator_context(state, "synthesize"))}
 
-    def missing_metrics(state: CoordinatorState) -> bool:
-        # T10: nguồn số liệu phải có kết quả thực, không chỉ citation do model khai.
-        metrics = [
-            metric
-            for child in _child_results(state).values()
-            if child.status == "succeeded"
-            for metric in child.metrics_results
-        ]
-        return not metrics or any(
-            metric.status != "ok" or metric.value is None or not metric.source_refs or not metric.row_refs
-            for metric in metrics
-        )
-
-    def blocked_by_metrics(state: CoordinatorState) -> bool:
-        # T10 chỉ cho org legacy; org Template chỉ theo rule đã khai.
-        return evidence_rules is None and evidence_gates.require_metrics and missing_metrics(state)
-
     def close_evidence_missing(messages: list[str], report: Report | None = None) -> dict[str, Any]:
         """Đóng run, không tạo proposal: báo lại requester thay vì đưa claim thiếu evidence đi duyệt."""
         base = report or Report()
@@ -314,11 +279,8 @@ def build_coordinator_graph(
                        "report": closed_json},
         }
 
-    def close_missing_metrics() -> dict[str, Any]:
-        return close_evidence_missing([platform_message("evidence.missing_metrics")])
-
     def apply_rules(state: CoordinatorState, payload, report):
-        """Evidence rule engine (org Template): trả (payload, report, None) hoặc (None, None, update)."""
+        """Evidence rule engine: trả (payload, report, None) hoặc (None, None, update)."""
         returned = returned_sources(_child_results(state).values(), _own_knowledge(state))
         outcome = evaluate_rules(
             evidence_rules,
@@ -342,25 +304,9 @@ def build_coordinator_graph(
         outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
         if outcome.wait_reason != "approval" or outcome.proposal is None:
             return _failed("wait_reason_not_supported", f"harness chưa hỗ trợ wait_reason={outcome.wait_reason}")
-        if blocked_by_metrics(state):
-            return close_missing_metrics()
         known = _known_source_ids(state)
         payload = outcome.proposal.payload
         report = outcome.report
-        has_knowledge = any(
-            result.status == "ok" and result.evidence
-            for child in _child_results(state).values()
-            if child.status == "succeeded"
-            for result in child.knowledge_results
-        )
-        if evidence_rules is None and evidence_gates.knowledge_limitation and not has_knowledge:
-            limitation = platform_message("evidence.missing_knowledge")
-            payload = payload.model_copy(update={
-                "limitations": list(dict.fromkeys([*payload.limitations, limitation]))
-            })
-            report = (report or Report()).model_copy(update={
-                "limitations": list(dict.fromkeys([*(report.limitations if report else []), limitation]))
-            })
         violations = find_evidence_violations(
             observations=payload.observations,
             hypotheses=payload.hypotheses,
@@ -371,10 +317,9 @@ def build_coordinator_graph(
             violations += report_violations(report, known)
         if violations:
             return _repair_or_fail(state, violations)
-        if evidence_rules is not None:
-            payload, report, stop = apply_rules(state, payload, report)
-            if stop is not None:
-                return stop
+        payload, report, stop = apply_rules(state, payload, report)
+        if stop is not None:
+            return stop
         # Catalog effect + routing theo role (Spec 009 §4, §5): kiểm ở server, không tin model.
         view = effect_catalog.view(state["run_id"], state["agent_id"]) if effect_catalog is not None else None
         check = check_effect_proposal(outcome.proposal, view, state.get("history", []))
@@ -431,8 +376,6 @@ def build_coordinator_graph(
         return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
 
     def apply_effect(state: CoordinatorState) -> dict[str, Any]:
-        if blocked_by_metrics(state):
-            return close_missing_metrics()
         proposal = Proposal.model_validate(state["proposal"])
         receipt = effect.apply(
             EffectRequest(
@@ -486,7 +429,7 @@ def build_coordinator_graph(
                 "repair_feedback": state["repair_feedback"] if access_wait else None}
 
     def final_rules(state: CoordinatorState, report: Report) -> tuple[Report, dict[str, Any] | None]:
-        """Evidence rule cho report cuối/routine alert (org Template).
+        """Evidence rule cho report cuối/routine alert.
 
         Không có bước duyệt để chặn: claim vi phạm rule `block` được trả model sửa một lần; còn vi
         phạm thì hạ thành limitation (message của rule) để người đọc thấy claim chưa được xác minh.
@@ -511,10 +454,9 @@ def build_coordinator_graph(
             violations = report_violations(report, _known_source_ids(state))
             if violations:
                 return _repair_or_fail(state, violations)
-            if evidence_rules is not None:
-                report, repair = final_rules(state, report)
-                if repair is not None:
-                    return repair
+            report, repair = final_rules(state, report)
+            if repair is not None:
+                return repair
         report_json = report.model_dump(mode="json") if report else None
         return {
             "status": "succeeded",
@@ -612,8 +554,7 @@ def build_coordinator_graph(
     builder.add_edge("prepare_input", "await_input")
     builder.add_edge("await_input", "plan")
     builder.add_edge("prepare_access", "await_access")
-    # "handoff": giá trị của checkpoint tạo trước khi đổi tên (Spec 009 §5), vẫn retry đúng effect.
-    builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") in {"effect", "handoff"}
+    builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") == "effect"
         else state.get("access_retry", "plan"), ["apply_effect", "plan", "synthesize", "revise", "repair"])
     model_routes = ["await_children", "await_investigate", "record_proposal", "prepare_input", "prepare_access",
                     "complete", "fail"]
@@ -676,7 +617,7 @@ def build_specialist_graph(
     `max_model_steps` (B4) giới hạn số vòng act/tool của run; vượt thì run `failed`.
 
     Specialist không có đường dispatch run khác: outcome delegate được trả về
-    coordinator dưới dạng support_request. `context_loader` (org Template) nạp corpus
+    coordinator dưới dạng support_request. `context_loader` nạp corpus
     full_context vào `knowledge_results` trước lượt act đầu tiên.
     """
 

@@ -1,6 +1,8 @@
-"""PolicyRepository đọc policy document có version từ file trong repo.
+"""PolicyRepository đọc policy document có version từ file JSON `<dir>/<org_id>.json`.
 
-Matrix demo nằm ở `configs/policies/<org_id>.json` để review được qua PR (grant cụ thể là T04).
+API/worker không dùng adapter này: policy của platform sinh từ Template
+(`template.repository.TemplatePolicyRepository`, Spec 009 §9). Adapter giữ lại để test cơ chế
+platform (queue, stream, approval, phân trang) với policy tổng hợp viết tay trong thư mục tạm.
 Lỗi đọc/validate phải raise để caller deny, không thay bằng policy rỗng.
 """
 

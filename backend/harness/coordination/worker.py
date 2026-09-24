@@ -4,6 +4,7 @@ Worker là nơi duy nhất chạy execution; API chỉ ghi intent bền (request
 đều resolve lại context và kiểm quyền hiện hành, vì quyền có thể đã đổi sau khi request xếp hàng.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -13,6 +14,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
 from governance.auth.decision import ApprovalRequirement, Authorization
 from governance.auth.evaluator import PolicyEvaluator
+from governance.auth.repository import PolicyNotFound
 from governance.ports import PolicyRepository
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import ChildResult, DecisionInput, HumanTaskResult
@@ -28,6 +30,7 @@ from domain.canonical import proposal_content_digest
 from task_services.platform import Denied, PlatformServices
 
 CoordinatorFactory = Callable[[str], Coordinator]
+logger = logging.getLogger("cai.worker")
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,8 @@ class Processed:
     request_id: str
     run_id: str | None
     status: str
+    # Lý do khi request kết thúc mà không chạy (ví dụ `template_not_configured`).
+    reason: str | None = None
 
 
 class Worker:
@@ -115,6 +120,13 @@ class Worker:
                 self._fail_missing_config(reply.run_id)
                 processed.append(Processed(request_id=run["request_id"], run_id=reply.run_id, status="failed"))
                 continue
+            except PolicyNotFound:
+                # Org không có Template hiện hành: không có policy để kiểm reply (fail closed).
+                self._fail_missing_config(reply.run_id, code="template_not_configured",
+                                          message="Org chưa có Template hiện hành. Cần seed Template rồi tạo request mới.")
+                processed.append(Processed(request_id=reply.run_id, run_id=reply.run_id, status="failed",
+                                           reason="template_not_configured"))
+                continue
             except (Denied, InvalidRunState):
                 continue
             coordinator.dispatch_pending(resumed.run_id)
@@ -182,14 +194,14 @@ class Worker:
             return self._coordinator_for_run(run_id)
         return self._coordinator_for_agent(self._agent_of(run_id))
 
-    def _fail_missing_config(self, run_id):
+    def _fail_missing_config(self, run_id, *, code="missing_run_configuration",
+                             message="Không thể khôi phục cấu hình đã pin. Cần tạo request mới."):
         store = PgRunStore(self._engine)
         current = store.get(run_id)
         while True:
             if current.status not in {"succeeded", "failed"}:
                 store.update(current.run_id, status="failed", wait_reason=None, wait_id=None,
-                    wait_revision=None, failure={"code": "missing_run_configuration",
-                        "message": "Không thể khôi phục cấu hình đã pin. Cần tạo request mới."})
+                    wait_revision=None, failure={"code": code, "message": message})
             if current.parent_run_id is None:
                 self._release_request(current.run_id, "failed")
                 break
@@ -202,7 +214,16 @@ class Worker:
         agent_resource = ResourceRef(
             org_id=claimed.org_id, resource_type=ResourceType.AGENT, resource_id=claimed.target_agent_id
         )
-        evaluator = PolicyEvaluator(self._policies.current_policy(claimed.org_id), self._resolver)
+        try:
+            evaluator = PolicyEvaluator(self._policies.current_policy(claimed.org_id), self._resolver)
+        except PolicyNotFound as exc:
+            # Org chưa có Template hiện hành: không có policy/agent để chạy. Kết thúc request với lý
+            # do rõ ràng thay vì lỗi lặp lại mỗi vòng (không có fallback file, Spec 009 Phase F).
+            logger.warning("request %s thất bại: %s", claimed.request_id, exc)
+            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            self._deny_routine_occurrence(claimed)
+            return Processed(request_id=claimed.request_id, run_id=None, status="failed",
+                             reason="template_not_configured")
         allowed = context is not None and (
             evaluator.authorize(context, Action.AGENT_EXECUTE, agent_resource).authorization is Authorization.ALLOW
         )

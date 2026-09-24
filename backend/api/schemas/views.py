@@ -130,7 +130,7 @@ class HumanTaskResultView(ContractModel):
     outcome: Literal["done", "cannot_do"]
     summary: str
     refs: list[OpaqueId] = []
-    reason: Literal["submitted", "cancelled_by_requester", "not_approved"]
+    reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"]
 
 
 class TaskView(ContractModel):
@@ -205,7 +205,8 @@ class ApprovalView(ContractModel):
     source_refs: list[SourceRef]
     approver_ref: OpaqueId
     effect_ref: OpaqueId | None = None
-    # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng với org legacy.
+    # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng khi proposal không qua
+    # routing theo role (duyệt giao việc cho người).
     candidates: list[OpaqueId] = []
 
 

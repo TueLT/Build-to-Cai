@@ -1,11 +1,13 @@
-"""Agent registry đọc từ `configs/agents/*.json` và model catalog `configs/models.json`.
+"""Cấu hình agent của runtime và model catalog của platform (`configs/models.json`).
 
-Tuần 1 giữ cấu hình trong repo để review qua PR; API cấu hình (Spec 007) sẽ thay nguồn này.
-`config_version` tính từ nội dung nên run pin được đúng phiên bản đang chạy.
+Agent lấy từ Template version hiện hành (`template.runtime.TemplateAgentRegistry`, Spec 009 §1);
+không còn nguồn file `configs/agents`. `config_version` tính từ nội dung nên run pin được đúng
+phiên bản đang chạy.
 """
 
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -39,8 +41,8 @@ class AgentConfig(BaseModel):
     tool_ids: tuple[str, ...] | None = None
     skill_ids: tuple[str, ...] = ()
     config_revision: int = 0
-    # Chỉ agent từ Template: tuyến báo cáo (member) và corpus được bind (dùng ở Phase D).
-    # Khác `supervisor_agent_id` (cạnh relay specialist → coordinator của runtime legacy).
+    # Tuyến báo cáo (member) và corpus được bind của agent trong Template.
+    # Khác `supervisor_agent_id` (cạnh relay specialist → coordinator; Template không sinh cạnh này).
     reports_to_agent_id: str | None = None
     corpus_ids: tuple[str, ...] = ()
 
@@ -66,20 +68,15 @@ class UnknownModelRef(LookupError):
     pass
 
 
-class FileAgentRegistry:
-    def __init__(self, agents_dir: Path, models_file: Path) -> None:
-        self._agents_dir = agents_dir
+class AgentRegistry:
+    """Agent đã resolve + model catalog; lớp con cấp agent (Template), catalog đọc lazy từ file."""
+
+    def __init__(self, models_file: Path, agents: Mapping[str, AgentConfig] | None = None) -> None:
         self._models_file = models_file
-        self._agents: dict[str, AgentConfig] | None = None
+        self._agents: dict[str, AgentConfig] = dict(agents or {})
         self._models: dict[str, ModelBinding] | None = None
 
     def agents(self) -> dict[str, AgentConfig]:
-        if self._agents is None:
-            configs = [
-                AgentConfig.model_validate(json.loads(path.read_text(encoding="utf-8")))
-                for path in sorted(self._agents_dir.glob("*.json"))
-            ]
-            self._agents = {config.agent_id: config for config in configs}
         return self._agents
 
     def get(self, agent_id: str) -> AgentConfig:

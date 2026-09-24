@@ -14,6 +14,7 @@ from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
 from governance.auth.decision import ApprovalRequirement
+from governance.auth.repository import PolicyNotFound
 from persistence.outbox import append_event
 from persistence.schema import (
     conversations, idempotency_keys, messages, routine_occurrences, routines, turn_requests, runs,
@@ -267,7 +268,8 @@ class RoutineServices:
                                 self._authorize(row["creator_id"], Action.ROUTINE_TRIGGER,
                                     digest=self._digest("routine.trigger", {"routine_id": row["routine_id"]}))
                                 self._execution_authority(row["creator_id"], row)
-                            except Denied:
+                            except (Denied, PolicyNotFound):
+                                # Org không còn Template hiện hành cũng fail closed như deny.
                                 occurrence_status = "failed"
                             else:
                                 receipts.append(self._enqueue(conn, row, occurrence_id, due))

@@ -1,10 +1,11 @@
 """PostgreSQL/API: nội dung đã duyệt và quyền evidence hiện hành.
 
-Chỉ seed test; flow approval/effect được kiểm chứng trong bộ test riêng.
+Chỉ seed test (org tổng hợp, policy viết tay); flow approval/effect và source viewer theo binding của
+Template được kiểm trong `test_template_platform`. Source ref dựng bằng `file_source_ref`, không
+đọc file fixture nào của repo.
 """
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -16,24 +17,23 @@ from domain.canonical import content_digest, proposal_content_digest
 from governance.auth.policy import load_policy
 from governance.auth.repository import FilePolicyRepository
 from harness.runtime.types import EffectPayload, Observation
-from integrations.fixtures import _source_ref
+from integrations.file_source import file_source_ref
 from persistence.schema import assignments, effects, notifications, proposals, receipts, runs, tasks
 from task_services.platform import PlatformServices
 
-FIXTURES = Path(__file__).resolve().parents[3] / 'configs' / 'fixtures'
+
+
+def _source_ref(source_id, content, *, version):
+    return file_source_ref(source_id, json.dumps(content, sort_keys=True, ensure_ascii=False), version=version)
 
 
 @pytest.fixture
 def evidence_case(engine, tmp_path, monkeypatch):
     monkeypatch.setenv('CAI_DEV_IDENTITY', '1')
     monkeypatch.setenv('CAI_ENV', 'test')
-    monkeypatch.setenv('CAI_CONFIG_DIR', str(FIXTURES.parent))
     org, ops, hr, other, agent = [f'{prefix}_{uuid4().hex}' for prefix in ('org', 'ops', 'hr', 'other', 'agent')]
-    metric = json.loads((FIXTURES / 'metrics.json').read_text(encoding='utf-8'))
-    knowledge = json.loads((FIXTURES / 'knowledge.json').read_text(encoding='utf-8'))
-    document = knowledge['documents'][0]
-    refs = [_source_ref(metric['source_id'], metric['rows'], version=metric['version']),
-            _source_ref(document['document_id'], document, version=knowledge['version'])]
+    refs = [_source_ref('fixture-metric-table', [{'row_id': 'r1', 'value': 1}], version='v1'),
+            _source_ref('fixture-document', {'title': 'Tài liệu tổng hợp'}, version='v1')]
     grants = [{'grant_id': 'task', 'principal_type': 'user', 'principal_id': hr,
                'action': 'task.read', 'resource_type': 'task', 'resource_id': hr}]
     grants += [{'grant_id': f'source-{i}', 'principal_type': 'user', 'principal_id': hr,
@@ -55,9 +55,9 @@ def evidence_case(engine, tmp_path, monkeypatch):
         conn.execute(insert(runs).values(run_id=run, org_id=org, initiator_id=ops, agent_id=agent,
             objective='Fixture', execution_scope_ref=scope, status='succeeded'))
         conn.execute(insert(proposals).values(proposal_id=proposal, revision=1, org_id=org, run_id=run,
-            action='create_hr_handoff', recipient_ref=hr, approver_ref=ops, payload_ref=f'payload-{proposal}',
+            action='assign_task', recipient_ref=hr, approver_ref=ops, payload_ref=f'payload-{proposal}',
             payload=payload, status='approved', expires_at=datetime.now(UTC)+timedelta(hours=1),
-            content_digest=proposal_content_digest(action='create_hr_handoff', recipient_ref=hr, canonical_payload=payload)))
+            content_digest=proposal_content_digest(action='assign_task', recipient_ref=hr, canonical_payload=payload)))
         conn.execute(insert(effects).values(effect_key=effect, org_id=org, proposal_id=proposal,
             proposal_revision=1, requester_id=ops, run_id=run, payload_digest=content_digest(payload), status='succeeded'))
         conn.execute(insert(tasks).values(task_id=task, org_id=org, requester_id=ops, assignee_ref=hr,
@@ -106,15 +106,15 @@ def test_revoked_source_blocks_entire_detail_and_direct_source(evidence_case, mo
                           headers={'X-Dev-User':c['hr']}).status_code == 403
 
 
-def test_source_endpoint_checks_exact_hash_and_returns_real_fixture_rows(evidence_case):
+def test_source_endpoint_has_no_file_fallback_without_template(evidence_case):
+    """Org không có Template: source viewer không đọc file cố định nào; quyền vẫn kiểm trước."""
     c = evidence_case
     for source in c['refs']:
         response = c['client'].get(f'/api/v1/sources/{source.source_id}', params={'expected_hash':source.content_hash}, headers={'X-Dev-User':c['hr']})
-        assert response.status_code == 200, response.text
-        assert response.json()['source_ref']['content_hash'] == source.content_hash
-        assert response.json()['source_ref']['synthetic']
-        changed = c['client'].get(f'/api/v1/sources/{source.source_id}', params={'expected_hash':'stale'}, headers={'X-Dev-User':c['hr']})
-        assert changed.status_code == 409
+        assert response.status_code == 409, response.text
+        assert response.json()['code'] == 'template_not_configured'
+        denied = c['client'].get(f'/api/v1/sources/{source.source_id}', params={'expected_hash':source.content_hash}, headers={'X-Dev-User':c['other']})
+        assert denied.status_code == 403
 
 
 def test_mutated_task_copy_is_not_presented_as_approved(evidence_case, engine):

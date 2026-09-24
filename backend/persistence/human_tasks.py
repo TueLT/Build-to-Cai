@@ -6,6 +6,9 @@
 - `record_result`: ghi kết quả người nhận gửi (hoặc requester hủy, S4) lên task, một lần cho mỗi
   task, idempotent theo (org, actor, operation, Idempotency-Key). Không resume run: worker đọc
   task đã có kết quả rồi gọi `deliver_child_result` (API không chạy execution, Spec 003 §5).
+- `close_for_ended_parent`: run cha kết thúc `failed`/`cancelled` → human task còn mở của nó bị
+  hủy (`cannot_do`, reason `parent_run_ended`), người nhận nhận notification `task.cancelled`,
+  assignment ghi kết quả để không còn chờ. Gọi trong transaction đổi status của run cha.
 
 Kiểm quyền/membership do tầng service làm trước khi gọi store.
 """
@@ -13,17 +16,20 @@ Kiểm quyền/membership do tầng service làm trước khi gọi store.
 import uuid
 from typing import Any
 
-from sqlalchemy import Engine, func, insert, select, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from harness.coordination.orchestrator import AssignmentRecord
-from harness.runtime.types import HumanTaskResult
+from harness.runtime.messages import platform_message
+from harness.runtime.types import ChildResult, HumanTaskResult
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.schema import assignments, idempotency_keys, notifications, runs, tasks
 
 TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "cancelled"})
+ENDED_RUN_STATUSES = frozenset({"failed", "cancelled"})
 HUMAN_RESULT_KEY = "human_result"
+TASK_CANCELLED_KIND = "task.cancelled"
 RESULT_OPERATION = "task.result"
 CANCEL_OPERATION = "task.cancel"
 
@@ -38,6 +44,67 @@ class HumanTaskIdempotencyConflict(Exception):
 
 def human_result_of(result_payload: dict[str, Any] | None) -> dict[str, Any] | None:
     return (result_payload or {}).get(HUMAN_RESULT_KEY)
+
+
+def close_for_ended_parent(conn: Connection, run: Any) -> list[str]:
+    """Run cha `failed`/`cancelled`: hủy human task còn mở của run, trả assignment_id đã đóng.
+
+    - Task còn mở → `cancelled` với kết quả `cannot_do` (reason `parent_run_ended`) + notification
+      `task.cancelled` cho người nhận; người nhận không gửi kết quả được nữa (409).
+    - Assignment chưa có kết quả (kể cả `pending_approval`/`pending_dispatch` chưa có task) ghi kết
+      quả `cannot_do` để không còn chờ và worker không resume run đã dừng. Task người nhận đã gửi
+      kết quả mà worker chưa giao thì giữ nguyên kết quả đó.
+    Idempotent: assignment đã có kết quả bị bỏ qua.
+    """
+    if run.status not in ENDED_RUN_STATUSES:
+        return []
+    rows = conn.execute(select(assignments).where(
+        assignments.c.org_id == run.org_id, assignments.c.parent_run_id == run.run_id,
+        assignments.c.assignee_kind == "user", assignments.c.result.is_(None),
+    ).order_by(assignments.c.assignment_id).with_for_update()).all()
+    summary = platform_message("human_task.parent_ended", status=run.status)
+    closed = []
+    for row in rows:
+        human = HumanTaskResult(task_id=row.task_id, assignee_ref=row.target_agent_id, outcome="cannot_do",
+                                summary=summary, reason="parent_run_ended")
+        task = conn.execute(select(tasks).where(tasks.c.org_id == row.org_id, tasks.c.task_id == row.task_id)
+                            .with_for_update()).one_or_none() if row.task_id else None
+        if task is not None and human_result_of(task.result_payload) is not None:
+            human = HumanTaskResult.model_validate(human_result_of(task.result_payload))
+        elif task is not None and task.status not in TERMINAL_TASK_STATUSES:
+            version = task.version + 1
+            conn.execute(update(tasks).where(tasks.c.org_id == row.org_id, tasks.c.task_id == task.task_id).values(
+                status="cancelled", version=version, updated_at=func.now(), result_ref=f"{task.task_id}:result",
+                result_payload={**(task.result_payload or {}), HUMAN_RESULT_KEY: human.model_dump(mode="json")},
+            ))
+            notification_id = f"ntf_{uuid.uuid4().hex}"
+            sequence = next_notification_sequence(conn, row.org_id, task.assignee_ref)
+            conn.execute(insert(notifications).values(
+                notification_id=notification_id, org_id=row.org_id, recipient_id=task.assignee_ref,
+                sequence=sequence, kind=TASK_CANCELLED_KIND, target_ref=task.task_id, summary=summary[:500],
+            ))
+            append_event(conn, org_id=row.org_id, aggregate_type="task", aggregate_id=task.task_id,
+                         aggregate_version=version, event_type="task.status_changed",
+                         payload={"task_id": task.task_id},
+                         audience={"user_ids": sorted({task.requester_id, task.assignee_ref})},
+                         correlation_id=run.run_id)
+            append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
+                         event_type="notification.created",
+                         payload={"notification_id": notification_id, "sequence": sequence},
+                         audience={"user_ids": [task.assignee_ref]}, correlation_id=run.run_id)
+        result = ChildResult(assignment_id=row.assignment_id, delegation_key=row.delegation_key, child_run_id=None,
+                             agent_id=row.target_agent_id, status="succeeded", assignee_kind="user",
+                             human_result=human)
+        conn.execute(update(assignments).where(assignments.c.assignment_id == row.assignment_id).values(
+            result=result.model_dump(mode="json"), status="completed", updated_at=func.now()))
+        if run.conversation_id:
+            append_event(conn, org_id=row.org_id, aggregate_type="assignment", aggregate_id=row.assignment_id,
+                         aggregate_version=1, event_type="assignment.completed",
+                         payload={"assignment_id": row.assignment_id, "parent_run_id": row.parent_run_id,
+                                  "child_run_id": None, "task_id": row.task_id, "assignee_kind": "user"},
+                         audience={"conversation_id": run.conversation_id}, correlation_id=run.run_id)
+        closed.append(row.assignment_id)
+    return closed
 
 
 class PgHumanTaskStore:

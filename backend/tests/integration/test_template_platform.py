@@ -14,9 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 
-from agents.effective import EffectiveAgentRegistry, effective_registry
+from agents.effective import effective_registry
 from api.main import create_app
-from governance.auth.policy import PolicyDocument
 from harness.coordination import runner
 from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, FinalOutcome, EffectPayload, HumanRequestOutcome, MetricQuery,
@@ -31,8 +30,9 @@ from task_services.platform import PlatformServices
 from template.loader import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
+from template.errors import TemplateNotConfigured
 from template.policy import TemplatePolicyDocument
-from template.repository import TemplatePolicyRepository, policy_repository
+from template.repository import policy_repository
 from template.runtime import TemplateAgentRegistry
 from template.store import TemplateStore, routine_id_for
 
@@ -66,7 +66,7 @@ def sample(engine, monkeypatch):
     monkeypatch.setenv("CAI_ENV", "test")
     monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
     seed(engine)
-    services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
+    services = PlatformServices(engine, policies=policy_repository(engine))
     app = create_app()
     app.state.services = services
     with TestClient(app) as client:
@@ -106,17 +106,18 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     assert restored["enabled"] and restored["creator_id"] == MANAGER and restored["conversation_id"] == routine["conversation_id"]
 
 
-def test_policy_repository_follows_transitional_rule(engine):
+def test_policy_and_registry_come_only_from_template(engine):
     seed(engine)
-    repository = policy_repository(engine, CONFIG / "policies")
+    repository = policy_repository(engine)
     template_policy = repository.current_policy(ORG)
     assert isinstance(template_policy, TemplatePolicyDocument)
     assert repository.get_policy(ORG, template_policy.policy_version) is template_policy
-    # Org legacy không có Template: vẫn đọc file policy như trước.
-    legacy = repository.current_policy("org-cai-demo")
-    assert type(legacy) is PolicyDocument and not isinstance(legacy, TemplatePolicyDocument)
-    assert isinstance(effective_registry(engine, CONFIG, "org-cai-demo"), EffectiveAgentRegistry)
     assert isinstance(effective_registry(engine, CONFIG, ORG), TemplateAgentRegistry)
+    # Org chưa có Template: fail closed, không có fallback file policy/agent (Phase F).
+    with pytest.raises(TemplateNotConfigured):
+        repository.current_policy("org-without-template")
+    with pytest.raises(TemplateNotConfigured):
+        effective_registry(engine, CONFIG, "org-without-template")
     # Cùng nội dung + cùng member → cùng policy_version dù là version Template khác.
     seed(engine)
     assert repository.current_policy(ORG).policy_version == template_policy.policy_version
@@ -128,8 +129,41 @@ def test_policy_repository_follows_transitional_rule(engine):
     assert changed.policy_version != template_policy.policy_version
     assert any(g.principal_id == NO_ROLE and g.action.value == "agent.execute" for g in changed.grants)
     seed(engine)
-    with pytest.raises(LookupError):
-        TemplatePolicyRepository(engine).current_policy("org-no-template-no-file")
+
+
+def test_org_without_template_gets_clear_error_from_api_and_worker(engine, database_url, monkeypatch):
+    """Principal của org chưa có Template: API trả 409 `template_not_configured`, worker kết thúc
+    request với lý do rõ ràng thay vì chạy theo cấu hình file."""
+    org, user, agent = (f"{kind}-{uuid.uuid4().hex[:12]}" for kind in ("org-none", "user", "agent"))
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    for principal, kind in ((user, "user"), (agent, "agent")):
+        services.identities.ensure_principal(org_id=org, principal_id=principal, kind=kind, display_name=principal)
+    app = create_app()
+    app.state.services = services
+    with TestClient(app) as client:
+        headers = {"X-Dev-User": user, "Idempotency-Key": uuid.uuid4().hex}
+        for response in (client.post("/api/v1/conversations", json={"target_agent_id": agent}, headers=headers),
+                         client.get("/api/v1/members", headers=headers),
+                         client.get("/api/v1/templates/current", headers=headers),
+                         client.get("/api/v1/agents", headers=headers)):
+            assert response.status_code == 409, response.text
+            assert response.json()["code"] == "template_not_configured"
+            assert org in response.json()["message"]
+    # Request đã xếp hàng (ví dụ tạo trước khi bỏ đường file) không chạy; slot được giải phóng.
+    conversation = services.queue.create_conversation(org_id=org, created_by=user, target_agent_id=agent)
+    services.queue.enqueue(org_id=org, conversation_id=conversation, requester_id=user, text_body="Chào",
+                           target_agent_id=agent, idempotency_key=uuid.uuid4().hex, payload_digest="d",
+                           correlation_id=uuid.uuid4().hex)
+    settings = runner.RunnerSettings(CONFIG, org, .1, 10, 1000, timedelta(hours=1), 100)
+    with postgres_checkpointer(database_url) as cp:
+        processed = runner.build_worker(engine, cp, settings).poll_once()
+    assert (processed.status, processed.run_id, processed.reason) == ("failed", None, "template_not_configured")
+    with engine.connect() as conn:
+        assert conn.execute(select(turn_requests.c.status).where(
+            turn_requests.c.request_id == processed.request_id)).scalar_one() == "finished"
 
 
 def _save(client, headers, agent_id, **changes):
@@ -244,7 +278,7 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
     TemplateFlowModel.contexts, TemplateFlowModel.instructions = [], []
     monkeypatch.setattr(runner, "OpenAIModelPort", TemplateFlowModel)
-    settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", ORG, .1, 10, 1000, timedelta(hours=1), 100)
+    settings = runner.RunnerSettings(CONFIG, ORG, .1, 10, 1000, timedelta(hours=1), 100)
     pinned = current_version(engine)
     original = TemplateStore(engine).current(ORG).template
     original_instructions = next(a.instructions for a in original.agents if a.member_id == ORCH)

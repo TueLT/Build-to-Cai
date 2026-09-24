@@ -1,168 +1,165 @@
-"""API editor → config bền → worker mới/resume; không gọi model/network thật."""
-import json
+"""Config editor trên Template `_sample`: API → Template version mới bền → worker mới/resume.
+
+Không gọi model/network thật. Luật quyền (người giám sát cấu hình được, người khác không) và
+config pin theo run nằm ở `test_template_platform`; file này giữ các bất biến lưu trữ của editor:
+idempotency, audit, tranh chấp version, rollback khi audit lỗi, validation và tool bị tắt không chạy.
+"""
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select, update, func
+from sqlalchemy import func, select, update
 
-from agents.effective import EffectiveAgentRegistry
-from agents.snapshot import RuntimeSnapshot
 from api.schemas.configuration import CreateConfigurationRevisionCommand
 from harness.coordination import runner
-from harness.runtime.types import FinalOutcome, HumanRequestOutcome, ToolRequestOutcome, MetricQuery
+from harness.runtime.types import MetricQuery, ToolRequestOutcome
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import agent_config_bundles, agent_config_revisions, audit_events, principals
+from persistence.schema import agent_config_revisions, audit_events, principals
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.platform import Conflict
-from test_basic_chat import chat
-from test_run_config_pinning import configure
+from test_effect_routing import DESK_HEAD, ORG_B, seed_template
+from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, current_version, sample  # noqa: F401
+
+FIELDS = {"name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids",
+          "delegation_role", "delegate_agent_ids"}
 
 
 @pytest.fixture
-def editor(chat, monkeypatch):
-    configure(chat.tmp_path, chat.agent, instructions="Original", model="old-model")
-    monkeypatch.setenv("CAI_CONFIG_DIR", str(chat.tmp_path))
-    monkeypatch.setenv("OPENAI_API_KEY", "test-not-sent")
-    chat.url = f"/api/v1/agents/{chat.agent}/configuration"
-    chat.save_url = f"/api/v1/agents/{chat.agent}/configuration-revisions"
-    def get():
-        r = chat.client.get(chat.url, headers=chat.headers)
-        assert r.status_code == 200, r.text
-        return r.json()
-    def body(**changes):
-        view = get()
-        return {key: value for key, value in view.items() if key in {
-            "name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids",
-            "delegation_role", "delegate_agent_ids"}} | {"expected_version": view["version"]} | changes
-    def save(payload=None, key=None):
-        return chat.client.post(chat.save_url, json=payload or body(instructions="Changed"),
-            headers=chat.headers | {"Idempotency-Key": key or uuid.uuid4().hex})
-    chat.config_get, chat.config_body, chat.config_save = get, body, save
-    return chat
+def editor(sample):
+    client, services, headers = sample
+
+    def url(agent_id=ANALYST):
+        return f"/api/v1/agents/{agent_id}/configuration"
+
+    def get(agent_id=ANALYST, user=MANAGER):
+        response = client.get(url(agent_id), headers=headers(user))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def body(agent_id=ANALYST, **changes):
+        view = get(agent_id)
+        return {key: value for key, value in view.items() if key in FIELDS} | {"expected_version": view["version"]} | changes
+
+    def save(payload=None, key=None, agent_id=ANALYST, user=MANAGER):
+        return client.post(f"/api/v1/agents/{agent_id}/configuration-revisions",
+                           json=payload or body(agent_id, instructions=f"Đã sửa {uuid.uuid4().hex[:6]}"),
+                           headers=headers(user) | ({"Idempotency-Key": key} if key else {}))
+
+    def revisions():
+        with services.engine.connect() as conn:
+            return conn.execute(select(func.count()).select_from(agent_config_revisions).where(
+                agent_config_revisions.c.org_id == ORG)).scalar_one()
+
+    return client, services, headers, url, get, body, save, revisions
 
 
-def test_save_is_applied_durable_audited_and_idempotent(editor):
-    payload = editor.config_body(instructions="New instructions")
+def test_save_is_applied_durable_audited_and_idempotent(editor, engine):
+    client, services, headers, url, get, body, save, revisions = editor
+    before_version, before_revisions = current_version(engine), revisions()
+    payload = body(instructions="Chỉ dùng read_metrics; ghi rõ nguồn.")
     key = uuid.uuid4().hex
-    first = editor.config_save(payload, key)
+    first = save(payload, key)
     assert first.status_code == 201, first.text
-    assert first.json()["status"] == "applied"
-    assert editor.config_save(payload, key).json() == first.json()
-    assert editor.config_save(payload).status_code == 409
-    assert editor.config_save(payload | {"instructions":"Other"}, key).status_code == 409
-    assert editor.config_get()["instructions"] == "New instructions"
-    assert editor.config_get()["version"] == 1
-    other = AgentConfigurationServices(editor.services, editor.tmp_path)
-    assert other.get(editor.owner, editor.agent)["version"] == 1
-    with editor.engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(agent_config_revisions).where(
-            agent_config_revisions.c.org_id == editor.org)).scalar_one() == 1
-        event = conn.execute(select(audit_events).where(audit_events.c.org_id == editor.org,
-            audit_events.c.event == "agent.configuration.applied")).one()
-    assert event.actor_id == editor.owner and event.payload_digest
+    assert first.json()["status"] == "applied" and first.json()["revision"] == payload["expected_version"] + 1
+    assert save(payload, key).json() == first.json()                                  # replay cùng key
+    assert save(payload).status_code == 409                                           # version cũ
+    assert save(payload | {"instructions": "Khác"}, key).status_code == 409           # cùng key, khác nội dung
+    assert get()["instructions"] == "Chỉ dùng read_metrics; ghi rõ nguồn."
+    assert current_version(engine) == before_version + 1 and revisions() == before_revisions + 1
+    other = AgentConfigurationServices(services, CONFIG)
+    assert other.get(MANAGER, ANALYST)["version"] == first.json()["revision"]
+    with engine.connect() as conn:
+        event = conn.execute(select(audit_events).where(
+            audit_events.c.org_id == ORG, audit_events.c.event == "agent.configuration.applied",
+            audit_events.c.reason_code == f"template_version_{before_version + 1}")).one()
+    assert event.actor_id == MANAGER and event.resource_id == ANALYST and event.payload_digest
 
 
-@pytest.mark.parametrize("changes", [
-    {"instructions":"   "}, {"model_ref":"unknown"}, {"tool_ids":["shell"]},
-    {"skill_ids":["unknown"]}, {"delegate_agent_ids":["foreign-agent"]},
-    {"tool_ids":["read_metrics"]},
+@pytest.mark.parametrize(("agent_id", "changes"), [
+    (ANALYST, {"instructions": "   "}),
+    (ANALYST, {"model_ref": "unknown"}),
+    (ANALYST, {"tool_ids": ["shell"]}),
+    (ANALYST, {"skill_ids": ["unknown"]}),
+    (ORCH, {"delegate_agent_ids": ["foreign-agent"]}),
+    (ORCH, {"tool_ids": ["read_metrics"]}),
 ])
-def test_invalid_configuration_preserves_effective_version(editor, changes):
-    response = editor.config_save(editor.config_body(**changes))
+def test_invalid_configuration_preserves_effective_version(editor, engine, agent_id, changes):
+    client, services, headers, url, get, body, save, revisions = editor
+    before = current_version(engine), get(agent_id)["version"]
+    response = save(body(agent_id, **changes), agent_id=agent_id)
     assert response.status_code == 422, response.text
-    assert editor.config_get()["version"] == 0
+    assert (current_version(engine), get(agent_id)["version"]) == before
 
 
-def test_identity_org_boundary_and_no_approval_required(editor):
-    assert editor.client.get(editor.url).status_code == 401
-    assert editor.client.get(editor.url, headers={"X-Dev-User":"unknown"}).status_code == 403
-    foreign = f"foreign-{uuid.uuid4().hex}"
-    editor.services.identities.ensure_principal(org_id="foreign-org", principal_id=foreign,
-        kind="user", display_name="Other")
-    assert editor.client.get(editor.url, headers={"X-Dev-User":foreign}).status_code == 404
-    # Active same-org human không cần grant config hoặc approval, theo quyết định demo.
-    response = editor.client.post(editor.save_url, headers={"X-Dev-User":editor.outsider,
-        "Idempotency-Key":uuid.uuid4().hex}, json=editor.config_body(instructions="Tester edit"))
-    assert response.status_code == 201
-    with editor.engine.begin() as conn:
-        conn.execute(update(principals).where(principals.c.principal_id == editor.outsider).values(status="disabled"))
-    assert editor.client.get(editor.url, headers={"X-Dev-User":editor.outsider}).status_code == 403
+def test_identity_org_boundary(editor, engine):
+    client, services, headers, url, get, body, save, revisions = editor
+    assert client.get(url()).status_code == 401
+    assert client.get(url(), headers={"X-Dev-User": "unknown"}).status_code == 403
+    # Member của org khác (có Template riêng) không thấy agent của org-sample.
+    seed_template(engine, "_sample_b", ORG_B)
+    assert client.get(url(), headers=headers(DESK_HEAD)).status_code == 404
+    with engine.begin() as conn:
+        conn.execute(update(principals).where(principals.c.principal_id == MANAGER).values(status="disabled"))
+    try:
+        assert client.get(url(), headers=headers(MANAGER)).status_code == 403
+    finally:
+        with engine.begin() as conn:
+            conn.execute(update(principals).where(principals.c.principal_id == MANAGER).values(status="active"))
 
 
-def test_two_testers_cannot_overwrite_same_version(editor):
-    payload = editor.config_body()
-    def save(text):
-        service = AgentConfigurationServices(editor.services, editor.tmp_path)
+def test_two_testers_cannot_overwrite_same_version(editor, engine):
+    client, services, headers, url, get, body, save, revisions = editor
+    payload = body()
+
+    def attempt(text):
+        service = AgentConfigurationServices(services, CONFIG)
         try:
-            service.save(editor.owner, editor.agent,
-                CreateConfigurationRevisionCommand(**(payload | {"instructions":text})), uuid.uuid4().hex)
+            service.save(MANAGER, ANALYST, CreateConfigurationRevisionCommand(**(payload | {"instructions": text})),
+                         uuid.uuid4().hex)
             return "saved"
         except Conflict:
             return "conflict"
+
     with ThreadPoolExecutor(2) as pool:
-        assert sorted(pool.map(save, ["A", "B"])) == ["conflict", "saved"]
+        assert sorted(pool.map(attempt, ["Phiên bản A", "Phiên bản B"])) == ["conflict", "saved"]
 
 
-def test_audit_failure_rolls_back_config(editor, monkeypatch):
+def test_audit_failure_rolls_back_config(editor, engine, monkeypatch):
+    client, services, headers, url, get, body, save, revisions = editor
     import task_services.agent_configuration as module
+
     def fail(*args, **kwargs):
         raise RuntimeError("Audit unavailable")
-    monkeypatch.setattr(module, "append_audit", fail)
-    with pytest.raises(RuntimeError, match="Audit unavailable"):
-        editor.config_save()
-    assert editor.config_get()["version"] == 0
+
+    before = current_version(engine), get()["version"], revisions()
+    with monkeypatch.context() as patched, pytest.raises(RuntimeError, match="Audit unavailable"):
+        patched.setattr(module, "append_audit", fail)
+        save()
+    assert (current_version(engine), get()["version"], revisions()) == before
 
 
-def test_new_request_uses_saved_config_resume_keeps_old(editor, monkeypatch):
-    observed = []
+def test_disabled_tool_never_executes(editor, engine, database_url, monkeypatch):
+    client, services, headers, url, get, body, save, revisions = editor
+    assert save(body(tool_ids=[])).status_code == 201
+
     class Model:
-        def __init__(self, client, registry, **settings):
-            self.registry = registry
-        def decide(self, context):
-            config = self.registry.get(context.agent_id)
-            observed.append((config.instructions, config.config_revision))
-            return (HumanRequestOutcome(wait_reason="input", question="Continue?") if len(observed) == 1
-                    else FinalOutcome(summary=config.instructions))
-    monkeypatch.setattr(runner, "OpenAIModelPort", Model)
-    settings = runner.RunnerSettings(editor.tmp_path, editor.tmp_path, editor.org, .1, 10, 100, timedelta(hours=1), 100)
-    editor.send("Test")
-    with postgres_checkpointer(editor.database_url) as cp:
-        first = runner.build_worker(editor.engine, cp, settings).poll_once()
-    assert editor.config_save().status_code == 201
-    waiting = editor.services.get_run(editor.owner, run_id=first.run_id)
-    editor.services.reply_to_run(editor.owner, run_id=first.run_id,
-        wait_id=waiting["wait_id"], wait_revision=waiting["wait_revision"], text="Continue",
-        idempotency_key=uuid.uuid4().hex)
-    with postgres_checkpointer(editor.database_url) as cp:
-        worker = runner.build_worker(editor.engine, cp, settings)
-        assert worker.resume_replied_runs()[0].status == "succeeded"
-        editor.send("New")
-        assert worker.poll_once().status == "succeeded"
-    assert observed == [("Original",0), ("Original",0), ("Changed",1)]
+        def __init__(self, *args, **kwargs):
+            pass
 
-
-def test_skills_are_pinned_and_disabled_tool_never_executes(editor, monkeypatch):
-    (editor.tmp_path / "skills").mkdir()
-    skill = editor.tmp_path / "skills" / "sample.json"
-    skill.write_text(json.dumps({"skill_id":"test-skill", "name":"Test", "instructions":"Skill v1"}))
-    assert editor.config_save(editor.config_body(delegation_role="specialist", skill_ids=["test-skill"],
-        tool_ids=[])).status_code == 201
-    registry = EffectiveAgentRegistry(editor.engine, editor.tmp_path, editor.org)
-    snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=100, model_timeout_seconds=10)
-    skill.write_text(json.dumps({"skill_id":"test-skill", "name":"Test", "instructions":"Skill v2"}))
-    assert snapshot.skills == {"test-skill":"Skill v1"}
-    class Model:
-        def __init__(self, *args, **kwargs): pass
         def decide(self, context):
             return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
-                metric_id="test", window_start="2026-09-20", window_end="2026-09-21", region_ids=[]))
+                metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={}))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
     monkeypatch.setattr(runner, "OpenAIModelPort", Model)
-    settings = runner.RunnerSettings(editor.tmp_path, editor.tmp_path, editor.org, .1, 10, 100, timedelta(hours=1), 100)
-    editor.send("Test")
-    with postgres_checkpointer(editor.database_url) as cp:
-        result = runner.build_worker(editor.engine, cp, settings).poll_once()
-    assert result.status == "failed"  # No fixture exists: if port was called it would throw.
-    run = editor.services.get_run(editor.owner, run_id=result.run_id)
-    assert run["failure"]["code"] == "tool_not_available"
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": ANALYST}, headers=headers())
+    assert conversation.status_code == 201, conversation.text
+    posted = client.post(f"/api/v1/conversations/{conversation.json()['conversation_id']}/messages",
+                         headers=headers(), json={"target_agent_id": ANALYST, "text": "Đọc số liệu"})
+    assert posted.status_code == 202, posted.text
+    settings = runner.RunnerSettings(CONFIG, ORG, .1, 10, 100, timedelta(hours=1), 100)
+    with postgres_checkpointer(database_url) as cp:
+        result = runner.build_worker(engine, cp, settings).poll_once()
+    assert result.status == "failed"  # tool bị tắt: specialist không có MetricsPort
+    assert services.get_run(MANAGER, run_id=result.run_id)["failure"]["code"] == "tool_not_available"

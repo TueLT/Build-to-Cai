@@ -1,4 +1,4 @@
-"""Catalog effect và routing theo role của org dùng Template (Spec 009 §4, §5; ADR 009 §3).
+"""Catalog effect và routing theo role (Spec 009 §4, §5; ADR 009 §3).
 
 - Định nghĩa effect (effect_type, recipient_role, payload_schema) lấy từ Template version mà
   run đã pin: run không đổi luật giữa chừng khi Template có version mới.
@@ -6,7 +6,8 @@
   member khả dụng, principal active, đang giữ role. Người không khả dụng bị loại.
 - Chỉ agent khai effect trong `effects` của mình mới được đề xuất effect đó.
 
-Run của org legacy (snapshot không pin Template) trả None: harness dùng alias legacy.
+Run không pin Template (snapshot thiếu hoặc tạo trước khi có Template) fail closed: catalog rỗng,
+gate recipient từ chối.
 """
 
 from sqlalchemy import Connection, Engine, select
@@ -29,20 +30,16 @@ def template_version(conn: Connection, org_id: str, version: int) -> Template:
     return _TEMPLATES[key]
 
 
-def pinned_template(conn: Connection, run_id: str) -> Template | None:
-    """Template version run đã pin; None với run của org legacy.
+def pinned_template(conn: Connection, run_id: str) -> Template:
+    """Template version run đã pin.
 
-    Run thiếu snapshot chỉ được coi là legacy khi org của run không có Template; run của org
-    Template mà thiếu snapshot raise MissingRunConfiguration để caller fail closed.
+    Run thiếu snapshot hoặc snapshot không pin Template raise MissingRunConfiguration để caller
+    fail closed; không đoán theo Template hiện hành.
     """
-    try:
-        pin = load_snapshot(conn, run_id).template
-    except MissingRunConfiguration:
-        org_id = conn.execute(select(runs.c.org_id).where(runs.c.run_id == run_id)).scalar_one_or_none()
-        if org_id is not None and current_pin(conn, org_id) is not None:
-            raise
-        return None
-    return None if pin is None else template_version(conn, pin.org_id, pin.version)
+    pin = load_snapshot(conn, run_id).template
+    if pin is None:
+        raise MissingRunConfiguration(f"run {run_id} không pin Template version")
+    return template_version(conn, pin.org_id, pin.version)
 
 
 def resolve_candidates(conn: Connection, org_id: str, role_id: str) -> list[Candidate]:
@@ -70,14 +67,12 @@ def effect_spec(effect: Effect) -> EffectSpec:
                       payload_schema=effect.payload_schema, description=effect.description)
 
 
-def catalog_view(conn: Connection, run_id: str, agent_id: str) -> EffectCatalogView | None:
+def catalog_view(conn: Connection, run_id: str, agent_id: str) -> EffectCatalogView:
     try:
         template = pinned_template(conn, run_id)
     except MissingRunConfiguration:
         # Không biết Template version: catalog rỗng nên mọi proposal bị từ chối (fail closed).
         return EffectCatalogView(requester_id="", known_effect_types=frozenset(), effects={})
-    if template is None:
-        return None
     requester_id = conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar_one()
     agent = next((member for member in template.agents if member.member_id == agent_id), None)
     bound = set(agent.effects) if agent is not None else set()
@@ -99,23 +94,21 @@ class PgEffectCatalog:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def view(self, run_id: str, agent_id: str) -> EffectCatalogView | None:
+    def view(self, run_id: str, agent_id: str) -> EffectCatalogView:
         with self._engine.connect() as conn:
             return catalog_view(conn, run_id, agent_id)
 
 
-def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipient_ref: str) -> bool | None:
+def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipient_ref: str) -> bool:
     """Gate recipient lúc thực thi: người nhận còn giữ recipient_role và còn khả dụng.
 
-    None với run của org legacy (không có catalog để kiểm); False khi effect không còn trong
-    Template đã pin hoặc người nhận không còn là ứng viên.
+    False khi run không pin Template, effect không còn trong Template đã pin hoặc người nhận
+    không còn là ứng viên.
     """
     try:
         template = pinned_template(conn, run_id)
     except MissingRunConfiguration:
         return False
-    if template is None:
-        return None
     effect = next((item for item in template.effects if item.effect_type == effect_type), None)
     if effect is None:
         return False
@@ -125,7 +118,7 @@ def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipien
 def evidence_rules_for(template: Template) -> tuple[EvidenceRuleSpec, ...]:
     """Evidence rule của Template version run đã pin (Spec 009 §7); rỗng = không có luật typed.
 
-    Chỉ luật khai trong `rules.yaml` được áp dụng; luật T10 legacy không áp cho org Template.
+    Chỉ luật khai trong `rules.yaml` được áp dụng; core không có luật evidence theo kịch bản.
     """
     return tuple(
         EvidenceRuleSpec(

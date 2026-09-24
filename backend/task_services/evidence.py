@@ -1,12 +1,10 @@
 """Nội dung effect đã duyệt và nội dung nguồn theo quyền hiện hành.
 
-Không nhận đường dẫn từ caller. Org dùng Template: source_id chỉ tra trong source registry dựng
-từ binding của Template version hiện hành (Spec 009 §6). Org legacy: hai file fixture cố định
-(`integrations.legacy_sources`). Reference trên report được resolve từ tool result bền, không tin
-locator do model khai.
+Không nhận đường dẫn từ caller: source_id chỉ tra trong source registry dựng từ binding của
+Template version hiện hành (Spec 009 §6); org chưa có Template fail closed. Reference trên report
+được resolve từ tool result bền, không tin locator do model khai.
 """
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
@@ -17,7 +15,6 @@ from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import EffectPayload, SourceRef
 from integrations.file_source import FileSourceError, SourceChanged
 from integrations.google_drive import drive_loader_from_env
-from integrations.legacy_sources import LegacySourceError, read_legacy_source
 from integrations.source_registry import TemplateSources, UnknownSource
 from knowledge.documents import SourceUnavailable
 from persistence.effect import effect_payload_of
@@ -25,6 +22,7 @@ from persistence.run_configs import MissingRunConfiguration
 from persistence.schema import assignments, effects, proposals, receipts, runs
 from task_services.platform import Conflict, NotFound
 from template.effects import pinned_template, template_version
+from template.errors import TemplateNotConfigured
 from template.model import Template
 from template.repository import current_pin
 
@@ -62,10 +60,8 @@ def default_sources(template: Template) -> TemplateSources:
 
 
 class EvidenceServices:
-    def __init__(self, services, *, fixture_dir: Path,
-                 sources_for: Callable[[Template], TemplateSources] = default_sources):
+    def __init__(self, services, *, sources_for: Callable[[Template], TemplateSources] = default_sources):
         self.services = services
-        self.fixture_dir = fixture_dir
         self.sources_for = sources_for
 
     def task_detail(self, caller: str, task_id: str) -> dict[str, Any]:
@@ -129,12 +125,9 @@ class EvidenceServices:
         self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         with self.services.engine.connect() as conn:
             pin = current_pin(conn, viewer.org_id)
-            template = template_version(conn, viewer.org_id, pin.version) if pin is not None else None
-        if template is None:
-            try:
-                return read_legacy_source(self.fixture_dir, source_id, expected_hash)
-            except LegacySourceError as exc:
-                raise (NotFound if exc.kind == 'not_found' else Conflict)(str(exc)) from exc
+            if pin is None:
+                raise TemplateNotConfigured(viewer.org_id)
+            template = template_version(conn, viewer.org_id, pin.version)
         try:
             return self.sources_for(template).read_source(source_id, expected_hash)
         except UnknownSource as exc:

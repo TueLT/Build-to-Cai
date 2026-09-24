@@ -1,7 +1,8 @@
 """Đọc Template version hiện hành cho runtime, policy và context (Spec 009 §1, §2, §4).
 
-Quy tắc chuyển tiếp (tới Phase F): org CÓ `template_current` dùng đường Template; org chưa có
-giữ nguyên đường file (configs/agents, configs/policies, agent_config_bundles).
+Template là nguồn duy nhất của agent, policy và member. Org chưa có `template_current` fail
+closed với `TemplateNotConfigured`; không còn đường file (configs/agents, configs/policies) hay
+bundle của config editor cũ (`agent_config_bundles`).
 """
 
 from dataclasses import dataclass
@@ -11,10 +12,10 @@ from sqlalchemy import Engine, func, select
 
 from agents.snapshot import TemplatePin
 from governance.auth.policy import PolicyDocument
-from governance.auth.repository import FilePolicyRepository, PolicyNotFound
 from persistence.schema import (
     agent_config_revisions, member_profiles, principals, role_memberships, template_current, template_versions,
 )
+from template.errors import TemplateNotConfigured
 from template.loader import template_from_content
 from template.model import Template
 from template.policy import Member, build_template_policy, source_digest
@@ -22,7 +23,7 @@ from template.runtime import TemplateAgentRegistry
 
 
 def current_pin(conn, org_id: str) -> TemplatePin | None:
-    """Version hiện hành + digest; None nghĩa là org legacy."""
+    """Version hiện hành + digest; None nghĩa là org chưa có Template."""
     row = conn.execute(
         select(template_versions.c.version, template_versions.c.digest)
         .join(template_current, (template_current.c.org_id == template_versions.c.org_id)
@@ -63,12 +64,12 @@ def agent_revisions(conn, org_id: str) -> dict[str, int]:
     ).all())
 
 
-def load_template_registry(engine: Engine, org_id: str, *, models_file: Path) -> TemplateAgentRegistry | None:
-    """Registry từ Template version hiện hành; None khi org chưa có Template."""
+def load_template_registry(engine: Engine, org_id: str, *, models_file: Path) -> TemplateAgentRegistry:
+    """Registry từ Template version hiện hành; org chưa có Template → TemplateNotConfigured."""
     with engine.connect() as conn:
         pin = current_pin(conn, org_id)
         if pin is None:
-            return None
+            raise TemplateNotConfigured(org_id)
         template = load_template(conn, org_id, pin.version)
         active = set(conn.execute(select(principals.c.principal_id).where(
             principals.c.org_id == org_id, principals.c.kind == "agent", principals.c.status == "active")).scalars())
@@ -118,15 +119,16 @@ def load_directory_entries(conn, org_id: str, version: int, principal_ids: set[s
 
 
 class TemplatePolicyRepository:
-    """PolicyRepository: org Template → policy sinh từ version hiện hành + member; org khác → fallback.
+    """PolicyRepository: policy sinh từ Template version hiện hành + member của org.
+
+    Org chưa có Template → `TemplateNotConfigured` (là `PolicyNotFound`): caller deny/fail closed.
 
     Mỗi lần gọi đọc lại version hiện hành và member (quyền đổi phải có hiệu lực ngay, run không
     pin quyền); chỉ cache Template đã parse theo (org, version) vì version bất biến.
     """
 
-    def __init__(self, engine: Engine, fallback: FilePolicyRepository | None = None) -> None:
+    def __init__(self, engine: Engine) -> None:
         self._engine = engine
-        self._fallback = fallback
         self._templates: dict[tuple[str, int], Template] = {}
         self._policies: dict[str, tuple[str, PolicyDocument]] = {}
 
@@ -138,9 +140,7 @@ class TemplatePolicyRepository:
         with self._engine.connect() as conn:
             pin = current_pin(conn, org_id)
             if pin is None:
-                if self._fallback is None:
-                    raise PolicyNotFound(f"không có policy cho org {org_id}")
-                return self._fallback.current_policy(org_id)
+                raise TemplateNotConfigured(org_id)
             members = load_members(conn, org_id, pin.version)
             key = source_digest(pin.digest, members)
             cached = self._policies.get(org_id)
@@ -155,11 +155,11 @@ class TemplatePolicyRepository:
         return policy
 
     def get_policy(self, org_id: str, policy_version: str) -> PolicyDocument | None:
-        """Như FilePolicyRepository: chỉ tra được version hiện hành."""
+        """Chỉ tra được version hiện hành; lịch sử policy chưa lưu (cần cho audit decision cũ)."""
         current = self.current_policy(org_id)
         return current if current.policy_version == policy_version else None
 
 
-def policy_repository(engine: Engine, policy_dir: Path) -> TemplatePolicyRepository:
-    """Repository dùng chung cho API/worker/routine theo quy tắc chuyển tiếp."""
-    return TemplatePolicyRepository(engine, FilePolicyRepository(policy_dir))
+def policy_repository(engine: Engine) -> TemplatePolicyRepository:
+    """Repository dùng chung cho API/worker/routine: chỉ policy sinh từ Template."""
+    return TemplatePolicyRepository(engine)

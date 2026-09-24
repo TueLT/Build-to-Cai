@@ -22,7 +22,6 @@ from persistence.schema import runs, principals
 
 from runtime_config import ConfigurationError, positive_number
 
-from agents.registry import FileAgentRegistry
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
@@ -35,7 +34,6 @@ from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from integrations.google_drive import drive_loader_from_env
-from integrations.legacy_sources import build_legacy_source_ports
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
@@ -82,15 +80,14 @@ def _required(name: str) -> str:
 
 @dataclass(frozen=True)
 class RunnerSettings:
+    # Chỉ cấp catalog model `models.json` (và pin embedding); agent/policy/nguồn lấy từ Template.
     config_dir: Path
-    policy_dir: Path
     org_id: str | None
     poll_seconds: float
     model_timeout_seconds: float
     max_output_tokens: int
     approval_ttl: timedelta
     outbox_batch_size: int
-    source_provider: str = "fixture"
     # Spec 009 §6: dispatch song song (CAI_DISPATCH_MAX_CONCURRENCY) và loop budget B4
     # (CAI_RUN_MAX_MODEL_STEPS: số lượt model/tool tối đa mỗi run).
     dispatch_max_concurrency: int = 4
@@ -98,20 +95,14 @@ class RunnerSettings:
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
-        config_dir = Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs"))
-        source_provider = os.environ.get("CAI_SOURCE_PROVIDER", "fixture")
-        if source_provider not in ("fixture", "google"):
-            raise MissingSetting("CAI_SOURCE_PROVIDER chỉ nhận 'fixture' hoặc 'google'")
         return cls(
-            config_dir=config_dir,
-            policy_dir=Path(os.environ.get("CAI_POLICY_DIR", config_dir / "policies")),
+            config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
             org_id=os.environ.get("CAI_ORG_ID") or None,
             poll_seconds=positive_number("CAI_WORKER_POLL_SECONDS"),
             model_timeout_seconds=positive_number("CAI_MODEL_TIMEOUT_SECONDS"),
             max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
             approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
-            source_provider=source_provider,
             dispatch_max_concurrency=dispatch_concurrency_from_env(),
             max_model_steps=positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16"),
         )
@@ -129,7 +120,7 @@ class ChildScopes:
 
 
 class CurrentToolAccess:
-    """Fixture adapter vẫn kiểm requester, agent và scope hiện hành trước trả dữ liệu."""
+    """Adapter nguồn kiểm requester, agent và scope hiện hành trước khi trả dữ liệu."""
     def __init__(self, services):
         self.services = services
 
@@ -150,18 +141,6 @@ class CurrentToolAccess:
             return False
 
 
-def build_source_ports(settings: RunnerSettings, engine, client, fixtures: Path, guard) -> tuple:
-    """Nguồn của org legacy theo CAI_SOURCE_PROVIDER (quy tắc chuyển tiếp tới Phase F).
-
-    Org dùng Template không đi qua đây: nguồn dựng từ binding của Template version run đã pin
-    (`TemplateSources`, Spec 009 §6). Xem `integrations.legacy_sources` cho hành vi legacy.
-    """
-    if settings.source_provider == "fixture":
-        return build_legacy_source_ports("fixture", fixtures, guard.permits)
-    return build_legacy_source_ports("google", fixtures, guard.permits, sheet_id=_required("CAI_GOOGLE_SHEET_ID"),
-                                     sheet_range=os.environ.get("CAI_GOOGLE_SHEET_RANGE"))
-
-
 def make_embedder(settings: RunnerSettings, client):
     """Embedder cho corpus indexed (lazy): chỉ đọc pin embedding khi có truy xuất indexed."""
     cache = []
@@ -180,13 +159,11 @@ def template_sources(engine, template, guard, embedder) -> TemplateSources:
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
-    # Org có Template: policy sinh từ Template version hiện hành; org khác: file policy (Spec 009).
-    policies = policy_repository(engine, settings.policy_dir)
+    # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
+    policies = policy_repository(engine)
     services = PlatformServices(engine, policies=policies)
     client = OpenAI(api_key=_required("OPENAI_API_KEY"))
-    fixtures = settings.config_dir / "fixtures"
     guard = CurrentToolAccess(services)
-    legacy_metrics, legacy_knowledge = build_source_ports(settings, engine, client, fixtures, guard)
     embedder = make_embedder(settings, client)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies))
     effect_catalog = PgEffectCatalog(engine)
@@ -197,35 +174,30 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
 
     def family(snapshot: RuntimeSnapshot):
         # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
+        # Nguồn từ binding của Template version đã pin, corpus full_context nạp đầu run, evidence
+        # rule của Template. Snapshot không pin Template (run cũ) không chạy tiếp được.
+        if snapshot.template is None:
+            raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
         model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
             request_timeout_seconds=snapshot.model_timeout_seconds)
-        # Org legacy: nguồn theo CAI_SOURCE_PROVIDER, luật T10. Org Template: nguồn từ binding của
-        # Template version đã pin, corpus full_context nạp đầu run, evidence rule của Template.
-        evidence_rules, context_loader, sources, investigate_gate = None, None, None, False
-        if snapshot.template is not None:
-            model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
-            with engine.connect() as conn:
-                template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
-            sources = template_sources(engine, template, guard, embedder)
-            model = CorpusContextModel(model, sources.corpus_options)
-            evidence_rules = evidence_rules_for(template)
-            context_loader = sources.context_loader()
-            investigate_gate = template.rules.investigate_gate
+        model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
+        with engine.connect() as conn:
+            template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
+        sources = template_sources(engine, template, guard, embedder)
+        model = CorpusContextModel(model, sources.corpus_options)
+        evidence_rules = evidence_rules_for(template)
+        context_loader = sources.context_loader()
+        investigate_gate = template.rules.investigate_gate
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
-
-        def metrics_for(config):
-            return sources.metrics_port() if sources is not None else legacy_metrics
-
-        def knowledge_for(config):
-            return sources.knowledge_port(config.agent_id) if sources is not None else legacy_knowledge
 
         specialists = {
             config.agent_id: build_specialist_graph(
                 model=model, checkpointer=checkpointer,
-                metrics=metrics_for(config) if "read_metrics" in effective_tools(config) else None,
-                knowledge=knowledge_for(config) if "retrieve_evidence" in effective_tools(config) else None,
+                metrics=sources.metrics_port() if "read_metrics" in effective_tools(config) else None,
+                knowledge=(sources.knowledge_port(config.agent_id)
+                           if "retrieve_evidence" in effective_tools(config) else None),
                 context_loader=context_loader, max_model_steps=steps)
             for config in registry.agents().values()
             if config.delegation_role == "specialist" and config.supervisor_agent_id is None
@@ -258,7 +230,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         return {**roots, **coordinators}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
-        # New request có thể dùng config mới; không tái sử dụng FileAgentRegistry cache cũ.
+        # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
         with engine.connect() as conn:
             org = conn.execute(select(principals.c.org_id).where(
                 principals.c.principal_id == agent_id, principals.c.kind == "agent",
@@ -268,7 +240,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             model_timeout_seconds=settings.model_timeout_seconds)
         coordinators = family(snapshot)
         if agent_id not in coordinators:
-            raise MissingSetting(f"agent {agent_id} không phải coordinator trong configs/agents")
+            raise MissingSetting(f"agent {agent_id} không có trong Template hiện hành của org")
         return coordinators[agent_id]
 
     def coordinator_for_run(run_id: str) -> Coordinator:
@@ -300,7 +272,7 @@ def main() -> None:
 
     engine = create_engine_from_env()
     dispatcher = OutboxDispatcher(engine)
-    routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine, settings.policy_dir)))
+    routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)

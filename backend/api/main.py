@@ -1,4 +1,4 @@
-"""API entrypoint. Route hero flow của /api/v1 đã nối persistence + policy.
+"""API entrypoint. Route của /api/v1 đã nối persistence + policy sinh từ Template.
 
 Authentication hiện là nhận diện tạm cho local (api/dev_identity.py) vì SSO còn chờ T05;
 create_app() từ chối khởi động nếu bật nhận diện tạm ngoài môi trường local/test."""

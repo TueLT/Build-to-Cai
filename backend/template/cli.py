@@ -1,7 +1,9 @@
 """Lệnh seed/export Template (Spec 009 §1).
 
-Từ root: `npm run template:seed -- <dir> --org <org_id> [--people <file>] [--force-new-version]`
+Từ root: `npm run template:seed -- <dir> --org <org_id> [--people <file>] [--force-new-version | --skip-existing]`
 và `npm run template:export -- --org <org_id> <dir>` (cần CAI_DATABASE_URL trong .env).
+`npm run template:seed-samples` seed `_sample` + `_sample_b` với people file local, bỏ qua org đã
+có Template (`--skip-existing`: DB là nguồn sự thật, không ghi đè bản đã sửa qua editor).
 Trực tiếp: `uv run --directory backend python -m template.cli seed ...`.
 
 People file lấy từ `--people`, không có thì từ env CAI_PEOPLE_FILE (môi trường thật để file ngoài
@@ -44,6 +46,11 @@ def _seed(args) -> int:
         result = TemplateStore(engine).seed(
             template, profiles, created_by=args.actor, force_new_version=args.force_new_version
         )
+    except TemplateAlreadySeeded as exc:
+        if not args.skip_existing:
+            raise
+        print(f"Bỏ qua {template.template_id}: {exc}")
+        return 0
     finally:
         engine.dispose()
     print(f"Đã seed {result.template_id} vào org {result.org_id}: version {result.version}, "
@@ -71,7 +78,10 @@ def main(argv: list[str] | None = None) -> int:
     seed.add_argument("directory")
     seed.add_argument("--org", required=True)
     seed.add_argument("--people")
-    seed.add_argument("--force-new-version", action="store_true")
+    mode = seed.add_mutually_exclusive_group()
+    mode.add_argument("--force-new-version", action="store_true")
+    mode.add_argument("--skip-existing", action="store_true",
+                      help="org đã có Template thì bỏ qua (exit 0), không tạo version mới")
     seed.add_argument("--actor", default="template-cli", help="ghi vào template_versions.created_by")
     export = commands.add_parser("export", help="ghi version hiện hành ra thư mục rỗng")
     export.add_argument("--org", required=True)

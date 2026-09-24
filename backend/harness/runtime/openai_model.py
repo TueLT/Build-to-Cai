@@ -12,7 +12,7 @@ from typing import Any, Literal, Protocol
 from openai import OpenAI
 from pydantic import BaseModel, ConfigDict
 
-from agents.registry import FileAgentRegistry
+from agents.registry import AgentRegistry
 from agents.catalog import effective_tools
 from harness.runtime.types import (
     OUTCOME_ADAPTER,
@@ -141,7 +141,7 @@ class OpenAIModelPort:
     def __init__(
         self,
         client: OpenAI,
-        registry: FileAgentRegistry,
+        registry: AgentRegistry,
         *,
         max_output_tokens: int,
         request_timeout_seconds: float,
@@ -234,11 +234,11 @@ def _context_payload(context: ModelContext) -> str:
     body = context.model_dump(mode="json")
     body.pop("scope_ref", None)  # scope là chuyện của policy, model không cần biết
     if not body.get("members"):
-        body.pop("members", None)  # org legacy không có danh bạ; giữ payload như trước
+        body.pop("members", None)  # không có member liên quan: không gửi field rỗng
     if not body.get("effects"):
-        body.pop("effects", None)  # org legacy / agent không bind effect
+        body.pop("effects", None)  # agent không bind effect
     if not body.get("corpora"):
-        body.pop("corpora", None)  # org legacy / agent không có corpus indexed được phép
+        body.pop("corpora", None)  # agent không có corpus indexed được phép
     return json.dumps(body, ensure_ascii=False)
 
 

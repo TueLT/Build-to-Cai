@@ -20,9 +20,9 @@ def test_nested_citation_current_source_access_stops_effect(monkeypatch, kind, d
         observations=[Observation(statement='Fixture', source_refs=['nested-source'])] if kind == 'observation' else [],
         hypotheses=[Hypothesis(statement='Fixture', basis='Fixture', needs_verification='Fixture', source_refs=['nested-source'])] if kind == 'hypothesis' else [],
         source_refs=[])
-    proposal = ProposalRecord(org_id='org', proposal_id='p', revision=1, status='approved', action='create_hr_handoff',
+    proposal = ProposalRecord(org_id='org', proposal_id='p', revision=1, status='approved', action='assign_task',
         recipient_ref='hr', approver_ref='ops', payload_ref='payload', expires_at=datetime.now(UTC)+timedelta(hours=1), version=0,
-        content_digest=proposal_content_digest(action='create_hr_handoff', recipient_ref='hr', canonical_payload=payload.model_dump(mode='json')))
+        content_digest=proposal_content_digest(action='assign_task', recipient_ref='hr', canonical_payload=payload.model_dump(mode='json')))
     caller = ExecutionContext(context_id='c', org_id='org', initiator_user_id='ops', actor_agent_id='agent',
         actor_chain=('agent',), run_id='run', execution_scope_ref='scope')
     hr = ExecutionContext(context_id='hr', org_id='org', initiator_user_id='hr')
@@ -35,7 +35,7 @@ def test_nested_citation_current_source_access_stops_effect(monkeypatch, kind, d
     monkeypatch.setattr('persistence.effect_gates.PolicyEvaluator', lambda *args: None)
     gate = PolicyEffectGates(None, resolver=resolver, policies=SimpleNamespace(current_policy=lambda _: None),
         approvals=SimpleNamespace(get_proposal=lambda *args: proposal, load_approved_payload=lambda *args: payload.model_dump(mode='json')))
-    request = EffectRequest(effect_key='effect', effect_type='create_hr_handoff', proposal_id='p', proposal_revision=1, run_id='run', recipient_ref='hr', source_task_id=None, payload=payload)
+    request = EffectRequest(effect_key='effect', effect_type='assign_task', proposal_id='p', proposal_revision=1, run_id='run', recipient_ref='hr', source_task_id=None, payload=payload)
     verdict = gate(None, EffectContext('org', 'ops', request))
     assert not verdict.passed and verdict.status == 'waiting_access'
     assert (denied_principal, Action.SOURCE_READ, 'nested-source') in checked

@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serializer
 
-from agents.registry import AgentConfig, FileAgentRegistry, ModelBinding, UnknownAgent, UnknownModelRef
+from agents.registry import AgentConfig, AgentRegistry, ModelBinding, UnknownAgent, UnknownModelRef
 from domain.canonical import canonical_json
 
 
@@ -26,7 +26,8 @@ class RuntimeSnapshot(BaseModel):
     max_output_tokens: int = Field(gt=0)
     model_timeout_seconds: float = Field(gt=0)
     skills: dict[str, str] = Field(default_factory=dict)
-    # Chỉ org dùng Template; snapshot legacy không có field này nên digest cũ giữ nguyên.
+    # Template version run pin. Runtime từ chối snapshot thiếu field này (run tạo trước khi có
+    # Template phải tạo request mới); field vẫn optional để đọc được và báo lỗi rõ ràng.
     template: TemplatePin | None = None
 
     @model_serializer(mode="wrap")
@@ -58,7 +59,7 @@ class RuntimeSnapshot(BaseModel):
         return hashlib.sha256(canonical_json(self.model_dump(mode="json")).encode()).hexdigest()
 
     @classmethod
-    def capture(cls, registry: FileAgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
+    def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
         extra = {"skills": registry.skill_instructions()} if hasattr(registry, "skill_instructions") else {}
         pin = getattr(registry, "template_pin", None)

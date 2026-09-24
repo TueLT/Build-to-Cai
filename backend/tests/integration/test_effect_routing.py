@@ -61,7 +61,7 @@ def api(engine, monkeypatch, tmp_path):
     monkeypatch.setenv("CAI_ENV", "test")
     monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
-    services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
+    services = PlatformServices(engine, policies=policy_repository(engine))
     app = create_app()
     app.state.services = services
     with TestClient(app) as client:
@@ -71,7 +71,7 @@ def api(engine, monkeypatch, tmp_path):
 
 
 def worker_for(engine, cp, org_id):
-    settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", org_id, .1, 10, 1000, timedelta(hours=1), 100)
+    settings = runner.RunnerSettings(CONFIG, org_id, .1, 10, 1000, timedelta(hours=1), 100)
     return runner.build_worker(engine, cp, settings)
 
 
@@ -107,7 +107,7 @@ def test_resolve_candidates_uses_current_available_members(engine):
         assert [c.principal_id for c in resolve_candidates(conn, "org-sample", "reviewer")] == [REVIEWER]
         assert [c.principal_id for c in resolve_candidates(conn, "org-sample", "ops-manager")] == [MANAGER]
         assert resolve_candidates(conn, "org-sample", "ghost-role") == []
-        assert resolve_candidates(conn, "org-cai-demo", "reviewer") == []  # org legacy không có Template
+        assert resolve_candidates(conn, "org-without-template", "reviewer") == []  # org chưa có Template
     set_availability(engine, "org-sample", REVIEWER, "unavailable")
     with engine.connect() as conn:
         assert resolve_candidates(conn, "org-sample", "reviewer") == []

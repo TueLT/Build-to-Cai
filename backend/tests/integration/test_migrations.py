@@ -38,7 +38,7 @@ def test_decisions_are_append_only(engine):
             text(
                 "INSERT INTO proposals (proposal_id, revision, org_id, run_id, action, recipient_ref, approver_ref,"
                 " payload_ref, payload, content_digest, expires_at)"
-                " VALUES ('p-ao', 1, 'org-ao', 'run-ao', 'create_hr_handoff', 'hr', 'ops', 'p-ao/r1', '{}', 'd',"
+                " VALUES ('p-ao', 1, 'org-ao', 'run-ao', 'assign_task', 'hr', 'ops', 'p-ao/r1', '{}', 'd',"
                 " now() + interval '1 hour')"
             )
         )

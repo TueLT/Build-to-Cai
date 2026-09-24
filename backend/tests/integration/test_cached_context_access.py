@@ -7,7 +7,7 @@ import pytest
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.types import (FinalOutcome, ModelContext, MetricsResult, MetricWindow,
     KnowledgeResult, Evidence, HistoryMessage)
-from integrations.fixtures import _source_ref
+from integrations.file_source import file_source_ref
 from test_basic_chat import chat, ScriptedModel
 
 
@@ -35,11 +35,11 @@ def test_recheck_cached_data_before_model(chat, kind, revoked):
         run = worker.poll_once()
     from persistence.harness_stores import PgRunStore
     run = PgRunStore(chat.engine).get(run.run_id)
-    ref = _source_ref(source, {"secret":"RESTRICTED_CONTEXT"}, version="v1")
+    ref = file_source_ref(source, json.dumps({"secret":"RESTRICTED_CONTEXT"}), version="v1")
     inputs = {}
     if kind == "metrics":
         inputs["metrics_results"] = [MetricsResult(status="ok", metric_id="metric",
-            window=MetricWindow(start="2026-09-01", end="2026-09-02"), region_ids=[],
+            window=MetricWindow(start="2026-09-01", end="2026-09-02"), dimensions={},
             unit="count", formula_ref="formula", source_refs=[ref], value=12)]
     elif kind == "history":
         inputs["history"] = [HistoryMessage(author_ref=chat.agent, text="RESTRICTED_CONTEXT", source_refs=[ref])]

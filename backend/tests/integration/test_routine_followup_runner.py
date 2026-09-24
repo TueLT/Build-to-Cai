@@ -171,8 +171,8 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
             assert summary["chunks"] >= 4 and summary["org_id"] == org
     monkeypatch.setattr(runner, "OpenAIModelPort", lambda *args, **kwargs: case)
     monkeypatch.setattr(runner, "make_embedder", lambda settings, client: (lambda: embedder))
-    services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
-    settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", org, .1, 10, 1000, timedelta(hours=1), 100)
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    settings = runner.RunnerSettings(CONFIG, org, .1, 10, 1000, timedelta(hours=1), 100)
     app = create_app()
     app.state.services = services
 

@@ -66,14 +66,14 @@ def run_id(engine, org, people):
 def make_proposal(store, org, run_id, people, revision=1, payload=None):
     body = (payload or PAYLOAD).model_dump(mode="json")
     digest = proposal_content_digest(
-        action="create_hr_handoff", recipient_ref=people["hr"], canonical_payload=body
+        action="assign_task", recipient_ref=people["hr"], canonical_payload=body
     )
     return store.create_proposal(
         org_id=org,
         proposal_id=f"{run_id}:proposal",
         revision=revision,
         run_id=run_id,
-        action="create_hr_handoff",
+        action="assign_task",
         recipient_ref=people["hr"],
         approver_ref=people["ops"],
         payload=body,
@@ -116,8 +116,8 @@ def test_new_revision_supersedes_pending_one(engine, org, run_id, people):
 
 def effect_request(run_id, people):
     return EffectRequest(
-        effect_key=f"{run_id}:proposal:r1:create_hr_handoff",
-        effect_type="create_hr_handoff",
+        effect_key=f"{run_id}:proposal:r1:assign_task",
+        effect_type="assign_task",
         proposal_id=f"{run_id}:proposal",
         proposal_revision=1,
         run_id=run_id,

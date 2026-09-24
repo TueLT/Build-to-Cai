@@ -3,7 +3,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from agents.registry import FileAgentRegistry
+from agents.registry import AgentConfig, AgentRegistry
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 
 
@@ -16,7 +16,9 @@ def write_config(path, *, instruction="original", model="old-model", delegates=(
 
 
 def capture(path, tokens=100):
-    return RuntimeSnapshot.capture(FileAgentRegistry(path / "agents", path / "models.json"),
+    # Nguồn cấu hình (Template/editor) đọc lại mỗi lần capture; snapshot phải độc lập với nguồn.
+    agent = AgentConfig.model_validate(json.loads((path / "agents" / "agent.json").read_text(encoding="utf-8")))
+    return RuntimeSnapshot.capture(AgentRegistry(path / "models.json", {agent.agent_id: agent}),
         max_output_tokens=tokens, model_timeout_seconds=10)
 
 

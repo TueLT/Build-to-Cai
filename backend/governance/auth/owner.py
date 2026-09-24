@@ -9,7 +9,8 @@ rule được vật chất hóa thành grant theo principal lúc load policy (S8
 nghĩa khớp chính xác, fail-closed. Membership của record (created_by, approver_ref, recipient...)
 vẫn do PlatformServices kiểm; grant này không mở item của người khác.
 
-Chỉ áp dụng cho org dùng Template; org legacy vẫn khai grant self trong file policy.
+Áp dụng cho mọi policy sinh từ Template (`template.policy`); policy viết tay (chỉ dùng trong test)
+phải tự khai grant self nếu cần.
 `task.read` xét resource_id = assignee_ref, và thêm resource_id = requester khi viewer là requester
 của task (`PlatformServices._task_read_resources`); grant owner vì vậy chỉ mở task giao cho hoặc do
 chính principal yêu cầu. Membership (requester/assignee) vẫn kiểm từ record.

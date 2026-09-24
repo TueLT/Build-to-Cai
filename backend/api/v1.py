@@ -1,6 +1,6 @@
 """Router /api/v1 theo Spec 004 §2 và Spec 007 §3.
 
-Nhóm route của hero flow đã nối persistence + policy; các route còn lại vẫn trả 501
+Nhóm route của platform đã nối persistence + policy; các route còn lại vẫn trả 501
 `not_implemented` và không trả dữ liệu giả. Danh tính đến từ dependency `verified_user_id`
 (hiện là nhận diện tạm cho local, xem api/dev_identity.py).
 """
@@ -22,7 +22,10 @@ from api.errors import (
     forbidden,
     invalid_cursor,
     not_found,
+    template_not_configured,
 )
+from governance.auth.repository import PolicyNotFound
+from template.errors import TemplateNotConfigured
 from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
 from runtime_config import ConfigurationError
 from api.errors import unavailable
@@ -633,6 +636,11 @@ async def _invalid_limit_handler(request: Request, exc: Exception) -> JSONRespon
     return await api_error_handler(request, ApiError(422, "invalid_limit", str(exc)))
 
 
+async def _policy_not_found_handler(request: Request, exc: Exception) -> JSONResponse:
+    message = str(exc) if isinstance(exc, TemplateNotConfigured) else "Org chưa có Template hiện hành."
+    return await api_error_handler(request, template_not_configured(message))
+
+
 async def _configuration_handler(request: Request, exc: Exception) -> JSONResponse:
     return await api_error_handler(request, unavailable(str(exc)))
 
@@ -648,3 +656,4 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(InvalidCursor, _invalid_cursor_handler)
     app.add_exception_handler(InvalidLimit, _invalid_limit_handler)
     app.add_exception_handler(ConfigurationError, _configuration_handler)
+    app.add_exception_handler(PolicyNotFound, _policy_not_found_handler)

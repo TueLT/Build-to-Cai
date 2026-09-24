@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from domain.payload_schema import validate_instance
-from harness.runtime.legacy_effect import LEGACY_EFFECT_TYPE
 from harness.runtime.messages import platform_message
 from harness.runtime.types import EffectPayload, ProposalDraft
 
@@ -55,7 +54,7 @@ class EffectCheck:
 
 
 class EffectCatalogPort(Protocol):
-    """None nghĩa là org legacy (không có Template): chỉ nhận alias legacy."""
+    """Catalog effect theo Template version run đã pin; None = không có catalog (fail closed)."""
 
     def view(self, run_id: str, agent_id: str) -> EffectCatalogView | None: ...
 
@@ -80,9 +79,8 @@ def check_effect_proposal(
     history: Iterable[Mapping[str, Any]] = (),
 ) -> EffectCheck:
     if view is None:
-        if draft.action != LEGACY_EFFECT_TYPE:
-            return EffectCheck("repair", f"action '{draft.action}' không được hỗ trợ")
-        return EffectCheck("ok")
+        # Không có catalog (run không pin Template): không đề xuất được effect nào.
+        return EffectCheck("repair", f"effect_type '{draft.action}' không có catalog effect để kiểm")
     if draft.action not in view.known_effect_types:
         return EffectCheck("repair", f"effect_type '{draft.action}' không có trong catalog effect của Template")
     spec = view.effects.get(draft.action)

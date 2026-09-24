@@ -126,11 +126,11 @@ def test_template_trigger_publishes_alert_with_sources_from_tool_binding(engine,
     creator, outsider = "user-sample-manager", "user-sample-director"
     model = TriggerModel()
     monkeypatch.setattr(runner, "OpenAIModelPort", lambda *args, **kwargs: model)
-    services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
+    services = PlatformServices(engine, policies=policy_repository(engine))
     app = create_app()
     app.state.services = services
     routine_id = routine_id_for(org, "daily-stock-review")
-    settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", org, .1, 10, 1000, timedelta(hours=1), 100)
+    settings = runner.RunnerSettings(CONFIG, org, .1, 10, 1000, timedelta(hours=1), 100)
 
     def headers(user=creator):
         return {"X-Dev-User": user, "Idempotency-Key": uuid.uuid4().hex}

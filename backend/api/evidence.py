@@ -1,6 +1,4 @@
 """Đọc task payload/evidence được phép, không nhận file path hoặc proxy URL tùy ý."""
-import os
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -36,8 +34,7 @@ class SourceContentView(ContractModel):
 
 
 def evidence_service(services):
-    directory = Path(os.environ.get('CAI_CONFIG_DIR', Path(__file__).resolve().parents[2] / 'configs'))
-    return EvidenceServices(services, fixture_dir=directory / 'fixtures')
+    return EvidenceServices(services)
 
 
 @router.get('/tasks/{task_id}/detail', response_model=TaskDetailView, responses=READ_ERRORS, operation_id='get_task_detail')

@@ -52,8 +52,8 @@ class PgHumanAssignmentPort:
             except MissingRunConfiguration as exc:
                 raise InvalidRunState("run thiếu cấu hình đã pin; không giao việc cho người") from exc
             pin = current_pin(conn, parent.org_id)
-            if template is None or pin is None:
-                raise InvalidRunState("org chưa dùng Template: chưa hỗ trợ giao việc cho người")
+            if pin is None:
+                raise InvalidRunState("org không còn Template hiện hành: không giao việc cho người")
             # Member hiện hành (cùng nguồn với routing effect): role, tuyến báo cáo, khả dụng.
             profiles = conn.execute(
                 select(member_profiles.c.principal_id, member_profiles.c.reports_to_principal_id,

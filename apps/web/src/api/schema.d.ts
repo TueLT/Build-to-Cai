@@ -638,7 +638,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "submitted" | "cancelled_by_requester" | "not_approved";
+      reason: "submitted" | "cancelled_by_requester" | "not_approved" | "parent_run_ended";
       /**
        * Refs
        * @default []

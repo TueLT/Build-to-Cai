@@ -9,7 +9,6 @@ import pytest
 import test_harness_topology as topo
 from domain.payload_schema import schema_issues, validate_instance
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec, check_effect_proposal
-from harness.runtime.legacy_effect import LEGACY_EFFECT_TYPE
 from harness.runtime.types import DecisionInput, EffectPayload, HumanRequestOutcome, ProposalDraft
 
 SCHEMA = {
@@ -77,15 +76,15 @@ def test_validate_instance(instance, expected):
 # --- check_effect_proposal ---
 
 
-def test_legacy_org_accepts_only_the_legacy_alias():
-    assert check_effect_proposal(draft(action=LEGACY_EFFECT_TYPE), None).kind == "ok"
-    assert check_effect_proposal(draft(action=LEGACY_EFFECT_TYPE), None).candidates == ()
+def test_without_catalog_every_proposal_is_refused():
+    # Run không pin Template: không có catalog, không effect nào hợp lệ (fail closed).
     assert check_effect_proposal(draft(), None).kind == "repair"
+    assert check_effect_proposal(draft(action="create_task"), None).kind == "repair"
 
 
 @pytest.mark.parametrize(("proposal", "catalog", "message"), [
     (draft(action="ghost_effect"), view(), "không có trong catalog effect"),
-    (draft(action=LEGACY_EFFECT_TYPE), view(), "không có trong catalog effect"),
+    (draft(action="create_task"), view(), "không có trong catalog effect"),
     (draft(action="other_effect"), view(), "agent không được bind effect 'other_effect'"),
     (draft(), view(bound=False), "agent không được bind effect 'assign_task'"),
     (draft(priority="gap"), view(), "payload không hợp lệ theo payload_schema: field 'priority'"),
@@ -163,7 +162,7 @@ def test_graph_asks_requester_then_records_candidates_on_proposal():
 
 def test_graph_rejects_proposal_outside_catalog_after_one_repair():
     catalog = Catalog(view(requester=topo.FIXTURE_INITIATOR))
-    bad = propose(action=LEGACY_EFFECT_TYPE, recipient="user-a")
+    bad = propose(action="create_task", recipient="user-a")
     h = topo.make_harness({(topo.COORDINATOR, "synthesize"): bad, (topo.COORDINATOR, "repair"): bad},
                           effect_catalog=catalog)
     failed = topo.run_to_approval(h)

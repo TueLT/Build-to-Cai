@@ -1,6 +1,6 @@
 """Source registry dựng từ binding của một Template version (Spec 009 §6, §7).
 
-Thay cho việc đọc cứng file fixture: mọi nguồn của org dùng Template đi qua đây.
+Mọi nguồn dữ liệu của run (số liệu, corpus, source viewer) đi qua đây, không đọc cứng file nào.
 
 | Resource policy       | Source ID     | Binding                                   | Adapter                     |
 | --------------------- | ------------- | ----------------------------------------- | --------------------------- |
@@ -8,8 +8,7 @@ Thay cho việc đọc cứng file fixture: mọi nguồn của org dùng Templa
 | `corpus:<corpus_id>`  | `<corpus_id>` | `corpora.yaml` (fixture_file/google_drive)| router theo chiến lược      |
 
 `read_source(id, hash)` phục vụ source viewer (`GET /sources/{id}`): chỉ tra ID có trong binding,
-không nhận đường dẫn; hash lệch nội dung hiện tại thì báo đổi phiên bản. Org legacy (chưa có
-Template) dùng `integrations.legacy_sources`.
+không nhận đường dẫn; hash lệch nội dung hiện tại thì báo đổi phiên bản.
 """
 
 import json

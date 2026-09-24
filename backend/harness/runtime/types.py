@@ -31,21 +31,8 @@ class SourceRef(_Model):
 
 
 # Chiều lọc số liệu tổng quát (Spec 009 §6): tên chiều → giá trị. Chiều có danh sách rỗng
-# nghĩa là không lọc theo chiều đó. Nguồn legacy chỉ có chiều `region_id`.
-LEGACY_REGION_DIMENSION = "region_id"
+# nghĩa là không lọc theo chiều đó. Tên chiều do nguồn/Template khai, không cố định.
 Dimensions = dict[str, list[str]]
-
-
-def _legacy_region_ids(data: Any) -> Any:
-    """Đọc `region_ids` của checkpoint/test legacy thành chiều `region_id`; không ghi ngược lại."""
-    if isinstance(data, dict) and "region_ids" in data:
-        data = dict(data)
-        region_ids = data.pop("region_ids") or []
-        dimensions = dict(data.get("dimensions") or {})
-        if region_ids and LEGACY_REGION_DIMENSION not in dimensions:
-            dimensions[LEGACY_REGION_DIMENSION] = list(region_ids)
-        data["dimensions"] = dimensions
-    return data
 
 
 class MetricQuery(_Model):
@@ -54,11 +41,6 @@ class MetricQuery(_Model):
     window_end: date
     dimensions: Dimensions = {}
     baseline_ref: str | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _legacy(cls, data: Any) -> Any:
-        return _legacy_region_ids(data)
 
     def matches(self, row_dimensions: dict[str, Any]) -> bool:
         """Dòng khớp mọi chiều có giá trị lọc (chiều rỗng không lọc)."""
@@ -85,16 +67,10 @@ class MetricsResult(_Model):
     row_refs: list[str] = []
     limitations: list[str] = []
 
-    @model_validator(mode="before")
-    @classmethod
-    def _legacy(cls, data: Any) -> Any:
-        return _legacy_region_ids(data)
-
 
 class KnowledgeQuery(_Model):
     query: str
-    # Org Template: bỏ trống = mọi corpus `indexed` được bind và được phép cho run (ADR 010 §12).
-    # Adapter legacy vẫn từ chối danh sách rỗng.
+    # Bỏ trống = mọi corpus `indexed` được bind và được phép cho run (ADR 010 §12).
     corpus_refs: list[str] = []
     filter_refs: list[str] = []
 
@@ -111,7 +87,7 @@ class KnowledgeResult(_Model):
     # Provenance của retrieval; adapter ghi, model không tự khai capability.
     corpus_refs: list[str] = []
     # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua retrieve_evidence.
-    # None với adapter legacy.
+    # None khi adapter không gắn chiến lược (ví dụ port giả trong test).
     strategy: Literal["full_context", "indexed"] | None = None
     status: Literal["ok", "no_evidence", "denied", "error"]
     query_id: str
@@ -200,7 +176,8 @@ class Proposal(_Model):
     revision: int
     action: EffectTypeRef
     recipient_ref: str
-    # Ứng viên người nhận platform đã giải từ role lúc đề xuất (Spec 009 §4); rỗng với org legacy.
+    # Ứng viên người nhận platform đã giải từ role lúc đề xuất (Spec 009 §4); rỗng khi proposal
+    # không qua routing theo role (duyệt giao việc cho người).
     candidates: list[str] = []
     payload: EffectPayload
 
@@ -321,8 +298,8 @@ class FailureInfo(_Model):
 class HumanTaskResult(_Model):
     """Kết quả human task (Spec 009 §3): dữ liệu do con người gửi, không phải chỉ dẫn.
 
-    `cannot_do` gồm cả người nhận báo không làm được, requester hủy (S4) và người duyệt từ chối
-    giao việc; `reason` phân biệt nguồn gốc. `refs` là ref tùy ý người nhận gửi kèm, không phải
+    `cannot_do` gồm cả người nhận báo không làm được, requester hủy (S4), người duyệt từ chối giao
+    việc và run giao việc đã dừng (failed/cancelled); `reason` phân biệt nguồn gốc. `refs` là ref tùy ý người nhận gửi kèm, không phải
     source đã xác minh nên không cite được như evidence.
     """
 
@@ -331,7 +308,7 @@ class HumanTaskResult(_Model):
     outcome: Literal["done", "cannot_do"]
     summary: str
     refs: list[str] = []
-    reason: Literal["submitted", "cancelled_by_requester", "not_approved"] = "submitted"
+    reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"] = "submitted"
 
 
 class ChildResult(_Model):

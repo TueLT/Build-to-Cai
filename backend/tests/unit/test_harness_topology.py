@@ -1,7 +1,9 @@
-"""Topology harness GSM tuần 1 với port giả.
+"""Topology harness (coordinator + 2 specialist) với port giả.
 
 Mọi Fake*/FIXTURE_* dưới đây là MOCK cho unit test: số trung tính, không phải
-metric/dataset/prompt đã duyệt, không chứng minh SharePoint/KB/OpenAI thật.
+metric/dataset/prompt đã duyệt, không chứng minh nguồn/KB/OpenAI thật. Catalog effect giả
+`FIXTURE_CATALOG` đóng vai Template version run đã pin (effect `assign_task`, một ứng viên).
+Luật evidence theo Template được test ở `test_evidence_rules`.
 """
 
 from dataclasses import dataclass, field
@@ -13,6 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, thread_config
+from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.coordination.orchestrator import (
     AssignmentRecord,
     Coordinator,
@@ -74,7 +77,7 @@ FIXTURE_METRICS_RESULT = MetricsResult(
     status="ok",
     metric_id="FIXTURE_metric_a",
     window=MetricWindow(start=date(2000, 1, 1), end=date(2000, 1, 7)),
-    region_ids=["FIXTURE_region"],
+    dimensions={"FIXTURE_dimension": ["FIXTURE_value"]},
     value=100.0,
     baseline_value=120.0,
     delta=-20.0,
@@ -111,10 +114,29 @@ FIXTURE_OBSERVATION = Observation(
 )
 
 
-def fixture_proposal(title: str = "FIXTURE handoff", observations: list[Observation] | None = None) -> ProposalDraft:
+FIXTURE_EFFECT = "assign_task"
+FIXTURE_RECIPIENT = "FIXTURE_recipient"
+
+
+class StaticEffectCatalog:
+    """EffectCatalogPort giả: coordinator được bind `assign_task` tới một ứng viên duy nhất."""
+
+    def view(self, run_id: str, agent_id: str) -> EffectCatalogView:
+        spec = EffectSpec(effect_type=FIXTURE_EFFECT, recipient_role="FIXTURE_role", payload_schema={})
+        return EffectCatalogView(
+            requester_id=FIXTURE_INITIATOR, known_effect_types=frozenset({FIXTURE_EFFECT}),
+            effects={FIXTURE_EFFECT: spec},
+            candidates={FIXTURE_EFFECT: (Candidate(FIXTURE_RECIPIENT, "FIXTURE người nhận"),)},
+        )
+
+
+FIXTURE_CATALOG = StaticEffectCatalog()
+
+
+def fixture_proposal(title: str = "FIXTURE effect", observations: list[Observation] | None = None) -> ProposalDraft:
     return ProposalDraft(
-        action="create_hr_handoff",
-        recipient_ref="FIXTURE_hr_lead",
+        action=FIXTURE_EFFECT,
+        recipient_ref=FIXTURE_RECIPIENT,
         payload=EffectPayload(
             title=title,
             summary="FIXTURE summary (mock)",
@@ -132,7 +154,7 @@ def fixture_report(observations: list[Observation] | None = None) -> Report:
         observations=[FIXTURE_OBSERVATION] if observations is None else observations,
         hypotheses=[FIXTURE_FLOOD_HYPOTHESIS],
         limitations=["FIXTURE: chưa có evidence nhân quả"],
-        recommended_action="FIXTURE: chuyển HR",
+        recommended_action="FIXTURE: giao việc rà soát",
         source_refs=[FIXTURE_METRIC_SOURCE.source_id, FIXTURE_KB_SOURCE.source_id],
     )
 
@@ -188,9 +210,9 @@ class FakeEffectPort:
         if request.effect_key not in self.committed:
             self.committed[request.effect_key] = EffectReceipt(
                 effect_key=request.effect_key,
-                effect_id=f"FIXTURE_handoff_{len(self.committed) + 1}",
+                effect_id=f"FIXTURE_effect_{len(self.committed) + 1}",
                 status="succeeded",
-                task_ref=f"FIXTURE_hr_task_{len(self.committed) + 1}",
+                task_ref=f"FIXTURE_task_{len(self.committed) + 1}",
             )
             if self.crash_after_commit:
                 self.crash_after_commit = False
@@ -290,7 +312,7 @@ def revise_with_feedback(ctx: ModelContext):
     return HumanRequestOutcome(
         wait_reason="approval",
         report=fixture_report(),
-        proposal=fixture_proposal(title=f"FIXTURE handoff revised: {ctx.feedback}"),
+        proposal=fixture_proposal(title=f"FIXTURE effect revised: {ctx.feedback}"),
     )
 
 
@@ -302,7 +324,7 @@ def sharepoint_act(ctx: ModelContext):
                 metric_id="FIXTURE_metric_a",
                 window_start=date(2000, 1, 1),
                 window_end=date(2000, 1, 7),
-                region_ids=["FIXTURE_region"],
+                dimensions={"FIXTURE_dimension": ["FIXTURE_value"]},
             ),
         )
     return FinalOutcome(summary="FIXTURE metrics done")
@@ -340,7 +362,7 @@ def make_harness(
     proposals: Any = None,
     child_scopes: Any = None,
     new_id: Callable[[str], str] | None = None,
-    effect_catalog: Any = None,
+    effect_catalog: Any = FIXTURE_CATALOG,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
@@ -533,7 +555,7 @@ def test_revise_creates_new_revision_and_old_approval_is_not_applied():
     )
     assert revised.status == "waiting_human"
     assert revised.proposal["revision"] == 2
-    assert revised.proposal["payload"]["title"] == "FIXTURE handoff revised: FIXTURE sửa tiêu đề"
+    assert revised.proposal["payload"]["title"] == "FIXTURE effect revised: FIXTURE sửa tiêu đề"
     assert revised.proposal["proposal_id"] == parent.proposal["proposal_id"]
 
     with pytest.raises(StaleProposalRevision):
@@ -543,7 +565,7 @@ def test_revise_creates_new_revision_and_old_approval_is_not_applied():
     done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=2))
     assert done.status == "succeeded"
     assert [c.proposal_revision for c in h.effect.calls] == [2]
-    assert h.effect.calls[0].payload.title.startswith("FIXTURE handoff revised")
+    assert h.effect.calls[0].payload.title.startswith("FIXTURE effect revised")
     assert ":r2:" in h.effect.calls[0].effect_key
 
 
@@ -645,68 +667,3 @@ def test_unsupported_claim_repaired_once_then_recorded():
     assert state["proposal"]["revision"] == 1
     assert [o["statement"] for o in state["proposal"]["payload"]["observations"]] == [FIXTURE_OBSERVATION.statement]
     assert h.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]
-
-
-@pytest.mark.parametrize("status", ["no_data", "denied", "error"])
-def test_t10_missing_metrics_never_records_approval_or_handoff(status):
-    h = make_harness()
-    result = FIXTURE_METRICS_RESULT.model_copy(update={"status": status, "value": None})
-
-    class MissingMetrics:
-        def read_metrics(self, query, *, scope_ref):
-            return result
-
-    h.specialist_graphs[SHAREPOINT] = build_specialist_graph(
-        model=h.model, checkpointer=h.checkpointer, metrics=MissingMetrics()
-    )
-    h.coordinator._specialists[SHAREPOINT] = h.specialist_graphs[SHAREPOINT]
-    parent = run_to_approval(h)
-    if status == "denied":
-        # Access wait trên main giữ child chờ human, không biến deny thành kết thúc thành công.
-        assert parent.status == "waiting_children"
-        child = next(h.runs.get(a.child_run_id) for a in h.assignments.list_for_parent(parent.run_id)
-                     if a.target_agent_id == SHAREPOINT)
-        assert child.status == "waiting_human" and child.wait_reason == "access"
-        assert parent.proposal is None and not h.effect.calls
-        return
-    assert parent.status == "succeeded"
-    assert parent.proposal is None and h.effect.calls == []
-    assert parent.output["effect"] == "not_applied"
-    assert parent.output["report"]["limitations"]
-    assert not h.coordinator_graph.get_state(thread_config(parent.run_id)).interrupts
-
-
-def test_t10_no_metrics_tool_call_cannot_request_hr_approval():
-    h = make_harness({(SHAREPOINT, "act"): lambda _: FinalOutcome(summary="no metrics")})
-    parent = run_to_approval(h)
-    assert parent.status == "succeeded" and parent.proposal is None
-    assert parent.output["effect"] == "not_applied" and not h.effect.calls
-
-
-def test_t10_missing_kb_is_recorded_in_payload_before_approval():
-    h = make_harness({
-        (KB, "act"): lambda _: FinalOutcome(summary="no evidence"),
-        (COORDINATOR, "synthesize"): lambda _: HumanRequestOutcome(
-            wait_reason="approval", proposal=fixture_proposal(),
-            report=fixture_report().model_copy(update={"source_refs": [FIXTURE_METRIC_SOURCE.source_id]})),
-    })
-    parent = run_to_approval(h)
-    assert parent.status == "waiting_human"
-    assert any("Thiếu evidence từ KB" in item for item in parent.proposal["payload"]["limitations"])
-    state = h.coordinator_graph.get_state(thread_config(parent.run_id)).values
-    assert any("Thiếu evidence từ KB" in item for item in state["report"]["limitations"])
-    assert not h.effect.calls
-
-
-def test_t10_preexisting_approval_with_missing_metrics_cannot_create_effect():
-    h = make_harness()
-    parent = run_to_approval(h)
-    config = thread_config(parent.run_id)
-    # Mô phỏng checkpoint của approval cũ được tạo trước bản sửa T10.
-    children = h.coordinator_graph.get_state(config).values["child_results"]
-    for child in children.values():
-        child["metrics_results"] = []
-    h.coordinator_graph.update_state(config, {"child_results": children})
-    done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
-    assert done.status == "succeeded" and done.output["effect"] == "not_applied"
-    assert not h.effect.calls

@@ -1,4 +1,4 @@
-"""Port inject vào graph; adapter thật (OpenAI, SharePoint, KB, Task Services) thuộc task khác."""
+"""Port inject vào graph; adapter thật (OpenAI, source registry, Task Services) nằm ngoài harness."""
 
 from typing import Protocol
 

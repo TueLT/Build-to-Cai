@@ -11,7 +11,7 @@ Grant không viết tay mà được mở rộng lúc load:
   - tool `read_metrics` → `source.read` trên nguồn của binding;
   - corpus được bind → `knowledge.retrieve` + `source.read` trên corpus;
   - coordinator → quyền đọc của mọi delegate (bắc cầu), vì kết quả con đi qua context của
-    coordinator và evidence được trích lại trong proposal (tương đương policy demo legacy);
+    coordinator và evidence được trích lại trong proposal;
   - effect agent khai trong `effects` → `task.create` + `notification.create` tới member của
     `recipient_role` của effect đó (chỉ agent được bind, Spec 009 §5);
   - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`;

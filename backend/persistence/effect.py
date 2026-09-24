@@ -40,15 +40,13 @@ class EffectContext:
 
 EffectGates = Callable[[Connection, EffectContext], GateVerdict]
 
-# Khóa nội dung effect trong `tasks.result_payload`. Row tạo trước Spec 009 dùng khóa cũ.
+# Khóa nội dung effect trong `tasks.result_payload` (Spec 009 §5).
 EFFECT_PAYLOAD_KEY = "effect_payload"
-_LEGACY_PAYLOAD_KEY = "handoff_payload"
 
 
 def effect_payload_of(result_payload: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Nội dung effect gắn với task (đọc được cả row cũ); None với task không do effect tạo."""
-    result_payload = result_payload or {}
-    return result_payload.get(EFFECT_PAYLOAD_KEY) or result_payload.get(_LEGACY_PAYLOAD_KEY)
+    """Nội dung effect gắn với task; None với task không do effect tạo."""
+    return (result_payload or {}).get(EFFECT_PAYLOAD_KEY)
 
 
 def _new_id(prefix: str) -> str:

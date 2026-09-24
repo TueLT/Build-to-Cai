@@ -40,6 +40,11 @@ def conflict(message: str) -> ApiError:
     return ApiError(status.HTTP_409_CONFLICT, "conflict", message)
 
 
+def template_not_configured(message: str) -> ApiError:
+    """Org chưa có Template hiện hành (Spec 009): fail closed, không fallback cấu hình file."""
+    return ApiError(status.HTTP_409_CONFLICT, "template_not_configured", message)
+
+
 def unavailable(message: str) -> ApiError:
     return ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "dependency_unavailable", message, retryable=True)
 

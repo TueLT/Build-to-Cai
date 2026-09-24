@@ -12,7 +12,7 @@ from api.schemas.canonical import (
 
 PAYLOAD = {
     "title": "Chuyển HR",
-    "observations": [{"metric_id": "m1", "value": 12, "region_ids": ["hn", "hcm"]}],
+    "observations": [{"metric_id": "m1", "value": 12, "dimension_values": ["hn", "hcm"]}],
     "assignee_user_id": "u_hr",
 }
 
@@ -25,14 +25,14 @@ def test_output_is_compact_sorted_utf8():
 def test_key_order_does_not_change_digest():
     reordered = {
         "assignee_user_id": "u_hr",
-        "observations": [{"region_ids": ["hn", "hcm"], "value": 12, "metric_id": "m1"}],
+        "observations": [{"dimension_values": ["hn", "hcm"], "value": 12, "metric_id": "m1"}],
         "title": "Chuyển HR",
     }
     assert content_digest(PAYLOAD) == content_digest(reordered)
 
 
 def test_list_order_is_significant():
-    other = {**PAYLOAD, "observations": [{**PAYLOAD["observations"][0], "region_ids": ["hcm", "hn"]}]}
+    other = {**PAYLOAD, "observations": [{**PAYLOAD["observations"][0], "dimension_values": ["hcm", "hn"]}]}
     assert content_digest(PAYLOAD) != content_digest(other)
 
 
@@ -44,8 +44,8 @@ def test_nested_maps_are_sorted_recursively():
 
 
 def test_recipient_change_changes_digest():
-    base = proposal_content_digest(action="create_hr_handoff", recipient_ref="u_a", canonical_payload=PAYLOAD)
-    other = proposal_content_digest(action="create_hr_handoff", recipient_ref="u_b", canonical_payload=PAYLOAD)
+    base = proposal_content_digest(action="assign_task", recipient_ref="u_a", canonical_payload=PAYLOAD)
+    other = proposal_content_digest(action="assign_task", recipient_ref="u_b", canonical_payload=PAYLOAD)
     assert base != other
 
 

@@ -5,9 +5,8 @@ Cùng contract `MetricsPort`: fetch thật qua `spreadsheets.values.get`
 trả về là tổng các dòng trong window, không do model tự tính.
 
 Schema bảng do nguồn khai, không cố định theo một kịch bản: header là
-`row_id, date, <các cột chiều>, metric_id, value`. Org dùng Template khai cột chiều và file định
-nghĩa chỉ số trong tham số connector `google_sheets`; org legacy dùng chiều `region_id` và
-manifest local (`integrations.legacy_sources`).
+`row_id, date, <các cột chiều>, metric_id, value`. Template khai cột chiều và file định nghĩa chỉ
+số trong tham số connector `google_sheets`.
 
 - Sheet không có cột version; `source_version` lấy từ version của manifest định nghĩa chỉ số.
 - Cột `date` chấp nhận text `YYYY-MM-DD` hoặc số serial của Sheets (epoch 1899-12-30); chuyển

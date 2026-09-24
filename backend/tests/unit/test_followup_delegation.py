@@ -46,7 +46,8 @@ def setup_nested(*, final=False, intake_target=topo.COORDINATOR, coordinator_pla
     for agent, targets, relay in [(INTAKE, (topo.COORDINATOR,), True),
                                   (topo.COORDINATOR, (topo.SHAREPOINT, topo.KB), False)]:
         coordinators[agent] = Coordinator(coordinator_agent_id=agent,
-            coordinator_graph=build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer, relay_child_result=relay),
+            coordinator_graph=build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer, relay_child_result=relay,
+                effect_catalog=topo.FIXTURE_CATALOG),
             specialist_graphs=specialists, runs=runs, assignments=assignments,
             child_scopes=scopes, nested_coordinators=coordinators, allowed_delegate_agent_ids=targets)
     root = coordinators[INTAKE].start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
