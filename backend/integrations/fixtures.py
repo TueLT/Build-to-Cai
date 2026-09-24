@@ -1,4 +1,6 @@
-"""Adapter dữ liệu mô phỏng cho specialist (nguồn demo mặc định, CAI_SOURCE_PROVIDER=fixture).
+"""Adapter dữ liệu mô phỏng legacy cho specialist (org chưa có Template, CAI_SOURCE_PROVIDER=fixture).
+
+Org dùng Template đọc file của chính Template qua `integrations.file_source` (Spec 009 §6).
 
 Mọi SourceRef sinh ra ở đây có `provider="fixture"` và `synthetic=True`: báo cáo không được
 trình bày nội dung này như dữ liệu thật. Nguồn thật là Google Drive/Sheets theo ADR 008
@@ -15,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.runtime.types import (
+    LEGACY_REGION_DIMENSION,
     Evidence,
     KnowledgeQuery,
     KnowledgeResult,
@@ -68,7 +71,7 @@ class FixtureMetricsPort:
                 status="denied",
                 metric_id=query.metric_id,
                 window=window_denied,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit="unknown",
                 formula_ref="unknown",
                 limitations=["Execution scope không cho phép đọc nguồn số liệu này"],
@@ -80,7 +83,7 @@ class FixtureMetricsPort:
                 status="error",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit="unknown",
                 formula_ref="unknown",
                 limitations=[f"Chưa định nghĩa metric {query.metric_id} trong fixture"],
@@ -89,7 +92,7 @@ class FixtureMetricsPort:
             row
             for row in data["rows"]
             if row["metric_id"] == query.metric_id
-            and (not query.region_ids or row["region_id"] in query.region_ids)
+            and query.matches({LEGACY_REGION_DIMENSION: row["region_id"]})
             and str(query.window_start) <= row["date"] <= str(query.window_end)
         ]
         if not rows:
@@ -97,7 +100,7 @@ class FixtureMetricsPort:
                 status="no_data",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit=definition["unit"],
                 formula_ref=definition["formula_ref"],
                 source_refs=[_source_ref(data["source_id"], data["rows"], version=data["version"])],
@@ -109,7 +112,7 @@ class FixtureMetricsPort:
             status="ok",
             metric_id=query.metric_id,
             window=window,
-            region_ids=sorted({row["region_id"] for row in rows}),
+            dimensions={LEGACY_REGION_DIMENSION: sorted({row["region_id"] for row in rows})},
             value=value,
             baseline_value=baseline,
             delta=None if baseline is None else value - float(baseline),

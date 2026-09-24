@@ -74,10 +74,6 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
-  "/api/v1/demo/headline": {
-    /** Get Headline Fixture */
-    get: operations["get_headline_fixture"];
-  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -547,21 +543,6 @@ export interface components {
     HTTPValidationError: {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
-    };
-    /** HeadlineView */
-    HeadlineView: {
-      /** Body */
-      body: string;
-      /** Content Hash */
-      content_hash: string;
-      /** Source Id */
-      source_id: string;
-      /** Synthetic */
-      synthetic: boolean;
-      /** Title */
-      title: string;
-      /** Version */
-      version: string;
     };
     /** HealthResponse */
     HealthResponse: {
@@ -1672,31 +1653,6 @@ export interface operations {
       501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /** Get Headline Fixture */
-  get_headline_fixture: {
-    parameters: {
-      query?: {
-        expected_hash?: string | null;
-      };
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["HeadlineView"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

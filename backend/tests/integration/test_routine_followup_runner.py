@@ -1,6 +1,20 @@
-"""Runner thật + PostgreSQL + HTTP; model scripted, nguồn fixture rõ nhãn."""
-import json
+"""Acceptance 3 (Spec 009): runner thật + PostgreSQL + HTTP, chạy cùng bộ kiểm với cả hai Template mẫu.
+
+Trigger (`_sample`: routine từ triggers.yaml) hoặc chat (`_sample_b`) → orchestrator → specialist
+(song song ở `_sample`, lồng 2 cấp ở `_sample_b`) → nguồn qua source registry của Template →
+proposal có ứng viên người nhận → con người duyệt → effect tới role → task + notification →
+lượt sau còn report trong history. Ở `_sample_b`, kb-researcher truy xuất thật từ corpus `indexed`
+đã ingest (pgvector) và nhận corpus `full_context` đầu run.
+
+Model scripted và embedder giả (bag-of-words tất định, không gọi OpenAI); dữ liệu tổng hợp.
+Human task của `_sample_b` thuộc phase sau, chưa kiểm ở đây.
+"""
+
+import hashlib
+import math
+import re
 import uuid
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
@@ -9,118 +23,235 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from api.main import create_app
-from governance.auth.repository import FilePolicyRepository
 from harness.coordination import runner
-from harness.runtime.types import (DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome,
-    ToolRequestOutcome, MetricQuery, KnowledgeQuery, Report, Observation, ProposalDraft, EffectPayload)
+from harness.runtime.types import (
+    DelegateOutcome, DelegationRequest, EffectPayload, FinalOutcome, HumanRequestOutcome, Hypothesis, KnowledgeQuery,
+    MetricQuery, Observation, ProposalDraft, Report, ToolRequestOutcome,
+)
+from knowledge.embedding import EmbeddingConfig
+from knowledge.ingest import ingest_corpus
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import runs, messages
+from persistence.schema import messages, template_current
 from task_services.platform import PlatformServices
+from template.loader import load_template_dir
+from template.people import bind_people, load_people_file
+from template.repository import policy_repository
+from template.store import TemplateStore, routine_id_for
 
-CONFIG = Path(__file__).resolve().parents[3] / 'configs'
-OPS, HR = 'user-van-hanh', 'user-nhan-luc'
-HEADLINE, COORD = 'agent-headline', 'agent-coordinator'
-METRICS, KB = 'agent-sharepoint-specialist', 'agent-kb-specialist'
+REPO = Path(__file__).resolve().parents[3]
+CONFIG = REPO / "configs"
+PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
 
-class FlowModel:
-    def __init__(self):
-        self.contexts = []
+
+class FakeEmbedder:
+    """Bag-of-words băm vào 1536 chiều (khớp vector(1536)); tất định, chỉ dùng cho test."""
+
+    config = EmbeddingConfig(model="fake-bow", dimension=1536, version="test-bow-1")
+
+    def embed(self, texts):
+        vectors = []
+        for text in texts:
+            vector = [0.0] * self.config.dimension
+            for token in re.findall(r"\w+", text.lower()):
+                vector[int(hashlib.sha256(token.encode("utf-8")).hexdigest(), 16) % self.config.dimension] += 1.0
+            norm = math.sqrt(sum(v * v for v in vector)) or 1.0
+            vectors.append([v / norm for v in vector])
+        return vectors
+
+
+def seed(engine, name: str) -> str:
+    template = load_template_dir(REPO / "templates" / name)
+    with engine.connect() as conn:
+        seeded = conn.execute(select(template_current.c.version).where(
+            template_current.c.org_id == template.org_id)).scalar_one_or_none()
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=seeded is not None)
+    return template.org_id
+
+
+def delegate(*targets: tuple[str, str]) -> DelegateOutcome:
+    return DelegateOutcome(assignments=[DelegationRequest(delegation_key=key, target_agent_id=agent,
+                                                          objective="Phân tích tổng hợp cho test", allowed_scope_ref="ignored")
+                                        for agent, key in targets])
+
+
+def cited(context, strategy: str | None = None) -> list[str]:
+    """Source ID trả về trong run từ kết quả con (không bịa nguồn)."""
+    ids = []
+    for child in context.child_results.values():
+        ids += [ref.source_id for metric in child.metrics_results for ref in metric.source_refs]
+        ids += [e.source_ref.source_id for k in child.knowledge_results if strategy in (None, k.strategy) for e in k.evidence]
+    return sorted(set(ids))
+
+
+@dataclass
+class Case:
+    template: str
+    requester: str
+    recipient: str
+    root: str
+    agents: set[str]
+    effect_fields: dict
+    via_trigger: bool
+    contexts: list = field(default_factory=list)
 
     def decide(self, c):
         self.contexts.append(c)
-        def delegate(aid, key):
-            return DelegationRequest(delegation_key=key, target_agent_id=aid,
-                objective='FIXTURE kiểm thử flow; không chốt metric nghiệp vụ', allowed_scope_ref='ignored')
-        if c.agent_id == HEADLINE:
-            return DelegateOutcome(assignments=[delegate(COORD, 'investigation')])
-        if c.agent_id == COORD and c.phase == 'plan':
-            return DelegateOutcome(assignments=[delegate(METRICS, 'metrics'), delegate(KB, 'knowledge')])
-        if c.agent_id == METRICS:
-            if c.metrics_results:
-                return FinalOutcome(summary='Đã đọc fixture số liệu')
-            return ToolRequestOutcome(tool='read_metrics', metric_query=MetricQuery(
-                metric_id='tai_xe_khong_hoat_dong', window_start='2026-09-14', window_end='2026-09-18', region_ids=['khu-vuc-a']))
-        if c.agent_id == KB:
-            if c.knowledge_results:
-                return FinalOutcome(summary='Đã đọc fixture hướng dẫn')
-            return ToolRequestOutcome(tool='retrieve_evidence', knowledge_query=KnowledgeQuery(
-                query='trạng thái tài xế', corpus_refs=['fixture-corpus-nghiep-vu']))
-        source_ids = []
-        for child in c.child_results.values():
-            for metric in child.metrics_results:
-                source_ids += [s.source_id for s in metric.source_refs]
-            for knowledge in child.knowledge_results:
-                source_ids += [e.source_ref.source_id for e in knowledge.evidence]
-        observation = Observation(statement='Báo cáo kiểm thử từ fixture, chưa phải kết luận nghiệp vụ.', source_refs=source_ids)
-        report = Report(observations=[observation], source_refs=source_ids, limitations=['Dữ liệu mô phỏng.'])
-        return HumanRequestOutcome(wait_reason='approval', report=report, proposal=ProposalDraft(
-            action='create_hr_handoff', recipient_ref=HR, payload=EffectPayload(
-                title='[Mô phỏng] Yêu cầu kiểm tra', summary='Kiểm thử handoff', observations=[observation],
-                requested_followup='Kiểm tra fixture', source_refs=source_ids)))
+        return (sample_script if self.template == "_sample" else sample_b_script)(self, c)
 
 
-def test_routine_followup_through_actual_runner_and_child_approval(engine, database_url, monkeypatch):
-    monkeypatch.setenv('CAI_DEV_IDENTITY', '1')
-    monkeypatch.setenv('CAI_ENV', 'test')
-    monkeypatch.setenv('OPENAI_API_KEY', 'test-only-not-sent')
-    monkeypatch.setenv('CAI_CONFIG_DIR', str(CONFIG))
-    policies = FilePolicyRepository(CONFIG / 'policies')
-    services = PlatformServices(engine, policies=policies)
-    for pid, kind in [(OPS,'user'),(HR,'user'),('user-khong-quyen','user'),(HEADLINE,'agent'),(COORD,'agent'),(METRICS,'agent'),(KB,'agent')]:
-        services.identities.ensure_principal(org_id='org-cai-demo', principal_id=pid, kind=kind, display_name=pid)
-    model = FlowModel()
-    monkeypatch.setattr(runner, 'OpenAIModelPort', lambda *args, **kwargs: model)
-    settings = runner.RunnerSettings(CONFIG, CONFIG/'policies', 'org-cai-demo', .1, 10, 1000, timedelta(hours=1), 100)
-    app = create_app(); app.state.services = services
-    def headers(user=OPS):
-        return {'X-Dev-User': user, 'Idempotency-Key': uuid.uuid4().hex}
+def approval(case: Case, c, report: Report, sources: list[str]) -> HumanRequestOutcome:
+    (effect,) = c.effects
+    (candidate,) = effect.candidates  # recipient chọn trong ứng viên platform đưa vào, không chép từ prompt
+    return HumanRequestOutcome(wait_reason="approval", report=report, proposal=ProposalDraft(
+        action=effect.effect_type, recipient_ref=candidate.principal_id, payload=EffectPayload(
+            title="Việc kiểm tra (tổng hợp)", summary="Báo cáo kiểm thử", observations=report.observations,
+            hypotheses=report.hypotheses, requested_followup="Kiểm tra thực tế", source_refs=sources,
+            fields=case.effect_fields)))
+
+
+def sample_script(case: Case, c):
+    if c.agent_id == "sample-orchestrator" and c.phase == "plan":
+        return delegate(("stock-analyst", "metrics"), ("policy-reader", "policy"))  # song song
+    if c.agent_id == "stock-analyst":
+        if c.metrics_results:
+            return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
+        return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+            metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={"kho": ["kho-a"]}))
+    if c.agent_id == "policy-reader":
+        return FinalOutcome(summary="Đã đối chiếu quy định kho")
+    sources = cited(c)
+    observation = Observation(statement="Báo cáo kiểm thử: đơn xuất trễ kho-a tăng (dữ liệu tổng hợp).",
+                              source_refs=["read_metrics"], metric_id="don-xuat-tre")
+    return approval(case, c, Report(observations=[observation], source_refs=sources), sources)
+
+
+def sample_b_script(case: Case, c):
+    if c.agent_id == "desk-orchestrator" and c.phase == "plan":
+        return delegate(("triage-lead", "triage"))
+    if c.agent_id == "triage-lead":
+        return delegate(("kb-researcher", "handbook")) if c.phase == "plan" else FinalOutcome(summary="Đã tra sổ tay qua specialist")
+    if c.agent_id == "kb-researcher":
+        if any(k.strategy == "indexed" for k in c.knowledge_results):
+            return FinalOutcome(summary="Đã tìm thấy đoạn sổ tay liên quan")
+        # Không chọn corpus_refs = tìm mọi corpus được bind và được phép (ADR 010 §12).
+        return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(
+            query="Vì sao máy in mạng mất kết nối lặp lại? nguyên nhân"))
+    sources = cited(c, "indexed")
+    hypothesis = Hypothesis(statement="Báo cáo kiểm thử: máy in đổi địa chỉ IP sau khi khởi động lại bộ định tuyến.",
+                            basis="Sổ tay ghi nhận nguyên nhân này", needs_verification="Kiểm tra cấu hình tại chỗ",
+                            source_refs=sources)
+    return approval(case, c, Report(hypotheses=[hypothesis], source_refs=sources), sources)
+
+
+CASES = {
+    "_sample": dict(template="_sample", requester="user-sample-manager", recipient="user-sample-reviewer-1",
+                    root="sample-orchestrator", agents={"sample-orchestrator", "stock-analyst", "policy-reader"},
+                    effect_fields={"due_date": "2026-09-30"}, via_trigger=True),
+    "_sample_b": dict(template="_sample_b", requester="user-b-desk-head", recipient="user-b-ops-lead",
+                      root="desk-orchestrator", agents={"desk-orchestrator", "triage-lead", "kb-researcher"},
+                      effect_fields={"priority": "cao"}, via_trigger=False),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_template_flow_through_actual_runner(name, engine, database_url, monkeypatch):
+    case = Case(**CASES[name])
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
+    monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
+    org = seed(engine, name)
+    embedder = FakeEmbedder()
+    template = load_template_dir(REPO / "templates" / name)
+    for corpus in template.corpora:
+        if corpus.strategy == "indexed":
+            summary = ingest_corpus(engine, org_id=org, corpus_id=corpus.corpus_id, embedder=embedder)
+            assert summary["chunks"] >= 4 and summary["org_id"] == org
+    monkeypatch.setattr(runner, "OpenAIModelPort", lambda *args, **kwargs: case)
+    monkeypatch.setattr(runner, "make_embedder", lambda settings, client: (lambda: embedder))
+    services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
+    settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", org, .1, 10, 1000, timedelta(hours=1), 100)
+    app = create_app()
+    app.state.services = services
+
+    def headers(user=case.requester):
+        return {"X-Dev-User": user, "Idempotency-Key": uuid.uuid4().hex}
+
     with postgres_checkpointer(database_url) as cp, TestClient(app) as client:
         worker = runner.build_worker(engine, cp, settings)
-        response = client.post('/api/v1/routines', headers=headers(), json={
-            'agent_id': HEADLINE, 'task_content':'Đọc headline mô phỏng', 'schedule':'09:00',
-            'timezone':'Asia/Ho_Chi_Minh', 'enabled':True})
-        assert response.status_code == 201, response.text
-        routine = response.json(); cid = routine['conversation_id']
-        triggered = client.post(f"/api/v1/routines/{routine['routine_id']}/trigger", headers=headers())
-        assert triggered.status_code == 202, triggered.text
-        alert = worker.poll_once()
-        assert alert.status == 'succeeded'
-        assert client.get(f"/api/v1/routines/{routine['routine_id']}", headers=headers()).json()['last_occurrence_status']=='succeeded'
-        alerts = client.get('/api/v1/notifications',headers=headers()).json()['items']
-        assert any(n['kind']=='routine.alert' and n['target_ref']==cid for n in alerts)
-        history = client.get(f'/api/v1/conversations/{cid}/messages',headers=headers()).json()['items']
-        assert any(m['source_refs'] and m['source_refs'][0]['synthetic'] for m in history)
-        assert not model.contexts, 'Routine fixture phải không giả model phân tích tin thật'
-        posted = client.post(f'/api/v1/conversations/{cid}/messages', headers=headers(),
-            json={'target_agent_id':HEADLINE,'text':'Kiểm tra nội bộ với nguồn fixture và đề xuất chuyển HR.'})
-        assert posted.status_code == 202, posted.text
+        if case.via_trigger:
+            routine_id = routine_id_for(org, template.triggers[0].trigger_id)
+            routine = client.get(f"/api/v1/routines/{routine_id}", headers=headers())
+            assert routine.status_code == 200, routine.text
+            cid = routine.json()["conversation_id"]
+            triggered = client.post(f"/api/v1/routines/{routine_id}/trigger", headers=headers())
+            assert triggered.status_code == 202, triggered.text
+        else:
+            conversation = client.post("/api/v1/conversations", json={"target_agent_id": case.root}, headers=headers())
+            assert conversation.status_code == 201, conversation.text
+            cid = conversation.json()["conversation_id"]
+            posted = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),
+                                 json={"target_agent_id": case.root, "text": "Điều tra sự cố lặp lại (tổng hợp)."})
+            assert posted.status_code == 202, posted.text
         processed = worker.poll_once()
-        assert processed.status == 'waiting_children', processed
-        root = client.get(f'/api/v1/runs/{processed.run_id}',headers=headers()).json()
-        child_id = root['child_refs'][0]
-        child = client.get(f'/api/v1/runs/{child_id}',headers=headers()).json()
-        assert child['status']=='waiting_human' and len(child['child_refs'])==2, child
-        assert child['proposal_id'] and root['proposal_id'] is None
-        assert any('Mô phỏng' in h.text for h in model.contexts[0].history)
-        assert next(c for c in model.contexts if c.agent_id==COORD).history == []
+        assert processed.status == "waiting_human", processed
+        assert {c.agent_id for c in case.contexts} == case.agents
+        run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
+        assert run["proposal_id"], run
+
+        if name == "_sample_b":
+            first_kb = next(c for c in case.contexts if c.agent_id == "kb-researcher")
+            # Tool definition: chỉ corpus indexed được bind và được phép; glossary đã nạp đầu run.
+            assert [o.corpus_id for o in first_kb.corpora] == ["service-handbook"]
+            assert [(k.strategy, k.corpus_refs) for k in first_kb.knowledge_results] == [("full_context", ["service-glossary"])]
+            retrieved = next(k for c in case.contexts if c.agent_id == "kb-researcher"
+                             for k in c.knowledge_results if k.strategy == "indexed")
+            assert retrieved.status == "ok" and retrieved.corpus_refs == ["service-handbook"]
+            assert retrieved.evidence[0].passage_locator.endswith("1. Máy in mạng mất kết nối lặp lại")
+            assert all(e.source_ref.source_id == "service-handbook" for e in retrieved.evidence)
+            orchestrator = next(c for c in case.contexts if c.agent_id == "desk-orchestrator")
+            assert [k.corpus_refs for k in orchestrator.knowledge_results] == [["service-glossary"]]
+        else:
+            reader = next(c for c in case.contexts if c.agent_id == "policy-reader")
+            assert [(k.strategy, k.corpus_refs) for k in reader.knowledge_results] == [("full_context", ["stock-policy"])]
+            assert all(not c.corpora for c in case.contexts)  # _sample không có corpus indexed
+
+        proposal = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers()).json()
+        assert (proposal["recipient_ref"], proposal["candidates"]) == (case.recipient, [case.recipient])
+        decided = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(), json={
+            "proposal_revision": proposal["revision"], "expected_version": proposal["version"], "choice": "approve"})
+        assert decided.status_code == 202, decided.text
+        assert worker.resume_decided_runs()[0].status == "succeeded"
+        effect = client.get(f"/api/v1/approvals/{run['proposal_id']}/effect",
+                            params={"revision": proposal["revision"]}, headers=headers()).json()
+        assert effect["status"] == "succeeded" and effect["task_ref"]
+        inbox = client.get("/api/v1/notifications", headers=headers(case.recipient)).json()["items"]
+        assert any(n["kind"] == "task.assigned" and n["target_ref"] == effect["task_ref"] for n in inbox)
+
+        # Người nhận xem evidence đúng phiên bản qua source registry.
+        detail = client.get(f"/api/v1/tasks/{effect['task_ref']}/detail", headers=headers(case.recipient))
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["source_refs"]
+        for source in detail.json()["source_refs"]:
+            viewer = client.get(f"/api/v1/sources/{source['source_id']}", params={"expected_hash": source["content_hash"]},
+                                headers=headers(case.recipient))
+            assert viewer.status_code == 200, viewer.text
+            assert viewer.json()["source_ref"] == source
+
+        if case.via_trigger:
+            alerts = client.get("/api/v1/notifications", headers=headers()).json()["items"]
+            assert any(n["kind"] == "routine.alert" and n["target_ref"] == cid for n in alerts)
+
+        # Lượt sau trong cùng conversation còn report của lượt trước.
+        new_turn = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),
+                               json={"target_agent_id": case.root, "text": "Nhắc lại kết quả"}).json()
+        history = services.history_for_request(case.requester, request_id=new_turn["request_id"])
+        assert any("Báo cáo kiểm thử" in h["text"] for h in history)
         with engine.connect() as conn:
-            report_message = conn.execute(select(messages).where(messages.c.run_id==child_id)).one()
-            assert report_message.request_id==posted.json()['request_id'] and report_message.source_refs
-        proposal = client.get(f"/api/v1/approvals/{child['proposal_id']}",headers=headers()).json()
-        decided = client.post(f"/api/v1/approvals/{child['proposal_id']}/decisions",headers=headers(),json={
-            'proposal_revision':proposal['revision'], 'expected_version':proposal['version'],'choice':'approve'})
-        assert decided.status_code==202, decided.text
-        assert worker.resume_decided_runs()[0].status=='succeeded'
-        assert client.get(f'/api/v1/runs/{processed.run_id}',headers=headers()).json()['status']=='succeeded'
-        hr = client.get('/api/v1/notifications',headers=headers(HR)).json()['items']
-        assert any(n['kind']!='approval.requested' for n in hr)
-        assert worker.resume_decided_runs()==[]
-        # Sau handoff, lượt tiếp theo còn report từ child (root relay không tự xuất message trùng).
-        new_turn = client.post(f'/api/v1/conversations/{cid}/messages',headers=headers(),
-            json={'target_agent_id':HEADLINE,'text':'Nhắc lại kết quả'}).json()
-        context = services.history_for_request(OPS,request_id=new_turn['request_id'])
-        assert any('Báo cáo kiểm thử' in h['text'] for h in context)
-        with engine.connect() as conn:
-            assert conn.execute(select(messages).where(messages.c.run_id==processed.run_id)).first() is None
-        # Kết thúc request cuối mà không gọi model, tránh làm bẩn queue test khác.
-        services.queue.cancel(org_id='org-cai-demo', request_id=new_turn['request_id'], expected_version=next(r['version'] for r in services.list_requests(OPS, conversation_id=cid) if r['request_id']==new_turn['request_id']))
+            report_message = conn.execute(select(messages).where(messages.c.run_id == processed.run_id)).first()
+        assert report_message is not None and report_message.source_refs
+        # Kết thúc request cuối mà không gọi model, tránh làm bẩn queue của test khác.
+        requests = services.list_requests(case.requester, conversation_id=cid)
+        services.queue.cancel(org_id=org, request_id=new_turn["request_id"], expected_version=next(
+            r["version"] for r in requests if r["request_id"] == new_turn["request_id"]))

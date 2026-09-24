@@ -30,12 +30,40 @@ class SourceRef(_Model):
     access_ref: str
 
 
+# Chiều lọc số liệu tổng quát (Spec 009 §6): tên chiều → giá trị. Chiều có danh sách rỗng
+# nghĩa là không lọc theo chiều đó. Nguồn legacy chỉ có chiều `region_id`.
+LEGACY_REGION_DIMENSION = "region_id"
+Dimensions = dict[str, list[str]]
+
+
+def _legacy_region_ids(data: Any) -> Any:
+    """Đọc `region_ids` của checkpoint/test legacy thành chiều `region_id`; không ghi ngược lại."""
+    if isinstance(data, dict) and "region_ids" in data:
+        data = dict(data)
+        region_ids = data.pop("region_ids") or []
+        dimensions = dict(data.get("dimensions") or {})
+        if region_ids and LEGACY_REGION_DIMENSION not in dimensions:
+            dimensions[LEGACY_REGION_DIMENSION] = list(region_ids)
+        data["dimensions"] = dimensions
+    return data
+
+
 class MetricQuery(_Model):
     metric_id: str
     window_start: date
     window_end: date
-    region_ids: list[str]
+    dimensions: Dimensions = {}
     baseline_ref: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data: Any) -> Any:
+        return _legacy_region_ids(data)
+
+    def matches(self, row_dimensions: dict[str, Any]) -> bool:
+        """Dòng khớp mọi chiều có giá trị lọc (chiều rỗng không lọc)."""
+        return all(not values or str(row_dimensions.get(name)) in values
+                   for name, values in self.dimensions.items())
 
 
 class MetricWindow(_Model):
@@ -47,7 +75,7 @@ class MetricsResult(_Model):
     status: Literal["ok", "no_data", "denied", "error"]
     metric_id: str
     window: MetricWindow
-    region_ids: list[str]
+    dimensions: Dimensions = {}
     value: float | None = None
     baseline_value: float | None = None
     delta: float | None = None
@@ -57,10 +85,17 @@ class MetricsResult(_Model):
     row_refs: list[str] = []
     limitations: list[str] = []
 
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data: Any) -> Any:
+        return _legacy_region_ids(data)
+
 
 class KnowledgeQuery(_Model):
     query: str
-    corpus_refs: list[str] = Field(min_length=1)
+    # Org Template: bỏ trống = mọi corpus `indexed` được bind và được phép cho run (ADR 010 §12).
+    # Adapter legacy vẫn từ chối danh sách rỗng.
+    corpus_refs: list[str] = []
     filter_refs: list[str] = []
 
 
@@ -75,6 +110,9 @@ class Evidence(_Model):
 class KnowledgeResult(_Model):
     # Provenance của retrieval; adapter ghi, model không tự khai capability.
     corpus_refs: list[str] = []
+    # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua retrieve_evidence.
+    # None với adapter legacy.
+    strategy: Literal["full_context", "indexed"] | None = None
     status: Literal["ok", "no_evidence", "denied", "error"]
     query_id: str
     index_generation: str | None = None
@@ -323,6 +361,17 @@ class EffectOption(_Model):
     candidates: list[MemberCard] = []
 
 
+class CorpusOption(_Model):
+    """Corpus `retrieve_evidence` được dùng trong run: bind cho agent và được phép (ADR 010 §12).
+
+    Chỉ gồm corpus `indexed`; corpus `full_context` đã nằm trong `knowledge_results` từ đầu run.
+    Dữ liệu tham khảo, không cấp quyền: router vẫn kiểm lại lúc truy xuất.
+    """
+
+    corpus_id: str
+    description: str
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
@@ -342,3 +391,5 @@ class ModelContext(_Model):
     members: list[MemberCard] = []
     # Chỉ org dùng Template và agent có effect được bind (Spec 009 §5).
     effects: list[EffectOption] = []
+    # Chỉ org dùng Template và agent có retrieve_evidence (Spec 009 §7).
+    corpora: list[CorpusOption] = []

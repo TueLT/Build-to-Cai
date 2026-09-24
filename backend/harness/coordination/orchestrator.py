@@ -464,7 +464,9 @@ class Coordinator:
             assignment, status=run.status,
             summary=(run.output or {}).get("summary"),
             metrics_results=[result for child in descendants for result in child.metrics_results],
-            knowledge_results=[result for child in descendants for result in child.knowledge_results],
+            # Kèm corpus full_context coordinator con đã nạp đầu run để parent cite được đúng lineage.
+            knowledge_results=[*values.get("knowledge_results", []),
+                               *(result for child in descendants for result in child.knowledge_results)],
             failure=FailureInfo.model_validate(run.failure) if run.failure else None,
         ))
 

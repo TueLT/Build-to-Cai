@@ -5,7 +5,6 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 from agents.registry import AgentConfig, FileAgentRegistry, UnknownAgent, UnknownModelRef
 from harness.runtime.openai_model import OpenAIModelPort, _Decision
@@ -188,14 +187,12 @@ def test_fixture_knowledge_returns_cited_passages():
     assert all(item.source_ref.synthetic for item in result.evidence)
 
 
-def test_empty_corpus_is_invalid_and_adapter_also_fails_closed():
-    with pytest.raises(ValidationError):
-        KnowledgeQuery(query="evidence", corpus_refs=[])
-    # Phòng vệ cho caller nội bộ bỏ qua Pydantic validation.
+def test_empty_corpus_refs_means_all_allowed_but_legacy_adapter_fails_closed():
+    # ADR 010 §12: bỏ trống corpus_refs = tìm mọi corpus được phép (router của org Template).
+    assert KnowledgeQuery(query="evidence").corpus_refs == []
+    # Adapter legacy không có danh sách corpus theo agent nên vẫn từ chối danh sách rỗng.
     knowledge = FixtureKnowledgePort(CONFIGS / "fixtures" / "knowledge.json", lambda *_: True)
-    result = knowledge.retrieve_evidence(
-        KnowledgeQuery.model_construct(query="tài xế", corpus_refs=[]), scope_ref="scope-1"
-    )
+    result = knowledge.retrieve_evidence(KnowledgeQuery(query="tài xế", corpus_refs=[]), scope_ref="scope-1")
     assert result.status == "denied" and result.evidence == []
 
 

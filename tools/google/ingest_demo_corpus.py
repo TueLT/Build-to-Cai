@@ -1,13 +1,16 @@
-"""Ingest corpus Google Drive vào pgvector cho retrieval thật (ADR 008 giai đoạn 1).
+"""Ingest một corpus `indexed` của Template vào pgvector (ADR 010 §4, §10; Spec 009 §7).
 
-Chạy: `npm run google:ingest`  (cần .env có CAI_GOOGLE_* và OPENAI_API_KEY)
+Chạy: `npm run google:ingest -- --org <org_id> --corpus <corpus_id>`  (cần .env có OPENAI_API_KEY;
+corpus nguồn Google Drive cần thêm CAI_GOOGLE_* và biến `env:` mà Template khai).
 
-Liệt kê Google Docs trong thư mục demo, export markdown, chunk theo heading, embed
-bằng model pin trong `configs/models.json` (đề xuất T06 — ADR 008 §6, chờ Project
-Lead chốt), rồi ghi generation mới vào PostgreSQL trong một transaction. Ingest lỗi
-thì generation cũ giữ nguyên (Spec 006 §4).
+Cấu hình corpus đọc từ DB (bảng `corpora` của Template version hiện hành), không đọc file: nguồn
+(`fixture_file` trong Template hoặc thư mục Drive), `top_k`, `min_similarity`. Tài liệu chunk theo
+heading (tiền tố tiêu đề + đường dẫn heading, locator duy nhất), embed bằng model pin trong
+`configs/models.json`, rồi ghi generation mới cho (org, corpus) trong một transaction. Ingest lỗi
+thì generation cũ giữ nguyên (Spec 006 §4). Corpus `full_context` không cần ingest.
 """
 
+import argparse
 import json
 import os
 import sys
@@ -23,56 +26,31 @@ for _stream in (sys.stdout, sys.stderr):
 
 from openai import OpenAI  # noqa: E402 — phải chèn backend vào sys.path trước
 
-from integrations.google_auth import GoogleAuthError, GoogleCredentials  # noqa: E402
-from integrations.google_drive import (  # noqa: E402
-    DEFAULT_CORPUS_REF,
-    GoogleSourceError,
-    ingest_drive_corpus,
-)
+from integrations.google_drive import drive_loader_from_env  # noqa: E402
+from knowledge.corpora import CorpusNotFound  # noqa: E402
+from knowledge.documents import SourceUnavailable  # noqa: E402
+from knowledge.embedding import EmbeddingError, OpenAIEmbedder, load_embedding_config  # noqa: E402
+from knowledge.ingest import IngestError, ingest_corpus  # noqa: E402
 from persistence.db import create_engine_from_env  # noqa: E402
 
 
-def _required(name: str) -> str:
-    value = os.environ.get(name)
-    if not value:
-        raise SystemExit(f"Chưa đặt {name} trong .env (xem .env.example)")
-    return value
-
-
 def main() -> None:
-    credentials = GoogleCredentials.from_env()
-    folder_id = _required("CAI_GOOGLE_DRIVE_FOLDER_ID")
-    api_key = _required("OPENAI_API_KEY")
+    parser = argparse.ArgumentParser(description="Ingest corpus indexed của Template vào pgvector.")
+    parser.add_argument("--org", required=True, help="org_id có Template đã seed.")
+    parser.add_argument("--corpus", required=True, help="corpus_id trong corpora.yaml (strategy: indexed).")
+    args = parser.parse_args()
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        raise SystemExit("Chưa đặt OPENAI_API_KEY trong .env (xem .env.example)")
     config_dir = Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs"))
-    embed_config = json.loads((config_dir / "models.json").read_text(encoding="utf-8")).get(
-        "embeddings"
-    ) or {}
-    missing = [key for key in ("model", "dimension", "embedding_config_version") if not embed_config.get(key)]
-    if missing:
-        raise SystemExit(
-            "configs/models.json thiếu pin embeddings: " + ", ".join(missing)
-            + " (đề xuất T06 — ADR 008 §6)"
-        )
-
-    engine = create_engine_from_env()
-    client = OpenAI(api_key=api_key)
     try:
-        summary = ingest_drive_corpus(
-            credentials=credentials,
-            folder_id=folder_id,
-            corpus_ref=DEFAULT_CORPUS_REF,
-            engine=engine,
-            embed_client=client,
-            embed_config=embed_config,
-            config_dir=config_dir,
-        )
-    except (GoogleAuthError, GoogleSourceError) as error:
+        embedder = OpenAIEmbedder(OpenAI(api_key=api_key), load_embedding_config(config_dir))
+        summary = ingest_corpus(create_engine_from_env(), org_id=args.org, corpus_id=args.corpus,
+                                embedder=embedder, drive_loader=drive_loader_from_env())
+    except (CorpusNotFound, SourceUnavailable, EmbeddingError, IngestError) as error:
         raise SystemExit(f"Ingest thất bại: {error}") from None
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    print(
-        "\nIngest xong. Restart API + worker (để build_worker dựng GoogleDriveKnowledgePort),"
-        "\nrồi chạy demo trên browser với CAI_SOURCE_PROVIDER=google."
-    )
+    print("\nIngest xong. Run mới truy xuất generation mới ngay; không cần restart worker.")
 
 
 if __name__ == "__main__":

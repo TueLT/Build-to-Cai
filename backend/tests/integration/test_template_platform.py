@@ -1,7 +1,8 @@
 """Org dùng Template trên PostgreSQL + HTTP + runner thật (Spec 009 phase B).
 
-Model scripted và nguồn số liệu là fixture tổng hợp của test (source ID theo quy ước binding
-`read_metrics`); không gọi model/network thật. Source registry theo Template là Phase D.
+Model scripted; nguồn là file tổng hợp của chính Template qua source registry (Spec 009 §6:
+`read_metrics` từ `fixtures/stock-metrics.json`, corpus full_context `stock-policy`). Không gọi
+model/network thật.
 """
 
 import json
@@ -21,7 +22,6 @@ from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, FinalOutcome, EffectPayload, HumanRequestOutcome, MetricQuery,
     Observation, ProposalDraft, Report, ToolRequestOutcome,
 )
-from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import (
     member_profiles, notifications, principals, role_memberships, routines, run_config_snapshots,
@@ -197,18 +197,6 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert current_version(engine) == before + 1
 
 
-def _metrics_fixture(tmp_path):
-    rows = [{"row_id": f"r{i}", "metric_id": "don-xuat-tre", "region_id": "kho-a", "date": f"2026-09-0{i}", "value": v}
-            for i, v in [(1, 4), (2, 6), (3, 9)]]
-    path = tmp_path / "metrics.json"
-    path.write_text(json.dumps({
-        "source_id": "read_metrics", "version": "test-1", "note": "Dữ liệu tổng hợp cho test.",
-        "definitions": {"don-xuat-tre": {"unit": "đơn", "formula_ref": "test:tong", "baseline_value": 10}},
-        "rows": rows,
-    }), encoding="utf-8")
-    return path
-
-
 class TemplateFlowModel:
     """Model scripted cho _sample; ghi lại instructions thấy được và context đã nhận."""
 
@@ -231,12 +219,16 @@ class TemplateFlowModel:
             if c.metrics_results:
                 return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
             return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
-                metric_id="don-xuat-tre", window_start="2026-09-01", window_end="2026-09-03", region_ids=["kho-a"]))
+                metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={"kho": ["kho-a"]}))
         if c.agent_id == READER:
-            return FinalOutcome(summary="Chưa có corpus trong context (Phase D)")
+            # Corpus full_context được nạp đầu run, không qua tool.
+            assert [r.strategy for r in c.knowledge_results] == ["full_context"]
+            return FinalOutcome(summary="Đã đối chiếu quy định kho trong context")
         source_ids = sorted({s.source_id for child in c.child_results.values()
                              for metric in child.metrics_results for s in metric.source_refs})
-        observation = Observation(statement="Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", source_refs=source_ids)
+        # Claim số liệu (metric_id) phải cite read_metrics status ok trả về trong run (rules.yaml).
+        observation = Observation(statement="Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", source_refs=source_ids,
+                                  metric_id="don-xuat-tre")
         report = Report(observations=[observation], source_refs=source_ids, limitations=["Dữ liệu tổng hợp."])
         # recipient_ref chọn trong ứng viên platform đưa vào context, không chép từ prompt.
         (effect,) = c.effects
@@ -252,9 +244,6 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
     TemplateFlowModel.contexts, TemplateFlowModel.instructions = [], []
     monkeypatch.setattr(runner, "OpenAIModelPort", TemplateFlowModel)
-    metrics_path = _metrics_fixture(tmp_path)
-    monkeypatch.setattr(runner, "build_source_ports", lambda settings, engine, client, fixtures, guard: (
-        FixtureMetricsPort(metrics_path, guard.permits), FixtureKnowledgePort(tmp_path / "unused.json", guard.permits)))
     settings = runner.RunnerSettings(CONFIG, CONFIG / "policies", ORG, .1, 10, 1000, timedelta(hours=1), 100)
     pinned = current_version(engine)
     original = TemplateStore(engine).current(ORG).template
@@ -320,6 +309,23 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         assert client.get(f"/api/v1/tasks/{effect['task_ref']}", headers=headers(DIRECTOR)).status_code in {403, 404}
         inbox = client.get("/api/v1/notifications", headers=headers(REVIEWER)).json()["items"]
         assert any(n["kind"] == "task.assigned" and n["target_ref"] == effect["task_ref"] for n in inbox)
+
+        # Evidence của task và source viewer đi qua source registry của Template (không đọc file cố định).
+        detail = client.get(f"/api/v1/tasks/{effect['task_ref']}/detail", headers=headers(REVIEWER))
+        assert detail.status_code == 200, detail.text
+        (source,) = detail.json()["source_refs"]
+        assert (source["source_id"], source["locator"], source["synthetic"]) == ("read_metrics", "fixture://read_metrics", True)
+        viewer = client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
+                            headers=headers(REVIEWER))
+        assert viewer.status_code == 200, viewer.text
+        assert viewer.json()["kind"] == "metrics" and viewer.json()["source_ref"] == source and len(viewer.json()["rows"]) == 40
+        assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": "old"},
+                          headers=headers(REVIEWER)).status_code == 409
+        assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
+                          headers=headers(DIRECTOR)).status_code == 403
+        # Corpus có trong binding nhưng hash sai → không trình bày bản khác với citation.
+        assert client.get("/api/v1/sources/stock-policy", params={"expected_hash": "x"},
+                          headers=headers(REVIEWER)).status_code == 409
 
         # Run mới pin version mới và thấy instructions mới.
         second = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),

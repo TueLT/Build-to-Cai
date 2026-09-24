@@ -17,7 +17,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "effect.choose_recipient": (
         "Có nhiều thành viên khả dụng giữ role {role}: {candidates}. Bạn muốn giao việc cho ai?"
     ),
-    # Luật T10 hardcode của org legacy; Phase D thay bằng evidence rule khai báo trong Template.
+    # Luật T10 hardcode chỉ cho org legacy; org Template dùng evidence rule khai trong rules.yaml.
     "evidence.missing_metrics": "Thiếu số liệu để xác minh; chỉ báo lại requester, không thực hiện đề xuất (T10).",
     "evidence.missing_knowledge": "Thiếu evidence từ KB; diễn giải/nguyên nhân chưa được xác minh (T10).",
 }

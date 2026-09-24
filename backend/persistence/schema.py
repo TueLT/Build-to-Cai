@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Double,
     ForeignKeyConstraint,
     Index,
     Integer,
@@ -612,30 +613,50 @@ class PgVector(UserDefinedType):
         return f"vector({self.dimension})"
 
 
-# KB thật (ADR 008 giai đoạn 1): chunk đã ingest từ Google Drive, kèm vector và provenance.
-# Ghi qua integrations.google_drive (raw SQL với cast(:v as vector)); generation cũ bị thay
-# trọn vẹn trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
+# Registry corpus theo org + Template version (Spec 009 §7, migration 0014): nguồn, chiến lược,
+# mô tả, cap. Seed và config editor ghi cùng version Template; `source` là binding connector.
+CORPUS_STRATEGIES = ("full_context", "indexed")
+corpora = Table(
+    "corpora", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
+    Column("source", JSONB(), nullable=False),
+    Column("strategy", Text, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("max_tokens", Integer),
+    Column("top_k", Integer),
+    Column("min_similarity", Double),
+    _created(),
+    CheckConstraint(_in("strategy", CORPUS_STRATEGIES), name="strategy"),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
+)
+
+# Chunk của corpus `indexed` theo (org_id, corpus_id), kèm vector và provenance (ADR 010 §7).
+# Ghi qua `knowledge.ingest` (raw SQL với cast(:v as vector)); generation cũ bị thay trọn vẹn
+# trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
 knowledge_chunks = Table(
     "knowledge_chunks", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
     Column("chunk_id", Text, primary_key=True),
-    Column("corpus_ref", Text, nullable=False),
     Column("document_id", Text, nullable=False),
     Column("source_version", Text, nullable=False),
     Column("passage_locator", Text, nullable=False),
     Column("content", Text, nullable=False),
     Column("content_hash", Text, nullable=False),
     Column("source_ref_json", JSONB(), nullable=False),
-    Column("access_ref", Text, nullable=False),
     Column("embedding", PgVector(1536), nullable=False),
     Column("embedding_config_version", Text, nullable=False),
     Column("index_generation", Text, nullable=False),
     Column("ingested_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
-    Index("ix_knowledge_chunks_corpus_generation", "corpus_ref", "index_generation"),
+    Index("ix_knowledge_chunks_org_id_corpus_id_index_generation", "org_id", "corpus_id", "index_generation"),
 )
 
 knowledge_index_current = Table(
     "knowledge_index_current", metadata,
-    Column("corpus_ref", Text, primary_key=True),
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
     Column("index_generation", Text, nullable=False),
     Column("embedding_config_version", Text, nullable=False),
     Column("dimension", Integer, nullable=False),

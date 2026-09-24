@@ -6,6 +6,7 @@ quyết định, không lấy theo lời model. Output đi qua structured output
 """
 
 import json
+from datetime import date
 from typing import Any, Literal, Protocol
 
 from openai import OpenAI
@@ -18,7 +19,6 @@ from harness.runtime.types import (
     DelegationRequest,
     FailureOutcome,
     KnowledgeQuery,
-    MetricQuery,
     EffectFieldValue,
     Hypothesis,
     ModelContext,
@@ -32,6 +32,25 @@ class UsageSink(Protocol):
     """Ghi usage/cost cho observability; lỗi ghi không được chặn execution."""
 
     def record(self, *, run_id: str, agent_id: str, model: str, usage: dict[str, Any]) -> None: ...
+
+
+class _DimensionFilter(BaseModel):
+    """Một chiều lọc số liệu; structured output strict không nhận dict key tùy ý."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    values: list[str]
+
+
+class _MetricQueryDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    metric_id: str
+    window_start: date
+    window_end: date
+    dimensions: list[_DimensionFilter]
+    baseline_ref: str | None
 
 
 class _EffectField(BaseModel):
@@ -72,7 +91,7 @@ class _Decision(BaseModel):
     outcome_kind: Literal["tool_request", "delegate", "human_request", "final", "failure"]
     delegations: list[DelegationRequest] | None
     tool: Literal["read_metrics", "retrieve_evidence"] | None
-    metric_query: MetricQuery | None
+    metric_query: _MetricQueryDecision | None
     knowledge_query: KnowledgeQuery | None
     wait_reason: Literal["approval", "access", "input"] | None
     report: Report | None
@@ -156,6 +175,10 @@ class OpenAIModelPort:
                "candidates của effect đó; không có ứng viên hoặc có từ 2 ứng viên trở lên mà requester chưa "
                "chọn thì trả human_request wait_reason=input để hỏi requester, không tự đoán."
                if getattr(context, "effects", None) else "")
+            + (" corpora là các corpus bạn được phép tìm bằng retrieve_evidence (kèm mô tả khi nào dùng); "
+               "knowledge_query.corpus_refs chọn trong danh sách này, để trống nghĩa là tìm tất cả. "
+               "knowledge_results có strategy=full_context là nguyên văn corpus đã nạp sẵn, trích theo section."
+               if getattr(context, "corpora", None) else "")
         )
 
     def _record_usage(self, context: ModelContext, model: str, response: Any) -> None:
@@ -181,7 +204,17 @@ def _context_payload(context: ModelContext) -> str:
         body.pop("members", None)  # org legacy không có danh bạ; giữ payload như trước
     if not body.get("effects"):
         body.pop("effects", None)  # org legacy / agent không bind effect
+    if not body.get("corpora"):
+        body.pop("corpora", None)  # org legacy / agent không có corpus indexed được phép
     return json.dumps(body, ensure_ascii=False)
+
+
+def _metric_query(decision: _MetricQueryDecision | None) -> dict[str, Any] | None:
+    if decision is None:
+        return None
+    query = decision.model_dump(mode="json")
+    query["dimensions"] = {item["name"]: item["values"] for item in query["dimensions"]}
+    return query
 
 
 def _to_outcome(decision: _Decision) -> dict[str, Any]:
@@ -192,7 +225,7 @@ def _to_outcome(decision: _Decision) -> dict[str, Any]:
         return {
             "outcome_kind": kind,
             "tool": decision.tool,
-            "metric_query": decision.metric_query.model_dump() if decision.metric_query else None,
+            "metric_query": _metric_query(decision.metric_query),
             "knowledge_query": decision.knowledge_query.model_dump() if decision.knowledge_query else None,
         }
     if kind == "human_request":

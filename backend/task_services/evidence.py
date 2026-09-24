@@ -1,9 +1,11 @@
-"""Nội dung effect đã duyệt và nguồn fixture theo quyền hiện hành.
+"""Nội dung effect đã duyệt và nội dung nguồn theo quyền hiện hành.
 
-Không nhận đường dẫn từ caller; source_id chỉ lookup trong hai file fixture cố định.
-Reference trên report được resolve từ tool result bền, không tin locator do model khai.
+Không nhận đường dẫn từ caller. Org dùng Template: source_id chỉ tra trong source registry dựng
+từ binding của Template version hiện hành (Spec 009 §6). Org legacy: hai file fixture cố định
+(`integrations.legacy_sources`). Reference trên report được resolve từ tool result bền, không tin
+locator do model khai.
 """
-import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +15,19 @@ from sqlalchemy import and_, select
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import EffectPayload, SourceRef
-from integrations.fixtures import _source_ref
+from integrations.file_source import FileSourceError, SourceChanged
+from integrations.google_drive import drive_loader_from_env
+from integrations.legacy_sources import LegacySourceError, read_legacy_source
+from integrations.source_registry import TemplateSources, UnknownSource
+from knowledge.documents import SourceUnavailable
 from persistence.effect import effect_payload_of
-from persistence.schema import assignments, effects, proposals, receipts
+from persistence.run_configs import MissingRunConfiguration
+from persistence.schema import assignments, effects, proposals, receipts, runs
 from task_services.platform import Conflict, NotFound
+from template.effects import pinned_template, template_version
+from template.model import Template
+from template.repository import current_pin
 
-MAX_FIXTURE_BYTES = 2_000_000
-MAX_SOURCE_ROWS = 2_000
 MAX_LINEAGE_RUNS = 256
 
 
@@ -48,10 +56,17 @@ def resolve_payload_sources(payload: EffectPayload, refs: list[SourceRef]) -> li
     return resolved
 
 
+def default_sources(template: Template) -> TemplateSources:
+    # Viewer chỉ đọc nguồn theo binding; không cần engine/embedder (không truy xuất indexed).
+    return TemplateSources(template, drive_loader=drive_loader_from_env())
+
+
 class EvidenceServices:
-    def __init__(self, services, *, fixture_dir: Path):
+    def __init__(self, services, *, fixture_dir: Path,
+                 sources_for: Callable[[Template], TemplateSources] = default_sources):
         self.services = services
         self.fixture_dir = fixture_dir
+        self.sources_for = sources_for
 
     def task_detail(self, caller: str, task_id: str) -> dict[str, Any]:
         task = self.services.get_task(caller, task_id=task_id)
@@ -94,45 +109,38 @@ class EvidenceServices:
                     assignments.c.org_id == context.org_id, assignments.c.parent_run_id == current)):
                     source_refs.extend(source_refs_from_result(item.result))
                     pending.append(item.child_run_id)
+            # Corpus full_context agent đề xuất tự nạp đầu run không nằm trong assignment con;
+            # tái lập từ Template version run đã pin (chỉ nguồn nằm trong Template).
+            try:
+                template = pinned_template(conn, binding['run_id'])
+            except MissingRunConfiguration:
+                template = None  # không biết version đã pin: không tái lập lineage (fail closed)
+            if template is not None:
+                agent_id = conn.execute(select(runs.c.agent_id).where(
+                    runs.c.org_id == context.org_id, runs.c.run_id == binding['run_id'])).scalar_one()
+                source_refs.extend(self.sources_for(template).context_refs(agent_id))
             resolved = resolve_payload_sources(payload, source_refs)
         return {'task': task, 'canonical_payload': payload.model_dump(mode='json'), 'source_refs': resolved,
                 'proposal_id': binding['proposal_id'], 'proposal_revision': binding['revision']}
 
     def source(self, caller: str, source_id: str, expected_hash: str) -> dict[str, Any]:
-        self.services.authorize(self.services.viewer(caller), Action.SOURCE_READ, ResourceType.SOURCE, source_id)
-        return read_fixture_source(self.fixture_dir, source_id, expected_hash)
-
-
-def _read_known_file(directory: Path, filename: str) -> dict[str, Any]:
-    path = directory / filename  # filename chỉ từ literal phía dưới, không từ API.
-    try:
-        with path.open('rb') as stream:
-            raw = stream.read(MAX_FIXTURE_BYTES + 1)
-        if len(raw) > MAX_FIXTURE_BYTES:
-            raise Conflict('Nguồn fixture vượt giới hạn xem trước.')
-        return json.loads(raw.decode('utf-8-sig'))
-    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise NotFound('Nguồn fixture chưa sẵn sàng.') from exc
-
-
-def read_fixture_source(directory: Path, source_id: str, expected_hash: str) -> dict[str, Any]:
-    metrics = _read_known_file(directory, 'metrics.json')
-    if metrics['source_id'] == source_id:
-        ref = _source_ref(source_id, metrics['rows'], version=metrics['version'])
-        if ref.content_hash != expected_hash:
-            raise Conflict('Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.')
-        if len(metrics['rows']) > MAX_SOURCE_ROWS:
-            raise Conflict('Nguồn vượt giới hạn số dòng xem trước của bản demo.')
-        return {'source_ref': ref.model_dump(mode='json'), 'kind': 'metrics', 'title': source_id,
-                'body': 'Dữ liệu mô phỏng. Đây là bảng nguồn; không phải kết luận hoặc chỉ số đã được phê duyệt.',
-                'rows': metrics['rows'], 'passage_locator': None}
-    knowledge = _read_known_file(directory, 'knowledge.json')
-    for document in knowledge['documents']:
-        if document['document_id'] != source_id:
-            continue
-        ref = _source_ref(source_id, document, version=knowledge['version'])
-        if ref.content_hash != expected_hash:
-            raise Conflict('Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.')
-        return {'source_ref': ref.model_dump(mode='json'), 'kind': 'knowledge', 'title': document['title'],
-                'body': document['text'], 'rows': [], 'passage_locator': document.get('locator', 'toàn văn')}
-    raise NotFound('Không có source fixture này trong danh mục được phục vụ.')
+        viewer = self.services.viewer(caller)
+        self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
+        with self.services.engine.connect() as conn:
+            pin = current_pin(conn, viewer.org_id)
+            template = template_version(conn, viewer.org_id, pin.version) if pin is not None else None
+        if template is None:
+            try:
+                return read_legacy_source(self.fixture_dir, source_id, expected_hash)
+            except LegacySourceError as exc:
+                raise (NotFound if exc.kind == 'not_found' else Conflict)(str(exc)) from exc
+        try:
+            return self.sources_for(template).read_source(source_id, expected_hash)
+        except UnknownSource as exc:
+            raise NotFound('Không có nguồn này trong binding của Template.') from exc
+        except SourceChanged as exc:
+            raise Conflict('Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.') from exc
+        except SourceUnavailable as exc:
+            raise NotFound('Nguồn chưa sẵn sàng.') from exc
+        except FileSourceError as exc:
+            raise Conflict(f'Nguồn không trình bày được: {exc}') from exc

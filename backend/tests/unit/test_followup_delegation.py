@@ -8,7 +8,7 @@ from harness.coordination.graphs import build_coordinator_graph, build_specialis
 from harness.coordination.orchestrator import Coordinator
 from harness.runtime.types import DecisionInput, DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome
 
-HEADLINE = "FIXTURE_headline"
+INTAKE = "FIXTURE_intake_agent"
 
 
 class NarrowScopes:
@@ -20,16 +20,16 @@ class NarrowScopes:
         return f"{parent.scope_ref}/{target_agent_id}"
 
 
-def setup_nested(*, final=False, headline_target=topo.COORDINATOR, coordinator_plan=None):
+def setup_nested(*, final=False, intake_target=topo.COORDINATOR, coordinator_plan=None):
     journal = []
     runs = topo.FakeRunStore(journal)
     assignments = topo.FakeAssignmentStore(journal)
     checkpointer = InMemorySaver()
     scopes = NarrowScopes()
     model = topo.FakeModel(journal, {
-        (HEADLINE, "plan"): lambda c: DelegateOutcome(assignments=[DelegationRequest(
-            delegation_key="investigation", target_agent_id=headline_target,
-            objective="FIXTURE question with selected synthetic headline only",
+        (INTAKE, "plan"): lambda c: DelegateOutcome(assignments=[DelegationRequest(
+            delegation_key="investigation", target_agent_id=intake_target,
+            objective="FIXTURE question with selected synthetic intake item only",
             input_refs=["FIXTURE_alert"], allowed_scope_ref="MODEL_MUST_NOT_CONTROL")]),
         (topo.COORDINATOR, "plan"): coordinator_plan or topo.plan_delegate,
         (topo.COORDINATOR, "synthesize"): (lambda c: FinalOutcome(summary="FIXTURE report", report=topo.fixture_report())) if final else topo.synthesize_ok,
@@ -43,16 +43,16 @@ def setup_nested(*, final=False, headline_target=topo.COORDINATOR, coordinator_p
         topo.KB: build_specialist_graph(model=model, checkpointer=checkpointer, knowledge=topo.FakeKnowledgePort()),
     }
     coordinators = {}
-    for agent, targets, relay in [(HEADLINE, (topo.COORDINATOR,), True),
+    for agent, targets, relay in [(INTAKE, (topo.COORDINATOR,), True),
                                   (topo.COORDINATOR, (topo.SHAREPOINT, topo.KB), False)]:
         coordinators[agent] = Coordinator(coordinator_agent_id=agent,
             coordinator_graph=build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer, relay_child_result=relay),
             specialist_graphs=specialists, runs=runs, assignments=assignments,
             child_scopes=scopes, nested_coordinators=coordinators, allowed_delegate_agent_ids=targets)
-    root = coordinators[HEADLINE].start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
+    root = coordinators[INTAKE].start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
         objective="FIXTURE follow-up", scope_ref="FIXTURE_ROOT", conversation_id="FIXTURE_conversation",
-        request_id="FIXTURE_request", history=[{"author_ref":HEADLINE, "text":"FIXTURE private previous unrelated turn"}])
-    coordinators[HEADLINE].dispatch_pending(root.run_id)
+        request_id="FIXTURE_request", history=[{"author_ref":INTAKE, "text":"FIXTURE private previous unrelated turn"}])
+    coordinators[INTAKE].dispatch_pending(root.run_id)
     return runs, assignments, coordinators, root, model, effect, scopes, checkpointer
 
 
@@ -90,11 +90,11 @@ def test_child_decision_completes_root_without_duplicate_summary(choice):
     coordinators[topo.COORDINATOR].decide(child.run_id, decision)
     assert runs.get(root.run_id).status == "succeeded"
     assert runs.get(root.run_id).output == {"delegated_child_run_ids": [child.run_id], "suppress_conversation_message": True}
-    assert model.phases(HEADLINE) == ["plan"]
+    assert model.phases(INTAKE) == ["plan"]
     assert len(effect.committed) == (1 if choice == "approve" else 0)
     assert len(effect.calls) == (1 if choice == "approve" else 0)
     coordinators[topo.COORDINATOR].decide(child.run_id, decision)
-    coordinators[HEADLINE].dispatch_pending(root.run_id)
+    coordinators[INTAKE].dispatch_pending(root.run_id)
     assert len(effect.calls) == (1 if choice == "approve" else 0)
     result = assignments.list_for_parent(root.run_id)[0].result
     assert result["metrics_results"] and result["knowledge_results"]
@@ -121,8 +121,8 @@ def test_nested_final_propagates_without_forcing_hr():
     assert not effect.calls
 
 
-def test_headline_cannot_dispatch_specialist_directly():
-    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(headline_target=topo.KB)
+def test_intake_agent_cannot_dispatch_specialist_directly():
+    runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(intake_target=topo.KB)
     assert runs.get(root.run_id).status == "failed"
     assert runs.get(root.run_id).failure["code"] == "delegation_not_allowed"
     assert not assignments.rows
@@ -131,13 +131,13 @@ def test_headline_cannot_dispatch_specialist_directly():
 
 
 def test_unauthorized_child_delegation_fails_root_without_running_targets():
-    plan = lambda c: DelegateOutcome(assignments=[DelegationRequest(delegation_key="bad", target_agent_id=HEADLINE,
+    plan = lambda c: DelegateOutcome(assignments=[DelegationRequest(delegation_key="bad", target_agent_id=INTAKE,
         objective="FIXTURE cycle", allowed_scope_ref="FAKE")])
     runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(coordinator_plan=plan)
     child = nested_child(runs, assignments, root)
     assert child.status == "failed"
     assert runs.get(root.run_id).status == "failed"
-    assert model.phases(HEADLINE) == ["plan"]
+    assert model.phases(INTAKE) == ["plan"]
     assert not effect.calls
 
 def test_nested_human_input_stays_on_child_then_resumes_investigation():
@@ -160,4 +160,4 @@ def test_nested_human_input_stays_on_child_then_resumes_investigation():
     calls = [call for call in model.calls if call.agent_id == topo.COORDINATOR and call.phase == "plan"]
     assert len(calls) == 2
     assert [message.text for message in calls[-1].history] == ["FIXTURE cần chọn phạm vi?", "FIXTURE region"]
-    assert model.phases(HEADLINE) == ["plan"]
+    assert model.phases(INTAKE) == ["plan"]

@@ -27,14 +27,17 @@ from agents.effective import effective_registry
 from agents.catalog import effective_tools
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
-from harness.coordination.graphs import LEGACY_EVIDENCE_GATES, build_coordinator_graph, build_specialist_graph
+from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import Worker
 from harness.runtime.context_access import AuthorizedContextModel
+from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
-from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
-from integrations.headlines import RoutineHeadlineModel
+from integrations.google_drive import drive_loader_from_env
+from integrations.legacy_sources import build_legacy_source_ports
+from integrations.source_registry import TemplateSources
+from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.checkpoint import postgres_checkpointer
 from persistence.db import create_engine_from_env, database_url
@@ -45,7 +48,7 @@ from persistence.outbox import OutboxDispatcher
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
-from template.effects import PgEffectCatalog, evidence_gates_for, template_version
+from template.effects import PgEffectCatalog, evidence_rules_for, template_version
 from template.repository import policy_repository
 
 logger = logging.getLogger("cai.worker")
@@ -128,41 +131,32 @@ class CurrentToolAccess:
 
 
 def build_source_ports(settings: RunnerSettings, engine, client, fixtures: Path, guard) -> tuple:
-    """Chọn adapter nguồn theo CAI_SOURCE_PROVIDER (ADR 008 giai đoạn 1).
+    """Nguồn của org legacy theo CAI_SOURCE_PROVIDER (quy tắc chuyển tiếp tới Phase F).
 
-    'fixture' (mặc định) giữ hành vi cũ cho mọi test và demo cơ chế. 'google' đọc
-    số liệu từ Google Sheets và KB từ Google Drive; cần CAI_GOOGLE_* trong .env và
-    corpus đã ingest (`npm run google:ingest`) — thiếu sẽ dừng khởi động hoặc trả
-    kết quả lỗi có cấu trúc, không fallback ngầm sang fixture.
+    Org dùng Template không đi qua đây: nguồn dựng từ binding của Template version run đã pin
+    (`TemplateSources`, Spec 009 §6). Xem `integrations.legacy_sources` cho hành vi legacy.
     """
     if settings.source_provider == "fixture":
-        return (
-            FixtureMetricsPort(fixtures / "metrics.json", guard.permits),
-            FixtureKnowledgePort(fixtures / "knowledge.json", guard.permits),
-        )
-    from integrations.google_auth import GoogleCredentials
-    from integrations.google_drive import GoogleDriveKnowledgePort, _load_embed_config
-    from integrations.google_sheets import GoogleSheetsMetricsPort
+        return build_legacy_source_ports("fixture", fixtures, guard.permits)
+    return build_legacy_source_ports("google", fixtures, guard.permits, sheet_id=_required("CAI_GOOGLE_SHEET_ID"),
+                                     sheet_range=os.environ.get("CAI_GOOGLE_SHEET_RANGE"))
 
-    credentials = GoogleCredentials.from_env()
-    embed_config = _load_embed_config(settings.config_dir)
-    metrics = GoogleSheetsMetricsPort(
-        credentials,
-        sheet_id=_required("CAI_GOOGLE_SHEET_ID"),
-        range_name=os.environ.get("CAI_GOOGLE_SHEET_RANGE", "Sheet1"),
-        definitions_path=fixtures / "metrics.json",
-        access_check=guard.permits,
-    )
-    knowledge = GoogleDriveKnowledgePort(
-        credentials,
-        folder_id=_required("CAI_GOOGLE_DRIVE_FOLDER_ID"),
-        engine=engine,
-        embed_client=client,
-        config_dir=settings.config_dir,
-        access_check=guard.permits,
-        min_similarity=float(_required("CAI_GOOGLE_RAG_MIN_SIMILARITY")),
-    )
-    return metrics, knowledge
+
+def make_embedder(settings: RunnerSettings, client):
+    """Embedder cho corpus indexed (lazy): chỉ đọc pin embedding khi có truy xuất indexed."""
+    cache = []
+
+    def get():
+        if not cache:
+            cache.append(OpenAIEmbedder(client, load_embedding_config(settings.config_dir)))
+        return cache[0]
+
+    return get
+
+
+def template_sources(engine, template, guard, embedder) -> TemplateSources:
+    return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
+                           drive_loader=drive_loader_from_env())
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
@@ -172,7 +166,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     client = OpenAI(api_key=_required("OPENAI_API_KEY"))
     fixtures = settings.config_dir / "fixtures"
     guard = CurrentToolAccess(services)
-    metrics, knowledge = build_source_ports(settings, engine, client, fixtures, guard)
+    legacy_metrics, legacy_knowledge = build_source_ports(settings, engine, client, fixtures, guard)
+    embedder = make_embedder(settings, client)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies))
     effect_catalog = PgEffectCatalog(engine)
     approvals = PgApprovalStore(engine)
@@ -182,31 +177,43 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         registry = SnapshotAgentRegistry(snapshot)
         model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
             request_timeout_seconds=snapshot.model_timeout_seconds)
-        model = RoutineHeadlineModel(model, services, fixtures / "headline.json", {"agent-headline"})
-        evidence_gates = LEGACY_EVIDENCE_GATES
+        # Org legacy: nguồn theo CAI_SOURCE_PROVIDER, luật T10. Org Template: nguồn từ binding của
+        # Template version đã pin, corpus full_context nạp đầu run, evidence rule của Template.
+        evidence_rules, context_loader, sources = None, None, None
         if snapshot.template is not None:
             model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
             with engine.connect() as conn:
                 template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
-            evidence_gates = evidence_gates_for(template)
+            sources = template_sources(engine, template, guard, embedder)
+            model = CorpusContextModel(model, sources.corpus_options)
+            evidence_rules = evidence_rules_for(template)
+            context_loader = sources.context_loader()
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
+
+        def metrics_for(config):
+            return sources.metrics_port() if sources is not None else legacy_metrics
+
+        def knowledge_for(config):
+            return sources.knowledge_port(config.agent_id) if sources is not None else legacy_knowledge
+
         specialists = {
             config.agent_id: build_specialist_graph(
                 model=model, checkpointer=checkpointer,
-                metrics=metrics if "read_metrics" in effective_tools(config) else None,
-                knowledge=knowledge if "retrieve_evidence" in effective_tools(config) else None)
+                metrics=metrics_for(config) if "read_metrics" in effective_tools(config) else None,
+                knowledge=knowledge_for(config) if "retrieve_evidence" in effective_tools(config) else None,
+                context_loader=context_loader)
             for config in registry.agents().values()
             if config.delegation_role == "specialist" and config.supervisor_agent_id is None
         }
         coordinator_graph = build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-            effect_catalog=effect_catalog, evidence_gates=evidence_gates)
+            effect_catalog=effect_catalog, evidence_rules=evidence_rules, context_loader=context_loader)
         coordinators = {}
         for config in registry.agents().values():
             if config.delegation_role != "coordinator" and config.supervisor_agent_id is None:
                 continue
             graph = (build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-                         relay_child_result=True, effect_catalog=effect_catalog, evidence_gates=evidence_gates)
+                         relay_child_result=True, effect_catalog=effect_catalog, evidence_rules=evidence_rules)
                      if config.supervisor_agent_id else coordinator_graph)
             coordinators[config.agent_id] = Coordinator(
                 coordinator_agent_id=config.agent_id, coordinator_graph=graph,

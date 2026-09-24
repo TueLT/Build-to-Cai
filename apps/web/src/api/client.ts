@@ -374,11 +374,6 @@ export async function loadRunTree(rootIds: string[], options: CallOptions): Prom
   return [...runs.values()];
 }
 
-export type HeadlineView = Schemas['HeadlineView'];
-export function getHeadlineFixture(expectedHash: string, options: CallOptions): Promise<HeadlineView> {
-  return request('/demo/headline', { ...options, query: { expected_hash: expectedHash } });
-}
-
 // --- Nội dung bàn giao và evidence theo quyền hiện hành ---
 export type TaskDetailView = Schemas['TaskDetailView'];
 export type SourceContentView = Schemas['SourceContentView'];

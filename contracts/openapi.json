@@ -1083,44 +1083,6 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
-      "HeadlineView": {
-        "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "content_hash": {
-            "title": "Content Hash",
-            "type": "string"
-          },
-          "source_id": {
-            "title": "Source Id",
-            "type": "string"
-          },
-          "synthetic": {
-            "title": "Synthetic",
-            "type": "boolean"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "body",
-          "synthetic",
-          "source_id",
-          "version",
-          "content_hash"
-        ],
-        "title": "HeadlineView",
-        "type": "object"
-      },
       "HealthResponse": {
         "properties": {
           "service": {
@@ -3935,71 +3897,6 @@
         "summary": "List Requests",
         "tags": [
           "requests"
-        ]
-      }
-    },
-    "/api/v1/demo/headline": {
-      "get": {
-        "operationId": "get_headline_fixture",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "expected_hash",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Expected Hash"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HeadlineView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Headline Fixture",
-        "tags": [
-          "demo-sources"
         ]
       }
     },

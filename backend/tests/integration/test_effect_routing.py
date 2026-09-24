@@ -21,7 +21,6 @@ from harness.coordination import runner
 from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, EffectPayload, FinalOutcome, HumanRequestOutcome, ProposalDraft,
 )
-from integrations.fixtures import FixtureKnowledgePort, FixtureMetricsPort
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import effects, member_profiles, notifications, tasks, template_current
 from task_services.platform import PlatformServices
@@ -31,7 +30,7 @@ from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore
 from test_template_platform import (
-    CONFIG, MANAGER, ORCH, PEOPLE, REVIEWER, TemplateFlowModel, _metrics_fixture, seed as seed_sample,
+    CONFIG, MANAGER, ORCH, PEOPLE, REVIEWER, TemplateFlowModel, seed as seed_sample,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -62,9 +61,6 @@ def api(engine, monkeypatch, tmp_path):
     monkeypatch.setenv("CAI_ENV", "test")
     monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
-    metrics_path = _metrics_fixture(tmp_path)
-    monkeypatch.setattr(runner, "build_source_ports", lambda settings, engine, client, fixtures, guard: (
-        FixtureMetricsPort(metrics_path, guard.permits), FixtureKnowledgePort(tmp_path / "unused.json", guard.permits)))
     services = PlatformServices(engine, policies=policy_repository(engine, CONFIG / "policies"))
     app = create_app()
     app.state.services = services
@@ -186,7 +182,7 @@ class SampleBModel:
                 return delegate(KB_RESEARCHER, "handbook")
             return FinalOutcome(summary="Đã tra sổ tay qua specialist (tổng hợp).")
         if c.agent_id == KB_RESEARCHER:
-            return FinalOutcome(summary="Chưa có corpus trong context (Phase D).")
+            return FinalOutcome(summary="Đã đọc thuật ngữ trong context; chưa cần tra sổ tay.")
         (effect,) = c.effects
         (candidate,) = effect.candidates
         return HumanRequestOutcome(wait_reason="approval", proposal=ProposalDraft(

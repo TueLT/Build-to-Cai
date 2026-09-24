@@ -22,6 +22,13 @@ class _Params(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+def _inside_fixtures(value: str) -> str:
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or "\\" in value or not value.startswith("fixtures/"):
+        raise ValueError("path phải là đường dẫn tương đối trong fixtures/")
+    return value
+
+
 class FixtureFileParams(_Params):
     """File dữ liệu tổng hợp nằm trong `fixtures/` của chính Template."""
 
@@ -29,11 +36,8 @@ class FixtureFileParams(_Params):
 
     @field_validator("path")
     @classmethod
-    def _inside_fixtures(cls, value: str) -> str:
-        path = PurePosixPath(value)
-        if path.is_absolute() or ".." in path.parts or "\\" in value or not value.startswith("fixtures/"):
-            raise ValueError("path phải là đường dẫn tương đối trong fixtures/")
-        return value
+    def _path(cls, value: str) -> str:
+        return _inside_fixtures(value)
 
 
 class GoogleDriveParams(_Params):
@@ -41,8 +45,26 @@ class GoogleDriveParams(_Params):
 
 
 class GoogleSheetsParams(_Params):
+    """Bảng số liệu trên Sheets; schema do Template khai (Spec 009 §6).
+
+    Header của Sheet là `row_id, date, <dimensions...>, metric_id, value`; `dimensions` là tên cột
+    chiều, cách nhau bằng dấu phẩy. `definitions` là file JSON trong `fixtures/` của Template:
+    `{"version": ..., "definitions": {"<metric_id>": {"unit", "formula_ref", "baseline_value"?}}}`.
+    """
+
     spreadsheet_ref: EnvRef
     range: str | None = None
+    dimensions: Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_-]*(,[A-Za-z][A-Za-z0-9_-]*)*$")]
+    definitions: str
+
+    @field_validator("definitions")
+    @classmethod
+    def _definitions(cls, value: str) -> str:
+        return _inside_fixtures(value)
+
+    @property
+    def dimension_columns(self) -> tuple[str, ...]:
+        return tuple(self.dimensions.split(","))
 
 
 @dataclass(frozen=True)

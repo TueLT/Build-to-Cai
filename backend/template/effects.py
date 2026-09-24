@@ -11,8 +11,8 @@ Run của org legacy (snapshot không pin Template) trả None: harness dùng al
 
 from sqlalchemy import Connection, Engine, select
 
-from harness.coordination.graphs import EvidenceGates
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
+from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
 from persistence.run_configs import MissingRunConfiguration, load_snapshot
 from persistence.schema import member_profiles, principals, role_memberships, runs
 from template.model import Effect, Template
@@ -122,23 +122,15 @@ def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipien
     return any(c.principal_id == recipient_ref for c in resolve_candidates(conn, template.org_id, effect.recipient_role))
 
 
-def evidence_gates_for(template: Template) -> EvidenceGates:
-    """Cầu nối tới Phase D: bật luật T10 tương ứng với evidence rule Template đã khai.
+def evidence_rules_for(template: Template) -> tuple[EvidenceRuleSpec, ...]:
+    """Evidence rule của Template version run đã pin (Spec 009 §7); rỗng = không có luật typed.
 
-    - Rule yêu cầu `read_metrics` status `ok` với `on_missing: block` → chặn effect khi không có
-      số liệu hợp lệ, văn bản là `message` của rule.
-    - Rule yêu cầu `retrieve_evidence` với `on_missing: add_limitation` → thêm limitation khi
-      không có evidence, văn bản là `message` của rule.
-
-    Luật khác (vd giả thuyết bắt buộc cite corpus với `block`) chờ rule engine của Phase D.
+    Chỉ luật khai trong `rules.yaml` được áp dụng; luật T10 legacy không áp cho org Template.
     """
-    metrics = next((rule for rule in template.rules.evidence if rule.on_missing == "block"
-                    and any(req.tool == "read_metrics" and req.status == "ok" for req in rule.require)), None)
-    knowledge = next((rule for rule in template.rules.evidence if rule.on_missing == "add_limitation"
-                      and any(req.tool == "retrieve_evidence" for req in rule.require)), None)
-    return EvidenceGates(
-        require_metrics=metrics is not None,
-        missing_metrics_message=metrics.message if metrics else None,
-        knowledge_limitation=knowledge is not None,
-        knowledge_limitation_message=knowledge.message if knowledge else None,
+    return tuple(
+        EvidenceRuleSpec(
+            rule_id=rule.rule_id, claim_type=rule.claim_type, on_missing=rule.on_missing, message=rule.message,
+            require=tuple(Requirement(tool=req.tool, status=req.status) for req in rule.require),
+        )
+        for rule in template.rules.evidence
     )

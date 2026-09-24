@@ -4,7 +4,6 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 
 READ_ROUTES = [
-    ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
@@ -100,7 +99,6 @@ IMPLEMENTED = {
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply"),
-    ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
     ("post", "/api/v1/routines"),
@@ -129,7 +127,6 @@ IMPLEMENTED = {
 
 # (template, request path)
 READ_REQUESTS = [
-    ("/api/v1/demo/headline", "/api/v1/demo/headline"),
     ("/api/v1/conversations", "/api/v1/conversations"),
     ("/api/v1/conversations/{conversation_id}/messages", "/api/v1/conversations/c1/messages?after_sequence=3"),
     ("/api/v1/conversations/{conversation_id}/requests", "/api/v1/conversations/c1/requests"),

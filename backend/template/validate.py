@@ -106,9 +106,11 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
         parsed = spec.params.model_validate(params)
     except ValidationError as exc:
         return pydantic_issues(file, exc, (*loc, "params"))
-    path = getattr(parsed, "path", None)
-    if connector == "fixture_file" and path not in template.files:
-        return [Issue(file, field_path((*loc, "params", "path")), f"file fixture '{path}' không tồn tại trong Template")]
+    # File mà tham số trỏ tới phải có trong Template (dữ liệu fixture / định nghĩa chỉ số).
+    for field in ("path", "definitions"):
+        referenced = getattr(parsed, field, None)
+        if referenced is not None and referenced not in template.files:
+            return [Issue(file, field_path((*loc, "params", field)), f"file fixture '{referenced}' không tồn tại trong Template")]
     return []
 
 

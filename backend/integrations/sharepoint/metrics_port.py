@@ -11,7 +11,7 @@ import csv
 import io
 from typing import Any, Callable
 
-from harness.runtime.types import MetricQuery, MetricsResult, MetricWindow, SourceRef
+from harness.runtime.types import LEGACY_REGION_DIMENSION, MetricQuery, MetricsResult, MetricWindow, SourceRef
 from integrations.sharepoint.client import SharePointClient
 
 AccessCheck = Callable[[str, str, str, str], bool]
@@ -47,7 +47,7 @@ class SharePointMetricsPort:
                 status="denied",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit="unknown",
                 formula_ref="unknown",
                 limitations=["Execution scope không cho phép đọc metric này từ SharePoint"],
@@ -59,7 +59,7 @@ class SharePointMetricsPort:
                 status="error",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit="unknown",
                 formula_ref="unknown",
                 limitations=[f"Chưa định nghĩa metric {query.metric_id} trong cấu hình SharePoint adapter"],
@@ -71,7 +71,7 @@ class SharePointMetricsPort:
                 status="no_data",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit=definition["unit"],
                 formula_ref=definition["formula_ref"],
                 limitations=[f"Không tìm thấy file nguồn cho metric {query.metric_id} trên SharePoint"],
@@ -84,7 +84,7 @@ class SharePointMetricsPort:
                 status="error",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit=definition["unit"],
                 formula_ref=definition["formula_ref"],
                 limitations=[f"Lỗi truy xuất file SharePoint: {err}"],
@@ -99,7 +99,7 @@ class SharePointMetricsPort:
             row_date = row.get("date")
             row_region = row.get("region_id")
             if row_metric == query.metric_id:
-                if not query.region_ids or row_region in query.region_ids:
+                if query.matches({LEGACY_REGION_DIMENSION: row_region}):
                     if row_date and str(query.window_start) <= row_date <= str(query.window_end):
                         matching_rows.append(row)
 
@@ -108,7 +108,7 @@ class SharePointMetricsPort:
                 status="no_data",
                 metric_id=query.metric_id,
                 window=window,
-                region_ids=query.region_ids,
+                dimensions=query.dimensions,
                 unit=definition["unit"],
                 formula_ref=definition["formula_ref"],
                 source_refs=[
@@ -136,7 +136,7 @@ class SharePointMetricsPort:
             status="ok",
             metric_id=query.metric_id,
             window=window,
-            region_ids=sorted({row["region_id"] for row in matching_rows if "region_id" in row}),
+            dimensions={LEGACY_REGION_DIMENSION: sorted({row["region_id"] for row in matching_rows if "region_id" in row})},
             value=value,
             baseline_value=baseline_float,
             delta=delta,
