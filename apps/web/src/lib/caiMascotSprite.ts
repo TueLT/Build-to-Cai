@@ -1,0 +1,144 @@
+export type CaiMascotColor = 'red' | 'blue' | 'yellow' | 'green' | 'purple';
+export type CaiMascotAnim = 'idle' | 'walk' | 'jump' | 'wave';
+
+interface CaiMascotColorSet {
+  label: string;
+  B: string; // body
+  D: string; // shadow
+  H: string; // highlight
+  E: string; // eye
+  L: string; // limb (front)
+  A: string; // limb (back)
+}
+
+interface CaiMascotFrame {
+  oy: number;
+  legs: [number, 'p' | 'l'][];
+  front?: number;
+  back?: number;
+  blink?: boolean;
+}
+
+interface CaiMascotAnimDef {
+  fps: number;
+  loop: boolean;
+  frames: CaiMascotFrame[];
+}
+
+export const MASCOT_FRAME_W = 20;
+export const MASCOT_FRAME_H = 14;
+
+const BODY = [
+  '...BBBBBBBBBB...',
+  '..BBBBBBBBBBBB..',
+  '..BBBBBBBBBBBB..',
+  '..BBBBBBBBBBBB..',
+  '..BHHBBBEBBBEB..',
+  '..BHHHBBEBBBEB..',
+  '..BHHHHBBBBBBB..',
+  '..BBHHHBBBBBBB..',
+  '..BBBBBBBBBBBB..',
+  '..DBBBBBBBBBBD..',
+  '...DDDDDDDDDD...',
+];
+
+export const MASCOT_COLORS: Record<CaiMascotColor, CaiMascotColorSet> = {
+  red: { label: 'Đỏ (chính)', B: '#f0555a', D: '#d63f45', H: '#f68a8c', E: '#7a1a1e', L: '#dc3f46', A: '#f47f82' },
+  blue: { label: 'Xanh lam', B: '#3f7be8', D: '#2c5ec4', H: '#86adf3', E: '#13234d', L: '#2f66d1', A: '#78a2f0' },
+  yellow: { label: 'Vàng', B: '#f5c431', D: '#d9a51a', H: '#fbe07e', E: '#5a3f06', L: '#e0ab1c', A: '#f8d86a' },
+  green: { label: 'Xanh lá', B: '#3fbf6a', D: '#2a9a50', H: '#84dca0', E: '#0f3d1e', L: '#2fa859', A: '#7bd598' },
+  purple: { label: 'Tím', B: '#9a5ce6', D: '#7a3fc8', H: '#c29af2', E: '#2a1050', L: '#8447d6', A: '#b98bef' },
+};
+
+export const MASCOT_ANIMS: Record<CaiMascotAnim, CaiMascotAnimDef> = {
+  idle: {
+    fps: 6,
+    loop: true,
+    frames: [
+      { oy: 1, legs: [[6, 'p'], [11, 'p']] },
+      { oy: 1, legs: [[6, 'p'], [11, 'p']] },
+      { oy: 0, legs: [[6, 'p'], [11, 'p']] },
+      { oy: 0, legs: [[6, 'p'], [11, 'p']] },
+      { oy: 1, legs: [[6, 'p'], [11, 'p']], blink: true },
+      { oy: 1, legs: [[6, 'p'], [11, 'p']] },
+    ],
+  },
+  walk: {
+    fps: 10,
+    loop: true,
+    frames: [
+      { oy: 1, legs: [[6, 'p'], [11, 'p']], front: 6, back: 6 },
+      { oy: 0, legs: [[5, 'l'], [12, 'p']], front: 5, back: 7 },
+      { oy: 1, legs: [[6, 'p'], [11, 'p']], front: 6, back: 6 },
+      { oy: 0, legs: [[7, 'p'], [10, 'l']], front: 7, back: 5 },
+    ],
+  },
+  jump: {
+    fps: 8,
+    loop: false,
+    frames: [
+      { oy: 2, legs: [[6, 'p'], [11, 'p']] },
+      { oy: 0, legs: [[6, 'l'], [11, 'l']], front: 3, back: 3 },
+      { oy: 0, legs: [[6, 'l'], [11, 'l']], front: 2, back: 2 },
+      { oy: 2, legs: [[6, 'p'], [11, 'p']] },
+    ],
+  },
+  wave: {
+    fps: 6,
+    loop: true,
+    frames: [
+      { oy: 1, legs: [[6, 'p'], [11, 'p']], front: 2, back: 6 },
+      { oy: 0, legs: [[6, 'p'], [11, 'p']], front: 0, back: 6 },
+      { oy: 1, legs: [[6, 'p'], [11, 'p']], front: 2, back: 6 },
+      { oy: 0, legs: [[6, 'p'], [11, 'p']], front: 0, back: 6, blink: true },
+    ],
+  },
+};
+
+export interface CaiMascotRect {
+  key: string; // color key into a CaiMascotColorSet
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Danh sách rect (đơn vị pixel-grid, chưa scale) của một frame — dùng chung cho canvas & SVG renderer. */
+export function getCaiMascotFrameRects(anim: CaiMascotAnim, frameIndex: number): CaiMascotRect[] {
+  const f = MASCOT_ANIMS[anim].frames[frameIndex];
+  const oy = f.oy;
+  const rects: CaiMascotRect[] = [];
+  const push = (key: string, x: number, y: number, w: number, h: number) => rects.push({ key, x, y, w, h });
+
+  if (f.back != null) push('A', 2, oy + f.back, 2, 2);
+  f.legs.forEach(([lx, st]) => push('D', lx, oy + 11, 2, st === 'p' ? MASCOT_FRAME_H - (oy + 11) : 1));
+  BODY.forEach((row, ry) => {
+    for (let i = 0; i < row.length; i++) {
+      let ch = row[i];
+      if (ch === '.') continue;
+      if (ch === 'E' && f.blink) ch = 'B';
+      push(ch, i + 2, ry + oy, 1, 1);
+    }
+  });
+  if (f.front != null) push('L', 16, oy + f.front, 2, 2);
+
+  return rects;
+}
+
+export function drawCaiMascotFrame(
+  ctx: CanvasRenderingContext2D,
+  color: CaiMascotColor,
+  anim: CaiMascotAnim,
+  frameIndex: number,
+  x = 0,
+  y = 0,
+  scale = 1,
+  flip = false,
+): void {
+  const c = MASCOT_COLORS[color] as unknown as Record<string, string>;
+  getCaiMascotFrameRects(anim, frameIndex).forEach((r) => {
+    ctx.fillStyle = c[r.key];
+    const px = flip ? MASCOT_FRAME_W - r.x - r.w : r.x;
+    ctx.fillRect(x + px * scale, y + r.y * scale, r.w * scale, r.h * scale);
+  });
+}

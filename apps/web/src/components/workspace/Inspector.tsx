@@ -85,7 +85,7 @@ export const Inspector: React.FC<InspectorProps> = ({
     const task = taskDetail && taskDetail.task_id === selectedTask.task_id ? taskDetail : selectedTask;
     return (
       <aside className="inspector">
-        <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
+        {/* <div className="inspect-header flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
           <div className="flex items-center gap-2">
             <span className="mono text-xs font-semibold text-[var(--muted-foreground)]">
               {task.task_id}
@@ -98,7 +98,7 @@ export const Inspector: React.FC<InspectorProps> = ({
           <button type="button" onClick={onClose} className="icon-button" title="Đóng" aria-label="Đóng">
             <MorphIcon icon={X} size={16} />
           </button>
-        </div>
+        </div> */}
 
         <div className="space-y-4">
           <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
@@ -123,7 +123,23 @@ export const Inspector: React.FC<InspectorProps> = ({
             <dd className="mono">v{task.version}</dd>
 
             <dt className="text-[var(--muted-foreground)]">Hội thoại</dt>
-            <dd className="mono truncate">{task.conversation_id ?? '—'}</dd>
+            <dd className="min-w-0 truncate">
+              {task.conversation_id ? (
+                onOpenConversation ? (
+                  <button
+                    type="button"
+                    className="mono inline-flex max-w-full items-center gap-1 truncate text-[var(--blue)] hover:underline"
+                    onClick={() => onOpenConversation(task.conversation_id!)}
+                    title="Mở hội thoại gốc của task này"
+                  >
+                    <MorphIcon icon={MessageSquare} size={12} className="flex-none" />
+                    <span className="truncate">{task.conversation_id}</span>
+                  </button>
+                ) : (
+                  <span className="mono truncate">{task.conversation_id}</span>
+                )
+              ) : '—'}
+            </dd>
 
             <dt className="text-[var(--muted-foreground)]">Task nguồn</dt>
             <dd className="mono truncate">{task.source_task_id ?? '—'}</dd>
