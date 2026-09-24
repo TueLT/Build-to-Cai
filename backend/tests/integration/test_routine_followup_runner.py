@@ -259,7 +259,10 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
         history = services.history_for_request(case.requester, request_id=new_turn["request_id"])
         assert any("Báo cáo kiểm thử" in h["text"] for h in history)
         with engine.connect() as conn:
-            report_message = conn.execute(select(messages).where(messages.c.run_id == processed.run_id)).first()
+            # Run có thể có nhiều message (câu hỏi cổng điều tra rồi mới đến report): lấy message cuối.
+            report_message = conn.execute(
+                select(messages).where(messages.c.run_id == processed.run_id).order_by(messages.c.sequence.desc())
+            ).first()
         assert report_message is not None and report_message.source_refs
         # Kết thúc request cuối mà không gọi model, tránh làm bẩn queue của test khác.
         requests = services.list_requests(case.requester, conversation_id=cid)
