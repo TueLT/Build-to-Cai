@@ -10,7 +10,6 @@ import {
   LogOut, Plus, MessageSquare,
 } from 'lucide';
 
-/** Nhãn trạng thái agent cho aria-label của status dot — cùng bộ nhãn với Inspector.tsx. */
 const AGENT_STATUS_LABEL: Record<Agent['status'], string> = {
   running: 'Đang xử lý',
   idle: 'Sẵn sàng',
@@ -23,12 +22,9 @@ interface SidebarProps {
   onSelectPage: (page: NavPage) => void;
   currentPersona: Persona;
   onSelectPersona: (personaId: PersonaId) => void;
-  /** Xóa phiên đăng nhập demo và quay lại màn đăng nhập. */
   onLogout: () => void;
   personas: Record<string, Persona>;
-  /** Số task thật đang chờ (status open/waiting) của danh tính hiện tại. */
   pendingTaskCount: number;
-  /** Agent vẫn là dữ liệu mô phỏng (GET /api/v1/agents còn trả 501) — cùng nguồn với Inspector.tsx. */
   agents: Agent[];
   activeConversationId?: string | null;
   conversations: ConversationView[];
@@ -37,7 +33,6 @@ interface SidebarProps {
   onReloadConversations: () => void;
   onNewConversation: () => void;
   onSelectConversation: (c: ConversationView) => void;
-  /** Trạng thái drawer sidebar trên mobile (< 768px); không ảnh hưởng layout desktop. */
   isMobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -87,15 +82,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Brand Header */}
       <div className="flex items-center gap-2.5 px-2 py-3 mb-2 font-semibold text-sm tracking-tight text-[var(--foreground)]">
         <img
-          src="/logo-dark.svg"
+          src="/logo-brand-mark-light.svg"
           alt="cAI Workspace"
-          className="w-7 h-7 flex-none rounded-lg bg-zinc-900 dark:bg-zinc-800 p-1"
+          className="w-10 h-10 flex-none rounded-lg bg-[var(--sidebar)] p-1 dark:hidden"
+        />
+        <img
+          src="/logo-brand-mark-dark.svg"
+          alt="cAI Workspace"
+          className="w-10 h-10 flex-none rounded-lg bg-[var(--sidebar)] p-1 hidden dark:block"
         />
         <span className="flex-1 font-semibold">cAI Workspace</span>
       </div>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
-      <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-1">
+      <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-1 no-scrollbar">
         <nav className="space-y-0.5">
           {navItems.map((item) => {
             const isActive = currentPage === item.id;
