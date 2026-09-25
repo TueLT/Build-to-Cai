@@ -244,6 +244,10 @@ def validate_template(
         for j, reader in enumerate(corpus.readers):
             if reader not in role_ids:
                 issues.append(Issue(CORPORA_FILE, field_path((*loc, "readers", j)), f"role '{reader}' không tồn tại"))
+        if corpus.requires_approval and corpus.strategy != "indexed":
+            # full_context nạp nguyên văn đầu run, không qua bước truy xuất để dừng chờ duyệt (v1).
+            issues.append(Issue(CORPORA_FILE, field_path((*loc, "requires_approval")),
+                                "requires_approval chỉ hỗ trợ corpus indexed (truy xuất qua retrieve_evidence)"))
 
     for i, tool in enumerate(template.tools):
         if tool.connector is not None:
@@ -255,6 +259,14 @@ def validate_template(
             prefix, key = getattr(rule, field).split(":", 1)
             if not resource_exists(prefix, key):
                 issues.append(Issue(RULES_FILE, field_path(("interactions", i, field)), f"{prefix} '{key}' không tồn tại"))
+    seen_roles: set[str] = set()
+    for i, rule in enumerate(template.rules.approval_rules):
+        loc = field_path(("approval_rules", i, "role"))
+        if rule.role not in role_ids:
+            issues.append(Issue(RULES_FILE, loc, f"role '{rule.role}' không tồn tại"))
+        elif rule.role in seen_roles:
+            issues.append(Issue(RULES_FILE, loc, f"role '{rule.role}' đã có approval rule {rule.kind}"))
+        seen_roles.add(rule.role)
     for i, rule in enumerate(template.rules.evidence):
         for j, requirement in enumerate(rule.require):
             if requirement.tool not in tool_ids:

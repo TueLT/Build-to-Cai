@@ -7,7 +7,8 @@ lượt sau còn report trong history. Ở `_sample_b`, kb-researcher truy xuấ
 đã ingest (pgvector) và nhận corpus `full_context` đầu run.
 
 Model scripted và embedder giả (bag-of-words tất định, không gọi OpenAI); dữ liệu tổng hợp.
-`_sample_b` bật cổng "có điều tra không?": requester xác nhận trước khi orchestrator giao việc.
+`_sample_b` bật cổng "có điều tra không?": requester xác nhận trước khi orchestrator giao việc; corpus
+sổ tay `requires_approval` nên kb-researcher dừng chờ requester duyệt trước khi truy xuất (Phase H).
 Human task của `_sample_b` kiểm ở `test_human_task.py`.
 """
 
@@ -205,7 +206,28 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
             replied = client.post(f"/api/v1/runs/{processed.run_id}/replies", headers=headers(), json={
                 "wait_id": gate["wait_id"], "wait_revision": gate["wait_revision"], "text": "Có, điều tra đi"})
             assert replied.status_code == 202, replied.text
-            assert worker.resume_replied_runs()[0].status == "waiting_human"
+            assert worker.resume_replied_runs()[0].status == "waiting_children"
+            # Approval rule corpus nhạy cảm (Phase H): model không xin duyệt nhưng truy xuất sổ tay vẫn
+            # dừng trước khi chạy; requester nhận notification và duyệt qua endpoint approval hiện có.
+            assert not any(k.strategy == "indexed" for c in case.contexts for k in c.knowledge_results)
+            (triage_id,) = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()["child_refs"]
+            (kb_id,) = client.get(f"/api/v1/runs/{triage_id}", headers=headers()).json()["child_refs"]
+            kb_run = client.get(f"/api/v1/runs/{kb_id}", headers=headers()).json()
+            assert (kb_run["status"], kb_run["wait_reason"]) == ("waiting_human", "approval")
+            step_id = kb_run["proposal_id"]
+            inbox = client.get("/api/v1/notifications", headers=headers()).json()["items"]
+            assert any(n["kind"] == "approval.requested" and n["target_ref"] == step_id for n in inbox)
+            step = client.get(f"/api/v1/approvals/{step_id}", headers=headers()).json()
+            assert (step["kind"], step["action"], step["recipient_ref"], step["approver_ref"]) == (
+                "step", "step.approval", "kb-researcher", case.requester)
+            assert (step["step"]["origin"], step["step"]["corpus_refs"]) == ("approval_rule", ["service-handbook"])
+            assert step["step"]["action"]["tool"] == "retrieve_evidence"
+            decided = client.post(f"/api/v1/approvals/{step_id}/decisions", headers=headers(), json={
+                "proposal_revision": step["revision"], "expected_version": step["version"], "choice": "approve"})
+            assert decided.status_code == 202, decided.text
+            assert worker.resume_decided_runs()[0].status == "succeeded"  # kb-researcher xong sau truy xuất
+            root = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
+            assert (root["status"], root["wait_reason"]) == ("waiting_human", "approval")
         assert {c.agent_id for c in case.contexts} == case.agents
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
         assert run["proposal_id"], run

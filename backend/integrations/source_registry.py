@@ -123,7 +123,8 @@ class TemplateSources:
         agent = next((member for member in self.template.agents if member.member_id == agent_id), None)
         if agent is None or "retrieve_evidence" not in agent.tools:
             return []
-        return [CorpusOption(corpus_id=corpus.corpus_id, description=corpus.description)
+        return [CorpusOption(corpus_id=corpus.corpus_id, description=corpus.description,
+                             requires_approval=corpus.requires_approval)
                 for corpus in bound_corpora(self.template, agent_id, "indexed")
                 if corpus_permitted(self._access_check, scope_ref, corpus.corpus_id)]
 

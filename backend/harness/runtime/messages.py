@@ -28,6 +28,28 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "human_task.parent_ended": "Run giao việc này đã dừng ({status}); người nhận không cần gửi kết quả.",
     "human_task.not_approved": "Người duyệt không đồng ý giao việc này; task không được tạo.",
     "human_task.approval_title": "Giao việc cho {assignee}",
+    # Duyệt một bước (Phase H): agent xin duyệt hoặc approval rule của Template (corpus cần duyệt).
+    "step.approval_title": "Duyệt bước của {agent}",
+    "step.approval_question": "Agent {agent} xin duyệt trước khi làm bước: {description}\nLý do: {reason}",
+    "step.corpus_description": "Truy xuất corpus {corpora} với câu hỏi: {query}",
+    "step.corpus_reason": "Template khai corpus này cần con người duyệt trước khi truy xuất.",
+    "step.approved": (
+        "Người duyệt đã đồng ý bước: {description}. Được làm đúng bước này như đã mô tả; duyệt không cấp "
+        "thêm quyền."
+    ),
+    "step.rejected": "Người duyệt từ chối bước: {description}. Không được thực hiện bước này.",
+    "step.revise": (
+        "Người duyệt yêu cầu sửa bước: {description}. Không được thực hiện bước này như cũ; nếu vẫn cần, "
+        "hãy xin duyệt lại theo ghi chú."
+    ),
+    "step.comment": "Ghi chú của người duyệt: {comment}",
+    "step.rejected_retry": (
+        "Hành động này đã bị người duyệt từ chối trong run; không được thực hiện lại. Chọn bước khác hoặc "
+        "xin duyệt lại."
+    ),
+    "step.corpus_rejected": (
+        "Người duyệt không đồng ý truy xuất corpus {corpora} trong run này; bước truy xuất không được thực hiện."
+    ),
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
     # Dead letter của worker (B5): hết số lượt xử lý cho một request.

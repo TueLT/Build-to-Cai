@@ -8,6 +8,8 @@ corpora:
     top_k: 5
     min_similarity: 0.3
     readers: [desk-manager, ops-lead]
+    # Approval rule corpus nhạy cảm: truy xuất dừng chờ requester duyệt trước khi chạy (một lần mỗi run).
+    requires_approval: true
 
   - corpus_id: service-glossary
     description: Thuật ngữ bàn dịch vụ; dùng để hiểu đúng tên trạng thái và mức ưu tiên

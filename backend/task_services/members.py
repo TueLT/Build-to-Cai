@@ -58,7 +58,8 @@ class MemberServices:
                            .get(verified_user_id, _NO_ENTRY).role_ids)
         allowed = self._allowed_checker(context)
         corpora = [
-            {"corpus_id": corpus.corpus_id, "description": corpus.description, "strategy": corpus.strategy}
+            {"corpus_id": corpus.corpus_id, "description": corpus.description, "strategy": corpus.strategy,
+             "requires_approval": corpus.requires_approval}
             for corpus in template.corpora
             if allowed(Action.KNOWLEDGE_RETRIEVE, ResourceType.KNOWLEDGE, corpus.corpus_id)
             or allowed(Action.SOURCE_READ, ResourceType.SOURCE, corpus.corpus_id)

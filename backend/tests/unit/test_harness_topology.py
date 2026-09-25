@@ -192,7 +192,8 @@ class FakeKnowledgePort:
     def __init__(self):
         self.queries: list[KnowledgeQuery] = []
 
-    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
+    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str,
+                          approved_corpora: frozenset[str] = frozenset()) -> KnowledgeResult:
         self.queries.append(query)
         return FIXTURE_KNOWLEDGE_RESULT
 
@@ -587,7 +588,11 @@ def test_graph_itself_ignores_decision_for_stale_revision():
 
 def test_specialist_has_no_path_to_dispatch_another_specialist():
     for graph in make_harness().specialist_graphs.values():
-        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "prepare_access", "await_access", "fail", "__end__"}
+        # Node duyệt một bước (Phase H) chỉ dừng chờ human; không có node dispatch run khác.
+        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent",
+                                                "prepare_access", "await_access", "prepare_step_approval",
+                                                "await_step_decision", "apply_step", "note_step_decision", "fail",
+                                                "__end__"}
 
     def sharepoint_wants_help(_: ModelContext):
         return DelegateOutcome(

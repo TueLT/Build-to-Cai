@@ -154,3 +154,21 @@ def test_worker_lease_and_attempts_defaults_and_validation(monkeypatch):
             scoped.setenv(name, raw)
             with pytest.raises(ConfigurationError, match="CAI_WORKER"):
                 RunnerSettings.from_env()
+
+
+def test_worker_retry_backoff_defaults_and_validation(monkeypatch):
+    """Phase H: backoff mặc định 30, 120, 480 giây (Project Lead duyệt 25/09/2026); giá trị sai thì không khởi động."""
+    from harness.coordination.runner import RunnerSettings
+
+    for name, value in WORKER_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("CAI_WORKER_RETRY_BACKOFF_SECONDS", raising=False)
+    assert RunnerSettings.from_env().retry_backoff_seconds == (30, 120, 480)
+    monkeypatch.setenv("CAI_WORKER_RETRY_BACKOFF_SECONDS", "5, 5,60")
+    assert RunnerSettings.from_env().retry_backoff_seconds == (5, 5, 60)
+
+    for raw in ["", "abc", "30,,120", "0,30", "-1", "120,30", "30,7200", "nan", ",".join(["1"] * 11)]:
+        with monkeypatch.context() as scoped:
+            scoped.setenv("CAI_WORKER_RETRY_BACKOFF_SECONDS", raw)
+            with pytest.raises(ConfigurationError, match="CAI_WORKER_RETRY_BACKOFF_SECONDS"):
+                RunnerSettings.from_env()

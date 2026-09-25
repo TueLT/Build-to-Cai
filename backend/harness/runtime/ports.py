@@ -27,9 +27,25 @@ class MetricsPort(Protocol):
 
 
 class KnowledgePort(Protocol):
-    """RetrieveEvidence; kiểm access trước khi đưa excerpt vào context."""
+    """RetrieveEvidence; kiểm access trước khi đưa excerpt vào context.
 
-    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult: ...
+    `approved_corpora`: corpus cần duyệt (Template `requires_approval`) mà con người đã duyệt truy
+    xuất trong run này. Adapter không truy xuất corpus cần duyệt nằm ngoài tập này (fail closed);
+    duyệt không thay kiểm quyền.
+    """
+
+    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str,
+                          approved_corpora: frozenset[str] = frozenset()) -> KnowledgeResult: ...
+
+
+class RetrievalApprovalPort(Protocol):
+    """Luật duyệt truy xuất của Template (Phase H): corpus cần duyệt mà truy vấn này sẽ chạm tới.
+
+    Tính cùng tập corpus đích với `retrieve_evidence` (corpus_refs tường minh, hoặc mọi corpus
+    được bind và được phép khi để trống) nhưng không truy xuất gì.
+    """
+
+    def approval_targets(self, query: KnowledgeQuery, *, scope_ref: str) -> list[str]: ...
 
 
 class ContextKnowledgePort(Protocol):

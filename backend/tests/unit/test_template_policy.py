@@ -343,3 +343,30 @@ def test_corpus_readers_generate_retrieve_and_source_grants():
     template, _ = _loaded("_sample_b")
     assert not [p for role in template.roles for p in role.permissions
                 if p.resource.startswith("corpus:") and p.action in {Action.KNOWLEDGE_RETRIEVE, Action.SOURCE_READ}]
+
+
+def test_assign_to_role_rule_compiles_to_task_create_approval_without_granting():
+    """Phase H: `approval_rules: [{kind: assign_to_role, role: reviewer}]` → approval rule `task.create`
+    cho từng reviewer. Evaluator trả approval required khi đã được phép; không mở deny, không thêm grant."""
+    from governance.auth.decision import ApprovalRequirement, Authorization
+
+    policy = _policy()
+    assert {(rule.action, rule.resource_id) for rule in policy.approval_rules} == {
+        (Action.TASK_CREATE, REVIEWER_1), (Action.TASK_CREATE, REVIEWER_2)}
+    required = _allows(policy, _viewer(MANAGER), Action.TASK_CREATE, ResourceType.TASK, REVIEWER_1, digest=DIGEST)
+    assert (required.authorization, required.approval) == (Authorization.ALLOW, ApprovalRequirement.REQUIRED)
+    # Người khác (không phải reviewer) không bị rule chạm tới.
+    free = _allows(policy, _viewer(MANAGER), Action.NOTIFICATION_CREATE, ResourceType.NOTIFICATION, REVIEWER_1,
+                   digest=DIGEST)
+    assert free.allowed and free.approval is ApprovalRequirement.NOT_REQUIRED
+    # Rule không cấp quyền: người không có grant vẫn bị deny (deny không mang approval).
+    denied = _allows(policy, _viewer(NO_ROLE), Action.TASK_CREATE, ResourceType.TASK, REVIEWER_1, digest=DIGEST)
+    assert denied.authorization is Authorization.DENY and denied.reason_code is ReasonCode.VIEWER_DENIED
+    # Grant giống hệt Template không có rule; policy_version khác (rule nằm trong nội dung Template).
+    template, members = _loaded("_sample")
+    plain = template.model_copy(update={"rules": template.rules.model_copy(update={"approval_rules": ()})})
+    without = build_template_policy(plain, template_digest=template_digest(plain), members=members)
+    assert without.grants == policy.grants and without.approval_rules == ()
+    assert without.policy_version != policy.policy_version
+    # Corpus cần duyệt không sinh approval rule policy (runtime dừng trước truy xuất theo Template đã pin).
+    assert _policy("_sample_b").approval_rules == ()

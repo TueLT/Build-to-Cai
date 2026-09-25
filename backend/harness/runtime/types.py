@@ -170,6 +170,30 @@ class ProposalDraft(_Model):
     payload: EffectPayload
 
 
+# Action của proposal duyệt một bước của run (Phase H): agent xin duyệt hoặc approval rule của
+# Template (corpus nhạy cảm). Có dấu chấm nên không trùng effect_type của Template.
+STEP_APPROVAL_ACTION = "step.approval"
+
+
+class StepApprovalPayload(_Model):
+    """Nội dung proposal duyệt một bước (Phase H, ADR 009 bổ sung 25/09/2026).
+
+    `origin`: `agent_request` = agent tự xin duyệt; `approval_rule` = luật duyệt của Template
+    (sàn, agent không bỏ qua được). `action` là hành động cụ thể sẽ chạy nếu được duyệt (outcome
+    `tool_request`/`delegate` dạng JSON), None khi bước chỉ được mô tả bằng lời. `corpus_refs` là
+    corpus cần duyệt mà bước này truy xuất. Duyệt không cấp quyền: bước vẫn qua kiểm quyền như
+    thường (requester ∩ agent ∩ scope).
+    """
+
+    title: str
+    summary: str
+    reason: str
+    origin: Literal["agent_request", "approval_rule"]
+    agent_id: str
+    action: dict[str, Any] | None = None
+    corpus_refs: list[str] = []
+
+
 class Proposal(_Model):
     proposal_id: str
     run_id: str
@@ -177,9 +201,10 @@ class Proposal(_Model):
     action: EffectTypeRef
     recipient_ref: str
     # Ứng viên người nhận platform đã giải từ role lúc đề xuất (Spec 009 §4); rỗng khi proposal
-    # không qua routing theo role (duyệt giao việc cho người).
+    # không qua routing theo role (duyệt giao việc cho người, duyệt một bước).
     candidates: list[str] = []
-    payload: EffectPayload
+    # Effect/giao việc dùng EffectPayload; duyệt một bước (`step.approval`) dùng StepApprovalPayload.
+    payload: EffectPayload | StepApprovalPayload
 
 
 class DecisionInput(_Model):
@@ -269,6 +294,27 @@ class HumanRequestOutcome(_Model):
         return self
 
 
+class StepApprovalOutcome(_Model):
+    """Agent xin con người duyệt một bước trước khi làm (Phase H).
+
+    Lớp duyệt một chiều: agent được THÊM điểm duyệt cho bước nó thấy rủi ro/chưa rõ, không bỏ
+    được điểm duyệt platform/Template bắt buộc. `action` là hành động cụ thể (tool/giao việc) sẽ
+    chạy đúng như mô tả nếu được duyệt; None khi bước chỉ mô tả bằng lời (model làm tiếp sau khi
+    được duyệt). Từ chối/yêu cầu sửa → không được làm bước đó.
+    """
+
+    outcome_kind: Literal["step_approval"] = "step_approval"
+    description: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(min_length=1, max_length=2000)
+    action: Annotated[Union[ToolRequestOutcome, DelegateOutcome], Field(discriminator="outcome_kind")] | None = None
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "StepApprovalOutcome":
+        if not self.description.strip() or not self.reason.strip():
+            raise ValueError("step_approval cần mô tả bước và lý do xin duyệt")
+        return self
+
+
 class FinalOutcome(_Model):
     outcome_kind: Literal["final"] = "final"
     # Chỉ trusted adapter thêm nguồn; không nằm trong schema output của OpenAI.
@@ -284,7 +330,8 @@ class FailureOutcome(_Model):
 
 
 Outcome = Annotated[
-    Union[ToolRequestOutcome, DelegateOutcome, HumanRequestOutcome, FinalOutcome, FailureOutcome],
+    Union[ToolRequestOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome, FinalOutcome,
+          FailureOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -379,6 +426,8 @@ class CorpusOption(_Model):
 
     corpus_id: str
     description: str
+    # Corpus Template khai `requires_approval`: truy xuất dừng chờ requester duyệt (một lần mỗi run).
+    requires_approval: bool = False
 
 
 class ModelContext(_Model):
@@ -386,7 +435,9 @@ class ModelContext(_Model):
 
     run_id: str
     agent_id: str
-    phase: Literal["plan", "synthesize", "revise", "repair", "act"]
+    # `step_decided`: lượt ngay sau khi con người quyết định một bước agent/luật xin duyệt (Phase H);
+    # `feedback` mang quyết định (và ghi chú nếu có).
+    phase: Literal["plan", "synthesize", "revise", "repair", "act", "step_decided"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str

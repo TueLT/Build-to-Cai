@@ -130,6 +130,9 @@ class Corpus(_Model):
     top_k: int | None = Field(default=None, gt=0)
     min_similarity: float | None = Field(default=None, ge=0, le=1)
     readers: tuple[Slug, ...] = ()
+    # Approval rule "corpus nhạy cảm" (Phase H): truy xuất corpus này dừng chờ requester duyệt trước
+    # khi chạy (một lần mỗi run). Chỉ hỗ trợ `indexed` (truy xuất qua retrieve_evidence).
+    requires_approval: bool = False
 
     @model_validator(mode="after")
     def _strategy_fields(self) -> "Corpus":
@@ -197,10 +200,23 @@ class EvidenceRule(_Model):
     message: NonEmpty
 
 
+class AssignToRoleApproval(_Model):
+    """Approval rule "giao việc cho role" (Phase H): mọi human task (và effect) giao cho member giữ
+    `role` phải được requester duyệt trước, kể cả khi người nhận nằm trong chuỗi của requester.
+
+    v1 chỉ có hai loại approval rule: rule này (`rules.yaml` `approval_rules`) và corpus nhạy cảm
+    (`corpora.yaml` `requires_approval`). Rule là sàn: agent không bỏ qua được, chỉ được xin thêm.
+    """
+
+    kind: Literal["assign_to_role"]
+    role: Slug
+
+
 class Rules(_Model):
     investigate_gate: bool = False
     interactions: tuple[InteractionRule, ...] = ()
     evidence: tuple[EvidenceRule, ...] = ()
+    approval_rules: tuple[AssignToRoleApproval, ...] = ()
 
 
 class Trigger(_Model):

@@ -110,7 +110,9 @@ class PgRunStore:
             key = "final"
         elif row.status == "waiting_human" and row.wait_reason == "approval":
             report = output.get("report") or {}
-            parts = [item["statement"] for item in report.get("observations", [])]
+            # Duyệt một bước (Phase H): câu mô tả bước + lý do đứng đầu message.
+            parts = [output["question"]] if output.get("question") else []
+            parts += [item["statement"] for item in report.get("observations", [])]
             parts += ["Giả thuyết: " + item["statement"] for item in report.get("hypotheses", [])]
             parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
             parts.append("Đang chờ bạn xem xét đề xuất trong phiếu approval.")

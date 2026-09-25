@@ -27,7 +27,8 @@ from pydantic import BaseModel, ConfigDict
 from harness.coordination.graphs import ACCESS_QUESTION, WAIT_CHILDREN, WAIT_HUMAN, thread_config
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, Proposal,
+    STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult,
+    Proposal,
 )
 
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
@@ -288,6 +289,9 @@ class Coordinator:
         )
         if claimed is None:
             raise InvalidRunState(f"run {run_id} đã được resume bởi decision khác")
+        if self._is_child_specialist(run):
+            # Specialist con chờ duyệt một bước (Phase H): resume graph specialist rồi trả kết quả cho cha.
+            return self._advance_specialist(self._assignment_of(run), Command(resume=payload), fail_on_error=True)
         return self._advance(run_id, Command(resume=payload))
 
     def reply(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str, text: str) -> RunRecord:
@@ -307,11 +311,16 @@ class Coordinator:
             # Checkpoint đang ở await_children; retry admission, không giả child result.
             return self._advance(run_id, None, fail_on_error=True)
         graph_input = Command(resume={"actor_id": actor_id, "text": text})
-        if run.agent_id in self._specialists and run.agent_id != self._agent_id:
-            assignment = next(item for item in self._assignments.list_for_parent(run.parent_run_id)
-                              if item.child_run_id == run.run_id)
-            return self._advance_specialist(assignment, graph_input, fail_on_error=True)
+        if self._is_child_specialist(run):
+            return self._advance_specialist(self._assignment_of(run), graph_input, fail_on_error=True)
         return self._advance(run_id, graph_input, fail_on_error=True)
+
+    def _is_child_specialist(self, run: RunRecord) -> bool:
+        return run.agent_id in self._specialists and run.agent_id != self._agent_id and run.parent_run_id is not None
+
+    def _assignment_of(self, run: RunRecord) -> AssignmentRecord:
+        return next(item for item in self._assignments.list_for_parent(run.parent_run_id)
+                    if item.child_run_id == run.run_id)
 
     def retry_from_checkpoint(self, run_id: str) -> RunRecord:
         """Chạy tiếp run đang dở từ checkpoint cuối (ví dụ sau crash giữa node)."""
@@ -417,9 +426,18 @@ class Coordinator:
             return run
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
-            if wait.get("wait") != WAIT_HUMAN or wait.get("wait_reason") != "access":
+            if wait.get("wait") != WAIT_HUMAN or wait.get("wait_reason") not in {"access", "approval"}:
                 raise InvalidRunState("Specialist interrupt không được hỗ trợ")
             wait_id, revision = self._wait_identity(assignment.child_run_id, wait)
+            if wait["wait_reason"] == "approval":
+                # Duyệt một bước (Phase H): lưu proposal trước khi run chờ (Spec 003 §5). Người duyệt
+                # là requester (initiator của run con = run gốc); run cha vẫn chờ children.
+                if self._proposals is None:
+                    raise InvalidRunState("coordinator không ghi được proposal duyệt bước của specialist")
+                self._proposals.record_proposal(self._runs.get(assignment.child_run_id), wait["proposal"])
+                return self._runs.update(assignment.child_run_id, status="waiting_human", wait_reason="approval",
+                    wait_id=wait_id, wait_revision=revision, proposal=wait["proposal"],
+                    output={"question": wait.get("question"), "publish_to_conversation": True})
             return self._runs.update(assignment.child_run_id, status="waiting_human", wait_reason="access",
                 wait_id=wait_id, wait_revision=revision, output={"question": ACCESS_QUESTION,
                     "publish_to_conversation": True})
@@ -580,7 +598,9 @@ class Coordinator:
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 wait_id, wait_revision = self._wait_identity(run_id, wait)
                 output = {"question": wait["question"]} if wait.get("question") else {}
-                if snapshot.values.get("report"):
+                # Proposal duyệt một bước (Phase H) không kèm report của proposal effect.
+                is_step = (wait.get("proposal") or {}).get("action") == STEP_APPROVAL_ACTION
+                if snapshot.values.get("report") and not is_step:
                     output["report"] = snapshot.values["report"]
                 if self._runs.get(run_id).parent_run_id:
                     output["publish_to_conversation"] = True

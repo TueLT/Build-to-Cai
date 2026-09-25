@@ -117,6 +117,13 @@ def runs_of(e, request_id):
         return conn.execute(select(runs).where(runs.c.request_id == request_id)).all()
 
 
+def due_now(e, request_id):
+    """Bỏ qua thời gian chờ backoff (Phase H) để lượt thử kế tiếp nhận được ngay trong test."""
+    with e["engine"].begin() as conn:
+        conn.execute(update(turn_requests).where(turn_requests.c.request_id == request_id)
+                     .values(next_attempt_at=func.now() - timedelta(seconds=1)))
+
+
 def expire_lease(e, request_id):
     with e["engine"].begin() as conn:
         conn.execute(update(turn_requests).where(turn_requests.c.request_id == request_id)
@@ -165,9 +172,13 @@ def test_expired_lease_is_reclaimed_at_original_fifo_position(env):
     assert (reclaimed.request_id, reclaimed.status) == (first.request_id, "requeued")
     row = request_row(e, first.request_id)
     assert (row.status, row.run_id, row.lease_expires_at, row.attempts) == ("queued", None, None, 1)
+    assert row.next_attempt_at is not None  # worker chết cũng tính là lượt lỗi: có backoff
     old = PgRunStore(e["engine"]).get(crashed_run.run_id)
     assert (old.status, old.failure["code"]) == ("failed", "worker_interrupted")
 
+    # Trong thời gian backoff: không claim request 1, và request 2 cùng conversation cũng không vượt lên.
+    assert worker.poll_once() is None
+    due_now(e, first.request_id)
     processed = worker.poll_once()  # vẫn đứng trước request 2 của cùng conversation
     assert (processed.request_id, processed.status) == (first.request_id, "succeeded")
     finished = request_row(e, first.request_id)
@@ -246,11 +257,16 @@ def test_exhausted_attempts_dead_letter_and_other_conversations_keep_flowing(env
         return succeed(store, run)
 
     worker = worker_for(e, maybe_fail, max_attempts=3)
-    outcomes = [worker.poll_once() for _ in range(4)]
+    outcomes = [worker.poll_once()]
+    # Request lỗi đang chờ backoff: conversation khác vẫn chạy.
+    outcomes.append(worker.poll_once())
+    for _ in range(2):
+        due_now(e, poisoned.request_id)
+        outcomes.append(worker.poll_once())
     assert [(item.request_id, item.status) for item in outcomes] == [
-        (poisoned.request_id, "requeued"), (poisoned.request_id, "requeued"),
-        (poisoned.request_id, "failed"), (healthy.request_id, "succeeded")]
-    assert outcomes[2].reason == "attempts_exhausted"
+        (poisoned.request_id, "requeued"), (healthy.request_id, "succeeded"),
+        (poisoned.request_id, "requeued"), (poisoned.request_id, "failed")]
+    assert outcomes[3].reason == "attempts_exhausted"
 
     row = request_row(e, poisoned.request_id)
     assert (row.status, row.failure_code, row.attempts) == ("failed", "attempts_exhausted", 3)
@@ -317,13 +333,71 @@ def test_poisoned_resume_item_does_not_block_other_items(env):
     first = {item.run_id: item.status for item in worker.resume_decided_runs()}
     assert first == {poisoned_run: "retrying", healthy_run: "succeeded"}
     assert request_row(e, healthy_request).status == "finished"
+    # Lượt resume lỗi cũng chờ backoff trước khi thử lại.
+    assert request_row(e, poisoned_request).next_attempt_at is not None
+    assert worker.resume_decided_runs() == []
+    due_now(e, poisoned_request)
     assert [item.status for item in worker.resume_decided_runs()] == ["retrying"]
+    due_now(e, poisoned_request)
     (dead,) = worker.resume_decided_runs()
     assert (dead.status, dead.reason) == ("failed", "attempts_exhausted")
     assert worker.resume_decided_runs() == []
     row = request_row(e, poisoned_request)
     assert (row.status, row.failure_code) == ("failed", "attempts_exhausted")
     assert PgRunStore(e["engine"]).get(poisoned_run).failure["code"] == "attempts_exhausted"
+
+
+# --- Backoff giữa các lượt thử (Phase H) ---
+
+
+def test_retry_backoff_schedule_fifo_and_dead_letter(env):
+    e = env
+    conv, other = conversation(e), conversation(e)
+    failing = post(e, conv, "độc: luôn lỗi")
+    queued_after = post(e, conv, "yêu cầu sau cùng conversation")
+    healthy = post(e, other, "bình thường")
+
+    def maybe_fail(store, run):
+        if run.objective.startswith("độc"):
+            raise RuntimeError("lỗi tổng hợp")
+        return succeed(store, run)
+
+    worker = worker_for(e, maybe_fail, max_attempts=3, retry_backoff_seconds=(30, 120, 480))
+    assert [worker.retry_delay(n) for n in (1, 2, 3, 4)] == [30, 120, 480, 480]
+
+    def delay_of(request_id):
+        with e["engine"].connect() as conn:
+            return conn.execute(select(func.extract("epoch", turn_requests.c.next_attempt_at - func.now()))
+                                .where(turn_requests.c.request_id == request_id)).scalar_one()
+
+    assert worker.poll_once().status == "requeued"
+    assert 25 < delay_of(failing.request_id) <= 30  # lượt 1 lỗi → chờ 30 s
+    # Chưa tới giờ: request lỗi và request sau nó (cùng conversation, FIFO) đều chưa được nhận;
+    # conversation khác chạy bình thường.
+    assert worker.poll_once().request_id == healthy.request_id
+    assert worker.poll_once() is None
+    assert request_row(e, queued_after.request_id).status == "queued"
+
+    due_now(e, failing.request_id)
+    assert worker.poll_once().status == "requeued"
+    assert 115 < delay_of(failing.request_id) <= 120  # lượt 2 lỗi → chờ 2 phút
+    assert worker.poll_once() is None
+
+    due_now(e, failing.request_id)
+    dead = worker.poll_once()
+    assert (dead.request_id, dead.status, dead.reason) == (failing.request_id, "failed", "attempts_exhausted")
+    assert request_row(e, failing.request_id).attempts == 3
+    # Dead letter giải phóng slot: request kế tiếp của conversation chạy theo đúng thứ tự.
+    assert worker.poll_once().request_id == queued_after.request_id
+    view = e["client"].get(f"/api/v1/conversations/{conv}/requests", headers={"X-Dev-User": e["owner"]}).json()
+    assert [item["request_id"] for item in view["items"]] == [failing.request_id, queued_after.request_id]
+
+
+def test_worker_rejects_invalid_backoff(env):
+    with pytest.raises(ValueError):
+        worker_for(env, retry_backoff_seconds=())
+    with pytest.raises(ValueError):
+        worker_for(env, retry_backoff_seconds=(30, -1))
 
 
 # --- B2: idempotency tạo conversation ---

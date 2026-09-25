@@ -205,6 +205,22 @@ CASES = [
      "agents/policy-reader.yaml: skills[0]: skill 'stock-review' cần tool read_metrics nhưng agent chưa được bind"),
     ("_sample", "agents/stock-analyst.yaml", _set(skills=["Stock_Review"]),
      "agents/stock-analyst.yaml: skills[0]: String should match pattern"),
+    # Approval rule (Phase H): chỉ hai loại, tham chiếu phải tồn tại.
+    ("_sample", "rules.yaml", lambda d: d["approval_rules"].append({"kind": "assign_to_role", "role": "ghost"}),
+     "rules.yaml: approval_rules[1].role: role 'ghost' không tồn tại"),
+    ("_sample", "rules.yaml", lambda d: d["approval_rules"].append({"kind": "assign_to_role", "role": "reviewer"}),
+     "rules.yaml: approval_rules[1].role: role 'reviewer' đã có approval rule assign_to_role"),
+    ("_sample", "rules.yaml", lambda d: d["approval_rules"].append({"kind": "any_step", "role": "reviewer"}),
+     "rules.yaml: approval_rules[1].kind: Input should be 'assign_to_role'"),
+    ("_sample", "rules.yaml", lambda d: d["approval_rules"].append({"kind": "assign_to_role"}),
+     "rules.yaml: approval_rules[1].role: Field required"),
+    ("_sample", "rules.yaml", lambda d: d["approval_rules"].append({"kind": "assign_to_role", "role": "reviewer",
+                                                                    "requires": "all"}),
+     "rules.yaml: approval_rules[1].requires: Extra inputs are not permitted"),
+    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(requires_approval=True),
+     "corpora.yaml: corpora[0].requires_approval: requires_approval chỉ hỗ trợ corpus indexed"),
+    ("_sample_b", "corpora.yaml", lambda d: d["corpora"][0].update(requires_approval="sometimes"),
+     "corpora.yaml: corpora[0].requires_approval: Input should be a valid boolean"),
 ]
 
 
@@ -373,3 +389,11 @@ def test_samples_bind_one_skill(name, agent, skill):
     template = load_template_dir(TEMPLATES / name)
     assert [s.skill_id for s in template.skills] == [skill]
     assert {a.member_id: a.skills for a in template.agents if a.skills} == {agent: (skill,)}
+
+
+def test_samples_declare_one_approval_rule_each():
+    """Phase H: `_sample` khai assign_to_role cho reviewer, `_sample_b` đánh dấu sổ tay cần duyệt."""
+    a, b = (load_template_dir(TEMPLATES / name) for name in SAMPLES)
+    assert [(rule.kind, rule.role) for rule in a.rules.approval_rules] == [("assign_to_role", "reviewer")]
+    assert not any(corpus.requires_approval for corpus in a.corpora) and not b.rules.approval_rules
+    assert [corpus.corpus_id for corpus in b.corpora if corpus.requires_approval] == ["service-handbook"]

@@ -11,6 +11,11 @@
 
 "Được phép" = execution scope của run có `knowledge.retrieve` + `source.read` trên corpus
 (requester ∩ agent, Spec 005 §2); kiểm lại mỗi lần truy xuất, không tin danh sách model gửi lên.
+
+Corpus `requires_approval` (Phase H, approval rule của Template version đã pin): `approval_targets`
+cho graph biết truy vấn sẽ chạm corpus cần duyệt nào để dừng chờ requester trước khi truy xuất;
+`retrieve_evidence` không truy xuất corpus cần duyệt nằm ngoài `approved_corpora` (fail closed).
+Duyệt không thay kiểm quyền: corpus được duyệt vẫn phải được phép trong scope.
 """
 
 import hashlib
@@ -66,8 +71,19 @@ class KnowledgeRouter:
         self._embedder = embedder
         self._access_check = access_check
         self._full_context_ids = set(full_context_ids)
+        self._approval_required = {key for key, corpus in self._corpora.items() if corpus.requires_approval}
 
-    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
+    def approval_targets(self, query: KnowledgeQuery, *, scope_ref: str) -> list[str]:
+        """Corpus cần duyệt mà `retrieve_evidence(query)` sẽ truy xuất (cùng cách chọn corpus đích)."""
+        if not self._approval_required:
+            return []
+        targets, _, stop = self._targets(query, scope_ref)
+        if stop is not None:
+            return []  # truy vấn bị từ chối vì quyền hoặc không có corpus: không có gì để duyệt
+        return [key for key in targets if key in self._approval_required]
+
+    def _targets(self, query: KnowledgeQuery, scope_ref: str) -> tuple[list[str], list[str], KnowledgeResult | None]:
+        """(corpus đích, limitation, kết quả dừng sớm nếu truy vấn không chạy được)."""
         query_id = _query_id(query.query)
         limitations: list[str] = []
         if query.corpus_refs:
@@ -82,16 +98,32 @@ class KnowledgeRouter:
                     limitations.append("Có corpus được yêu cầu không có trong danh sách corpus của agent.")
             if any(not corpus_permitted(self._access_check, scope_ref, key) for key in targets):
                 # Fail closed như adapter cũ: yêu cầu tường minh corpus không được phép → chờ quyền.
-                return KnowledgeResult(status="denied", query_id=query_id, strategy="indexed",
-                                       limitations=["Execution scope không cho phép truy xuất corpus này"])
+                return targets, limitations, KnowledgeResult(
+                    status="denied", query_id=query_id, strategy="indexed",
+                    limitations=["Execution scope không cho phép truy xuất corpus này"])
         else:
             targets = [key for key in self._corpora if corpus_permitted(self._access_check, scope_ref, key)]
             if self._corpora and not targets:
-                return KnowledgeResult(status="denied", query_id=query_id, strategy="indexed",
-                                       limitations=["Execution scope không cho phép truy xuất corpus nào của agent"])
+                return targets, limitations, KnowledgeResult(
+                    status="denied", query_id=query_id, strategy="indexed",
+                    limitations=["Execution scope không cho phép truy xuất corpus nào của agent"])
         if not targets:
-            return KnowledgeResult(status="no_evidence", query_id=query_id, strategy="indexed",
-                                   limitations=limitations or ["Agent không có corpus indexed để tìm"])
+            return targets, limitations, KnowledgeResult(
+                status="no_evidence", query_id=query_id, strategy="indexed",
+                limitations=limitations or ["Agent không có corpus indexed để tìm"])
+        return targets, limitations, None
+
+    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str,
+                          approved_corpora: frozenset[str] = frozenset()) -> KnowledgeResult:
+        query_id = _query_id(query.query)
+        targets, limitations, stop = self._targets(query, scope_ref)
+        if stop is not None:
+            return stop
+        unapproved = [key for key in targets if key in self._approval_required and key not in approved_corpora]
+        if unapproved:
+            # Graph phải dừng chờ duyệt trước khi gọi tool; tới đây là lỗi luồng → không truy xuất.
+            return KnowledgeResult(status="error", query_id=query_id, strategy="indexed", corpus_refs=unapproved,
+                                   limitations=[f"Corpus {unapproved} cần con người duyệt trước khi truy xuất"])
         try:
             embedder = self._embedder()
             vector = embedder.embed([query.query])[0]

@@ -109,6 +109,8 @@ class RequestView(ContractModel):
     version: Version
     # Lý do khi request `failed` (dead letter của worker, ví dụ `attempts_exhausted`).
     failure_code: str | None = None
+    # Request bị xếp lại sau lượt lỗi (backoff, Phase H): worker không nhận lại trước thời điểm này.
+    next_attempt_at: UtcDatetime | None = None
 
 
 class RequestPage(ContractModel):
@@ -191,8 +193,28 @@ class RunView(ContractModel):
         return self
 
 
+class StepApprovalView(ContractModel):
+    """Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
+
+    `origin`: `agent_request` = agent tự xin; `approval_rule` = luật duyệt của Template (corpus cần
+    duyệt). `action`: hành động cụ thể sẽ chạy nếu được duyệt (tool/giao việc), None khi bước chỉ
+    mô tả bằng lời. Duyệt không cấp thêm quyền cho run.
+    """
+
+    description: str
+    reason: str
+    origin: Literal["agent_request", "approval_rule"]
+    agent_ref: OpaqueId
+    action: dict[str, Any] | None = None
+    corpus_refs: list[str] = []
+
+
 class ApprovalView(ContractModel):
-    """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary."""
+    """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
+
+    `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
+    khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
+    """
 
     proposal_id: OpaqueId
     run_id: OpaqueId
@@ -208,8 +230,10 @@ class ApprovalView(ContractModel):
     approver_ref: OpaqueId
     effect_ref: OpaqueId | None = None
     # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng khi proposal không qua
-    # routing theo role (duyệt giao việc cho người).
+    # routing theo role (duyệt giao việc cho người, duyệt một bước).
     candidates: list[OpaqueId] = []
+    kind: Literal["effect", "assignment", "step"] = "effect"
+    step: StepApprovalView | None = None
 
 
 class DecisionReceipt(ContractModel):
@@ -304,6 +328,8 @@ class TemplateCorpusView(ContractModel):
     corpus_id: str
     description: str
     strategy: Literal["full_context", "indexed"]
+    # Approval rule corpus nhạy cảm (Phase H): truy xuất dừng chờ requester duyệt.
+    requires_approval: bool = False
 
 
 class TemplateEffectView(ContractModel):

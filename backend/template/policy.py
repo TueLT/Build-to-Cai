@@ -20,6 +20,12 @@ Grant không viết tay mà được mở rộng lúc load:
     Quyền không kèm rule không cho coordinator tự giao việc: admission human task còn kiểm
     interaction rule của chính agent giao việc (`template.interactions`).
 - **Người giám sát** → `agent.configure` + `agent.read` trên agent mình giám sát.
+- **Approval rule `assign_to_role`** (`rules.yaml` `approval_rules`, Phase H) → approval rule của
+  policy trên `task.create` tới từng member giữ role: evaluator trả `approval: required`, admission
+  human task đưa assignment vào `pending_approval` (proposal duyệt giao việc) kể cả khi người nhận
+  nằm trong chuỗi của requester. Effect vốn luôn cần duyệt. Approval rule không cấp quyền.
+  Corpus `requires_approval` không sinh approval rule ở đây: runtime dừng trước bước truy xuất
+  theo Template version run đã pin (`KnowledgeRouter.approval_targets`).
 
 Quy ước ID resource nguồn (đề xuất, Phase D source registry phải phát đúng ID này):
 `tool:<tool_id>` → source `<tool_id>`; `corpus:<corpus_id>` → source/knowledge `<corpus_id>`.
@@ -36,13 +42,14 @@ from typing import Any
 
 from governance.auth.actions import ACTION_REGISTRY, Action, registry_snapshot
 from governance.auth.owner import OWNER_ACTIONS, owner_grants
-from governance.auth.policy import Grant, PolicyDocument, PrincipalType
+from governance.auth.policy import ApprovalRule, Grant, PolicyDocument, PrincipalType
 from template.model import AgentMember, Template
 
 # Tăng khi đổi quy tắc sinh grant; nằm trong policy_version để decision cũ không bị hiểu nhầm.
 # 2: grant effect theo binding `effects` của agent thay cho mọi coordinator (Spec 009 phase C).
 # 3: grant theo `readers` của corpus; coordinator kế thừa quyền giao việc của delegate (phase E).
-DERIVATION_VERSION = 3
+# 4: approval rule `assign_to_role` → approval rule `task.create` theo member (Phase H).
+DERIVATION_VERSION = 4
 
 
 @dataclass(frozen=True)
@@ -213,10 +220,18 @@ def build_template_policy(
             for action in (Action.AGENT_CONFIGURE, Action.AGENT_READ):
                 grants.add("supervisor", PrincipalType.USER, member.supervisor_principal_id, action, member.principal_id)
 
+    # Approval rule assign_to_role → approval rule `task.create` tới từng member giữ role.
+    approval_rules = [
+        ApprovalRule(rule_id=f"approval:{rule.kind}:{rule.role}:{principal_id}", action=Action.TASK_CREATE,
+                     resource_id=principal_id)
+        for rule in template.rules.approval_rules
+        for principal_id in role_members.get(rule.role, [])
+    ]
+
     return TemplatePolicyDocument(
         org_id=template.org_id,
         grants=grants.values(),
-        approval_rules=(),
+        approval_rules=tuple(approval_rules),
         source_digest=source_digest(template_digest, members),
     )
 

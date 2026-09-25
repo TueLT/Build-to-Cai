@@ -64,6 +64,9 @@ def decision(**overrides) -> _Decision:
         "report": None,
         "proposal": None,
         "summary": "xong",
+        "step_description": None,
+        "approval_reason": None,
+        "step_action": None,
         "failure_code": None,
         "failure_message": None,
     }
@@ -143,3 +146,25 @@ def test_delegate_outcome_is_mapped(registry):
     )
     assert result.outcome_kind == "delegate"
     assert [a.delegation_key for a in result.assignments] == ["metrics"]
+
+
+def test_step_approval_outcome_is_mapped_with_concrete_action(registry):
+    """Phase H: model xin duyệt một bước; hành động cụ thể lấy từ field tool/delegations sẵn có."""
+    responses = FakeResponses(decision(
+        outcome_kind="step_approval", step_description="Đọc số liệu kho-a", approval_reason="Dữ liệu nhạy cảm",
+        step_action="tool_request", tool="retrieve_evidence",
+        knowledge_query={"query": "quy định", "corpus_refs": [], "filter_refs": []}, summary=None))
+    result = port(registry, responses).decide(CONTEXT)
+    assert (result.outcome_kind, result.description, result.reason) == (
+        "step_approval", "Đọc số liệu kho-a", "Dữ liệu nhạy cảm")
+    assert result.action.outcome_kind == "tool_request" and result.action.knowledge_query.query == "quy định"
+    assert "step_approval" in responses.calls[0]["instructions"]
+
+    described = port(registry, FakeResponses(decision(
+        outcome_kind="step_approval", step_description="Gửi báo cáo cuối", approval_reason="Chưa chắc kết luận",
+        summary=None))).decide(CONTEXT)
+    assert described.outcome_kind == "step_approval" and described.action is None
+    # Thiếu mô tả/lý do: outcome sai hình dạng thành failure, không dừng chờ duyệt rỗng.
+    blank = port(registry, FakeResponses(decision(outcome_kind="step_approval", step_description=" ",
+                                                  approval_reason=None, summary=None))).decide(CONTEXT)
+    assert blank.outcome_kind == "failure" and blank.code == "model_output_invalid"

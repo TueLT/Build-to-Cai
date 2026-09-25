@@ -14,6 +14,9 @@ tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) t
   lượt sau chạy lại bằng run mới.
 - Hết `max_attempts` lượt liên tiếp → dead letter: request và run `failed` (`attempts_exhausted`),
   audit, notification cho requester, slot conversation được giải phóng.
+- Backoff (Phase H): lượt thử kế tiếp của request (xếp lại hoặc resume lỗi) không bắt đầu trước
+  `retry_backoff[attempts - 1]` giây (lấy phần tử cuối khi vượt danh sách); queue bỏ qua request
+  chưa tới giờ, FIFO trong conversation giữ nguyên.
 """
 
 import logging
@@ -50,6 +53,8 @@ logger = logging.getLogger("cai.worker")
 
 # Giá trị Project Lead duyệt 25/09/2026 (B5); runner đọc `CAI_WORKER_MAX_ATTEMPTS`.
 DEFAULT_MAX_ATTEMPTS = 3
+# Backoff giữa các lượt thử (Project Lead duyệt 25/09/2026); runner đọc `CAI_WORKER_RETRY_BACKOFF_SECONDS`.
+DEFAULT_RETRY_BACKOFF_SECONDS: tuple[float, ...] = (30, 120, 480)
 TERMINAL_RUN_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 WAITING_RUN_STATUSES = frozenset({"waiting_human", "waiting_children"})
 IN_FLIGHT_RUN_STATUSES = frozenset({"queued", "running"})
@@ -113,9 +118,12 @@ class Worker:
         org_id: str | None = None,
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+        retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS,
     ) -> None:
         if lease_seconds <= 0 or max_attempts < 1:
             raise ValueError("lease_seconds phải dương và max_attempts >= 1")
+        if not retry_backoff_seconds or any(value < 0 for value in retry_backoff_seconds):
+            raise ValueError("retry_backoff_seconds phải có ít nhất một giá trị không âm")
         self._engine = engine
         self._services = services
         self._policies = policies
@@ -126,6 +134,7 @@ class Worker:
         self._resolver: PgContextResolver = services.resolver
         self._lease_seconds = lease_seconds
         self._max_attempts = max_attempts
+        self._retry_backoff = tuple(retry_backoff_seconds)
         # Gia hạn 3 lần mỗi chu kỳ lease: lỡ một nhịp (DB chậm) vẫn còn biên trước khi hết hạn.
         self._heartbeat_seconds = lease_seconds / 3
 
@@ -199,6 +208,10 @@ class Worker:
                 return Processed(request_id=request_id, run_id=None, status="abandoned")
             return self._recover_locked(conn, row, crashed=False)
 
+    def retry_delay(self, attempts: int) -> float:
+        """Khoảng chờ trước lượt thử kế tiếp sau `attempts` lượt đã thất bại (1 → phần tử đầu)."""
+        return self._retry_backoff[min(max(attempts, 1), len(self._retry_backoff)) - 1]
+
     def _recover_locked(self, conn: Connection, row: Any, *, crashed: bool) -> Processed:
         """Quyết định cho lượt không kết thúc bình thường; `row` là request đang bị khóa trong `conn`."""
         roots = self._request_roots(row.request_id, row.run_id)
@@ -216,15 +229,18 @@ class Worker:
                 return Processed(request_id=row.request_id, run_id=current["run_id"], status=current["status"],
                                  reason="lease_released")
             if row.attempts < self._max_attempts:
-                # Resume lỗi trước khi run đổi trạng thái: lượt sau resume lại, attempts tính tiếp.
-                TurnQueue.release_locked(conn, row.request_id, reset_attempts=False)
+                # Resume lỗi trước khi run đổi trạng thái: lượt sau resume lại (sau backoff), attempts tính tiếp.
+                TurnQueue.release_locked(conn, row.request_id, reset_attempts=False,
+                                         retry_after_seconds=self.retry_delay(row.attempts))
                 return Processed(request_id=row.request_id, run_id=current["run_id"], status="retrying")
         if row.attempts >= self._max_attempts:
             return self._dead_letter_locked(conn, row, roots)
         self._close_runs(roots, WORKER_INTERRUPTED,
                          "Worker dừng giữa lượt xử lý; request được xếp lại và chạy bằng run mới.")
-        TurnQueue.requeue_locked(conn, row.request_id)
-        logger.warning("request %s được xếp lại (lượt %s/%s)", row.request_id, row.attempts, self._max_attempts)
+        delay = self.retry_delay(row.attempts)
+        TurnQueue.requeue_locked(conn, row.request_id, retry_after_seconds=delay)
+        logger.warning("request %s được xếp lại (lượt %s/%s), thử lại sau %ss", row.request_id, row.attempts,
+                       self._max_attempts, delay)
         return Processed(request_id=row.request_id, run_id=None, status="requeued")
 
     def _dead_letter_locked(self, conn: Connection, row: Any, roots: list[dict[str, Any]]) -> Processed:
@@ -324,7 +340,8 @@ class Worker:
         for run_id, proposal_id, revision, choice, comment in self._decided_waits():
             def work(run_id=run_id, proposal_id=proposal_id, revision=revision, choice=choice, comment=comment):
                 try:
-                    coordinator = self._owner_for_run(run_id)
+                    # Specialist con chờ duyệt một bước (Phase H) thuộc graph của coordinator cha.
+                    coordinator = self._waiting_run_owner(self._run_ref(run_id))
                 except MissingRunConfiguration:
                     self._fail_missing_config(run_id)
                     return Processed(request_id=proposal_id, run_id=run_id, status="failed")
@@ -371,7 +388,7 @@ class Worker:
                 canonical_payload={"wait_id": reply.wait_id, "wait_revision": reply.wait_revision, "text": reply.text})
             self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
                 reply.actor_id, payload_digest=digest)
-            coordinator = self._reply_coordinator(run)
+            coordinator = self._waiting_run_owner(run)
             resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
                 wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text)
         except MissingRunConfiguration:
@@ -438,8 +455,18 @@ class Worker:
                 processed.append(outcome)
         return processed
 
-    def _reply_coordinator(self, run):
-        # Kiểm chính child snapshot trước khi chọn graph owner của parent.
+    def _run_ref(self, run_id: str) -> dict[str, Any]:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(runs.c.run_id, runs.c.parent_run_id, runs.c.agent_id)
+                               .where(runs.c.run_id == run_id)).one()
+        return dict(row._mapping)
+
+    def _waiting_run_owner(self, run):
+        """Coordinator sở hữu graph của run đang chờ human (reply hoặc decision).
+
+        Specialist con chạy trên graph của coordinator cha; run khác dùng coordinator của chính nó.
+        Kiểm chính child snapshot trước khi chọn graph owner của parent.
+        """
         if self._coordinator_for_run is not None and run["parent_run_id"]:
             from persistence.run_configs import load_snapshot
             with self._engine.connect() as conn:

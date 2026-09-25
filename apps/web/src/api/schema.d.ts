@@ -346,6 +346,9 @@ export interface components {
     /**
      * ApprovalView
      * @description Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
+     *
+     * `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
+     * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
      */
     ApprovalView: {
       /** Action */
@@ -370,6 +373,12 @@ export interface components {
        * Format: date-time
        */
       expires_at: string;
+      /**
+       * Kind
+       * @default effect
+       * @enum {string}
+       */
+      kind?: "effect" | "assignment" | "step";
       /** Proposal Id */
       proposal_id: string;
       /** Recipient Ref */
@@ -381,6 +390,7 @@ export interface components {
       /** Source Refs */
       source_refs: components["schemas"]["SourceRef"][];
       status: components["schemas"]["ProposalStatus"];
+      step?: components["schemas"]["StepApprovalView"] | null;
       /** Version */
       version: number;
     };
@@ -837,6 +847,8 @@ export interface components {
       enqueue_sequence: number;
       /** Failure Code */
       failure_code?: string | null;
+      /** Next Attempt At */
+      next_attempt_at?: string | null;
       /** Request Id */
       request_id: string;
       /** Requester Id */
@@ -1022,6 +1034,36 @@ export interface components {
       synthetic: boolean;
     };
     /**
+     * StepApprovalView
+     * @description Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
+     *
+     * `origin`: `agent_request` = agent tự xin; `approval_rule` = luật duyệt của Template (corpus cần
+     * duyệt). `action`: hành động cụ thể sẽ chạy nếu được duyệt (tool/giao việc), None khi bước chỉ
+     * mô tả bằng lời. Duyệt không cấp thêm quyền cho run.
+     */
+    StepApprovalView: {
+      /** Action */
+      action?: {
+        [key: string]: unknown;
+      } | null;
+      /** Agent Ref */
+      agent_ref: string;
+      /**
+       * Corpus Refs
+       * @default []
+       */
+      corpus_refs?: string[];
+      /** Description */
+      description: string;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "agent_request" | "approval_rule";
+      /** Reason */
+      reason: string;
+    };
+    /**
      * SubmitTaskResultCommand
      * @description Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.
      */
@@ -1134,6 +1176,11 @@ export interface components {
       corpus_id: string;
       /** Description */
       description: string;
+      /**
+       * Requires Approval
+       * @default false
+       */
+      requires_approval?: boolean;
       /**
        * Strategy
        * @enum {string}

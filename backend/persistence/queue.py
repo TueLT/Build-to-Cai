@@ -8,6 +8,9 @@
   gốc và worker gia hạn khi đang chạy. Lease NULL nghĩa là không worker nào giữ (request queued,
   run đang chờ human/children hoặc đã kết thúc) nên không bao giờ bị reclaim. Mọi chuyển trạng thái
   của lease là UPDATE có điều kiện (`attempts` của lượt, hoặc lease đã hết hạn) dưới row lock.
+- Backoff (Phase H, migration 0018): request xếp lại sau lượt lỗi, hoặc lượt resume lỗi được thử
+  lại, mang `next_attempt_at`; claim và mở lượt resume bỏ qua request chưa tới giờ. Request đầu
+  hàng đang chờ backoff vẫn chặn request sau của cùng conversation (FIFO giữ nguyên).
 """
 
 import uuid
@@ -58,6 +61,11 @@ class ClaimedRequest:
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}"
+
+
+def _after(seconds: float):
+    """Thời điểm lượt thử kế tiếp theo đồng hồ DB; 0 = nhận được ngay (NULL)."""
+    return func.now() + timedelta(seconds=seconds) if seconds > 0 else None
 
 
 class TurnQueue:
@@ -211,6 +219,7 @@ class TurnQueue:
             """
             SELECT r.request_id FROM turn_requests r
             WHERE r.status = 'queued'
+              AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
               AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
               AND NOT EXISTS (
                   SELECT 1 FROM turn_requests a
@@ -238,6 +247,7 @@ class TurnQueue:
                         version=turn_requests.c.version + 1,
                         lease_expires_at=func.now() + timedelta(seconds=lease_seconds),
                         attempts=turn_requests.c.attempts + 1,
+                        next_attempt_at=None,
                     )
                     .returning(turn_requests)
                 ).one()
@@ -281,14 +291,16 @@ class TurnQueue:
         return row is not None
 
     def begin_pass(self, request_id: str, *, lease_seconds: float) -> int | None:
-        """Mở lượt resume trên request active không ai giữ lease; None nếu worker khác đang giữ."""
+        """Mở lượt resume trên request active không ai giữ lease; None nếu worker khác đang giữ
+        hoặc lượt thử lại chưa tới giờ backoff (`next_attempt_at`)."""
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(turn_requests)
                 .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
-                       turn_requests.c.lease_expires_at.is_(None))
+                       turn_requests.c.lease_expires_at.is_(None),
+                       (turn_requests.c.next_attempt_at.is_(None)) | (turn_requests.c.next_attempt_at <= func.now()))
                 .values(lease_expires_at=func.now() + timedelta(seconds=lease_seconds),
-                        attempts=turn_requests.c.attempts + 1)
+                        attempts=turn_requests.c.attempts + 1, next_attempt_at=None)
                 .returning(turn_requests.c.attempts)
             ).one_or_none()
         return None if row is None else row.attempts
@@ -301,6 +313,7 @@ class TurnQueue:
         values: dict[str, Any] = {"lease_expires_at": None}
         if reset_attempts:
             values["attempts"] = 0
+            values["next_attempt_at"] = None
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(turn_requests)
@@ -347,12 +360,14 @@ class TurnQueue:
         return conn.execute(statement).one_or_none()
 
     @staticmethod
-    def requeue_locked(conn: Connection, request_id: str) -> None:
+    def requeue_locked(conn: Connection, request_id: str, *, retry_after_seconds: float = 0) -> None:
         """Đưa request về `queued` ở đúng vị trí FIFO cũ (giữ enqueue_sequence/created_seq).
 
         Lượt sau chạy lại từ đầu bằng run mới; `attempts` giữ nguyên để tính tới dead letter.
+        `retry_after_seconds` > 0: không claim lại trước `now() + retry_after_seconds` (backoff).
         """
-        TurnQueue._set_locked(conn, request_id, status="queued", run_id=None)
+        TurnQueue._set_locked(conn, request_id, status="queued", run_id=None,
+                              next_attempt_at=_after(retry_after_seconds))
 
     @staticmethod
     def fail_locked(conn: Connection, request_id: str, failure_code: str) -> None:
@@ -364,9 +379,13 @@ class TurnQueue:
         TurnQueue._set_locked(conn, request_id, status="finished")
 
     @staticmethod
-    def release_locked(conn: Connection, request_id: str, *, reset_attempts: bool = True) -> None:
-        """Run gốc đang chờ hợp lệ: chỉ nhả lease, không đổi status (slot giữ nguyên)."""
-        values: dict[str, Any] = {"lease_expires_at": None}
+    def release_locked(conn: Connection, request_id: str, *, reset_attempts: bool = True,
+                       retry_after_seconds: float = 0) -> None:
+        """Run gốc đang chờ hợp lệ: chỉ nhả lease, không đổi status (slot giữ nguyên).
+
+        Lượt resume lỗi (`reset_attempts=False`) được thử lại sau `retry_after_seconds` (backoff).
+        """
+        values: dict[str, Any] = {"lease_expires_at": None, "next_attempt_at": _after(retry_after_seconds)}
         if reset_attempts:
             values["attempts"] = 0
         conn.execute(update(turn_requests).where(turn_requests.c.request_id == request_id).values(**values))

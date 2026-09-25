@@ -7,3 +7,7 @@ evidence:
       - {tool: read_metrics, status: ok}
     on_missing: block
     message: Số liệu phải lấy từ read_metrics trả về trong chính run này.
+# Approval rule giao việc cho role: mọi task (human task hoặc effect) giao cho reviewer phải được
+# requester duyệt trước, kể cả khi người nhận nằm trong chuỗi của requester. Effect vốn luôn cần duyệt.
+approval_rules:
+  - {kind: assign_to_role, role: reviewer}

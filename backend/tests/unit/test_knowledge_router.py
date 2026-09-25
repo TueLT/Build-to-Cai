@@ -73,7 +73,9 @@ def test_tool_definition_lists_only_bound_and_permitted_indexed_corpora():
 
 def test_omitted_corpus_refs_searches_all_permitted_bound_corpora():
     index = FakeIndex()
-    result = router({HANDBOOK}, index).retrieve_evidence(KnowledgeQuery(query="máy in mất kết nối"), scope_ref="scope")
+    # Sổ tay là corpus cần duyệt (_sample_b): truy xuất chỉ chạy khi đã được duyệt trong run.
+    result = router({HANDBOOK}, index).retrieve_evidence(KnowledgeQuery(query="máy in mất kết nối"), scope_ref="scope",
+                                                         approved_corpora=frozenset({HANDBOOK}))
     assert result.status == "ok" and result.strategy == "indexed" and result.corpus_refs == [HANDBOOK]
     assert index.calls == [(SAMPLE_B.org_id, HANDBOOK, 5, 0.3, "v-test")]  # top_k/min_similarity của corpus
     (evidence,) = result.evidence
@@ -105,10 +107,12 @@ def test_unbound_or_full_context_corpus_is_not_searched():
 
 
 def test_passage_from_another_source_is_dropped_and_index_errors_are_structured():
+    approved = frozenset({HANDBOOK})
     mismatched = router({HANDBOOK}, FakeIndex(source_id="corpus-khac")).retrieve_evidence(
-        KnowledgeQuery(query="q"), scope_ref="scope")
+        KnowledgeQuery(query="q"), scope_ref="scope", approved_corpora=approved)
     assert mismatched.status == "denied" and "RIÊNG TƯ" not in mismatched.model_dump_json()
-    missing = router({HANDBOOK}, FakeIndex(not_ready=True)).retrieve_evidence(KnowledgeQuery(query="q"), scope_ref="scope")
+    missing = router({HANDBOOK}, FakeIndex(not_ready=True)).retrieve_evidence(KnowledgeQuery(query="q"), scope_ref="scope",
+                                                                              approved_corpora=approved)
     assert missing.status == "error" and any("chưa được ingest" in item for item in missing.limitations)
 
 

@@ -4,6 +4,7 @@ from typing import Any
 
 from api.schemas.views import (
     ApprovalView,
+    StepApprovalView,
     ConversationView,
     EffectView,
     HumanTaskResultView,
@@ -51,6 +52,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         run_id=row["run_id"],
         version=row["version"],
         failure_code=row.get("failure_code"),
+        next_attempt_at=row.get("next_attempt_at"),
     )
 
 
@@ -93,8 +95,21 @@ def task_view(row: dict[str, Any]) -> TaskView:
     )
 
 
+# Action của proposal không phải effect_type của Template (có dấu chấm, xem orchestrator/types).
+_APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step"}
+
+
+def _step_view(payload: dict[str, Any]) -> StepApprovalView:
+    return StepApprovalView(description=payload["summary"], reason=payload["reason"], origin=payload["origin"],
+                            agent_ref=payload["agent_id"], action=payload.get("action"),
+                            corpus_refs=payload.get("corpus_refs", []))
+
+
 def approval_view(row: dict[str, Any]) -> ApprovalView:
+    kind = _APPROVAL_KINDS.get(row["action"], "effect")
     return ApprovalView(
+        kind=kind,
+        step=_step_view(row["payload"]) if kind == "step" else None,
         proposal_id=row["proposal_id"],
         run_id=row["run_id"],
         revision=row["revision"],

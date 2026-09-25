@@ -471,7 +471,7 @@
       },
       "ApprovalView": {
         "additionalProperties": false,
-        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.",
+        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).",
         "properties": {
           "action": {
             "minLength": 1,
@@ -519,6 +519,16 @@
             "title": "Expires At",
             "type": "string"
           },
+          "kind": {
+            "default": "effect",
+            "enum": [
+              "effect",
+              "assignment",
+              "step"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "proposal_id": {
             "minLength": 1,
             "title": "Proposal Id",
@@ -548,6 +558,16 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepApprovalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "minimum": 0.0,
@@ -1785,6 +1805,18 @@
             ],
             "title": "Failure Code"
           },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
           "request_id": {
             "minLength": 1,
             "title": "Request Id",
@@ -2391,6 +2423,61 @@
         "title": "SourceRef",
         "type": "object"
       },
+      "StepApprovalView": {
+        "additionalProperties": false,
+        "description": "Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.\n\n`origin`: `agent_request` = agent tự xin; `approval_rule` = luật duyệt của Template (corpus cần\nduyệt). `action`: hành động cụ thể sẽ chạy nếu được duyệt (tool/giao việc), None khi bước chỉ\nmô tả bằng lời. Duyệt không cấp thêm quyền cho run.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "agent_ref": {
+            "minLength": 1,
+            "title": "Agent Ref",
+            "type": "string"
+          },
+          "corpus_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Corpus Refs",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "agent_request",
+              "approval_rule"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "reason",
+          "origin",
+          "agent_ref"
+        ],
+        "title": "StepApprovalView",
+        "type": "object"
+      },
       "SubmitTaskResultCommand": {
         "additionalProperties": false,
         "description": "Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.",
@@ -2740,6 +2827,11 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "title": "Requires Approval",
+            "type": "boolean"
           },
           "strategy": {
             "enum": [

@@ -15,7 +15,12 @@ from harness.runtime.checks import collect_source_ids, find_evidence_violations,
 from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
-from harness.runtime.ports import ContextKnowledgePort, EffectPort, KnowledgePort, MetricsPort, ModelPort
+from harness.runtime.ports import (
+    ContextKnowledgePort, EffectPort, KnowledgePort, MetricsPort, ModelPort, RetrievalApprovalPort,
+)
+from harness.runtime.step_approval import (
+    action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
+)
 from harness.runtime.types import (
     OUTCOME_ADAPTER,
     ChildResult,
@@ -29,6 +34,7 @@ from harness.runtime.types import (
     ModelContext,
     Proposal,
     Report,
+    StepApprovalOutcome,
     ToolRequestOutcome,
 )
 
@@ -105,6 +111,52 @@ def _call_model(model: ModelPort, context: ModelContext) -> dict[str, Any]:
     return outcome.model_dump(mode="json")
 
 
+def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
+                max_model_steps: int | None) -> dict[str, Any]:
+    """Một lượt model trong budget (B4), chặn làm lại hành động đã bị từ chối (Phase H).
+
+    Model trả đúng tool/giao việc mà người duyệt đã từ chối (hoặc yêu cầu sửa) trong run → gọi lại
+    một lần kèm feedback; vẫn lặp lại thì outcome thành failure `step_rejected`, hành động không
+    chạy. Xin duyệt lại (`step_approval`) không bị chặn.
+    """
+    used = state.get("model_steps", 0)
+    if max_model_steps is not None and used >= max_model_steps:
+        return {"last_outcome": budget_exceeded(max_model_steps)}
+    outcome, used = _call_model(model, context), used + 1
+    rejected = state.get("rejected_actions", [])
+    if rejected and is_rejected(outcome, rejected):
+        if max_model_steps is not None and used >= max_model_steps:
+            return {"last_outcome": budget_exceeded(max_model_steps), "model_steps": used}
+        notice = platform_message("step.rejected_retry")
+        feedback = f"{context.feedback}\n{notice}" if context.feedback else notice
+        outcome, used = _call_model(model, context.model_copy(update={"feedback": feedback})), used + 1
+        if is_rejected(outcome, rejected):
+            outcome = FailureOutcome(code="step_rejected", message=notice).model_dump(mode="json")
+    return {"last_outcome": outcome, "model_steps": used}
+
+
+def _decided_step(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    return state["step_proposal"], state["step_decision"]
+
+
+def _step_is_current(state: dict[str, Any]) -> bool:
+    proposal, decision = _decided_step(state)
+    return decision["proposal_revision"] == proposal["revision"]
+
+
+def _rejected_update(state: dict[str, Any]) -> dict[str, Any]:
+    """Bước bị từ chối/yêu cầu sửa: ghi hành động + corpus để không bị làm lại trong run."""
+    proposal, _ = _decided_step(state)
+    payload = proposal["payload"]
+    update: dict[str, Any] = {}
+    key = action_key(payload["action"]) if payload.get("action") else None
+    if key is not None:
+        update["rejected_actions"] = list(dict.fromkeys([*state.get("rejected_actions", []), key]))
+    if payload.get("corpus_refs"):
+        update["rejected_corpora"] = sorted({*state.get("rejected_corpora", []), *payload["corpus_refs"]})
+    return update
+
+
 def _failed(code: str, message: str) -> dict[str, Any]:
     return {"status": "failed", "failure": {"code": code, "message": message}}
 
@@ -142,6 +194,12 @@ class CoordinatorState(TypedDict, total=False):
     investigate_confirmed: bool
     # Loop budget (B4): số lượt gọi model đã dùng trong run.
     model_steps: int
+    # Duyệt một bước (Phase H): proposal `step.approval` đang/đã chờ, decision, hành động bị từ chối.
+    step_proposal: dict[str, Any] | None
+    step_decision: dict[str, Any] | None
+    step_pending: bool
+    step_seq: int
+    rejected_actions: list[str]
 
 
 def _repair_or_fail(state: CoordinatorState, violations: list[str], code: str = "unsupported_claim") -> dict[str, Any]:
@@ -177,7 +235,8 @@ def _unique(items: Sequence[Any]) -> list[Any]:
 
 
 def _coordinator_context(
-    state: CoordinatorState, phase: Literal["plan", "synthesize", "revise", "repair"], feedback: str | None = None
+    state: CoordinatorState, phase: Literal["plan", "synthesize", "revise", "repair", "step_decided"],
+    feedback: str | None = None,
 ) -> ModelContext:
     proposal = state.get("proposal")
     return ModelContext(
@@ -224,10 +283,7 @@ def build_coordinator_graph(
 
     def step(state: CoordinatorState, context: ModelContext) -> dict[str, Any]:
         """Một lượt model trong budget; vượt budget trả failure thay vì gọi model."""
-        used = state.get("model_steps", 0)
-        if max_model_steps is not None and used >= max_model_steps:
-            return {"last_outcome": budget_exceeded(max_model_steps)}
-        return {"last_outcome": _call_model(model, context), "model_steps": used + 1}
+        return _model_step(model, state, context, max_model_steps)
 
     def plan(state: CoordinatorState) -> dict[str, Any]:
         return {"status": "running", "access_retry": "plan", **step(state, _coordinator_context(state, "plan"))}
@@ -484,6 +540,38 @@ def build_coordinator_graph(
         return {"status": "succeeded", "result": {"summary": platform_message("investigate.declined"),
                                                   "investigation": "declined"}}
 
+    # --- Duyệt một bước do agent xin (Phase H) ---
+
+    def prepare_step_approval(state: CoordinatorState) -> dict[str, Any]:
+        outcome = StepApprovalOutcome.model_validate(state["last_outcome"])
+        return build_step_proposal(
+            state, description=outcome.description, reason=outcome.reason, origin="agent_request",
+            action=outcome.action.model_dump(mode="json") if outcome.action else None)
+
+    def await_step_decision(state: CoordinatorState) -> dict[str, Any]:
+        resumed = interrupt(step_wait(state["step_proposal"]))
+        return {"step_decision": DecisionInput.model_validate(resumed).model_dump(mode="json"), "step_pending": False}
+
+    def apply_step(state: CoordinatorState) -> dict[str, Any]:
+        """Được duyệt: chạy đúng hành động trong proposal, không gọi lại model."""
+        return {"last_outcome": state["step_proposal"]["payload"]["action"]}
+
+    def step_decided(state: CoordinatorState) -> dict[str, Any]:
+        """Duyệt bước chỉ mô tả bằng lời, hoặc từ chối/yêu cầu sửa: model nhận quyết định làm feedback."""
+        proposal, decision = _decided_step(state)
+        rejected = _rejected_update(state) if decision["choice"] != "approve" else {}
+        merged = {**state, **rejected}
+        update = step(merged, _coordinator_context(merged, "step_decided", decision_feedback(proposal, decision)))
+        return {**rejected, **update, "access_retry": "step_decided"}
+
+    def route_step_decision(state: CoordinatorState) -> str:
+        if not _step_is_current(state):
+            return "await_step_decision"  # decision cho revision cũ: chờ tiếp
+        proposal, decision = _decided_step(state)
+        if decision["choice"] == "approve" and proposal["payload"].get("action"):
+            return "apply_step"
+        return "step_decided"
+
     def fail(state: CoordinatorState) -> dict[str, Any]:
         outcome = state["last_outcome"]
         if outcome["outcome_kind"] == "failure":
@@ -501,6 +589,7 @@ def build_coordinator_graph(
         return {
             "delegate": "await_children",
             "human_request": "record_proposal",
+            "step_approval": "prepare_step_approval",
             "final": "complete",
         }.get(kind, "fail")
 
@@ -543,6 +632,10 @@ def build_coordinator_graph(
         ("complete", complete),
         ("await_investigate", await_investigate),
         ("close_not_investigated", close_not_investigated),
+        ("prepare_step_approval", prepare_step_approval),
+        ("await_step_decision", await_step_decision),
+        ("apply_step", apply_step),
+        ("step_decided", step_decided),
         ("fail", fail),
     ]:
         builder.add_node(name, node)
@@ -555,9 +648,9 @@ def build_coordinator_graph(
     builder.add_edge("await_input", "plan")
     builder.add_edge("prepare_access", "await_access")
     builder.add_conditional_edges("await_access", lambda state: "apply_effect" if state.get("access_retry") == "effect"
-        else state.get("access_retry", "plan"), ["apply_effect", "plan", "synthesize", "revise", "repair"])
+        else state.get("access_retry", "plan"), ["apply_effect", "plan", "synthesize", "revise", "repair", "step_decided"])
     model_routes = ["await_children", "await_investigate", "record_proposal", "prepare_input", "prepare_access",
-                    "complete", "fail"]
+                    "prepare_step_approval", "complete", "fail"]
     builder.add_conditional_edges("plan", route_outcome, model_routes)
     if relay_child_result:
         builder.add_node("relay_complete", relay_complete)
@@ -568,6 +661,11 @@ def build_coordinator_graph(
     builder.add_conditional_edges("synthesize", route_outcome, model_routes)
     builder.add_conditional_edges("revise", route_outcome, model_routes)
     builder.add_conditional_edges("repair", route_outcome, model_routes)
+    builder.add_edge("prepare_step_approval", "await_step_decision")
+    builder.add_conditional_edges("await_step_decision", route_step_decision,
+                                  ["await_step_decision", "apply_step", "step_decided"])
+    builder.add_conditional_edges("apply_step", route_outcome, model_routes)
+    builder.add_conditional_edges("step_decided", route_outcome, model_routes)
     builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", "prepare_input", END])
     builder.add_conditional_edges("complete", route_after_complete, ["repair", END])
     builder.add_conditional_edges(
@@ -601,6 +699,16 @@ class SpecialistState(TypedDict, total=False):
     access_revision: int
     access_retry: str
     model_steps: int
+    # Duyệt một bước (Phase H): proposal `step.approval`, decision, feedback cho lượt model kế tiếp.
+    step_proposal: dict[str, Any] | None
+    step_decision: dict[str, Any] | None
+    step_pending: bool
+    step_seq: int
+    step_feedback: str | None
+    rejected_actions: list[str]
+    # Corpus cần duyệt (Template `requires_approval`) đã được duyệt / bị từ chối truy xuất trong run.
+    approved_corpora: list[str]
+    rejected_corpora: list[str]
 
 
 def build_specialist_graph(
@@ -611,6 +719,7 @@ def build_specialist_graph(
     knowledge: KnowledgePort | None = None,
     context_loader: ContextKnowledgePort | None = None,
     max_model_steps: int | None = None,
+    retrieval_approvals: RetrievalApprovalPort | None = None,
 ):
     """Builder chung cho specialist; tool khả dụng chỉ là port được inject.
 
@@ -619,6 +728,10 @@ def build_specialist_graph(
     Specialist không có đường dispatch run khác: outcome delegate được trả về
     coordinator dưới dạng support_request. `context_loader` nạp corpus
     full_context vào `knowledge_results` trước lượt act đầu tiên.
+
+    Duyệt một bước (Phase H): model xin duyệt bằng outcome `step_approval`; `retrieval_approvals`
+    (luật Template, lớp sàn) bắt truy xuất corpus cần duyệt dừng chờ requester trước khi chạy, dù
+    model không xin. Corpus đã duyệt giữ hiệu lực tới hết run; bị từ chối thì không truy xuất lại.
     """
 
     def load_context(state: SpecialistState) -> dict[str, Any]:
@@ -626,26 +739,48 @@ def build_specialist_graph(
         return {"knowledge_results": [result.model_dump(mode="json") for result in loaded]}
 
     def act(state: SpecialistState) -> dict[str, Any]:
+        feedback = state.get("step_feedback")
         context = ModelContext(
             run_id=state["run_id"],
             agent_id=state["agent_id"],
-            phase="act",
+            phase="step_decided" if feedback else "act",
             objective=state["objective"],
             input_refs=state.get("input_refs", []),
             scope_ref=state["scope_ref"],
             history=state.get("history", []),
             metrics_results=state.get("metrics_results", []),
             knowledge_results=state.get("knowledge_results", []),
+            feedback=feedback,
         )
-        used = state.get("model_steps", 0)
-        if max_model_steps is not None and used >= max_model_steps:
-            return {"status": "running", "last_outcome": budget_exceeded(max_model_steps)}
-        return {"status": "running", "last_outcome": _call_model(model, context), "model_steps": used + 1}
+        return {"status": "running", "step_feedback": None,
+                **_model_step(model, state, context, max_model_steps)}
+
+    def request_retrieval_approval(state: SpecialistState, request: ToolRequestOutcome) -> dict[str, Any] | None:
+        """Luật Template: corpus cần duyệt mà truy vấn chạm tới. None = không cần dừng."""
+        if retrieval_approvals is None or request.tool != "retrieve_evidence":
+            return None
+        sensitive = retrieval_approvals.approval_targets(request.knowledge_query, scope_ref=state["scope_ref"])
+        blocked = [corpus for corpus in sensitive if corpus in state.get("rejected_corpora", [])]
+        if blocked:
+            # Người duyệt đã từ chối corpus này trong run: không hỏi lại, không truy xuất.
+            return {"step_feedback": platform_message("step.corpus_rejected", corpora=", ".join(blocked)),
+                    "access_pending": False}
+        pending = [corpus for corpus in sensitive if corpus not in state.get("approved_corpora", [])]
+        if not pending:
+            return None
+        return build_step_proposal(
+            state, origin="approval_rule", action=request.model_dump(mode="json"), corpus_refs=pending,
+            description=platform_message("step.corpus_description", corpora=", ".join(pending),
+                                         query=request.knowledge_query.query),
+            reason=platform_message("step.corpus_reason"))
 
     def run_tool(state: SpecialistState) -> dict[str, Any]:
         request = ToolRequestOutcome.model_validate(state["last_outcome"])
         from task_services.platform import Denied
         try:
+            gated = request_retrieval_approval(state, request)
+            if gated is not None:
+                return gated
             if request.tool == "read_metrics":
                 if metrics is None:
                     return _failed("tool_not_available", "specialist không có MetricsPort")
@@ -654,7 +789,8 @@ def build_specialist_graph(
             else:
                 if knowledge is None:
                     return _failed("tool_not_available", "specialist không có KnowledgePort")
-                result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"])
+                result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"],
+                                                     approved_corpora=frozenset(state.get("approved_corpora", [])))
                 field = "knowledge_results"
         except Denied:
             return {"access_pending": True, "access_retry": "tool"}
@@ -673,6 +809,36 @@ def build_specialist_graph(
             "wait_id": f"{state['run_id']}:access:{revision}", "wait_revision": revision,
             "question": ACCESS_QUESTION})
         return {"access_pending": False}
+
+    def prepare_step_approval(state: SpecialistState) -> dict[str, Any]:
+        outcome = StepApprovalOutcome.model_validate(state["last_outcome"])
+        corpora: list[str] = []
+        if (retrieval_approvals is not None and isinstance(outcome.action, ToolRequestOutcome)
+                and outcome.action.tool == "retrieve_evidence"):
+            # Bước xin duyệt có truy xuất corpus cần duyệt: ghi rõ corpus để người duyệt thấy;
+            # duyệt bước này cũng là duyệt truy xuất các corpus đó trong run.
+            corpora = [corpus for corpus in retrieval_approvals.approval_targets(
+                outcome.action.knowledge_query, scope_ref=state["scope_ref"])
+                if corpus not in state.get("approved_corpora", [])]
+        return build_step_proposal(
+            state, description=outcome.description, reason=outcome.reason, origin="agent_request",
+            action=outcome.action.model_dump(mode="json") if outcome.action else None, corpus_refs=corpora)
+
+    def await_step_decision(state: SpecialistState) -> dict[str, Any]:
+        resumed = interrupt(step_wait(state["step_proposal"]))
+        return {"step_decision": DecisionInput.model_validate(resumed).model_dump(mode="json"), "step_pending": False}
+
+    def apply_step(state: SpecialistState) -> dict[str, Any]:
+        """Được duyệt: chạy đúng hành động trong proposal; corpus trong proposal được duyệt cho run."""
+        payload = state["step_proposal"]["payload"]
+        return {"last_outcome": payload["action"],
+                "approved_corpora": sorted({*state.get("approved_corpora", []), *payload.get("corpus_refs", [])})}
+
+    def note_step_decision(state: SpecialistState) -> dict[str, Any]:
+        """Duyệt bước chỉ mô tả bằng lời, hoặc từ chối/yêu cầu sửa: lượt act kế tiếp nhận quyết định."""
+        proposal, decision = _decided_step(state)
+        rejected = _rejected_update(state) if decision["choice"] != "approve" else {}
+        return {**rejected, "step_feedback": decision_feedback(proposal, decision)}
 
     def finish(state: SpecialistState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
@@ -702,30 +868,48 @@ def build_specialist_graph(
             "tool_request": "run_tool",
             "final": "finish",
             "delegate": "return_to_parent",
+            "step_approval": "prepare_step_approval",
         }.get(kind, "fail")
 
     def route_after_tool(state: SpecialistState) -> str:
-        return END if state.get("status") == "failed" else "prepare_access" if state.get("access_pending") else "act"
+        if state.get("status") == "failed":
+            return END
+        if state.get("step_pending"):
+            return "await_step_decision"
+        return "prepare_access" if state.get("access_pending") else "act"
+
+    def route_step_decision(state: SpecialistState) -> str:
+        if not _step_is_current(state):
+            return "await_step_decision"
+        proposal, decision = _decided_step(state)
+        if decision["choice"] == "approve" and proposal["payload"].get("action"):
+            return "apply_step"
+        return "note_step_decision"
 
     builder = StateGraph(SpecialistState)
     if context_loader is not None:
         builder.add_node("load_context", load_context)
-    builder.add_node("act", act)
-    builder.add_node("run_tool", run_tool)
-    builder.add_node("finish", finish)
-    builder.add_node("return_to_parent", return_to_parent)
-    builder.add_node("fail", fail)
-    builder.add_node("prepare_access", prepare_access)
-    builder.add_node("await_access", await_access)
+    for name, node in [("act", act), ("run_tool", run_tool), ("finish", finish),
+                       ("return_to_parent", return_to_parent), ("fail", fail), ("prepare_access", prepare_access),
+                       ("await_access", await_access), ("prepare_step_approval", prepare_step_approval),
+                       ("await_step_decision", await_step_decision), ("apply_step", apply_step),
+                       ("note_step_decision", note_step_decision)]:
+        builder.add_node(name, node)
     if context_loader is not None:
         builder.add_edge(START, "load_context")
         builder.add_edge("load_context", "act")
     else:
         builder.add_edge(START, "act")
-    builder.add_conditional_edges("act", route_outcome, ["run_tool", "finish", "return_to_parent", "prepare_access", "fail"])
-    builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", END])
+    outcome_routes = ["run_tool", "finish", "return_to_parent", "prepare_access", "prepare_step_approval", "fail"]
+    builder.add_conditional_edges("act", route_outcome, outcome_routes)
+    builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
     builder.add_edge("prepare_access", "await_access")
     builder.add_conditional_edges("await_access", lambda state: "run_tool" if state.get("access_retry") == "tool" else "act", ["run_tool", "act"])
+    builder.add_edge("prepare_step_approval", "await_step_decision")
+    builder.add_conditional_edges("await_step_decision", route_step_decision,
+                                  ["await_step_decision", "apply_step", "note_step_decision"])
+    builder.add_conditional_edges("apply_step", route_outcome, outcome_routes)
+    builder.add_edge("note_step_decision", "act")
     for terminal in ("finish", "return_to_parent", "fail"):
         builder.add_edge(terminal, END)
     return builder.compile(checkpointer=checkpointer)

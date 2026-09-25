@@ -30,7 +30,7 @@ from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
-from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, Worker
+from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.member_context import MemberContextModel
@@ -88,6 +88,32 @@ def worker_lease_from_env() -> tuple[float, int]:
     return lease, attempts
 
 
+# Trần cho mỗi khoảng backoff: chờ lâu hơn chỉ kéo dài thời gian một item lỗi giữ conversation.
+MAX_RETRY_BACKOFF_SECONDS = 3600
+
+
+def worker_retry_backoff_from_env() -> tuple[float, ...]:
+    """`CAI_WORKER_RETRY_BACKOFF_SECONDS` (mặc định `30,120,480`, Project Lead duyệt 25/09/2026).
+
+    Danh sách giây, phân cách bằng dấu phẩy: phần tử thứ n là khoảng chờ trước lượt thử thứ n + 1;
+    vượt danh sách thì dùng phần tử cuối. Mỗi giá trị dương, không giảm, không quá trần; tối đa
+    `MAX_WORKER_ATTEMPTS` phần tử.
+    """
+    name = "CAI_WORKER_RETRY_BACKOFF_SECONDS"
+    raw = os.environ.get(name, ",".join(str(int(value)) for value in DEFAULT_RETRY_BACKOFF_SECONDS))
+    try:
+        values = tuple(float(part) for part in raw.split(","))
+    except ValueError as exc:
+        raise ConfigurationError(f"{name} phải là danh sách số giây phân cách bằng dấu phẩy") from exc
+    if not values or len(values) > MAX_WORKER_ATTEMPTS:
+        raise ConfigurationError(f"{name} cần từ 1 tới {MAX_WORKER_ATTEMPTS} giá trị")
+    if any(not value > 0 or value > MAX_RETRY_BACKOFF_SECONDS for value in values):
+        raise ConfigurationError(f"{name}: mỗi giá trị phải dương và không quá {MAX_RETRY_BACKOFF_SECONDS}")
+    if any(later < earlier for earlier, later in zip(values, values[1:])):
+        raise ConfigurationError(f"{name} phải không giảm (backoff tăng dần)")
+    return values
+
+
 def _required(name: str) -> str:
     value = os.environ.get(name)
     if not value:
@@ -112,6 +138,8 @@ class RunnerSettings:
     # B3/B5: lease của lượt xử lý (heartbeat 1/3 lease) và số lượt tối đa trước dead letter.
     lease_seconds: float = 600
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
+    # Phase H: backoff giữa các lượt thử của một request (giây).
+    retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -133,6 +161,7 @@ class RunnerSettings:
             max_model_steps=positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16"),
             lease_seconds=lease_seconds,
             max_attempts=max_attempts,
+            retry_backoff_seconds=worker_retry_backoff_from_env(),
         )
 
 
@@ -220,13 +249,18 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
 
-        specialists = {
-            config.agent_id: build_specialist_graph(
+        def specialist_graph(config):
+            # Router corpus vừa là KnowledgePort vừa mang luật duyệt truy xuất của Template (Phase H).
+            knowledge = (sources.knowledge_port(config.agent_id)
+                         if "retrieve_evidence" in effective_tools(config) else None)
+            return build_specialist_graph(
                 model=model, checkpointer=checkpointer,
                 metrics=sources.metrics_port() if "read_metrics" in effective_tools(config) else None,
-                knowledge=(sources.knowledge_port(config.agent_id)
-                           if "retrieve_evidence" in effective_tools(config) else None),
+                knowledge=knowledge, retrieval_approvals=knowledge,
                 context_loader=context_loader, max_model_steps=steps)
+
+        specialists = {
+            config.agent_id: specialist_graph(config)
             for config in registry.agents().values()
             if config.delegation_role == "specialist" and config.supervisor_agent_id is None
         }
@@ -251,9 +285,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
                 dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
                 investigate_gate=investigate_gate)
-        # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn.
+        # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn. Có proposal
+        # recorder vì specialist có thể dừng chờ duyệt một bước (Phase H).
         roots = {key: Coordinator(coordinator_agent_id=key, coordinator_graph=graph,
             specialist_graphs={}, runs=run_store, assignments=PgAssignmentStore(engine),
+            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
             allowed_delegate_agent_ids=(), recursion_limit=recursion_limit) for key, graph in specialists.items()}
         return {**roots, **coordinators}
 
@@ -282,7 +318,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
 
     return Worker(engine, services=services, policies=policies,
         coordinator_for_agent=coordinator_for_agent, coordinator_for_run=coordinator_for_run,
-        org_id=settings.org_id, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts)
+        org_id=settings.org_id, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts,
+        retry_backoff_seconds=settings.retry_backoff_seconds)
 
 
 def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:

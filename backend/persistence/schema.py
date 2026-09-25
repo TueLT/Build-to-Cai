@@ -284,6 +284,8 @@ turn_requests = Table(
     Column("attempts", Integer, nullable=False, server_default=text("0")),
     Column("failure_code", Text),
     _created_seq(),
+    # Backoff (Phase H, migration 0018): lượt thử kế tiếp không bắt đầu trước thời điểm này.
+    Column("next_attempt_at", TIMESTAMP(timezone=True)),
     UniqueConstraint("org_id", "request_id"),
     UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
     CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),

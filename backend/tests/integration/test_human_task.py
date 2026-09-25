@@ -363,3 +363,42 @@ def test_template_summary_is_filtered_by_permission(api, engine):
     ops = client.get("/api/v1/templates/current", headers=headers(OPS_LEAD)).json()
     assert [e["effect_type"] for e in ops["effects"]] == ["request_follow_up"]
     # Org chưa có Template trả 409 template_not_configured: xem test_template_platform.
+
+
+def test_template_assign_to_role_rule_requires_approval_inside_chain(flow, engine):
+    """Approval rule `assign_to_role` của Template (Phase H) là sàn: kỹ thuật viên trong chuỗi của
+    requester (bình thường giao thẳng) vẫn phải được duyệt trước khi có task."""
+    from template.loader import check_template
+    from template.model import AssignToRoleApproval
+    from template.people import bind_people, load_people_file
+    from template.repository import policy_repository
+    from template.store import TemplateStore
+    from test_effect_routing import PEOPLE
+
+    base = load_template_dir(REPO_TEMPLATES / "_sample_b")
+    rules = base.rules.model_copy(update={"approval_rules": (AssignToRoleApproval(kind="assign_to_role", role="field-tech"),)})
+    template = check_template(base.model_copy(update={"rules": rules}))
+    TemplateStore(engine).seed(template, bind_people(load_people_file(PEOPLE), template), created_by="test",
+                               force_new_version=True)
+    try:
+        policy = policy_repository(engine).current_policy(ORG_B)
+        assert {(rule.action.value, rule.resource_id) for rule in policy.approval_rules} == {
+            ("task.create", TECH), ("task.create", TECH_OFF)}
+
+        client, headers, worker = flow
+        root_id, _ = start_investigation(client, headers, worker, DESK_HEAD)
+        triage_id = triage_run(client, headers, DESK_HEAD, root_id)
+        row = human_assignment(engine, triage_id)
+        assert (row.status, row.task_id) == ("pending_approval", None)
+        with engine.connect() as conn:
+            assert conn.execute(select(tasks.c.task_id).where(tasks.c.source_run_id == triage_id)).first() is None
+        triage = client.get(f"/api/v1/runs/{triage_id}", headers=headers(DESK_HEAD)).json()
+        assert (triage["status"], triage["wait_reason"]) == ("waiting_human", "approval")
+        view = approve(client, headers, DESK_HEAD, triage["proposal_id"])
+        assert (view["kind"], view["action"], view["recipient_ref"], view["approver_ref"]) == (
+            "assignment", HUMAN_TASK_ACTION, TECH, DESK_HEAD)
+        resumed = [p for p in worker.resume_decided_runs() if p.run_id == triage_id]
+        assert resumed and resumed[0].status == "waiting_children"
+        assert human_assignment(engine, triage_id).status == "dispatched"
+    finally:
+        seed_template(engine, "_sample_b", ORG_B)
