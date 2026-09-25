@@ -5,7 +5,7 @@ import { expect, request, type APIRequestContext, type Locator, type Page } from
  * E2E chạy CAI_ENV=test với model scripted (tests/e2e/model-scripts), xem docs/development.md.
  */
 
-export const API_URL = 'http://127.0.0.1:8000/api/v1';
+export const API_URL = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 
 /** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount. */
 export async function loginAs(page: Page, principalId: string): Promise<void> {

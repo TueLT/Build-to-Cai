@@ -1,0 +1,128 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { WorkspaceView } from './WorkspaceView';
+import { RegistryAgentProfile } from './RegistryAgentProfile';
+import { AGENTS, MANAGER, MEMBERS, WithDirectory, directoryValue, member, task } from '../../test/fixtures';
+import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+
+const COORDINATOR = AGENTS[0].agent_id;
+const SPECIALIST = AGENTS[1].agent_id;
+
+function config(agentId: string, overrides: Record<string, unknown> = {}) {
+  const agent = AGENTS.find((item) => item.agent_id === agentId)!;
+  return {
+    agent_id: agentId, name: agent.name, description: agent.description, role: agent.description,
+    delegation_role: agent.delegation_role, applied_revision: 2, pending_revision: null, version: 2,
+    instructions: 'Hướng dẫn mẫu.', model_ref: 'model-sample', model_catalog: ['model-sample'], model_labels: {},
+    delegate_agent_ids: [], tool_ids: [], tool_catalog: [], skill_ids: [], skill_catalog: [], ...overrides,
+  };
+}
+
+/** Viewer có agent.read: cấu hình coordinator đọc được, coordinator giao cho specialist. */
+function stubReadable() {
+  return stubFetch((url) => {
+    if (url.includes(`/api/v1/agents/${COORDINATOR}/configuration`)) {
+      return jsonResponse(config(COORDINATOR, { delegate_agent_ids: [SPECIALIST] }));
+    }
+    if (url.includes(`/api/v1/agents/${SPECIALIST}/configuration`)) {
+      return jsonResponse(config(SPECIALIST, { tool_ids: ['read_metrics'], skill_ids: ['stock-review'] }));
+    }
+    if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
+    return undefined;
+  });
+}
+
+/** Môi trường không mở config editor hoặc viewer thiếu agent.read: mọi cấu hình trả 403. */
+function stubDenied() {
+  return stubFetch((url) => {
+    if (url.includes('/configuration')) return errorResponse(403, 'demo_configuration_only', 'Không được phép');
+    if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
+    return undefined;
+  });
+}
+
+function renderWorkspace(onSelectAgent = vi.fn(), directory = directoryValue()) {
+  render(
+    <WithDirectory value={directory}>
+      <WorkspaceView devUser={MANAGER} tasks={[task({ task_id: 'task-1', assignee_kind: 'agent', assignee_ref: SPECIALIST, status: 'in_progress' })]}
+        tasksLoading={false} tasksError={null} onReloadTasks={vi.fn()} notifications={[]} conversations={[]}
+        conversationsLoading={false} sending={false} onSelectTask={vi.fn()} onViewAllTasks={vi.fn()}
+        onOpenApproval={vi.fn()} onOpenConversation={vi.fn()} onAssignWork={vi.fn()}
+        selectedAgentId={null} onSelectAgent={onSelectAgent} />
+    </WithDirectory>
+  );
+}
+
+describe('Sơ đồ phân cấp agent trên Workspace', () => {
+  it('vẽ agent từ danh bạ, trạng thái theo task thật; chọn agent mở hồ sơ', async () => {
+    const stub = stubReadable();
+    const onSelectAgent = vi.fn();
+    renderWorkspace(onSelectAgent);
+
+    const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
+    const specialist = await within(section).findByRole('button', { name: /Phân tích mẫu — Phân tích — Đang xử lý/ });
+    expect(within(section).getByRole('button', { name: /Điều phối mẫu — Điều phối — Không có việc/ })).toBeInTheDocument();
+    // Chỉ đọc cấu hình coordinator để lấy quan hệ giao việc.
+    await waitFor(() => expect(stub.callsTo(`/agents/${COORDINATOR}/configuration`)).toHaveLength(1));
+    expect(stub.callsTo(`/agents/${SPECIALIST}/configuration`)).toHaveLength(0);
+    expect(screen.queryByText(/chỉ hiện với người có quyền agent.read/)).not.toBeInTheDocument();
+
+    fireEvent.keyDown(specialist, { key: 'Enter' });
+    expect(onSelectAgent).toHaveBeenCalledWith(SPECIALIST);
+  });
+
+  it('403 khi đọc cấu hình: vẫn vẽ agent, báo quan hệ bị ẩn, không hiện lỗi', async () => {
+    stubDenied();
+    renderWorkspace();
+    const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
+    expect(await within(section).findByText('Quan hệ giao việc giữa agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: /Phân tích mẫu/ })).toBeInTheDocument();
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('403 cấu hình nhưng hồ sơ member có agent.read: dùng delegate_ids của member, không báo ẩn', async () => {
+    stubDenied();
+    const withDetails = MEMBERS.map((item) => item.member_id === COORDINATOR
+      ? member({ ...item, agent: { instructions: '', model_ref: 'model-sample', tools: [], corpora: [], effects: [],
+        delegation_role: 'coordinator', delegate_ids: [SPECIALIST] } })
+      : item);
+    renderWorkspace(vi.fn(), directoryValue({ members: new Map(withDetails.map((item) => [item.member_id, item])) }));
+    const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
+    await within(section).findByRole('button', { name: /Phân tích mẫu/ });
+    await waitFor(() => expect(within(section).queryByText(/chỉ hiện với người có quyền agent.read/)).not.toBeInTheDocument());
+  });
+});
+
+function renderProfile(agentId: string, onConfigure = vi.fn()) {
+  render(
+    <WithDirectory>
+      <RegistryAgentProfile agentId={agentId} devUser={MANAGER} tasks={[]} onClose={vi.fn()} onSelectAgent={vi.fn()}
+        onSelectTask={vi.fn()} onStartConversation={vi.fn()} onConfigureAgent={onConfigure} onOpenConversation={vi.fn()} />
+    </WithDirectory>
+  );
+}
+
+describe('RegistryAgentProfile', () => {
+  it('cấu hình đọc được: model, tool, skill, coordinator giao việc; nút cấu hình gửi agent_id', async () => {
+    stubReadable();
+    const onConfigure = vi.fn();
+    renderProfile(SPECIALIST, onConfigure);
+    expect(await screen.findByText('read_metrics')).toBeInTheDocument();
+    expect(screen.getByText('stock-review')).toBeInTheDocument();
+    expect(screen.getByText('Revision v2')).toBeInTheDocument();
+    // "Nhận việc từ" lấy từ delegate_agent_ids của coordinator.
+    expect(await screen.findByRole('button', { name: /Điều phối mẫu/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cấu hình agent' }));
+    expect(onConfigure).toHaveBeenCalledWith(SPECIALIST);
+  });
+
+  it('403 cấu hình: hiện danh bạ, không có nút cấu hình, không hiện lỗi', async () => {
+    stubDenied();
+    renderProfile(SPECIALIST);
+    expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Phân tích mẫu' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cấu hình agent' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở hội thoại' })).toBeEnabled();
+  });
+});

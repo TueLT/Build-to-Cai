@@ -107,8 +107,8 @@ Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --dir
 
 `npm run test:e2e` chạy Playwright với hai `webServer` trong `playwright.config.ts`, tự bật và tự dừng khi xong:
 
-1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server), dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
-2. `npm run dev:web`: Vite ở cổng **5173**, proxy `/api` sang 8000.
+1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server), dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng `CAI_E2E_API_PORT`, mặc định **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
+2. Vite của `apps/web` ở cổng `CAI_E2E_WEB_PORT` (mặc định **5173**), proxy `/api` sang cổng API E2E. Đổi `CAI_E2E_API_PORT`/`CAI_E2E_WEB_PORT`/`CAI_E2E_MCP_PORT` khi cần chạy E2E song song với môi trường dev đang giữ các cổng mặc định.
 
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765 trống (dừng cả `mcp:fixture` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
