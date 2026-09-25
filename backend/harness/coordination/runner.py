@@ -35,6 +35,7 @@ from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
+from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from integrations.google_drive import drive_loader_from_env
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
@@ -114,6 +115,33 @@ def worker_retry_backoff_from_env() -> tuple[float, ...]:
     return values
 
 
+MODEL_PROVIDERS = ("openai", "scripted")
+
+
+def model_provider_from_env() -> tuple[str, Path | None]:
+    """`CAI_MODEL_PROVIDER` (mặc định `openai`) và `CAI_MODEL_SCRIPT` cho model giả lập của E2E.
+
+    `scripted` (Spec 011 §5) chỉ được bật khi `CAI_ENV=test`: model đọc kịch bản tất định, không gọi
+    OpenAI. Môi trường khác bật `scripted` thì worker từ chối khởi động; kịch bản thiếu/sai cũng vậy.
+    """
+    provider = os.environ.get("CAI_MODEL_PROVIDER") or "openai"
+    if provider not in MODEL_PROVIDERS:
+        raise ConfigurationError(f"CAI_MODEL_PROVIDER phải là một trong: {', '.join(MODEL_PROVIDERS)}")
+    if provider == "openai":
+        return provider, None
+    if deployment_environment() != "test":
+        raise ConfigurationError("CAI_MODEL_PROVIDER=scripted chỉ dùng được khi CAI_ENV=test")
+    raw = os.environ.get("CAI_MODEL_SCRIPT")
+    if not raw:
+        raise ConfigurationError("CAI_MODEL_PROVIDER=scripted cần CAI_MODEL_SCRIPT (file hoặc thư mục JSON)")
+    path = Path(raw)
+    try:
+        load_model_script(path)
+    except ScriptError as exc:
+        raise ConfigurationError(str(exc)) from exc
+    return provider, path
+
+
 def _required(name: str) -> str:
     value = os.environ.get(name)
     if not value:
@@ -140,6 +168,9 @@ class RunnerSettings:
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     # Phase H: backoff giữa các lượt thử của một request (giây).
     retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS
+    # Spec 011 §5: `scripted` = model giả lập đọc kịch bản `model_script` (chỉ CAI_ENV=test).
+    model_provider: str = "openai"
+    model_script: Path | None = None
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -149,6 +180,7 @@ class RunnerSettings:
         poll_seconds = positive_number("CAI_WORKER_POLL_SECONDS")
         if lease_seconds <= poll_seconds:
             raise ConfigurationError("CAI_WORKER_LEASE_SECONDS phải lớn hơn CAI_WORKER_POLL_SECONDS")
+        model_provider, model_script = model_provider_from_env()
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
             org_id=os.environ.get("CAI_ORG_ID") or None,
@@ -162,6 +194,8 @@ class RunnerSettings:
             lease_seconds=lease_seconds,
             max_attempts=max_attempts,
             retry_backoff_seconds=worker_retry_backoff_from_env(),
+            model_provider=model_provider,
+            model_script=model_script,
         )
 
 
@@ -210,6 +244,11 @@ def make_embedder(settings: RunnerSettings, client):
     return get
 
 
+def unavailable_embedder():
+    """Model scripted không có embedding: corpus `indexed` báo lỗi rõ thay vì gọi OpenAI."""
+    raise ConfigurationError("model scripted (E2E) không có embedding cho corpus indexed")
+
+
 def template_sources(engine, template, guard, embedder) -> TemplateSources:
     return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
                            drive_loader=drive_loader_from_env())
@@ -219,9 +258,18 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
     services = PlatformServices(engine, policies=policies)
-    client = OpenAI(api_key=_required("OPENAI_API_KEY"))
     guard = CurrentToolAccess(services)
-    embedder = make_embedder(settings, client)
+    if settings.model_provider == "scripted":
+        # Model giả lập của E2E: kiểm lại môi trường ở đây vì build_worker có thể được gọi trực tiếp.
+        if deployment_environment() != "test" or settings.model_script is None:
+            raise ConfigurationError("model scripted chỉ dùng được khi CAI_ENV=test và có CAI_MODEL_SCRIPT")
+        script = load_model_script(settings.model_script)
+        client = None
+        embedder = unavailable_embedder
+    else:
+        script = None
+        client = OpenAI(api_key=_required("OPENAI_API_KEY"))
+        embedder = make_embedder(settings, client)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies))
     effect_catalog = PgEffectCatalog(engine)
     approvals = PgApprovalStore(engine)
@@ -236,8 +284,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         if snapshot.template is None:
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
-        model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
-            request_timeout_seconds=snapshot.model_timeout_seconds)
+        if script is not None:
+            model = ScriptedModelPort(script, registry)
+        else:
+            model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
+                request_timeout_seconds=snapshot.model_timeout_seconds)
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)

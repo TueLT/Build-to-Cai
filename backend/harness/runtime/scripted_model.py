@@ -1,0 +1,154 @@
+"""ModelPort giả lập tất định cho E2E (Spec 011 §5): không gọi model/network thật.
+
+Chỉ dùng khi `CAI_ENV=test` và `CAI_MODEL_PROVIDER=scripted` (runner kiểm lúc khởi động). Kịch bản là
+file JSON (hoặc thư mục các file JSON) ngoài core, đường dẫn qua `CAI_MODEL_SCRIPT`; core không chứa
+ID agent hay câu chữ của Template nào.
+
+Mỗi rule khớp theo `agent` (bắt buộc), `phase` (tùy chọn, chuỗi hoặc danh sách), `when` (các field
+context phải khác rỗng) và `unless` (các field phải rỗng); rule đầu tiên khớp trả `outcome` sau khi
+thay placeholder, rồi validate bằng `OUTCOME_ADAPTER` như outcome của model thật. Không rule nào khớp
+→ `failure` (`script_no_match`), không đoán.
+
+Placeholder lấy từ context do harness dựng, không từ kịch bản:
+
+- giá trị chuỗi đúng bằng `$effect_candidate` → ứng viên đầu tiên của effect cùng `proposal.action`;
+  `$task_candidate` → member đầu tiên có relation `task_candidate`;
+  `$metric_source_ids` → danh sách source_id của kết quả `read_metrics` status ok (của run và run con).
+- trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
+  hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`.
+"""
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from harness.runtime.skills import requested_skill
+from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
+
+ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
+                       "history", "proposal", "feedback"]
+_TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries)\}")
+
+
+class ScriptRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent: str = Field(min_length=1)
+    phase: str | list[str] | None = None
+    when: list[ContextField] = []
+    unless: list[ContextField] = []
+    outcome: dict[str, Any]
+
+
+class ModelScript(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format_version: Literal[1] = 1
+    rules: list[ScriptRule] = Field(min_length=1)
+
+
+class ScriptError(ValueError):
+    pass
+
+
+def load_model_script(path: Path) -> ModelScript:
+    """Đọc một file JSON hoặc mọi `*.json` trong thư mục (theo tên file); rule nối theo thứ tự đó."""
+    files = sorted(path.glob("*.json")) if path.is_dir() else [path]
+    if not files or not all(item.is_file() for item in files):
+        raise ScriptError(f"Không tìm thấy kịch bản model tại {path}")
+    rules: list[ScriptRule] = []
+    for item in files:
+        try:
+            script = ModelScript.model_validate(json.loads(item.read_text(encoding="utf-8")))
+        except Exception as exc:
+            raise ScriptError(f"{item.name}: kịch bản model không hợp lệ: {exc}") from exc
+        rules.extend(script.rules)
+    return ModelScript(rules=rules)
+
+
+class ScriptedModelPort:
+    """ModelPort đọc kịch bản; cùng context thì cùng outcome."""
+
+    def __init__(self, script: ModelScript, registry) -> None:
+        self._script = script
+        self._registry = registry
+
+    def decide(self, context: ModelContext) -> Outcome:
+        rule = next((rule for rule in self._script.rules if _matches(rule, context)), None)
+        if rule is None:
+            return FailureOutcome(code="script_no_match",
+                                  message=f"kịch bản không có rule cho {context.agent_id}/{context.phase}")
+        try:
+            outcome = _resolve(rule.outcome, context, self._values(context))
+            outcome = _fill_defaults(outcome, context)
+            return OUTCOME_ADAPTER.validate_python(outcome)
+        except Exception as exc:
+            return FailureOutcome(code="script_invalid", message=str(exc)[:200])
+
+    def _values(self, context: ModelContext) -> dict[str, str]:
+        bound = [skill_id for skill_id, _ in self._skills(context.agent_id)]
+        requested = requested_skill(context.objective)
+        pin = getattr(self._registry, "template_pin", None)
+        human = [result.human_result for result in context.child_results.values() if result.human_result is not None]
+        return {
+            "objective": context.objective,
+            "requested_skill": requested if requested in bound else "không có",
+            "bound_skills": ", ".join(bound) or "không có",
+            "template_version": str(pin.version) if pin is not None else "không pin",
+            "human_results": "; ".join(f"{item.outcome} - {item.summary}" for item in human) or "không có",
+            "child_summaries": "; ".join(result.summary for result in context.child_results.values()
+                                         if result.summary) or "không có",
+        }
+
+    def _skills(self, agent_id: str) -> list[tuple[str, str]]:
+        getter = getattr(self._registry, "skills_for_agent", None)
+        return getter(agent_id) if getter is not None else []
+
+
+def _matches(rule: ScriptRule, context: ModelContext) -> bool:
+    if rule.agent != context.agent_id:
+        return False
+    phases = [rule.phase] if isinstance(rule.phase, str) else rule.phase
+    if phases is not None and context.phase not in phases:
+        return False
+    return (all(getattr(context, name) for name in rule.when)
+            and not any(getattr(context, name) for name in rule.unless))
+
+
+def _metric_source_ids(context: ModelContext) -> list[str]:
+    results = [*context.metrics_results,
+               *(item for child in context.child_results.values() for item in child.metrics_results)]
+    return sorted({source.source_id for result in results if result.status == "ok" for source in result.source_refs})
+
+
+def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {key: _resolve(item, context, values) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_resolve(item, context, values) for item in value]
+    if not isinstance(value, str):
+        return value
+    if value == "$task_candidate":
+        candidates = [member.principal_id for member in context.members if "task_candidate" in member.relations]
+        if not candidates:
+            raise ScriptError("context không có task_candidate")
+        return candidates[0]
+    if value == "$metric_source_ids":
+        return _metric_source_ids(context)
+    return _TOKEN.sub(lambda match: values[match.group(1)], value)
+
+
+def _fill_defaults(outcome: dict[str, Any], context: ModelContext) -> dict[str, Any]:
+    """Field harness tự thay (scope con) và ứng viên effect lấy từ context, không ghi cứng trong kịch bản."""
+    for assignment in outcome.get("assignments", []) or []:
+        assignment.setdefault("allowed_scope_ref", "scripted")
+    proposal = outcome.get("proposal")
+    if isinstance(proposal, dict) and proposal.get("recipient_ref") == "$effect_candidate":
+        effect = next((item for item in context.effects if item.effect_type == proposal.get("action")), None)
+        if effect is None or not effect.candidates:
+            raise ScriptError(f"effect {proposal.get('action')} không có ứng viên trong context")
+        proposal["recipient_ref"] = effect.candidates[0].principal_id
+    return outcome

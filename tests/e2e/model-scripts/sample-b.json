@@ -1,0 +1,54 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "desk-orchestrator",
+      "phase": "plan",
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {"delegation_key": "triage", "target_agent_id": "triage-lead",
+           "objective": "Phân loại sự cố máy in mạng mất kết nối lặp lại (dữ liệu tổng hợp)"}
+        ]
+      }
+    },
+    {
+      "agent": "desk-orchestrator",
+      "when": ["child_results"],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "request_follow_up",
+          "recipient_ref": "$effect_candidate",
+          "payload": {
+            "title": "Khắc phục máy in mạng (E2E)",
+            "summary": "Tổng hợp: {child_summaries}",
+            "requested_followup": "Phân công khắc phục theo kết quả hiện trường",
+            "fields": {"priority": "cao"}
+          }
+        }
+      }
+    },
+    {
+      "agent": "triage-lead",
+      "unless": ["child_results"],
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {"delegation_key": "field-check", "target_agent_id": "$task_candidate",
+           "objective": "Kiểm tra máy in mạng tại chỗ (E2E)"}
+        ]
+      }
+    },
+    {
+      "agent": "triage-lead",
+      "when": ["child_results"],
+      "outcome": {"outcome_kind": "final", "summary": "Kết quả hiện trường: {human_results}"}
+    },
+    {
+      "agent": "kb-researcher",
+      "outcome": {"outcome_kind": "final", "summary": "Đã đọc thuật ngữ trong context."}
+    }
+  ]
+}
