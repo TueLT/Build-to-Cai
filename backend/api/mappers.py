@@ -50,6 +50,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         status=row["status"],
         run_id=row["run_id"],
         version=row["version"],
+        failure_code=row.get("failure_code"),
     )
 
 

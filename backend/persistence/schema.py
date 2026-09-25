@@ -47,7 +47,8 @@ RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succe
 WAIT_REASONS = ("approval", "access", "input")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
-REQUEST_STATUSES = ("queued", "active", "finished", "cancelled")
+# `failed`: dead letter sau khi hết lượt xử lý (B5, migration 0017), kèm `failure_code`.
+REQUEST_STATUSES = ("queued", "active", "finished", "cancelled", "failed")
 # `pending_approval`: giao việc cho người ngoài chuỗi requester/theo interaction rule chờ duyệt (S5).
 ASSIGNMENT_STATUSES = ("pending_approval", "pending_dispatch", "dispatched", "completed")
 # Người nhận assignment (Spec 009 §3): agent (child run) hoặc con người (task).
@@ -278,6 +279,11 @@ turn_requests = Table(
     _created(),
     _updated(),
     _version(),
+    # Lease/attempt của lượt xử lý (B3/B5, migration 0017): NULL = không worker nào giữ.
+    Column("lease_expires_at", TIMESTAMP(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("failure_code", Text),
+    _created_seq(),
     UniqueConstraint("org_id", "request_id"),
     UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
     CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),
@@ -292,7 +298,11 @@ Index(
     unique=True,
     postgresql_where=text("status = 'active'"),
 )
-Index("ix_turn_requests_queued", turn_requests.c.status, turn_requests.c.created_at, postgresql_where=text("status = 'queued'"))
+# Claim FIFO giữa các conversation theo `created_seq` (0017), không theo đồng hồ DB.
+Index("ix_turn_requests_queued_created_seq", turn_requests.c.created_seq, postgresql_where=text("status = 'queued'"))
+# Reclaim request có lease hết hạn (worker chết giữa lượt).
+Index("ix_turn_requests_active_lease", turn_requests.c.lease_expires_at,
+      postgresql_where=text("status = 'active' AND lease_expires_at IS NOT NULL"))
 
 tasks = Table(
     "tasks",
@@ -398,12 +408,14 @@ assignments = Table(
     _updated(),
     Column("assignee_kind", Text, nullable=False, server_default=text("'agent'")),
     Column("task_id", Text, unique=True),
+    _created_seq(),
     UniqueConstraint("org_id", "parent_run_id", "delegation_key"),
     CheckConstraint(_in("status", ASSIGNMENT_STATUSES), name="status"),
     CheckConstraint(_in("assignee_kind", ASSIGNEE_KINDS), name="assignee_kind"),
     _same_org_fk(["parent_run_id"], "runs", ["run_id"]),
     _same_org_fk(["task_id"], "tasks", ["task_id"]),
 )
+Index("ix_assignments_parent_run_id_created_seq", assignments.c.parent_run_id, assignments.c.created_seq)
 
 runtime_outcomes = Table(
     "runtime_outcomes",
@@ -478,6 +490,7 @@ decisions = Table(
     Column("choice", Text, nullable=False),
     Column("comment", Text),
     _created(),
+    _created_seq(),
     CheckConstraint(_in("choice", DECISION_CHOICES), name="choice"),
     CheckConstraint("choice <> 'revise' OR (comment IS NOT NULL AND comment <> '')", name="revise_has_comment"),
     _same_org_fk(["proposal_id", "revision"], "proposals", ["proposal_id", "revision"]),
@@ -572,12 +585,15 @@ routine_occurrences = Table(
     Column("status", Text, nullable=False),
     Column("request_id", Text),
     _created(),
+    _created_seq(),
     UniqueConstraint("org_id", "routine_id", "scheduled_at"),
     CheckConstraint(_in("trigger_kind", ("scheduled", "manual")), name="trigger_kind"),
     CheckConstraint("(trigger_kind = 'scheduled' AND scheduled_at IS NOT NULL) OR (trigger_kind = 'manual' AND scheduled_at IS NULL)", name="trigger_time"),
     CheckConstraint(_in("status", ("submitted", "skipped", "failed")), name="status"),
     _same_org_fk(["routine_id"], "routines", ["routine_id"]),
 )
+Index("ix_routine_occurrences_org_id_routine_id_created_seq", routine_occurrences.c.org_id,
+      routine_occurrences.c.routine_id, routine_occurrences.c.created_seq)
 
 # Outbox cùng transaction với business mutation (Spec 003 §5). delivery_seq do dispatcher gán
 # SAU khi event đã commit, nên thứ tự replay không bị lệch bởi transaction commit đảo thứ tự.
@@ -598,8 +614,9 @@ outbox_events = Table(
     Column("delivery_seq", BigInteger, unique=True),
     Column("dispatched_at", TIMESTAMP(timezone=True)),
     _created(),
+    _created_seq(),
 )
-Index("ix_outbox_events_undispatched", outbox_events.c.created_at, postgresql_where=text("delivery_seq IS NULL"))
+Index("ix_outbox_events_undispatched", outbox_events.c.created_seq, postgresql_where=text("delivery_seq IS NULL"))
 
 
 # Audit metadata append-only qua service; không có endpoint update/delete.

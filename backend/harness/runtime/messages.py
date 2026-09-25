@@ -30,6 +30,11 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "human_task.approval_title": "Giao việc cho {assignee}",
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
+    # Dead letter của worker (B5): hết số lượt xử lý cho một request.
+    "request.attempts_exhausted": (
+        "Yêu cầu không xử lý được sau {attempts} lượt thử nên đã dừng. "
+        "Bạn có thể gửi lại yêu cầu; nếu lỗi lặp lại, hãy báo quản trị viên."
+    ),
 }
 
 

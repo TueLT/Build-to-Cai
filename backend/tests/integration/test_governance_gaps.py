@@ -167,7 +167,10 @@ def test_routine_and_worker_decisions_go_through_audited_path(env):
     for event in ("routine.configure", "agent.execute", "conversation.read", "conversation.write"):
         assert audit(engine, org, f"authorization:{event}", actor=owner), event
 
-    def reached(_agent):
+    reached_agents = []
+
+    def reached(agent):
+        reached_agents.append(agent)
         raise ReachedModel
     worker = Worker(engine, services=platform, policies=e["policies"], coordinator_for_agent=reached, org_id=org)
 
@@ -184,8 +187,9 @@ def test_routine_and_worker_decisions_go_through_audited_path(env):
     service.trigger(owner, routine.routine_id, "t2")
     counts = {event: len(audit(engine, org, f"authorization:{event}"))
               for event in ("agent.execute", "routine.trigger", "conversation.write")}
-    with pytest.raises(ReachedModel):
-        worker.poll_once()
+    # Lỗi của lượt không lan ra ngoài worker (B5): request được xếp lại để thử lượt sau.
+    assert worker.poll_once().status == "requeued"
+    assert reached_agents == [e["agent"]]
     for event, count in counts.items():
         rows = audit(engine, org, f"authorization:{event}")
         assert len(rows) == count + 1 and rows[-1]["decision"] == "allow", event

@@ -237,7 +237,8 @@ class PgAssignmentStore:
             rows = conn.execute(
                 select(assignments)
                 .where(assignments.c.parent_run_id == parent_run_id)
-                .order_by(assignments.c.created_at, assignments.c.assignment_id)
+                # Thứ tự tạo theo `created_seq` (đơn điệu lúc insert, 0017), không theo đồng hồ DB.
+                .order_by(assignments.c.created_seq)
             ).all()
         return [_assignment_record(row) for row in rows]
 

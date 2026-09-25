@@ -107,6 +107,8 @@ class RequestView(ContractModel):
     status: str = Field(min_length=1)
     run_id: OpaqueId | None = None
     version: Version
+    # Lý do khi request `failed` (dead letter của worker, ví dụ `attempts_exhausted`).
+    failure_code: str | None = None
 
 
 class RequestPage(ContractModel):

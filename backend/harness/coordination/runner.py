@@ -11,9 +11,11 @@ import logging
 import os
 import signal
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from openai import OpenAI
 from sqlalchemy import select
@@ -28,7 +30,7 @@ from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
-from harness.coordination.worker import Worker
+from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, Worker
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.member_context import MemberContextModel
@@ -61,6 +63,8 @@ class MissingSetting(RuntimeError):
 # Trần an toàn cho dispatch song song: mỗi nhánh mở connection DB ngắn hạn (pool SQLAlchemy mặc định
 # 5+10) và dispatch lồng nhau nhân số luồng, nên không cho đặt quá cao.
 MAX_DISPATCH_CONCURRENCY = 16
+# Trần số lượt xử lý mỗi request: vượt nữa chỉ kéo dài thời gian một item lỗi chặn conversation.
+MAX_WORKER_ATTEMPTS = 10
 
 
 def dispatch_concurrency_from_env() -> int:
@@ -69,6 +73,19 @@ def dispatch_concurrency_from_env() -> int:
     if value > MAX_DISPATCH_CONCURRENCY:
         raise ConfigurationError(f"CAI_DISPATCH_MAX_CONCURRENCY không được vượt {MAX_DISPATCH_CONCURRENCY}")
     return value
+
+
+def worker_lease_from_env() -> tuple[float, int]:
+    """`CAI_WORKER_LEASE_SECONDS` (mặc định 600) và `CAI_WORKER_MAX_ATTEMPTS` (mặc định 3), B3/B5.
+
+    Project Lead duyệt 25/09/2026. Lease phải đủ dài hơn nhịp poll để heartbeat (1/3 lease) kịp gia
+    hạn; attempts có trần để request lỗi không lặp vô hạn.
+    """
+    lease = positive_number("CAI_WORKER_LEASE_SECONDS", default="600")
+    attempts = positive_number("CAI_WORKER_MAX_ATTEMPTS", integer=True, default=str(DEFAULT_MAX_ATTEMPTS))
+    if attempts > MAX_WORKER_ATTEMPTS:
+        raise ConfigurationError(f"CAI_WORKER_MAX_ATTEMPTS không được vượt {MAX_WORKER_ATTEMPTS}")
+    return lease, attempts
 
 
 def _required(name: str) -> str:
@@ -92,21 +109,30 @@ class RunnerSettings:
     # (CAI_RUN_MAX_MODEL_STEPS: số lượt model/tool tối đa mỗi run).
     dispatch_max_concurrency: int = 4
     max_model_steps: int = 16
+    # B3/B5: lease của lượt xử lý (heartbeat 1/3 lease) và số lượt tối đa trước dead letter.
+    lease_seconds: float = 600
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
         # CAI_ENV bắt buộc như API: thiếu/sai thì worker không khởi động (không mặc định local).
         deployment_environment()
+        lease_seconds, max_attempts = worker_lease_from_env()
+        poll_seconds = positive_number("CAI_WORKER_POLL_SECONDS")
+        if lease_seconds <= poll_seconds:
+            raise ConfigurationError("CAI_WORKER_LEASE_SECONDS phải lớn hơn CAI_WORKER_POLL_SECONDS")
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
             org_id=os.environ.get("CAI_ORG_ID") or None,
-            poll_seconds=positive_number("CAI_WORKER_POLL_SECONDS"),
+            poll_seconds=poll_seconds,
             model_timeout_seconds=positive_number("CAI_MODEL_TIMEOUT_SECONDS"),
             max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
             approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
             dispatch_max_concurrency=dispatch_concurrency_from_env(),
             max_model_steps=positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16"),
+            lease_seconds=lease_seconds,
+            max_attempts=max_attempts,
         )
 
 
@@ -256,7 +282,16 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
 
     return Worker(engine, services=services, policies=policies,
         coordinator_for_agent=coordinator_for_agent, coordinator_for_run=coordinator_for_run,
-        org_id=settings.org_id)
+        org_id=settings.org_id, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts)
+
+
+def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
+    """Một bước của vòng worker; lỗi chỉ log để bước khác (routine tick, request khác) vẫn chạy."""
+    try:
+        return step()
+    except Exception:
+        logger.exception("bước %s lỗi; thử lại ở lượt sau", name)
+        return default
 
 
 def main() -> None:
@@ -279,23 +314,26 @@ def main() -> None:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
-            try:
-                routines.tick(org_id=settings.org_id)
-                processed = worker.poll_once()
-                if processed is not None:
-                    logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
-                for resumed in [*worker.resume_decided_runs(), *worker.resume_replied_runs(),
-                                *worker.resume_human_results()]:
+            # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
+            # B5) không chặn routine tick, request khác hay việc phát outbox.
+            run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))
+            for reclaimed in run_stage("reclaim lease", worker.reclaim_expired, []):
+                logger.warning("lease hết hạn: request %s -> %s", reclaimed.request_id, reclaimed.status)
+            processed = run_stage("claim request", worker.poll_once)
+            if processed is not None:
+                logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
+            for name, resume in (("resume decision", worker.resume_decided_runs),
+                                 ("resume reply", worker.resume_replied_runs),
+                                 ("resume human task", worker.resume_human_results)):
+                for resumed in run_stage(name, resume, []):
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)
-                # Phát outbox sau mutation của lượt này; event commit trước mà chưa gán seq
-                # (worker chết giữa chừng) sẽ được gán ở lượt kế, không mất event.
-                dispatched = dispatcher.dispatch_once(batch_size=settings.outbox_batch_size)
-                if dispatched:
-                    logger.info("đã gán delivery_seq cho %s event", dispatched)
-                if processed is None and not dispatched:
-                    time.sleep(settings.poll_seconds)
-            except Exception:  # một request lỗi không được làm chết worker
-                logger.exception("lỗi khi xử lý; thử lại ở lượt sau")
+            # Phát outbox sau mutation của lượt này; event commit trước mà chưa gán seq
+            # (worker chết giữa chừng) sẽ được gán ở lượt kế, không mất event.
+            dispatched = run_stage("outbox dispatch",
+                                   lambda: dispatcher.dispatch_once(batch_size=settings.outbox_batch_size), 0)
+            if dispatched:
+                logger.info("đã gán delivery_seq cho %s event", dispatched)
+            if processed is None and not dispatched:
                 time.sleep(settings.poll_seconds)
     engine.dispose()
 
