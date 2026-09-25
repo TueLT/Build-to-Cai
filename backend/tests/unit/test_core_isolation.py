@@ -39,8 +39,12 @@ FORBIDDEN = (
     "headline.json",
     "GSM",
 )
-# (đường dẫn tương đối từ backend/, từ khóa) được phép, kèm lý do. Hiện không có.
-ALLOWED: set[tuple[str, str]] = set()
+# (đường dẫn tương đối từ backend/, từ khóa) được phép, kèm lý do.
+ALLOWED: set[tuple[str, str]] = {
+    # Tên biến môi trường `LANGSMITH_TRACING`... (thư viện LangSmith) chứa chuỗi "GSM"; runtime_config ép
+    # các biến này về false khi cAI tắt tracing (Spec 013 §4), không liên quan kịch bản.
+    ("runtime_config.py", "GSM"),
+}
 
 
 def core_files() -> list[Path]:

@@ -22,7 +22,7 @@ from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs, principals
 
-from runtime_config import ConfigurationError, deployment_environment, positive_number
+from runtime_config import ConfigurationError, apply_tracing_policy, deployment_environment, positive_number
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
@@ -396,6 +396,8 @@ def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = RunnerSettings.from_env()
+    # Spec 013 §4: tracing tắt mặc định; worker không gửi trace ra ngoài (kể cả tracing tự động của LangSmith).
+    apply_tracing_policy()
     stopping = False
 
     def request_stop(*_: object) -> None:

@@ -38,6 +38,8 @@ RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
     "role": frozenset({ResourceType.TASK, ResourceType.NOTIFICATION}),
     # `source.read` trên nguồn của tool; `tool.execute` gọi tool connector (Spec 012 §5).
     "tool": frozenset({ResourceType.SOURCE, ResourceType.TOOL}),
+    # `admin.view` trên org của chính Template (Spec 013 §1).
+    "org": frozenset({ResourceType.ADMIN}),
 }
 
 ROLES_FILE = "roles.yaml"
@@ -165,7 +167,8 @@ def validate_template(
     issues += _duplicates((skill_file(s.skill_id), s.skill_id, ("skill_id",), "skill_id") for s in template.skills)
 
     def resource_exists(prefix: str, key: str) -> bool:
-        return {"agent": key in agents, "corpus": key in corpus_ids, "role": key in role_ids, "tool": key in tool_ids}[prefix]
+        return {"agent": key in agents, "corpus": key in corpus_ids, "role": key in role_ids, "tool": key in tool_ids,
+                "org": key == template.org_id}[prefix]
 
     # Role của con người.
     for i, role in enumerate(template.roles):
@@ -177,12 +180,16 @@ def validate_template(
                 issues.append(Issue(ROLES_FILE, field_path((*loc, "reports_to")), f"role '{role.reports_to}' không tồn tại"))
         for j, permission in enumerate(role.permissions):
             ploc = field_path((*loc, "permissions", j, "resource"))
+            resource_type = ACTION_REGISTRY[permission.action].resource_type
             if permission.resource == "self":
+                if resource_type is ResourceType.ADMIN:
+                    issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} cần resource org:{template.org_id}"))
                 continue
             prefix, key = permission.resource.split(":", 1)
-            if not resource_exists(prefix, key):
+            if prefix == "org" and not resource_exists(prefix, key):
+                issues.append(Issue(ROLES_FILE, ploc, f"org '{key}' không phải org của Template ('{template.org_id}')"))
+            elif not resource_exists(prefix, key):
                 issues.append(Issue(ROLES_FILE, ploc, f"{prefix} '{key}' không tồn tại"))
-            resource_type = ACTION_REGISTRY[permission.action].resource_type
             if resource_type not in RESOURCE_TYPES_BY_PREFIX[prefix]:
                 issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} không áp dụng cho resource {prefix}:"))
     issues += _cycles(

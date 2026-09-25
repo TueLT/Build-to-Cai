@@ -3,7 +3,8 @@
 Grant không viết tay mà được mở rộng lúc load:
 
 - **Role** → mọi principal giữ role đó (`role_memberships` của đúng version). Resource:
-  `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID.
+  `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID;
+  `org:<org_id>` (chỉ org của Template, `admin.view`, Spec 013) → org ID.
 - **Owner (S2)** → platform rule trong `governance.auth.owner`, cho mọi user member của org.
 - **Reader của corpus** (`corpora.yaml` `readers`) → mọi member giữ role đó có
   `knowledge.retrieve` + `source.read` trên corpus; không cần khai lại trong `roles.yaml`.
@@ -54,7 +55,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Template
 # 3: grant theo `readers` của corpus; coordinator kế thừa quyền giao việc của delegate (phase E).
 # 4: approval rule `assign_to_role` → approval rule `task.create` theo member (Phase H).
 # 5: tool connector → `tool.execute` + `source.read` trên tool (Spec 012 §5).
-DERIVATION_VERSION = 5
+# 6: resource `org:<org_id>` cho `admin.view` (dashboard quản trị chỉ đọc, Spec 013 §1).
+DERIVATION_VERSION = 6
 
 
 @dataclass(frozen=True)

@@ -100,7 +100,7 @@ def _set(**values):
 CASES = [
     # (template, file, change, expected)
     ("_sample", "roles.yaml", _append("roles", {"role_id": "reviewer", "title": "x"}),
-     "roles.yaml: roles[3].role_id: ID 'reviewer' trùng"),
+     "roles.yaml: roles[4].role_id: ID 'reviewer' trùng"),
     ("_sample", "roles.yaml", _append("roles", {"role_id": "stock-analyst", "title": "x"}),
      "agents/stock-analyst.yaml: member_id: ID 'stock-analyst' trùng"),
     ("_sample", "agents/sample-orchestrator.yaml", lambda d: d["delegation"].update(delegates=["stock-analyst", "x"]),
@@ -302,7 +302,7 @@ def test_people_validation(tmp_path, name, change, expected):
 
 def test_people_file_rejects_duplicate_principal(tmp_path):
     path = _people(tmp_path, lambda d: d["people"].append(dict(d["people"][0])))
-    with pytest.raises(TemplateError, match=r"people\[11\]\.principal_id: principal_id 'user-sample-director' trùng"):
+    with pytest.raises(TemplateError, match=r"people\[13\]\.principal_id: principal_id 'user-sample-director' trùng"):
         load_people_file(path)
 
 

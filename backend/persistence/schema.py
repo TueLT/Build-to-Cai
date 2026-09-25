@@ -389,6 +389,9 @@ run_config_snapshots = Table(
     _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
 Index("ix_runs_parent", runs.c.parent_run_id)
+# Thứ tự tạo cho dashboard quản trị (Spec 013 §2, migration 0020): list theo sequence, không theo created_at.
+runs.append_column(_created_seq())
+Index("ix_runs_org_id_created_seq", runs.c.org_id, runs.c.created_seq)
 
 assignments = Table(
     "assignments",
@@ -479,6 +482,9 @@ proposals = Table(
     CheckConstraint(_in("status", PROPOSAL_STATUSES), name="status"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
+# Thứ tự tạo của từng revision cho dashboard quản trị (Spec 013 §2, migration 0020).
+proposals.append_column(_created_seq())
+Index("ix_proposals_org_id_created_seq", proposals.c.org_id, proposals.c.created_seq)
 
 # Append-only: migration thêm trigger chặn UPDATE/DELETE.
 decisions = Table(
@@ -643,7 +649,10 @@ audit_events = Table(
     Column("target_origin", Text),
     Column("duration_ms", Integer),
     _created(),
+    # Thứ tự ghi cho tìm kiếm audit của dashboard quản trị (Spec 013 §2, migration 0020).
+    _created_seq(),
     Index("ix_audit_events_org_run", "org_id", "run_id"),
+    Index("ix_audit_events_org_id_created_seq", "org_id", "created_seq"),
 )
 
 

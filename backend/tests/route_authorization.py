@@ -109,6 +109,16 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/routines/{{routine_id}}", {"expected_version": 0, "enabled": False}, reason=HIDDEN),
     ("POST", f"{V1}/routines/{{routine_id}}/trigger"): Expectation(
         404, f"{V1}/routines/{{routine_id}}/trigger", reason=HIDDEN),
+    # --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org của viewer ---
+    ("GET", f"{V1}/admin/overview"): Expectation(403, f"{V1}/admin/overview"),
+    ("GET", f"{V1}/admin/runs"): Expectation(403, f"{V1}/admin/runs"),
+    ("GET", f"{V1}/admin/requests"): Expectation(403, f"{V1}/admin/requests"),
+    ("GET", f"{V1}/admin/approvals"): Expectation(403, f"{V1}/admin/approvals"),
+    ("GET", f"{V1}/admin/connectors"): Expectation(403, f"{V1}/admin/connectors"),
+    ("GET", f"{V1}/admin/audit"): Expectation(403, f"{V1}/admin/audit"),
+    ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
+    ("GET", f"{V1}/admin/template-versions/diff"): Expectation(
+        403, f"{V1}/admin/template-versions/diff", params={"from_version": 1, "to_version": 1}),
 }
 
 

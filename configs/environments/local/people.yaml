@@ -40,6 +40,13 @@ people:
     availability: available
     position: Tài khoản kiểm thử không có role
 
+  - principal_id: user-sample-admin
+    display_name: Quản trị org mẫu (mẫu)
+    org_id: org-sample
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available
+
   # --- org-sample-b (templates/_sample_b) ---
   - principal_id: user-b-desk-head
     display_name: Quản lý bàn dịch vụ chính (mẫu B)
@@ -83,6 +90,13 @@ people:
     reports_to: null
     availability: available
     position: Tài khoản kiểm thử không có role
+
+  - principal_id: user-b-admin
+    display_name: Quản trị org mẫu B (mẫu B)
+    org_id: org-sample-b
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available
 
 # desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
 supervisors:

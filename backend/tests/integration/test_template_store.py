@@ -89,7 +89,7 @@ def test_cli_seed_export_round_trip(engine, database_url, tmp_path, monkeypatch)
             template_versions.c.org_id == "org-sample-b", template_versions.c.version > base)
             .order_by(template_versions.c.version)).all()
         assert [v for v, _ in digests] == [base + 1, base + 2] and digests[0].digest == digests[1].digest
-        assert _count(conn, role_memberships, "org-sample-b", base + 2) == 5
+        assert _count(conn, role_memberships, "org-sample-b", base + 2) == 6
         supervisor = conn.execute(select(member_profiles.c.supervisor_principal_id).where(
             member_profiles.c.org_id == "org-sample-b", member_profiles.c.template_version == base + 2,
             member_profiles.c.principal_id == "kb-researcher")).scalar_one()

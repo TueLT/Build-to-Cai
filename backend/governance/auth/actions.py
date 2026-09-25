@@ -18,6 +18,8 @@ class ResourceType(StrEnum):
     NOTIFICATION = "notification"
     # Tool connector (ADR 011 D7, Spec 012 §5): resource `tool:<tool_id>`.
     TOOL = "tool"
+    # Dashboard quản trị của một org (Spec 013 §1): resource_id = org_id; Template khai `org:<org_id>`.
+    ADMIN = "admin"
 
 
 class ActionKind(StrEnum):
@@ -54,6 +56,8 @@ class Action(StrEnum):
     NOTIFICATION_MARK_READ = "notification.mark_read"
     # Gọi tool connector (MCP M1); quyền đọc dữ liệu trả về vẫn là `source.read` (addendum P-A1, P-A2).
     TOOL_EXECUTE = "tool.execute"
+    # Xem dashboard quản trị chỉ đọc của org (Spec 013 §1): chỉ metadata, không cấp quyền đọc nội dung.
+    ADMIN_VIEW = "admin.view"
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,7 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.NOTIFICATION_MARK_READ: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),
     # Gọi tool chỉ đọc: requester ∩ agent ∩ scope như chạy agent, không bind digest (M1 không có tool ghi).
     Action.TOOL_EXECUTE: ActionSpec(ResourceType.TOOL, _EXECUTION),
+    Action.ADMIN_VIEW: ActionSpec(ResourceType.ADMIN, _READ),
 }
 
 

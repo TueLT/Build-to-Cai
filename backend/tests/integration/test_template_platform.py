@@ -217,7 +217,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
             member_profiles.c.principal_id == ANALYST)).one()
         roles = conn.execute(select(func.count()).select_from(role_memberships).where(
             role_memberships.c.org_id == ORG, role_memberships.c.template_version == before + 1)).scalar_one()
-    assert created_by == MANAGER and copied == 8 and roles == 4
+    assert created_by == MANAGER and copied == 9 and roles == 5
     assert tuple(profile) == ("Specialist số liệu kho (đã sửa)", MANAGER)
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()["instructions"] == edited.instructions
 
