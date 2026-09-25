@@ -75,6 +75,11 @@ Project Lead cân nhắc thêm ngày 25/09/2026:
 - **D12 — Topology.** Giữ tool chỉ ở leaf specialist như hiện nay; coordinator không gọi tool trực tiếp.
 - **D13 — Egress, drift, audit.** Theo addendum P-A7/P-A8: chỉ gọi connector đã bind, không nhận URL tự do từ model, chặn địa chỉ nội bộ, bắt TLS; schema lệch manifest đã pin → fail closed; connector không phản hồi → kết quả lỗi có cấu trúc, không làm chết run; event audit `tool_call`.
 
+### Bổ sung 26/09/2026 — Project Lead
+
+- **D14 — cAI là MCP client và là gate.** Backend cAI kết nối trực tiếp tới từng MCP server (Streamable HTTP); mọi quyết định quyền, audit và kiểm soát egress nằm ở gate `tool.execute` trong cAI. **Không dựng MCP gateway/proxy riêng.** Chỉ thêm gateway về sau nếu có server nằm trong mạng riêng của org, server stdio/không tin cậy, hoặc yêu cầu điểm kiểm soát độc lập; khi đó gateway chỉ lo mạng, credential và egress, quyết định quyền vẫn ở cAI. Cơ sở: [khảo sát MCP 25/09](../research/2026-09-25-mcp-integration-in-agent-products.md): bên host của Codex, Claude và Grok Bot đều đặt MCP client trong backend của chính họ.
+- **M1 chỉ đọc**, theo [Spec 012](../specs/012-mcp-m1.md). D9, D10 (mốc M1), D11 (allowlist theo URL server, tên biến chốt trong Spec 012), D12 và D13 được duyệt cùng Spec 012.
+
 **Không được quyết định bởi ADR này:** spec và allowed paths của M1; family MCP cụ thể; hình dạng file manifest trong Template; tên biến allowlist; tổng quát hóa receipt; lịch.
 
 ## Lý do và hệ quả
