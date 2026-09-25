@@ -10,6 +10,7 @@ import { getRefDisplay, RefAvatar } from './identityDisplay';
 import { getTagDefinition } from '../../data/tagGlossary';
 import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
+import { RegistryAgentProfile } from './RegistryAgentProfile';
 
 /** Nhãn trạng thái agent — chỉ 4 giá trị AgentStatus hỗ trợ (khác bộ status của task thật). */
 const AGENT_STATUS_LABEL: Record<Agent['status'], string> = {
@@ -42,6 +43,11 @@ interface InspectorProps {
   onSelectTask: (task: TaskView) => void;
   allAgents: Agent[];
   allTasks: TaskView[];
+  /** agent_id thật (registry) đang chọn; có thì hiện hồ sơ agent thật thay cho agent mô phỏng. */
+  registryAgentId?: string | null;
+  onSelectRegistryAgent?: (id: string) => void;
+  /** Mở hội thoại mới với agent thật (chỉ agent nhận việc trực tiếp). */
+  onStartConversationWithAgent?: (agentId: string) => void;
 }
 
 export const Inspector: React.FC<InspectorProps> = ({
@@ -60,6 +66,9 @@ export const Inspector: React.FC<InspectorProps> = ({
   onSelectTask,
   allAgents,
   allTasks,
+  registryAgentId,
+  onSelectRegistryAgent,
+  onStartConversationWithAgent,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'work' | 'routines'>('profile');
   const [showConceptGlossary, setShowConceptGlossary] = useState(false);
@@ -75,6 +84,23 @@ export const Inspector: React.FC<InspectorProps> = ({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showConceptGlossary]);
+
+  if (registryAgentId && !selectedTask && devUser) {
+    return (
+      <RegistryAgentProfile
+        key={registryAgentId}
+        agentId={registryAgentId}
+        devUser={devUser}
+        tasks={allTasks}
+        onClose={onClose}
+        onSelectAgent={(id) => onSelectRegistryAgent?.(id)}
+        onSelectTask={onSelectTask}
+        onStartConversation={onStartConversationWithAgent}
+        onConfigureAgent={onConfigureAgent}
+        onOpenConversation={onOpenConversation}
+      />
+    );
+  }
 
   if (!selectedAgent && !selectedTask) {
     return null;

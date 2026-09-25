@@ -363,18 +363,6 @@ a:focus-visible,
 
 /* Câu CTA xoay vòng ở trạng thái rỗng "Nhiệm vụ" — mỗi lần đổi câu remount qua `key`, chạy lại
    fade-in này để chuyển mượt thay vì nhảy chữ đột ngột. */
-@keyframes cta-fade-in {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.cta-fade-in {
-  animation: cta-fade-in 400ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cta-fade-in {
-    animation: none;
-  }
-}
 
 .bell-count {
   position: absolute;

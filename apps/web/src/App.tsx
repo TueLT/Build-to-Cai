@@ -25,7 +25,6 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
-import { MockDelegationView } from './components/workspace/MockDelegationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { StudioView } from './components/workspace/StudioView';
@@ -54,7 +53,7 @@ function pathForPage(page: NavPage): string {
 }
 
 function navPageFromPath(pathname: string): NavPage {
-  if (pathname.startsWith('/conversations') || pathname.startsWith('/mock/')) return 'conversation';
+  if (pathname.startsWith('/conversations')) return 'conversation';
   if (pathname.startsWith('/tasks')) return 'tasks';
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/studio')) return 'studio';
@@ -114,6 +113,10 @@ function WorkspaceApp({
     : null;
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
+  // Agent thật (registry) đang mở hồ sơ ở Inspector; tách khỏi selectedAgentId của agent mô phỏng.
+  const [selectedRegistryAgentId, setSelectedRegistryAgentId] = useState<string | null>(null);
+  // Workspace chỉ dùng agent thật: không tự mở hồ sơ agent mô phỏng mặc định.
+  const isWorkspaceHome = currentPage === 'workspace';
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
   // Drawer sidebar trên mobile (< 768px); không dùng ở desktop — xem `.sidebar-mobile-open` trong styles.css.
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -128,7 +131,8 @@ function WorkspaceApp({
   // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
   // trượt ra kịp chạy hết thay vì panel biến mất tức thì.
   const isInspectorRelevantPage = !INSPECTOR_IRRELEVANT_PAGES.includes(currentPage);
-  const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage;
+  const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage &&
+    (!isWorkspaceHome || Boolean(selectedTask) || Boolean(selectedRegistryAgentId));
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
   const rafRef = useRef<number>(0);
@@ -298,8 +302,22 @@ function WorkspaceApp({
 
   const handleSelectAgent = (agentId: string) => {
     setSelectedAgentId(agentId);
+    setSelectedRegistryAgentId(null);
     setSelectedTask(null);
     setIsInspectorOpen(true);
+  };
+
+  const handleSelectRegistryAgent = (agentId: string) => {
+    setSelectedRegistryAgentId(agentId);
+    setSelectedTask(null);
+    setIsInspectorOpen(true);
+  };
+
+  // Mở hội thoại mới với agent thật: đặt agent đích rồi sang màn chat trống.
+  const handleStartConversationWithAgent = (agentId: string) => {
+    chat.openConversation(null);
+    setTargetAgentId(agentId);
+    changePage('conversation');
   };
 
   const handleSelectTask = (task: TaskView) => {
@@ -307,7 +325,7 @@ function WorkspaceApp({
     setIsInspectorOpen(true);
   };
 
-  const activeAgent = selectedTask
+  const activeAgent = selectedTask || selectedRegistryAgentId || isWorkspaceHome
     ? null
     : mockAgents.find((agent) => agent.id === selectedAgentId) ??
       mockAgents.find((agent) => agent.alias === selectedAgentId) ??
@@ -376,17 +394,30 @@ function WorkspaceApp({
                 path="/"
                 element={
                   <WorkspaceView
+                    devUser={devUser}
+                    currentPersona={currentPersona}
                     tasks={tasks}
                     tasksLoading={tasksResource.loading}
                     tasksError={tasksResource.error}
                     onReloadTasks={tasksResource.reload}
-                    selectedAgentId={selectedAgentId}
-                    theme={theme}
-                    sending={sending}
-                    onSelectAgent={handleSelectAgent}
+                    notifications={notifications}
+                    notificationsLoading={notificationsResource.loading}
+                    notificationsError={notificationsResource.error ?? notificationActionError}
+                    onReloadNotifications={notificationsResource.reload}
+                    onOpenNotificationTarget={handleOpenNotificationTarget}
+                    onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
+                    conversations={conversationsResource.data?.items ?? []}
+                    onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
                     onViewAllTasks={() => changePage('tasks')}
+                    targetAgentId={targetAgentId}
+                    onChangeTargetAgent={setTargetAgentId}
                     onAssignWork={handleAssignWork}
+                    sending={sending}
+                    loadSkills={loadAgentSkills}
+                    theme={theme}
+                    selectedAgentId={selectedRegistryAgentId}
+                    onSelectAgent={handleSelectRegistryAgent}
                   />
                 }
               />
@@ -459,7 +490,6 @@ function WorkspaceApp({
                 }
               />
 
-              <Route path="/mock/delegation" element={<MockDelegationView currentPersona={currentPersona} />} />
               <Route path="/tools" element={<ToolsView sources={mockSources} />} />
 
               <Route path="/settings" element={<SettingsView currentPersona={currentPersona} />} />
@@ -494,6 +524,9 @@ function WorkspaceApp({
                 onSelectTask={handleSelectTask}
                 allAgents={mockAgents}
                 allTasks={tasks}
+                registryAgentId={selectedRegistryAgentId}
+                onSelectRegistryAgent={handleSelectRegistryAgent}
+                onStartConversationWithAgent={handleStartConversationWithAgent}
               />
             </div>
           )}
