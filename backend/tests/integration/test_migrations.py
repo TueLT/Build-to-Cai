@@ -87,3 +87,37 @@ def test_0013_backfills_effect_type_from_proposal(engine, alembic_config):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT effect_type FROM effects WHERE effect_key = 'e-13'")).scalar_one() == "assign_task"
         assert conn.execute(text("SELECT recipient_candidates FROM proposals WHERE proposal_id = 'p-13'")).scalar_one() == []
+
+
+def test_0020_numbers_existing_runs_proposals_and_audit(engine, alembic_config):
+    """Row tạo trước 0020 nhận `created_seq` (run/proposal theo created_at); row mới nhận số lớn hơn (Spec 013)."""
+    command.downgrade(alembic_config, "0019")
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES ('u20', 'org-20', 'user', 'u')"))
+            conn.execute(text("INSERT INTO execution_scopes (scope_ref, org_id, initiator_user_id) VALUES ('s20', 'org-20', 'u20')"))
+            for run_id, age in (("run-20-new", "1 minute"), ("run-20-old", "2 hours")):
+                conn.execute(text("INSERT INTO runs (run_id, org_id, initiator_id, agent_id, execution_scope_ref, objective,"
+                                  f" status, created_at) VALUES ('{run_id}', 'org-20', 'u20', 'a', 's20', 'o', 'succeeded',"
+                                  f" now() - interval '{age}')"))
+            conn.execute(text("INSERT INTO proposals (proposal_id, revision, org_id, run_id, action, recipient_ref, approver_ref,"
+                              " payload_ref, payload, content_digest, expires_at)"
+                              " VALUES ('p-20', 1, 'org-20', 'run-20-old', 'assign_task', 'r', 'u20', 'p-20/r1', '{}', 'd',"
+                              " now() + interval '1 hour')"))
+            conn.execute(text("INSERT INTO audit_events (event_id, org_id, actor_id, event, resource_type, resource_id, decision)"
+                              " VALUES ('audit-20', 'org-20', 'u20', 'authorization:admin.view', 'admin', 'org-20', 'allow')"))
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.begin() as conn:
+        old, new = (conn.execute(text(f"SELECT created_seq FROM runs WHERE run_id = '{run_id}'")).scalar_one()
+                    for run_id in ("run-20-old", "run-20-new"))
+        assert old < new
+        assert conn.execute(text("SELECT created_seq FROM proposals WHERE proposal_id = 'p-20'")).scalar_one() is not None
+        existing = conn.execute(text("SELECT created_seq FROM audit_events WHERE event_id = 'audit-20'")).scalar_one()
+        conn.execute(text("INSERT INTO runs (run_id, org_id, initiator_id, agent_id, execution_scope_ref, objective, status)"
+                          " VALUES ('run-20-after', 'org-20', 'u20', 'a', 's20', 'o', 'queued')"))
+        conn.execute(text("INSERT INTO audit_events (event_id, org_id, actor_id, event, resource_type, resource_id, decision)"
+                          " VALUES ('audit-20-after', 'org-20', 'u20', 'authorization:admin.view', 'admin', 'org-20', 'deny')"))
+        after = conn.execute(text("SELECT created_seq FROM runs WHERE run_id = 'run-20-after'")).scalar_one()
+        audit_after = conn.execute(text("SELECT created_seq FROM audit_events WHERE event_id = 'audit-20-after'")).scalar_one()
+    assert after > new and audit_after > existing

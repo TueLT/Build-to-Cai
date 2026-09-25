@@ -11,9 +11,10 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from api import v1
+from api.admin import router as admin_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
-from runtime_config import deployment_environment
+from runtime_config import apply_tracing_policy, deployment_environment
 
 
 class HealthResponse(BaseModel):
@@ -32,11 +33,14 @@ def build_app() -> FastAPI:
 
     v1.install(app)
     app.include_router(evidence_router)
+    app.include_router(admin_router)
     return app
 
 
 def create_app() -> FastAPI:
-    """App để chạy/phục vụ request: kiểm `CAI_ENV` và nhận diện tạm trước khi dựng route."""
+    """App để chạy/phục vụ request: kiểm `CAI_ENV`, nhận diện tạm và tracing trước khi dựng route."""
     deployment_environment()
     assert_dev_identity_is_safe()
+    # Spec 013 §4: tracing tắt mặc định, không gửi gì ra ngoài (kể cả tracing tự động của LangSmith).
+    apply_tracing_policy()
     return build_app()

@@ -27,7 +27,7 @@ HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@
 
 ```shell
 npm run db:up                  # PostgreSQL 17 + pgvector ở cổng 5433 (database cai và cai_test)
-npm run db:migrate             # migrate tới head (0019)
+npm run db:migrate             # migrate tới head (0020)
 npm run mcp:fixture            # terminal riêng: fixture MCP server cho _sample_b (xem mục dưới)
 npm run template:seed-samples  # seed _sample → org-sample và _sample_b → org-sample-b
 ```
@@ -108,9 +108,11 @@ Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --dir
 `npm run test:e2e` chạy Playwright với hai `webServer` trong `playwright.config.ts`, tự bật và tự dừng khi xong:
 
 1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server), dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng `CAI_E2E_API_PORT`, mặc định **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
-2. Vite của `apps/web` ở cổng `CAI_E2E_WEB_PORT` (mặc định **5173**), proxy `/api` sang cổng API E2E. Đổi `CAI_E2E_API_PORT`/`CAI_E2E_WEB_PORT`/`CAI_E2E_MCP_PORT` khi cần chạy E2E song song với môi trường dev đang giữ các cổng mặc định.
+2. Vite của `apps/web` ở cổng `CAI_E2E_WEB_PORT` (mặc định **5173**, `--strictPort`), proxy `/api` sang cổng API E2E qua `CAI_API_PROXY` (`playwright.config.ts` đặt, `vite.config.ts` đọc).
 
-Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765 trống (dừng cả `mcp:fixture` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
+Cổng đổi được qua env khi cần chạy E2E song song với môi trường dev đang giữ cổng mặc định (mặc định giữ nguyên): `CAI_E2E_API_PORT` (8000), `CAI_E2E_WEB_PORT` (5173), `CAI_E2E_MCP_PORT` (8765); DB qua `CAI_E2E_DATABASE_URL` (tên phải kết thúc bằng `_e2e`). `tests/e2e/support/workspace.ts` gọi API trực tiếp theo cùng `CAI_E2E_API_PORT`. Ví dụ khi các cổng mặc định đang bận (PowerShell): `$env:CAI_E2E_API_PORT='8100'; $env:CAI_E2E_WEB_PORT='5273'; $env:CAI_E2E_MCP_PORT='8865'; npm run test:e2e`.
+
+Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765 (hoặc cổng đã đổi) trống (dừng cả `mcp:fixture` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
 | Biến (do `start-backend.mjs` đặt) | Giá trị E2E |
 | --- | --- |

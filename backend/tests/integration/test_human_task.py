@@ -349,7 +349,7 @@ def test_template_summary_is_filtered_by_permission(api, engine):
     assert tech.status_code == 200, tech.text
     body = tech.json()
     assert body["template_id"] == "_sample_b" and body["investigate_gate"] is True
-    assert {role["role_id"] for role in body["roles"]} == {"desk-manager", "ops-lead", "field-tech"}
+    assert {role["role_id"] for role in body["roles"]} == {"desk-manager", "ops-lead", "field-tech", "org-admin"}
     assert [c["corpus_id"] for c in body["corpora"]] == ["service-glossary"]  # chỉ là reader của glossary
     assert body["effects"] == []
     assert all(agent["details"] is None for agent in body["agents"])

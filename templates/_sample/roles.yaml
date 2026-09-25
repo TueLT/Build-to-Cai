@@ -29,3 +29,11 @@ roles:
     # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
     permissions:
       - {action: source.read, resource: tool:read_metrics}
+
+  - role_id: org-admin
+    title: Quản trị org
+    responsibilities: Theo dõi sức khỏe và hoạt động của platform trong org qua dashboard chỉ đọc
+    reports_to: null
+    # Chỉ xem metadata (Spec 013); không tự có quyền đọc nội dung hội thoại, output hay evidence.
+    permissions:
+      - {action: admin.view, resource: org:org-sample}

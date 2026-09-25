@@ -2,6 +2,7 @@
 
 import math
 import os
+from urllib.parse import quote, urlsplit
 
 
 class ConfigurationError(RuntimeError):
@@ -52,3 +53,51 @@ def deployment_environment() -> str:
 def demo_features_allowed() -> bool:
     """Demo login và config editor chỉ chạy ở local/test/demo; `production` luôn chặn."""
     return deployment_environment() in DEMO_FEATURE_ENVIRONMENTS
+
+
+# --- Chỗ nối tracing (Spec 013 §4) ---
+
+TRACING_ENABLED_ENV = "CAI_TRACING_ENABLED"
+TRACE_URL_TEMPLATE_ENV = "CAI_TRACE_URL_TEMPLATE"
+TRACE_ID_PLACEHOLDER = "{trace_id}"
+# Biến môi trường tự bật tracing của LangChain/LangSmith. `langsmith` có sẵn qua dependency bắc cầu của
+# LangGraph, nên khi cAI tắt tracing thì các biến này bị ép `false` để không gì được gửi ra ngoài.
+EXTERNAL_TRACING_ENVS = ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
+
+
+def tracing_enabled() -> bool:
+    """`CAI_TRACING_ENABLED` (mặc định `false`). `true` chưa được hỗ trợ: gửi trace ra ngoài cần spec và
+    chính sách dữ liệu riêng (Spec 013 §4), nên API/worker từ chối khởi động thay vì bật nửa vời."""
+    raw = os.environ.get(TRACING_ENABLED_ENV, "").strip().lower()
+    if raw in {"", "false", "0"}:
+        return False
+    if raw in {"true", "1"}:
+        raise ConfigurationError(
+            f"{TRACING_ENABLED_ENV}=true chưa được hỗ trợ: gửi trace ra ngoài cần spec và chính sách dữ liệu riêng")
+    raise ConfigurationError(f"{TRACING_ENABLED_ENV} phải là true hoặc false")
+
+
+def trace_url_template() -> str | None:
+    """`CAI_TRACE_URL_TEMPLATE` (mặc định rỗng): URL http(s) chứa `{trace_id}`; rỗng = không có link trace."""
+    raw = os.environ.get(TRACE_URL_TEMPLATE_ENV, "").strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw.replace(TRACE_ID_PLACEHOLDER, "trace"))
+    if parts.scheme not in {"http", "https"} or not parts.netloc or TRACE_ID_PLACEHOLDER not in raw:
+        # Không echo giá trị environment vào lỗi/log.
+        raise ConfigurationError(f"{TRACE_URL_TEMPLATE_ENV} phải là URL http(s) chứa {TRACE_ID_PLACEHOLDER}")
+    return raw
+
+
+def trace_url(trace_id: str) -> str | None:
+    """Link "Mở trace" của một run; None khi chưa cấu hình template."""
+    template = trace_url_template()
+    return None if template is None else template.replace(TRACE_ID_PLACEHOLDER, quote(trace_id, safe=""))
+
+
+def apply_tracing_policy() -> None:
+    """Gọi lúc API/worker khởi động: validate hai biến tracing và tắt tracing tự động của LangSmith."""
+    tracing_enabled()
+    trace_url_template()
+    for name in EXTERNAL_TRACING_ENVS:
+        os.environ[name] = "false"

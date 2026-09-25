@@ -1,4 +1,4 @@
-export type NavPage = 'workspace' | 'conversation' | 'tasks' | 'agents' | 'members';
+export type NavPage = 'workspace' | 'conversation' | 'tasks' | 'agents' | 'members' | 'admin';
 
 /**
  * Danh tính tạm của môi trường local: giá trị dùng làm header `X-Dev-User`.

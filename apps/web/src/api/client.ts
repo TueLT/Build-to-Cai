@@ -433,3 +433,39 @@ export const listAgents = (options: CallOptions, cursor?: string) => request<Sch
 export const listAllAgents = (options: CallOptions) => listAllPages<AgentSummary>('/agents', options);
 export const getAgentConfiguration = (id: string, options: CallOptions) => request<AgentConfigurationView>(`/agents/${encodeURIComponent(id)}/configuration`, options);
 export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });
+
+// --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
+
+export type AdminOverviewView = Schemas['AdminOverviewView'];
+export type AdminRunView = Schemas['AdminRunView'];
+export type AdminRunPage = Schemas['AdminRunPage'];
+export type AdminRequestView = Schemas['AdminRequestView'];
+export type AdminRequestPage = Schemas['AdminRequestPage'];
+export type AdminApprovalView = Schemas['AdminApprovalView'];
+export type AdminApprovalPage = Schemas['AdminApprovalPage'];
+export type AdminConnectorsView = Schemas['AdminConnectorsView'];
+export type AdminAuditEventView = Schemas['AdminAuditEventView'];
+export type AdminAuditPage = Schemas['AdminAuditPage'];
+export type AdminTemplateVersionView = Schemas['AdminTemplateVersionView'];
+export type AdminTemplateVersionPage = Schemas['AdminTemplateVersionPage'];
+export type AdminTemplateDiffView = Schemas['AdminTemplateDiffView'];
+
+/** Bộ lọc chung của list admin; giá trị rỗng/undefined bị bỏ khỏi query. */
+export type AdminQuery = Record<string, string | number | undefined>;
+
+function adminList<T>(path: string, options: CallOptions & { query?: AdminQuery }): Promise<T> {
+  const query = Object.fromEntries(Object.entries(options.query ?? {}).filter(([, value]) => value !== '' && value !== undefined));
+  return request<T>(`/admin/${path}`, { devUser: options.devUser, signal: options.signal, query });
+}
+
+/** Tổng quan 24 giờ; FE dùng 200/403 của route này để hiện/ẩn mục "Quản trị". */
+export const getAdminOverview = (options: CallOptions) => request<AdminOverviewView>('/admin/overview', options);
+export const listAdminRuns = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminRunPage>('runs', options);
+export const listAdminRequests = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminRequestPage>('requests', options);
+export const listAdminApprovals = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminApprovalPage>('approvals', options);
+export const getAdminConnectors = (options: CallOptions) => request<AdminConnectorsView>('/admin/connectors', options);
+export const listAdminAudit = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminAuditPage>('audit', options);
+export const listAdminTemplateVersions = (options: CallOptions & { query?: AdminQuery }) =>
+  adminList<AdminTemplateVersionPage>('template-versions', options);
+export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, options: CallOptions) =>
+  request<AdminTemplateDiffView>('/admin/template-versions/diff', { ...options, query: { from_version: fromVersion, to_version: toVersion } });

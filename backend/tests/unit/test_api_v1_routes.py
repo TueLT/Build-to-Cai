@@ -23,6 +23,15 @@ READ_ROUTES = [
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),
     ("get", "/api/v1/templates/current"),
+    # Dashboard quản trị chỉ đọc (Spec 013).
+    ("get", "/api/v1/admin/overview"),
+    ("get", "/api/v1/admin/runs"),
+    ("get", "/api/v1/admin/requests"),
+    ("get", "/api/v1/admin/approvals"),
+    ("get", "/api/v1/admin/connectors"),
+    ("get", "/api/v1/admin/audit"),
+    ("get", "/api/v1/admin/template-versions"),
+    ("get", "/api/v1/admin/template-versions/diff"),
 ]
 
 # (method, path template, request path, json body)

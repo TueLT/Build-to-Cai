@@ -139,6 +139,13 @@ PR #51 đã xóa 11 file test FE (commit `01ba308`). Project Lead quyết địn
   - *Giao việc cho role:* mọi human task (và effect) giao cho role được khai cần duyệt phải được duyệt, kể cả khi người nhận nằm trong chuỗi của requester.
 - Cú pháp, cách thực thi và hành vi: [platform core §12](../implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h).
 
+## Bổ sung 26/09/2026 — F28 quay lại dưới dạng dashboard chỉ đọc
+
+- Trạng thái: Accepted — Project Lead duyệt [Spec 013](../specs/013-admin-dashboard.md) ngày 26/09/2026.
+- **F28 (observability) quay lại scope platform** dưới dạng dashboard quản trị **chỉ đọc** theo org: quyền `admin.view` trên org, cấp qua role trong `roles.yaml`; chỉ metadata (ID, trạng thái, thời gian, người, lý do, mã lỗi); không có thao tác quản trị.
+- **LangSmith làm sau.** Spec 013 chỉ chuẩn bị chỗ nối: `trace_id` ổn định (= `run_id`), link trace theo `CAI_TRACE_URL_TEMPLATE`, `CAI_TRACING_ENABLED` mặc định tắt. Bật gửi trace ra ngoài và đo usage/cost cần spec và chính sách dữ liệu riêng.
+- Cài đặt: [platform core §15](../implementation/platform-core.md#15-dashboard-quản-trị-chỉ-đọc-spec-013).
+
 ## Quan hệ với quyết định khác
 
 - **Thay thế:** [Scope v0.2](../scope.md) (được viết lại thành v1.0); [roadmap](../../roadmap.md) và [todo](../../todo.md) như kế hoạch hiện hành; phần "team template" và skill synthesis của [ADR 003](003-templates-and-skills.md).

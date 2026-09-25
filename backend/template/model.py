@@ -35,9 +35,9 @@ TOOL_STATUSES: dict[str, frozenset[str]] = {
 # Status của tool connector mà evidence rule tham chiếu được (`denied` không bao giờ vào context).
 CONNECTOR_TOOL_STATUSES = frozenset({"ok", "error"})
 BUILTIN_TOOLS = frozenset(TOOL_IDS)
-RESOURCE_PREFIXES = ("agent", "corpus", "role", "tool")
-# `self` = chính principal; tham chiếu member dùng trong interaction rule.
-ResourceSpec = Annotated[str, StringConstraints(pattern=r"^(self|(agent|corpus|role|tool):[a-z0-9][a-z0-9_-]{0,62})$")]
+RESOURCE_PREFIXES = ("agent", "corpus", "role", "tool", "org")
+# `self` = chính principal; `org:<org_id>` chỉ nhận org của chính Template (Spec 013, `admin.view`).
+ResourceSpec = Annotated[str, StringConstraints(pattern=r"^(self|(agent|corpus|role|tool|org):[a-z0-9][a-z0-9_-]{0,62})$")]
 MemberRef = Annotated[str, StringConstraints(pattern=r"^(role|agent):[a-z0-9][a-z0-9-]{0,62}$")]
 
 

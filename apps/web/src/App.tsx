@@ -29,6 +29,7 @@ import { ConversationView } from './components/workspace/ConversationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
+import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
@@ -41,7 +42,7 @@ function toApiError(cause: unknown): ApiError {
 const INSPECTOR_SLIDE_MS = 220;
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
@@ -60,6 +61,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/tasks')) return 'tasks';
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/members')) return 'members';
+  if (pathname.startsWith('/admin')) return 'admin';
   return 'workspace';
 }
 
@@ -165,6 +167,8 @@ function WorkspaceApp({
   );
 
   const stream = useWorkspaceStream(devUser);
+  // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
+  const canViewAdmin = useAdminAccess(devUser);
 
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
@@ -369,6 +373,7 @@ function WorkspaceApp({
         onSelectConversation={openConversation}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        showAdmin={canViewAdmin}
       />
 
       <div className="app-body">
@@ -499,6 +504,8 @@ function WorkspaceApp({
                   <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember} />
                 }
               />
+
+              <Route path="/admin" element={<AdminView devUser={devUser} />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

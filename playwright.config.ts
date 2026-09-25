@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-// Cổng API/web của E2E; đổi khi chạy song song với môi trường dev đang giữ 8000/5173.
+// Cổng API/web của E2E; mặc định 8000/5173, đổi qua env khi các cổng này đang bận (docs/development.md).
 const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 

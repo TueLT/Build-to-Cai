@@ -12,6 +12,64 @@ export interface paths {
      */
     get: operations["health_api_health_get"];
   };
+  "/api/v1/admin/approvals": {
+    /**
+     * List Admin Approvals
+     * @description Proposal theo revision: kind, trạng thái, người duyệt, thời điểm quyết định, hạn; không có payload.
+     */
+    get: operations["list_admin_approvals"];
+  };
+  "/api/v1/admin/audit": {
+    /**
+     * List Admin Audit
+     * @description Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian.
+     */
+    get: operations["list_admin_audit"];
+  };
+  "/api/v1/admin/connectors": {
+    /**
+     * Get Admin Connectors
+     * @description MCP server (allowlist, truy cập được không), tool (tier, digest đã pin, drift, agent bind), lời gọi gần đây.
+     */
+    get: operations["get_admin_connectors"];
+  };
+  "/api/v1/admin/overview": {
+    /**
+     * Get Admin Overview
+     * @description Tổng quan: run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại; run lỗi, phê duyệt hết hạn,
+     * dead letter, lỗi tool call trong 24 giờ gần nhất. FE dùng route này để biết có hiện mục "Quản trị" không
+     * (403 thì ẩn).
+     */
+    get: operations["get_admin_overview"];
+  };
+  "/api/v1/admin/requests": {
+    /**
+     * List Admin Requests
+     * @description Hàng đợi: request kèm lease, attempts, `next_attempt_at`; dead letter (`failed`) kèm `failure_code`.
+     */
+    get: operations["list_admin_requests"];
+  };
+  "/api/v1/admin/runs": {
+    /**
+     * List Admin Runs
+     * @description Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình.
+     */
+    get: operations["list_admin_runs"];
+  };
+  "/api/v1/admin/template-versions": {
+    /**
+     * List Admin Template Versions
+     * @description Version Template của org (ai tạo, lúc nào, digest), mới nhất trước.
+     */
+    get: operations["list_admin_template_versions"];
+  };
+  "/api/v1/admin/template-versions/diff": {
+    /**
+     * Get Admin Template Diff
+     * @description Diff hai version theo file/trường: chỉ đường dẫn và loại thay đổi, không kèm giá trị.
+     */
+    get: operations["get_admin_template_diff"];
+  };
   "/api/v1/agents": {
     /** List Agents */
     get: operations["list_agents"];
@@ -215,6 +273,438 @@ export interface components {
       status: "queued";
       /** Task Id */
       task_id?: string | null;
+    };
+    /** AdminApprovalPage */
+    AdminApprovalPage: {
+      /** Items */
+      items: components["schemas"]["AdminApprovalView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /** AdminApprovalView */
+    AdminApprovalView: {
+      /** Action */
+      action: string;
+      /** Approver Ref */
+      approver_ref: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      decision?: components["schemas"]["AdminDecisionView"] | null;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "effect" | "assignment" | "step";
+      /** Proposal Id */
+      proposal_id: string;
+      /** Recipient Ref */
+      recipient_ref: string;
+      /** Revision */
+      revision: number;
+      /** Run Id */
+      run_id: string;
+      /** Sequence */
+      sequence: number;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "pending" | "expired" | "approved" | "rejected" | "superseded";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "approved" | "rejected" | "superseded";
+    };
+    /** AdminAuditEventView */
+    AdminAuditEventView: {
+      /** Actor Id */
+      actor_id: string;
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Call Id */
+      call_id?: string | null;
+      /** Connector */
+      connector?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Decision */
+      decision: string;
+      /** Duration Ms */
+      duration_ms?: number | null;
+      /** Event */
+      event: string;
+      /** Event Id */
+      event_id: string;
+      /** Policy Version */
+      policy_version?: string | null;
+      /** Reason Code */
+      reason_code?: string | null;
+      /** Resource Id */
+      resource_id: string;
+      /** Resource Type */
+      resource_type: string;
+      /** Run Id */
+      run_id?: string | null;
+      /** Sequence */
+      sequence: number;
+      /** Target Origin */
+      target_origin?: string | null;
+    };
+    /** AdminAuditPage */
+    AdminAuditPage: {
+      /** Items */
+      items: components["schemas"]["AdminAuditEventView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * AdminConnectorServerView
+     * @description Một MCP server: `origin` đã resolve (không path, không credential); `server_ref` là tên biến env.
+     */
+    AdminConnectorServerView: {
+      /** Allowlisted */
+      allowlisted: boolean;
+      /** Cached */
+      cached: boolean;
+      /** Checked At */
+      checked_at?: string | null;
+      /** Error Code */
+      error_code?: string | null;
+      /** Latency Ms */
+      latency_ms?: number | null;
+      /** Origin */
+      origin?: string | null;
+      /**
+       * Reachability
+       * @enum {string}
+       */
+      reachability: "reachable" | "unreachable" | "blocked" | "misconfigured" | "not_checked";
+      /** Server Ref */
+      server_ref?: string | null;
+      /** Tool Ids */
+      tool_ids: string[];
+    };
+    /** AdminConnectorToolView */
+    AdminConnectorToolView: {
+      /** Bound Agents */
+      bound_agents: string[];
+      /**
+       * Connector
+       * @constant
+       */
+      connector: "mcp";
+      /**
+       * Drift
+       * @enum {string}
+       */
+      drift: "in_sync" | "drift" | "unknown";
+      /** Drift Reason */
+      drift_reason?: ("not_pinned" | "origin_changed" | "tool_missing" | "schema_changed" | "destructive_hint") | null;
+      /** Input Schema Digest */
+      input_schema_digest?: string | null;
+      /** Remote Tool */
+      remote_tool: string;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX";
+      /** Server Origin */
+      server_origin?: string | null;
+      /** Server Ref */
+      server_ref: string;
+      /** Tool Id */
+      tool_id: string;
+    };
+    /** AdminConnectorsView */
+    AdminConnectorsView: {
+      /** Recent Calls */
+      recent_calls: components["schemas"]["AdminToolCallView"][];
+      /** Servers */
+      servers: components["schemas"]["AdminConnectorServerView"][];
+      /** Template Version */
+      template_version?: number | null;
+      /** Tools */
+      tools: components["schemas"]["AdminConnectorToolView"][];
+    };
+    /**
+     * AdminDecisionView
+     * @description Decision của đúng revision; không có comment (nội dung người duyệt viết).
+     */
+    AdminDecisionView: {
+      /** Actor Id */
+      actor_id: string;
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "approve" | "reject" | "revise";
+      /**
+       * Decided At
+       * Format: date-time
+       */
+      decided_at: string;
+      /** Decision Id */
+      decision_id: string;
+    };
+    /**
+     * AdminFieldChange
+     * @description Đường dẫn trường (list theo ID phần tử nếu có) và loại thay đổi; không kèm giá trị.
+     */
+    AdminFieldChange: {
+      /**
+       * Change
+       * @enum {string}
+       */
+      change: "added" | "removed" | "changed";
+      /** Path */
+      path: string;
+    };
+    /** AdminFileChange */
+    AdminFileChange: {
+      /**
+       * Change
+       * @enum {string}
+       */
+      change: "added" | "removed" | "changed";
+      /** Fields */
+      fields: components["schemas"]["AdminFieldChange"][];
+      /** File */
+      file: string;
+    };
+    /**
+     * AdminOverviewView
+     * @description Tổng quan của org: số đang chạy/chờ theo trạng thái hiện tại (không lọc thời gian); số sự kiện
+     * (run lỗi, phê duyệt hết hạn, dead letter, lỗi tool call) trong 24 giờ gần nhất theo thời điểm xảy ra.
+     */
+    AdminOverviewView: {
+      /**
+       * Approvals Expired
+       * @description Proposal pending có hạn (expires_at) rơi vào 24 giờ gần nhất
+       */
+      approvals_expired: number;
+      /**
+       * Approvals Pending
+       * @description Proposal pending chưa quá hạn, bất kể lúc tạo
+       */
+      approvals_pending: number;
+      /**
+       * Dead Letters
+       * @description Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)
+       */
+      dead_letters: number;
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /** Org Id */
+      org_id: string;
+      /**
+       * Runs Failed
+       * @description Run chuyển failed trong 24 giờ (theo lần cập nhật cuối)
+       */
+      runs_failed: number;
+      /**
+       * Runs Running
+       * @description Run đang ở trạng thái running, bất kể lúc tạo
+       */
+      runs_running: number;
+      /**
+       * Runs Waiting
+       * @description Run đang queued/waiting_children/waiting_human, bất kể lúc tạo
+       */
+      runs_waiting: number;
+      /**
+       * Tool Call Errors
+       * @description Audit tool_call khác ok trong 24 giờ
+       */
+      tool_call_errors: number;
+      /** Trace Links Enabled */
+      trace_links_enabled: boolean;
+      /** Tracing Enabled */
+      tracing_enabled: boolean;
+      /**
+       * Window Start
+       * Format: date-time
+       * @description Đầu cửa sổ 24 giờ, chỉ áp cho các số liệu sự kiện
+       */
+      window_start: string;
+    };
+    /** AdminRequestPage */
+    AdminRequestPage: {
+      /** Items */
+      items: components["schemas"]["AdminRequestView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /** AdminRequestView */
+    AdminRequestView: {
+      /** Attempts */
+      attempts: number;
+      /** Claimed At */
+      claimed_at?: string | null;
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Enqueue Sequence */
+      enqueue_sequence: number;
+      /** Failure Code */
+      failure_code?: string | null;
+      /** Lease Expires At */
+      lease_expires_at?: string | null;
+      /** Next Attempt At */
+      next_attempt_at?: string | null;
+      /** Request Id */
+      request_id: string;
+      /** Requester Id */
+      requester_id: string;
+      /** Run Id */
+      run_id?: string | null;
+      /** Sequence */
+      sequence: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "active" | "finished" | "cancelled" | "failed";
+      /** Target Agent Id */
+      target_agent_id: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** AdminRunPage */
+    AdminRunPage: {
+      /** Items */
+      items: components["schemas"]["AdminRunView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /** AdminRunView */
+    AdminRunView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Conversation Id */
+      conversation_id?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Failure Code */
+      failure_code?: string | null;
+      /** Initiator Id */
+      initiator_id: string;
+      /** Parent Run Id */
+      parent_run_id?: string | null;
+      /** Request Id */
+      request_id?: string | null;
+      /** Run Id */
+      run_id: string;
+      /** Sequence */
+      sequence: number;
+      status: components["schemas"]["RunStatus"];
+      /** Trace Id */
+      trace_id: string;
+      /** Trace Url */
+      trace_url?: string | null;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      wait_reason?: components["schemas"]["WaitReason"] | null;
+    };
+    /** AdminTemplateDiffView */
+    AdminTemplateDiffView: {
+      /** Files */
+      files: components["schemas"]["AdminFileChange"][];
+      /** From Digest */
+      from_digest: string;
+      /** From Version */
+      from_version: number;
+      /** To Digest */
+      to_digest: string;
+      /** To Version */
+      to_version: number;
+    };
+    /** AdminTemplateVersionPage */
+    AdminTemplateVersionPage: {
+      /** Items */
+      items: components["schemas"]["AdminTemplateVersionView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /** AdminTemplateVersionView */
+    AdminTemplateVersionView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Created By */
+      created_by: string;
+      /** Current */
+      current: boolean;
+      /** Digest */
+      digest: string;
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
+    };
+    /**
+     * AdminToolCallView
+     * @description Dòng audit `tool_call` (Spec 012 §4.8): không có args thô hay nội dung trả về.
+     */
+    AdminToolCallView: {
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Call Id */
+      call_id?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Decision
+       * @enum {string}
+       */
+      decision: "allow" | "deny";
+      /** Duration Ms */
+      duration_ms?: number | null;
+      /** Requester Id */
+      requester_id: string;
+      /** Result */
+      result?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+      /** Sequence */
+      sequence: number;
+      /** Target Origin */
+      target_origin?: string | null;
+      /** Tool Id */
+      tool_id: string;
     };
     /** AgentConfigurationRevisionView */
     AgentConfigurationRevisionView: {
@@ -1342,6 +1832,497 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["HealthResponse"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Approvals
+   * @description Proposal theo revision: kind, trạng thái, người duyệt, thời điểm quyết định, hạn; không có payload.
+   */
+  list_admin_approvals: {
+    parameters: {
+      query?: {
+        kind?: ("effect" | "assignment" | "step") | null;
+        state?: ("pending" | "expired" | "approved" | "rejected" | "superseded") | null;
+        /** @description Từ thời điểm (bao gồm), theo lúc tạo */
+        since?: string | null;
+        /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
+        until?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminApprovalPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Audit
+   * @description Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian.
+   */
+  list_admin_audit: {
+    parameters: {
+      query?: {
+        action?: string | null;
+        actor_id?: string | null;
+        decision?: ("allow" | "deny") | null;
+        /** @description Từ thời điểm (bao gồm), theo lúc tạo */
+        since?: string | null;
+        /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
+        until?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminAuditPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Connectors
+   * @description MCP server (allowlist, truy cập được không), tool (tier, digest đã pin, drift, agent bind), lời gọi gần đây.
+   */
+  get_admin_connectors: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminConnectorsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Overview
+   * @description Tổng quan: run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại; run lỗi, phê duyệt hết hạn,
+   * dead letter, lỗi tool call trong 24 giờ gần nhất. FE dùng route này để biết có hiện mục "Quản trị" không
+   * (403 thì ẩn).
+   */
+  get_admin_overview: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminOverviewView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Requests
+   * @description Hàng đợi: request kèm lease, attempts, `next_attempt_at`; dead letter (`failed`) kèm `failure_code`.
+   */
+  list_admin_requests: {
+    parameters: {
+      query?: {
+        status?: ("queued" | "active" | "finished" | "cancelled" | "failed") | null;
+        agent_id?: string | null;
+        /** @description Từ thời điểm (bao gồm), theo lúc tạo */
+        since?: string | null;
+        /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
+        until?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminRequestPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Runs
+   * @description Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình.
+   */
+  list_admin_runs: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["RunStatus"] | null;
+        agent_id?: string | null;
+        /** @description Từ thời điểm (bao gồm), theo lúc tạo */
+        since?: string | null;
+        /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
+        until?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminRunPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Template Versions
+   * @description Version Template của org (ai tạo, lúc nào, digest), mới nhất trước.
+   */
+  list_admin_template_versions: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminTemplateVersionPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Template Diff
+   * @description Diff hai version theo file/trường: chỉ đường dẫn và loại thay đổi, không kèm giá trị.
+   */
+  get_admin_template_diff: {
+    parameters: {
+      query: {
+        from_version: number;
+        to_version: number;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminTemplateDiffView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
     };

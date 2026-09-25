@@ -21,6 +21,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWindows = process.platform === 'win32';
 const DEFAULT_DATABASE_URL = 'postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e';
 const mcpPort = process.env.CAI_E2E_MCP_PORT ?? '8765';
+// Cổng API của E2E; đổi khi 8000 đang bận (playwright.config.ts đọc cùng biến).
 const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
 
