@@ -1,0 +1,174 @@
+import React, { useState } from 'react';
+import type { Message, RunView } from '../../api/client';
+import { RUN_STATUS_LABEL, WAIT_REASON_LABEL } from './apiLabels';
+import { MorphIcon } from '../common/MorphIcon';
+import { Bot, ChevronDown, FileJson, FileSpreadsheet, FileText, Link } from 'lucide';
+import { Steps, type StepItem } from '../common/Steps';
+
+/** Run gốc và toàn bộ run con theo thứ tự duyệt cây; chặn vòng lặp child_refs. */
+export function collectRuns(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
+  if (ancestors.includes(run.run_id)) return [];
+  const children = run.child_refs.flatMap((id) =>
+    runs[id] ? collectRuns(runs[id], runs, [...ancestors, run.run_id]) : []
+  );
+  return [run, ...children];
+}
+
+/**
+ * Các giai đoạn của yêu cầu: coordinator nhận việc → từng run con → coordinator tổng hợp.
+ * `activeStep` là giai đoạn đầu tiên chưa xong; mọi trạng thái trong Steps suy ra từ chỉ số này.
+ * Run con chạy song song vẫn được xếp tuần tự, nên run con sau có thể hiện "chưa bắt đầu" dù đã chạy.
+ */
+export function buildStages(rootRun: RunView, runs: Record<string, RunView>, messageByRunId: Map<string, Message>) {
+  const children = collectRuns(rootRun, runs).filter((run) => run.run_id !== rootRun.run_id);
+  const stages: (StepItem & { done: boolean })[] = [
+    {
+      key: 'accepted',
+      label: 'Nhận yêu cầu',
+      description: rootRun.status === 'queued' ? RUN_STATUS_LABEL.queued : rootRun.agent_ref,
+      done: rootRun.status !== 'queued',
+    },
+    ...children.map((run) => ({
+      key: run.run_id,
+      label: run.agent_ref,
+      description: run.status === 'succeeded'
+        ? messageByRunId.get(run.run_id)?.text ?? RUN_STATUS_LABEL.succeeded
+        : run.status === 'waiting_human' && run.wait_reason ? WAIT_REASON_LABEL[run.wait_reason] : RUN_STATUS_LABEL[run.status],
+      done: run.status === 'succeeded',
+    })),
+    {
+      key: 'conclusion',
+      label: 'Tổng hợp kết luận',
+      description: rootRun.status === 'succeeded'
+        ? 'Đã gửi kết luận'
+        : rootRun.status === 'waiting_human' && rootRun.wait_reason
+          ? WAIT_REASON_LABEL[rootRun.wait_reason]
+          : ['failed', 'cancelled'].includes(rootRun.status) ? RUN_STATUS_LABEL[rootRun.status] : null,
+      done: rootRun.status === 'succeeded',
+    },
+  ];
+  const firstOpen = stages.findIndex((stage) => !stage.done);
+  return { stages, activeStep: firstOpen === -1 ? stages.length : firstOpen };
+}
+
+function fileIcon(name: string) {
+  if (/\.(xlsx|xls|csv)$/i.test(name)) return FileSpreadsheet;
+  if (/\.json$/i.test(name)) return FileJson;
+  return FileText;
+}
+
+/**
+ * Panel bên phải kiểu Claude Desktop cho yêu cầu gần nhất: Progress (cây run), Outputs
+ * (output_refs của từng run) và Context (agent tham gia + nguồn tham chiếu trong message).
+ */
+export function RunSidePanel({ rootRun, runs, messageByRunId }: {
+  rootRun: RunView;
+  runs: Record<string, RunView>;
+  messageByRunId: Map<string, Message>;
+}) {
+  const steps = collectRuns(rootRun, runs);
+  const outputs = steps.flatMap((run) => run.output_refs.map((ref) => ({ ref, run })));
+  const sources = [...new Map(
+    steps.flatMap((run) => messageByRunId.get(run.run_id)?.source_refs ?? []).map((source) => [source.source_id, source])
+  ).values()];
+  const agents = [...new Set(steps.map((run) => run.agent_ref))];
+  const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId);
+
+  return (
+    <div>
+      <Section title="Tiến độ" meta={`${Math.min(activeStep, stages.length)}/${stages.length}`}>
+        <Steps steps={stages} activeStep={activeStep} ariaLabel="Các bước xử lý yêu cầu" hideLabels />
+      </Section>
+
+      <Section title="Đầu ra">
+        {outputs.length ? (
+          <ul className="space-y-1">
+            {outputs.map(({ ref, run }) => (
+              <li key={`${run.run_id}:${ref}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-[var(--secondary)]">
+                <span className="flex h-8 w-8 flex-none items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">
+                  <MorphIcon icon={fileIcon(ref)} size={15} />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-medium text-[var(--foreground)]" title={ref}>{ref}</div>
+                  <div className="truncate text-[10px] text-[var(--muted-foreground)]">{run.agent_ref}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyHint icon={FileSpreadsheet} text="Xem và mở các file được tạo trong task này." />
+        )}
+      </Section>
+
+      <Section title="Ngữ cảnh" last>
+        <div className="space-y-3">
+          <div>
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Agent tham gia</div>
+            <div className="flex flex-wrap gap-1.5">
+              {agents.map((agent) => (
+                <span key={agent} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-[11px] text-[var(--foreground)]">
+                  <MorphIcon icon={Bot} size={11} className="text-[var(--muted-foreground)]" />{agent}
+                </span>
+              ))}
+            </div>
+          </div>
+          {sources.length ? (
+            <div>
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Nguồn tham chiếu</div>
+              <ul className="space-y-1">
+                {sources.map((source) => (
+                  <li key={source.source_id} className="flex items-start gap-2 text-[11px]">
+                    <MorphIcon icon={Link} size={12} className="mt-0.5 flex-none text-[var(--muted-foreground)]" />
+                    <div className="min-w-0">
+                      <div className="break-all text-[var(--foreground)]">{source.source_id}</div>
+                      <div className="text-[10px] text-[var(--muted-foreground)]">
+                        {source.provider} · {source.source_version}{source.synthetic ? ' · Mô phỏng' : ''}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <EmptyHint icon={Link} text="Theo dõi công cụ và file tham chiếu dùng trong task này." />
+          )}
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+function Section({ title, meta, last, children }: { title: string; meta?: string; last?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className={last ? '' : 'border-b border-[var(--border)]'}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-1.5 px-4 pb-2 pt-3.5 text-left text-sm font-semibold text-[var(--foreground)]"
+      >
+        {title}
+        {meta && <span className="text-[11px] font-normal text-[var(--muted-foreground)]">{meta}</span>}
+        <MorphIcon icon={ChevronDown} size={14} className={`text-[var(--muted-foreground)] transition-transform ${open ? '' : '-rotate-90'}`} />
+      </button>
+      {/* grid-rows 0fr↔1fr để panel co giãn mượt theo mục đang mở; inert khi thu gọn. */}
+      <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} inert={!open}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="px-4 pb-4">{children}</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function EmptyHint({ icon, text }: { icon: typeof FileText; text: string }) {
+  return (
+    <div>
+      <span className="mb-2 flex h-10 w-14 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted-foreground)]">
+        <MorphIcon icon={icon} size={18} />
+      </span>
+      <p className="text-[11px] text-[var(--muted-foreground)]">{text}</p>
+    </div>
+  );
+}

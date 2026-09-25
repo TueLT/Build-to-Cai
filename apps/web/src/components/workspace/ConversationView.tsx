@@ -9,15 +9,12 @@ import type {
   RunView,
 } from '../../api/client';
 import { MessageSources } from './MessageSources';
+import { RunSidePanel } from './RunStepsPanel';
+import { ActivityBlock, descendantRuns } from './ActivityBlock';
+import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import {
-  RUN_STATUS_LABEL,
-  RUN_STATUS_TONE,
-  STATUS_TONE_COLOR_VAR,
-  TERMINAL_RUN_STATUSES,
-  WAIT_REASON_LABEL,
-} from './apiLabels';
+import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
@@ -25,13 +22,13 @@ import { CaiMascot } from '../common/CaiMascot';
 import {
   AlertCircle,
   BarChart3,
-  Check,
   FileText,
   Grid2X2,
+  PanelRight,
+  PanelRightClose,
   ListTodo,
   Paperclip,
   Send,
-  ShieldCheck,
   Zap,
 } from 'lucide';
 
@@ -62,6 +59,10 @@ interface ConversationViewProps {
   onOpenApproval: (proposalId: string) => void;
   onReply: (run: RunView, text: string) => void;
   currentPersona: Persona;
+  /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
+  loadSkills?: LoadSkills;
+  /** Ghi đè chiều cao khung (trang có thêm thanh điều khiển phía trên). */
+  heightClassName?: string;
 }
 
 const starterCards = [
@@ -113,39 +114,6 @@ function nextTypingDelay(char: string, previousChar: string, cursor: number): nu
   return 42 + ((cursor % 4) * 14);
 }
 
-const COMPACT_RUN_STATUS_LABEL: Record<RunView['status'], string> = {
-  queued: 'Chờ nhận',
-  running: 'Đang làm',
-  waiting_children: 'Đang làm',
-  waiting_human: 'Chờ xử lý',
-  succeeded: 'Xong',
-  failed: 'Lỗi',
-  cancelled: 'Đã hủy',
-};
-
-const AGENT_AVATAR_COLOR_VARS = ['--blue', '--green', '--amber', '--purple'] as const;
-
-function agentInitials(agentRef: string): string {
-  const label = agentRef.replace(/^agent-/, '');
-  const parts = label.split('-').filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return label.slice(0, 2).toUpperCase();
-}
-
-function agentAvatarColor(agentRef: string): string {
-  let hash = 0;
-  for (let i = 0; i < agentRef.length; i += 1) hash = (hash * 31 + agentRef.charCodeAt(i)) >>> 0;
-  return `var(${AGENT_AVATAR_COLOR_VARS[hash % AGENT_AVATAR_COLOR_VARS.length]})`;
-}
-
-function collectRuns(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
-  if (ancestors.includes(run.run_id)) return [];
-  const children = run.child_refs.flatMap((id) =>
-    runs[id] ? collectRuns(runs[id], runs, [...ancestors, run.run_id]) : []
-  );
-  return [run, ...children];
-}
-
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
   targetAgentId,
@@ -164,22 +132,37 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onSendMessage,
   onReply,
   currentPersona,
+  loadSkills,
+  heightClassName = 'h-[calc(100vh-var(--topbar-height)-1.5rem)]',
 }) => {
   const { t } = useTranslation();
   const [inputValue, setInputValue] = useState('');
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
+  const composerMenuRef = useRef<HTMLDivElement>(null);
+  const composerMenuButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Menu "+" đóng khi bấm ra ngoài hoặc nhấn Esc (Esc trả focus về nút "+").
+  useEffect(() => {
+    if (!composerMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!composerMenuRef.current?.contains(event.target as Node)) setComposerMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setComposerMenuOpen(false);
+      composerMenuButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [composerMenuOpen]);
   const [typedMessages, setTypedMessages] = useState<Record<string, string>>({});
-  const [expandedRunIds, setExpandedRunIds] = useState<Set<string>>(new Set());
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
   const feedEndRef = useRef<HTMLDivElement>(null);
   const typingTimerRef = useRef<number | null>(null);
-
-  const toggleRunDetail = (runId: string) => {
-    setExpandedRunIds((current) => {
-      const next = new Set(current);
-      if (next.has(runId)) next.delete(runId); else next.add(runId);
-      return next;
-    });
-  };
 
   const messageByRunId = React.useMemo(() => {
     const map = new Map<string, Message>();
@@ -194,25 +177,52 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     [requests]
   );
 
-  /* run_id của các request đã có tin kết luận trong history — WorkList tương ứng được vẽ ngay
-     trước tin đó (xem trong history.map), nên phần "Tiến độ công việc" ở cuối bỏ qua chúng để
-     không hiện trùng hai lần. */
-  const conclusionRunIds = React.useMemo(() => {
+  /* Run con (mọi cấp) của các request: kết quả của chúng chỉ hiện trong ActivityBlock, không thành
+     tin nhắn riêng trong chat. */
+  const childRunIds = React.useMemo(() => {
     const set = new Set<string>();
-    for (const message of history) {
-      if (message.run_id && topLevelRunIds.has(message.run_id) && runs[message.run_id]?.status === 'succeeded') {
-        set.add(message.run_id);
-      }
+    for (const request of requests) {
+      const root = request.run_id ? runs[request.run_id] : undefined;
+      if (root) for (const { run } of descendantRuns(root, runs)) set.add(run.run_id);
     }
     return set;
-  }, [history, topLevelRunIds, runs]);
+  }, [requests, runs]);
+
+  const visibleHistory = React.useMemo(
+    () => history.filter((message) => !message.run_id || !childRunIds.has(message.run_id)),
+    [history, childRunIds]
+  );
+
+  /* ActivityBlock đặt ngay sau tin nhắn giao việc của người dùng (cùng request_id); request chưa có
+     tin nhắn người dùng trong history (vừa gửi) thì vẽ ở cuối luồng. */
+  const userRequestIds = React.useMemo(
+    () => new Set(visibleHistory.filter((m) => m.author_ref === currentPersona.id && m.request_id).map((m) => m.request_id!)),
+    [visibleHistory, currentPersona.id]
+  );
+  const rootRunOf = (requestId: string | null | undefined) => {
+    const request = requestId ? requests.find((item) => item.request_id === requestId) : undefined;
+    return request?.run_id ? runs[request.run_id] : undefined;
+  };
+  const renderActivity = (run: RunView) => (
+    <ActivityBlock
+      key={`activity-${run.run_id}`}
+      rootRun={run}
+      runs={runs}
+      messageByRunId={messageByRunId}
+      devUser={currentPersona.id}
+      onOpenApproval={onOpenApproval}
+    />
+  );
+  const hasActiveRootRun = requests.some((request) =>
+    request.run_id && runs[request.run_id] && !TERMINAL_RUN_STATUSES.includes(runs[request.run_id].status)
+  );
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history, outbox, runs, typedMessages]);
 
   useEffect(() => {
-    const latestAgentMessage = [...history]
+    const latestAgentMessage = [...visibleHistory]
       .reverse()
       .find((message) => message.author_ref !== currentPersona.id && typeof message.text === 'string');
 
@@ -268,23 +278,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         typingTimerRef.current = null;
       }
     };
-  }, [history, currentPersona.id]);
+  }, [history, visibleHistory, currentPersona.id]);
 
   const inputWait = Object.values(runs).find(
     run => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
   );
 
-  /* Tiến độ của request gốc chưa xong (nếu có), để hiện thanh k/N tác vụ phía trên composer. */
-  const activeWorkProgress = React.useMemo(() => {
-    const activeRootRun = requests
-      .map((request) => (request.run_id ? runs[request.run_id] : undefined))
-      .find((run) => run && !TERMINAL_RUN_STATUSES.includes(run.status));
-    if (!activeRootRun) return null;
-    const childRuns = collectRuns(activeRootRun, runs).filter((run) => run.run_id !== activeRootRun.run_id);
-    if (childRuns.length === 0) return null;
-    const done = childRuns.filter((run) => run.status === 'succeeded').length;
-    return { total: childRuns.length, done, runs: childRuns };
+  /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
+  const latestRootRun = React.useMemo(() => {
+    const latest = [...requests]
+      .sort((a, b) => b.enqueue_sequence - a.enqueue_sequence)
+      .find((request) => request.run_id && runs[request.run_id]);
+    return latest ? runs[latest.run_id!] : undefined;
   }, [requests, runs]);
+
+  const showSidePanel = sidePanelOpen && !!latestRootRun;
+
+  const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
 
   const sendText = (text: string) => {
     const value = text.trim();
@@ -304,7 +314,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const agentOptions = TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }));
 
   return (
-    <div className="flex h-[calc(100vh-var(--topbar-height)-4rem)] max-w-6xl mx-auto flex-col overflow-hidden bg-[var(--card)]">
+    <div className={`relative mx-auto flex ${heightClassName} gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
+    <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
+      {latestRootRun && (
+        <button
+          type="button"
+          onClick={() => setSidePanelOpen((value) => !value)}
+          aria-pressed={sidePanelOpen}
+          aria-label={sidePanelOpen ? 'Ẩn bảng tiến độ' : 'Hiện bảng tiến độ'}
+          title={sidePanelOpen ? 'Ẩn bảng tiến độ' : 'Hiện bảng tiến độ'}
+          className={`absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg transition ${
+            sidePanelOpen
+              ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+              : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+          }`}
+        >
+          <MorphIcon icon={sidePanelOpen ? PanelRightClose : PanelRight} size={16} />
+        </button>
+      )}
 
       <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {isEmpty && (
@@ -340,33 +367,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
         {!isEmpty && (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-7">
-            {history.map(message => {
+            {visibleHistory.map(message => {
               const isOwnMessage = message.author_ref === currentPersona.id;
               const typedText = typedMessages[message.message_id] ?? '';
               const messageText = message.text ?? 'Nội dung đính kèm';
               const sourcesReady = typedText.length >= messageText.length;
               const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
+              const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
 
               return (
                 <React.Fragment key={message.message_id}>
-                  {isConclusion && (
-                    <WorkList
-                      rootRun={tiedRun!}
-                      runs={runs}
-                      messageByRunId={messageByRunId}
-                      typedMessages={typedMessages}
-                      expandedRunIds={expandedRunIds}
-                      onToggleRun={toggleRunDetail}
-                      onOpenApproval={onOpenApproval}
-                    />
-                  )}
                 <article
                   className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
                   aria-label={`Tin nhắn từ ${message.author_ref}`}
                 >
                   {isOwnMessage ? (
-                    <div className="max-w-[76%] rounded-[1.35rem] bg-[var(--secondary)] px-4 py-2.5 text-left text-sm leading-6 text-[var(--foreground)] shadow-xs whitespace-pre-wrap break-words">
+                    <div className="max-w-[76%] py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
                       {messageText}
                     </div>
                   ) : (
@@ -379,7 +396,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                           {message.author_ref}
                         </div>
                         {isConclusion ? (
-                          <div className="rounded-xl border border-[var(--blue)]/25 bg-[var(--blue-soft)] px-4 py-3">
+                          <div>
                             <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
                               Kết luận
                             </div>
@@ -399,6 +416,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     </>
                   )}
                 </article>
+                {activityRun && renderActivity(activityRun)}
                 </React.Fragment>
               );
             })}
@@ -406,7 +424,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {outbox.map((message) => (
               <article key={message.localId} className="flex justify-end" aria-label="Tin nhắn đang gửi">
                 <div className="flex max-w-[76%] flex-col items-end gap-1">
-                  <div className="rounded-[1.35rem] bg-[var(--secondary)] px-4 py-2.5 text-left text-sm leading-6 text-[var(--foreground)] shadow-xs whitespace-pre-wrap break-words">
+                  <div className="py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
                     {message.text}
                   </div>
                   <span className="px-2 text-[10px] text-[var(--muted-foreground)]">Đang gửi...</span>
@@ -419,8 +437,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </article>
             ))}
 
+            {requests
+              .filter((request) => !userRequestIds.has(request.request_id))
+              .map((request) => rootRunOf(request.request_id))
+              .filter((run): run is RunView => !!run)
+              .map(renderActivity)}
+
             {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
-            {polling && (
+            {polling && !hasActiveRootRun && (
               <div className="flex items-start gap-3">
                 <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
                   AI
@@ -439,26 +463,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
-        {requests.some(request => !request.run_id || !conclusionRunIds.has(request.run_id)) && (
-          <section className="mx-auto mt-5 w-full max-w-3xl space-y-3" aria-label="Tiến độ công việc">
-            {requests
-              .filter(request => !request.run_id || !conclusionRunIds.has(request.run_id))
-              .map(request => request.run_id && runs[request.run_id]
-                ? (
-                  <WorkList
-                    key={request.request_id}
-                    rootRun={runs[request.run_id]}
-                    runs={runs}
-                    messageByRunId={messageByRunId}
-                    typedMessages={typedMessages}
-                    expandedRunIds={expandedRunIds}
-                    onToggleRun={toggleRunDetail}
-                    onOpenApproval={onOpenApproval}
-                  />
-                )
-                : <p key={request.request_id} className="text-sm text-[var(--muted-foreground)]">Yêu cầu: {request.status}</p>)}
-          </section>
-        )}
         <div ref={feedEndRef} />
       </div>
 
@@ -480,24 +484,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </div>
       )}
 
-      <div className="bg-[var(--card)] px-5 pb-5 pt-3">
-        {activeWorkProgress && (
-          <div className="mx-auto mb-2.5 flex w-full max-w-3xl items-center gap-2.5 px-1 text-[11px] text-[var(--muted-foreground)]">
-            <span className="flex-none">
-              {activeWorkProgress.done}/{activeWorkProgress.total} tác vụ đã xong
-            </span>
-            <span className="flex flex-1 gap-1" aria-hidden="true">
-              {activeWorkProgress.runs.map((run) => (
-                <span
-                  key={run.run_id}
-                  className="h-1 flex-1 rounded-full"
-                  style={{ background: run.status === 'succeeded' ? 'var(--blue)' : 'var(--border)' }}
-                />
-              ))}
-            </span>
-          </div>
-        )}
+      <div className="bg-[var(--card)] px-5 pb-3 pt-2">
         <ChatComposer
+          compact
+          onKeyDown={slash.onKeyDown}
+          inputProps={slash.inputProps}
+          popover={slash.menu}
           className="mx-auto w-full max-w-3xl"
           value={inputValue}
           onChange={setInputValue}
@@ -505,10 +497,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           ariaLabel={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử...')}
           placeholder="Nhập tin nhắn của bạn"
           leading={
-            <div className="relative flex-none">
+            <div ref={composerMenuRef} className="relative flex-none">
               <button
+                ref={composerMenuButtonRef}
                 type="button"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-lg font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-base font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                 aria-label="Mở công cụ soạn tin"
                 aria-expanded={composerMenuOpen}
                 onClick={() => setComposerMenuOpen((value) => !value)}
@@ -542,112 +535,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               type="submit"
               disabled={!inputValue.trim() || sending || replyPending}
               aria-label={sending ? 'Đang gửi...' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}
-              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+              className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
-              <MorphIcon icon={Send} size={16} />
+              <MorphIcon icon={Send} size={13} />
             </button>
           }
         />
       </div>
     </div>
-  );
-};
-
-function WorkList({ rootRun, runs, messageByRunId, typedMessages, expandedRunIds, onToggleRun, onOpenApproval }: {
-  rootRun: RunView;
-  runs: Record<string, RunView>;
-  messageByRunId: Map<string, Message>;
-  typedMessages: Record<string, string>;
-  expandedRunIds: Set<string>;
-  onToggleRun: (runId: string) => void;
-  onOpenApproval: (proposalId: string) => void;
-}) {
-  const rows = collectRuns(rootRun, runs);
-  return (
-    <div className="overflow-hidden rounded-xl border border-[var(--border)]" aria-label={`Tiến độ ${rootRun.agent_ref}`}>
-      {rows.map((run, index) => {
-        /* Run gốc đã có tin nhắn thật của nó hiện đầy đủ ở trên (bubble thường hoặc card kết
-           luận) — không lấy lại message ở đây để tránh lặp lại đúng một đoạn text hai lần. */
-        const isRoot = run.run_id === rootRun.run_id;
-        const message = isRoot ? undefined : messageByRunId.get(run.run_id);
-        const detailText = message?.text ? (typedMessages[message.message_id] ?? message.text) : null;
-        const expanded = expandedRunIds.has(run.run_id);
-        const isWorking = run.status === 'running' || run.status === 'waiting_children';
-        const contentLine = isWorking
-          ? RUN_STATUS_LABEL[run.status]
-          : run.status === 'waiting_human' && run.wait_reason
-            ? WAIT_REASON_LABEL[run.wait_reason]
-            : detailText;
-
-        return (
-          <div
-            key={run.run_id}
-            className={`flex items-start gap-2.5 px-3 py-2.5 ${index > 0 ? 'border-t border-[var(--border)]' : ''}`}
-          >
-            <span
-              className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-md text-[9px] font-bold text-white"
-              style={{ background: agentAvatarColor(run.agent_ref) }}
-              aria-hidden="true"
-            >
-              {agentInitials(run.agent_ref)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
-                <span className="truncate">{run.agent_ref}</span>
-                <span className="font-mono text-[10px] font-normal text-[var(--muted-foreground)]" title={run.run_id}>
-                  {run.run_id.slice(0, 8)}
-                </span>
-                {run.config_version && (
-                  <span className="text-[10px] font-normal text-[var(--muted-foreground)]" title={run.config_version}>
-                    Config {run.agent_config_revision != null ? `v${run.agent_config_revision} · ` : ''}{run.config_version.slice(0, 8)}
-                  </span>
-                )}
-              </div>
-              {contentLine && (
-                <div className={`mt-0.5 truncate text-xs text-[var(--muted-foreground)]`}>
-                  {isWorking && (
-                    <span className="mr-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--blue)]" aria-hidden="true" />
-                  )}
-                  {contentLine}
-                </div>
-              )}
-              {run.status === 'succeeded' && detailText && (
-                <button
-                  type="button"
-                  className="btn ghost !h-6 !px-1.5 mt-1 text-[11px]"
-                  aria-expanded={expanded}
-                  onClick={() => onToggleRun(run.run_id)}
-                >
-                  {expanded ? 'Ẩn chi tiết' : 'Chi tiết'}
-                </button>
-              )}
-              {expanded && detailText && (
-                <p className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-[var(--border)] pl-2.5 text-xs text-[var(--muted-foreground)]">
-                  {detailText}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-none flex-col items-end gap-1">
-              <span
-                className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium"
-                style={{ color: STATUS_TONE_COLOR_VAR[RUN_STATUS_TONE[run.status]] }}
-              >
-                {run.status === 'succeeded' && <MorphIcon icon={Check} size={12} />}
-                {COMPACT_RUN_STATUS_LABEL[run.status]}
-              </span>
-              {run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id && (
-                <button
-                  type="button"
-                  onClick={() => onOpenApproval(run.proposal_id!)}
-                  className="btn primary !h-7 !px-2.5 text-xs inline-flex items-center gap-1"
-                >
-                  <MorphIcon icon={ShieldCheck} size={12} /> Mở phiếu duyệt
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
+    {showSidePanel && latestRootRun && (
+      <aside
+        aria-label="Tiến độ, đầu ra và ngữ cảnh"
+        className="no-scrollbar absolute right-0 top-0 z-20 max-h-full w-[300px] self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg md:static md:flex-none md:shadow-none"
+      >
+        <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId} />
+      </aside>
+    )}
     </div>
   );
-}
+};
