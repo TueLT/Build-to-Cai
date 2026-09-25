@@ -81,7 +81,7 @@ Trạng thái "Code 24/09" là kết quả kiểm code tại 41d2993.
 | F25 | RBAC framework | Một phần | **Core** | Grant theo role từ Template; đóng governance gaps |
 | F26 | Human approval và input | Đã chạy | **Core** | Thành các loại assignment |
 | F27 | Audit và credentials | Một phần | **Core** (audit) | Chưa làm vault |
-| F28 | Observability | Chưa có | Legacy | |
+| F28 | Observability | Một phần (dashboard quản trị chỉ đọc) | **Core (dashboard chỉ đọc, 26/09)** | Quay lại dưới dạng dashboard quản trị chỉ đọc theo org ([Spec 013](specs/013-admin-dashboard.md)): run/hàng đợi, phê duyệt, kết nối MCP, audit, lịch sử Template; chỉ metadata. LangSmith làm sau (spec riêng): hiện chỉ có `trace_id` = `run_id` và link theo `CAI_TRACE_URL_TEMPLATE`, tracing tắt mặc định. Usage/cost chưa có |
 | F29 | Harness evaluation | Tối thiểu | Ngoài scope platform | Team AI xây eval runner riêng; dataset GSM sang legacy |
 | F30 | Prompt template eval | Chưa có | Legacy | |
 | F31 | Agent/team template eval | Chưa có | Legacy | Eval Template thuộc luồng việc của team AI |

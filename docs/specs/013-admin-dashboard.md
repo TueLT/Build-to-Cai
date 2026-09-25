@@ -2,6 +2,7 @@
 
 - Trạng thái: **Approved** — 26/09/2026. Project Lead chốt: admin theo role của từng org; sáu tab; chỉ đọc; chuẩn bị chỗ nối LangSmith, tracing tắt mặc định.
 - Nhánh: `feat/admin-dashboard` (xếp trên `feat/mcp-m1`)
+- Thực hiện: đã implement trên `feat/admin-dashboard` ngày 26/09/2026 (migration 0020, `DERIVATION_VERSION` 6); chi tiết và giới hạn ở [platform core §15](../implementation/platform-core.md#15-dashboard-quản-trị-chỉ-đọc-spec-013). Chưa review.
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 011](../decisions/011-tool-platform-and-connector-framework.md), [Spec 012](012-mcp-m1.md), [platform core](../implementation/platform-core.md)
 
 ## Mục tiêu

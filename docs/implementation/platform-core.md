@@ -75,6 +75,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 | Effect agent bind | `task.create` + `notification.create` tới từng member giữ `recipient_role`. |
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; coordinator kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
 | Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
+| `roles.yaml` `admin.view` trên `org:<org_id>` | Xem dashboard quản trị chỉ đọc của org (Spec 013, §15); chỉ org của chính Template, không cấp quyền đọc nội dung. `DERIVATION_VERSION` 6. |
 
 `policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions). Approval rule `assign_to_role` của Template sinh approval rule `task.create` theo member (`DERIVATION_VERSION` 4, §12); cách evaluator/`authorize` xử lý approval rule xem §10.
 
@@ -109,7 +110,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 ```shell
 npm run db:up
-npm run db:migrate              # head 0018
+npm run db:migrate              # head 0020
 npm run template:seed-samples   # org-sample + org-sample-b
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
@@ -143,6 +144,8 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
+| `CAI_TRACING_ENABLED` | `false` | Chỗ nối LangSmith (Spec 013, §15): `false` không gửi gì ra ngoài và ép tắt tracing tự động của LangSmith; `true` chưa hỗ trợ (API/worker từ chối khởi động) |
+| `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `run_id`); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15) |
 | `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 20 / 12000 | History đưa vào context |
 | `CAI_GOOGLE_CLIENT_ID`, `CAI_GOOGLE_CLIENT_SECRET`, `CAI_GOOGLE_INGESTION_REFRESH_TOKEN` | — | Chỉ khi Template bind `google_drive`/`google_sheets`; thư mục/sheet là biến `env:NAME` do Template khai ([runbook](../guides/google-workspace-setup.md)) |
 
@@ -306,3 +309,54 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 - `inputSchema` chỉ nhận tập con JSON Schema của `payload_schema` (object phẳng, scalar): tool có schema lồng, mảng hay `anyOf` bị từ chối lúc seed.
 - Drift kiểm một lần mỗi run (ở lần gọi đầu thành công); server đổi schema giữa hai lời gọi trong cùng run không bị phát hiện ở lời gọi sau.
 - Discover ở mỗi lần load Template có binding `mcp` (không cache): `_sample_b` cần fixture server cho mọi lần load/seed, kể cả test.
+
+## 15. Dashboard quản trị chỉ đọc (Spec 013)
+
+[Spec 013](../specs/013-admin-dashboard.md), Project Lead duyệt 26/09/2026. Admin của một org xem sức khỏe và hoạt động của platform trong org đó; **chỉ đọc**, **chỉ metadata**. Không có thao tác quản trị (retry dead letter, hủy run, kiểm tra lại connector, sửa allowlist), không super-admin toàn deployment.
+
+### Quyền
+
+- `Action.ADMIN_VIEW` (`admin.view`, kind `read`) trên `ResourceType.ADMIN` với `resource_id` = org ID (registry giữ quy ước `<resource_type>.<verb>`). Template khai trong `roles.yaml`: `{action: admin.view, resource: org:<org_id>}`; tiền tố `org:` chỉ nhận org của chính Template (khác org, `self` hay action khác trên `org:` là lỗi validate có đường dẫn trường). `DERIVATION_VERSION` 6.
+- Hai Template mẫu có role `org-admin`; people file local có `user-sample-admin` (org-sample) và `user-b-admin` (org-sample-b); FE `api/identities.ts` chép theo.
+- Mọi route kiểm `admin.view` trên org của viewer **trước** khi đọc (có audit `authorization:admin.view` như mọi decision), org lấy từ principal, không nhận từ client: admin org khác chỉ thấy org của mình. User thường/không role → 403. `admin.view` không cấp `agent.read`, `source.read`, `task.read`... nên nội dung vẫn theo quyền thường.
+
+### API (chỉ GET, `backend/api/admin.py`, service `backend/task_services/admin.py`)
+
+| Route | Nội dung | Nguồn |
+| --- | --- | --- |
+| `/admin/overview` | 24 giờ gần nhất: run đang chạy / chờ (`queued`, `waiting_children`, `waiting_human`) / lỗi (theo lúc tạo run); proposal đang chờ / hết hạn (pending quá `expires_at`, theo lúc tạo); request dead letter (`failed`, theo lần cập nhật cuối); lỗi tool call (audit `tool_call` khác `ok`); `tracing_enabled`, `trace_links_enabled`. FE dùng 200/403 của route này để hiện/ẩn mục "Quản trị" | runs, proposals, turn_requests, audit_events |
+| `/admin/runs` | Run: trạng thái, wait reason, agent, người khởi tạo, run cha, request, mã lỗi (`failure.code`, không message), `trace_id`, `trace_url`. Lọc `status`, `agent_id`, `since`/`until` (lúc tạo) | runs |
+| `/admin/requests` | Hàng đợi: trạng thái, lease (`lease_expires_at`), `attempts`, `next_attempt_at`, `failure_code` (dead letter). Lọc `status`, `agent_id` (agent đích), thời gian | turn_requests |
+| `/admin/approvals` | Proposal theo revision: `kind` (effect / assignment / step), trạng thái + `state` (`expired` = pending quá hạn), người duyệt, hạn, decision (người, lựa chọn, thời điểm; không comment). Lọc `kind`, `state`, thời gian | proposals, decisions |
+| `/admin/connectors` | MCP server theo binding của Template version hiện hành (origin đã resolve, tên biến `env:`, có trong `CAI_MCP_ALLOWED_SERVERS` không, truy cập được không + mã lỗi + thời lượng); origin trong allowlist mà không binding nào dùng liệt kê `not_checked`. Tool: risk tier, remote tool, digest `inputSchema` đã pin, drift, agent đang bind. 50 lời gọi gần nhất từ audit `tool_call` | Template version hiện hành, env, audit_events |
+| `/admin/audit` | Tìm audit theo `action` (tên event đầy đủ, hoặc phần sau `:` — `admin.view` khớp `authorization:admin.view`), `actor_id`, `decision` (allow/deny), thời gian | audit_events |
+| `/admin/template-versions` | Version: số, template_id, digest, người tạo, lúc tạo, hiện hành | template_versions |
+| `/admin/template-versions/diff?from_version=&to_version=` | Diff hai version theo file (layout như export: `template.yaml`, `roles.yaml`, `agents/<id>.yaml`, `skills/<id>.md`, file `fixtures/`/`eval/` so bằng hash, `(tool_manifests)`) và trường; phần tử list định danh theo ID (`roles[reviewer].permissions[0]`). **Chỉ đường dẫn + loại thay đổi (added/removed/changed), không giá trị** (instructions/fixture là nội dung cần `agent.read`/`source.read`). Version không có trong org → 404 | template_versions |
+
+- Phân trang theo quy ước chung (mặc định 50, tối đa 100, cursor gắn với loại list + org); mới nhất trước theo `created_seq` (Template: `version`), không theo `created_at`. Migration **0020** thêm `created_seq` (identity) + index `(org_id, created_seq)` cho `runs`, `proposals` (row cũ đánh số theo `created_at`) và `audit_events` (append-only, identity gán thẳng khi thêm cột).
+- Không trả: objective, message, output, payload/canonical payload, comment decision, nội dung evidence/kết quả tool, args thô, giá trị Template, URL MCP đầy đủ (chỉ origin), credential.
+
+### Kiểm tra connector
+
+`backend/integrations/mcp_probe.py` (`ConnectorProbe`): mỗi `(server_ref, auth_ref)` của binding `mcp` một lần kiểm khi mở tab, đi đúng egress guard của Spec 012 §4 (`resolve_server`: URL từ env, allowlist, HTTPS/loopback chỉ local|test; `check_egress`: chặn địa chỉ nội bộ; transport cùng origin + trần byte), chỉ `initialize` + `tools/list`, không `tools/call`. Timeout `min(CAI_MCP_TIMEOUT_SECONDS, 5 s)`, cache kết quả 30 s trong process (đề xuất, chưa chốt; hằng số `PROBE_TIMEOUT_SECONDS`, `PROBE_CACHE_SECONDS`). Trạng thái: `reachable`, `unreachable` (`unavailable`/`timeout`/`protocol_error`/`response_too_large`), `blocked` (`not_allowed`/`egress_blocked`), `misconfigured` (`config_error`/`credential_missing`). Server tắt không làm hỏng trang (200, trạng thái `unreachable`, drift `unknown`). Drift so như gate lúc chạy: `origin_changed`, `tool_missing`, `schema_changed` (digest `inputSchema`), `destructive_hint`; thiếu manifest → `not_pinned`.
+
+### Chỗ nối LangSmith (Spec 013 §4)
+
+- `trace_id` của run = `run_id` (không bảng/cột mới). `CAI_TRACE_URL_TEMPLATE` (mặc định rỗng): URL http(s) chứa `{trace_id}` (giá trị được URL-encode); có giá trị thì mỗi run trong dashboard có link "Mở trace"; sai dạng → API 503 `unavailable`, không echo giá trị.
+- `CAI_TRACING_ENABLED` (mặc định `false`, nhận `true|false|1|0`): `false` = không gửi gì ra ngoài; API (`create_app`) và worker (`runner.main`) gọi `apply_tracing_policy()` ép `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` về `false` vì `langsmith` có sẵn qua dependency bắc cầu của LangGraph. `true` **chưa được hỗ trợ** ở Spec 013 nên API/worker từ chối khởi động (bật tracing cần spec + chính sách dữ liệu riêng). Không thêm dependency LangSmith.
+
+### FE
+
+Mục sidebar "Quản trị" (`/admin`) chỉ hiện khi `GET /admin/overview` trả 200 cho danh tính hiện tại (`useAdminAccess`, `components/workspace/AdminView.tsx`); vào `/admin` trực tiếp khi không có quyền thì thấy lỗi 403. Sáu tab: Tổng quan, Runs & hàng đợi, Phê duyệt, Kết nối (MCP), Audit, Template; bảng/bộ lọc (`Dropdown`)/"Tải thêm" theo khung hiện có, i18n vi/en (`admin.*`).
+
+### Test
+
+`tests/unit/test_admin_dashboard.py` (registry, grant chỉ cho `org-admin` trên org mình, validate `org:`, tracing, diff không lộ giá trị, luật drift, probe qua fixture MCP server + cache + egress guard), `tests/integration/test_admin_dashboard.py` (HTTP + PostgreSQL: admin hai org 200, user thường/không role 403 + audit deny, admin org khác không thấy dữ liệu, mỗi endpoint, phân trang/cursor, link trace bật/tắt, connector reachable/unreachable/blocked/drift, lời gọi gần đây), `test_migrations::test_0020_*`, route-coverage (`tests/route_authorization.py`). FE: `AdminView.test.tsx`. E2E: `tests/e2e/admin-dashboard.spec.ts` (admin → tổng quan → kết nối → audit; người thường không thấy mục).
+
+### Giới hạn
+
+- Số liệu tổng quan tính theo cửa sổ 24 giờ cố định; run/proposal lọc theo lúc tạo nên run chờ lâu hơn 24 giờ không nằm trong số "đang chờ".
+- Audit tìm theo khớp chính xác (event đầy đủ hoặc phần sau `:`), không full-text; mỗi lần mở dashboard ghi thêm dòng audit `authorization:admin.view` (FE thử `overview` mỗi lần đổi danh tính).
+- Cache kiểm tra connector theo process API (nhiều process → mỗi process kiểm riêng). Origin trong allowlist mà không binding nào dùng không được kiểm (không biết đường dẫn MCP).
+- Diff Template chỉ nêu đường dẫn trường; muốn xem giá trị phải có quyền thường (export/config editor).
+- Chưa có usage/cost, latency theo model, hay tracing thật (LangSmith: spec riêng).
