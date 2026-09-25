@@ -28,10 +28,10 @@ export default defineConfig({
       timeout: 180_000,
     },
     {
-      // Vite của workspace web, cổng webPort; proxy `/api` sang API E2E (CAI_API_PROXY, vite.config.ts).
-      command: `${npm} run dev --workspace @cai/web -- --port ${webPort}`,
-      env: { ...process.env, CAI_API_PROXY: `http://127.0.0.1:${apiPort}` } as Record<string, string>,
+      command: `${npm} run dev --workspace @cai/web -- --port ${webPort} --strictPort`,
       url: `http://127.0.0.1:${webPort}`,
+      // Vite proxy /api tới API E2E (vite.config.ts đọc CAI_API_PROXY).
+      env: { CAI_API_PROXY: `http://127.0.0.1:${apiPort}` },
       reuseExistingServer: false,
       timeout: 60_000,
     },

@@ -63,8 +63,6 @@ interface ConversationViewProps {
   currentPersona: Persona;
   /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
   loadSkills?: LoadSkills;
-  /** Ghi đè chiều cao khung (trang có thêm thanh điều khiển phía trên). */
-  heightClassName?: string;
   /** Agent đích chọn được khi mở hội thoại mới (GET /agents). */
   agentOptions?: AgentOption[];
   /** Task viewer được xem: hiện việc giao cho người trong khối hoạt động. */
@@ -179,7 +177,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onReply,
   currentPersona,
   loadSkills,
-  heightClassName = 'h-[calc(100vh-var(--topbar-height)-1.5rem)]',
   agentOptions = [],
   tasks = [],
   onOpenTask,
@@ -366,7 +363,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
 
   return (
-    <div className={`relative mx-auto flex ${heightClassName} gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
+    <div className={`relative mx-auto flex h-[calc(100vh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {latestRootRun && (
         <button

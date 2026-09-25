@@ -116,6 +116,8 @@ function WorkspaceApp({
     : null;
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
+  // Agent chọn trên sơ đồ phân cấp (Workspace): hồ sơ theo cấu hình agent ở Inspector.
+  const [selectedRegistryAgentId, setSelectedRegistryAgentId] = useState<string | null>(null);
   const [agentToConfigure, setAgentToConfigure] = useState<string | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   // Drawer sidebar trên mobile (< 768px); không dùng ở desktop — xem `.sidebar-mobile-open` trong styles.css.
@@ -131,7 +133,7 @@ function WorkspaceApp({
   // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
   // trượt ra kịp chạy hết thay vì panel biến mất tức thì.
   const isInspectorRelevantPage = !INSPECTOR_IRRELEVANT_PAGES.includes(currentPage);
-  const hasInspectorContent = Boolean(selectedTask || selectedMemberId);
+  const hasInspectorContent = Boolean(selectedTask || selectedMemberId || selectedRegistryAgentId);
   const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
@@ -309,6 +311,14 @@ function WorkspaceApp({
 
   const handleSelectMember = useCallback((memberId: string) => {
     setSelectedMemberId(memberId);
+    setSelectedRegistryAgentId(null);
+    setSelectedTask(null);
+    setIsInspectorOpen(true);
+  }, []);
+
+  const handleSelectRegistryAgent = useCallback((agentId: string) => {
+    setSelectedRegistryAgentId(agentId);
+    setSelectedMemberId(null);
     setSelectedTask(null);
     setIsInspectorOpen(true);
   }, []);
@@ -421,6 +431,8 @@ function WorkspaceApp({
                     onOpenApproval={setActiveProposalId}
                     onOpenConversation={openConversation}
                     onAssignWork={handleAssignWork}
+                    selectedAgentId={selectedRegistryAgentId}
+                    onSelectAgent={handleSelectRegistryAgent}
                   />
                 }
               />
@@ -525,6 +537,8 @@ function WorkspaceApp({
                 onSelectMember={handleSelectMember}
                 onSelectTask={handleSelectTask}
                 allTasks={tasks}
+                registryAgentId={selectedRegistryAgentId}
+                onSelectRegistryAgent={handleSelectRegistryAgent}
               />
             </div>
           )}

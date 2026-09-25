@@ -7,10 +7,13 @@ import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
 import { MorphIcon } from '../common/MorphIcon';
-import { ArrowRight, Send, MessageSquare, ShieldCheck } from 'lucide';
+import { ArrowRight, ChevronDown, Send, MessageSquare, ShieldCheck } from 'lucide';
+import { useAgentHierarchy } from '../../api/useAgentHierarchy';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { RefName, useRefDisplay } from './identityDisplay';
 import { AssigneeKindBadge } from './TasksView';
+import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
+import { agentStatusFromTasks } from './RegistryAgentProfile';
 
 const OPEN_STATUSES: TaskView['status'][] = ['open', 'in_progress', 'waiting'];
 const MAX_APPROVAL_LOOKUPS = 10;
@@ -52,6 +55,9 @@ interface WorkspaceViewProps {
   onOpenApproval: (proposalId: string) => void;
   onOpenConversation: (conversation: ConversationView) => void;
   onAssignWork: (prompt: string) => void;
+  /** Agent đang mở hồ sơ ở Inspector (chọn trên sơ đồ phân cấp). */
+  selectedAgentId: string | null;
+  onSelectAgent: (agentId: string) => void;
 }
 
 function SectionHeader({ title, action }: { title: string; action?: React.ReactNode }) {
@@ -63,10 +69,13 @@ function SectionHeader({ title, action }: { title: string; action?: React.ReactN
   );
 }
 
-/** Trang Không gian làm việc (Spec 011 §2.1): việc mở, phê duyệt đang chờ, hội thoại gần đây. */
+/**
+ * Trang Không gian làm việc (Spec 011 §2.1): việc mở, phê duyệt đang chờ, hội thoại gần đây, và sơ đồ
+ * phân cấp agent vẽ theo dữ liệu thật (giữ từ PR #55).
+ */
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   devUser, tasks, tasksLoading, tasksError, onReloadTasks, notifications, conversations, conversationsLoading,
-  sending, onSelectTask, onViewAllTasks, onOpenApproval, onOpenConversation, onAssignWork,
+  sending, onSelectTask, onViewAllTasks, onOpenApproval, onOpenConversation, onAssignWork, selectedAgentId, onSelectAgent,
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -188,6 +197,60 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </ul>
         )}
       </section>
+
+      <HierarchySection devUser={devUser} tasks={tasks} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
     </div>
   );
 };
+
+const HIERARCHY_OPEN_KEY = 'cai.workspace.hierarchyOpen';
+
+/** Sơ đồ phân cấp agent theo Template hiện hành; thu gọn được, nhớ lựa chọn theo trình duyệt. */
+function HierarchySection({ devUser, tasks, selectedAgentId, onSelectAgent }: {
+  devUser: string;
+  tasks: TaskView[];
+  selectedAgentId: string | null;
+  onSelectAgent: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { agents, parentOf, delegationHidden, error, loading, reload } = useAgentHierarchy(devUser);
+  const [open, setOpen] = useState(() => {
+    try { return window.localStorage.getItem(HIERARCHY_OPEN_KEY) !== '0'; } catch { return true; }
+  });
+  const toggle = () => setOpen((value) => {
+    try { window.localStorage.setItem(HIERARCHY_OPEN_KEY, value ? '0' : '1'); } catch { /* chỉ là tiện ích */ }
+    return !value;
+  });
+
+  const diagramAgents: DiagramAgent[] = agents.map((agent, index) => ({
+    id: agent.agent_id,
+    name: agent.name,
+    role: agent.description,
+    parentId: parentOf[agent.agent_id] ?? null,
+    status: agentStatusFromTasks(agent.agent_id, tasks),
+    color: agentMascotColor(index),
+  }));
+
+  return (
+    <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.hierarchy.title')}>
+      <SectionHeader title={t('workspace.hierarchy.title')} action={
+        <button type="button" aria-expanded={open} aria-label={t('workspace.hierarchy.title')} onClick={toggle}
+          className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+          <MorphIcon icon={ChevronDown} size={14} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+        </button>
+      } />
+      {open && (
+        <>
+          {loading && !agents.length && <ApiLoading label={t('workspace.hierarchy.loading')} />}
+          {error && <ApiErrorBanner error={error} onRetry={reload} />}
+          {!error && !(loading && !agents.length) && (
+            <>
+              {delegationHidden && <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.hierarchy.delegationHidden')}</p>}
+              <MultiAgentArchitectureDiagram agents={diagramAgents} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

@@ -11,6 +11,7 @@ import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
 import { HumanTaskActions } from './HumanTaskActions';
 import { AssigneeKindBadge } from './TasksView';
+import { RegistryAgentProfile } from './RegistryAgentProfile';
 
 interface InspectorProps {
   devUser: string;
@@ -34,6 +35,9 @@ interface InspectorProps {
   onSelectMember: (id: string) => void;
   onSelectTask: (task: TaskView) => void;
   allTasks: TaskView[];
+  /** Agent chọn trên sơ đồ phân cấp: hồ sơ theo cấu hình agent (RegistryAgentProfile). */
+  registryAgentId?: string | null;
+  onSelectRegistryAgent?: (id: string) => void;
 }
 
 function Header({ title, onClose }: { title: string; onClose: () => void }) {
@@ -249,7 +253,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   );
 }
 
-/** Panel phải: chi tiết task (ưu tiên) hoặc hồ sơ member. Không có dữ liệu mô phỏng. */
+/** Panel phải: chi tiết task (ưu tiên), hồ sơ agent từ sơ đồ, hoặc hồ sơ member. Không có dữ liệu mô phỏng. */
 export const Inspector: React.FC<InspectorProps> = (props) => {
   const { selectedTask, selectedMemberId, taskDetail } = props;
   if (selectedTask) {
@@ -259,6 +263,14 @@ export const Inspector: React.FC<InspectorProps> = (props) => {
       <TaskInspector task={task} devUser={props.devUser} loading={props.taskDetailLoading} error={props.taskDetailError}
         onReload={props.onReloadTaskDetail} onChanged={props.onTaskChanged} onOpenConversation={props.onOpenConversation}
         onClose={props.onClose} onSelectMember={props.onSelectMember} />
+    );
+  }
+  if (props.registryAgentId) {
+    return (
+      <RegistryAgentProfile key={props.registryAgentId} agentId={props.registryAgentId} devUser={props.devUser}
+        tasks={props.allTasks} onClose={props.onClose} onSelectAgent={(id) => props.onSelectRegistryAgent?.(id)}
+        onSelectTask={props.onSelectTask} onStartConversation={props.onStartAgentConversation}
+        onConfigureAgent={props.onConfigureAgent} onOpenConversation={props.onOpenConversation} />
     );
   }
   if (!selectedMemberId) return null;

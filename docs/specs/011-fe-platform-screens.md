@@ -73,6 +73,10 @@ E2E chạy với model giả lập (deterministic), không gọi OpenAI thật. 
 4. `npm run build`, `npm test` pass; component mới có unit test (Vitest + RTL).
 5. Backend không đổi hành vi, trừ các chỗ FE cần; nếu có, route-coverage và contract check vẫn xanh.
 
+## Cập nhật 26/09/2026 — sơ đồ phân cấp agent (PR #55)
+
+Project Lead giữ sơ đồ phân cấp agent của PR #55 ở trang Không gian làm việc, thay cho mục "bỏ sơ đồ kiến trúc" ở §2 dòng 1: sơ đồ chỉ vẽ dữ liệu thật, không còn sơ đồ mô phỏng. Agent lấy từ danh bạ (`GET /agents`, 403 thì `GET /members?kind=agent`); quan hệ giao việc từ cấu hình coordinator (`GET /agents/{id}/configuration`), 403 thì từ `agent.delegate_ids` của `/members` khi viewer có `agent.read`, không có thì hiện agent thành gốc riêng kèm ghi chú. Chọn agent mở hồ sơ agent ở Inspector (`RegistryAgentProfile`). Nội dung trang chủ của §2 (việc mở, phê duyệt đang chờ, hội thoại gần đây) giữ nguyên; widget analytics vẫn bỏ.
+
 ## Kết quả review
 
 Chưa có.
