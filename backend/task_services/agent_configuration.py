@@ -9,7 +9,7 @@ version đã pin. Skill chọn trong catalog `skills/` của Template, kiểm b�
 `agent_config_bundles` của editor cũ không còn được đọc/ghi.
 
 Không dùng quyền sửa config để cấp agent.execute/source/tool grant. Scope exception này chỉ
-cho môi trường local/test hiện tại; production cần policy riêng trước khi bật.
+cho môi trường `local`/`test`/`demo` (demo sau access gate); `production` cần policy riêng trước khi bật.
 """
 import hashlib
 import json
@@ -28,7 +28,7 @@ from domain.canonical import canonical_json
 from governance.auth.actions import Action, ResourceType
 from persistence.audit import append_audit
 from persistence.schema import agent_config_revisions
-from runtime_config import deployment_environment
+from runtime_config import demo_features_allowed
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateError
@@ -51,7 +51,7 @@ class AgentConfigurationServices:
 
     def _context(self, caller):
         context = self.services.viewer(caller)
-        if deployment_environment() not in {"local", "test"}:
+        if not demo_features_allowed():
             raise Denied("demo_configuration_only")
         return context
 

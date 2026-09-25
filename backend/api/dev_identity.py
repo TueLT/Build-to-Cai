@@ -1,7 +1,8 @@
 """Nhận diện người dùng TẠM cho môi trường local, thay cho SSO còn bị chặn ở T05.
 
 Chỉ bật khi `CAI_DEV_IDENTITY=1`, và chỉ cho phép khi `CAI_ENV` (bắt buộc, không có mặc định) là
-`local` hoặc `test`. Khi tắt, mọi request tới route nghiệp vụ trả 401. **Xóa nguyên file này khi có SSO thật**:
+`local`, `test` hoặc `demo` (demo login; deployment `demo` phải nằm sau access gate như Cloudflare
+Access / basic auth). `production` từ chối khởi động. Khi tắt, mọi request tới route nghiệp vụ trả 401. **Xóa nguyên file này khi có SSO thật**:
 đây là bước authentication giả, các bước authorize/approval/audit phía sau vẫn là thật.
 """
 
@@ -11,11 +12,11 @@ from typing import Annotated
 from fastapi import Header
 
 from api.errors import ApiError, unauthorized
-from runtime_config import ENVIRONMENT_ENV, deployment_environment
+from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment
 
 DEV_IDENTITY_ENV = "CAI_DEV_IDENTITY"
 DEV_USER_HEADER = "X-Dev-User"
-ALLOWED_ENVIRONMENTS = frozenset({"local", "test"})
+ALLOWED_ENVIRONMENTS = DEMO_FEATURE_ENVIRONMENTS
 
 
 def dev_identity_enabled() -> bool:
@@ -23,7 +24,7 @@ def dev_identity_enabled() -> bool:
 
 
 def assert_dev_identity_is_safe() -> None:
-    """Chặn khởi động nếu bật nhận diện tạm ngoài môi trường local/test.
+    """Chặn khởi động nếu bật nhận diện tạm ngoài môi trường local/test/demo.
 
     `CAI_ENV` thiếu/sai đã bị `create_app()` từ chối trước; đọc lại ở đây để hàm tự đứng được.
     """

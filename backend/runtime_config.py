@@ -31,8 +31,11 @@ def page_limits() -> tuple[int, int]:
 
 
 ENVIRONMENT_ENV = "CAI_ENV"
-# `test` chỉ dùng cho pytest/E2E; môi trường thật (kể cả demo public) là `production`.
-ENVIRONMENTS = ("local", "test", "production")
+# `test` chỉ dùng cho pytest/E2E. `demo`: deployment dùng thử có đăng nhập demo (X-Dev-User) và
+# config editor, BẮT BUỘC đặt sau access gate (Cloudflare Access / basic auth). `production` chặn cả hai.
+ENVIRONMENTS = ("local", "test", "demo", "production")
+# Môi trường được bật nhận diện tạm (demo login) và config editor lưu trực tiếp.
+DEMO_FEATURE_ENVIRONMENTS = frozenset({"local", "test", "demo"})
 
 
 def deployment_environment() -> str:
@@ -44,3 +47,8 @@ def deployment_environment() -> str:
     if value not in ENVIRONMENTS:
         raise ConfigurationError(f"{ENVIRONMENT_ENV} phải là một trong: {', '.join(ENVIRONMENTS)}")
     return value
+
+
+def demo_features_allowed() -> bool:
+    """Demo login và config editor chỉ chạy ở local/test/demo; `production` luôn chặn."""
+    return deployment_environment() in DEMO_FEATURE_ENVIRONMENTS
