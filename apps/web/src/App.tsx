@@ -10,6 +10,7 @@ import {
   TaskView,
   getTask,
   createConversation,
+  getAgentConfiguration,
   listNotifications,
   markNotificationRead,
 } from './api/client';
@@ -24,6 +25,7 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
+import { MockDelegationView } from './components/workspace/MockDelegationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { StudioView } from './components/workspace/StudioView';
@@ -52,7 +54,7 @@ function pathForPage(page: NavPage): string {
 }
 
 function navPageFromPath(pathname: string): NavPage {
-  if (pathname.startsWith('/conversations')) return 'conversation';
+  if (pathname.startsWith('/conversations') || pathname.startsWith('/mock/')) return 'conversation';
   if (pathname.startsWith('/tasks')) return 'tasks';
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/studio')) return 'studio';
@@ -149,6 +151,11 @@ function WorkspaceApp({
   }, [wantInspectorOpen]);
 
   const currentPersona = DEV_PERSONAS[devUser];
+  // Menu "/" trong chat: skill_ids của agent đích, chỉ gọi khi người dùng gõ "/".
+  const loadAgentSkills = useCallback(
+    (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then(config => config.skill_ids),
+    [devUser]
+  );
 
   const stream = useWorkspaceStream(devUser);
 
@@ -359,7 +366,9 @@ function WorkspaceApp({
             className={`flex-1 ${
               currentPage === 'workspace'
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
-                : 'p-6 md:p-8 overflow-y-auto'
+                : currentPage === 'conversation'
+                  ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
+                  : 'p-6 md:p-8 overflow-y-auto'
             }`}
           >
             <Routes>
@@ -404,6 +413,7 @@ function WorkspaceApp({
                     onOpenApproval={setActiveProposalId}
                     onReply={(run, text) => void chat.replyToRun(run, text)}
                     currentPersona={currentPersona}
+                    loadSkills={loadAgentSkills}
                   />
                 }
               />
@@ -449,6 +459,7 @@ function WorkspaceApp({
                 }
               />
 
+              <Route path="/mock/delegation" element={<MockDelegationView currentPersona={currentPersona} />} />
               <Route path="/tools" element={<ToolsView sources={mockSources} />} />
 
               <Route path="/settings" element={<SettingsView currentPersona={currentPersona} />} />
