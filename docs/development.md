@@ -59,7 +59,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/conversations/
 
 Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `waiting_human` với proposal có ứng viên người nhận theo role. Đọc approval qua `GET /api/v1/approvals/{proposal_id}` (ID từ RunView/notification), duyệt bằng `POST .../decisions`; worker áp dụng effect tạo task + notification cho người được chọn. Với `_sample_b` (`user-b-desk-head` → `desk-orchestrator`), orchestrator hỏi "có điều tra không?" trước khi giao việc, và `triage-lead` có thể giao việc cho kỹ thuật viên; người nhận gửi kết quả qua `POST /api/v1/tasks/{id}/result`.
 
-**Frontend chưa theo kịp:** màn đăng nhập/persona demo và một số màn của FE vẫn dùng principal GSM cũ (`user-van-hanh`, `agent-coordinator`...) không còn được seed, nên đăng nhập demo trên FE chưa dùng được với Template mẫu cho tới khi FE được nối lại (chờ mockup UI, ADR 009 §6 bước 6). API/worker dùng trực tiếp như trên.
+**Frontend (Spec 011):** màn đăng nhập liệt kê người mẫu của `configs/environments/local/people.yaml` (`user-sample-*`, `user-b-*`, gồm tài khoản không role); các trang Không gian làm việc, Nhiệm vụ, Tác tử, Thành viên đọc API thật. Chi tiết: [platform-core §13](implementation/platform-core.md#13-frontend-spec-011).
 
 ## API và nhận diện tạm
 
@@ -90,7 +90,7 @@ npm run test:e2e
 
 Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --directory backend python -m api.export_contracts` rồi `npm run gen:types --workspace @cai/web`.
 
-Playwright tự khởi động và dừng API cùng Vite; trước khi chạy E2E hãy dừng các terminal dev để cổng 8000/5173 còn trống. E2E hiện còn dùng persona GSM cũ và màn trạng thái API của FE cũ, nên chưa pass (chờ nối lại FE). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
+Playwright tự khởi động và dừng API cùng Vite; trước khi chạy E2E hãy dừng các terminal dev để cổng 8000/5173 còn trống. E2E hiện còn dùng persona GSM cũ nên chưa pass; ba flow của Spec 011 §5 được viết lại ở phần 2. Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'

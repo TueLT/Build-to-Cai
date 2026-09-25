@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ApiError,
   DecisionChoice,
   DecisionReceipt,
   EffectPayload,
   EffectView,
+  StepApprovalView,
+  type ApprovalView,
   POLL_INTERVAL_MS,
   POLL_MAX_ATTEMPTS,
   getApproval,
@@ -15,7 +18,8 @@ import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChevronDown, ChevronRight, X, ShieldCheck } from 'lucide';
-import { getRefDisplay, RefAvatar } from './identityDisplay';
+import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
+import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
 import {
   HANDOFF_STATUS_LABEL,
@@ -56,6 +60,104 @@ const CHOICES: { value: DecisionChoice; label: string; hint: string }[] = [
   { value: 'revise', label: 'Yêu cầu sửa', hint: 'Bắt buộc ghi rõ cần sửa gì (comment).' },
 ];
 
+type ApprovalKind = NonNullable<ApprovalView['kind']>;
+
+/** Hành động cụ thể của bước (tool/giao việc) ở dạng đọc được; không dựng nội dung ngoài payload. */
+function StepAction({ action }: { action: Record<string, unknown> }) {
+  const { t } = useTranslation();
+  const kind = action.outcome_kind;
+  if (kind === 'delegate' && Array.isArray(action.assignments)) {
+    return (
+      <div>
+        <p className="font-medium">{t('approval.step.delegate')}</p>
+        <ul className="mt-1 space-y-1.5">
+          {(action.assignments as Record<string, unknown>[]).map((item, index) => (
+            <li key={index} className="flex flex-wrap items-center gap-1.5">
+              <RefName refId={String(item.target_agent_id ?? '')} className="font-medium" />
+              <span className="text-[var(--muted-foreground)]">— {String(item.objective ?? '')}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (kind === 'tool_request') {
+    const { outcome_kind: _kind, tool, ...rest } = action;
+    return (
+      <div>
+        <p className="font-medium">{t('approval.step.tool')}: <span className="mono">{String(tool ?? '')}</span></p>
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-[11px]">
+          {JSON.stringify(rest, null, 2)}
+        </pre>
+      </div>
+    );
+  }
+  return (
+    <pre className="whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-[11px]">
+      {JSON.stringify(action, null, 2)}
+    </pre>
+  );
+}
+
+/** Bước agent xin duyệt (kind = step): mô tả, lý do, nguồn yêu cầu, hành động, corpus cần duyệt. */
+function StepDetails({ step }: { step: StepApprovalView }) {
+  const { t } = useTranslation();
+  return (
+    <dl className="grid grid-cols-[130px,1fr] gap-x-3 gap-y-2.5" aria-label={t('approval.kind.step')}>
+      <dt className="text-[var(--muted-foreground)]">{t('approval.step.description')}</dt>
+      <dd className="whitespace-pre-wrap break-words font-medium text-[var(--foreground)]">{step.description}</dd>
+      <dt className="text-[var(--muted-foreground)]">{t('approval.step.reason')}</dt>
+      <dd className="whitespace-pre-wrap break-words">{step.reason}</dd>
+      <dt className="text-[var(--muted-foreground)]">{t('approval.step.origin')}</dt>
+      <dd>{t(`approval.step.${step.origin}`)}</dd>
+      <dt className="text-[var(--muted-foreground)]">{t('approval.step.agent')}</dt>
+      <dd><RefName refId={step.agent_ref} /></dd>
+      <dt className="text-[var(--muted-foreground)]">{t('approval.step.action')}</dt>
+      <dd>{step.action ? <StepAction action={step.action} /> : <span className="text-[var(--muted-foreground)]">{t('approval.step.noAction')}</span>}</dd>
+      {(step.corpus_refs ?? []).length > 0 && (
+        <>
+          <dt className="text-[var(--muted-foreground)]">{t('approval.step.corpora')}</dt>
+          <dd className="flex flex-wrap gap-1">{(step.corpus_refs ?? []).map((ref) => <span key={ref} className="badge amber mono">{ref}</span>)}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+/** Ứng viên người nhận platform giải từ role (Spec 009 §4); đánh dấu người được đề xuất. */
+function Candidates({ candidates, recipient }: { candidates: string[]; recipient: string }) {
+  const { t } = useTranslation();
+  const { members } = useDirectory();
+  return (
+    <section aria-label={t('approval.candidates')}>
+      <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+        {t('approval.candidates')}
+      </h4>
+      {candidates.length === 0 ? (
+        <p className="text-[var(--muted-foreground)]">{t('approval.noCandidates')}</p>
+      ) : (
+        <ul className="space-y-1">
+          {candidates.map((ref) => {
+            const member = members.get(ref);
+            return (
+              <li key={ref} className={`flex items-center gap-2 rounded-md border px-2 py-1.5 ${
+                ref === recipient ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)]'}`}>
+                <RefName refId={ref} className="flex-1" />
+                {member && (
+                  <span className={`badge ${member.availability === 'available' ? 'green' : ''}`}>
+                    {t(member.availability === 'available' ? 'common.available' : 'common.unavailable')}
+                  </span>
+                )}
+                {ref === recipient && <span className="badge blue">{t('approval.chosen')}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function formatDateTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN');
@@ -67,6 +169,8 @@ function formatDateTime(value: string): string {
  * `GET /approvals/{id}/effect?revision=` vì "approved" chưa có nghĩa là đã chuyển việc xong.
  */
 export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUser, onClose, onAccepted }) => {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
   const approval = useApiResource(
     (signal) => getApproval(proposalId, { devUser, signal }),
     [proposalId, devUser]
@@ -109,7 +213,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
       );
       setReceipt(result);
       onAccepted?.(view.run_id, view.revision);
-      if (choice === 'approve') {
+      // Chỉ effect có bản ghi chuyển việc; duyệt giao việc/một bước chạy tiếp trong run.
+      if (choice === 'approve' && (view.kind ?? 'effect') === 'effect') {
         setHandoffPolling(true);
         setHandoffExhausted(false);
         setHandoffAttempt(0);
@@ -197,15 +302,19 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           {approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
 
           {view && (() => {
+            const kind: ApprovalKind = view.kind ?? 'effect';
             const payload = view.canonical_payload as unknown as EffectPayload;
             const observations = payload.observations ?? [];
             const hypotheses = payload.hypotheses ?? [];
             const limitations = payload.limitations ?? [];
-            const recipient = getRefDisplay(view.recipient_ref);
+            const recipient = refDisplay(view.recipient_ref);
             return (
             <>
               <div className="flex items-center justify-between">
-                <span className="badge">{PROPOSAL_STATUS_LABEL[view.status]}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="badge purple" data-testid="approval-kind">{t(`approval.kind.${kind}`)}</span>
+                  <span className="badge">{PROPOSAL_STATUS_LABEL[view.status]}</span>
+                </span>
                 <span className={expired ? 'font-medium text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
                   Hết hạn: {formatDateTime(view.expires_at)}
                   {expired ? ' · đã quá hạn' : ''}
@@ -214,22 +323,39 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
               <div aria-label="Nội dung đề xuất">
                 <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{payload.title}</h3>
-                <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
-                  <span>Đề xuất chuyển cho</span>
-                  <RefAvatar refId={view.recipient_ref} size="tiny" />
-                  <span className="font-medium text-[var(--foreground)]">{recipient.label}</span>
-                  <span>xử lý.</span>
-                </p>
+                {kind !== 'step' && (
+                  <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
+                    <span>{kind === 'assignment' ? 'Đề xuất giao việc cho' : 'Đề xuất chuyển cho'}</span>
+                    <RefAvatar refId={view.recipient_ref} size="tiny" />
+                    <span className="font-medium text-[var(--foreground)]" title={view.recipient_ref}>{recipient.label}</span>
+                    <span>xử lý.</span>
+                  </p>
+                )}
+                {kind === 'effect' && (
+                  <p className="mt-1 text-[var(--muted-foreground)]">
+                    {t('approval.effectType')}: <span className="mono">{view.action}</span>
+                  </p>
+                )}
               </div>
 
-              <p className="leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.summary}</p>
+              {kind === 'step' && view.step ? (
+                <StepDetails step={view.step} />
+              ) : (
+                <p className="leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.summary}</p>
+              )}
 
-              <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
-                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">
-                  Cần làm tiếp
-                </p>
-                <p className="text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.requested_followup}</p>
-              </div>
+              {kind !== 'step' && payload.requested_followup && payload.requested_followup !== payload.summary && (
+                <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">
+                    Cần làm tiếp
+                  </p>
+                  <p className="text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.requested_followup}</p>
+                </div>
+              )}
+
+              {kind !== 'step' && (view.candidates ?? []).length > 0 && (
+                <Candidates candidates={view.candidates ?? []} recipient={view.recipient_ref} />
+              )}
 
               {(observations.length > 0 || hypotheses.length > 0 || limitations.length > 0) && (
                 <Disclosure label="Xem phân tích chi tiết">
@@ -393,7 +519,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                     riêng bên dưới.
                   </p>
 
-                  {receipt.choice === 'approve' && (
+                  {receipt.choice === 'approve' && (view.kind ?? 'effect') === 'effect' && (
                     <div className="p-3 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] space-y-1.5">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
                         Trạng thái chuyển việc (handoff)

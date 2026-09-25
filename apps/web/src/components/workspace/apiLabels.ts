@@ -99,16 +99,17 @@ export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   failed: 'blocked',
 };
 
-/** Trạng thái request trong queue (backend: queued/active/finished/cancelled, tập cuối chưa chốt). */
+/** Trạng thái request trong queue (backend: queued/active/finished/cancelled/failed). */
 export function requestStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     queued: 'Đã xếp hàng',
     active: 'Đang xử lý',
     finished: 'Đã xử lý xong',
     cancelled: 'Đã hủy',
+    failed: 'Không hoàn tất',
   };
   return labels[status] ?? status;
 }
 
-export const TERMINAL_REQUEST_STATUSES = ['finished', 'cancelled'];
+export const TERMINAL_REQUEST_STATUSES = ['finished', 'cancelled', 'failed'];
 export const TERMINAL_RUN_STATUSES: RunStatus[] = ['succeeded', 'failed', 'cancelled'];

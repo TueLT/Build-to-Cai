@@ -7,12 +7,14 @@ import type {
   ConversationView as ConversationResource,
   RequestView,
   RunView,
+  TaskView,
 } from '../../api/client';
+import type { AgentOption } from '../../api/useDirectory';
+import { useRefDisplay } from './identityDisplay';
 import { MessageSources } from './MessageSources';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
-import { TARGET_AGENTS } from '../../api/identities';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
@@ -63,6 +65,50 @@ interface ConversationViewProps {
   loadSkills?: LoadSkills;
   /** Ghi đè chiều cao khung (trang có thêm thanh điều khiển phía trên). */
   heightClassName?: string;
+  /** Agent đích chọn được khi mở hội thoại mới (GET /agents). */
+  agentOptions?: AgentOption[];
+  /** Task viewer được xem: hiện việc giao cho người trong khối hoạt động. */
+  tasks?: TaskView[];
+  onOpenTask?: (task: TaskView) => void;
+}
+
+/** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
+function RequestNotices({ requests }: { requests: RequestView[] }) {
+  const { t } = useTranslation();
+  const notices = requests.flatMap((request): { id: string; text: string; tone: 'red' | 'amber' }[] => {
+    if (request.status === 'failed') {
+      const code = request.failure_code ?? 'unknown';
+      const text = code === 'attempts_exhausted' || code === 'approval_expired'
+        ? t(`conversation.requestFailed.${code}`)
+        : t('conversation.requestFailed.other', { code });
+      return [{ id: request.request_id, text, tone: 'red' }];
+    }
+    if (request.next_attempt_at && !['finished', 'cancelled'].includes(request.status)) {
+      const time = new Date(request.next_attempt_at);
+      const label = Number.isNaN(time.getTime()) ? request.next_attempt_at : time.toLocaleTimeString();
+      return [{ id: request.request_id, text: t('conversation.retryAt', { time: label }), tone: 'amber' }];
+    }
+    return [];
+  });
+  if (!notices.length) return null;
+  return (
+    <div className="space-y-2">
+      {notices.map((notice) => (
+        <div
+          key={notice.id}
+          role={notice.tone === 'red' ? 'alert' : 'status'}
+          className={`flex items-start gap-2 rounded-lg border p-3 text-xs ${
+            notice.tone === 'red'
+              ? 'border-[var(--red)]/30 text-[var(--red)]'
+              : 'border-[var(--amber)]/30 bg-[var(--amber-soft)] text-[var(--foreground)]'
+          }`}
+        >
+          <MorphIcon icon={AlertCircle} size={14} className="mt-0.5 flex-none" />
+          <span>{notice.text}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const starterCards = [
@@ -134,8 +180,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   currentPersona,
   loadSkills,
   heightClassName = 'h-[calc(100vh-var(--topbar-height)-1.5rem)]',
+  agentOptions = [],
+  tasks = [],
+  onOpenTask,
 }) => {
   const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
   const [inputValue, setInputValue] = useState('');
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const composerMenuRef = useRef<HTMLDivElement>(null);
@@ -211,6 +261,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       messageByRunId={messageByRunId}
       devUser={currentPersona.id}
       onOpenApproval={onOpenApproval}
+      tasks={tasks}
+      onOpenTask={onOpenTask}
     />
   );
   const hasActiveRootRun = requests.some((request) =>
@@ -311,7 +363,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
-  const agentOptions = TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }));
+  const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
 
   return (
     <div className={`relative mx-auto flex ${heightClassName} gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
@@ -340,6 +392,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               <CaiMascot color="blue" anim="wave" scale={3} />
             </div>
             <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">Chưa có hội thoại</h3>
+            {!conversation && agentOptions.length > 0 && (
+              <div className="mt-4 w-full max-w-xs text-left">
+                <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Agent đích</span>
+                <Dropdown
+                  aria-label="Agent đích"
+                  width="full"
+                  showCheckmark
+                  value={targetAgentId}
+                  onChange={onChangeTargetAgent}
+                  options={agentOptions.map((agent) => ({ value: agent.agent_id, label: agent.name, sublabel: agent.agent_id }))}
+                />
+              </div>
+            )}
 
             <div className="mt-6 grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {starterCards.map((card) => (
@@ -380,7 +445,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 <React.Fragment key={message.message_id}>
                 <article
                   className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
-                  aria-label={`Tin nhắn từ ${message.author_ref}`}
+                  aria-label={`Tin nhắn từ ${refDisplay(message.author_ref).label}`}
                 >
                   {isOwnMessage ? (
                     <div className="max-w-[76%] py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
@@ -392,8 +457,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                         AI
                       </div>
                       <div className="min-w-0 flex-1 pt-1">
-                        <div className="mb-1 text-xs font-semibold text-[var(--foreground)]">
-                          {message.author_ref}
+                        <div className="mb-1 text-xs font-semibold text-[var(--foreground)]" title={message.author_ref}>
+                          {refDisplay(message.author_ref).label}
                         </div>
                         {isConclusion ? (
                           <div>
@@ -443,6 +508,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               .filter((run): run is RunView => !!run)
               .map(renderActivity)}
 
+            <RequestNotices requests={requests} />
             {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
             {polling && !hasActiveRootRun && (
               <div className="flex items-start gap-3">
@@ -481,6 +547,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
             </span>
           </div>
+          {investigateGate && !replyPending && (
+            <div className="mx-auto mt-2 flex max-w-3xl gap-2" role="group" aria-label="Trả lời nhanh">
+              <button type="button" className="btn primary !h-7 text-xs" disabled={sending}
+                onClick={() => onReply(inputWait!, t('conversation.investigateYes'))}>
+                {t('conversation.investigateYes')}
+              </button>
+              <button type="button" className="btn ghost !h-7 text-xs" disabled={sending}
+                onClick={() => onReply(inputWait!, t('conversation.investigateNo'))}>
+                {t('conversation.investigateNo')}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

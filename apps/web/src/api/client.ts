@@ -111,6 +111,13 @@ export function isApiError(value: unknown): value is ApiError {
 
 /** Nhãn tiếng Việt cho lỗi; ưu tiên phân loại theo status vì enum `code` chưa được chốt. */
 export function describeApiError(error: ApiError): string {
+  // Code có nghĩa riêng cho người dùng; còn lại phân loại theo status.
+  if (error.code === 'demo_configuration_only') {
+    return 'Môi trường này không cho sửa cấu hình agent (chỉ bật ở local/test/demo).';
+  }
+  if (error.code === 'template_not_configured') {
+    return 'Tổ chức chưa có Template hiện hành. Cần seed Template trước khi dùng.';
+  }
   switch (error.kind) {
     case 'network':
       return 'Không gọi được API (mất kết nối hoặc API chưa chạy).';
@@ -225,13 +232,17 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
 /** Giữ hành vi danh sách hiện tại khi BE đã giới hạn từng trang.
  * UI phân trang riêng có thể gọi request từng page trong task tiếp theo.
  */
-async function listAllPages<T>(path: string, options: CallOptions): Promise<{ items: T[]; next_cursor: null }> {
+async function listAllPages<T>(
+  path: string,
+  options: CallOptions,
+  filters: Record<string, string | undefined> = {}
+): Promise<{ items: T[]; next_cursor: null }> {
   const items: T[] = [];
   const visited = new Set<string>();
   let cursor: string | undefined;
   do {
     const page = await request<{ items: T[]; next_cursor?: string | null }>(path, {
-      ...options, query: { cursor },
+      ...options, query: { ...filters, cursor },
     });
     items.push(...page.items);
     cursor = page.next_cursor ?? undefined;
@@ -385,9 +396,40 @@ export function getSourceContent(sourceId: string, expectedHash: string, options
 }
 
 
+// --- Human task (Spec 009 §3) ---
+export type SubmitTaskResultCommand = Schemas['SubmitTaskResultCommand'];
+export type TaskResultReceipt = Schemas['TaskResultReceipt'];
+export type HumanTaskResultView = Schemas['HumanTaskResultView'];
+export function submitTaskResult(taskId: string, body: SubmitTaskResultCommand, options: CallOptions): Promise<TaskResultReceipt> {
+  return request(`/tasks/${encodeURIComponent(taskId)}/result`, { ...options, method: 'POST', body });
+}
+export function cancelTask(taskId: string, body: Schemas['CancelTaskCommand'], options: CallOptions): Promise<TaskResultReceipt> {
+  return request(`/tasks/${encodeURIComponent(taskId)}/cancel`, { ...options, method: 'POST', body });
+}
+
+// --- Member / Template (Spec 009 §2, §10) ---
+export type MemberView = Schemas['MemberView'];
+export type MemberPage = Schemas['MemberPage'];
+export type TemplateSummaryView = Schemas['TemplateSummaryView'];
+export type StepApprovalView = Schemas['StepApprovalView'];
+export type SkillOption = Schemas['SkillOption'];
+/** Danh bạ org (mọi trang); lọc kind/role do API làm. */
+export function listMembers(options: CallOptions & { kind?: 'user' | 'agent'; role?: string }): Promise<MemberPage> {
+  const { kind, role, ...rest } = options;
+  return listAllPages<MemberView>('/members', rest, { kind, role });
+}
+export function getMember(memberId: string, options: CallOptions): Promise<MemberView> {
+  return request(`/members/${encodeURIComponent(memberId)}`, options);
+}
+export function getCurrentTemplate(options: CallOptions): Promise<TemplateSummaryView> {
+  return request('/templates/current', options);
+}
+
 export type AgentSummary = Schemas['AgentSummary'];
 export type AgentConfigurationView = Schemas['AgentConfigurationView'];
 export type CreateConfigurationRevisionCommand = Schemas['CreateConfigurationRevisionCommand'];
 export const listAgents = (options: CallOptions, cursor?: string) => request<Schemas['AgentPage']>('/agents', { ...options, query: { cursor } });
+/** Mọi agent của Template hiện hành (GET /agents, mọi trang). */
+export const listAllAgents = (options: CallOptions) => listAllPages<AgentSummary>('/agents', options);
 export const getAgentConfiguration = (id: string, options: CallOptions) => request<AgentConfigurationView>(`/agents/${encodeURIComponent(id)}/configuration`, options);
 export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });

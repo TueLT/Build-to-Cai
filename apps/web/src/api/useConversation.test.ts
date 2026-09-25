@@ -1,0 +1,77 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useConversation } from './useConversation';
+import { errorResponse, jsonResponse, stubFetch } from '../test/apiStub';
+
+const CONVERSATION = { conversation_id: 'conv-1', target_agent_id: 'sample-orchestrator', created_at: '2026-09-25T00:00:00Z', version: 1 };
+const MESSAGE = { message_id: 'msg-1', conversation_id: 'conv-1', author_ref: 'user-sample-manager', text: 'Xin chào',
+  created_at: '2026-09-25T00:00:00Z', sequence: 1, source_refs: [], request_id: 'req-1', run_id: null };
+const REQUEST = { request_id: 'req-1', conversation_id: 'conv-1', requester_id: 'user-sample-manager', status: 'finished',
+  target_agent_id: 'sample-orchestrator', enqueue_sequence: 1, version: 2, run_id: null };
+
+function stubConversation() {
+  const state = { mode: 'ok' as 'ok' | 'unavailable' | 'network' | 'forbidden' };
+  stubFetch((url) => {
+    if (state.mode === 'unavailable') return errorResponse(503, 'unavailable', 'DB tạm không sẵn sàng');
+    if (state.mode === 'forbidden') return errorResponse(403, 'forbidden', 'Không đủ quyền');
+    if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+    if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+    return undefined;
+  });
+  return state;
+}
+
+function setup() {
+  const state = stubConversation();
+  const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+  act(() => hook.result.current.openConversation(CONVERSATION));
+  return { state, hook };
+}
+
+describe('useConversation', () => {
+  it('lỗi tạm thời (5xx) giữ nguyên history/request đã đọc, chỉ báo lỗi', async () => {
+    const { state, hook } = setup();
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    state.mode = 'unavailable';
+    act(() => hook.result.current.startPolling());
+    await waitFor(() => expect(hook.result.current.error?.status).toBe(503));
+    expect(hook.result.current.history.map((item) => item.message_id)).toEqual(['msg-1']);
+    expect(hook.result.current.requests.map((item) => item.request_id)).toEqual(['req-1']);
+
+    // Hết lỗi: đọc lại thành công và xóa lỗi.
+    state.mode = 'ok';
+    act(() => hook.result.current.startPolling());
+    await waitFor(() => expect(hook.result.current.error).toBeNull());
+    expect(hook.result.current.history).toHaveLength(1);
+  });
+
+  it('lỗi mạng cũng không xóa nội dung', async () => {
+    const { hook } = setup();
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    act(() => hook.result.current.startPolling());
+    await waitFor(() => expect(hook.result.current.error?.kind).toBe('network'));
+    expect(hook.result.current.history).toHaveLength(1);
+  });
+
+  it('403/404 (quyền bị thu hồi) bỏ nội dung đang giữ', async () => {
+    const { state, hook } = setup();
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    state.mode = 'forbidden';
+    act(() => hook.result.current.startPolling());
+    await waitFor(() => expect(hook.result.current.error?.status).toBe(403));
+    expect(hook.result.current.history).toEqual([]);
+    expect(hook.result.current.requests).toEqual([]);
+  });
+
+  it('agent đích mặc định lấy từ danh sách agent khi có; không có agent thì không gửi', async () => {
+    stubConversation();
+    const hook = renderHook(({ agent }) => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }, agent),
+      { initialProps: { agent: '' } });
+    expect(hook.result.current.targetAgentId).toBe('');
+    await act(() => hook.result.current.sendMessage('Xin chào'));
+    expect(hook.result.current.error?.code).toBe('no_target_agent');
+    hook.rerender({ agent: 'sample-orchestrator' });
+    await waitFor(() => expect(hook.result.current.targetAgentId).toBe('sample-orchestrator'));
+  });
+});

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError, getAgentConfiguration, listAgents, saveAgentConfiguration,
   type AgentConfigurationView, type AgentSummary, type CreateConfigurationRevisionCommand } from '../../api/client';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
@@ -15,9 +16,27 @@ function command(view: AgentConfigurationView): CreateConfigurationRevisionComma
     skill_ids: [...view.skill_ids], tool_ids: [...view.tool_ids] };
 }
 
-export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgent: (id: string) => void }) {
+/** Lỗi đọc cấu hình: 403 thường (thiếu agent.read) và `demo_configuration_only` nói rõ lý do. */
+function ConfigurationError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+  const { t } = useTranslation();
+  if (error.kind === 'forbidden' && error.code !== 'demo_configuration_only') {
+    return <p role="alert" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-sm">{t('agents.forbidden')}</p>;
+  }
+  return <ApiErrorBanner error={error} onRetry={onRetry} />;
+}
+
+export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved }: {
+  devUser: string;
+  onTryAgent: (id: string) => void;
+  /** Agent được chọn sẵn (mở từ Inspector). */
+  initialAgentId?: string | null;
+  /** Sau khi lưu: cho phần còn lại của workspace đọc lại tên/danh sách agent. */
+  onSaved?: () => void;
+}) {
+  const { t } = useTranslation();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialAgentId);
+  useEffect(() => { if (initialAgentId) setSelected(initialAgentId); }, [initialAgentId]);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -50,8 +69,8 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
     { role: 'coordinator', heading: 'Coordinator' },
     { role: 'specialist', heading: 'Specialist' },
   ];
-  return <section className="space-y-5" aria-label="Cấu hình agent">
-    <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">Cấu hình agent</h1>
+  return <section className="space-y-5" aria-label={t('agents.title')}>
+    <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">{t('agents.title')}</h1>
     {loading && <ApiLoading label="Đang tải agent…" />}
     {error && <ApiErrorBanner error={error} onRetry={() => setAttempt(v => v + 1)} />}
     {!loading && !error && !agents.length && <p>Chưa có agent được cấu hình trong môi trường này.</p>}
@@ -79,7 +98,7 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
         })}
       </aside>
       {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
-        agents={agents} onDirtyChange={setDirty} onSaved={() => setAttempt(v => v + 1)} onTryAgent={onTryAgent} />}
+        agents={agents} onDirtyChange={setDirty} onSaved={() => { setAttempt(v => v + 1); onSaved?.(); }} onTryAgent={onTryAgent} />}
     </div>}
     <Modal isOpen={pendingAgentId !== null} onClose={() => setPendingAgentId(null)} size="sm"
       title="Bỏ thay đổi chưa lưu?"
@@ -95,6 +114,7 @@ export function AgentsView({ devUser, onTryAgent }: { devUser: string; onTryAgen
 function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyChange }: {
   agentId: string; devUser: string; agents: AgentSummary[]; onDirtyChange: (dirty: boolean) => void; onSaved: () => void; onTryAgent: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   const [view, setView] = useState<AgentConfigurationView | null>(null);
   const [draft, setDraft] = useState<CreateConfigurationRevisionCommand | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -135,14 +155,19 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
-  const toggles = (field: 'skill_ids' | 'tool_ids', options: { id: string; name: string }[]) =>
+  const toggles = (field: 'skill_ids' | 'tool_ids', options: { id: string; name: string; description?: string }[], empty = 'Catalog chưa có mục nào.') =>
     options.length ? options.map(option => <label key={option.id} className="flex items-start gap-2 text-sm py-1">
       <input type="checkbox" className="mt-1" checked={draft![field].includes(option.id)} onChange={e => set(field,
         e.target.checked ? [...draft![field], option.id] : draft![field].filter(id => id !== option.id))} />
-      <span className="break-words">{option.name}</span></label>) : <p className="text-sm text-[var(--muted-foreground)]">Catalog chưa có mục nào.</p>;
+      <span className="min-w-0 break-words"><span className="block">{option.name}{option.name !== option.id && <span className="ml-1 font-mono text-xs text-[var(--muted-foreground)]">/{option.id}</span>}</span>
+        {option.description && <span className="block text-xs text-[var(--muted-foreground)]">{option.description}</span>}</span></label>) : <p className="text-sm text-[var(--muted-foreground)]">{empty}</p>;
+  // Skill chọn trong catalog của Template (skill_options: id, tên, khi nào dùng); thiếu options thì dùng id.
+  const skillOptions = view ? (view.skill_options?.length
+    ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
+    : view.skill_catalog.map(id => ({ id, name: id }))) : [];
   return <div className="min-w-0 space-y-3">
     {loading && <ApiLoading label="Đang tải cấu hình…" />}
-    {error && <ApiErrorBanner error={error} onRetry={() => setAttempt(v => v + 1)} />}
+    {error && <ConfigurationError error={error} onRetry={() => setAttempt(v => v + 1)} />}
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {!loading && draft && view && <form onSubmit={save} className="space-y-5" aria-label="Sửa cấu hình agent">
       <div className="flex items-center justify-between gap-3 flex-wrap"><h2 className="text-lg font-semibold">{view.name}</h2>
@@ -175,7 +200,9 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         </fieldset>
         <div className="grid gap-4 md:grid-cols-2">
           <fieldset><legend className="font-semibold text-sm mb-2">Tools</legend>{toggles('tool_ids', view.tool_catalog.map(id => ({ id, name: id })))}</fieldset>
-          <fieldset><legend className="font-semibold text-sm mb-2">Skills</legend>{toggles('skill_ids', view.skill_catalog.map(id => ({ id, name: id })))}</fieldset>
+          <fieldset aria-label={t('agents.skills')}><legend className="font-semibold text-sm">{t('agents.skills')}</legend>
+            <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('agents.skillsHint')}</p>
+            {toggles('skill_ids', skillOptions, t('agents.noSkills'))}</fieldset>
         </div>
       </fieldset>
       <div className="flex gap-2 flex-wrap border-t border-[var(--border)] pt-4">

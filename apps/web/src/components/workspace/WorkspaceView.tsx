@@ -1,100 +1,81 @@
-import React, { useEffect, useState } from 'react';
-import { ApiError, TaskView } from '../../api/client';
-import { MultiAgentArchitectureDiagram } from './MultiAgentArchitectureDiagram';
-import { AnalyticsChartWidget } from './AnalyticsChartWidget';
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  ApiError, getApproval, type ApprovalView, type ConversationView, type NotificationView, type TaskView,
+} from '../../api/client';
+import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
 import { MorphIcon } from '../common/MorphIcon';
-import { ArrowRight, Send, MessageSquare, CheckCircle2, ChevronRight } from 'lucide';
+import { ArrowRight, Send, MessageSquare, ShieldCheck } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { RefName, useRefDisplay } from './identityDisplay';
+import { AssigneeKindBadge } from './TasksView';
 
-// Widget số liệu là mock, chưa nối analytics thật: chỉ hiện khi câu hỏi có vẻ liên quan số liệu,
-// tránh gây hiểu nhầm là biểu đồ luôn phản ánh nội dung đang hỏi.
-const DATA_QUERY_KEYWORDS = [
-  'số liệu', 'doanh số', 'doanh thu', 'chỉ số', 'thống kê', 'biểu đồ',
-  'báo cáo', 'phân tích', 'kpi', 'metric', 'dashboard', 'revenue',
-  'sales', 'analytics', 'report', 'chart',
-];
+const OPEN_STATUSES: TaskView['status'][] = ['open', 'in_progress', 'waiting'];
+const MAX_APPROVAL_LOOKUPS = 10;
 
-function isDataQuery(text: string): boolean {
-  const normalized = text.trim().toLowerCase();
-  if (!normalized) return false;
-  return DATA_QUERY_KEYWORDS.some((keyword) => normalized.includes(keyword));
+/** Việc mở của tôi: được giao cho tôi hoặc do tôi yêu cầu, chưa kết thúc. */
+export function myOpenTasks(tasks: TaskView[], devUser: string): TaskView[] {
+  return tasks.filter((task) => OPEN_STATUSES.includes(task.status) &&
+    (task.assignee_ref === devUser || task.requester_ref === devUser));
 }
 
-// Xoay vòng khi không có task nào cần xử lý — mời giao việc mới thay vì để trạng thái trống tĩnh.
-const EMPTY_TASKS_CTAS = [
-  'Bạn muốn giao việc gì tiếp theo?',
-  'Đội agent đang sẵn sàng nhận việc mới.',
-  'Gõ một yêu cầu, để agent lo phần còn lại.',
-  'Có báo cáo cần tổng hợp? Giao ngay cho agent.',
-  'Nghĩ ra việc thú vị nào đó cho đội ngũ hôm nay?',
-];
-const EMPTY_TASKS_CTA_INTERVAL_MS = 7000;
-
-function EmptyTasksCta() {
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-
-  useEffect(() => {
-    if (paused) return;
-    const id = setInterval(
-      () => setIndex((i) => (i + 1) % EMPTY_TASKS_CTAS.length),
-      EMPTY_TASKS_CTA_INTERVAL_MS
-    );
-    return () => clearInterval(id);
-  }, [paused]);
-
-  return (
-    <p
-      key={index}
-      tabIndex={0}
-      role="status"
-      aria-live="polite"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
-      style={{ fontFamily: '"Times New Roman", Times, serif' }}
-      className="cta-fade-in text-xl sm:text-2xl text-[var(--muted-foreground)] whitespace-nowrap outline-none rounded"
-    >
-      "{EMPTY_TASKS_CTAS[index]}"
-    </p>
-  );
+/**
+ * Phê duyệt đang chờ: proposal từ notification `approval.requested`, đọc lại bằng GET /approvals/{id}
+ * để chỉ giữ phiếu còn `pending` và chưa hết hạn (notification đã đọc không có nghĩa là đã duyệt).
+ */
+async function loadPendingApprovals(notifications: NotificationView[], devUser: string, signal: AbortSignal): Promise<ApprovalView[]> {
+  const ids = [...new Set(notifications.filter((item) => item.kind === 'approval.requested').map((item) => item.target_ref))]
+    .slice(0, MAX_APPROVAL_LOOKUPS);
+  const views = await Promise.all(ids.map((id) => getApproval(id, { devUser, signal }).catch((cause: unknown) => {
+    if (cause instanceof ApiError && ['forbidden', 'not_found'].includes(cause.kind)) return null;
+    throw cause;
+  })));
+  const now = Date.now();
+  return views.filter((view): view is ApprovalView =>
+    view !== null && view.status === 'pending' && new Date(view.expires_at).getTime() > now);
 }
 
 interface WorkspaceViewProps {
-  /** Task thật từ GET /api/v1/tasks. */
+  devUser: string;
   tasks: TaskView[];
   tasksLoading: boolean;
   tasksError: ApiError | null;
   onReloadTasks: () => void;
-  selectedAgentId: string | null;
-  theme?: 'light' | 'dark';
+  notifications: NotificationView[];
+  conversations: ConversationView[];
+  conversationsLoading: boolean;
   sending: boolean;
-  onSelectAgent: (id: string) => void;
   onSelectTask: (task: TaskView) => void;
   onViewAllTasks: () => void;
+  onOpenApproval: (proposalId: string) => void;
+  onOpenConversation: (conversation: ConversationView) => void;
   onAssignWork: (prompt: string) => void;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
-  tasks,
-  tasksLoading,
-  tasksError,
-  onReloadTasks,
-  selectedAgentId,
-  theme,
-  sending,
-  onSelectAgent,
-  onSelectTask,
-  onViewAllTasks,
-  onAssignWork,
-}) => {
-  const [promptText, setPromptText] = useState('');
+function SectionHeader({ title, action }: { title: string; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between px-1">
+      <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">{title}</h2>
+      {action}
+    </div>
+  );
+}
 
-  // "Cần xử lý" theo contract: task chưa ai nhận (open) hoặc đang chờ người/quyền (waiting).
-  const pendingTasks = tasks.filter((task) => task.status === 'open' || task.status === 'waiting');
+/** Trang Không gian làm việc (Spec 011 §2.1): việc mở, phê duyệt đang chờ, hội thoại gần đây. */
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
+  devUser, tasks, tasksLoading, tasksError, onReloadTasks, notifications, conversations, conversationsLoading,
+  sending, onSelectTask, onViewAllTasks, onOpenApproval, onOpenConversation, onAssignWork,
+}) => {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const [promptText, setPromptText] = useState('');
+  const openTasks = myOpenTasks(tasks, devUser);
+  const approvalKey = notifications.filter((item) => item.kind === 'approval.requested')
+    .map((item) => `${item.notification_id}:${item.read_at ?? ''}`).join('|');
+  const approvals = useApiResource((signal) => loadPendingApprovals(notifications, devUser, signal), [devUser, approvalKey]);
+  const recent = conversations.slice(0, 5);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -104,116 +85,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   };
 
   return (
-    <div className="w-full h-full relative overflow-y-auto bg-[var(--background)] flex flex-col items-center justify-start p-3 sm:p-6 select-none space-y-6 pb-28">
-      <div className="w-full max-w-5xl flex flex-col items-center space-y-2">
-        <div className="w-full">
-          <MultiAgentArchitectureDiagram
-            onSelectAgent={onSelectAgent}
-            selectedAgentId={selectedAgentId}
-            theme={theme}
-          />
-        </div>
-      </div>
-
-      <div className="w-full max-w-5xl flex flex-col space-y-3">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase flex items-center gap-2">
-              <span>Nhiệm vụ</span>
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={onViewAllTasks}
-            className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1 transition-colors"
-          >
-            <span>Xem tất cả</span>
-            <MorphIcon icon={ArrowRight} size={13} />
-          </button>
-        </div>
-
-        {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
-        {tasksLoading && <ApiLoading label="Đang tải task từ API…" />}
-
-        {!tasksLoading && !tasksError && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {pendingTasks.length > 0 ? (
-              pendingTasks.map((task) => (
-                <div
-                  key={task.task_id}
-                  className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`status ${TASK_STATUS_TONE[task.status]}`}>
-                      <span className="dot" />
-                      <span>{TASK_STATUS_LABEL[task.status]}</span>
-                    </span>
-                    <span className="text-[11px] text-[var(--muted-foreground)] mono">
-                      v{task.version}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <h3
-                      onClick={() => onSelectTask(task)}
-                      className="text-sm font-semibold text-[var(--foreground)] hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors leading-snug line-clamp-2"
-                    >
-                      {task.objective}
-                    </h3>
-                    <p className="text-[11px] text-[var(--muted-foreground)] mono">{task.task_id}</p>
-                  </div>
-
-                  <div className="pt-2.5 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--muted-foreground)] truncate">
-                      Người nhận: <span className="mono">{task.assignee_ref}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTask(task)}
-                      className="btn ghost !h-7 !px-2.5 text-xs inline-flex items-center gap-1"
-                    >
-                      <span>Chi tiết</span>
-                      <MorphIcon icon={ChevronRight} size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="col-span-full rounded-xl border border-slate-200 dark:border-zinc-800 bg-[var(--card)] p-6 text-center flex flex-col items-center justify-center space-y-1.5">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  <MorphIcon icon={CheckCircle2} size={20} />
-                </div>
-                <strong className="text-sm font-semibold text-[var(--foreground)]">
-                  Không có công việc cần xử lý.
-                </strong>
-                <EmptyTasksCta />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Widget số liệu: giữ nguyên giao diện mockup, chưa có route analytics nên dữ liệu là mô phỏng. */}
-      {isDataQuery(promptText) && (
-        <div className="w-full max-w-5xl flex flex-col space-y-2">
-          <div className="flex items-center gap-2 px-1">
-            <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">
-              Biểu đồ số liệu
-            </h2>
-          </div>
-          <AnalyticsChartWidget theme={theme} />
-        </div>
-      )}
-
-      <div className="w-full max-w-5xl flex flex-col space-y-2.5 pt-1">
+    <div className="w-full h-full overflow-y-auto bg-[var(--background)] flex flex-col items-center p-3 sm:p-6 space-y-6 pb-28">
+      <div className="w-full max-w-5xl">
         <ChatComposer
           id="workspace-chat-prompt"
           value={promptText}
           onChange={setPromptText}
           onSubmit={handleSubmit}
-          ariaLabel="Nội dung giao việc"
-          placeholder="Nhập yêu cầu…"
+          ariaLabel={t('workspace.composerLabel')}
+          placeholder={t('workspace.composerPlaceholder')}
           leading={
             <span className="flex h-8 w-8 flex-none items-center justify-center text-[var(--muted-foreground)]">
               <MorphIcon icon={MessageSquare} size={16} />
@@ -223,8 +103,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             <button
               type="submit"
               disabled={!promptText.trim() || sending}
-              aria-label={sending ? 'Đang gửi…' : 'Giao việc'}
-              title={sending ? 'Đang gửi…' : 'Giao việc'}
+              aria-label={t('workspace.send')}
+              title={t('workspace.send')}
               className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <MorphIcon icon={Send} size={16} />
@@ -232,6 +112,82 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           }
         />
       </div>
+
+      <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.pendingApprovals')}>
+        <SectionHeader title={t('workspace.pendingApprovals')} />
+        {approvals.error && <ApiErrorBanner error={approvals.error} onRetry={approvals.reload} />}
+        {approvals.loading && !approvals.data && <ApiLoading />}
+        {approvals.data && (approvals.data.length ? (
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {approvals.data.map((view) => (
+              <li key={view.proposal_id} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-2">
+                <div className="flex items-center gap-2">
+                  <MorphIcon icon={ShieldCheck} size={14} className="text-[var(--amber)]" />
+                  <span className="badge purple">{t(`approval.kind.${view.kind ?? 'effect'}`)}</span>
+                </div>
+                <p className="text-sm font-semibold leading-snug line-clamp-2">
+                  {String((view.canonical_payload as { title?: unknown }).title ?? view.action)}
+                </p>
+                <p className="text-xs text-[var(--muted-foreground)]">{refDisplay(view.recipient_ref).label}</p>
+                <button type="button" className="btn primary !h-7 text-xs" onClick={() => onOpenApproval(view.proposal_id)}>
+                  {t('workspace.openApproval')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.noApprovals')}</p>)}
+      </section>
+
+      <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.myOpenTasks')}>
+        <SectionHeader title={t('workspace.myOpenTasks')} action={
+          <button type="button" onClick={onViewAllTasks} className="text-xs font-medium text-[var(--blue)] flex items-center gap-1">
+            <span>{t('common.viewAll')}</span>
+            <MorphIcon icon={ArrowRight} size={13} />
+          </button>
+        } />
+        {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
+        {tasksLoading && <ApiLoading label={t('tasks.loading')} />}
+        {!tasksLoading && !tasksError && (openTasks.length ? (
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {openTasks.map((task) => (
+              <li key={task.task_id}>
+                <button type="button" onClick={() => onSelectTask(task)}
+                  className="w-full text-left rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-2 hover:border-[var(--blue)] transition-colors">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
+                    <span className="badge">{t(task.assignee_ref === devUser ? 'workspace.assignedToMe' : 'workspace.requestedByMe')}</span>
+                  </span>
+                  <span className="block text-sm font-semibold leading-snug line-clamp-2">{task.objective}</span>
+                  <span className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                    <RefName refId={task.assignee_ref} />
+                    <AssigneeKindBadge kind={task.assignee_kind} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.noOpenTasks')}</p>)}
+      </section>
+
+      <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.recentConversations')}>
+        <SectionHeader title={t('workspace.recentConversations')} />
+        {conversationsLoading && !conversations.length && <ApiLoading />}
+        {!conversationsLoading && !recent.length && <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.noConversations')}</p>}
+        {recent.length > 0 && (
+          <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--card)]">
+            {recent.map((item) => (
+              <li key={item.conversation_id}>
+                <button type="button" onClick={() => onOpenConversation(item)}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-xs hover:bg-[var(--secondary)]/60">
+                  <MorphIcon icon={MessageSquare} size={14} className="text-[var(--muted-foreground)]" />
+                  <span className="flex-1 font-medium">{refDisplay(item.target_agent_id).label}</span>
+                  <span className="mono text-[var(--muted-foreground)]">{new Date(item.created_at).toLocaleString()}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 };

@@ -114,7 +114,7 @@ npm run template:seed-samples   # org-sample + org-sample-b
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
 npm run dev:worker              # terminal 2
-npm run dev:web                 # terminal 3 (FE còn persona GSM cũ)
+npm run dev:web                 # terminal 3 (đăng nhập bằng người mẫu của people file)
 ```
 
 Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orchestrator`, `user-b-desk-head` → `desk-orchestrator`); ví dụ đầy đủ trong [development.md](../development.md). DB local có dữ liệu trước Spec 009 thì reset, không backfill.
@@ -148,7 +148,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 ## 9. Giới hạn đã biết
 
-- **FE chưa nối:** màn đăng nhập/persona, `RoutinePanel` và một số chữ vẫn dùng ID/câu của GSM v0; E2E Playwright chưa pass với Template mẫu. FE chỉ được giữ build/test pass cho tới khi có mockup UI.
+- **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright cho ba flow Spec 011 §5 chưa viết lại (phần 2), `tests/e2e` hiện tại còn persona GSM cũ.
 - Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6), E2E cập nhật.
 - Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang (kể cả duyệt một bước, §12); effect đã áp dụng vẫn idempotent theo `effect_key`. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
@@ -233,3 +233,22 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 ### Test
 
 `tests/unit/test_step_approval.py` (graph + orchestrator: duyệt/từ chối/sửa, chặn làm lại, sàn corpus, không cấp quyền), `tests/integration/test_step_approval_flow.py` (runner + HTTP + PostgreSQL), `test_human_task::test_template_assign_to_role_rule_requires_approval_inside_chain`, `test_routine_followup_runner` (`_sample_b` duyệt truy xuất sổ tay trong luồng end-to-end), `test_template_loader`/`test_template_policy` (cú pháp, validate, biên dịch rule), `test_runtime_config` (`CAI_WORKER_RETRY_BACKOFF_SECONDS`).
+
+## 13. Frontend (Spec 011)
+
+[Spec 011](../specs/011-fe-platform-screens.md) phần 1 (§1–§4); E2E §5 là phần 2. FE không còn màn/dữ liệu mock hay ID GSM (`grep` trên `apps/web/src` chỉ còn `SharePointLocator`/`"sharepoint"` trong `schema.d.ts` sinh từ contract, xem §9).
+
+| Phần | Cài đặt | API |
+| --- | --- | --- |
+| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people.yaml` (kể cả `user-sample-no-role`, `user-b-no-role`), nhóm theo org; `identities.test.ts` đối chiếu với people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
+| Danh bạ dùng chung | `api/useDirectory.ts`: member (tên/avatar mọi `*_ref`) và agent đích; `GET /agents` bị 403 (production) thì lấy agent từ `GET /members?kind=agent` | `GET /members`, `GET /agents` |
+| Không gian làm việc `/` | Việc mở của tôi (được giao + tôi yêu cầu), phê duyệt đang chờ (notification `approval.requested` đọc lại `GET /approvals/{id}`, chỉ giữ `pending` chưa hết hạn), hội thoại gần đây | `/tasks`, `/notifications`, `/approvals/{id}`, `/conversations` |
+| Nhiệm vụ `/tasks` | Lọc *giao cho tôi / tôi yêu cầu / tất cả được xem* (phía FE, API chưa có tham số lọc), loại người nhận, trạng thái; cột Loại theo `assignee_kind`. Inspector: human task "Gửi kết quả" (assignee), "Hủy" (requester), kết quả đã ghi | `/tasks/{id}`, `/tasks/{id}/detail`, `/tasks/{id}/result`, `/tasks/{id}/cancel` |
+| Tác tử `/agents` | Config editor + chọn skill theo `skill_options` (tên, mô tả); 403 thiếu `agent.read` và `demo_configuration_only` báo rõ | `/agents`, `/agents/{id}/configuration`, `/configuration-revisions` |
+| Thành viên `/members` | Danh bạ (lọc kind/role qua API), Sơ đồ (`HierarchyTree` theo `reports_to`; agent không báo cáo cho ai gắn dưới `supervisor_ref`), Template (role, agent, corpus, effect) | `/members`, `/templates/current` |
+| Hội thoại | `ActivityBlock`/`RunStepsPanel` với run thật + human task của cây run (`source_run_id`); menu "/" dùng `skill_options` của skill đang bind; trả lời input wait trong ô chat, cổng điều tra có nút trả lời nhanh; request `failed` hiện theo `failure_code` (`attempts_exhausted`, `approval_expired`), `next_attempt_at` hiện giờ thử lại | `/conversations/...`, `/runs/{id}`, `/runs/{id}/replies` |
+| Approval panel | `kind` (`effect`/`assignment`/`step`), effect type, ứng viên người nhận (khả dụng, người được đề xuất), bước: mô tả/lý do/nguồn/hành động/corpus; approve/reject/revise; chỉ `effect` theo dõi bản ghi chuyển việc | `/approvals/{id}`, `/decisions`, `/effect` |
+| Inspector | Hồ sơ từ `/members/{id}`, cấu hình agent chỉ khi API trả (`agent.read`); Công việc = task thật có `assignee_ref` là member; Routine giữ | `/members/{id}` |
+| Notification | Nhãn theo kind `task.assigned`, `task.cancelled`, `routine.alert`, `request.failed`, `approval.requested`, `access.requested`; mở đích theo kind và đánh dấu đã đọc | `/notifications` |
+
+Đã xóa: Studio, Công cụ & Nguồn tri thức, Cài đặt & Quyền truy cập, `/mock/delegation` (`MockDelegationView`, `data/mockDelegationScenario.ts`), `data/caiWorkspaceData.ts`, `data/mockAnalyticsData.ts`, `data/tagGlossary.ts`, `AnalyticsChartWidget`, `MultiAgentArchitectureDiagram`, mascot SVG node, `MockDataBadge`. Mục "Group chats" ẩn. `recharts` còn trong `package.json` dù không còn dùng (giữ nguyên lockfile). `useConversation` chỉ xóa nội dung khi 401/403/404; lỗi mạng/5xx giữ history/run đã đọc.

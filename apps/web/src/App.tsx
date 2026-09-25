@@ -2,7 +2,6 @@ import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceSt
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { NavPage, PersonaId } from './types/cai-workspace';
-import { mockAgents, mockSources, mockTasks } from './data/caiWorkspaceData';
 import {
   ApiError,
   NotificationView,
@@ -13,8 +12,10 @@ import {
   getAgentConfiguration,
   listNotifications,
   markNotificationRead,
+  type ConversationView as ConversationResource,
 } from './api/client';
 import { DEV_PERSONAS } from './api/identities';
+import { DirectoryContext, defaultTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
 import { useApiResource } from './api/useApiResource';
@@ -25,12 +26,9 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
-import { MockDelegationView } from './components/workspace/MockDelegationView';
 import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
-import { StudioView } from './components/workspace/StudioView';
-import { ToolsView } from './components/workspace/ToolsView';
-import { SettingsView } from './components/workspace/SettingsView';
+import { MembersView } from './components/workspace/MembersView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
@@ -42,11 +40,15 @@ function toApiError(cause: unknown): ApiError {
 // Phải khớp thời gian transition của .inspector-wrap trong styles.css.
 const INSPECTOR_SLIDE_MS = 220;
 
-// Inspector hiển thị chi tiết agent/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'tools', 'settings', 'conversation'];
+// Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation'];
 
-/** Mỗi tab có URL riêng để F5/deep link không rơi về workspace; router chưa chọn ở ADR 006/Q06,
- * đây là phần FE-only (điều hướng client), không đổi API/contract. */
+// Notification trỏ tới conversation (target_ref = conversation_id).
+const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
+// Notification trỏ tới task (target_ref = task_id).
+const TASK_KINDS = ['task.assigned', 'task.cancelled'];
+
+/** Mỗi tab có URL riêng để F5/deep link không rơi về workspace (điều hướng client, không đổi API). */
 function pathForPage(page: NavPage): string {
   if (page === 'workspace') return '/';
   if (page === 'conversation') return '/conversations/new';
@@ -54,17 +56,15 @@ function pathForPage(page: NavPage): string {
 }
 
 function navPageFromPath(pathname: string): NavPage {
-  if (pathname.startsWith('/conversations') || pathname.startsWith('/mock/')) return 'conversation';
+  if (pathname.startsWith('/conversations')) return 'conversation';
   if (pathname.startsWith('/tasks')) return 'tasks';
   if (pathname.startsWith('/agents')) return 'agents';
-  if (pathname.startsWith('/studio')) return 'studio';
-  if (pathname.startsWith('/tools')) return 'tools';
-  if (pathname.startsWith('/settings')) return 'settings';
+  if (pathname.startsWith('/members')) return 'members';
   return 'workspace';
 }
 
 export default function App() {
-  // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chờ T05.
+  // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chưa có.
   const [session, setSession] = useState<PersonaId | null>(() => loadSession());
 
   // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
@@ -112,9 +112,10 @@ function WorkspaceApp({
   const conversationIdParam = location.pathname.startsWith('/conversations/')
     ? decodeURIComponent(location.pathname.slice('/conversations/'.length).split('/')[0] ?? '')
     : null;
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>('master-1');
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
-  const [isInspectorOpen, setIsInspectorOpen] = useState(true);
+  const [agentToConfigure, setAgentToConfigure] = useState<string | null>(null);
+  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   // Drawer sidebar trên mobile (< 768px); không dùng ở desktop — xem `.sidebar-mobile-open` trong styles.css.
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
@@ -128,16 +129,15 @@ function WorkspaceApp({
   // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
   // trượt ra kịp chạy hết thay vì panel biến mất tức thì.
   const isInspectorRelevantPage = !INSPECTOR_IRRELEVANT_PAGES.includes(currentPage);
-  const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage;
+  const hasInspectorContent = Boolean(selectedTask || selectedMemberId);
+  const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
   const rafRef = useRef<number>(0);
   useEffect(() => {
     if (wantInspectorOpen) {
       setIsInspectorMounted(true);
-      // Một rAF là chưa đủ: khi mount và đổi class xảy ra trong cùng lượt cập nhật, trình duyệt
-      // có thể gộp cả hai vào một lần paint và bỏ qua transition. rAF lồng nhau đảm bảo khung
-      // hình "đóng" đã được vẽ trước khi bật class "open".
+      // Hai rAF lồng nhau: khung hình "đóng" phải được vẽ trước khi bật class "open".
       const raf1 = requestAnimationFrame(() => {
         const raf2 = requestAnimationFrame(() => setIsInspectorSlidIn(true));
         rafRef.current = raf2;
@@ -151,9 +151,14 @@ function WorkspaceApp({
   }, [wantInspectorOpen]);
 
   const currentPersona = DEV_PERSONAS[devUser];
-  // Menu "/" trong chat: skill_ids của agent đích, chỉ gọi khi người dùng gõ "/".
+  const directory = useDirectoryResource(devUser);
+  // Menu "/" trong chat: skill đang bind của agent đích (skill_options của cấu hình), chỉ gọi khi gõ "/".
   const loadAgentSkills = useCallback(
-    (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then(config => config.skill_ids),
+    (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then((config) => {
+      const options = config.skill_options ?? [];
+      return config.skill_ids.map((id) => options.find((option) => option.skill_id === id)
+        ?? { skill_id: id, name: id, description: '' });
+    }),
     [devUser]
   );
 
@@ -181,13 +186,11 @@ function WorkspaceApp({
   const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
-  }, { revision: stream.revision, fallback: stream.status === 'fallback' });
+  }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultTargetAgent(directory.agents));
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
-  // Đổi trang thì tự đóng Inspector — panel bên phải không nên "dính" sang tab khác.
-  // Cũng tự đóng drawer sidebar mobile: mọi điều hướng từ Sidebar đều đi qua đây hoặc
-  // goToConversation, nên không cần gắn onClick đóng drawer riêng lẻ trong Sidebar.tsx.
+  // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
     setIsInspectorOpen(false);
     setIsMobileSidebarOpen(false);
@@ -200,7 +203,7 @@ function WorkspaceApp({
     navigate(`/conversations/${conversationId}`);
   }, [navigate]);
 
-  // Đóng drawer sidebar mobile bằng phím Escape, cùng kiểu xử lý với popover thông báo ở Topbar.
+  // Đóng drawer sidebar mobile bằng phím Escape.
   useEffect(() => {
     if (!isMobileSidebarOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -210,8 +213,7 @@ function WorkspaceApp({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isMobileSidebarOpen]);
 
-  // "Giao việc mới" (Tasks tab) và composer workspace: luôn mở chat mới cho lượt giao việc,
-  // không tái dụng hội thoại đang mở; task điều tra do backend sinh khi agent nhận việc (P01.6).
+  // "Giao việc mới" và composer workspace: luôn mở chat mới cho lượt giao việc.
   const handleAssignWork = useCallback(
     (prompt: string) => {
       changePage('conversation');
@@ -261,27 +263,32 @@ function WorkspaceApp({
     }
   }, [currentPage, conversationIdParam, conversation, navigate, openConversationById]);
 
+  const handleSelectTask = useCallback((task: TaskView) => {
+    setSelectedTask(task);
+    setIsInspectorOpen(true);
+  }, []);
+
+  const openTaskById = useCallback(async (taskId: string) => {
+    setNotificationActionError(null);
+    try {
+      const target = tasks.find((task) => task.task_id === taskId) ?? await getTask(taskId, { devUser });
+      changePage('tasks');
+      handleSelectTask(target);
+    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+  }, [tasks, devUser, changePage, handleSelectTask]);
+
   const handleOpenNotificationTarget = useCallback(
-    async (notification: NotificationView) => {
-      if (['routine.alert', 'access.requested'].includes(notification.kind)) {
+    (notification: NotificationView) => {
+      if (!notification.read_at) void handleMarkNotificationRead(notification.notification_id);
+      if (CONVERSATION_KINDS.includes(notification.kind)) {
         goToConversation(notification.target_ref);
-        return;
-      }
-      if (notification.kind.startsWith('approval')) {
+      } else if (notification.kind.startsWith('approval')) {
         setActiveProposalId(notification.target_ref);
-        return;
+      } else if (TASK_KINDS.includes(notification.kind)) {
+        void openTaskById(notification.target_ref);
       }
-      // kind "task.assigned" trỏ tới task_id; mở bảng task để đọc bằng quyền hiện tại.
-      setNotificationActionError(null);
-      try {
-        const target = tasks.find((task) => task.task_id === notification.target_ref)
-          ?? await getTask(notification.target_ref, { devUser });
-        setSelectedTask(target);
-        changePage('tasks');
-        setIsInspectorOpen(true);
-      } catch (cause) { setNotificationActionError(toApiError(cause)); }
     },
-    [tasks, devUser, goToConversation, changePage]
+    [goToConversation, openTaskById, handleMarkNotificationRead]
   );
 
   const toggleTheme = () => {
@@ -296,28 +303,36 @@ function WorkspaceApp({
     }
   };
 
-  const handleSelectAgent = (agentId: string) => {
-    setSelectedAgentId(agentId);
+  const handleSelectMember = useCallback((memberId: string) => {
+    setSelectedMemberId(memberId);
     setSelectedTask(null);
     setIsInspectorOpen(true);
-  };
+  }, []);
 
-  const handleSelectTask = (task: TaskView) => {
-    setSelectedTask(task);
-    setIsInspectorOpen(true);
-  };
+  const openConversation = useCallback((item: ConversationResource) => {
+    chat.openConversation(item);
+    goToConversation(item.conversation_id);
+  }, [chat.openConversation, goToConversation]);
 
-  const activeAgent = selectedTask
-    ? null
-    : mockAgents.find((agent) => agent.id === selectedAgentId) ??
-      mockAgents.find((agent) => agent.alias === selectedAgentId) ??
-      null;
+  const startAgentConversation = useCallback(async (agentId: string) => {
+    setNotificationActionError(null);
+    try {
+      const created = await createConversation(agentId, { devUser });
+      openConversation(created);
+      conversationsResource.reload();
+    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+  }, [devUser, openConversation, conversationsResource.reload]);
+
+  const refreshTasks = useCallback(() => {
+    taskDetailResource.reload(); tasksResource.reload(); notificationsResource.reload();
+  }, [taskDetailResource.reload, tasksResource.reload, notificationsResource.reload]);
 
   const pendingTaskCount = tasks.filter(
-    (task) => task.status === 'open' || task.status === 'waiting'
+    (task) => task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting')
   ).length;
 
   return (
+    <DirectoryContext.Provider value={directory}>
     <WorkspaceStreamContext.Provider value={stream}>
     <div className="app-shell">
       {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Cập nhật trực tiếp tạm ngắt; đang tải định kỳ. <button type="button" className="underline" onClick={stream.retry}>Kết nối lại</button></div>}
@@ -330,14 +345,18 @@ function WorkspaceApp({
         onLogout={onLogout}
         personas={DEV_PERSONAS}
         pendingTaskCount={pendingTaskCount}
-        agents={mockAgents}
+        agents={directory.agents}
         activeConversationId={conversation?.conversation_id ?? null}
         conversations={conversationsResource.data?.items ?? []}
         conversationsLoading={conversationsResource.loading}
         conversationsError={conversationsResource.error}
         onReloadConversations={conversationsResource.reload}
-        onNewConversation={() => { chat.openConversation(null); changePage('conversation'); }}
-        onSelectConversation={item => { chat.openConversation(item); goToConversation(item.conversation_id); }}
+        onNewConversation={(agentId) => {
+          chat.openConversation(null);
+          if (agentId) setTargetAgentId(agentId);
+          changePage('conversation');
+        }}
+        onSelectConversation={openConversation}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
@@ -350,7 +369,7 @@ function WorkspaceApp({
           onToggleSidebar={() => setIsMobileSidebarOpen((value) => !value)}
           isInspectorOpen={wantInspectorOpen}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
-          showInspectorToggle={isInspectorRelevantPage}
+          showInspectorToggle={isInspectorRelevantPage && hasInspectorContent}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
           notificationsError={notificationsResource.error ?? notificationActionError}
@@ -371,21 +390,29 @@ function WorkspaceApp({
                   : 'p-6 md:p-8 overflow-y-auto'
             }`}
           >
+            {notificationActionError && currentPage !== 'conversation' && (
+              <div role="alert" className="mb-3 text-xs text-[var(--red)]">
+                {notificationActionError.message}
+              </div>
+            )}
             <Routes>
               <Route
                 path="/"
                 element={
                   <WorkspaceView
+                    devUser={devUser}
                     tasks={tasks}
                     tasksLoading={tasksResource.loading}
                     tasksError={tasksResource.error}
                     onReloadTasks={tasksResource.reload}
-                    selectedAgentId={selectedAgentId}
-                    theme={theme}
+                    notifications={notifications}
+                    conversations={conversationsResource.data?.items ?? []}
+                    conversationsLoading={conversationsResource.loading}
                     sending={sending}
-                    onSelectAgent={handleSelectAgent}
                     onSelectTask={handleSelectTask}
                     onViewAllTasks={() => changePage('tasks')}
+                    onOpenApproval={setActiveProposalId}
+                    onOpenConversation={openConversation}
                     onAssignWork={handleAssignWork}
                   />
                 }
@@ -405,7 +432,7 @@ function WorkspaceApp({
                     requests={requests}
                     runs={runs}
                     sending={sending}
-                    error={conversationError}
+                    error={conversationError ?? notificationActionError}
                     polling={polling}
                     pollExhausted={pollExhausted}
                     onResumePolling={startPolling}
@@ -414,6 +441,9 @@ function WorkspaceApp({
                     onReply={(run, text) => void chat.replyToRun(run, text)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
+                    agentOptions={directory.agents}
+                    tasks={tasks}
+                    onOpenTask={(task) => void openTaskById(task.task_id)}
                   />
                 }
               />
@@ -423,6 +453,7 @@ function WorkspaceApp({
                 element={
                   <TasksView
                     tasks={tasks}
+                    devUser={devUser}
                     loading={tasksResource.loading}
                     error={tasksResource.error}
                     onReload={tasksResource.reload}
@@ -431,6 +462,7 @@ function WorkspaceApp({
                     onLoadMore={tasksResource.loadMore}
                     onSelectTask={handleSelectTask}
                     onOpenNewTask={() => setIsNewTaskModalOpen(true)}
+                    selectedTaskId={selectedTaskId}
                   />
                 }
               />
@@ -438,31 +470,21 @@ function WorkspaceApp({
               <Route
                 path="/agents"
                 element={
-                  <AgentsView devUser={devUser} onTryAgent={async (id) => {
-                    try {
-                      const conversation = await createConversation(id, { devUser });
-                      chat.openConversation(conversation); goToConversation(conversation.conversation_id); conversationsResource.reload();
-                    } catch (cause) { setNotificationActionError(toApiError(cause)); }
-                  }} />
-                }
-              />
-
-              <Route
-                path="/studio"
-                element={
-                  <StudioView
-                    agents={mockAgents}
-                    tasks={mockTasks}
-                    selectedAgentId={selectedAgentId}
-                    onSelectAgent={handleSelectAgent}
+                  <AgentsView
+                    devUser={devUser}
+                    initialAgentId={agentToConfigure}
+                    onSaved={directory.reload}
+                    onTryAgent={(id) => void startAgentConversation(id)}
                   />
                 }
               />
 
-              <Route path="/mock/delegation" element={<MockDelegationView currentPersona={currentPersona} />} />
-              <Route path="/tools" element={<ToolsView sources={mockSources} />} />
-
-              <Route path="/settings" element={<SettingsView currentPersona={currentPersona} />} />
+              <Route
+                path="/members"
+                element={
+                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember} />
+                }
+              />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -480,19 +502,19 @@ function WorkspaceApp({
             <div className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}>
               <Inspector
                 devUser={devUser}
-                onOpenConversation={id => goToConversation(id)}
-                onStartAgentConversation={() => changePage('conversation')}
-                onConfigureAgent={() => changePage('agents')}
-                selectedAgent={activeAgent}
+                onOpenConversation={goToConversation}
+                onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                onConfigureAgent={(agentId) => { setAgentToConfigure(agentId); changePage('agents'); }}
+                selectedMemberId={selectedMemberId}
                 selectedTask={selectedTask}
                 taskDetail={taskDetailResource.data}
                 taskDetailLoading={taskDetailResource.loading}
                 taskDetailError={taskDetailResource.error}
                 onReloadTaskDetail={taskDetailResource.reload}
+                onTaskChanged={refreshTasks}
                 onClose={() => setIsInspectorOpen(false)}
-                onSelectAgent={handleSelectAgent}
+                onSelectMember={handleSelectMember}
                 onSelectTask={handleSelectTask}
-                allAgents={mockAgents}
                 allTasks={tasks}
               />
             </div>
@@ -502,6 +524,8 @@ function WorkspaceApp({
 
       <NewTaskModal
         isOpen={isNewTaskModalOpen}
+        agents={directory.agents}
+        agentsError={directory.agentsError}
         onClose={() => setIsNewTaskModalOpen(false)}
         targetAgentId={targetAgentId}
         onChangeTargetAgent={setTargetAgentId}
@@ -528,5 +552,6 @@ function WorkspaceApp({
       )}
     </div>
     </WorkspaceStreamContext.Provider>
+    </DirectoryContext.Provider>
   );
 }

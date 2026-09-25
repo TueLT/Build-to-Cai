@@ -11,9 +11,9 @@ describe('auth/session', () => {
   });
 
   it('đọc lại đúng giá trị vừa lưu', () => {
-    saveSession('user-nhan-luc');
-    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-nhan-luc');
-    expect(loadSession()).toBe('user-nhan-luc');
+    saveSession('user-b-tech-1');
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-b-tech-1');
+    expect(loadSession()).toBe('user-b-tech-1');
   });
 
   it('bỏ qua giá trị không thuộc danh sách danh tính demo', () => {
@@ -22,7 +22,7 @@ describe('auth/session', () => {
   });
 
   it('xóa phiên', () => {
-    saveSession('user-van-hanh');
+    saveSession('user-sample-manager');
     clearSession();
     expect(loadSession()).toBeNull();
     expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
@@ -40,7 +40,7 @@ describe('auth/session', () => {
     });
 
     expect(loadSession()).toBeNull();
-    expect(() => saveSession('user-van-hanh')).not.toThrow();
+    expect(() => saveSession('user-sample-manager')).not.toThrow();
     expect(() => clearSession()).not.toThrow();
   });
 });

@@ -94,7 +94,7 @@ Chi tiết, ví dụ gọi API và ingest corpus: [hướng dẫn local](docs/de
 
 ### 5. Chạy ứng dụng
 
-Mở ba terminal: `npm run dev:api`, `npm run dev:worker` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. FE còn dùng persona GSM cũ nên đăng nhập demo trên UI chưa khớp Template mẫu; gọi API bằng `X-Dev-User` như trong hướng dẫn local.
+Mở ba terminal: `npm run dev:api`, `npm run dev:worker` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. Đăng nhập demo chọn người mẫu của people file local (ví dụ `user-sample-manager`, `user-b-desk-head`).
 
 ### 6. Quy tắc khi code hằng ngày
 

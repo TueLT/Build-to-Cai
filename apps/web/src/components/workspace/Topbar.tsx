@@ -18,6 +18,22 @@ import {
 } from 'lucide';
 import { changeLanguage } from '../../i18n';
 
+/** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
+const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'request.failed', 'approval.requested', 'access.requested'];
+
+export function notificationKindKey(kind: string): string {
+  return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
+}
+
+const KIND_TONE: Record<string, string> = {
+  'request.failed': 'red',
+  'task.cancelled': 'red',
+  'approval.requested': 'amber',
+  'access.requested': 'amber',
+  'task.assigned': 'blue',
+  'routine.alert': 'green',
+};
+
 interface TopbarProps {
   currentPage: NavPage;
   theme: 'light' | 'dark';
@@ -116,13 +132,11 @@ export const Topbar: React.FC<TopbarProps> = ({
   }, [isNotificationsOpen]);
 
   const pageTitles: Record<NavPage, string> = {
-    workspace: 'Executive Workspace',
-    conversation: 'Agent Conversation & Live Workspace',
-    tasks: 'Tasks & Delegations',
-    agents: 'Agents & Fleet Templates',
-    studio: 'Agent Studio & Hierarchy',
-    tools: 'Enterprise Tools & Knowledge Sources',
-    settings: 'Settings & Governance',
+    workspace: 'Không gian làm việc',
+    conversation: 'Hội thoại',
+    tasks: 'Nhiệm vụ',
+    agents: 'Tác tử',
+    members: 'Thành viên',
   };
 
   const pageTitle = t(`topbar.titles.${currentPage}`, {
@@ -131,6 +145,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   // Đếm theo thông báo chưa đọc thật (read_at == null), không suy từ dữ liệu mô phỏng.
   const unreadCount = notifications.filter((item) => !item.read_at).length;
+  const pendingApprovalCount = notifications.filter((item) => item.kind === 'approval.requested' && !item.read_at).length;
 
   return (
     <header className="topbar">
@@ -185,8 +200,11 @@ export const Topbar: React.FC<TopbarProps> = ({
                   </span>
                   {unreadCount > 0 && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
-                      {unreadCount} {isVi ? 'chưa đọc' : 'unread'}
+                      {unreadCount} {t('notifications.unread')}
                     </span>
+                  )}
+                  {pendingApprovalCount > 0 && (
+                    <span className="badge amber text-[10px]">{t('notifications.pendingApprovals', { count: pendingApprovalCount })}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-1">
@@ -215,12 +233,22 @@ export const Topbar: React.FC<TopbarProps> = ({
                     <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />
                   </div>
                 )}
-                {notificationsLoading && <ApiLoading label="Đang tải thông báo…" />}
+                {notificationsLoading && <ApiLoading label={t('notifications.loading')} />}
                 {!notificationsLoading && !notificationsError && notifications.length > 0 &&
                   notifications.map((item) => (
                     <div
                       key={item.notification_id}
+                      role="button"
+                      tabIndex={0}
+                      data-kind={item.kind}
+                      aria-label={`${t(notificationKindKey(item.kind))}: ${item.summary}`}
                       onClick={() => {
+                        onOpenNotificationTarget(item);
+                        setIsNotificationsOpen(false);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
                         onOpenNotificationTarget(item);
                         setIsNotificationsOpen(false);
                       }}
@@ -247,8 +275,9 @@ export const Topbar: React.FC<TopbarProps> = ({
                             #{item.sequence}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-1 mb-1 mono">
-                          {item.kind} · {item.target_ref}
+                        <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-1 mb-1 flex items-center gap-1.5">
+                          <span className={`badge ${KIND_TONE[item.kind] ?? ''} text-[10px]`}>{t(notificationKindKey(item.kind))}</span>
+                          <span className="mono truncate">{item.target_ref}</span>
                         </p>
                         {!item.read_at && (
                           <button
@@ -259,7 +288,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                             }}
                             className="text-[10px] font-medium text-[var(--blue)] hover:underline"
                           >
-                            {isVi ? 'Đánh dấu đã đọc' : 'Mark as read'}
+                            {t('notifications.markRead')}
                           </button>
                         )}
                       </div>
@@ -269,12 +298,10 @@ export const Topbar: React.FC<TopbarProps> = ({
                   <div className="p-8 text-center text-[var(--muted-foreground)] text-xs">
                     <MorphIcon icon={Bell} size={28} className="mx-auto mb-2 opacity-40" />
                     <p className="font-medium text-[var(--foreground)]">
-                      {isVi ? 'Không có thông báo' : 'No notifications'}
+                      {t('notifications.empty')}
                     </p>
                     <p className="text-[11px] mt-1 text-[var(--muted-foreground)]">
-                      {isVi
-                        ? 'API chưa trả thông báo nào cho danh tính hiện tại'
-                        : 'The API returned no notifications for this identity'}
+                      {t('notifications.emptyHint')}
                     </p>
                   </div>
                 )}
@@ -291,7 +318,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                     }}
                     className="w-full py-1.5 px-3 text-xs font-medium text-[var(--blue)] hover:bg-[var(--blue-soft)]/40 dark:hover:bg-[var(--blue)]/10 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    <span>{isVi ? 'Xem tất cả công việc' : 'View all tasks'}</span>
+                    <span>{t('notifications.viewAllTasks')}</span>
                     <MorphIcon icon={ArrowRight} size={12} />
                   </button>
                 </div>

@@ -1,11 +1,12 @@
 /**
- * Hiển thị avatar/tên cho các *_ref (assignee_ref, requester_ref...) trả về từ API.
- * Chỉ tra cứu trong danh tính/agent đã biết của app (DEV_PERSONAS, TARGET_AGENTS) — không suy diễn
- * hay bịa tên; nếu ref lạ thì hiển thị chính ref đó, chỉ tính initials/màu để có avatar tối giản.
+ * Hiển thị avatar/tên cho các *_ref (assignee_ref, requester_ref, agent_ref...) trả về từ API.
+ * Tên lấy từ danh bạ thật (`GET /members`) qua DirectoryContext; ref chưa có trong danh bạ (member
+ * của org khác, hoặc danh bạ chưa tải) thì hiển thị chính ref đó — không suy diễn hay bịa tên.
  */
-import React from 'react';
-import { DEV_PERSONAS, TARGET_AGENTS } from '../../api/identities';
-import { Persona } from '../../types/cai-workspace';
+import React, { useCallback } from 'react';
+import type { MemberView } from '../../api/client';
+import { initialsOf } from '../../api/identities';
+import { useDirectory } from '../../api/useDirectory';
 
 const AVATAR_TONES = ['blue', 'purple', 'green', 'amber'] as const;
 export type AvatarTone = (typeof AVATAR_TONES)[number];
@@ -26,16 +27,21 @@ export interface RefDisplay {
   label: string;
   initials: string;
   tone: AvatarTone;
+  kind: MemberView['kind'] | null;
 }
 
-export function getRefDisplay(ref: string): RefDisplay {
-  const persona = (DEV_PERSONAS as Record<string, Persona>)[ref];
-  if (persona) return { label: persona.full, initials: persona.initials, tone: 'blue' };
+export function getRefDisplay(ref: string, members?: Map<string, MemberView>): RefDisplay {
+  const member = members?.get(ref);
+  if (member) {
+    return { label: member.display_name, initials: initialsOf(member.display_name), tone: toneFromRef(ref), kind: member.kind };
+  }
+  return { label: ref, initials: initialsFromRef(ref), tone: toneFromRef(ref), kind: null };
+}
 
-  const agent = TARGET_AGENTS.find((item) => item.id === ref);
-  if (agent) return { label: agent.label, initials: initialsFromRef(ref), tone: toneFromRef(ref) };
-
-  return { label: ref, initials: initialsFromRef(ref), tone: toneFromRef(ref) };
+/** `(ref) => RefDisplay` theo danh bạ hiện tại. */
+export function useRefDisplay(): (ref: string) => RefDisplay {
+  const { members } = useDirectory();
+  return useCallback((ref: string) => getRefDisplay(ref, members), [members]);
 }
 
 export const RefAvatar: React.FC<{
@@ -43,11 +49,22 @@ export const RefAvatar: React.FC<{
   size?: 'tiny' | 'md' | 'large';
   className?: string;
 }> = ({ refId, size = 'md', className = '' }) => {
-  const { initials, tone, label } = getRefDisplay(refId);
+  const { initials, tone, label } = useRefDisplay()(refId);
   const sizeClass = size === 'md' ? '' : size;
   return (
     <span className={`avatar ${sizeClass} ${tone} ${className}`.trim()} title={label}>
       {initials}
+    </span>
+  );
+};
+
+/** Avatar + tên của một ref; dùng trong bảng/Inspector. */
+export const RefName: React.FC<{ refId: string; className?: string }> = ({ refId, className = '' }) => {
+  const { label } = useRefDisplay()(refId);
+  return (
+    <span className={`inline-flex min-w-0 items-center gap-1.5 ${className}`} title={refId}>
+      <RefAvatar refId={refId} size="tiny" />
+      <span className="truncate">{label}</span>
     </span>
   );
 };

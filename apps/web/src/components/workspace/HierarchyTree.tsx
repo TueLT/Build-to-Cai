@@ -1,11 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Agent, TaskItem } from '../../types/cai-workspace';
+
+/** Một nút của cây: member (người hoặc agent) với cha theo tuyến báo cáo. */
+export interface HierarchyNode {
+  id: string;
+  name: string;
+  subtitle: string;
+  /** ID nút cha; null (hoặc cha không có trong danh sách) là gốc. */
+  parent: string | null;
+  kind: 'user' | 'agent';
+  /** Dòng chú thích dưới cùng của nút (vd role, khả dụng). */
+  footer?: string;
+  muted?: boolean;
+}
 
 interface HierarchyTreeProps {
-  agents: Agent[];
-  tasks: TaskItem[];
-  selectedAgentId: string | null;
-  onSelectAgent: (id: string) => void;
+  nodes: HierarchyNode[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  ariaLabel?: string;
 }
 
 const NODE_W = 196;
@@ -18,23 +30,31 @@ interface LayoutResult {
   positions: Record<string, { x: number; y: number }>;
   width: number;
   height: number;
-  byParent: Map<string | null, Agent[]>;
+  byParent: Map<string | null, HierarchyNode[]>;
 }
 
-function computeLayout(agents: Agent[], collapsed: Set<string>): LayoutResult {
-  const byParent = new Map<string | null, Agent[]>();
-  agents.forEach((agent) => {
-    const key = agent.parent ?? null;
+function parentOf(node: HierarchyNode, ids: Set<string>): string | null {
+  return node.parent && ids.has(node.parent) && node.parent !== node.id ? node.parent : null;
+}
+
+function computeLayout(nodes: HierarchyNode[], collapsed: Set<string>): LayoutResult {
+  const ids = new Set(nodes.map((node) => node.id));
+  const byParent = new Map<string | null, HierarchyNode[]>();
+  nodes.forEach((node) => {
+    const key = parentOf(node, ids);
     const siblings = byParent.get(key) ?? [];
-    siblings.push(agent);
+    siblings.push(node);
     byParent.set(key, siblings);
   });
 
   const positions: Record<string, { x: number; y: number }> = {};
   let nextSlot = 0;
+  const placed = new Set<string>();
 
-  const place = (agent: Agent, depth: number): number => {
-    const children = collapsed.has(agent.id) ? [] : byParent.get(agent.id) ?? [];
+  const place = (node: HierarchyNode, depth: number): number => {
+    placed.add(node.id);
+    // Chặn vòng tuyến báo cáo (dữ liệu hỏng): nút đã đặt không đặt lại.
+    const children = collapsed.has(node.id) ? [] : (byParent.get(node.id) ?? []).filter((child) => !placed.has(child.id));
 
     let x: number;
     if (children.length === 0) {
@@ -45,13 +65,11 @@ function computeLayout(agents: Agent[], collapsed: Set<string>): LayoutResult {
       x = (childXs[0] + childXs[childXs.length - 1]) / 2;
     }
 
-    const y = PAD + depth * (NODE_H + GAP_Y);
-    positions[agent.id] = { x, y };
+    positions[node.id] = { x, y: PAD + depth * (NODE_H + GAP_Y) };
     return x;
   };
 
-  const roots = byParent.get(null) ?? [];
-  roots.forEach((root) => place(root, 0));
+  (byParent.get(null) ?? []).forEach((root) => place(root, 0));
 
   let maxX = 0;
   let maxY = 0;
@@ -60,64 +78,47 @@ function computeLayout(agents: Agent[], collapsed: Set<string>): LayoutResult {
     maxY = Math.max(maxY, pos.y);
   });
 
-  return {
-    positions,
-    width: maxX + NODE_W + PAD,
-    height: maxY + NODE_H + PAD,
-    byParent,
-  };
+  return { positions, width: maxX + NODE_W + PAD, height: maxY + NODE_H + PAD, byParent };
 }
 
-export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
-  agents,
-  tasks,
-  selectedAgentId,
-  onSelectAgent,
-}) => {
+/** Sơ đồ tổ chức theo tuyến báo cáo; nhánh thu gọn/mở rộng được. */
+export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId, onSelect, ariaLabel = 'Sơ đồ tổ chức' }) => {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  const { positions, width, height, byParent } = useMemo(
-    () => computeLayout(agents, collapsed),
-    [agents, collapsed]
-  );
+  const { positions, width, height, byParent } = useMemo(() => computeLayout(nodes, collapsed), [nodes, collapsed]);
 
-  // Nếu agent đang chọn bị ẩn do một tổ tiên bị thu gọn (chọn từ nơi khác, vd. AgentsView), tự
-  // động mở các tổ tiên đó ra để node vẫn hiện được trong cây.
+  // Nút đang chọn bị ẩn do một tổ tiên bị thu gọn: mở các tổ tiên đó ra.
   useEffect(() => {
-    if (!selectedAgentId) return;
-    const agentById = new Map(agents.map((a) => [a.id, a]));
+    if (!selectedId) return;
+    const byId = new Map(nodes.map((node) => [node.id, node]));
     const ancestors: string[] = [];
-    let current = agentById.get(selectedAgentId);
-    while (current?.parent) {
+    let current = byId.get(selectedId);
+    const seen = new Set<string>();
+    while (current?.parent && !seen.has(current.parent)) {
+      seen.add(current.parent);
       ancestors.push(current.parent);
-      current = agentById.get(current.parent);
+      current = byId.get(current.parent);
     }
     if (ancestors.length === 0) return;
-
     setCollapsed((prev) => {
       if (!ancestors.some((id) => prev.has(id))) return prev;
       const next = new Set(prev);
       ancestors.forEach((id) => next.delete(id));
       return next;
     });
-  }, [selectedAgentId, agents]);
+  }, [selectedId, nodes]);
 
   const toggle = (id: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
-  // Calculate SVG connector paths (orthogonal Manhattan routing); chỉ vẽ cho các cạnh có cả hai
-  // đầu đang được render (nhánh bị thu gọn thì con không có trong `positions`).
-  const edges = agents
-    .filter((a) => a.parent && positions[a.parent] && positions[a.id])
+  const edges = nodes
+    .filter((node) => node.parent && positions[node.parent] && positions[node.id] && node.parent !== node.id)
     .map((child) => {
       const parentPos = positions[child.parent!];
       const childPos = positions[child.id];
@@ -126,86 +127,58 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({
       const x2 = childPos.x + NODE_W / 2;
       const y2 = childPos.y;
       const midY = (y1 + y2) / 2;
-      return {
-        id: `${child.parent}->${child.id}`,
-        d: `M ${x1} ${y1} V ${midY} H ${x2} V ${y2}`,
-      };
+      return { id: `${child.parent}->${child.id}`, d: `M ${x1} ${y1} V ${midY} H ${x2} V ${y2}` };
     });
 
   return (
-    <section className="hierarchy-panel" aria-label="Agent hierarchy tree">
+    <section className="hierarchy-panel" aria-label={ariaLabel}>
       <div className="canvas-scroll">
         <div className="tree" style={{ width: `${width}px`, height: `${height}px` }}>
-          {/* SVG Connection Lines */}
-          <svg className="tree-svg" width={width} height={height}>
-            {edges.map((e) => (
-              <path key={e.id} d={e.d} />
-            ))}
+          <svg className="tree-svg" width={width} height={height} aria-hidden="true">
+            {edges.map((edge) => <path key={edge.id} d={edge.d} />)}
           </svg>
 
-          {/* Agent Nodes */}
-          {agents
-            .filter((agent) => positions[agent.id])
-            .map((agent) => {
-              const pos = positions[agent.id];
-              const isSelected = selectedAgentId === agent.id;
-              const currentTask = tasks.find((t) => t.agent === agent.id && t.status !== 'done');
-              const children = byParent.get(agent.id) ?? [];
-              const hasChildren = children.length > 0;
-              const isCollapsed = collapsed.has(agent.id);
-
-              const avatarBg =
-                agent.color === 'blue'
-                  ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
-                  : agent.color === 'green'
-                  ? 'bg-[var(--green-soft)] text-[var(--green)]'
-                  : agent.color === 'purple'
-                  ? 'bg-[var(--purple-soft)] text-[var(--purple)]'
-                  : agent.color === 'amber'
-                  ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
-                  : 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900';
-
+          {nodes
+            .filter((node) => positions[node.id])
+            .map((node) => {
+              const pos = positions[node.id];
+              const children = byParent.get(node.id) ?? [];
+              const isCollapsed = collapsed.has(node.id);
+              const avatarBg = node.kind === 'agent'
+                ? 'bg-[var(--purple-soft)] text-[var(--purple)]'
+                : 'bg-[var(--blue-soft)] text-[var(--blue)]';
               return (
-                <React.Fragment key={agent.id}>
+                <React.Fragment key={node.id}>
                   <button
                     type="button"
-                    onClick={() => onSelectAgent(agent.id)}
-                    className={`agent-node ${isSelected ? 'selected' : ''}`}
+                    onClick={() => onSelect(node.id)}
+                    className={`agent-node ${selectedId === node.id ? 'selected' : ''} ${node.muted ? 'opacity-60' : ''}`}
                     style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+                    aria-pressed={selectedId === node.id}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${avatarBg}`}
-                      >
-                        {agent.name.slice(0, 2).toUpperCase()}
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${avatarBg}`}>
+                        {node.name.slice(0, 2).toUpperCase()}
                       </div>
                       <div className="text-left min-w-0">
-                        <strong className="block text-xs font-semibold leading-tight truncate">
-                          {agent.name}
-                        </strong>
+                        <strong className="block text-xs font-semibold leading-tight truncate">{node.name}</strong>
                         <span className="text-[11px] text-[var(--muted-foreground)] truncate block leading-tight">
-                          {agent.role}
+                          {node.subtitle}
                         </span>
                       </div>
                     </div>
-
                     <div className="flex items-center text-[11px] text-[var(--muted-foreground)] pt-1 border-t border-[var(--border)]/60">
-                      <span className="truncate max-w-[120px]">
-                        {currentTask ? currentTask.title : 'Idle'}
-                      </span>
+                      <span className="truncate max-w-[170px]">{node.footer ?? ''}</span>
                     </div>
                   </button>
 
-                  {hasChildren && (
+                  {children.length > 0 && (
                     <button
                       type="button"
                       className="branch-toggle"
-                      style={{
-                        left: `${pos.x + NODE_W / 2 - 10}px`,
-                        top: `${pos.y + NODE_H - 10}px`,
-                      }}
-                      aria-label={isCollapsed ? 'Mở rộng nhánh' : 'Thu gọn nhánh'}
-                      onClick={() => toggle(agent.id)}
+                      style={{ left: `${pos.x + NODE_W / 2 - 10}px`, top: `${pos.y + NODE_H - 10}px` }}
+                      aria-label={isCollapsed ? `Mở rộng nhánh ${node.name}` : `Thu gọn nhánh ${node.name}`}
+                      onClick={() => toggle(node.id)}
                     >
                       {isCollapsed ? `+${children.length}` : '−'}
                     </button>
