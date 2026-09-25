@@ -24,6 +24,12 @@ def append_audit(conn: Connection, *, org_id: str, actor_id: str, event: str,
     ))
 
 
+# `principal_unknown`: danh tính không resolve được thì cũng không biết org; audit ghi org giả này.
+UNKNOWN_ORG_ID = "_unknown"
+# Giới hạn độ dài ID do client khai (header danh tính, ID trong path) khi ghi audit.
+MAX_AUDIT_REF_CHARS = 256
+
+
 class PgAuditSink:
     """Connection-bound cho effect; engine-bound cho kiểm quyền trước read/command.
 
@@ -40,6 +46,21 @@ class PgAuditSink:
         if not isinstance(self.database, Connection):
             raise ValueError("Effect audit phải dùng cùng transaction với effect")
         self._record(self.database, context, action, resource, decision, payload_digest, "effect.intent")
+
+    def record_denial(self, *, org_id: str, actor_id: str, event: str, resource_type: str, resource_id: str,
+                      reason_code: str, run_id: str | None = None, agent_id: str | None = None) -> None:
+        """Deny ngoài evaluator (membership của record, danh tính không resolve được).
+
+        Chỉ ghi ID + lý do; không ghi nội dung record (ai sở hữu, payload) để audit không lộ thêm gì.
+        """
+        values = dict(org_id=org_id, actor_id=actor_id[:MAX_AUDIT_REF_CHARS], event=event,
+                      resource_type=resource_type, resource_id=resource_id[:MAX_AUDIT_REF_CHARS],
+                      decision="deny", reason_code=reason_code, run_id=run_id, agent_id=agent_id)
+        if isinstance(self.database, Connection):
+            append_audit(self.database, **values)
+        else:
+            with self.database.begin() as conn:
+                append_audit(conn, **values)
 
     def record_authorization(self, context, action, resource, decision, payload_digest=None):
         if isinstance(self.database, Connection):

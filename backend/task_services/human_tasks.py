@@ -108,6 +108,8 @@ class HumanTaskServices:
         context = self._services.viewer(verified_user_id)
         task = self._services.get_task(verified_user_id, task_id=task_id)
         if task["assignee_ref"] != verified_user_id:
+            self._services.audit_membership_denial(context, "task_not_assignee", resource_type="task",
+                                                   resource_id=task_id)
             raise Denied("task_not_assignee")
         digest = proposal_content_digest(action=RESULT_OPERATION, recipient_ref=task_id,
                                          canonical_payload={"outcome": outcome, "summary": summary, "refs": refs})
@@ -124,6 +126,8 @@ class HumanTaskServices:
         context = self._services.viewer(verified_user_id)
         task = self._services.get_task(verified_user_id, task_id=task_id)
         if task["requester_id"] != verified_user_id:
+            self._services.audit_membership_denial(context, "task_not_requester", resource_type="task",
+                                                   resource_id=task_id)
             raise Denied("task_not_requester")
         digest = proposal_content_digest(action=CANCEL_OPERATION, recipient_ref=task_id,
                                          canonical_payload={"reason": reason or ""})

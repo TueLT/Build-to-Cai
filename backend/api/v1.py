@@ -156,7 +156,8 @@ def list_conversations(
 def create_conversation(
     body: CreateConversationCommand, idempotency_key: IdempotencyKey, caller: Caller, services: Services
 ) -> ConversationView:
-    row = services.create_conversation(caller, target_agent_id=body.target_agent_id)
+    """Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409."""
+    row = services.create_conversation(caller, target_agent_id=body.target_agent_id, idempotency_key=idempotency_key)
     return mappers.conversation_view(row)
 
 
