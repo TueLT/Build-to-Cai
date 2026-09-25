@@ -448,6 +448,7 @@ Dự kiến (chưa chạy):
 | `CAI_TEMPLATE_SKILL_MAX_TOKENS` / `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 2000 / 6000 | Project Lead, 25/09/2026 |
 | `CAI_WORKER_LEASE_SECONDS` (B3) | 600 (heartbeat 1/3 lease) | Project Lead, 25/09/2026 |
 | `CAI_WORKER_MAX_ATTEMPTS` (B5) | 3 (trần kỹ thuật 10) | Project Lead, 25/09/2026 |
+| `CAI_WORKER_RETRY_BACKOFF_SECONDS` (Phase H) | `30,120,480` | Project Lead, 25/09/2026 |
 
 ## Trạng thái triển khai (25/09/2026, nhánh `feat/platform-core`)
 
@@ -457,6 +458,7 @@ Phase A–F đã commit trên `feat/platform-core`, chưa merge. Đánh giá acc
 - Acceptance 6: `npm run test:api`, integration, `npm run build`, `npm test` pass; **E2E Playwright chưa cập nhật** (FE còn persona GSM cũ, chờ mockup UI).
 - Cổng platform: phần governance gaps/route-coverage thuộc bước 5 (hardening), chưa làm.
 - Phase G (25/09/2026): skill trong Template theo mục "Skill trong Template" ở §1; kiểm bằng `test_template_loader`, `test_template_skills`, `test_template_platform`, `test_agent_configuration`.
+- Phase H (25/09/2026, theo [ADR 009 bổ sung 25/09 — hai lớp duyệt](../decisions/009-platform-first-scope-reset.md#bổ-sung-25092026--hai-lớp-duyệt)): approval rule trong Template (corpus `requires_approval`, `rules.yaml` `approval_rules: [{kind: assign_to_role, role}]`), agent xin duyệt một bước (outcome `step_approval`, proposal `step.approval`), backoff giữa các lượt thử của worker (migration 0018). Chi tiết: [platform core §12](../implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h); kiểm bằng `test_step_approval`, `test_step_approval_flow`, `test_human_task`, `test_routine_followup_runner`, `test_worker_hardening`.
 
 ## Kết quả review
 

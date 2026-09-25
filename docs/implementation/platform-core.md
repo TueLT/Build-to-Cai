@@ -15,7 +15,7 @@ templates/<template_id>/
   agents/<agent>.yaml  # agent member (tên file = member_id)
   corpora.yaml         # corpus: nguồn, chiến lược, mô tả, cap/top_k, readers
   tools.yaml           # binding tool built-in (read_metrics, retrieve_evidence) → connector + tham số
-  rules.yaml           # investigate_gate, interaction rule, evidence rule
+  rules.yaml           # investigate_gate, interaction rule, evidence rule, approval rule (assign_to_role)
   triggers.yaml        # routine theo lịch (tùy chọn)
   effects.yaml         # loại effect: gửi task/notification tới một role
   skills/<skill>.md    # skill: front matter + hướng dẫn quy trình (tùy chọn)
@@ -36,6 +36,7 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Human task | không | `triage-lead` giao kỹ thuật viên (`field-tech`) |
 | Evidence rule | số liệu phải từ `read_metrics` status ok | giả thuyết phải cite corpus |
 | Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
+| Approval rule (§12) | `assign_to_role` cho `reviewer` | corpus `service-handbook` `requires_approval: true` |
 
 ### Skill
 
@@ -75,7 +76,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; coordinator kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
 | Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
 
-`policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions). Policy sinh từ Template hiện chưa sinh approval rule (Template chưa có cú pháp khai); cách xử lý approval rule xem §10.
+`policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions). Approval rule `assign_to_role` của Template sinh approval rule `task.create` theo member (`DERIVATION_VERSION` 4, §12); cách evaluator/`authorize` xử lý approval rule xem §10.
 
 ## 4. Effect catalog và routing theo role
 
@@ -108,7 +109,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 ```shell
 npm run db:up
-npm run db:migrate              # head 0017
+npm run db:migrate              # head 0018
 npm run template:seed-samples   # org-sample + org-sample-b
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
@@ -136,6 +137,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_RUN_MAX_MODEL_STEPS` | 16 (duyệt 25/09/2026) | Loop budget mỗi run |
 | `CAI_WORKER_LEASE_SECONDS` | 600 (duyệt 25/09/2026; phải lớn hơn nhịp poll) | Lease của một lượt xử lý request (B3); heartbeat gia hạn mỗi 1/3 lease |
 | `CAI_WORKER_MAX_ATTEMPTS` | 3 (duyệt 25/09/2026; trần 10) | Số lượt xử lý liên tiếp tối đa trước dead letter (B5) |
+| `CAI_WORKER_RETRY_BACKOFF_SECONDS` | `30,120,480` (duyệt 25/09/2026) | Backoff trước lượt thử kế tiếp của request (§12); giá trị dương, không giảm, mỗi giá trị ≤ 3600, tối đa 10 phần tử |
 | `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
@@ -148,9 +150,10 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 - **FE chưa nối:** màn đăng nhập/persona, `RoutinePanel` và một số chữ vẫn dùng ID/câu của GSM v0; E2E Playwright chưa pass với Template mẫu. FE chỉ được giữ build/test pass cho tới khi có mockup UI.
 - Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6), E2E cập nhật.
-- Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang; effect đã áp dụng vẫn idempotent theo `effect_key`. Chưa có backoff giữa các lượt thử: lỗi tạm thời kéo dài (ví dụ provider model sập) có thể làm hết 3 lượt trong vài vòng poll.
+- Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang (kể cả duyệt một bước, §12); effect đã áp dụng vẫn idempotent theo `effect_key`. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
+- Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal duyệt (effect, giao việc, một bước) quá `CAI_APPROVAL_TTL_HOURS` thì không ghi được decision (409) và run vẫn chờ; chưa có cơ chế hết hạn hay hủy run đang chờ (hạn chế có từ trước Phase H, nay áp dụng cả proposal duyệt một bước).
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
 - Tool chỉ có hai built-in (`read_metrics`, `retrieve_evidence`); Template chưa tự khai tool. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
 - Credential Google một bộ cho mỗi deployment (O2); chưa có sync incremental, hybrid search/rerank, kiểm ACL nguồn.
@@ -178,3 +181,51 @@ Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, st
 - **Event rơi (B7):** stream không bỏ im lặng: event thiếu luật quyền (`no_access_rule`), thiếu wire model (`no_wire_model`) hoặc sai contract (`wire_validation_failed`) được log (`cai.stream`) và audit `stream.event_dropped` (chỉ event_id + loại, không payload). `routine.changed` có wire model và luật quyền (`routine.read`, audience creator). `tests/unit/test_emitted_events.py` quét mọi lời gọi `append_event` trong backend: event_type phải có wire model và luật quyền khớp dạng audience.
 - **Effect theo revision (B8):** `effect_ref` của `GET /approvals/{id}` lấy effect của đúng proposal + revision đang xem.
 - **`CAI_ENV=demo`:** như `local`/`test` cho demo login (`CAI_DEV_IDENTITY=1`) và config editor; `production` chặn cả hai (API từ chối khởi động nếu bật dev identity, config editor trả 403 `demo_configuration_only`). Deployment `demo` phải nằm sau access gate (Cloudflare Access hoặc basic auth) vì `X-Dev-User` không phải xác thực thật.
+
+## 12. Lớp duyệt: approval rule của Template, agent xin duyệt, backoff (Phase H)
+
+Quyết định Project Lead 25/09/2026 ([ADR 009, bổ sung 25/09 — lớp duyệt](../decisions/009-platform-first-scope-reset.md#bổ-sung-25092026--hai-lớp-duyệt)). Hai lớp, một chiều: approval rule của platform/Template là **sàn** agent không bỏ qua được; agent chỉ được **thêm** điểm duyệt. Chỉ con người duyệt, người duyệt là requester (initiator của run); duyệt không cấp quyền.
+
+### Cú pháp approval rule (v1: đúng hai loại)
+
+```yaml
+# corpora.yaml — corpus nhạy cảm (chỉ strategy: indexed)
+corpora:
+  - corpus_id: service-handbook
+    ...
+    requires_approval: true
+
+# rules.yaml — giao việc cho role
+approval_rules:
+  - {kind: assign_to_role, role: reviewer}
+```
+
+Validate (`backend/template/model.py`, `validate.py`, lỗi dạng `<file>: <trường>: <message>`): `kind` chỉ nhận `assign_to_role`; `role` phải tồn tại, không lặp; field lạ bị từ chối; `requires_approval` trên corpus `full_context` là lỗi (corpus nạp nguyên văn đầu run, không có bước truy xuất để dừng).
+
+| Loại | Thực thi | Hành vi |
+| --- | --- | --- |
+| Corpus nhạy cảm | Runtime, theo Template version run đã pin: `KnowledgeRouter.approval_targets` (`backend/knowledge/router.py`) + node `run_tool` của graph specialist | Trước khi truy xuất, nếu truy vấn chạm corpus cần duyệt chưa được duyệt trong run (corpus_refs tường minh, hoặc mọi corpus được bind và được phép khi để trống) → run dừng ở wait `approval`, proposal `step.approval` (`origin: approval_rule`, `corpus_refs`, hành động truy xuất). Duyệt → truy xuất đúng hành động đó; corpus giữ trạng thái đã duyệt tới hết run. Từ chối/yêu cầu sửa → không truy xuất, agent nhận quyết định; truy xuất khác chạm corpus đó trong run bị chặn mà không hỏi lại. Router cũng không truy xuất corpus cần duyệt ngoài `approved_corpora` (fail closed nếu graph bỏ sót). |
+| Giao việc cho role | Policy: `build_template_policy` sinh approval rule `task.create` cho từng member giữ role | Admission human task (`PgHumanAssignmentPort`) nhận `approval: required` → assignment `pending_approval` + proposal duyệt giao việc (`assignment.human_task`), kể cả người nhận trong chuỗi của requester. Effect vốn luôn cần duyệt nên rule không đổi luồng effect; effect gate không xét lại approval rule. |
+
+Chọn runtime cho corpus vì mọi kiểm quyền đọc nguồn (`AuthorizedContextModel`, danh sách corpus, source viewer) dùng `authorize` không có luồng duyệt: đưa rule vào policy trên `knowledge.retrieve` sẽ biến corpus thành "không được phép" ở các đường đó.
+
+### Agent xin duyệt một bước
+
+- **Outcome** `step_approval` (`StepApprovalOutcome`, `backend/harness/runtime/types.py`): `description` (việc cụ thể sẽ làm), `reason` (vì sao cần duyệt), `action` tùy chọn = hành động cụ thể (`tool_request` hoặc `delegate`). Structured output (`openai_model.py`): `outcome_kind=step_approval`, `step_description`, `approval_reason`, `step_action` + các field `tool`/`metric_query`/`knowledge_query`/`delegations` sẵn có. Mô tả/lý do rỗng → `model_output_invalid`.
+- **Graph** (`backend/harness/coordination/graphs.py`, coordinator và specialist): `prepare_step_approval` → `await_step_decision` (interrupt wait `approval`) → duyệt + có `action` thì `apply_step` chạy **đúng** hành động trong proposal, không gọi lại model; duyệt không có `action`, từ chối hoặc yêu cầu sửa thì model nhận quyết định ở phase `step_decided` (`feedback` có ghi chú của người duyệt, là dữ liệu). Hành động bị từ chối/yêu cầu sửa được ghi lại: model trả đúng hành động đó (so khớp tool + truy vấn, hoặc người nhận + objective + input_refs; không so khớp ngữ nghĩa) thì được gọi lại một lần kèm cảnh báo, còn lặp lại thì run `failed` với `step_rejected`. Xin duyệt lại thì được; sau `revise`, lần xin kế tiếp là revision mới của cùng proposal.
+- **Proposal** `step.approval` (`backend/harness/runtime/step_approval.py`): ID `<run_id>:step:<n>`, `recipient_ref` = agent làm bước, payload `StepApprovalPayload` (`title`, `summary` = mô tả, `reason`, `origin`, `agent_id`, `action`, `corpus_refs`) nằm trong content digest. Ghi qua `PgProposalRecorder` như mọi proposal: notification `approval.requested` cho requester, event `approval.requested`/`approval.decided`, audit `approval.decided`; message trong conversation nêu bước + lý do.
+- Bước xin duyệt có truy xuất corpus cần duyệt thì proposal ghi `corpus_refs`; duyệt nó cũng là duyệt corpus đó (không hỏi hai lần). Giao việc cho người qua bước đã duyệt vẫn qua admission (rule `assign_to_role`, người ngoài chuỗi) như thường; cổng "có điều tra không?" vẫn hỏi.
+- **Specialist con** dừng chờ duyệt: `Coordinator._advance_specialist` ghi proposal, run con `waiting_human`/`approval`, run cha vẫn `waiting_children`; `Coordinator.decide` resume graph specialist rồi giao kết quả cho cha. Worker chọn coordinator sở hữu graph như với reply (`Worker._waiting_run_owner`). Leaf specialist chat trực tiếp có proposal recorder.
+- **Không cấp quyền:** hành động được duyệt vẫn qua evaluator (requester ∩ agent ∩ scope) và router kiểm quyền corpus; thiếu quyền → wait `access` như cũ.
+
+### API
+
+`GET /approvals/{id}` thêm `kind` (`effect` | `assignment` | `step`) và `step` (`description`, `reason`, `origin`, `agent_ref`, `action`, `corpus_refs`) khi `kind = step`; `canonical_payload` vẫn là nội dung đã bind digest. Quyết định dùng `POST /approvals/{id}/decisions` hiện có. `GET /templates/current` trả `requires_approval` của corpus; `corpora` trong context model có `requires_approval`. `RequestView.next_attempt_at` cho request đang chờ backoff. Không thêm route.
+
+### Backoff giữa các lượt thử
+
+Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến trình hoặc lease hết hạn) → request xếp lại ở vị trí FIFO cũ với `next_attempt_at = now() + backoff[attempts − 1]` (mặc định 30 s, 2 phút, 8 phút; vượt danh sách dùng phần tử cuối); lượt resume lỗi khi run còn chờ cũng chờ backoff (`begin_pass` bỏ qua request chưa tới giờ). Claim bỏ qua request chưa tới giờ; request đầu hàng đang chờ vẫn chặn request sau của cùng conversation, conversation khác chạy bình thường. Hết `CAI_WORKER_MAX_ATTEMPTS` → dead letter như §11. Kiểm bằng `test_worker_hardening::test_retry_backoff_schedule_fifo_and_dead_letter`.
+
+### Test
+
+`tests/unit/test_step_approval.py` (graph + orchestrator: duyệt/từ chối/sửa, chặn làm lại, sàn corpus, không cấp quyền), `tests/integration/test_step_approval_flow.py` (runner + HTTP + PostgreSQL), `test_human_task::test_template_assign_to_role_rule_requires_approval_inside_chain`, `test_routine_followup_runner` (`_sample_b` duyệt truy xuất sổ tay trong luồng end-to-end), `test_template_loader`/`test_template_policy` (cú pháp, validate, biên dịch rule), `test_runtime_config` (`CAI_WORKER_RETRY_BACKOFF_SECONDS`).

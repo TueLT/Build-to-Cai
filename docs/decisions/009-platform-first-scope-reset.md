@@ -129,6 +129,16 @@ PR #51 đã xóa 11 file test FE (commit `01ba308`). Project Lead quyết địn
 - Nguyên tắc cũ của [ADR 003](003-templates-and-skills.md) vẫn áp dụng: skill là hướng dẫn quy trình, không phải tool; không cấp quyền, không mang credential; có version (chính là Template version chứa skill).
 - Định dạng, luật validate và hành vi runtime: [Spec 009 §1](../specs/009-platform-core.md#skill-trong-template-bổ-sung-25092026), [platform core §1](../implementation/platform-core.md#skill).
 
+## Bổ sung 25/09/2026 — hai lớp duyệt
+
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 25/09/2026.
+- **Hai lớp, một chiều.** Approval rule của platform/Template là sàn mà agent không bỏ qua được. Agent được thêm điểm duyệt cho bước nó thấy rủi ro hoặc chưa rõ, không bao giờ bỏ điểm duyệt bắt buộc.
+- **Agent xin duyệt một bước.** Agent có thêm outcome "xin duyệt bước này", kèm mô tả rõ bước và lý do. Run dừng ở wait approval; proposal được tạo (digest theo nội dung, có audit, người duyệt là requester theo [policy decisions](policy-framework-decisions.md)). Duyệt → run làm tiếp đúng bước như đã mô tả. Từ chối hoặc yêu cầu sửa → run nhận quyết định (ghi chú khi yêu cầu sửa là input) và không được làm bước đó. Duyệt không cấp quyền mà run chưa có.
+- **Approval rule của Template, v1 đúng hai loại:**
+  - *Corpus nhạy cảm:* truy xuất corpus được đánh dấu cần duyệt dừng chờ duyệt trước khi chạy; đã duyệt thì giữ cho tới hết run (theo run + corpus).
+  - *Giao việc cho role:* mọi human task (và effect) giao cho role được khai cần duyệt phải được duyệt, kể cả khi người nhận nằm trong chuỗi của requester.
+- Cú pháp, cách thực thi và hành vi: [platform core §12](../implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h).
+
 ## Quan hệ với quyết định khác
 
 - **Thay thế:** [Scope v0.2](../scope.md) (được viết lại thành v1.0); [roadmap](../../roadmap.md) và [todo](../../todo.md) như kế hoạch hiện hành; phần "team template" và skill synthesis của [ADR 003](003-templates-and-skills.md).

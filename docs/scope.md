@@ -109,6 +109,7 @@ Thứ tự công việc (không kèm lịch):
    - **Governance gaps** (làm trước): kiểm quyền cho config editor; kiểm quyền cho cancel/notification; đưa audit vào routine và worker; tôn trọng approval rule; `CAI_ENV` bắt buộc; route-coverage test (gọi mọi route bằng tài khoản không quyền, mong đợi 403).
    - Idempotency (B2), lease/reclaim request (B3), loop budget (B4), độ bền của worker (B5), event bị rơi (B7), effect theo revision (B8), chunk ID trùng (B6), E2E cập nhật.
      - Trạng thái 25/09/2026: B2, B3, B4, B5, B7, B8 đã làm trên nhánh `feat/platform-core` (migration 0017, [platform core §11](implementation/platform-core.md#11-hardening-bước-5-b2-b3-b5-b7-b8)), **chờ merge**. Còn B6 và E2E.
+     - Trạng thái 25/09/2026 (Phase H): approval rule trong Template (corpus nhạy cảm, giao việc cho role), agent xin duyệt một bước, backoff giữa các lượt thử của worker đã làm trên nhánh `feat/platform-core` (migration 0018, [platform core §12](implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h)), **chờ merge**; FE chưa hiển thị loại approval mới.
    - Bỏ khỏi đợt này: CD/VPS/`.env`, performance (B12), downgrade migration.
 6. **Bề mặt và FE:** tab Tasks chung, danh bạ member, notification; sửa lỗi FE (`dev_fe` đã vào `main` qua PR #51; 11 test FE bị xóa không khôi phục). Danh sách màn chờ mockup UI.
 7. **Group conversation.**
