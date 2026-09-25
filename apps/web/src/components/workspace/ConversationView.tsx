@@ -61,8 +61,6 @@ interface ConversationViewProps {
   currentPersona: Persona;
   /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
   loadSkills?: LoadSkills;
-  /** Ghi đè chiều cao khung (trang có thêm thanh điều khiển phía trên). */
-  heightClassName?: string;
 }
 
 const starterCards = [
@@ -133,7 +131,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onReply,
   currentPersona,
   loadSkills,
-  heightClassName = 'h-[calc(100vh-var(--topbar-height)-1.5rem)]',
 }) => {
   const { t } = useTranslation();
   const [inputValue, setInputValue] = useState('');
@@ -314,7 +311,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const agentOptions = TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }));
 
   return (
-    <div className={`relative mx-auto flex ${heightClassName} gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
+    <div className={`relative mx-auto flex h-[calc(100vh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {latestRootRun && (
         <button

@@ -1,21 +1,5 @@
 export type NavPage = 'workspace' | 'conversation' | 'tasks' | 'agents' | 'studio' | 'tools' | 'settings';
 
-export interface ChatMessage {
-  id: string;
-  sender: 'user' | 'agent';
-  agentId?: string;
-  agentName?: string;
-  agentRole?: string;
-  agentColor?: string;
-  text: string;
-  timestamp: string;
-  widget?: 'analytics_chart' | null;
-  widgetData?: {
-    defaultTab?: 'sales' | 'users' | 'overview';
-    selectedYear?: '2021' | '2022';
-  };
-}
-
 /**
  * Danh tính tạm của môi trường local: giá trị dùng làm header `X-Dev-User`.
  * Đây là principal thật của backend demo (configs/policies, seed_demo.py), không phải persona UI.
