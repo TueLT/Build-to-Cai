@@ -236,7 +236,8 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
         agent_id=ANALYST, display_name="Phân tích số liệu kho", role="Specialist số liệu tồn kho",
         description="Đọc chỉ số tồn kho và đơn xuất theo kho, so với tuần trước", delegation_role="specialist",
         model_ref="model-specialist", delegate_agent_ids=(), instructions=agents[ANALYST].instructions,
-        tool_ids=("read_metrics",), skill_ids=(), config_revision=2, reports_to_agent_id=ORCH, corpus_ids=())
+        tool_ids=("read_metrics",), skill_ids=("stock-review",), config_revision=2, reports_to_agent_id=ORCH,
+        corpus_ids=())
     # Tuyến báo cáo không phải cạnh relay của runtime legacy: specialist vẫn là leaf có tool.
     assert all(agent.supervisor_agent_id is None for agent in agents.values())
     assert agents[ORCH].delegate_agent_ids == (ANALYST, READER) and agents[READER].corpus_ids == ("stock-policy",)
@@ -246,6 +247,9 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
     assert snapshot.template == pin
     assert snapshot.model_dump(mode="json")["template"] == {"org_id": "org-sample", "version": 3, "digest": pin.digest}
     assert SnapshotAgentRegistry(snapshot).template_pin == pin
+    # Snapshot chỉ giữ skill mà agent trong registry bind; văn bản skill pin theo version.
+    assert set(snapshot.skills) == {"stock-review"}
+    assert SnapshotAgentRegistry(snapshot).skills_for_agent(ANALYST) == [("stock-review", template.skills[0].prompt_text)]
     # Agent inactive bị loại khỏi registry.
     partial = TemplateAgentRegistry(template, pin, MODELS, revisions={}, active_agent_ids={ANALYST})
     assert set(partial.agents()) == {ANALYST}

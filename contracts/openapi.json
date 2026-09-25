@@ -257,6 +257,13 @@
             "title": "Skill Ids",
             "type": "array"
           },
+          "skill_options": {
+            "items": {
+              "$ref": "#/components/schemas/SkillOption"
+            },
+            "title": "Skill Options",
+            "type": "array"
+          },
           "tool_catalog": {
             "items": {
               "minLength": 1,
@@ -2216,6 +2223,32 @@
           "item_id"
         ],
         "title": "SharePointLocator",
+        "type": "object"
+      },
+      "SkillOption": {
+        "additionalProperties": false,
+        "description": "Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "skill_id": {
+            "minLength": 1,
+            "title": "Skill Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "name",
+          "description"
+        ],
+        "title": "SkillOption",
         "type": "object"
       },
       "SourceContentView": {

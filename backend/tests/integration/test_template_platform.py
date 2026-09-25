@@ -182,7 +182,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
-    assert view["tool_catalog"] == ["read_metrics"] and view["skill_catalog"] == []
+    assert view["tool_catalog"] == ["read_metrics"] and view["skill_catalog"] == ["stock-review"]
     assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["read_metrics"])
 
     before = current_version(engine)
@@ -229,6 +229,51 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
                                json=_save(client, headers, ANALYST, **changes), headers=headers())
         assert response.status_code == 422, (changes, response.text)
     assert current_version(engine) == before + 1
+
+
+def test_config_editor_sets_and_clears_template_skills(sample, engine):
+    client, services, headers = sample
+    view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
+    assert view["skill_ids"] == ["stock-review"] and view["skill_catalog"] == ["stock-review"]
+    (option,) = view["skill_options"]
+    assert option["skill_id"] == "stock-review" and option["name"] == "Rà soát tồn kho theo kho"
+    assert option["description"].startswith("Dùng khi") and "instructions" not in option
+    assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers()).json()["skill_ids"] == []
+
+    # Chỉ người có agent.configure (người giám sát) lưu được.
+    before = current_version(engine)
+    cleared = _save(client, headers, ANALYST, skill_ids=[])
+    for user in (DIRECTOR, REVIEWER, NO_ROLE):
+        denied = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=cleared, headers=headers(user))
+        assert denied.status_code == 403, (user, denied.text)
+    assert current_version(engine) == before
+
+    saved = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=cleared, headers=headers())
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["skill_ids"] == [] and current_version(engine) == before + 1
+    assert next(a for a in TemplateStore(engine).current(ORG).template.agents if a.member_id == ANALYST).skills == ()
+    assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()["skill_ids"] == []
+    # Registry hiệu lực (run mới) không còn skill cho agent.
+    assert effective_registry(engine, CONFIG, ORG).skill_instructions() == {}
+
+    restored = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions",
+                           json=_save(client, headers, ANALYST, skill_ids=["stock-review"]), headers=headers())
+    assert restored.status_code == 201, restored.text
+    assert current_version(engine) == before + 2
+    stored = TemplateStore(engine).current(ORG).template
+    assert next(a for a in stored.agents if a.member_id == ANALYST).skills == ("stock-review",)
+    assert set(effective_registry(engine, CONFIG, ORG).skill_instructions()) == {"stock-review"}
+
+    # Cùng luật validate như khi load: skill lạ, chọn trùng, agent thiếu tool skill cần.
+    for agent_id, changes in [(ANALYST, {"skill_ids": ["ghost"]}),
+                              (ANALYST, {"skill_ids": ["stock-review", "stock-review"]}),
+                              (ANALYST, {"tool_ids": []}),
+                              (READER, {"skill_ids": ["stock-review"]})]:
+        response = client.post(f"/api/v1/agents/{agent_id}/configuration-revisions",
+                               json=_save(client, headers, agent_id, **changes), headers=headers())
+        assert response.status_code == 422, (agent_id, changes, response.text)
+        assert "skill" in response.json()["message"], response.text
+    assert current_version(engine) == before + 2
 
 
 class TemplateFlowModel:
@@ -302,6 +347,8 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
             snapshot = conn.execute(select(run_config_snapshots.c.snapshot).where(
                 run_config_snapshots.c.run_id == processed.run_id)).scalar_one()
         assert snapshot["template"]["version"] == pinned and snapshot["template"]["org_id"] == ORG
+        # Skill bind cho agent pin cùng snapshot của run (văn bản của Template version đã pin).
+        assert set(snapshot["skills"]) == {"stock-review"} and "read_metrics" in snapshot["skills"]["stock-review"]
 
         # Context Builder: requester (cũng là người duyệt) + delegate, chỉ trường danh bạ.
         plan = next(c for c in TemplateFlowModel.contexts if c.agent_id == ORCH)

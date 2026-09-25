@@ -14,7 +14,7 @@ from runtime_config import positive_number
 from template.connectors import CONNECTORS
 from template.errors import Issue, field_path, pydantic_issues
 from template.model import Template
-from template.secret_scan import scan_file_text
+from template.secret_scan import scan_data, scan_file_text
 
 FULL_CONTEXT_MAX_ENV = "CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS"
 # Đề xuất, chưa chốt: mức tối đa cứng của platform cho một corpus full_context (ADR 010 §8).
@@ -22,6 +22,12 @@ DEFAULT_FULL_CONTEXT_MAX_TOKENS = 50_000
 # Ước lượng thô, có chủ đích bảo thủ: ~3 ký tự/token (tiếng Việt có dấu tách token dày hơn
 # tiếng Anh ~4 ký tự/token). Chỉ dùng để chặn corpus quá cỡ, không dùng tính chi phí.
 CHARS_PER_TOKEN = 3
+# Đề xuất, chưa chốt: trần token (ước lượng như trên, tính trên `Skill.prompt_text`) cho một skill
+# và cho tổng các skill bind cho một agent. Skill đi vào prompt mỗi lượt model nên giữ nhỏ hơn nhiều so với corpus.
+SKILL_MAX_ENV = "CAI_TEMPLATE_SKILL_MAX_TOKENS"
+DEFAULT_SKILL_MAX_TOKENS = 2_000
+AGENT_SKILLS_MAX_ENV = "CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS"
+DEFAULT_AGENT_SKILLS_MAX_TOKENS = 6_000
 
 # Loại resource mà mỗi tiền tố tham chiếu được phép dùng; `self` dùng với mọi action.
 RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
@@ -43,8 +49,20 @@ def agent_file(member_id: str) -> str:
     return f"agents/{member_id}.yaml"
 
 
+def skill_file(skill_id: str) -> str:
+    return f"skills/{skill_id}.md"
+
+
 def full_context_max_tokens() -> int:
     return positive_number(FULL_CONTEXT_MAX_ENV, integer=True, default=str(DEFAULT_FULL_CONTEXT_MAX_TOKENS))
+
+
+def skill_max_tokens() -> int:
+    return positive_number(SKILL_MAX_ENV, integer=True, default=str(DEFAULT_SKILL_MAX_TOKENS))
+
+
+def agent_skills_max_tokens() -> int:
+    return positive_number(AGENT_SKILLS_MAX_ENV, integer=True, default=str(DEFAULT_AGENT_SKILLS_MAX_TOKENS))
 
 
 def estimate_tokens(text: str) -> int:
@@ -114,13 +132,19 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
     return []
 
 
-def validate_template(template: Template, *, model_refs: set[str], full_context_max: int) -> list[Issue]:
+def validate_template(
+    template: Template, *, model_refs: set[str], full_context_max: int,
+    skill_max: int | None = None, agent_skills_max: int | None = None,
+) -> list[Issue]:
+    skill_max = skill_max if skill_max is not None else skill_max_tokens()
+    agent_skills_max = agent_skills_max if agent_skills_max is not None else agent_skills_max_tokens()
     issues: list[Issue] = []
     role_ids = {role.role_id for role in template.roles}
     agents = {agent.member_id: agent for agent in template.agents}
     corpus_ids = {corpus.corpus_id for corpus in template.corpora}
     tool_ids = {tool.tool_id for tool in template.tools}
     effect_types = {effect.effect_type for effect in template.effects}
+    skills = {skill.skill_id: skill for skill in template.skills}
 
     # ID duy nhất; role và agent chung một không gian tên member.
     issues += _duplicates(
@@ -135,6 +159,7 @@ def validate_template(template: Template, *, model_refs: set[str], full_context_
     )
     issues += _duplicates((TRIGGERS_FILE, t.trigger_id, ("triggers", i, "trigger_id"), "trigger_id") for i, t in enumerate(template.triggers))
     issues += _duplicates((EFFECTS_FILE, e.effect_type, ("effects", i, "effect_type"), "effect_type") for i, e in enumerate(template.effects))
+    issues += _duplicates((skill_file(s.skill_id), s.skill_id, ("skill_id",), "skill_id") for s in template.skills)
 
     def resource_exists(prefix: str, key: str) -> bool:
         return {"agent": key in agents, "corpus": key in corpus_ids, "role": key in role_ids, "tool": key in tool_ids}[prefix]
@@ -194,6 +219,7 @@ def validate_template(template: Template, *, model_refs: set[str], full_context_
             elif agent.delegation.role != "coordinator":
                 # Specialist không có bước đề xuất/phê duyệt trong harness.
                 issues.append(Issue(file, f"effects[{j}]", "chỉ agent coordinator được bind effect"))
+        issues += _agent_skill_issues(file, agent, skills, agent_skills_max)
     issues += _cycles(
         {a.member_id: a.reports_to for a in template.agents},
         lambda start, path: Issue(agent_file(start), "reports_to", f"vòng báo cáo: {' → '.join(path)}"),
@@ -246,8 +272,38 @@ def validate_template(template: Template, *, model_refs: set[str], full_context_
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "requires_approval")),
                                 "requires_approval: false chưa được hỗ trợ (ADR 009: phê duyệt trước mọi effect)"))
 
+    # Skill: cap từng skill và secret. Skill không agent nào bind vẫn hợp lệ (catalog); loader chưa
+    # có kênh cảnh báo nên không báo.
+    for skill in template.skills:
+        file = skill_file(skill.skill_id)
+        size = estimate_tokens(skill.prompt_text)
+        if size > skill_max:
+            issues.append(Issue(file, "instructions", f"skill ước lượng {size} token, vượt cap {skill_max}"))
+        issues += [Issue(file, field_path(loc), reason) for loc, reason in scan_data(skill.model_dump(mode="json"))]
+
     for path, text in sorted(template.files.items()):
         reason = scan_file_text(text)
         if reason:
             issues.append(Issue(path, "", reason))
+    return issues
+
+
+def _agent_skill_issues(file: str, agent, skills: dict, agent_skills_max: int) -> list[Issue]:
+    """Skill bind cho agent: tồn tại, không trùng, đủ tool cần dùng, tổng thân trong cap."""
+    issues, seen, total = [], set(), 0
+    for j, skill_id in enumerate(agent.skills):
+        skill = skills.get(skill_id)
+        if skill_id in seen:
+            issues.append(Issue(file, f"skills[{j}]", f"skill '{skill_id}' chọn trùng"))
+            continue
+        seen.add(skill_id)
+        if skill is None:
+            issues.append(Issue(file, f"skills[{j}]", f"skill '{skill_id}' không có trong skills/"))
+            continue
+        missing = [tool for tool in skill.required_tools if tool not in agent.tools]
+        if missing:
+            issues.append(Issue(file, f"skills[{j}]", f"skill '{skill_id}' cần tool {', '.join(missing)} nhưng agent chưa được bind"))
+        total += estimate_tokens(skill.prompt_text)
+    if total > agent_skills_max:
+        issues.append(Issue(file, "skills", f"tổng skill ước lượng {total} token, vượt cap {agent_skills_max}"))
     return issues

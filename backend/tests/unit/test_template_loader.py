@@ -196,6 +196,15 @@ CASES = [
      "effects.yaml: effects[0].payload_schema: Value error, payload_schema: phải khai 'summary' kiểu string"),
     ("_sample", "effects.yaml", lambda d: d["effects"][0]["payload_schema"]["properties"]["title"].update(pattern="x"),
      "effects.yaml: effects[0].payload_schema: Value error, payload_schema: properties.title: keyword 'pattern' không được hỗ trợ"),
+    # Skill bind cho agent (Phase G).
+    ("_sample", "agents/stock-analyst.yaml", _set(skills=["ghost"]),
+     "agents/stock-analyst.yaml: skills[0]: skill 'ghost' không có trong skills/"),
+    ("_sample", "agents/stock-analyst.yaml", _set(skills=["stock-review", "stock-review"]),
+     "agents/stock-analyst.yaml: skills[1]: skill 'stock-review' chọn trùng"),
+    ("_sample", "agents/policy-reader.yaml", _set(skills=["stock-review"]),
+     "agents/policy-reader.yaml: skills[0]: skill 'stock-review' cần tool read_metrics nhưng agent chưa được bind"),
+    ("_sample", "agents/stock-analyst.yaml", _set(skills=["Stock_Review"]),
+     "agents/stock-analyst.yaml: skills[0]: String should match pattern"),
 ]
 
 
@@ -279,3 +288,88 @@ def test_people_file_rejects_duplicate_principal(tmp_path):
     path = _people(tmp_path, lambda d: d["people"].append(dict(d["people"][0])))
     with pytest.raises(TemplateError, match=r"people\[11\]\.principal_id: principal_id 'user-sample-director' trùng"):
         load_people_file(path)
+
+
+# --- Skill trong Template (Phase G) ---
+
+SKILL = "skills/stock-review.md"
+
+
+def _skill(front: str, body: str = "1. Bước một.\n") -> str:
+    return f"---\n{front}---\n\n{body}"
+
+
+REVIEW_FRONT = "skill_id: stock-review\nname: Rà soát\ndescription: Khi rà soát kho\nrequired_tools: [read_metrics]\n"
+
+SKILL_FILE_CASES = [
+    # (tên file, nội dung, lỗi mong đợi)
+    ("stock-review.md", _skill(REVIEW_FRONT.replace("skill_id: stock-review", "skill_id: other-review")),
+     "skills/stock-review.md: skill_id: skill_id 'other-review' phải trùng tên file 'stock-review'"),
+    ("stock-review.md", "Chỉ có thân, không front matter\n",
+     "skills/stock-review.md: <root>: thiếu front matter YAML"),
+    ("stock-review.md", _skill(REVIEW_FRONT, body="   \n"),
+     "skills/stock-review.md: instructions: String should have at least 1 character"),
+    ("stock-review.md", _skill(REVIEW_FRONT + "instructions: x\n"),
+     "skills/stock-review.md: instructions: instructions là phần thân file"),
+    ("stock-review.md", _skill(REVIEW_FRONT.replace("[read_metrics]", "[shell]")),
+     "skills/stock-review.md: required_tools[0]: Input should be"),
+    ("stock-review.md", _skill(REVIEW_FRONT, body="Dùng khóa sk-abcdefghijklmnopqrstuvwx để gọi.\n"),
+     "skills/stock-review.md: instructions: giá trị giống secret/credential"),
+    ("stock-review.md", _skill(REVIEW_FRONT.replace("Khi rà soát kho", "Zx9Qw3Er7Ty1Ui5Op2As8Df4Gh6Jk0L")),
+     "skills/stock-review.md: description: giá trị giống token entropy cao"),
+    ("notes.txt", "x", "skills/notes.txt: <root>: chỉ nhận file skills/<skill_id>.md"),
+]
+
+
+@pytest.mark.parametrize(("filename", "text", "expected"), SKILL_FILE_CASES, ids=[c[2][:60] for c in SKILL_FILE_CASES])
+def test_skill_file_rules(tmp_path, filename, text, expected):
+    directory = copy_sample(tmp_path, "_sample")
+    (directory / "skills" / filename).write_text(text, encoding="utf-8")
+    assert expected in errors(directory)
+
+
+def test_skill_size_caps_from_environment(tmp_path, monkeypatch):
+    template = load_template_dir(TEMPLATES / "_sample")
+    monkeypatch.setenv("CAI_TEMPLATE_SKILL_MAX_TOKENS", "10")
+    assert "skills/stock-review.md: instructions: skill ước lượng" in errors(TEMPLATES / "_sample")
+    assert "vượt cap 10" in errors(TEMPLATES / "_sample")
+    monkeypatch.delenv("CAI_TEMPLATE_SKILL_MAX_TOKENS")
+    # Mỗi skill trong cap nhưng tổng skill của một agent vượt cap theo agent.
+    directory = copy_sample(tmp_path, "_sample")
+    (directory / "skills" / "stock-extra.md").write_text(
+        _skill(REVIEW_FRONT.replace("stock-review", "stock-extra"), body="Kiểm thêm một bước.\n"), encoding="utf-8")
+    edit(directory / "agents/stock-analyst.yaml", _set(skills=["stock-review", "stock-extra"]))
+    size = sum(len(skill.prompt_text) for skill in template.skills) // 3
+    monkeypatch.setenv("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", str(size + 5))
+    assert "agents/stock-analyst.yaml: skills: tổng skill ước lượng" in errors(directory)
+    monkeypatch.setenv("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "5000")
+    load_template_dir(directory)
+
+
+def test_unbound_skill_is_allowed_and_round_trips(tmp_path):
+    directory = copy_sample(tmp_path, "_sample")
+    (directory / "skills" / "spare-check.md").write_text(
+        _skill("skill_id: spare-check\nname: Kiểm dự phòng\ndescription: Chưa agent nào dùng\n", "Ghi chú.\n"),
+        encoding="utf-8")
+    template = load_template_dir(directory)
+    assert [s.skill_id for s in template.skills] == ["spare-check", "stock-review"]
+    assert template.skills[0].required_tools == () and template.skills[0].instructions == "Ghi chú."
+    export_template_dir(template, tmp_path / "out")
+    assert (tmp_path / "out" / "skills" / "spare-check.md").is_file()
+    assert template_digest(load_template_dir(tmp_path / "out")) == template_digest(template)
+
+
+def test_skill_text_is_part_of_digest(tmp_path):
+    directory = copy_sample(tmp_path, "_sample")
+    before = template_digest(load_template_dir(directory))
+    path = directory / SKILL
+    path.write_text(path.read_text(encoding="utf-8") + "5. Bước thêm.\n", encoding="utf-8")
+    assert template_digest(load_template_dir(directory)) != before
+
+
+@pytest.mark.parametrize(("name", "agent", "skill"), [("_sample", "stock-analyst", "stock-review"),
+                                                      ("_sample_b", "triage-lead", "ticket-triage")])
+def test_samples_bind_one_skill(name, agent, skill):
+    template = load_template_dir(TEMPLATES / name)
+    assert [s.skill_id for s in template.skills] == [skill]
+    assert {a.member_id: a.skills for a in template.agents if a.skills} == {agent: (skill,)}

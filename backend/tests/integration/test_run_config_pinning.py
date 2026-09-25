@@ -117,7 +117,9 @@ def test_worker_fails_unpinned_wait_without_invoking_new_model(sample, engine, d
     if pinning == "no_snapshot":
         runs = PgRunStore(engine)
     else:
-        agents = effective_registry(engine, CONFIG, ORG).agents()
+        # Snapshot kiểu cũ: không pin Template, không có skill.
+        agents = {key: agent.model_copy(update={"skill_ids": ()})
+                  for key, agent in effective_registry(engine, CONFIG, ORG).agents().items()}
         unpinned = AgentRegistry(CONFIG / "models.json", agents)  # không có template_pin
         runs = PgPinnedRunStore(engine, RuntimeSnapshot.capture(unpinned, max_output_tokens=100, model_timeout_seconds=10))
 

@@ -35,6 +35,14 @@ class AgentPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
+class SkillOption(ContractModel):
+    """Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill."""
+
+    skill_id: OpaqueId
+    name: str
+    description: str
+
+
 class AgentConfigurationView(ContractModel):
     """Config đang áp dụng + revision chờ; catalog chỉ gồm model/tool/skill được phép."""
 
@@ -51,6 +59,8 @@ class AgentConfigurationView(ContractModel):
     model_catalog: list[OpaqueId]
     model_labels: dict[str, str] = Field(default_factory=dict)
     skill_catalog: list[OpaqueId]
+    # Chi tiết của skill_catalog (cùng thứ tự) để UI hiển thị lựa chọn.
+    skill_options: list[SkillOption] = Field(default_factory=list)
     tool_catalog: list[OpaqueId]
     applied_revision: Revision | None = None
     pending_revision: Revision | None = None

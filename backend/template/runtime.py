@@ -10,11 +10,15 @@ Agent member của Template được ánh xạ sang `AgentConfig` để graph/sn
 | responsibilities    | description                          |
 | delegation          | delegation_role, delegate_agent_ids  |
 | tools / corpora     | tool_ids / corpus_ids                |
+| skills              | skill_ids                            |
 | reports_to (agent)  | reports_to_agent_id                  |
 
 `supervisor_agent_id` giữ None: field này là cạnh relay specialist → coordinator, không phải tuyến
 báo cáo; Template cấm specialist delegate nên không có cạnh relay. Người giám sát
 (con người) nằm ở `member_profiles`, không nằm trong AgentConfig.
+
+Skill bind cho agent vào `RuntimeSnapshot.skills` (skill_id → văn bản skill đã dựng) lúc tạo
+request, nên run giữ đúng nội dung skill của Template version đã pin.
 """
 
 from pathlib import Path
@@ -35,7 +39,7 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
         delegate_agent_ids=member.delegation.delegates,
         instructions=member.instructions,
         tool_ids=member.tools,
-        skill_ids=(),
+        skill_ids=member.skills,
         config_revision=revision,
         reports_to_agent_id=member.reports_to,
         corpus_ids=member.corpora,
@@ -67,8 +71,15 @@ class TemplateAgentRegistry(AgentRegistry):
         self.template_pin = pin
 
     def skill_instructions(self) -> dict[str, str]:
-        # Template chưa có skill catalog; editor từ chối skill cho org Template.
-        return {}
+        """Skill mà agent trong registry đang bind; snapshot chỉ giữ phần cần cho run."""
+        bound = {skill_id for agent in self.agents().values() for skill_id in agent.skill_ids}
+        return {skill.skill_id: skill.prompt_text for skill in self.template.skills if skill.skill_id in bound}
+
+    @property
+    def skill_catalog(self) -> list[dict[str, str]]:
+        """Skill của Template (id, tên, khi nào dùng) để editor cho chọn; không kèm thân."""
+        return [{"skill_id": skill.skill_id, "name": skill.name, "description": skill.description}
+                for skill in self.template.skills]
 
     @property
     def tool_catalog(self) -> list[str]:

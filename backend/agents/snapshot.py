@@ -96,5 +96,6 @@ class SnapshotAgentRegistry:
     def template_pin(self) -> TemplatePin | None:
         return self._snapshot.template
 
-    def skills_for_agent(self, agent_id):
-        return [self._snapshot.skills[key] for key in self.get(agent_id).skill_ids]
+    def skills_for_agent(self, agent_id) -> list[tuple[str, str]]:
+        """(skill_id, văn bản) theo thứ tự bind của agent, lấy từ snapshot đã pin của run."""
+        return [(key, self._snapshot.skills[key]) for key in self.get(agent_id).skill_ids]

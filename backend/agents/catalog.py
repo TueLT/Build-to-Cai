@@ -1,7 +1,8 @@
 """Catalog chỉ mô tả capability đã có; không cấp quyền dữ liệu/tool.
 
 Tool built-in của runtime là `read_metrics` và `retrieve_evidence`; Template chỉ binding tới
-chúng (`tools.yaml`). Skill catalog (F17) không thuộc scope platform: Template chưa có skill.
+chúng (`tools.yaml`). Skill (F17) là hướng dẫn quy trình khai trong `skills/` của Template, không
+phải tool và không cấp quyền (Spec 009 §1).
 """
 
 TOOL_IDS = ("read_metrics", "retrieve_evidence")

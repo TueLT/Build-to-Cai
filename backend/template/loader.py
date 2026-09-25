@@ -4,6 +4,7 @@
 templates/<template_id>/
   template.yaml  roles.yaml  agents/<member_id>.yaml
   corpora.yaml  tools.yaml  rules.yaml  triggers.yaml  effects.yaml   # tuỳ chọn
+  skills/<skill_id>.md                                                # tuỳ chọn: front matter YAML + thân
   fixtures/  eval/                                                    # tuỳ chọn, file text UTF-8
 ```
 
@@ -23,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from domain.canonical import content_digest
 from template.errors import Issue, TemplateError, field_path, pydantic_issues
 from template.model import (
-    AgentMember, Corpus, Effect, Role, Rules, Template, TemplateMeta, ToolBinding, Trigger,
+    AgentMember, Corpus, Effect, Role, Rules, Skill, Template, TemplateMeta, ToolBinding, Trigger,
 )
 from template.secret_scan import scan_data
 from template.validate import full_context_max_tokens, validate_template
@@ -31,6 +32,8 @@ from template.validate import full_context_max_tokens, validate_template
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_FILE = "template.yaml"
 AGENTS_DIR = "agents"
+SKILLS_DIR = "skills"
+FRONT_MATTER = "---"
 DATA_DIRS = ("fixtures", "eval")
 # Đề xuất: file fixture/eval lưu kèm version trong DB nên giới hạn kích thước từng file.
 MAX_DATA_FILE_BYTES = 1_000_000
@@ -151,8 +154,45 @@ def _read_data_files(directory: Path) -> tuple[dict[str, str], list[Issue]]:
     return files, issues
 
 
+def _split_front_matter(text: str) -> tuple[str, str] | None:
+    """`---` / YAML / `---` / thân. None nếu file không mở đầu bằng front matter đóng đủ."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].rstrip() != FRONT_MATTER:
+        return None
+    for index in range(1, len(lines)):
+        if lines[index].rstrip() == FRONT_MATTER:
+            return "".join(lines[1:index]), "".join(lines[index + 1:])
+    return None
+
+
+def _read_skill(path: Path, label: str) -> tuple[Skill | None, list[Issue]]:
+    """Skill: front matter (skill_id, name, description, required_tools) + thân Markdown = instructions.
+
+    Secret trong skill do `validate_template` kiểm (áp cả cho Template đọc từ DB).
+    """
+    try:
+        split = _split_front_matter(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        return None, [Issue(label, "", "chỉ nhận file text UTF-8")]
+    if split is None:
+        return None, [Issue(label, "", "thiếu front matter YAML (mở và đóng bằng dòng ---)")]
+    header, body = split
+    try:
+        data = yaml.load(header, Loader=_Loader)
+    except yaml.YAMLError as exc:
+        return None, [Issue(label, "", f"front matter YAML không hợp lệ: {exc}")]
+    if not isinstance(data, dict):
+        return None, [Issue(label, "", "front matter phải là mapping YAML")]
+    if "instructions" in data:
+        return None, [Issue(label, "instructions", "instructions là phần thân file, không khai trong front matter")]
+    try:
+        return Skill.model_validate(data | {"instructions": body.strip()}), []
+    except ValidationError as exc:
+        return None, pydantic_issues(label, exc)
+
+
 def _check_layout(directory: Path) -> list[Issue]:
-    known = {TEMPLATE_FILE, AGENTS_DIR, *SECTION_FILES, *DATA_DIRS}
+    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, *SECTION_FILES, *DATA_DIRS}
     issues = [
         Issue(entry.name, "", "không thuộc layout Template")
         for entry in sorted(directory.iterdir())
@@ -168,6 +208,16 @@ def _check_layout(directory: Path) -> list[Issue]:
             for entry in sorted(agents_dir.iterdir())
             if not entry.name.startswith(".") and not (entry.is_file() and entry.suffix == ".yaml")
         ]
+    skills_dir = directory / SKILLS_DIR
+    if skills_dir.exists():
+        if not skills_dir.is_dir():
+            issues.append(Issue(SKILLS_DIR, "", "skills phải là thư mục"))
+        else:
+            issues += [
+                Issue(f"{SKILLS_DIR}/{entry.name}", "", "chỉ nhận file skills/<skill_id>.md")
+                for entry in sorted(skills_dir.iterdir())
+                if not entry.name.startswith(".") and not (entry.is_file() and entry.suffix == ".md")
+            ]
     return issues
 
 
@@ -215,12 +265,22 @@ def load_template_dir(
                 issues.append(Issue(label, "member_id", f"member_id '{agent.member_id}' phải trùng tên file '{path.stem}'"))
             agents.append(agent)
 
+    skills = []
+    for path in sorted((directory / SKILLS_DIR).glob("*.md")) if (directory / SKILLS_DIR).is_dir() else []:
+        label = f"{SKILLS_DIR}/{path.name}"
+        skill, skill_issues = _read_skill(path, label)
+        issues += skill_issues
+        if skill is not None:
+            if skill.skill_id != path.stem:
+                issues.append(Issue(label, "skill_id", f"skill_id '{skill.skill_id}' phải trùng tên file '{path.stem}'"))
+            skills.append(skill)
+
     files, file_issues = _read_data_files(directory)
     issues += file_issues
     if issues or meta is None:
         raise TemplateError(issues)
 
-    template = Template(**meta.model_dump(), **sections, agents=tuple(agents), files=files)
+    template = Template(**meta.model_dump(), **sections, agents=tuple(agents), skills=tuple(skills), files=files)
     return check_template(template, models_file=models_file, full_context_max=full_context_max)
 
 
@@ -276,6 +336,9 @@ def export_template_dir(template: Template, directory: Path) -> list[Path]:
         emit(name, _dump(value.model_dump(mode="json", exclude_defaults=True)))
     for agent in template.agents:
         emit(f"{AGENTS_DIR}/{agent.member_id}.yaml", _dump(agent.model_dump(mode="json", exclude_defaults=True)))
+    for skill in template.skills:
+        header = skill.model_dump(mode="json", exclude={"instructions"})
+        emit(f"{SKILLS_DIR}/{skill.skill_id}.md", f"{FRONT_MATTER}\n{_dump(header)}{FRONT_MATTER}\n\n{skill.instructions}\n")
     for relative, text in sorted(template.files.items()):
         emit(relative, text)
     return written

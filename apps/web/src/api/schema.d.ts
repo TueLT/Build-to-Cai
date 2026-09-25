@@ -280,6 +280,8 @@ export interface components {
       skill_catalog: string[];
       /** Skill Ids */
       skill_ids: string[];
+      /** Skill Options */
+      skill_options?: components["schemas"]["SkillOption"][];
       /** Tool Catalog */
       tool_catalog: string[];
       /** Tool Ids */
@@ -953,6 +955,18 @@ export interface components {
       item_id: string;
       /** Site Id */
       site_id: string;
+    };
+    /**
+     * SkillOption
+     * @description Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill.
+     */
+    SkillOption: {
+      /** Description */
+      description: string;
+      /** Name */
+      name: string;
+      /** Skill Id */
+      skill_id: string;
     };
     /** SourceContentView */
     SourceContentView: {

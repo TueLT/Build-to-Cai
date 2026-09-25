@@ -78,7 +78,40 @@ class AgentMember(_Model):
     corpora: tuple[Slug, ...] = ()
     # Effect agent được phép đề xuất (Spec 009 §5); chỉ agent này có quyền giao việc tới role nhận.
     effects: tuple[EffectType, ...] = ()
+    # Skill trong `skills/` của Template được bind cho agent (hướng dẫn quy trình, không cấp quyền).
+    skills: tuple[Slug, ...] = ()
     instructions: NonEmpty
+
+
+class Skill(_Model):
+    """Skill = hướng dẫn quy trình (ADR 003): không phải tool, không cấp quyền, không mang credential.
+
+    Đọc từ `skills/<skill_id>.md`: front matter YAML (`skill_id`, `name`, `description`,
+    `required_tools`) + thân Markdown là `instructions`.
+    """
+
+    skill_id: Slug
+    name: NonEmpty
+    # Khi nào dùng skill; hiển thị cho người chọn skill và cho model.
+    description: NonEmpty
+    # Tool built-in skill cần; agent bind skill phải được bind đủ các tool này.
+    required_tools: tuple[ToolId, ...] = ()
+    instructions: NonEmpty
+
+    @field_validator("name", "description", "instructions")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("không được để trống")
+        return value
+
+    @property
+    def prompt_text(self) -> str:
+        """Văn bản đưa vào prompt (và pin vào snapshot): tên, khi nào dùng, rồi thân hướng dẫn.
+
+        Cap kích thước skill tính trên chuỗi này.
+        """
+        return f"{self.name}\nKhi dùng: {self.description}\n\n{self.instructions}"
 
 
 class Source(_Model):
@@ -234,7 +267,10 @@ class TemplateMeta(_Model):
 
 
 class Template(TemplateMeta):
-    """Template đã gộp đủ file; `files` giữ nội dung `fixtures/` và `eval/` theo đường dẫn tương đối."""
+    """Template đã gộp đủ file; `files` giữ nội dung `fixtures/` và `eval/` theo đường dẫn tương đối.
+
+    `skills` giữ skill đã parse từ `skills/*.md` (không nằm trong `files`).
+    """
 
     roles: tuple[Role, ...] = ()
     agents: tuple[AgentMember, ...] = ()
@@ -243,4 +279,5 @@ class Template(TemplateMeta):
     rules: Rules = Rules()
     triggers: tuple[Trigger, ...] = ()
     effects: tuple[Effect, ...] = ()
+    skills: tuple[Skill, ...] = ()
     files: dict[str, str] = Field(default_factory=dict)

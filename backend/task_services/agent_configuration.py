@@ -3,7 +3,9 @@
 Agent lấy từ Template version hiện hành (Spec 009 §1, §4): đọc đầy đủ cần `agent.read`, lưu cần
 `agent.configure` trên agent (người giám sát tự có); mỗi lần lưu tạo Template version mới bất
 biến, validate bằng validator của Template rồi đặt làm version hiện hành. Run đang chạy giữ
-version đã pin. Org chưa có Template → `TemplateNotConfigured` (API 409). Bảng
+version đã pin. Skill chọn trong catalog `skills/` của Template, kiểm bằng cùng luật validate
+(tồn tại, không trùng, agent có đủ tool skill cần, trong cap). Org chưa có Template →
+`TemplateNotConfigured` (API 409). Bảng
 `agent_config_bundles` của editor cũ không còn được đọc/ghi.
 
 Không dùng quyền sửa config để cấp agent.execute/source/tool grant. Scope exception này chỉ
@@ -81,9 +83,11 @@ class AgentConfigurationServices:
         # Instructions/model/tools của agent cần agent.read; danh bạ đọc qua GET /agents.
         self.services.authorize(context, Action.AGENT_READ, ResourceType.AGENT, agent_id)
         models = json.loads((self.config_dir / "models.json").read_text(encoding="utf-8"))["models"]
-        # Template chưa có skill catalog (F17 ngoài scope platform): danh sách skill luôn rỗng.
+        # Skill catalog = skill trong `skills/` của Template hiện hành (id, tên, khi nào dùng); thân skill
+        # không trả ở đây.
+        skills = registry.skill_catalog
         return self._fields(agent) | dict(model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
-            skill_catalog=[], tool_catalog=registry.tool_catalog,
+            skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision)
 
     def save(self, caller, agent_id, body, idempotency_key):
@@ -120,8 +124,6 @@ class AgentConfigurationServices:
             if body.expected_version != revision:
                 raise Conflict("Cấu hình đã được sửa. Tải lại trước khi lưu để tránh ghi đè.")
             try:
-                if body.skill_ids:
-                    raise ValueError("Template chưa hỗ trợ skill; bỏ chọn skill trước khi lưu.")
                 if len(set(body.tool_ids)) != len(body.tool_ids):
                     raise ValueError("Tool không được chọn trùng.")
                 # Runtime coordinator/relay chưa có đường tool loop riêng.
@@ -130,6 +132,7 @@ class AgentConfigurationServices:
                 edited = AgentMember.model_validate(members[agent_id].model_dump() | dict(
                     display_name=body.name, position=body.role, responsibilities=body.description,
                     instructions=body.instructions, model_ref=body.model_ref, tools=tuple(body.tool_ids),
+                    skills=tuple(body.skill_ids),
                     delegation=Delegation(role=body.delegation_role, delegates=tuple(body.delegate_agent_ids)).model_dump(),
                 ))
                 updated = Template.model_validate(template.model_dump() | {"agents": [

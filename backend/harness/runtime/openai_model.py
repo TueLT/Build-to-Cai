@@ -25,6 +25,8 @@ from harness.runtime.types import (
     ModelContext,
     Outcome,
 )
+from harness.runtime.skills import skill_block
+from template.validate import agent_skills_max_tokens
 
 
 class UsageSink(Protocol):
@@ -186,7 +188,7 @@ class OpenAIModelPort:
         return (
             f"{agent_instructions}\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
-            f"Skills đã chọn:\n{chr(10).join(skills)}\n"
+            f"{skill_block(skills, getattr(context, 'objective', None), agent_skills_max_tokens())}"
             f"Tool khả dụng theo config: {tools}. Quyền nguồn/tool vẫn do harness kiểm.\n"
             f"Bước hiện tại: {context.phase}. {guide}\n"
             f"Agent được phép giao việc: {delegates}.\n"

@@ -141,7 +141,8 @@ def test_audit_failure_rolls_back_config(editor, engine, monkeypatch):
 
 def test_disabled_tool_never_executes(editor, engine, database_url, monkeypatch):
     client, services, headers, url, get, body, save, revisions = editor
-    assert save(body(tool_ids=[])).status_code == 201
+    # Skill stock-review cần read_metrics nên bỏ skill cùng lúc với tool.
+    assert save(body(tool_ids=[], skill_ids=[])).status_code == 201
 
     class Model:
         def __init__(self, *args, **kwargs):

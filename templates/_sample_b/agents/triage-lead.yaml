@@ -10,6 +10,7 @@ delegation:
   delegates: [kb-researcher]
 tools: []
 corpora: []
+skills: [ticket-triage]
 instructions: |
   Giao kb-researcher tìm quy trình và nguyên nhân đã ghi nhận trong sổ tay.
   Khi cần kiểm tra thiết bị tại chỗ, giao việc cho một kỹ thuật viên hiện trường và chờ kết quả.
