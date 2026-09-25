@@ -74,7 +74,7 @@ Trạng thái "Code 24/09" là kết quả kiểm code tại 41d2993.
 | F18 | Skill synthesis | Chưa có | Legacy | Vẫn legacy sau bổ sung 25/09 |
 | F19 | RAG ingestion | Một phần | **Core** | Theo ADR 010. Ingest thủ công; sửa B6; thêm `org_id` |
 | F20 | RAG retrieval | Một phần | **Core** | Chiến lược theo corpus, nhiều corpus, luật evidence |
-| F21 | Integration framework | Một phần | **Core** | Connector library + port. Thành viên team đang làm; quyết định riêng |
+| F21 | Integration framework | Một phần | **Core** | Connector library + port. Hướng đã quyết 25/09/2026: [ADR 011](decisions/011-tool-platform-and-connector-framework.md), [Spec 010](specs/010-f21-tool-catalog.md) |
 | F22 | SharePoint connector | Scaffold | Legacy | Google (ADR 008) giữ trong core |
 | F23 | Teams gateway | Chưa có | Legacy | |
 | F24 | SSO và Settings | Mock | Hoãn | Giữ login demo tới khi có SSO; Settings mock sang legacy |
@@ -131,7 +131,7 @@ Thứ tự công việc (không kèm lịch):
 | # | Câu hỏi | Chặn |
 | --- | --- | --- |
 | O1 | Schema file của Template | Spec bước 4 |
-| O2 | Connector library, credential theo org (hiện một bộ `CAI_GOOGLE_*` cho mỗi deployment), MCP, ghi ra hệ thống ngoài, tổng quát hóa `read_metrics` | Việc integrations, do thành viên team phụ trách |
+| O2 | **Đã quyết 25/09/2026** — [ADR 011](decisions/011-tool-platform-and-connector-framework.md): connector type là code platform, Template chỉ binding (không catalog DB); credential một bộ `env:` mỗi deployment, OBO sau SSO; MCP sau cổng platform, bắt đầu một family chỉ đọc; ghi ra ngoài qua effect; `tool.execute` trên `tool:<tool_id>`. Còn mở: D9–D13 của ADR 011, tổng quát hóa `read_metrics` | Spec M1 (sau cổng platform) |
 | O3 | Danh sách màn hình | Bước 6, chờ mockup UI |
 | O4 | Thiết kế group conversation | Bước 7 |
 | O5 | Quy tắc "owner luôn truy cập item của chính mình" để giảm số grant | Spec bước 4 (đề xuất, chưa chốt) |

@@ -10,7 +10,7 @@
 | [008](008-typography-system.md) | Hệ thống typography frontend (Inter + JetBrains Mono, self-host) | Chưa xác nhận với Project Lead | Proposed — chờ duyệt |
 | [009](009-platform-first-scope-reset.md) | Reset scope: platform trước, Template, agent là đồng nghiệp | Đã xác nhận 24/09/2026 | Accepted — văn bản chờ review PR |
 | [010](010-knowledge-retrieval-strategies.md) | Knowledge: chiến lược truy xuất theo corpus | Đã xác nhận 24/09/2026 | Accepted — văn bản chờ review PR |
-| [011](011-tool-platform-and-connector-framework.md) | Nền tảng tool & connector framework (F21): MCP gateway, tool catalog, policy cho tool ngoài | Thống nhất trong trao đổi nội bộ 24/09/2026 | Proposed — chờ duyệt |
+| [011](011-tool-platform-and-connector-framework.md) | Tool & connector framework (F21): connector type trong platform + binding trong Template, credential `env:`, MCP sau cổng platform, ghi ra ngoài qua effect, `tool.execute` trên `tool:<id>` | D1–D8 đã xác nhận 25/09/2026 | Accepted một phần (D1–D8); D9–D13 Proposed — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 
@@ -23,7 +23,7 @@ Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý
 ## Ghi nhận quyết định trước khi hoàn thiện ADR
 
 - [Policy framework](policy-framework-decisions.md): các quyết định đã xác nhận trong hội thoại; chưa phải bộ policy hoàn chỉnh. Ưu tiên thiết kế framework, tạm hoãn edge case và role matrix.
-- [Draft addendum — policy cho tool ngoài](policy-framework-tool-addendum-draft.md): đề xuất bổ sung action `tool.execute`/`web.read`, OBO, tier X approval gate; đi kèm [ADR 011](011-tool-platform-and-connector-framework.md), chưa hiệu lực chờ Project Lead duyệt.
+- [Addendum — policy cho tool connector](policy-framework-tool-addendum-draft.md): đi kèm [ADR 011](011-tool-platform-and-connector-framework.md). Đã chốt 25/09/2026: `tool.execute` trên `tool:<tool_id>` (P-A1), binding sinh grant agent (P-A3), credential `env:` một bộ mỗi deployment, OBO sau SSO (P-A5), ghi ra ngoài qua effect (P-A6). Còn draft: P-A2, `web.read` (P-A4), egress (P-A7), audit `tool_call` (P-A8).
 - [Hero flow GSM tuần 1](week1-gsm-demo-reminders.md): flow đã chọn, fixture, phân chia SharePoint/KB, điểm dừng và câu hỏi cần raise trước khi làm dataset/prompt/eval.
 
 

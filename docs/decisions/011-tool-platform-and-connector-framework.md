@@ -1,73 +1,99 @@
 # ADR 011 — Nền tảng tool & connector framework (F21)
 
-- Trạng thái: Proposed
-- Ngày soạn: 24/09/2026
+- Trạng thái: **Accepted một phần** — D1–D8 Project Lead chốt trong trao đổi ngày 25/09/2026; D9–D13 còn Proposed
+- Ngày soạn: 24/09/2026 (bản đầu, thành viên integrations); sửa lại theo platform ngày 25/09/2026
 - Decision owner: Project Lead
-- Người/ngày phê duyệt: chưa có
-- Spec liên quan: chưa có — spec implementation chỉ viết sau khi ADR được duyệt
+- Người/ngày phê duyệt: Project Lead, 25/09/2026 (trong trao đổi) cho D1–D8; văn bản chờ Project Lead review khi mở PR
+- Spec liên quan: [Spec 010 — ToolDefinition chuẩn và lộ trình F21](../specs/010-f21-tool-catalog.md); [Spec 009](../specs/009-platform-core.md) (Template, `tools.yaml`, effect); [ADR 009](009-platform-first-scope-reset.md); [ADR 010](010-knowledge-retrieval-strategies.md)
 
 ## Bối cảnh
 
-Nhu cầu mở độ phủ tool của hệ thống theo hướng trợ lý đa dụng (tìm web, đọc URL, phân tích tài liệu, chạy code, soạn thảo/gửi liên lạc…) mà không phá vỡ policy framework hiện hành. Roadmap đã scoped F21 (integration framework / connector catalog) nhưng chưa có định hướng kỹ thuật nào được duyệt.
+Nhu cầu: mở rộng tool của agent (đọc hệ thống khác, tìm web, ghi ra hệ thống ngoài…) mà không phá policy framework và không phá isolation rule của ADR 009. Bản đầu của ADR này (24/09) được viết trên kiến trúc trước platform reset; code đi kèm (`9253e5c` trên `be/integration`, PR #54 đã đóng) được push trước khi ADR được duyệt.
 
-Hiện trạng kiến trúc tool (kiểm chứng trên code 24/09/2026, nhánh làm việc F22 — các mốc chính có sẵn trên main):
+Hiện trạng (kiểm trên `feat/platform-core` tại `8634bda`, 25/09/2026):
 
-- Hai tool cứng `read_metrics`, `retrieve_evidence` (`backend/agents/catalog.py:7`); model chọn tool qua structured output với `Literal` type (`backend/harness/runtime/types.py`) và danh sách tool được liệt kê bằng prompt text (`openai_model.py`) — không có function calling schema động.
-- Tool chỉ chạy ở leaf specialist; config API từ chối gắn tool cho coordinator/agent có delegation (`agent_configuration.py`).
-- Authorization ba lớp đã có: pre-check theo execution scope trong adapter (`runner.py`), deny → `waiting_human` `wait_reason="access"` không persist payload (`graphs.py`), re-check `source.read`/`knowledge.retrieve` trên toàn context trước mỗi model call (`context_access.py`). Quyền = requester ∩ agent ∩ scope; delegation chỉ thu hẹp.
-- Run pin snapshot cấu hình (`run_config_snapshots`, migration 0007); child kế thừa đúng version; thiếu snapshot fail closed.
-- Chưa có MCP, webhook, OpenAPI-import hay bất kỳ cơ chế nối tool ngoài qua HTTP; outbox + SSE chỉ là event nội bộ (ADR 004 D11).
-- Migration nền liên quan đã có: 0007 (snapshot), 0008 (agent configuration), 0010 (knowledge chunks Google RAG).
+- **Template khai binding, platform giữ connector.** `tools.yaml` (`ToolBinding` trong `backend/template/model.py`) nối tool built-in tới connector + tham số. Connector library là `backend/template/connectors.py` (`fixture_file`, `google_drive`, `google_sheets`), mỗi loại có model tham số riêng và phạm vi dùng (`corpus`/`metrics`); tham chiếu môi trường chỉ dạng `env:NAME`. Validate (`backend/template/validate.py`) từ chối connector lạ và giá trị giống secret (`backend/template/secret_scan.py`).
+- **Source registry** (`backend/integrations/source_registry.py`) dựng adapter từ binding của Template version run đã pin; không đọc cứng file.
+- **Hai tool built-in** `read_metrics`, `retrieve_evidence` (`backend/agents/catalog.py`); `ToolId` trong `template/model.py` là `Literal` dẫn từ `TOOL_IDS`. Model chọn tool qua structured output: `ToolRequestOutcome.tool` là `Literal` hai tool (`backend/harness/runtime/types.py`), danh sách tool đưa vào prompt (`backend/harness/runtime/openai_model.py`). Chưa có function calling schema động.
+- **Grant sinh từ Template** (`backend/template/policy.py`): agent bind `read_metrics` → `source.read` trên `read_metrics`; corpus bind → `knowledge.retrieve` + `source.read`; requester lấy quyền từ `roles.yaml` (resource `tool:<id>` hiện map sang `source`). Quyền run = requester ∩ agent ∩ scope; delegation chỉ thu hẹp.
+- **Kiểm quyền trước context:** adapter kiểm qua `access_check` của source registry (`backend/harness/coordination/runner.py`), deny → `waiting_human` `wait_reason="access"` (`backend/harness/coordination/orchestrator.py`, `graphs.py`), kiểm lại `source.read` trên toàn context trước mỗi lượt model (`backend/harness/runtime/context_access.py`).
+- **Pin:** run pin Template version (`TemplatePin` gồm `digest`, `backend/agents/snapshot.py`); Template version bất biến.
+- **Effect:** `effects.yaml` + `backend/harness/runtime/effects.py` + `PgEffectPort` (`backend/persistence/effect.py`): phê duyệt của con người trước effect, ba gate, idempotent theo `effect_key`; `receipts` hiện bắt buộc task + notification.
+- Config editor (`backend/task_services/agent_configuration.py`) chỉ cho gắn tool vào leaf specialist.
+- Migration tới `0016`; `0011` đã là `template_versions`.
 
-## Phương án
+### Review bản đầu (25/09/2026)
 
-Các phương án dưới đây là các phương án đã xem xét trong trao đổi nội bộ 24/09/2026; chưa có nghiên cứu bổ sung ngoài trao đổi.
+| # | Xung đột với platform | Xử lý trong bản này |
+| --- | --- | --- |
+| C1 | Catalog tool theo org trong DB, sửa được, nằm ngoài Template | Bỏ. Connector type là code; binding + manifest nằm trong Template version (D1, D2) |
+| C2 | Migration trùng revision `0011` | Bỏ migration; không có bảng mới (D1) |
+| C3 | Grant viết tay, resource = tool family | Grant agent sinh từ binding; resource `tool:<tool_id>` (D7) |
+| C4 | Catalog 8 family, rollout R → RX → W → X | Cắt thành lộ trình; M1 là một family MCP chỉ đọc sau cổng platform (D4, D10) |
+| C5 | Đường duyệt riêng cho tier X | Ghi ra ngoài đi qua effect có sẵn (D5) |
+| C6 | `auth_ref` tự do lưu trong DB | Chỉ `env:NAME` trong tham số binding; bỏ `auth_ref` khỏi định nghĩa tool (D3) |
+| C7 | Đường dẫn cũ (`agent_configuration.py`, SharePoint, `graphs.py` cho deny) | Cập nhật theo `feat/platform-core` ở mục Bối cảnh |
+| C8 | `persistence` import `agents`/`harness` | Không port `persistence/tool_catalog.py` |
+| C9 | Code trước khi ADR được duyệt | D6: ADR duyệt trước, code theo PR vào `feat/platform-core` |
 
-**Định vị sản phẩm:**
+## Phương án đã xem xét
 
-- (a) Nền tảng agent doanh nghiệp với connector catalog lớn — governance giữ nguyên, breadth đến từ catalog. ✅ chọn
-- (b) General-purpose assistant kiểu consumer, governance lỏng hơn — loại: mâu thuẫn policy framework hiện hành (quyền gắn requester, outward write approval-default).
-- (c) Chỉ thêm vài tool demo, không đụng kiến trúc — loại: không giải quyết yêu cầu "thêm tool qua HTTP không hardcode".
+Bản đầu đã xem xét (trao đổi nội bộ 24/09/2026):
 
-**Cơ chế nối tool ngoài:**
+- **Định vị:** (a) nền tảng agent doanh nghiệp, độ phủ tool đến từ connector library, governance giữ nguyên — chọn; (b) trợ lý kiểu consumer, governance lỏng — loại vì trái policy framework; (c) chỉ thêm vài tool demo — loại vì không giải quyết "thêm tool không hardcode".
+- **Cơ chế nối tool ngoài:** (A) MCP qua Streamable HTTP, platform là client — chọn làm giao thức chính; (B) OpenAPI import — để sau; (C) schema đăng ký riêng — loại.
 
-- (A) MCP (Model Context Protocol) qua Streamable HTTP, platform làm MCP client — discover động qua `tools/list`, gọi qua `tools/call`, có Python SDK khớp stack FastAPI. ✅ chọn làm giao thức chính
-- (B) OpenAPI import — sinh tool từ spec REST có sẵn; chọn làm adapter phụ thêm sau (chất lượng mô tả spec thực tế thường kém).
-- (C) Tự định nghĩa registration schema riêng — loại: phải bọc adapter cho từng provider, không có hệ sinh thái, ngược mục tiêu "không hardcode".
+Project Lead cân nhắc thêm ngày 25/09/2026:
+
+| Câu hỏi | Phương án | Chọn |
+| --- | --- | --- |
+| Tool ngoài khai ở đâu | Catalog DB theo org; connector type trong code + binding trong Template | Connector type + binding Template |
+| Manifest tool phát hiện được | Bảng DB riêng; nội dung Template version | Nội dung Template version |
+| Credential | Theo org/người (OBO) ngay; một bộ env mỗi deployment | Một bộ env mỗi deployment, OBO sau SSO |
+| Ghi ra hệ thống ngoài | Đường duyệt tier X riêng; effect | Effect |
 
 ## Quyết định
 
-Các điểm D1–D9 đã thống nhất trong trao đổi nội bộ 24/09/2026 với người yêu cầu; **chưa có điểm nào được Project Lead xác nhận** — ADR này là căn cứ để trình duyệt.
+### Đã chốt — Project Lead, 25/09/2026
 
-- **D1 — Định vị:** phương án (a). Tool ngoài và tool nội đi cùng một gateway policy; không có kênh quyền riêng cho tool ngoài.
-- **D2 — Catalog 8 family, rollout theo tier R → RX → W → X:** R (đọc nội bộ: KB, metrics, HRIS) → RX (đọc từ ngoài: `web_search`, `web_fetch`, kèm quy tắc provenance untrusted-content bắt buộc) → W (ghi nội bộ: email nội bộ, Teams/Slack, task, notify) → X (outward write: gửi ra ngoài org, ticket, calendar).
-- **D3 — Cơ chế:** MCP Streamable HTTP là giao thức chính; mọi registration (MCP hoặc OpenAPI sau này) quy về một định nghĩa tool nội bộ duy nhất (normalization layer): `tool_id`, mô tả, JSON Schema, risk tier, action mapping, `auth_ref`, version. Model không bao giờ thấy URL ngoài; mọi call qua backend gateway nơi `authorize()` chạy trước khi rời hệ thống. MCP chỉ là outbound client nên không mâu thuẫn ADR 004 D11.
-- **D4 — Policy mapping:** action mới `tool.execute` (resource_type = tool family, resource_id = `tool_id`) làm cổng RBAC thống nhất; tool trả dữ liệu vào context vẫn cần action dữ liệu bên dưới (`sql_query` cần `source.read` trên datasource); gắn tool vào agent ≠ cấp quyền, default-deny, deny → `waiting_human` như hiện tại; tool tier X tạo proposal/wait cho human duyệt rồi mới `tools/call`. Chi tiết diễn đạt trong [draft addendum policy](policy-framework-tool-addendum-draft.md) đi kèm — chưa hiệu lực.
-- **D5 — Danh tính connector:** hai chế độ `service_account` (mặc định, tool hạ tầng) và `oauth2_obo`; tool family mang dữ liệu nội bộ (HRIS, SQL, SharePoint/Drive) bắt buộc ưu tiên OBO khi hệ thống đích hỗ trợ. Secrets chỉ qua `auth_ref` trỏ env/secret store. Audit giữ actor = requester. Egress chỉ tới connector đã đăng ký, chặn internal IP, bắt TLS.
-- **D6 — Topology:** giữ leaf-only; coordinator/specialist relay không dùng tool trực tiếp (non-goal có chủ đích — root scope là phạm vi rộng nhất, không đặt khả năng hành động tại tầng lập kế hoạch).
-- **D7 — Pinning catalog động:** ba tầng connector registry (admin) → org tool catalog (DB, manifest versioned) → run snapshot (pin manifest lúc tạo run, child kế thừa). Schema drift giữa chừng → fail closed; connector sập → tool báo `tool_not_available`, run không fail toàn bộ.
-- **D8 — Onboarding connector:** registration là hành vi admin tầng org; connector mới = dormant, ba chốt chặn độc lập (enable catalog / bind agent / grant policy) phải mở hết mới chạy; không marketplace tự động, không tool-retrieval.
-- **D9 — Sequencing đề xuất:** M1 (normalization + MCP client + `tool.execute` + tool R/RX trên fixture MCP server) → M2 (tier X approval gate + OBO + connector nội bộ thật) → M3 (admin catalog UI). M1 demo được không cần contract với bên ngoài.
+- **D1 — Connector library = connector type + binding.** Connector type tổng quát (ví dụ `mcp`, sau này `openapi`) là code của platform trong `backend/template/connectors.py`; thêm connector type là ngoại lệ duy nhất của isolation rule (ADR 009 §1.3) nên được phép sửa core. Template chỉ *binding* trong `tools.yaml`: chọn connector type, khai tham số. **Không có catalog tool theo org trong DB.**
+- **D2 — Tool ngoài hai built-in.** Khi đã có connector type, Template được khai tool ID ngoài `read_metrics`/`retrieve_evidence`. Manifest tool (mô tả, JSON Schema đối số, risk tier…) sau khi discover và validate được lưu **trong nội dung Template version**, tính vào digest. Run pin Template version nên cũng pin manifest; manifest đổi = Template version mới.
+- **D3 — Credential.** Hiện một bộ env cho mỗi deployment. Template chỉ tham chiếu `env:NAME` trong tham số binding (cùng `EnvRef` của `template/connectors.py`); secret scan áp dụng như mọi phần Template. Không có `auth_ref` tự do trong định nghĩa tool. OBO (on-behalf-of requester) hoãn tới khi có SSO.
+- **D4 — MCP.** Làm sau cổng kết thúc giai đoạn platform (ADR 009 §6), bắt đầu bằng **một family chỉ đọc**. MCP là một connector type, không phải kênh riêng. Chiến lược `live` của ADR 010 có thể dùng connector này về sau.
+- **D5 — Ghi ra hệ thống ngoài = effect.** Effect type khai trong `effects.yaml`; sau khi con người duyệt, effect được thực thi bởi một connector qua cơ chế effect hiện có (gate, idempotent theo `effect_key`, event). Receipt được tổng quát hóa sau (hiện bắt buộc task + notification). **Không có đường duyệt tier X riêng.**
+- **D6 — Quy trình.** Code push không qua review trên `be/integration` được xử lý bằng cách dựng lại trên nhánh `f21/tool-platform` để review qua PR; `be/integration` bị supersede. Từ nay: PR vào `feat/platform-core`, ADR được duyệt trước khi viết code.
+- **D7 — Quyền gọi tool.** Action `tool.execute` trên resource `tool:<tool_id>` là từ vựng đã duyệt cho tool connector đầu tiên. Grant của agent sinh từ binding (như `read_metrics` hiện nay); grant của requester khai trong `roles.yaml`; quyền hiệu lực = requester ∩ agent ∩ scope. Ghi chú thực hiện: PR này chưa thêm action vào registry (`backend/governance/auth/actions.py`) vì chưa có tool nào cần; thêm cùng tool connector đầu tiên (M1).
+- **D8 — Risk tier.** Connector type khai risk tier (R: đọc nội bộ, RX: đọc từ ngoài, W: ghi nội bộ, X: ghi ra ngoài org); Template chỉ được siết thêm, không được hạ.
 
-Hệ quả kỹ thuật bắt buộc (thuộc implementation, không phải quyết định governance): interface model hiện tại là structured output `Literal` hai tool → cần đổi sang envelope call tool tổng quát (`tool_id` + args) validate ngược qua JSON Schema đã pin.
+### Còn Proposed — chờ Project Lead
 
-**Phần KHÔNG được quyết định bởi ADR này:** spec implementation và allowed paths của từng task; mốc ngày cụ thể trong lịch dự án; dataset/eval business; connector production thật; việc duyệt nội dung policy (thuộc addendum riêng).
+- **D9 — Định nghĩa tool chuẩn.** Mọi tool (built-in và connector) quy về một `ToolDefinition` (`backend/agents/tool_catalog.py`): `tool_id`, `name`, `description`, `parameters` (JSON Schema object), `risk_tier`, `required_actions`. PR này chỉ khai lại hai built-in theo hình dạng đó, `TOOL_IDS` dẫn xuất từ định nghĩa; hành vi runtime không đổi. Hình dạng manifest lưu trong Template version (D2) theo spec của M1.
+- **D10 — Lộ trình (thay catalog 8 family).** Không kèm lịch; mỗi mốc cần spec riêng được duyệt:
+  - **M1** (sau cổng platform): connector type `mcp` + một family MCP chỉ đọc (tier R hoặc RX), discover → validate → lưu manifest vào Template version; `tool.execute` vào registry; envelope model tổng quát (`tool_id` + args validate theo schema đã pin); fixture MCP server tất định cho test.
+  - Sau M1, theo nhu cầu Template: đọc web (RX, cần addendum P-A4); ghi nội bộ/ra ngoài qua effect (D5) cùng tổng quát hóa receipt; adapter OpenAPI; OBO sau SSO.
+- **D11 — Onboarding connector (thay D7/D8 bản đầu).** Ba chốt độc lập: (1) connector type có trong code (qua PR review); (2) tùy chọn: allowlist connector type theo deployment qua env (tên biến và mặc định chưa chọn); (3) Template bind tool, manifest đã validate nằm trong Template version. Quyền chạy vẫn cần grant (D7). Không marketplace, không tool-retrieval tự động.
+- **D12 — Topology.** Giữ tool chỉ ở leaf specialist như hiện nay; coordinator không gọi tool trực tiếp.
+- **D13 — Egress, drift, audit.** Theo addendum P-A7/P-A8: chỉ gọi connector đã bind, không nhận URL tự do từ model, chặn địa chỉ nội bộ, bắt TLS; schema lệch manifest đã pin → fail closed; connector không phản hồi → kết quả lỗi có cấu trúc, không làm chết run; event audit `tool_call`.
+
+**Không được quyết định bởi ADR này:** spec và allowed paths của M1; family MCP cụ thể; hình dạng file manifest trong Template; tên biến allowlist; tổng quát hóa receipt; lịch.
 
 ## Lý do và hệ quả
 
-Việc chọn định vị (a) do người yêu cầu xác nhận trong trao đổi. Các nhận định kỹ thuật dưới đây là phân tích tác giả để review:
+**Lý do do Project Lead xác nhận (25/09/2026):** giữ Template là nguồn sự thật duy nhất của một use case (ADR 009 §2); connector là code platform, Template chỉ binding; một cơ chế phê duyệt cho mọi effect; làm platform trước, mở tool sau cổng.
 
-- Tái sử dụng nguyên văn cơ chế đã kiểm chứng (ba lớp authorization, wait/access, snapshot pin, audit append-only) thay vì chế kênh quyền riêng — đây là nội dung chính của yêu cầu "tool ngoài = tool nội về RBAC/policy".
-- OBO cho dữ liệu nội bộ là defense-in-depth: service account một mình khiến "requester ∩ scope" chỉ còn giá trị tại gateway; hệ thống đích phải có khả năng từ chối theo đúng người.
-- Rủi ro đã nhận diện: supply-chain MCP server bên thứ ba (kiểm soát chính = onboarding admin + ba chốt chặn; chưa có sandbox đánh giá connector tự động — mở); MCP spec di chuyển (pin version SDK/transport theo milestone); latency/availability connector ngoài (degrade có kiểm soát, chưa có cache — mở); chất lượng mô tả tool khi OpenAPI import (mở, M2+).
-- Ảnh hưởng module: thêm gateway/tool catalog (migration DB mới), đổi envelope model interface, mở rộng run snapshot, mở từ vựng policy (theo addendum nếu được duyệt), thêm mặt admin FE (M3). Không đổi contract API hiện có (ADR 004).
-- Kiểm chứng đề xuất: fixture MCP server deterministic cho integration test (pin/drift/deny/audit) và demo e2e M1.
+**Phân tích để review:**
+
+- Manifest trong Template version cho pin/drift miễn phí: run đã pin digest nên không thể thấy schema mới giữa chừng; không cần bảng, migration hay optimistic concurrency riêng.
+- `tool:<tool_id>` dùng lại tiền tố resource đã có trong Template; khi thêm `tool.execute` cần thêm `ResourceType` tương ứng và cho tiền tố `tool` nhận loại đó trong `RESOURCE_TYPES_BY_PREFIX` (`template/validate.py`), đồng thời tăng `DERIVATION_VERSION` của `template/policy.py`.
+- Credential một bộ mỗi deployment nghĩa là hệ thống đích không phân biệt người; kiểm soát chỉ ở gateway (requester ∩ agent ∩ scope). Chấp nhận được cho family chỉ đọc; family mang dữ liệu nhạy cảm nên chờ OBO.
+- Rủi ro còn mở: MCP server bên thứ ba (supply chain), MCP spec thay đổi (pin version SDK/transport theo mốc), độ trễ/khả dụng connector.
+- `required_actions` của built-in được test đối chiếu với grant sinh từ binding (`agent_read_resources`) để không lệch policy.
 
 ## Quan hệ với quyết định khác
 
-- **ADR 009 (platform-first scope reset):** khớp hướng platform trước; ADR này cụ thể hóa mảng tool/connector của platform.
-- **ADR 004 D11:** không mâu thuẫn — MCP là outbound client của backend, không thêm webhook vào API surface.
-- **ADR 007:** secrets qua env/secret store, không hardcode — D5 kế thừa nguyên tắc này.
-- **ADR 008 (Google demo source):** connector R-tier thật (Drive/Sheets) thuộc M2, sau khi OBO có.
-- **[Policy framework](policy-framework-decisions.md):** D4/D5 mở rộng từ vựng framework — thực hiện qua [draft addendum](policy-framework-tool-addendum-draft.md) riêng, chỉ có hiệu lực khi được duyệt; file policy hiện hành không đổi trong PR này.
-- **Roadmap F21:** ADR này làm cụ thể định hướng F21; spec task (mã feature, allowed paths, acceptance) viết sau khi duyệt.
+- **ADR 009:** cụ thể hóa ngoại lệ "loại connector mới" của isolation rule và phần integrations mà ADR 009 để quyết riêng; Scope v1.0 O2 trỏ về ADR này.
+- **ADR 010:** chiến lược `live` có thể dùng connector `mcp` (D4).
+- **ADR 004 D11:** không mâu thuẫn — MCP là client đi ra từ backend, không thêm webhook vào API.
+- **ADR 007:** secret qua env, không hardcode (D3).
+- **ADR 008:** Google vẫn là nguồn demo qua connector `google_drive`/`google_sheets`; không đổi.
+- **[Policy framework](policy-framework-decisions.md)** và **[addendum tool](policy-framework-tool-addendum-draft.md):** addendum ghi các mục đã chốt (P-A1, P-A3, P-A5, P-A6) và các mục còn draft (P-A2, P-A4, P-A7, P-A8); file policy hiện hành không đổi.
