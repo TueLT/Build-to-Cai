@@ -1,0 +1,78 @@
+import { expect, request, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+
+/**
+ * Thao tác chung cho E2E Spec 011 §5. Người mẫu lấy từ configs/environments/local/people.yaml; backend
+ * E2E chạy CAI_ENV=test với model scripted (tests/e2e/model-scripts), xem docs/development.md.
+ */
+
+export const API_URL = 'http://127.0.0.1:8000/api/v1';
+
+/** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount. */
+export async function loginAs(page: Page, principalId: string): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Chọn người mẫu để test').selectOption(principalId);
+  await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
+  await expect(personaButton(page)).toBeVisible();
+}
+
+export function personaButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'Chuyển danh tính' });
+}
+
+/** Đổi persona bằng menu ở chân sidebar (không đăng xuất). */
+export async function switchPersona(page: Page, principalId: string, displayName: string): Promise<void> {
+  await personaButton(page).click();
+  await page.getByRole('option', { name: new RegExp(principalId) }).click();
+  await expect(personaButton(page)).toContainText(displayName);
+}
+
+export function composer(page: Page): Locator {
+  return page.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+}
+
+/** Mở hội thoại mới từ sidebar, chọn agent đích (nếu có) rồi gửi tin nhắn đầu tiên. */
+export async function startConversation(page: Page, text: string, agentId?: string): Promise<string> {
+  await page.getByRole('button', { name: 'Hội thoại mới', exact: true }).first().click();
+  if (agentId) {
+    await page.getByRole('button', { name: 'Agent đích' }).click();
+    await page.getByRole('option', { name: new RegExp(agentId) }).click();
+  }
+  await composer(page).fill(text);
+  await composer(page).press('Enter');
+  await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
+  return page.url();
+}
+
+/** Mở phiếu duyệt từ khối hoạt động của hội thoại, duyệt, chờ bản ghi chuyển việc thành công. */
+export async function approveFromConversation(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Mở phiếu duyệt' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Phiếu duyệt' });
+  await expect(dialog.getByTestId('approval-kind')).toBeVisible();
+  return dialog;
+}
+
+export async function submitApproval(dialog: Locator): Promise<void> {
+  await expect(dialog.getByRole('radio', { name: /^Duyệt/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Gửi quyết định' }).click();
+  await expect(dialog.getByText('Đã chuyển việc', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Mở popover thông báo ở topbar và trả về dialog. */
+export async function openNotifications(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Thông báo', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Thông báo' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Client API trực tiếp (X-Dev-User) cho bước chuẩn bị/kiểm chéo không có trên UI. */
+export async function apiAs(principalId: string): Promise<APIRequestContext> {
+  return request.newContext({ baseURL: `${API_URL}/`, extraHTTPHeaders: { 'X-Dev-User': principalId } });
+}
+
+/** Mục agent trong sidebar (agent đích lấy từ API); neo theo agent_id ở title, không theo tên hiển thị. */
+export function sidebarAgent(page: Page, agentId: string): Locator {
+  return page.getByRole('region', { name: 'Agents & conversations' }).getByTitle(agentId, { exact: true });
+}

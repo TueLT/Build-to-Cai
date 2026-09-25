@@ -372,7 +372,9 @@ function WorkspaceApp({
           showInspectorToggle={isInspectorRelevantPage && hasInspectorContent}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
-          notificationsError={notificationsResource.error ?? notificationActionError}
+          // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc)
+          // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
+          notificationsError={notificationsResource.error}
           onReloadNotifications={notificationsResource.reload}
           onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
           onOpenNotificationTarget={handleOpenNotificationTarget}

@@ -65,7 +65,7 @@ Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `wai
 
 Route của `/api/v1` đã nối persistence + policy sinh từ Template; danh sách route xem [Spec 009 §10](specs/009-platform-core.md) và `contracts/openapi.json`. Org chưa có Template hiện hành bị từ chối với HTTP 409 `template_not_configured`; không có policy/agent file-based.
 
-`CAI_ENV` là **bắt buộc** (`local | test | demo | production`, không có mặc định): thiếu hoặc sai thì API (`create_app()`) và worker (`RunnerSettings.from_env()`) từ chối khởi động. `.env.example` đặt `local`; pytest đặt `test` qua `backend/tests/conftest.py`; Playwright đặt `test` cho API của E2E; compose production đặt `production` tường minh. API chạy bằng app factory: `uvicorn --factory api.main:create_app` (`npm run dev:api`, `Dockerfile.api`).
+`CAI_ENV` là **bắt buộc** (`local | test | demo | production`, không có mặc định): thiếu hoặc sai thì API (`create_app()`) và worker (`RunnerSettings.from_env()`) từ chối khởi động. `.env.example` đặt `local`; pytest đặt `test` qua `backend/tests/conftest.py`; E2E (`tools/e2e/start-backend.mjs`) đặt `test` cho API và worker; compose production đặt `production` tường minh. API chạy bằng app factory: `uvicorn --factory api.main:create_app` (`npm run dev:api`, `Dockerfile.api`).
 
 SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User`, chỉ hoạt động khi `CAI_DEV_IDENTITY=1` và `CAI_ENV` là `local`, `test` hoặc `demo`. Bật nhận diện tạm với `CAI_ENV=production` thì `create_app()` từ chối khởi động. Config editor (lưu trực tiếp) cũng chỉ chạy ở `local`/`test`/`demo`. `demo` dành cho deployment dùng thử có demo login: **bắt buộc đặt sau access gate** (Cloudflare Access hoặc basic auth), vì header `X-Dev-User` ai cũng tự khai được. Đây chỉ là bước authentication giả; authorize, approval, gate và audit phía sau vẫn chạy thật. **Xóa `backend/api/dev_identity.py` khi có SSO.**
 
@@ -90,7 +90,27 @@ npm run test:e2e
 
 Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --directory backend python -m api.export_contracts` rồi `npm run gen:types --workspace @cai/web`.
 
-Playwright tự khởi động và dừng API cùng Vite; trước khi chạy E2E hãy dừng các terminal dev để cổng 8000/5173 còn trống. E2E hiện còn dùng persona GSM cũ nên chưa pass; ba flow của Spec 011 §5 được viết lại ở phần 2. Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
+### E2E (Spec 011 §5)
+
+`npm run test:e2e` chạy Playwright với hai `webServer` trong `playwright.config.ts`, tự bật và tự dừng khi xong:
+
+1. `node tools/e2e/start-backend.mjs`: dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
+2. `npm run dev:web`: Vite ở cổng **5173**, proxy `/api` sang 8000.
+
+Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173 trống (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
+
+| Biến (do `start-backend.mjs` đặt) | Giá trị E2E |
+| --- | --- |
+| `CAI_ENV` | `test` |
+| `CAI_DEV_IDENTITY` | `1` (đăng nhập bằng người mẫu, header `X-Dev-User`) |
+| `CAI_DATABASE_URL` | `CAI_E2E_DATABASE_URL` nếu có, mặc định `postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e` |
+| `CAI_MODEL_PROVIDER` / `CAI_MODEL_SCRIPT` | `scripted` / `tests/e2e/model-scripts` |
+| `CAI_WORKER_POLL_SECONDS` | `0.2` (`CAI_E2E_WORKER_POLL_SECONDS` để đổi) |
+| Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
+
+**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/sample.json`, `sample-b.json`): rule đầu tiên khớp `agent`, `phase`, `when`/`unless` (field context khác rỗng/rỗng) trả outcome; ứng viên effect, người nhận human task (`task_candidate`) và source_id của `read_metrics` lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
+
+Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
@@ -98,7 +118,7 @@ npm run test:e2e
 Remove-Item Env:PLAYWRIGHT_CHANNEL
 ```
 
-Test integration dùng model scripted và dữ liệu tổng hợp của hai Template mẫu; không chứng minh chất lượng model hay nguồn Google thật.
+Test integration và E2E dùng model scripted và dữ liệu tổng hợp của hai Template mẫu; không chứng minh chất lượng model hay nguồn Google thật.
 
 ## PostgreSQL local
 

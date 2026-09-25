@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+import {
+  approveFromConversation, loginAs, openNotifications, startConversation, submitApproval, switchPersona,
+} from './support/workspace';
+
+/**
+ * Spec 011 §5 flow 2 (`_sample_b`): cổng "có điều tra không?" → triage-lead giao kỹ thuật viên →
+ * kỹ thuật viên mở task, gửi kết quả → run tiếp tục tới effect → requester duyệt và thấy kết quả.
+ * Model scripted: tests/e2e/model-scripts/sample-b.json.
+ */
+test('agent giao việc cho người → người gửi kết quả → run tới effect', async ({ page }) => {
+  const summary = 'Máy in đổi IP sau khi khởi động lại (E2E)';
+  await loginAs(page, 'user-b-desk-head');
+  const conversationUrl = await startConversation(page, 'Máy in mạng tầng 3 mất kết nối lặp lại.', 'desk-orchestrator');
+
+  // Cổng điều tra: trả lời nhanh ngay trong ô chat.
+  const quickReplies = page.getByRole('group', { name: 'Trả lời nhanh' });
+  await quickReplies.getByRole('button', { name: 'Có, điều tra' }).click();
+
+  // triage-lead (agent) giao kỹ thuật viên khả dụng (người) — hiện trong khối hoạt động.
+  const activity = page.getByRole('region', { name: 'Hoạt động của Điều phối bàn dịch vụ' });
+  await expect(activity).toContainText('Dẫn nhóm phân loại sự cố');
+  await expect(activity).toContainText('Việc giao cho người');
+  await expect(activity.getByRole('button', { name: /Kỹ thuật viên 1 \(mẫu B\)/ })).toContainText('Kiểm tra máy in mạng tại chỗ (E2E)');
+
+  // Kỹ thuật viên: notification task.assigned → mở task → gửi kết quả.
+  await switchPersona(page, 'user-b-tech-1', 'Kỹ thuật viên 1 (mẫu B)');
+  const notifications = await openNotifications(page);
+  await notifications.getByRole('button', { name: /^Được giao việc: / }).first().click();
+  const inspector = page.getByRole('complementary', { name: /^Task task_/ });
+  await expect(inspector.getByRole('heading', { name: 'Kiểm tra máy in mạng tại chỗ (E2E)' })).toBeVisible();
+  const form = inspector.getByRole('form', { name: 'Gửi kết quả' });
+  await expect(form.getByRole('radio', { name: 'Đã xong' })).toBeChecked();
+  await form.getByLabel('Tóm tắt kết quả').fill(summary);
+  await form.getByRole('button', { name: 'Gửi kết quả' }).click();
+  await expect(inspector.getByRole('status')).toContainText('Đã gửi kết quả');
+  await expect(inspector.getByRole('region', { name: 'Kết quả đã ghi' })).toContainText(summary);
+
+  // Requester: run tiếp tục tới effect request_follow_up, phiếu duyệt mang kết quả hiện trường.
+  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính (mẫu B)');
+  await page.goto(conversationUrl);
+  const dialog = await approveFromConversation(page);
+  await expect(dialog.getByTestId('approval-kind')).toHaveText('Effect của Template');
+  await expect(dialog).toContainText('request_follow_up');
+  await expect(dialog).toContainText(`Kết quả hiện trường: done - ${summary}`);
+  await expect(dialog.getByRole('region', { name: 'Ứng viên người nhận' })).toContainText('Trưởng nhóm vận hành (mẫu B)');
+  await submitApproval(dialog);
+  await expect(page.getByText('Đã chuyển việc và gửi thông báo cho người nhận.')).toBeVisible();
+  await expect(activity).toContainText(/Đã điều phối \d+ việc/);
+
+  // Người nhận effect (ops-lead) có task mới.
+  await switchPersona(page, 'user-b-ops-lead', 'Trưởng nhóm vận hành (mẫu B)');
+  await page.getByRole('button', { name: /^Nhiệm vụ/ }).click();
+  await expect(page.getByRole('row', { name: /Khắc phục máy in mạng \(E2E\)/ })).toBeVisible();
+});

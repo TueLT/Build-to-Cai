@@ -126,7 +126,9 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_DATABASE_URL` | (bắt buộc) | API, worker, CLI Template, ingest |
 | `CAI_ENV` | (bắt buộc: `local`/`test`/`demo`/`production`) | API và worker từ chối khởi động khi thiếu/sai; production đặt tường minh trong compose. `demo`: deployment dùng thử có demo login + config editor, **bắt buộc nằm sau access gate** (Cloudflare Access / basic auth) |
 | `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User` (demo login), chỉ khi `CAI_ENV` là `local`/`test`/`demo`; `production` từ chối khởi động |
-| `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding |
+| `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding; không cần khi `CAI_MODEL_PROVIDER=scripted` |
+| `CAI_MODEL_PROVIDER` | `openai` | `scripted` = model giả lập tất định cho E2E (Spec 011 §5), **chỉ khi `CAI_ENV=test`**; môi trường khác thì worker từ chối khởi động. Không có embedding: corpus `indexed` báo lỗi |
+| `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
 | `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` |
@@ -148,8 +150,8 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 ## 9. Giới hạn đã biết
 
-- **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright cho ba flow Spec 011 §5 chưa viết lại (phần 2), `tests/e2e` hiện tại còn persona GSM cũ.
-- Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6), E2E cập nhật.
+- **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright ba flow Spec 011 §5 chạy với model scripted (§13). E2E không chứng minh chất lượng model thật, truy xuất corpus `indexed` hay nguồn Google; workflow CI chưa chạy E2E (không đầu tư CI theo quyết định 21/09).
+- Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6).
 - Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang (kể cả duyệt một bước, §12); effect đã áp dụng vẫn idempotent theo `effect_key`. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
@@ -236,7 +238,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 
 ## 13. Frontend (Spec 011)
 
-[Spec 011](../specs/011-fe-platform-screens.md) phần 1 (§1–§4); E2E §5 là phần 2. FE không còn màn/dữ liệu mock hay ID GSM (`grep` trên `apps/web/src` chỉ còn `SharePointLocator`/`"sharepoint"` trong `schema.d.ts` sinh từ contract, xem §9).
+[Spec 011](../specs/011-fe-platform-screens.md) phần 1 (§1–§4) và E2E §5 (phần 2). E2E: `npm run test:e2e` tự dựng DB `cai_e2e`, seed hai Template mẫu, chạy API + worker với `CAI_ENV=test` và model scripted (`backend/harness/runtime/scripted_model.py`, kịch bản `tests/e2e/model-scripts/`), rồi chạy `tests/e2e/*.spec.ts`: đăng nhập/persona/người không role, flow 1 chat → duyệt → task, flow 2 agent giao người → kết quả → effect, flow 3 thêm skill → `/<skill>` → run pin Template version mới. Cách chạy và biến môi trường: [development](../development.md#e2e-spec-011-5). FE không còn màn/dữ liệu mock hay ID GSM (`grep` trên `apps/web/src` chỉ còn `SharePointLocator`/`"sharepoint"` trong `schema.d.ts` sinh từ contract, xem §9).
 
 | Phần | Cài đặt | API |
 | --- | --- | --- |
@@ -251,4 +253,4 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 | Inspector | Hồ sơ từ `/members/{id}`, cấu hình agent chỉ khi API trả (`agent.read`); Công việc = task thật có `assignee_ref` là member; Routine giữ | `/members/{id}` |
 | Notification | Nhãn theo kind `task.assigned`, `task.cancelled`, `routine.alert`, `request.failed`, `approval.requested`, `access.requested`; mở đích theo kind và đánh dấu đã đọc | `/notifications` |
 
-Đã xóa: Studio, Công cụ & Nguồn tri thức, Cài đặt & Quyền truy cập, `/mock/delegation` (`MockDelegationView`, `data/mockDelegationScenario.ts`), `data/caiWorkspaceData.ts`, `data/mockAnalyticsData.ts`, `data/tagGlossary.ts`, `AnalyticsChartWidget`, `MultiAgentArchitectureDiagram`, mascot SVG node, `MockDataBadge`. Mục "Group chats" ẩn. `recharts` còn trong `package.json` dù không còn dùng (giữ nguyên lockfile). `useConversation` chỉ xóa nội dung khi 401/403/404; lỗi mạng/5xx giữ history/run đã đọc.
+Đã xóa: Studio, Công cụ & Nguồn tri thức, Cài đặt & Quyền truy cập, `/mock/delegation` (`MockDelegationView`, `data/mockDelegationScenario.ts`), `data/caiWorkspaceData.ts`, `data/mockAnalyticsData.ts`, `data/tagGlossary.ts`, `AnalyticsChartWidget`, `MultiAgentArchitectureDiagram`, mascot SVG node, `MockDataBadge`. Mục "Group chats" ẩn. `recharts` còn trong `package.json` dù không còn dùng (giữ nguyên lockfile). `useConversation` chỉ xóa nội dung khi 401/403/404; lỗi mạng/5xx giữ history/run đã đọc. Popover thông báo chỉ thay danh sách bằng lỗi khi chính `GET /notifications` lỗi; lỗi thao tác (ví dụ hội thoại của persona trước trả 404 sau khi đổi persona) hiện ở vùng nội dung, không che thông báo (lỗi E2E phát hiện).
