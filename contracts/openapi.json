@@ -1774,6 +1774,17 @@
             "title": "Enqueue Sequence",
             "type": "integer"
           },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
           "request_id": {
             "minLength": 1,
             "title": "Request Id",
@@ -3999,6 +4010,7 @@
         ]
       },
       "post": {
+        "description": "Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409.",
         "operationId": "create_conversation",
         "parameters": [
           {

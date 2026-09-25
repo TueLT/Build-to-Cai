@@ -16,6 +16,7 @@ Event chỉ mang ref/identity; nội dung thật vẫn phải đọc lại bằn
 
 import base64
 import binascii
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -24,7 +25,12 @@ from typing import Any, Literal
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext
 from persistence import outbox
+from persistence.audit import append_audit
 from task_services.platform import Denied, PlatformServices
+
+logger = logging.getLogger("cai.stream")
+# Event có event_type không nằm trong EVENT_ACCESS: không đoán quyền, bỏ kèm log + audit (B7).
+DROP_NO_ACCESS_RULE = "no_access_rule"
 
 CURSOR_VERSION = "cai-stream-v1"
 _CURSOR_SEPARATOR = "|"
@@ -56,6 +62,8 @@ EVENT_ACCESS: dict[str, EventAccess] = {
     "task.created": EventAccess("user", (Action.TASK_READ, ResourceType.TASK)),
     "task.status_changed": EventAccess("user", (Action.TASK_READ, ResourceType.TASK)),
     "notification.created": EventAccess("user"),
+    # Routine chỉ creator đọc được (GET /routines lọc theo creator + `routine.read` trên chính mình).
+    "routine.changed": EventAccess("user", (Action.ROUTINE_READ, ResourceType.ROUTINE)),
 }
 
 
@@ -189,6 +197,9 @@ class StreamService:
         cursor_seq = after_seq
         for row in rows:
             cursor_seq = int(row.delivery_seq)
+            if row.event_type not in EVENT_ACCESS:
+                self.record_dropped(verified_user_id, dict(row._mapping), DROP_NO_ACCESS_RULE)
+                continue
             if not self._permits(context, verified_user_id, row):
                 continue  # event của người khác/đã mất quyền: không lộ cả metadata
             visible.append(
@@ -207,6 +218,18 @@ class StreamService:
             ),
             delivery_seq=cursor_seq,
         )
+
+    def record_dropped(self, verified_user_id: str, row: Mapping[str, Any], reason: str | None) -> None:
+        """Event bị bỏ vì thiếu wire model/luật quyền hoặc sai contract: log + audit, không lộ payload.
+
+        Audit chỉ ghi metadata (event_id, event_type trong reason); payload/audience không vào audit.
+        """
+        logger.warning("stream bỏ event %s (%s) cho viewer %s: %s", row.get("event_id"), row.get("event_type"),
+                       verified_user_id, reason)
+        with self._engine.begin() as conn:
+            append_audit(conn, org_id=row["org_id"], actor_id=verified_user_id, event="stream.event_dropped",
+                         resource_type="event", resource_id=str(row.get("event_id")), decision="deny",
+                         reason_code=f"{reason}:{row.get('event_type')}")
 
     def _permits(self, context: ExecutionContext, viewer_id: str, row: Any) -> bool:
         access = EVENT_ACCESS.get(row.event_type)

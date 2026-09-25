@@ -91,6 +91,13 @@ class NotificationCreatedPayload(ContractModel):
     sequence: Sequence
 
 
+class RoutinePayload(ContractModel):
+    """Cấu hình routine đổi (tạo/sửa, seed Template); FE đọc lại RoutineView theo quyền."""
+
+    routine_id: OpaqueId
+    version: Version
+
+
 class RequestStatusChangedEvent(WireEventBase):
     event_type: Literal["request.status_changed"]
     payload: RequestStatusChangedPayload
@@ -141,6 +148,11 @@ class NotificationCreatedEvent(WireEventBase):
     payload: NotificationCreatedPayload
 
 
+class RoutineChangedEvent(WireEventBase):
+    event_type: Literal["routine.changed"]
+    payload: RoutinePayload
+
+
 class StreamReadyFrame(ContractModel):
     """Control frame: server xác nhận subscription ready ở cursor hợp lệ."""
 
@@ -167,6 +179,7 @@ EVENT_MODELS: dict[str, type[WireEventBase]] = {
         TaskCreatedEvent,
         TaskStatusChangedEvent,
         NotificationCreatedEvent,
+        RoutineChangedEvent,
     )
 }
 
@@ -185,6 +198,7 @@ WireEvent = Annotated[
     | MessageCreatedEvent
     | TaskCreatedEvent
     | TaskStatusChangedEvent
-    | NotificationCreatedEvent,
+    | NotificationCreatedEvent
+    | RoutineChangedEvent,
     Field(discriminator="event_type"),
 ]

@@ -55,7 +55,10 @@ export interface paths {
      * @description Chỉ trả conversation viewer là thành viên; mới nhất trước.
      */
     get: operations["list_conversations"];
-    /** Create Conversation */
+    /**
+     * Create Conversation
+     * @description Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409.
+     */
     post: operations["create_conversation"];
   };
   "/api/v1/conversations/{conversation_id}/messages": {
@@ -832,6 +835,8 @@ export interface components {
       conversation_id: string;
       /** Enqueue Sequence */
       enqueue_sequence: number;
+      /** Failure Code */
+      failure_code?: string | null;
       /** Request Id */
       request_id: string;
       /** Requester Id */
@@ -1696,7 +1701,10 @@ export interface operations {
       };
     };
   };
-  /** Create Conversation */
+  /**
+   * Create Conversation
+   * @description Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409.
+   */
   create_conversation: {
     parameters: {
       header: {

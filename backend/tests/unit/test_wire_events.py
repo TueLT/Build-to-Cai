@@ -16,6 +16,7 @@ SPEC_EVENT_TYPES = {
     "task.created",
     "task.status_changed",
     "notification.created",
+    "routine.changed",
 }
 
 

@@ -217,7 +217,7 @@ class TemplateStore:
             append_event(conn, org_id=org_id, aggregate_type="routine", aggregate_id=row["routine_id"],
                          aggregate_version=row["version"], event_type="routine.changed",
                          payload={"routine_id": row["routine_id"], "version": row["version"]},
-                         audience={"recipient_id": row["creator_id"]}, correlation_id=uuid4().hex)
+                         audience={"user_ids": [row["creator_id"]]}, correlation_id=uuid4().hex)
 
         for trigger in template.triggers:
             routine_id = routine_id_for(org_id, trigger.trigger_id)
