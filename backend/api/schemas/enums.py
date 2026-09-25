@@ -69,6 +69,8 @@ class SourceProvider(StrEnum):
     SHAREPOINT = "sharepoint"
     GOOGLE = "google"
     FIXTURE = "fixture"
+    # Kết quả một lần gọi tool connector MCP (Spec 012 §4.6): dữ liệu không tin cậy.
+    MCP = "mcp"
 
 
 class DelegationRole(StrEnum):

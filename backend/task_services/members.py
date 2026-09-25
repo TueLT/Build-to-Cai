@@ -23,6 +23,7 @@ from task_services.platform import Denied, NotFound, PlatformServices
 from template.errors import TemplateNotConfigured
 from template.model import AgentMember, Template
 from template.repository import DirectoryEntry, current_pin, load_directory_entries, load_template
+from template.runtime import tool_views
 
 
 class MemberServices:
@@ -90,6 +91,10 @@ class MemberServices:
                        for agent in template.agents],
             "corpora": corpora,
             "effects": effects,
+            # Tool bind cho agent viewer thấy, hoặc viewer tự có quyền gọi/đọc (Spec 012 §7).
+            "tools": [view for view in tool_views(template)
+                      if any(view["tool_id"] in agent.tools for agent in template.agents if agent.member_id in visible_agents)
+                      or (not view["builtin"] and allowed(Action.TOOL_EXECUTE, ResourceType.TOOL, view["tool_id"]))],
         }
 
     # --- Nội bộ ---

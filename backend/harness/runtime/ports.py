@@ -11,6 +11,8 @@ from harness.runtime.types import (
     MetricsResult,
     ModelContext,
     Outcome,
+    ToolCallOutcome,
+    ToolCallResult,
 )
 
 
@@ -36,6 +38,27 @@ class KnowledgePort(Protocol):
 
     def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str,
                           approved_corpora: frozenset[str] = frozenset()) -> KnowledgeResult: ...
+
+
+class ToolDrift(RuntimeError):
+    """Server/tool lệch manifest đã pin trong Template version run (Spec 012 §4.3): run dừng, không gọi.
+
+    Thông điệp an toàn để ghi vào failure của run (không chứa secret hay nội dung server).
+    """
+
+
+class ConnectorToolPort(Protocol):
+    """Gate `tool.execute` cho tool connector (Spec 012 §4); adapter tự kiểm quyền theo scope_ref.
+
+    Thứ tự: args theo inputSchema đã pin → quyền requester ∩ agent ∩ scope (`tool.execute` và
+    `source.read` trên tool) → drift (khi
+    `verify_manifest`, lần gọi đầu mỗi run) → egress → credential → gọi → cắt output → audit
+    `tool_call`. Deny trả `status="denied"` (run chờ quyền); drift raise `ToolDrift`; lỗi khác là
+    kết quả `status="error"` có cấu trúc, run không chết.
+    """
+
+    def call_tool(self, request: ToolCallOutcome, *, run_id: str, agent_id: str, scope_ref: str,
+                  verify_manifest: bool) -> ToolCallResult: ...
 
 
 class RetrievalApprovalPort(Protocol):

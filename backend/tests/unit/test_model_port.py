@@ -58,6 +58,8 @@ def decision(**overrides) -> _Decision:
         "outcome_kind": "final",
         "delegations": None,
         "tool": None,
+        "tool_id": None,
+        "tool_args_json": None,
         "metric_query": None,
         "knowledge_query": None,
         "wait_reason": None,

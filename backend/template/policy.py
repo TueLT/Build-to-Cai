@@ -9,9 +9,13 @@ Grant không viết tay mà được mở rộng lúc load:
   `knowledge.retrieve` + `source.read` trên corpus; không cần khai lại trong `roles.yaml`.
 - **Agent** → suy ra từ binding:
   - tool `read_metrics` → `source.read` trên nguồn của binding;
+  - tool connector (ví dụ `mcp`, Spec 012 §4.2) → `tool.execute` + `source.read` trên `<tool_id>`:
+    gọi tool và đọc kết quả tool trả về (evidence `mcp:<tool_id>:<call_id>` kiểm quyền trên `<tool_id>`);
   - corpus được bind → `knowledge.retrieve` + `source.read` trên corpus;
   - coordinator → quyền đọc của mọi delegate (bắc cầu), vì kết quả con đi qua context của
-    coordinator và evidence được trích lại trong proposal;
+    coordinator và evidence được trích lại trong proposal; kèm `tool.execute` của delegate để scope
+    con (giao scope cha với grant agent con) còn chứa quyền gọi tool. Coordinator không có đường gọi
+    tool (ADR 011 D12) nên grant này chỉ để không chặn scope của specialist;
   - effect agent khai trong `effects` → `task.create` + `notification.create` tới member của
     `recipient_role` của effect đó (chỉ agent được bind, Spec 009 §5);
   - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`;
@@ -43,13 +47,14 @@ from typing import Any
 from governance.auth.actions import ACTION_REGISTRY, Action, registry_snapshot
 from governance.auth.owner import OWNER_ACTIONS, owner_grants
 from governance.auth.policy import ApprovalRule, Grant, PolicyDocument, PrincipalType
-from template.model import AgentMember, Template
+from template.model import BUILTIN_TOOLS, AgentMember, Template
 
 # Tăng khi đổi quy tắc sinh grant; nằm trong policy_version để decision cũ không bị hiểu nhầm.
 # 2: grant effect theo binding `effects` của agent thay cho mọi coordinator (Spec 009 phase C).
 # 3: grant theo `readers` của corpus; coordinator kế thừa quyền giao việc của delegate (phase E).
 # 4: approval rule `assign_to_role` → approval rule `task.create` theo member (Phase H).
-DERIVATION_VERSION = 4
+# 5: tool connector → `tool.execute` + `source.read` trên tool (Spec 012 §5).
+DERIVATION_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -122,10 +127,15 @@ def _resource_ids(spec: str, principal_id: str, role_members: dict[str, list[str
 
 
 def agent_read_resources(agent: AgentMember) -> set[tuple[Action, str]]:
-    """Resource mà binding của chính agent đọc (chưa gồm delegate)."""
+    """Resource mà binding của chính agent dùng: đọc nguồn và gọi tool connector (chưa gồm delegate)."""
     reads: set[tuple[Action, str]] = set()
     if "read_metrics" in agent.tools:
         reads.add((Action.SOURCE_READ, "read_metrics"))
+    for tool_id in agent.tools:
+        if tool_id not in BUILTIN_TOOLS:
+            # Tool connector: gọi tool (tool.execute) và đọc kết quả trả về (source.read).
+            reads.add((Action.TOOL_EXECUTE, tool_id))
+            reads.add((Action.SOURCE_READ, tool_id))
     for corpus_id in agent.corpora:
         reads.add((Action.KNOWLEDGE_RETRIEVE, corpus_id))
         reads.add((Action.SOURCE_READ, corpus_id))

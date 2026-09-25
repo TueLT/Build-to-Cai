@@ -9,11 +9,13 @@ from collections.abc import Callable, Iterable
 
 from pydantic import ValidationError
 
+from domain.canonical import content_digest
+from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
 from runtime_config import positive_number
-from template.connectors import CONNECTORS
+from template.connectors import CONNECTORS, McpParams
 from template.errors import Issue, field_path, pydantic_issues
-from template.model import Template
+from template.model import BUILTIN_TOOLS, Template
 from template.secret_scan import scan_data, scan_file_text
 
 FULL_CONTEXT_MAX_ENV = "CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS"
@@ -34,7 +36,8 @@ RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
     "agent": frozenset({ResourceType.AGENT, ResourceType.TASK}),
     "corpus": frozenset({ResourceType.KNOWLEDGE, ResourceType.SOURCE}),
     "role": frozenset({ResourceType.TASK, ResourceType.NOTIFICATION}),
-    "tool": frozenset({ResourceType.SOURCE}),
+    # `source.read` trên nguồn của tool; `tool.execute` gọi tool connector (Spec 012 §5).
+    "tool": frozenset({ResourceType.SOURCE, ResourceType.TOOL}),
 }
 
 ROLES_FILE = "roles.yaml"
@@ -210,6 +213,9 @@ def validate_template(
         for j, tool in enumerate(agent.tools):
             if tool not in tool_ids:
                 issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' chưa được binding trong tools.yaml"))
+            elif tool not in BUILTIN_TOOLS and agent.delegation.role != "specialist":
+                # ADR 011 D12: tool connector chỉ ở leaf specialist; coordinator không gọi tool trực tiếp.
+                issues.append(Issue(file, f"tools[{j}]", f"tool connector '{tool}' chỉ bind cho specialist"))
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
@@ -251,7 +257,9 @@ def validate_template(
 
     for i, tool in enumerate(template.tools):
         if tool.connector is not None:
-            issues += _connector_issues(TOOLS_FILE, ("tools", i), tool.connector, tool.params, "metrics", template)
+            usage = "metrics" if tool.tool_id in BUILTIN_TOOLS else "tool"
+            issues += _connector_issues(TOOLS_FILE, ("tools", i), tool.connector, tool.params, usage, template)
+    issues += _manifest_issues(template)
 
     # Rules.
     for i, rule in enumerate(template.rules.interactions):
@@ -284,10 +292,13 @@ def validate_template(
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "requires_approval")),
                                 "requires_approval: false chưa được hỗ trợ (ADR 009: phê duyệt trước mọi effect)"))
 
-    # Skill: cap từng skill và secret. Skill không agent nào bind vẫn hợp lệ (catalog); loader chưa
-    # có kênh cảnh báo nên không báo.
+    # Skill: tool cần dùng phải có binding, cap từng skill và secret. Skill không agent nào bind vẫn hợp
+    # lệ (catalog); loader chưa có kênh cảnh báo nên không báo.
     for skill in template.skills:
         file = skill_file(skill.skill_id)
+        for j, tool in enumerate(skill.required_tools):
+            if tool not in tool_ids:
+                issues.append(Issue(file, f"required_tools[{j}]", f"tool '{tool}' chưa được binding trong tools.yaml"))
         size = estimate_tokens(skill.prompt_text)
         if size > skill_max:
             issues.append(Issue(file, "instructions", f"skill ước lượng {size} token, vượt cap {skill_max}"))
@@ -298,6 +309,58 @@ def validate_template(
         if reason:
             issues.append(Issue(path, "", reason))
     return issues
+
+
+def _manifest_issues(template: Template) -> list[Issue]:
+    """Manifest tool connector (Spec 012 §3): mỗi binding `mcp` có đúng một manifest khớp, và ngược lại.
+
+    Discovery ghi manifest lúc seed/validate; ở đây chỉ kiểm tính nhất quán (Template đọc từ DB hay
+    đã sửa qua config editor cũng qua cùng luật): tool tồn tại đúng tên, inputSchema nằm trong tập
+    con JSON Schema được hỗ trợ và khớp digest, server không tự khai `destructiveHint: true`.
+    """
+    issues: list[Issue] = []
+    manifests: dict[str, list[int]] = {}
+    for j, manifest in enumerate(template.tool_manifests):
+        manifests.setdefault(manifest.tool_id, []).append(j)
+    bindings = {tool.tool_id: (i, tool) for i, tool in enumerate(template.tools)}
+    for tool_id, positions in manifests.items():
+        binding = bindings.get(tool_id)
+        if binding is None or binding[1].connector != "mcp":
+            issues.append(Issue(TOOLS_FILE, f"tool_manifests[{positions[0]}]", f"manifest của '{tool_id}' không có binding mcp"))
+        elif len(positions) > 1:
+            issues.append(Issue(TOOLS_FILE, f"tool_manifests[{positions[1]}]", f"manifest của '{tool_id}' bị trùng"))
+    for tool_id, (i, binding) in bindings.items():
+        if binding.connector != "mcp" or tool_id in BUILTIN_TOOLS:
+            continue  # built-in bind mcp đã bị báo ở _connector_issues
+        try:
+            params = McpParams.model_validate(binding.params)
+        except ValidationError:
+            continue  # lỗi tham số đã báo ở _connector_issues
+        loc = ("tools", i, "params")
+        positions = manifests.get(tool_id)
+        if not positions:
+            issues.append(Issue(TOOLS_FILE, field_path((*loc, "remote_tool")),
+                                "chưa có manifest discover từ MCP server (seed/validate cần server truy cập được)"))
+            continue
+        manifest = template.tool_manifests[positions[0]]
+        if manifest.remote_tool != params.remote_tool:
+            issues.append(Issue(TOOLS_FILE, field_path((*loc, "remote_tool")),
+                                f"manifest là của tool '{manifest.remote_tool}', không khớp binding"))
+        problems = schema_issues(manifest.input_schema)
+        if problems:
+            issues.append(Issue(TOOLS_FILE, field_path((*loc, "remote_tool")),
+                                "inputSchema không hợp lệ hoặc ngoài tập con JSON Schema được hỗ trợ: " + "; ".join(problems)))
+        elif manifest.input_schema_digest != content_digest(manifest.input_schema):
+            issues.append(Issue(TOOLS_FILE, field_path((*loc, "remote_tool")), "digest inputSchema của manifest không khớp"))
+        if destructive_hint(manifest.annotations):
+            issues.append(Issue(TOOLS_FILE, field_path((*loc, "risk_tier")),
+                                f"server khai destructiveHint: true cho '{params.remote_tool}'; không bind được tier {params.risk_tier}"))
+    return issues
+
+
+def destructive_hint(annotations: dict) -> bool:
+    """Server tự khai tool có thể phá dữ liệu. Chỉ dùng để từ chối (phòng thủ), không bao giờ để cấp gì."""
+    return annotations.get("destructiveHint") is True
 
 
 def _agent_skill_issues(file: str, agent, skills: dict, agent_skills_max: int) -> list[Issue]:

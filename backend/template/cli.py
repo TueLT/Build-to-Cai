@@ -1,7 +1,9 @@
 """Lệnh seed/export Template (Spec 009 §1).
 
-Từ root: `npm run template:seed -- <dir> --org <org_id> [--people <file>] [--force-new-version | --skip-existing]`
-và `npm run template:export -- --org <org_id> <dir>` (cần CAI_DATABASE_URL trong .env).
+Từ root: `npm run template:seed -- <dir> --org <org_id> [--people <file>] [--force-new-version | --skip-existing]`,
+`npm run template:validate -- <dir>` (không ghi DB) và `npm run template:export -- --org <org_id> <dir>`
+(cần CAI_DATABASE_URL trong .env). Seed và validate discover manifest tool MCP (Spec 012 §3) nên MCP
+server của binding `mcp` phải truy cập được.
 `npm run template:seed-samples` seed `_sample` + `_sample_b` với people file local, bỏ qua org đã
 có Template (`--skip-existing`: DB là nguồn sự thật, không ghi đè bản đã sửa qua editor).
 Trực tiếp: `uv run --directory backend python -m template.cli seed ...`.
@@ -18,7 +20,7 @@ from pathlib import Path
 
 from persistence.db import create_engine_from_env
 from template.errors import TemplateError
-from template.loader import load_template_dir
+from template.loader import load_template_dir, template_digest
 from template.people import bind_people, load_people_file
 from template.store import NoCurrentTemplate, PrincipalConflict, TemplateAlreadySeeded, TemplateStore
 
@@ -58,6 +60,14 @@ def _seed(args) -> int:
     return 0
 
 
+def _validate(args) -> int:
+    template = load_template_dir(_path(args.directory))
+    manifests = ", ".join(f"{m.tool_id} → {m.remote_tool} @ {m.server_origin}" for m in template.tool_manifests)
+    print(f"Template {template.template_id} hợp lệ, digest {template_digest(template)}"
+          + (f"; manifest tool MCP: {manifests}" if manifests else ""))
+    return 0
+
+
 def _export(args) -> int:
     engine = create_engine_from_env()
     try:
@@ -83,12 +93,14 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--skip-existing", action="store_true",
                       help="org đã có Template thì bỏ qua (exit 0), không tạo version mới")
     seed.add_argument("--actor", default="template-cli", help="ghi vào template_versions.created_by")
+    validate = commands.add_parser("validate", help="validate thư mục (kể cả discover tool MCP), không ghi DB")
+    validate.add_argument("directory")
     export = commands.add_parser("export", help="ghi version hiện hành ra thư mục rỗng")
     export.add_argument("--org", required=True)
     export.add_argument("directory")
     args = parser.parse_args(argv)
     try:
-        return _seed(args) if args.command == "seed" else _export(args)
+        return {"seed": _seed, "validate": _validate, "export": _export}[args.command](args)
     except TemplateError as exc:
         print(f"Template không hợp lệ:\n{exc}", file=sys.stderr)
     except (TemplateAlreadySeeded, PrincipalConflict, NoCurrentTemplate, FileExistsError) as exc:

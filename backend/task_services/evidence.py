@@ -3,6 +3,11 @@
 Không nhận đường dẫn từ caller: source_id chỉ tra trong source registry dựng từ binding của
 Template version hiện hành (Spec 009 §6); org chưa có Template fail closed. Reference trên report
 được resolve từ tool result bền, không tin locator do model khai.
+
+Evidence tool connector (Spec 012, `mcp:<tool_id>:<call_id>`) không đọc lại server: viewer trả đúng
+đoạn kết quả đã lưu trong kết quả assignment của run (dữ liệu không tin cậy, đã cắt theo trần), khi
+tool vẫn được bind trong Template hiện hành và hash khớp citation. Quyền là `source.read` trên nguồn
+của tool, như mọi nguồn Template: ai được đọc nguồn tool thì cũng tự gọi được cùng tool đó.
 """
 from collections.abc import Callable
 from typing import Any
@@ -11,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import and_, select
 
 from domain.canonical import content_digest
+from domain.sources import parse_mcp_source_id
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import EffectPayload, SourceRef
 from integrations.file_source import FileSourceError, SourceChanged
@@ -39,6 +45,8 @@ def source_refs_from_result(result: dict[str, Any] | None) -> list[SourceRef]:
     refs = [ref for metrics in result.get('metrics_results', []) for ref in metrics.get('source_refs', [])]
     refs += [evidence['source_ref'] for knowledge in result.get('knowledge_results', [])
              for evidence in knowledge.get('evidence', [])]
+    refs += [evidence['source_ref'] for tool in result.get('tool_results', [])
+             for evidence in tool.get('evidence', [])]
     return [SourceRef.model_validate(ref) for ref in refs]
 
 
@@ -128,6 +136,9 @@ class EvidenceServices:
             if pin is None:
                 raise TemplateNotConfigured(viewer.org_id)
             template = template_version(conn, viewer.org_id, pin.version)
+            mcp = parse_mcp_source_id(source_id)
+            if mcp is not None:
+                return self._tool_result_source(conn, viewer.org_id, template, source_id, mcp, expected_hash)
         try:
             return self.sources_for(template).read_source(source_id, expected_hash)
         except UnknownSource as exc:
@@ -138,3 +149,24 @@ class EvidenceServices:
             raise NotFound('Nguồn chưa sẵn sàng.') from exc
         except FileSourceError as exc:
             raise Conflict(f'Nguồn không trình bày được: {exc}') from exc
+
+    @staticmethod
+    def _tool_result_source(conn, org_id: str, template: Template, source_id: str, parsed: tuple[str, str],
+                            expected_hash: str) -> dict[str, Any]:
+        tool_id, call_id = parsed
+        binding = next((tool for tool in template.tools if tool.tool_id == tool_id and tool.connector), None)
+        if binding is None:
+            raise NotFound('Không có nguồn này trong binding của Template.')
+        row = conn.execute(select(assignments.c.result).where(
+            assignments.c.org_id == org_id,
+            assignments.c.result.contains({'tool_results': [{'call_id': call_id}]}),
+        ).limit(1)).scalar_one_or_none()
+        evidence = next((item for result in (row or {}).get('tool_results', []) if result.get('call_id') == call_id
+                         for item in result.get('evidence', []) if item['source_ref']['source_id'] == source_id), None)
+        if evidence is None:
+            raise NotFound('Không tìm thấy kết quả tool đã lưu cho citation này.')
+        if evidence['source_ref']['content_hash'] != expected_hash:
+            raise Conflict('Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.')
+        return {'source_ref': SourceRef.model_validate(evidence['source_ref']).model_dump(mode='json'), 'kind': 'tool',
+                'title': binding.description or tool_id, 'body': evidence['excerpt'], 'rows': [],
+                'passage_locator': evidence.get('passage_locator')}

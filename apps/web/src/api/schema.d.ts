@@ -289,6 +289,8 @@ export interface components {
       tool_catalog: string[];
       /** Tool Ids */
       tool_ids: string[];
+      /** Tool Options */
+      tool_options?: components["schemas"]["ToolOptionView"][];
       /** Version */
       version: number;
     };
@@ -993,7 +995,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "metrics" | "knowledge";
+      kind: "metrics" | "knowledge" | "tool";
       /** Passage Locator */
       passage_locator: string | null;
       /** Rows */
@@ -1009,7 +1011,7 @@ export interface components {
      * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "google" | "fixture";
+    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
@@ -1234,8 +1236,50 @@ export interface components {
       roles: components["schemas"]["TemplateRoleView"][];
       /** Template Id */
       template_id: string;
+      /** Tools */
+      tools?: components["schemas"]["TemplateToolView"][];
       /** Version */
       version: number;
+    };
+    /**
+     * TemplateToolView
+     * @description Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.
+     *
+     * Không có URL server hay credential; `remote_tool` là tên tool phía MCP server.
+     */
+    TemplateToolView: {
+      /** Builtin */
+      builtin: boolean;
+      /** Connector */
+      connector?: string | null;
+      /** Description */
+      description: string;
+      /** Remote Tool */
+      remote_tool?: string | null;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX" | "W" | "X";
+      /** Tool Id */
+      tool_id: string;
+    };
+    /**
+     * ToolOptionView
+     * @description Tool trong catalog của Template (built-in hoặc tool connector, Spec 012 §7); không cấp quyền.
+     */
+    ToolOptionView: {
+      /** Connector */
+      connector?: string | null;
+      /** Description */
+      description: string;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX" | "W" | "X";
+      /** Tool Id */
+      tool_id: string;
     };
     /**
      * UpdateRoutineCommand

@@ -1,8 +1,9 @@
 """Định nghĩa tool chuẩn (canonical) của platform (ADR 011; dựa trên 9253e5c).
 
 `ToolDefinition` là hình dạng duy nhất mà policy, snapshot, audit và UI dùng để nhìn một tool.
-Hiện chỉ có hai tool built-in; tool của connector type sau này (ADR 011 M1) dùng cùng hình dạng,
-manifest được lưu trong nội dung Template version (pin theo digest), không có catalog DB theo org.
+Hai tool built-in khai ở đây; tool connector (Spec 012, MCP M1) dựng cùng hình dạng từ binding +
+manifest trong nội dung Template version (pin theo digest) qua `connector_tool_definition`, không có
+catalog DB theo org.
 
 Định nghĩa chỉ mô tả capability; không cấp quyền. Grant của agent vẫn sinh từ binding
 (`template.policy`); `required_actions` phải khớp đúng grant đó để gateway sau này kiểm được.
@@ -95,3 +96,20 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         ),
     ),
 }
+
+
+def connector_tool_definition(tool_id: str, *, description: str, input_schema: dict[str, Any],
+                              risk_tier: str) -> ToolDefinition:
+    """Tool connector từ binding + manifest đã pin (Spec 012 §4.1).
+
+    `required_actions` khớp grant sinh từ binding (`template.policy`): `tool.execute` để gọi và
+    `source.read` để kết quả vào context, cùng trên `<tool_id>`.
+    """
+    return ToolDefinition(
+        tool_id=tool_id, name=tool_id, description=description or tool_id, parameters=input_schema,
+        risk_tier=ToolRiskTier(risk_tier),
+        required_actions=(
+            ToolActionRequirement(action=Action.TOOL_EXECUTE, resource_type=ResourceType.TOOL, resource_id=tool_id),
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE, resource_id=tool_id),
+        ),
+    )

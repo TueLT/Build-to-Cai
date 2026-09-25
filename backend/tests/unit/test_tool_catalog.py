@@ -3,12 +3,14 @@
 from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from agents.catalog import TOOL_IDS
-from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS, ToolActionRequirement, ToolDefinition, ToolRiskTier
+from agents.tool_catalog import (
+    BUILTIN_TOOL_DEFINITIONS, ToolActionRequirement, ToolDefinition, ToolRiskTier, connector_tool_definition,
+)
 from governance.auth.actions import Action, ResourceType
-from harness.runtime.types import KnowledgeQuery, MetricQuery, ToolRequestOutcome
+from harness.runtime.types import BUILTIN_TOOL_IDS, KnowledgeQuery, MetricQuery, ToolCallOutcome, ToolRequestOutcome
 from template.model import AgentMember, Delegation, ToolId
 from template.policy import agent_read_resources
 
@@ -20,9 +22,29 @@ def test_builtin_definitions_are_source_of_tool_ids():
 
 
 def test_tool_ids_match_template_and_runtime_contract():
-    # Template chỉ binding tool có định nghĩa; model chỉ được yêu cầu đúng các tool đó.
-    assert get_args(ToolId) == TOOL_IDS
+    # tool_request chỉ nhận built-in; Template nhận thêm tool connector (Spec 012), tool_call thì ngược lại.
     assert get_args(ToolRequestOutcome.model_fields["tool"].annotation) == TOOL_IDS
+    assert BUILTIN_TOOL_IDS == frozenset(TOOL_IDS)
+    for tool_id in (*TOOL_IDS, "ticket_lookup"):
+        assert TypeAdapter(ToolId).validate_python(tool_id) == tool_id
+    for bad in ("Ticket", "ticket-lookup", "1tool", ""):
+        with pytest.raises(ValidationError):
+            TypeAdapter(ToolId).validate_python(bad)
+    for tool_id in TOOL_IDS:
+        with pytest.raises(ValidationError):
+            ToolCallOutcome(tool_id=tool_id, args={})
+
+
+def test_connector_tool_required_actions_match_binding_grants():
+    agent = AgentMember(member_id="probe", display_name="Probe", position="Probe", supervisor_role="owner",
+                        model_ref="default", delegation=Delegation(role="specialist"),
+                        tools=("ticket_lookup",), instructions="probe")
+    definition = connector_tool_definition("ticket_lookup", description="Tra ticket",
+                                           input_schema={"type": "object", "properties": {}}, risk_tier="RX")
+    declared = {(requirement.action, requirement.resource_id) for requirement in definition.required_actions}
+    assert declared == agent_read_resources(agent) == {
+        (Action.TOOL_EXECUTE, "ticket_lookup"), (Action.SOURCE_READ, "ticket_lookup")}
+    assert definition.risk_tier is ToolRiskTier.RX
 
 
 def test_builtin_definitions_round_trip_json():

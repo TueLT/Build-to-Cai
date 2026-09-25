@@ -3,8 +3,39 @@
 `CAI_ENV` là bắt buộc cho API/worker (không có mặc định, `runtime_config.deployment_environment`).
 Test chạy như môi trường `test` trừ khi shell đã đặt giá trị khác; test cần kiểm nhánh thiếu/sai
 `CAI_ENV` tự `monkeypatch.delenv`/`setenv`.
+
+Fixture MCP server (Spec 012 §6, `tools/mcp_fixture`) chạy một lần cho cả phiên test trên cổng trống
+của loopback, khởi động ngay khi nạp conftest vì vài module test load `_sample_b` lúc import (Template
+này bind tool MCP nên load/seed cần server truy cập được). URL và allowlist đặt qua env như môi trường
+thật (`MCP_SERVICEDESK_URL`, `CAI_MCP_ALLOWED_SERVERS`); server dừng khi phiên pytest kết thúc.
 """
 
 import os
+import sys
+from pathlib import Path
+
+import pytest
 
 os.environ.setdefault("CAI_ENV", "test")
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools" / "mcp_fixture"))
+
+import servicedesk_server  # noqa: E402 — cần sys.path ở trên
+
+SAMPLE_MCP_URL_ENV = "MCP_SERVICEDESK_URL"
+ALLOWED_SERVERS_ENV = "CAI_MCP_ALLOWED_SERVERS"
+
+MCP_FIXTURE = servicedesk_server.start_in_thread()
+os.environ[SAMPLE_MCP_URL_ENV] = MCP_FIXTURE.url
+os.environ[ALLOWED_SERVERS_ENV] = MCP_FIXTURE.origin
+
+
+def pytest_unconfigure(config):
+    MCP_FIXTURE.stop()
+
+
+@pytest.fixture(scope="session")
+def mcp_fixture_server():
+    """Fixture MCP server của phiên test (URL/origin cho test tự dựng binding)."""
+    return MCP_FIXTURE

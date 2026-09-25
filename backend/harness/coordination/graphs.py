@@ -16,7 +16,8 @@ from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
 from harness.runtime.ports import (
-    ContextKnowledgePort, EffectPort, KnowledgePort, MetricsPort, ModelPort, RetrievalApprovalPort,
+    ConnectorToolPort, ContextKnowledgePort, EffectPort, KnowledgePort, MetricsPort, ModelPort,
+    RetrievalApprovalPort, ToolDrift,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -35,6 +36,7 @@ from harness.runtime.types import (
     Proposal,
     Report,
     StepApprovalOutcome,
+    ToolCallOutcome,
     ToolRequestOutcome,
 )
 
@@ -698,6 +700,9 @@ class SpecialistState(TypedDict, total=False):
     scope_ref: str
     metrics_results: list[dict[str, Any]]
     knowledge_results: list[dict[str, Any]]
+    # Kết quả tool connector (Spec 012) và tool đã kiểm drift trong run (kiểm một lần mỗi run).
+    tool_results: list[dict[str, Any]]
+    tool_manifest_verified: list[str]
     history: list[dict[str, str]]
     last_outcome: dict[str, Any] | None
     status: RunStatus
@@ -728,8 +733,13 @@ def build_specialist_graph(
     context_loader: ContextKnowledgePort | None = None,
     max_model_steps: int | None = None,
     retrieval_approvals: RetrievalApprovalPort | None = None,
+    tools: ConnectorToolPort | None = None,
 ):
     """Builder chung cho specialist; tool khả dụng chỉ là port được inject.
+
+    `tools` (Spec 012): gate `tool.execute` cho tool connector; outcome `tool_call` đi qua port này.
+    Deny → chờ quyền như tool built-in; drift → run `failed` với `tool_drift`; lỗi khác là kết quả
+    có cấu trúc trong `tool_results`, model tự xử lý ở lượt sau.
 
     `max_model_steps` (B4) giới hạn số vòng act/tool của run; vượt thì run `failed`.
 
@@ -758,6 +768,7 @@ def build_specialist_graph(
             history=state.get("history", []),
             metrics_results=state.get("metrics_results", []),
             knowledge_results=state.get("knowledge_results", []),
+            tool_results=state.get("tool_results", []),
             feedback=feedback,
         )
         return {"status": "running", "step_feedback": None,
@@ -782,7 +793,28 @@ def build_specialist_graph(
                                          query=request.knowledge_query.query),
             reason=platform_message("step.corpus_reason"))
 
+    def run_connector_tool(state: SpecialistState) -> dict[str, Any]:
+        request = ToolCallOutcome.model_validate(state["last_outcome"])
+        if tools is None:
+            return _failed("tool_not_available", "specialist không có tool connector")
+        verified = state.get("tool_manifest_verified", [])
+        try:
+            result = tools.call_tool(request, run_id=state["run_id"], agent_id=state["agent_id"],
+                                     scope_ref=state["scope_ref"], verify_manifest=request.tool_id not in verified)
+        except ToolDrift as drift:
+            return _failed("tool_drift", str(drift))
+        if result.status == "denied":
+            # Không lưu kết quả bị từ chối vào context/checkpoint; run chờ quyền rồi gọi lại.
+            return {"access_pending": True, "access_retry": "tool"}
+        update: dict[str, Any] = {"access_pending": False,
+                                  "tool_results": [*state.get("tool_results", []), result.model_dump(mode="json")]}
+        if result.status == "ok" and request.tool_id not in verified:
+            update["tool_manifest_verified"] = [*verified, request.tool_id]
+        return update
+
     def run_tool(state: SpecialistState) -> dict[str, Any]:
+        if state["last_outcome"]["outcome_kind"] == "tool_call":
+            return run_connector_tool(state)
         request = ToolRequestOutcome.model_validate(state["last_outcome"])
         from task_services.platform import Denied
         try:
@@ -809,7 +841,8 @@ def build_specialist_graph(
 
     def prepare_access(state: SpecialistState) -> dict[str, Any]:
         return {"access_revision": state.get("access_revision", 0) + 1,
-            "access_retry": "tool" if (state.get("last_outcome") or {}).get("outcome_kind") == "tool_request" else "model"}
+            "access_retry": "tool" if (state.get("last_outcome") or {}).get("outcome_kind") in {"tool_request", "tool_call"}
+            else "model"}
 
     def await_access(state: SpecialistState) -> dict[str, Any]:
         revision = state["access_revision"]
@@ -874,6 +907,7 @@ def build_specialist_graph(
             return "prepare_access"
         return {
             "tool_request": "run_tool",
+            "tool_call": "run_tool",
             "final": "finish",
             "delegate": "return_to_parent",
             "step_approval": "prepare_step_approval",

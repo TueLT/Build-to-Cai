@@ -4,8 +4,9 @@ Chỉ dùng khi `CAI_ENV=test` và `CAI_MODEL_PROVIDER=scripted` (runner kiểm 
 file JSON (hoặc thư mục các file JSON) ngoài core, đường dẫn qua `CAI_MODEL_SCRIPT`; core không chứa
 ID agent hay câu chữ của Template nào.
 
-Mỗi rule khớp theo `agent` (bắt buộc), `phase` (tùy chọn, chuỗi hoặc danh sách), `when` (các field
-context phải khác rỗng) và `unless` (các field phải rỗng); rule đầu tiên khớp trả `outcome` sau khi
+Mỗi rule khớp theo `agent` (bắt buộc), `phase` (tùy chọn, chuỗi hoặc danh sách), `objective_contains`
+(tùy chọn: objective phải chứa chuỗi này), `when` (các field context phải khác rỗng) và `unless` (các
+field phải rỗng); rule đầu tiên khớp trả `outcome` sau khi
 thay placeholder, rồi validate bằng `OUTCOME_ADAPTER` như outcome của model thật. Không rule nào khớp
 → `failure` (`script_no_match`), không đoán.
 
@@ -13,7 +14,8 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 
 - giá trị chuỗi đúng bằng `$effect_candidate` → ứng viên đầu tiên của effect cùng `proposal.action`;
   `$task_candidate` → member đầu tiên có relation `task_candidate`;
-  `$metric_source_ids` → danh sách source_id của kết quả `read_metrics` status ok (của run và run con).
+  `$metric_source_ids` → danh sách source_id của kết quả `read_metrics` status ok (của run và run con);
+  `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con).
 - trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
   hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`.
 """
@@ -29,7 +31,7 @@ from harness.runtime.skills import requested_skill
 from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
 
 ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
-                       "history", "proposal", "feedback"]
+                       "history", "proposal", "feedback", "tools", "tool_results"]
 _TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries)\}")
 
 
@@ -38,6 +40,7 @@ class ScriptRule(BaseModel):
 
     agent: str = Field(min_length=1)
     phase: str | list[str] | None = None
+    objective_contains: str | None = Field(default=None, min_length=1)
     when: list[ContextField] = []
     unless: list[ContextField] = []
     outcome: dict[str, Any]
@@ -114,6 +117,8 @@ def _matches(rule: ScriptRule, context: ModelContext) -> bool:
     phases = [rule.phase] if isinstance(rule.phase, str) else rule.phase
     if phases is not None and context.phase not in phases:
         return False
+    if rule.objective_contains is not None and rule.objective_contains not in context.objective:
+        return False
     return (all(getattr(context, name) for name in rule.when)
             and not any(getattr(context, name) for name in rule.unless))
 
@@ -122,6 +127,12 @@ def _metric_source_ids(context: ModelContext) -> list[str]:
     results = [*context.metrics_results,
                *(item for child in context.child_results.values() for item in child.metrics_results)]
     return sorted({source.source_id for result in results if result.status == "ok" for source in result.source_refs})
+
+
+def _tool_source_ids(context: ModelContext) -> list[str]:
+    results = [*context.tool_results,
+               *(item for child in context.child_results.values() for item in child.tool_results)]
+    return sorted({item.source_ref.source_id for result in results if result.status == "ok" for item in result.evidence})
 
 
 def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
@@ -138,6 +149,8 @@ def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
         return candidates[0]
     if value == "$metric_source_ids":
         return _metric_source_ids(context)
+    if value == "$tool_source_ids":
+        return _tool_source_ids(context)
     return _TOKEN.sub(lambda match: values[match.group(1)], value)
 
 

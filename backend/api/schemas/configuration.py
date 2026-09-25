@@ -4,6 +4,7 @@ Routine hiện hỗ trợ daily HH:MM (và daily cron tương đương); timezon
 """
 
 import re
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
@@ -43,6 +44,15 @@ class SkillOption(ContractModel):
     description: str
 
 
+class ToolOptionView(ContractModel):
+    """Tool trong catalog của Template (built-in hoặc tool connector, Spec 012 §7); không cấp quyền."""
+
+    tool_id: OpaqueId
+    description: str
+    connector: str | None = None
+    risk_tier: Literal["R", "RX", "W", "X"]
+
+
 class AgentConfigurationView(ContractModel):
     """Config đang áp dụng + revision chờ; catalog chỉ gồm model/tool/skill được phép."""
 
@@ -62,6 +72,8 @@ class AgentConfigurationView(ContractModel):
     # Chi tiết của skill_catalog (cùng thứ tự) để UI hiển thị lựa chọn.
     skill_options: list[SkillOption] = Field(default_factory=list)
     tool_catalog: list[OpaqueId]
+    # Chi tiết của tool_catalog (cùng thứ tự) để UI hiển thị lựa chọn kèm risk tier.
+    tool_options: list[ToolOptionView] = Field(default_factory=list)
     applied_revision: Revision | None = None
     pending_revision: Revision | None = None
     version: Version

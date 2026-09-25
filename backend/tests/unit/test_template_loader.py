@@ -328,7 +328,7 @@ SKILL_FILE_CASES = [
     ("stock-review.md", _skill(REVIEW_FRONT + "instructions: x\n"),
      "skills/stock-review.md: instructions: instructions là phần thân file"),
     ("stock-review.md", _skill(REVIEW_FRONT.replace("[read_metrics]", "[shell]")),
-     "skills/stock-review.md: required_tools[0]: Input should be"),
+     "skills/stock-review.md: required_tools[0]: tool 'shell' chưa được binding trong tools.yaml"),
     ("stock-review.md", _skill(REVIEW_FRONT, body="Dùng khóa sk-abcdefghijklmnopqrstuvwx để gọi.\n"),
      "skills/stock-review.md: instructions: giá trị giống secret/credential"),
     ("stock-review.md", _skill(REVIEW_FRONT.replace("Khi rà soát kho", "Zx9Qw3Er7Ty1Ui5Op2As8Df4Gh6Jk0L")),

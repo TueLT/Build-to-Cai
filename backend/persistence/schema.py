@@ -637,6 +637,11 @@ audit_events = Table(
     Column("policy_version", Text),
     Column("reason_code", Text),
     Column("payload_digest", Text),
+    # Audit `tool_call` (Spec 012 §4.8, migration 0019): lần gọi, connector, origin server, thời lượng.
+    Column("call_id", Text),
+    Column("connector", Text),
+    Column("target_origin", Text),
+    Column("duration_ms", Integer),
     _created(),
     Index("ix_audit_events_org_run", "org_id", "run_id"),
 )

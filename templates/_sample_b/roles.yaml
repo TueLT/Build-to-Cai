@@ -11,6 +11,9 @@ roles:
       - {action: agent.execute, resource: agent:kb-researcher}
       - {action: agent.read, resource: agent:desk-orchestrator}
       - {action: task.read, resource: agent:desk-orchestrator}
+      # Tool connector MCP (Spec 012): gọi tool và đọc kết quả tool trả về.
+      - {action: tool.execute, resource: tool:ticket_lookup}
+      - {action: source.read, resource: tool:ticket_lookup}
       - {action: task.create, resource: role:ops-lead}
       - {action: notification.create, resource: role:ops-lead}
       - {action: task.create, resource: role:field-tech}

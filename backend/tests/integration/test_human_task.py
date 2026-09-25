@@ -329,7 +329,7 @@ def test_members_directory_visible_to_org_and_agent_details_need_agent_read(api,
     assert head[TRIAGE]["agent"]["delegate_ids"] == [KB_RESEARCHER]  # desk-head giám sát triage-lead
     assert head[KB_RESEARCHER]["agent"] is None  # người giám sát là phó quản lý
     deputy = client.get(f"/api/v1/members/{KB_RESEARCHER}", headers=headers(DESK_DEPUTY)).json()
-    assert deputy["agent"]["tools"] == ["retrieve_evidence"]
+    assert deputy["agent"]["tools"] == ["retrieve_evidence", "ticket_lookup"]
 
     techs = client.get("/api/v1/members?role=field-tech", headers=headers(TECH)).json()["items"]
     assert [item["member_id"] for item in techs] == [TECH, TECH_OFF]
@@ -359,6 +359,12 @@ def test_template_summary_is_filtered_by_permission(api, engine):
     assert [e["effect_type"] for e in head["effects"]] == ["request_follow_up"]
     details = {agent["member_id"]: agent["details"] for agent in head["agents"]}
     assert details[DESK_ORCH] is not None and details[KB_RESEARCHER] is None
+    # Tool (Spec 012 §7): tool bind cho agent requester thấy, kèm risk tier; không URL/credential.
+    tools = {tool["tool_id"]: tool for tool in head["tools"]}
+    assert tools["ticket_lookup"] == {"tool_id": "ticket_lookup", "description": tools["ticket_lookup"]["description"],
+                                      "connector": "mcp", "remote_tool": "lookup_ticket", "risk_tier": "R", "builtin": False}
+    assert tools["retrieve_evidence"]["builtin"] and tools["retrieve_evidence"]["risk_tier"] == "R"
+    assert "127.0.0.1" not in str(head["tools"]) and body["tools"] == []
     # Người nhận effect thấy effect gửi tới role của mình.
     ops = client.get("/api/v1/templates/current", headers=headers(OPS_LEAD)).json()
     assert [e["effect_type"] for e in ops["effects"]] == ["request_follow_up"]

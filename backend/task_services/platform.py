@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import Engine, func, or_, select, update
 
 from domain.canonical import proposal_content_digest
+from domain.sources import source_resource_id
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import ApprovalRequirement, Authorization, Decision
@@ -154,6 +155,9 @@ class PlatformServices:
         Allow nhưng approval rule yêu cầu duyệt → `ApprovalRequired`, trừ khi caller khai
         `approval_handled=True` (caller có luồng duyệt và tự đọc `decision.approval`).
         """
+        if resource_type is ResourceType.SOURCE:
+            # Evidence tool connector có source_id theo lần gọi; quyền nằm trên nguồn của tool (Spec 012).
+            resource_id = source_resource_id(resource_id)
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)

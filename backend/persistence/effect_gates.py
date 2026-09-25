@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from sqlalchemy import Engine
 
 from domain.canonical import content_digest, proposal_content_digest
+from domain.sources import source_resource_id
 from governance.approvals.effect_gates import AccessRequirement, GateOutcome, GateReason, evaluate_effect_gates
 from governance.approvals.records import DispatchIntent
 from governance.auth.actions import Action, ResourceType
@@ -66,6 +67,8 @@ class PolicyEffectGates:
         source_ids = set(payload_body.get("source_refs", []))
         for item in [*payload_body.get("observations", []), *payload_body.get("hypotheses", [])]:
             source_ids.update(item.get("source_refs", []))
+        # Evidence tool connector (source_id theo lần gọi) kiểm quyền trên nguồn của tool (Spec 012).
+        source_ids = {source_resource_id(source_id) for source_id in source_ids}
         intent = DispatchIntent(
             org_id=ctx.org_id,
             proposal_id=request.proposal_id,

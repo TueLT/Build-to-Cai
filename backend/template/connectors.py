@@ -1,8 +1,9 @@
 """Connector library tối thiểu mà Template được phép binding (ADR 009 §2).
 
 Connector là code của platform; Template chỉ chọn connector và khai tham số. Mỗi connector có
-model tham số riêng (field lạ bị từ chối) và phạm vi dùng: nguồn corpus và/hoặc nguồn `read_metrics`.
-Thêm loại connector mới là ngoại lệ duy nhất của isolation rule, cần sửa file này.
+model tham số riêng (field lạ bị từ chối) và phạm vi dùng: nguồn corpus, nguồn `read_metrics`, hoặc
+tool connector (`tool`: tool ID ngoài built-in, ADR 011 D2). Thêm loại connector mới là ngoại lệ duy
+nhất của isolation rule, cần sửa file này.
 """
 
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 ENV_REF_PATTERN = r"^env:[A-Z][A-Z0-9_]*$"
 EnvRef = Annotated[str, StringConstraints(pattern=ENV_REF_PATTERN)]
 
-Usage = Literal["corpus", "metrics"]
+Usage = Literal["corpus", "metrics", "tool"]
 
 
 class _Params(BaseModel):
@@ -67,6 +68,24 @@ class GoogleSheetsParams(_Params):
         return tuple(self.dimensions.split(","))
 
 
+# Tên tool phía MCP server (MCP spec: 1–128 ký tự chữ, số, `_`, `-`, `.`).
+REMOTE_TOOL_PATTERN = r"^[A-Za-z0-9_.-]{1,128}$"
+
+
+class McpParams(_Params):
+    """Tool của một MCP server qua Streamable HTTP (Spec 012 §1), chỉ đọc trong M1.
+
+    URL server và bearer token chỉ là tham chiếu `env:NAME`; giá trị đọc lúc discover/gọi, không
+    nằm trong Template, prompt, log hay audit. `risk_tier` do Template khai (R: đọc nội bộ, RX: đọc từ
+    ngoài); M1 không nhận W/X. Annotation của server không cấp hay hạ tier.
+    """
+
+    server_ref: EnvRef
+    remote_tool: Annotated[str, StringConstraints(pattern=REMOTE_TOOL_PATTERN)]
+    auth_ref: EnvRef | None = None
+    risk_tier: Literal["R", "RX"]
+
+
 @dataclass(frozen=True)
 class ConnectorSpec:
     params: type[_Params]
@@ -77,4 +96,5 @@ CONNECTORS: dict[str, ConnectorSpec] = {
     "fixture_file": ConnectorSpec(FixtureFileParams, frozenset({"corpus", "metrics"})),
     "google_drive": ConnectorSpec(GoogleDriveParams, frozenset({"corpus"})),
     "google_sheets": ConnectorSpec(GoogleSheetsParams, frozenset({"metrics"})),
+    "mcp": ConnectorSpec(McpParams, frozenset({"tool"})),
 }

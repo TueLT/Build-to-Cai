@@ -1,4 +1,7 @@
-"""Tập con JSON Schema cho `payload_schema` của effect (Spec 009 §5).
+"""Tập con JSON Schema cho `payload_schema` của effect (Spec 009 §5) và `inputSchema` của tool MCP.
+
+Tool connector MCP (Spec 012) dùng cùng tập con cho `inputSchema` đã pin: schema ngoài tập con bị từ
+chối lúc seed (coi là schema không hợp lệ), args của model được kiểm bằng `validate_instance`.
 
 Không thêm dependency `jsonschema`: nội dung task là object phẳng gồm scalar nên chỉ cần một tập
 con nhỏ. Keyword ngoài tập con bị từ chối lúc load Template (không lặng lẽ bỏ qua), nên schema

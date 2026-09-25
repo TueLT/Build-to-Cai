@@ -36,10 +36,13 @@ from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
+from harness.runtime.tool_context import ToolContextModel
 from integrations.google_drive import drive_loader_from_env
+from integrations.mcp_gateway import McpToolGateway
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
+from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort
@@ -254,6 +257,11 @@ def template_sources(engine, template, guard, embedder) -> TemplateSources:
                            drive_loader=drive_loader_from_env())
 
 
+def tool_gateway(engine, template, guard) -> McpToolGateway:
+    """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4)."""
+    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine))
+
+
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
@@ -294,6 +302,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
         sources = template_sources(engine, template, guard, embedder)
         model = CorpusContextModel(model, sources.corpus_options)
+        tools = tool_gateway(engine, template, guard)
+        model = ToolContextModel(model, tools.tool_options)
         evidence_rules = evidence_rules_for(template)
         context_loader = sources.context_loader()
         investigate_gate = template.rules.investigate_gate
@@ -308,6 +318,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 model=model, checkpointer=checkpointer,
                 metrics=sources.metrics_port() if "read_metrics" in effective_tools(config) else None,
                 knowledge=knowledge, retrieval_approvals=knowledge,
+                tools=tools if tools.bound_tools(config.agent_id) else None,
                 context_loader=context_loader, max_model_steps=steps)
 
         specialists = {

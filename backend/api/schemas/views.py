@@ -339,6 +339,20 @@ class TemplateEffectView(ContractModel):
     requires_approval: bool
 
 
+class TemplateToolView(ContractModel):
+    """Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.
+
+    Không có URL server hay credential; `remote_tool` là tên tool phía MCP server.
+    """
+
+    tool_id: OpaqueId
+    description: str
+    connector: str | None = None
+    remote_tool: str | None = None
+    risk_tier: Literal["R", "RX", "W", "X"]
+    builtin: bool
+
+
 class TemplateSummaryView(ContractModel):
     """Tóm tắt Template version hiện hành, lọc theo quyền của viewer (Spec 009 §10)."""
 
@@ -353,3 +367,4 @@ class TemplateSummaryView(ContractModel):
     agents: list[TemplateAgentView]
     corpora: list[TemplateCorpusView]
     effects: list[TemplateEffectView]
+    tools: list[TemplateToolView] = Field(default_factory=list)

@@ -16,6 +16,8 @@ class ResourceType(StrEnum):
     APPROVAL = "approval"
     EFFECT = "effect"
     NOTIFICATION = "notification"
+    # Tool connector (ADR 011 D7, Spec 012 §5): resource `tool:<tool_id>`.
+    TOOL = "tool"
 
 
 class ActionKind(StrEnum):
@@ -50,6 +52,8 @@ class Action(StrEnum):
     NOTIFICATION_READ = "notification.read"
     NOTIFICATION_CREATE = "notification.create"
     NOTIFICATION_MARK_READ = "notification.mark_read"
+    # Gọi tool connector (MCP M1); quyền đọc dữ liệu trả về vẫn là `source.read` (addendum P-A1, P-A2).
+    TOOL_EXECUTE = "tool.execute"
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,8 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.NOTIFICATION_READ: ActionSpec(ResourceType.NOTIFICATION, _READ),
     Action.NOTIFICATION_CREATE: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),
     Action.NOTIFICATION_MARK_READ: ActionSpec(ResourceType.NOTIFICATION, _EFFECT),
+    # Gọi tool chỉ đọc: requester ∩ agent ∩ scope như chạy agent, không bind digest (M1 không có tool ghi).
+    Action.TOOL_EXECUTE: ActionSpec(ResourceType.TOOL, _EXECUTION),
 }
 
 

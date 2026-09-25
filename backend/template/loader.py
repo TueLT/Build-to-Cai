@@ -11,6 +11,10 @@ templates/<template_id>/
 Nội dung lưu DB là `model_dump(mode="json")` của Template đã validate (kể cả file fixture/eval,
 để export ghi lại đủ thư mục); digest là SHA-256 canonical JSON (`domain.canonical`). Export ghi
 lại đúng layout nên load(export(x)) cho cùng digest.
+
+Tool connector `mcp` (Spec 012 §3): load gọi discovery (`template.discovery`) để lấy manifest từ
+MCP server và ghi vào `tool_manifests` của nội dung; manifest không nằm trong file nào nên export
+không ghi ra, load lại sẽ discover lại (cùng server, cùng tool → cùng digest).
 """
 
 import json
@@ -222,9 +226,14 @@ def _check_layout(directory: Path) -> list[Issue]:
 
 
 def load_template_dir(
-    directory: Path, *, models_file: Path | None = None, full_context_max: int | None = None
+    directory: Path, *, models_file: Path | None = None, full_context_max: int | None = None,
+    discover: bool = True,
 ) -> Template:
-    """Đọc + validate một thư mục Template; lỗi → TemplateError liệt kê đủ file/trường."""
+    """Đọc + validate một thư mục Template; lỗi → TemplateError liệt kê đủ file/trường.
+
+    `discover`: kết nối MCP server của binding `mcp` để lấy manifest (seed/validate cần server truy
+    cập được). Tắt chỉ để kiểm hình dạng file; Template có binding `mcp` khi đó không qua validate.
+    """
     directory = Path(directory)
     if not directory.is_dir():
         raise TemplateError([Issue(str(directory), "", "thư mục Template không tồn tại")])
@@ -281,6 +290,12 @@ def load_template_dir(
         raise TemplateError(issues)
 
     template = Template(**meta.model_dump(), **sections, agents=tuple(agents), skills=tuple(skills), files=files)
+    if discover and any(tool.connector == "mcp" for tool in template.tools):
+        from template.discovery import discover_tool_manifests
+
+        template, discovery_issues = discover_tool_manifests(template)
+        if discovery_issues:
+            raise TemplateError(discovery_issues)
     return check_template(template, models_file=models_file, full_context_max=full_context_max)
 
 
@@ -296,8 +311,11 @@ def check_template(template: Template, *, models_file: Path | None = None, full_
 
 
 def template_content(template: Template) -> dict[str, Any]:
-    """Nội dung JSON lưu vào `template_versions.content`."""
-    return template.model_dump(mode="json")
+    """Nội dung JSON lưu vào `template_versions.content`.
+
+    `tool_manifests` rỗng không ghi, để Template không có tool connector giữ nguyên digest như trước M1.
+    """
+    return template.model_dump(mode="json", exclude={"tool_manifests"} if not template.tool_manifests else None)
 
 
 def template_digest(template: Template) -> str:

@@ -54,9 +54,15 @@ class AuthorizedContextModel:
         # Tool capability của agent và scope vẫn phải còn hiệu lực khi dùng lại kết quả.
         metrics = list(context.metrics_results)
         knowledge = list(context.knowledge_results)
+        tools = list(context.tool_results)
         for child in context.child_results.values():
             metrics.extend(child.metrics_results)
             knowledge.extend(child.knowledge_results)
+            tools.extend(child.tool_results)
+        # Kết quả tool connector: source_id theo lần gọi, quyền kiểm trên nguồn của tool (domain.sources).
+        for result in tools:
+            for item in result.evidence:
+                self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, item.source_ref.source_id)
         for result in metrics:
             for ref in result.source_refs:
                 self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, ref.source_id)

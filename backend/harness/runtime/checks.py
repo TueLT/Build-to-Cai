@@ -12,6 +12,8 @@ def collect_source_ids(results: Iterable[ChildResult]) -> set[str]:
             ids.update(ref.source_id for ref in metrics.source_refs)
         for knowledge in result.knowledge_results:
             ids.update(item.source_ref.source_id for item in knowledge.evidence)
+        for tool in result.tool_results:
+            ids.update(item.source_ref.source_id for item in tool.evidence)
     return ids
 
 

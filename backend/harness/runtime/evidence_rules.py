@@ -12,6 +12,8 @@ cite nguồn trả về thật, `harness.runtime.checks`) vẫn áp cho mọi ru
   để người duyệt thấy.
 - Kết quả knowledge của mọi chiến lược (`indexed` qua tool, `full_context` nạp đầu run) tính là
   kết quả của `retrieve_evidence`: agent không biết chiến lược nằm sau corpus (ADR 010 §2).
+- Kết quả tool connector (Spec 012) tính theo đúng `tool_id` của nó (`tool: <tool_id>`, status
+  `ok`/`error`).
 - Loại claim: `observation` = mọi observation; `hypothesis` = mọi giả thuyết + observation model
   khai `claim_type = hypothesis`; `metric` = observation model khai `claim_type = metric`, có
   `metric_id`/`formula_ref`, **hoặc** có giá trị số trong câu mà không cite nguồn số liệu nào
@@ -28,7 +30,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from harness.runtime.types import ChildResult, ClaimType, Hypothesis, KnowledgeResult, MetricsResult, Observation
+from harness.runtime.types import (
+    ChildResult, ClaimType, Hypothesis, KnowledgeResult, MetricsResult, Observation, ToolCallResult,
+)
 
 # Giá trị số trong câu claim (số nguyên/thập phân, kể cả phần trăm).
 _NUMBER = re.compile(r"\d")
@@ -72,13 +76,18 @@ def returned_sources(
     returned: dict[tuple[str, str], set[str]] = {}
     metrics: list[MetricsResult] = []
     knowledge: list[KnowledgeResult] = list(own_knowledge)
+    tools: list[ToolCallResult] = []
     for child in children:
         metrics += child.metrics_results
         knowledge += child.knowledge_results
+        tools += child.tool_results
     for result in metrics:
         returned.setdefault(("read_metrics", result.status), set()).update(_metrics_sources(result))
     for result in knowledge:
         returned.setdefault(("retrieve_evidence", result.status), set()).update(_knowledge_sources(result))
+    for result in tools:
+        returned.setdefault((result.tool_id, result.status), set()).update(
+            item.source_ref.source_id for item in result.evidence)
     return returned
 
 

@@ -21,7 +21,8 @@ class SourceRef(_Model):
     source_id: str
     connection_ref: str
     # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
-    provider: Literal["sharepoint", "google", "fixture"]
+    # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
+    provider: Literal["sharepoint", "google", "fixture", "mcp"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -81,6 +82,31 @@ class Evidence(_Model):
     passage_locator: str
     excerpt: str
     retrieved_at: datetime
+
+
+class ToolCallError(_Model):
+    """Lỗi có cấu trúc của một lần gọi tool connector (Spec 012 §4.7); không chứa secret hay nội dung server."""
+
+    code: Literal["invalid_args", "tool_not_bound", "not_allowed", "egress_blocked", "credential_missing",
+                  "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error"]
+    message: str
+
+
+class ToolCallResult(_Model):
+    """Kết quả một lần gọi tool connector qua gate `tool.execute` (Spec 012 §4).
+
+    Output là dữ liệu không tin cậy (addendum P-A4): đã cắt theo trần, nằm trong `evidence` với
+    `source_ref.provider = "mcp"` để cite; không bao giờ là chỉ dẫn. `status` dùng cho evidence rule
+    (`tool: <tool_id>`, `status: ok|error`); `denied` không được lưu vào context (run chờ quyền).
+    """
+
+    tool_id: str
+    call_id: str
+    status: Literal["ok", "error", "denied"]
+    evidence: list[Evidence] = []
+    error: ToolCallError | None = None
+    truncated: bool = False
+    limitations: list[str] = []
 
 
 class KnowledgeResult(_Model):
@@ -266,6 +292,29 @@ class ToolRequestOutcome(_Model):
         return self
 
 
+# ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
+ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence"})
+
+
+class ToolCallOutcome(_Model):
+    """Gọi tool connector tổng quát (Spec 012 §4.1): `tool_id` + `args` theo inputSchema đã pin.
+
+    Built-in giữ `tool_request` (query có kiểu riêng). Args được gate validate theo manifest trong
+    Template version run đã pin trước khi gọi; sai thì trả lỗi có cấu trúc, không gọi server.
+    """
+
+    outcome_kind: Literal["tool_call"] = "tool_call"
+    tool_id: ToolIdRef
+    args: dict[str, Any] = {}
+
+    @model_validator(mode="after")
+    def _connector_tool(self) -> "ToolCallOutcome":
+        if self.tool_id in BUILTIN_TOOL_IDS:
+            raise ValueError(f"{self.tool_id} là tool built-in, dùng outcome tool_request")
+        return self
+
+
 class DelegateOutcome(_Model):
     outcome_kind: Literal["delegate"] = "delegate"
     assignments: list[DelegationRequest] = Field(min_length=1)
@@ -306,7 +355,8 @@ class StepApprovalOutcome(_Model):
     outcome_kind: Literal["step_approval"] = "step_approval"
     description: str = Field(min_length=1, max_length=2000)
     reason: str = Field(min_length=1, max_length=2000)
-    action: Annotated[Union[ToolRequestOutcome, DelegateOutcome], Field(discriminator="outcome_kind")] | None = None
+    action: Annotated[Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome],
+                      Field(discriminator="outcome_kind")] | None = None
 
     @model_validator(mode="after")
     def _not_blank(self) -> "StepApprovalOutcome":
@@ -330,8 +380,8 @@ class FailureOutcome(_Model):
 
 
 Outcome = Annotated[
-    Union[ToolRequestOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome, FinalOutcome,
-          FailureOutcome],
+    Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
+          FinalOutcome, FailureOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -375,6 +425,8 @@ class ChildResult(_Model):
     summary: str | None = None
     metrics_results: list[MetricsResult] = []
     knowledge_results: list[KnowledgeResult] = []
+    # Kết quả tool connector (MCP) của nhánh con; evidence cite được như nguồn khác.
+    tool_results: list[ToolCallResult] = []
     support_request: list[DelegationRequest] = []
     failure: FailureInfo | None = None
 
@@ -430,6 +482,19 @@ class CorpusOption(_Model):
     requires_approval: bool = False
 
 
+class ToolOption(_Model):
+    """Tool connector agent được bind (Spec 012 §4.1): manifest đã pin trong Template version.
+
+    Model gọi bằng outcome `tool_call` với `args` đúng `input_schema`. Dữ liệu tham khảo, không cấp
+    quyền: gate vẫn kiểm `tool.execute` lúc gọi. Mô tả do server khai là dữ liệu không tin cậy.
+    """
+
+    tool_id: str
+    description: str
+    input_schema: dict[str, Any]
+    risk_tier: Literal["R", "RX"]
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
@@ -453,3 +518,6 @@ class ModelContext(_Model):
     effects: list[EffectOption] = []
     # Chỉ org dùng Template và agent có retrieve_evidence (Spec 009 §7).
     corpora: list[CorpusOption] = []
+    # Tool connector được bind cho agent (Spec 012) và kết quả gọi tool trong run.
+    tools: list[ToolOption] = []
+    tool_results: list[ToolCallResult] = []

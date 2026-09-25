@@ -16,12 +16,13 @@ from harness.runtime.types import KnowledgeResult, MetricsResult
 
 FORMAT_VERSION = 1
 
-# ID trong Template: chữ thường, số, gạch ngang (kiểu slug). tool_id là built-in nên có gạch dưới.
+# ID trong Template: chữ thường, số, gạch ngang (kiểu slug). tool_id có gạch dưới (built-in hoặc tool
+# connector, ADR 011 D2); không trùng dạng với slug nên `tool:`/`corpus:` không lẫn nhau.
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
 # template_id cho phép gạch dưới đầu để khớp thư mục `_sample`, `_sample_b`.
 TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,62}$")]
 EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-ToolId = Literal[TOOL_IDS]  # type: ignore[valid-type]
+ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 NonEmpty = Annotated[str, StringConstraints(min_length=1)]
 # Giá trị tham số connector: scalar JSON; chuỗi có thể là `env:NAME` (giá trị lấy lúc chạy).
 ParamValue = str | int | float | bool
@@ -31,6 +32,9 @@ TOOL_STATUSES: dict[str, frozenset[str]] = {
     "read_metrics": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
     "retrieve_evidence": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
 }
+# Status của tool connector mà evidence rule tham chiếu được (`denied` không bao giờ vào context).
+CONNECTOR_TOOL_STATUSES = frozenset({"ok", "error"})
+BUILTIN_TOOLS = frozenset(TOOL_IDS)
 RESOURCE_PREFIXES = ("agent", "corpus", "role", "tool")
 # `self` = chính principal; tham chiếu member dùng trong interaction rule.
 ResourceSpec = Annotated[str, StringConstraints(pattern=r"^(self|(agent|corpus|role|tool):[a-z0-9][a-z0-9_-]{0,62})$")]
@@ -150,7 +154,12 @@ class Corpus(_Model):
 
 
 class ToolBinding(_Model):
-    """Binding built-in tool → connector. `retrieve_evidence` đi qua corpus nên không có connector."""
+    """Binding tool → connector.
+
+    Built-in: `read_metrics` cần connector nguồn số liệu, `retrieve_evidence` đi qua corpus nên không có
+    connector. Tool ID khác là tool connector (ADR 011 D2, Spec 012 §1), bắt buộc khai connector loại
+    `tool` (hiện là `mcp`); manifest discover được nằm ở `Template.tool_manifests`, không khai tay.
+    """
 
     tool_id: ToolId
     description: str = ""
@@ -163,7 +172,28 @@ class ToolBinding(_Model):
             raise ValueError("retrieve_evidence lấy nguồn từ corpora.yaml, không khai connector")
         if self.tool_id == "read_metrics" and not self.connector:
             raise ValueError("read_metrics cần connector")
+        if self.tool_id not in BUILTIN_TOOLS and not self.connector:
+            raise ValueError(f"tool '{self.tool_id}' không phải built-in nên cần connector (ví dụ mcp)")
         return self
+
+
+class ToolManifest(_Model):
+    """Manifest một tool connector, discover lúc seed/validate (Spec 012 §3, ADR 011 D2).
+
+    Lưu trong nội dung Template version nên tính vào digest; run pin version nên cũng pin manifest.
+    `server_origin` là origin đã resolve từ `server_ref` lúc discover (research §3: định danh server
+    bằng URL, không bằng tên); lúc chạy URL hiện hành phải cùng origin. `description` và
+    `annotations` do server khai: chỉ ghi nhận, không cấp quyền hay hạ risk tier.
+    """
+
+    tool_id: ToolId
+    connector: Literal["mcp"]
+    server_origin: NonEmpty
+    remote_tool: NonEmpty
+    description: str = ""
+    input_schema: dict[str, Any]
+    input_schema_digest: NonEmpty
+    annotations: dict[str, Any] = Field(default_factory=dict)
 
 
 class InteractionRule(_Model):
@@ -181,7 +211,8 @@ class EvidenceRequirement(_Model):
 
     @model_validator(mode="after")
     def _status_of_tool(self) -> "EvidenceRequirement":
-        allowed = TOOL_STATUSES[self.tool]
+        # Tool connector có chung tập status; tool có được bind hay không do validate kiểm.
+        allowed = TOOL_STATUSES.get(self.tool, CONNECTOR_TOOL_STATUSES)
         if self.status not in allowed:
             raise ValueError(f"status của {self.tool} phải thuộc {sorted(allowed)}")
         return self
@@ -285,7 +316,8 @@ class TemplateMeta(_Model):
 class Template(TemplateMeta):
     """Template đã gộp đủ file; `files` giữ nội dung `fixtures/` và `eval/` theo đường dẫn tương đối.
 
-    `skills` giữ skill đã parse từ `skills/*.md` (không nằm trong `files`).
+    `skills` giữ skill đã parse từ `skills/*.md` (không nằm trong `files`). `tool_manifests` do
+    discovery ghi lúc seed/validate (Spec 012 §3), không đọc từ file nào của thư mục Template.
     """
 
     roles: tuple[Role, ...] = ()
@@ -296,4 +328,5 @@ class Template(TemplateMeta):
     triggers: tuple[Trigger, ...] = ()
     effects: tuple[Effect, ...] = ()
     skills: tuple[Skill, ...] = ()
+    tool_manifests: tuple[ToolManifest, ...] = ()
     files: dict[str, str] = Field(default_factory=dict)

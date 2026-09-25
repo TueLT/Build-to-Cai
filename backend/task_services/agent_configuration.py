@@ -88,6 +88,7 @@ class AgentConfigurationServices:
         skills = registry.skill_catalog
         return self._fields(agent) | dict(model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
+            tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision)
 
     def save(self, caller, agent_id, body, idempotency_key):

@@ -23,9 +23,35 @@ request, nên run giữ đúng nội dung skill của Template version đã pin.
 
 from pathlib import Path
 
+from typing import Any
+
 from agents.registry import AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
+from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 from template.model import AgentMember, Template
+
+
+def tool_views(template: Template) -> list[dict[str, Any]]:
+    """Tool đã bind trong `tools.yaml` kèm risk tier (Spec 012 §7) cho UI; không URL, không credential.
+
+    Built-in lấy tier từ định nghĩa chuẩn; tool connector lấy tier Template khai trong binding và mô tả
+    của binding (hoặc mô tả server trong manifest đã pin nếu binding không khai).
+    """
+    manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
+    views = []
+    for binding in template.tools:
+        definition = BUILTIN_TOOL_DEFINITIONS.get(binding.tool_id)
+        if definition is not None:
+            views.append({"tool_id": binding.tool_id, "description": binding.description or definition.description,
+                          "connector": binding.connector, "remote_tool": None,
+                          "risk_tier": definition.risk_tier.value, "builtin": True})
+            continue
+        manifest = manifests.get(binding.tool_id)
+        views.append({"tool_id": binding.tool_id,
+                      "description": binding.description or (manifest.description if manifest else ""),
+                      "connector": binding.connector, "remote_tool": str(binding.params.get("remote_tool") or "") or None,
+                      "risk_tier": str(binding.params.get("risk_tier", "RX")), "builtin": False})
+    return views
 
 
 def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
@@ -85,3 +111,9 @@ class TemplateAgentRegistry(AgentRegistry):
     def tool_catalog(self) -> list[str]:
         """Tool đã binding trong tools.yaml; editor chỉ cho chọn trong tập này."""
         return [tool.tool_id for tool in self.template.tools]
+
+    @property
+    def tool_options(self) -> list[dict[str, Any]]:
+        """Chi tiết của `tool_catalog` (cùng thứ tự) cho editor: mô tả, connector, risk tier."""
+        return [{key: view[key] for key in ("tool_id", "description", "connector", "risk_tier")}
+                for view in tool_views(self.template)]

@@ -280,6 +280,13 @@
             "title": "Tool Ids",
             "type": "array"
           },
+          "tool_options": {
+            "items": {
+              "$ref": "#/components/schemas/ToolOptionView"
+            },
+            "title": "Tool Options",
+            "type": "array"
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
@@ -2304,7 +2311,8 @@
           "kind": {
             "enum": [
               "metrics",
-              "knowledge"
+              "knowledge",
+              "tool"
             ],
             "title": "Kind",
             "type": "string"
@@ -2352,7 +2360,8 @@
         "enum": [
           "sharepoint",
           "google",
-          "fixture"
+          "fixture",
+          "mcp"
         ],
         "title": "SourceProvider",
         "type": "string"
@@ -2971,6 +2980,13 @@
             "title": "Template Id",
             "type": "string"
           },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateToolView"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
@@ -2991,6 +3007,108 @@
           "effects"
         ],
         "title": "TemplateSummaryView",
+        "type": "object"
+      },
+      "TemplateToolView": {
+        "additionalProperties": false,
+        "description": "Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.\n\nKhông có URL server hay credential; `remote_tool` là tên tool phía MCP server.",
+        "properties": {
+          "builtin": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "remote_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Tool"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX",
+              "W",
+              "X"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tool_id": {
+            "minLength": 1,
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_id",
+          "description",
+          "risk_tier",
+          "builtin"
+        ],
+        "title": "TemplateToolView",
+        "type": "object"
+      },
+      "ToolOptionView": {
+        "additionalProperties": false,
+        "description": "Tool trong catalog của Template (built-in hoặc tool connector, Spec 012 §7); không cấp quyền.",
+        "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX",
+              "W",
+              "X"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tool_id": {
+            "minLength": 1,
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_id",
+          "description",
+          "risk_tier"
+        ],
+        "title": "ToolOptionView",
         "type": "object"
       },
       "UpdateRoutineCommand": {

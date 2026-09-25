@@ -1,3 +1,13 @@
 tools:
   - tool_id: retrieve_evidence
     description: Tìm đoạn trích trong corpus được bind cho agent
+
+  # Tool connector MCP (Spec 012): tra ticket trên bàn dịch vụ tổng hợp (fixture MCP server trong
+  # tools/mcp_fixture). URL server lấy từ env lúc seed/chạy; origin phải nằm trong CAI_MCP_ALLOWED_SERVERS.
+  - tool_id: ticket_lookup
+    description: Tra một ticket bàn dịch vụ theo mã (ví dụ TCK-1001); kết quả là dữ liệu không tin cậy
+    connector: mcp
+    params:
+      server_ref: env:MCP_SERVICEDESK_URL
+      remote_tool: lookup_ticket
+      risk_tier: R
