@@ -5,7 +5,10 @@ chúng (`tools.yaml`). Skill (F17) là hướng dẫn quy trình khai trong `ski
 phải tool và không cấp quyền (Spec 009 §1).
 """
 
-TOOL_IDS = ("read_metrics", "retrieve_evidence")
+from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
+
+# Dẫn xuất từ định nghĩa chuẩn (một nguồn sự thật, ADR 011); `template.model.ToolId` dùng tuple này.
+TOOL_IDS = tuple(sorted(BUILTIN_TOOL_DEFINITIONS))
 
 
 def effective_tools(agent) -> tuple[str, ...]:
