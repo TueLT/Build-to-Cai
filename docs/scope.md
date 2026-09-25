@@ -108,6 +108,7 @@ Thứ tự công việc (không kèm lịch):
 5. **Hardening:**
    - **Governance gaps** (làm trước): kiểm quyền cho config editor; kiểm quyền cho cancel/notification; đưa audit vào routine và worker; tôn trọng approval rule; `CAI_ENV` bắt buộc; route-coverage test (gọi mọi route bằng tài khoản không quyền, mong đợi 403).
    - Idempotency (B2), lease/reclaim request (B3), loop budget (B4), độ bền của worker (B5), event bị rơi (B7), effect theo revision (B8), chunk ID trùng (B6), E2E cập nhật.
+     - Trạng thái 25/09/2026: B2, B3, B4, B5, B7, B8 đã làm trên nhánh `feat/platform-core` (migration 0017, [platform core §11](implementation/platform-core.md#11-hardening-bước-5-b2-b3-b5-b7-b8)), **chờ merge**. Còn B6 và E2E.
    - Bỏ khỏi đợt này: CD/VPS/`.env`, performance (B12), downgrade migration.
 6. **Bề mặt và FE:** tab Tasks chung, danh bạ member, notification; sửa lỗi FE (`dev_fe` đã vào `main` qua PR #51; 11 test FE bị xóa không khôi phục). Danh sách màn chờ mockup UI.
 7. **Group conversation.**

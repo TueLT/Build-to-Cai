@@ -63,7 +63,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Mọi route API phải gọi authorization qua `PlatformServices.authorize` để quyết định được ghi audit.
 - Grant sinh từ role do Template khai báo; người thật được gắn vào role lúc chạy.
 - Route mới phải có dòng trong `backend/tests/route_authorization.py`; thiếu thì route-coverage test fail.
-- `CAI_ENV` bắt buộc (`local`/`test`/`production`); dev identity chỉ chạy ở `local`/`test`.
+- `CAI_ENV` bắt buộc (`local`/`test`/`demo`/`production`); dev identity và config editor chỉ chạy ở `local`/`test`/`demo`; `demo` phải nằm sau access gate.
 
 Năm governance gaps phát hiện ngày 24/09 đã đóng ở bước 5 (nhánh `feat/platform-core`); chi tiết trong `docs/implementation/platform-core.md`.
 

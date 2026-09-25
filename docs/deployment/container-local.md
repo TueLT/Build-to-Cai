@@ -54,7 +54,9 @@ không đụng stack `cai-local` ở cổng DB 5433. Chỉ Caddy publish `127.0.
 ## Giới hạn trước Vultr
 
 Đây là cấu hình local có demo identity và mật khẩu DB local công khai. Không đổi bind
-thành `0.0.0.0`, không đặt sau tunnel/public proxy. Chưa tạo `docker-compose.prod.yml`
+thành `0.0.0.0`, không đặt sau tunnel/public proxy. Deployment dùng thử có demo login phải đặt
+`CAI_ENV=demo` (không phải `local`) và nằm sau access gate (Cloudflare Access hoặc basic auth);
+compose production giữ `CAI_ENV=production`, nơi demo login và config editor bị chặn. Chưa tạo `docker-compose.prod.yml`
 để tránh nhầm bộ demo là cấu hình production đã sẵn sàng.
 
 API và worker dùng chung image Python 3.12, dependency runtime từ uv.lock, user không root.

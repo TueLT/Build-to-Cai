@@ -134,7 +134,7 @@ Agent member bind skill bằng `skills: [skill_id]`. Skill nằm trong nội dun
 
 - `skill_id` duy nhất, trùng tên file; front matter chỉ nhận 4 key trên (thân không khai lại trong front matter); `name`, `description`, thân không rỗng.
 - `skills` của agent: skill phải tồn tại, không chọn trùng, `required_tools` ⊆ `tools` của agent.
-- Cap (đề xuất, chưa chốt; đổi bằng env như cap `full_context`): mỗi skill ≤ `CAI_TEMPLATE_SKILL_MAX_TOKENS` (mặc định 2000), tổng skill của một agent ≤ `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (mặc định 6000). Token ước lượng ~3 ký tự/token trên văn bản đưa vào prompt (tên + mô tả + thân).
+- Cap (Project Lead duyệt 25/09/2026; đổi bằng env như cap `full_context`): mỗi skill ≤ `CAI_TEMPLATE_SKILL_MAX_TOKENS` (mặc định 2000), tổng skill của một agent ≤ `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (mặc định 6000). Token ước lượng ~3 ký tự/token trên văn bản đưa vào prompt (tên + mô tả + thân).
 - Quét secret áp cho front matter và thân skill (cùng heuristic với trường YAML).
 - Skill không agent nào bind vẫn hợp lệ (catalog). Loader chưa có kênh cảnh báo nên không báo.
 
@@ -445,6 +445,9 @@ Dự kiến (chưa chạy):
 | --- | --- | --- |
 | `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (trần kỹ thuật 16) | Project Lead, 25/09/2026 |
 | `CAI_RUN_MAX_MODEL_STEPS` | 16 | Project Lead, 25/09/2026 |
+| `CAI_TEMPLATE_SKILL_MAX_TOKENS` / `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 2000 / 6000 | Project Lead, 25/09/2026 |
+| `CAI_WORKER_LEASE_SECONDS` (B3) | 600 (heartbeat 1/3 lease) | Project Lead, 25/09/2026 |
+| `CAI_WORKER_MAX_ATTEMPTS` (B5) | 3 (trần kỹ thuật 10) | Project Lead, 25/09/2026 |
 
 ## Trạng thái triển khai (25/09/2026, nhánh `feat/platform-core`)
 

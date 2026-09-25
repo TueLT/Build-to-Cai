@@ -108,7 +108,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 ```shell
 npm run db:up
-npm run db:migrate              # head 0016
+npm run db:migrate              # head 0017
 npm run template:seed-samples   # org-sample + org-sample-b
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
@@ -123,17 +123,19 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | Biến | Mặc định | Dùng cho |
 | --- | --- | --- |
 | `CAI_DATABASE_URL` | (bắt buộc) | API, worker, CLI Template, ingest |
-| `CAI_ENV` | (bắt buộc: `local`/`test`/`production`) | API và worker từ chối khởi động khi thiếu/sai; production đặt tường minh trong compose |
-| `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User`, chỉ khi `CAI_ENV` là `local`/`test` |
+| `CAI_ENV` | (bắt buộc: `local`/`test`/`demo`/`production`) | API và worker từ chối khởi động khi thiếu/sai; production đặt tường minh trong compose. `demo`: deployment dùng thử có demo login + config editor, **bắt buộc nằm sau access gate** (Cloudflare Access / basic auth) |
+| `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User` (demo login), chỉ khi `CAI_ENV` là `local`/`test`/`demo`; `production` từ chối khởi động |
 | `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
 | `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` |
-| `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (đề xuất, chưa chốt) | Trần token (ước lượng) của một skill |
-| `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 6000 (đề xuất, chưa chốt) | Trần tổng skill của một agent; runtime áp lại khi dựng prompt |
+| `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (duyệt 25/09/2026) | Trần token (ước lượng) của một skill |
+| `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 6000 (duyệt 25/09/2026) | Trần tổng skill của một agent; runtime áp lại khi dựng prompt |
 | `CAI_CONFIG_DIR` | `configs/` của repo | Chỉ để tìm `models.json` |
 | `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (duyệt 25/09/2026; trần 16) | Dispatch song song mỗi run cha |
 | `CAI_RUN_MAX_MODEL_STEPS` | 16 (duyệt 25/09/2026) | Loop budget mỗi run |
+| `CAI_WORKER_LEASE_SECONDS` | 600 (duyệt 25/09/2026; phải lớn hơn nhịp poll) | Lease của một lượt xử lý request (B3); heartbeat gia hạn mỗi 1/3 lease |
+| `CAI_WORKER_MAX_ATTEMPTS` | 3 (duyệt 25/09/2026; trần 10) | Số lượt xử lý liên tiếp tối đa trước dead letter (B5) |
 | `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
@@ -145,7 +147,9 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 ## 9. Giới hạn đã biết
 
 - **FE chưa nối:** màn đăng nhập/persona, `RoutinePanel` và một số chữ vẫn dùng ID/câu của GSM v0; E2E Playwright chưa pass với Template mẫu. FE chỉ được giữ build/test pass cho tới khi có mockup UI.
-- Governance gaps (bước 5) đã đóng, xem §10. Hardening còn lại của bước 5 (idempotency B2, lease/reclaim B3, độ bền worker B5, event rơi B7, effect theo revision B8) chưa làm.
+- Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6), E2E cập nhật.
+- Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang; effect đã áp dụng vẫn idempotent theo `effect_key`. Chưa có backoff giữa các lượt thử: lỗi tạm thời kéo dài (ví dụ provider model sập) có thể làm hết 3 lượt trong vài vòng poll.
+- Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
 - Tool chỉ có hai built-in (`read_metrics`, `retrieve_evidence`); Template chưa tự khai tool. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
@@ -156,9 +160,21 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 ## 10. Governance (bước 5)
 
-- **Một đường kiểm quyền có audit:** API, routine (API lẫn scheduler) và worker đều gọi `PlatformServices.authorize`; mỗi decision (allow/deny) ghi một dòng `audit_events` (`authorization:<action>`). Không còn nơi gọi evaluator trần ngoài effect gate (`AuditedAuthorizer`, cũng ghi audit trong transaction của effect). Deny ở tầng membership (không phải chủ record, principal không resolve được) vẫn trả 403/404 mà không có dòng audit, như trước.
+- **Một đường kiểm quyền có audit:** API, routine (API lẫn scheduler) và worker đều gọi `PlatformServices.authorize`; mỗi decision (allow/deny) ghi một dòng `audit_events` (`authorization:<action>`). Không còn nơi gọi evaluator trần ngoài effect gate (`AuditedAuthorizer`, cũng ghi audit trong transaction của effect). Deny ở tầng membership (không phải chủ/thành viên record) ghi audit `authorization:membership` (reason ví dụ `conversation_not_member`, `task_not_assignee`, `notification_not_recipient`, `routine_not_creator`) và danh tính không resolve được ghi `authorization:identity` (`principal_unknown`, org `_unknown` khi không biết org). Chỉ ghi ID do caller gửi + lý do, không ghi nội dung record. HTTP giữ nguyên 403/404. Bộ lọc event theo conversation của SSE không audit (viewer không truy cập record).
 - **Grant cho cancel/notification:** `POST /requests/{id}/cancel` cần `request.cancel` (bind digest request + version); `GET /notifications` cần `notification.read`; `POST /notifications/{id}/read` cần `notification.mark_read` (bind digest notification). Chủ item có sẵn qua owner rule (S2); người khác bị chặn ở membership (cancel 403, notification 404 để che sự tồn tại).
 - **Approval rule:** evaluator trả `approval: required` khi policy có approval rule khớp. `authorize` ném `ApprovalRequired` (403 `approval_required`, audit ghi `allow` với reason `approval_required`) trừ khi caller có luồng duyệt và khai `approval_handled=True`. Hiện chỉ admission human task có luồng duyệt: approval rule trên `task.create` đưa assignment vào `pending_approval` (proposal duyệt giao việc) như interaction rule `requires_approval`. Routine, worker (`agent.execute`, `routine.trigger`) và mọi route khác fail closed. Effect gate lúc thực thi không xét lại approval rule vì effect đã được con người duyệt.
 - **`CAI_ENV` bắt buộc:** xem §8 và [development](../development.md).
 - **Route-coverage:** `backend/tests/route_authorization.py` là bảng kỳ vọng cho mọi route (mặc định 403 khi gọi bằng member không role; 200/404 có ghi lý do). `tests/unit/test_route_authorization_table.py` fail khi app có route chưa có entry; `tests/integration/test_route_authorization_coverage.py` gọi từng route bằng `user-sample-no-role` trên resource của người khác trong `org-sample` và gọi không danh tính (401).
-- **Thứ tự list:** conversation và task list "mới nhất trước" theo `created_seq` (identity, migration 0016), không theo `created_at`: đồng hồ server DB có thể lùi giữa hai connection (đo trên Postgres Docker/WSL2: lùi tới ~1,16 s trong 3000 insert tuần tự). Cursor cũ dạng `created_at` trả 422 `invalid_cursor`.
+- **Thứ tự list:** conversation và task list "mới nhất trước" theo `created_seq` (identity, migration 0016), không theo `created_at`: đồng hồ server DB có thể lùi giữa hai connection (đo trên Postgres Docker/WSL2: lùi tới ~1,16 s trong 3000 insert tuần tự). Cursor cũ dạng `created_at` trả 422 `invalid_cursor`. Migration 0017 áp cùng cách cho claim FIFO giữa các conversation (`turn_requests`), "occurrence gần nhất" của routine, `assignments.list_for_parent`, thứ tự gán `delivery_seq` của outbox và thứ tự resume decision; resume kết quả human task theo `tasks.created_seq`.
+
+## 11. Hardening bước 5 (B2, B3, B5, B7, B8)
+
+Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, status mới `failed`; `created_seq` cho `turn_requests`, `routine_occurrences`, `assignments`, `outbox_events`, `decisions`.
+
+- **Lượt xử lý + lease (B3)** (`backend/persistence/queue.py`, `backend/harness/coordination/worker.py`): mỗi lượt — claim request mới hoặc resume sau decision/reply/kết quả human task — giữ lease trên request gốc (`CAI_WORKER_LEASE_SECONDS`, mặc định 600 s) và thread heartbeat gia hạn mỗi 1/3 lease. Lượt tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) thì nhả lease (NULL) và đặt `attempts = 0`. Resume chỉ mở lượt trên request không ai giữ lease, nên hai worker không cùng xử lý một request.
+- **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Còn lại (kể cả `waiting_children` có child còn `running` — dispatch bị cắt giữa chừng) → đóng run dở với `worker_interrupted` và đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`, `run_id` về NULL); lượt sau chạy lại bằng run mới.
+- **Attempts + dead letter (B5):** lỗi trong lượt không lan ra vòng worker: worker xử lý như lease hết hạn, riêng lượt resume lỗi khi run còn chờ (chưa đổi trạng thái) thì nhả lease và giữ attempts để thử lại vòng sau. Hết `CAI_WORKER_MAX_ATTEMPTS` (mặc định 3) lượt liên tiếp → request `failed` (`failure_code = attempts_exhausted`, `RequestView.failure_code`), mọi run chưa kết thúc của request `failed` cùng code, audit `worker.request_failed`, notification `request.failed` cho requester (target = conversation), occurrence routine `failed`, slot conversation được giải phóng. Vòng worker (`runner.py`) chạy từng bước độc lập (routine tick, reclaim, claim, ba loại resume, outbox): lỗi một bước chỉ log. Routine tick dùng savepoint mỗi routine: một routine lỗi không chặn routine khác.
+- **Idempotency (B2):** `POST /conversations` dùng `Idempotency-Key` (operation `conversation.create`, digest theo `target_agent_id`): cùng key + payload trả lại conversation cũ (201), khác payload → 409; quyền `agent.execute` vẫn kiểm khi replay. Các mutation khác: `POST .../messages`, `/runs/{id}/replies`, `/tasks/{id}/result`, `/tasks/{id}/cancel`, routine create/update/trigger, config editor đã replay theo key. `POST /requests/{id}/cancel` và `POST /approvals/{id}/decisions` dựa vào `expected_version`: gửi lại sau khi thành công nhận 409 nhưng không tạo hủy/decision thứ hai; `POST /notifications/{id}/read` idempotent tự nhiên (giữ `read_at` đầu). Các route này không thêm key replay vì retry không tạo side effect trùng.
+- **Event rơi (B7):** stream không bỏ im lặng: event thiếu luật quyền (`no_access_rule`), thiếu wire model (`no_wire_model`) hoặc sai contract (`wire_validation_failed`) được log (`cai.stream`) và audit `stream.event_dropped` (chỉ event_id + loại, không payload). `routine.changed` có wire model và luật quyền (`routine.read`, audience creator). `tests/unit/test_emitted_events.py` quét mọi lời gọi `append_event` trong backend: event_type phải có wire model và luật quyền khớp dạng audience.
+- **Effect theo revision (B8):** `effect_ref` của `GET /approvals/{id}` lấy effect của đúng proposal + revision đang xem.
+- **`CAI_ENV=demo`:** như `local`/`test` cho demo login (`CAI_DEV_IDENTITY=1`) và config editor; `production` chặn cả hai (API từ chối khởi động nếu bật dev identity, config editor trả 403 `demo_configuration_only`). Deployment `demo` phải nằm sau access gate (Cloudflare Access hoặc basic auth) vì `X-Dev-User` không phải xác thực thật.
