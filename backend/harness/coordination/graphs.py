@@ -553,8 +553,16 @@ def build_coordinator_graph(
         return {"step_decision": DecisionInput.model_validate(resumed).model_dump(mode="json"), "step_pending": False}
 
     def apply_step(state: CoordinatorState) -> dict[str, Any]:
-        """Được duyệt: chạy đúng hành động trong proposal, không gọi lại model."""
-        return {"last_outcome": state["step_proposal"]["payload"]["action"]}
+        """Được duyệt: chạy đúng hành động trong proposal, không gọi lại model.
+
+        Người duyệt bước là requester (initiator của run): duyệt một bước giao việc (`delegate`) cũng là
+        xác nhận của cổng "có điều tra không?" nên cổng không hỏi lại (Project Lead chốt 25/09/2026).
+        """
+        action = state["step_proposal"]["payload"]["action"]
+        update: dict[str, Any] = {"last_outcome": action}
+        if action.get("outcome_kind") == "delegate":
+            update["investigate_confirmed"] = True
+        return update
 
     def step_decided(state: CoordinatorState) -> dict[str, Any]:
         """Duyệt bước chỉ mô tả bằng lời, hoặc từ chối/yêu cầu sửa: model nhận quyết định làm feedback."""

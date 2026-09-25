@@ -14,6 +14,9 @@ tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) t
   lượt sau chạy lại bằng run mới.
 - Hết `max_attempts` lượt liên tiếp → dead letter: request và run `failed` (`attempts_exhausted`),
   audit, notification cho requester, slot conversation được giải phóng.
+- Proposal hết hạn (`CAI_APPROVAL_TTL_HOURS`): run chờ duyệt không chờ mãi — `expire_approvals` đóng cả
+  cây run (`approval_expired`, effect/bước không được áp dụng), giải phóng slot request/conversation và
+  báo requester bằng notification `request.failed`. Decision trên proposal hết hạn vẫn 409 ở API.
 - Backoff (Phase H): lượt thử kế tiếp của request (xếp lại hoặc resume lỗi) không bắt đầu trước
   `retry_backoff[attempts - 1]` giây (lấy phần tử cuối khi vượt danh sách); queue bỏ qua request
   chưa tới giờ, FIFO trong conversation giữ nguyên.
@@ -25,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Connection, Engine, and_, insert, select, text, update
+from sqlalchemy import Connection, Engine, and_, func, insert, select, text, update
 
 from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
@@ -43,7 +46,7 @@ from persistence.run_configs import MissingRunConfiguration
 from persistence.harness_stores import PgRunStore
 from persistence.schema import (
     assignments, decisions, messages, notifications, proposals, runs, run_replies, routine_occurrences,
-    routines, tasks,
+    routines, tasks, turn_requests,
 )
 from domain.canonical import proposal_content_digest
 from task_services.platform import Denied, PlatformServices
@@ -60,6 +63,7 @@ WAITING_RUN_STATUSES = frozenset({"waiting_human", "waiting_children"})
 IN_FLIGHT_RUN_STATUSES = frozenset({"queued", "running"})
 ATTEMPTS_EXHAUSTED = "attempts_exhausted"
 WORKER_INTERRUPTED = "worker_interrupted"
+APPROVAL_EXPIRED = "approval_expired"
 
 
 @dataclass(frozen=True)
@@ -359,6 +363,91 @@ class Worker:
             if result is not None:
                 processed.append(result)
         return processed
+
+    # --- Proposal hết hạn ---
+
+    def expire_approvals(self) -> list[Processed]:
+        """Đóng run chờ duyệt mà proposal (đúng revision đang chờ) đã quá hạn và chưa có decision.
+
+        Không áp dụng effect/bước: mọi run chưa kết thúc trong cây của run gốc `failed` với
+        `approval_expired` (human task do các run đó giao bị hủy như khi run cha dừng), request
+        `failed` cùng code để giải phóng slot conversation, occurrence routine `failed`, audit
+        `worker.approval_expired` và notification `request.failed` cho requester. Lỗi của một item
+        chỉ log, không chặn item khác.
+        """
+        results = []
+        for run_id in self._expired_approval_waits():
+            try:
+                outcome = self._expire_approval(run_id)
+            except Exception:
+                logger.exception("đóng run %s có proposal hết hạn lỗi; thử lại ở lượt sau", run_id)
+                continue
+            if outcome is not None:
+                results.append(outcome)
+        return results
+
+    def _expired_approval_statement(self):
+        decided = select(decisions.c.decision_id).where(
+            decisions.c.org_id == proposals.c.org_id, decisions.c.proposal_id == proposals.c.proposal_id,
+            decisions.c.revision == proposals.c.revision).exists()
+        statement = (
+            select(runs.c.run_id)
+            .select_from(runs.join(proposals, and_(
+                proposals.c.org_id == runs.c.org_id,
+                proposals.c.run_id == runs.c.run_id,
+                proposals.c.proposal_id == runs.c.proposal["proposal_id"].astext,
+                proposals.c.revision == runs.c.proposal["revision"].as_integer(),
+            )))
+            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval",
+                   proposals.c.status == "pending", proposals.c.expires_at < func.now(), ~decided)
+        )
+        if self._org_id is not None:
+            statement = statement.where(runs.c.org_id == self._org_id)
+        return statement
+
+    def _expired_approval_waits(self) -> list[str]:
+        with self._engine.connect() as conn:
+            return list(conn.execute(self._expired_approval_statement()).scalars())
+
+    def _expire_approval(self, run_id: str) -> Processed | None:
+        with self._engine.connect() as conn:
+            root = conn.execute(select(runs).where(runs.c.run_id == run_id)).one()
+            seen = {root.run_id}
+            while root.parent_run_id is not None and root.parent_run_id not in seen:
+                seen.add(root.parent_run_id)
+                root = conn.execute(select(runs).where(runs.c.run_id == root.parent_run_id)).one()
+        with self._engine.begin() as conn:
+            request = None
+            if root.request_id is not None:
+                request = conn.execute(select(turn_requests).where(turn_requests.c.request_id == root.request_id)
+                                       .with_for_update(skip_locked=True)).one_or_none()
+                if request is None or (request.status == "active" and request.lease_expires_at is not None):
+                    return None  # một lượt khác đang giữ request; xét lại ở vòng sau
+            # Kiểm lại dưới khóa: decision có thể vừa được ghi ngay trước khi hết hạn.
+            if conn.execute(self._expired_approval_statement().where(runs.c.run_id == run_id)).first() is None:
+                return None
+            message = platform_message("approval.expired")
+            self._close_runs([{"run_id": root.run_id}], APPROVAL_EXPIRED, message)
+            if request is not None and request.status == "active":
+                TurnQueue.fail_locked(conn, request.request_id, APPROVAL_EXPIRED)
+                conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == root.org_id,
+                    routine_occurrences.c.request_id == request.request_id).values(status="failed"))
+            append_audit(conn, org_id=root.org_id, actor_id=root.initiator_id, event="worker.approval_expired",
+                         resource_type="run", resource_id=run_id, decision="failed", run_id=run_id,
+                         agent_id=root.agent_id, reason_code=APPROVAL_EXPIRED)
+            notification_id = f"ntf:approval-expired:{root.run_id}"
+            sequence = next_notification_sequence(conn, root.org_id, root.initiator_id)
+            conn.execute(insert(notifications).values(
+                notification_id=notification_id, org_id=root.org_id, recipient_id=root.initiator_id,
+                sequence=sequence, kind="request.failed", target_ref=root.conversation_id or root.run_id,
+                summary=message))
+            append_event(conn, org_id=root.org_id, aggregate_type="notification", aggregate_id=notification_id,
+                         event_type="notification.created",
+                         payload={"notification_id": notification_id, "sequence": sequence},
+                         audience={"user_ids": [root.initiator_id]}, correlation_id=root.request_id or root.run_id)
+        logger.warning("run %s: proposal hết hạn, đã đóng run gốc %s", run_id, root.run_id)
+        return Processed(request_id=root.request_id or run_id, run_id=root.run_id, status="failed",
+                         reason=APPROVAL_EXPIRED)
 
     def resume_replied_runs(self) -> list[Processed]:
         statement = select(run_replies, messages.c.text).select_from(

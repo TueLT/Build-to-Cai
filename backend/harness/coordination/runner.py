@@ -359,6 +359,8 @@ def main() -> None:
             processed = run_stage("claim request", worker.poll_once)
             if processed is not None:
                 logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
+            for expired in run_stage("expire approvals", worker.expire_approvals, []):
+                logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
             for name, resume in (("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume human task", worker.resume_human_results)):

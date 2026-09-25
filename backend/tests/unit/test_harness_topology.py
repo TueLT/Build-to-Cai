@@ -364,6 +364,7 @@ def make_harness(
     child_scopes: Any = None,
     new_id: Callable[[str], str] | None = None,
     effect_catalog: Any = FIXTURE_CATALOG,
+    investigate_gate: bool = False,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
@@ -396,6 +397,7 @@ def make_harness(
         proposals=proposals,
         child_scopes=child_scopes,
         new_id=new_id or (lambda prefix: f"{prefix}_{next(counter)}"),
+        investigate_gate=investigate_gate,
     )
     return Harness(coordinator, checkpointer, model, effect, runs, assignments, coordinator_graph, specialists, journal)
 

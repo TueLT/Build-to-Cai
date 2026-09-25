@@ -52,6 +52,11 @@ PLATFORM_MESSAGES: dict[str, str] = {
     ),
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
+    # Proposal quá CAI_APPROVAL_TTL_HOURS: worker đóng run đang chờ, không áp dụng effect/bước.
+    "approval.expired": (
+        "Đề xuất chờ duyệt đã hết hạn nên yêu cầu đã dừng; effect/bước chưa được thực hiện. "
+        "Bạn có thể gửi lại yêu cầu nếu vẫn cần."
+    ),
     # Dead letter của worker (B5): hết số lượt xử lý cho một request.
     "request.attempts_exhausted": (
         "Yêu cầu không xử lý được sau {attempts} lượt thử nên đã dừng. "

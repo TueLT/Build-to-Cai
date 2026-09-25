@@ -290,8 +290,11 @@ def test_exhausted_attempts_dead_letter_and_other_conversations_keep_flowing(env
     assert (worker.poll_once().request_id, request_row(e, retry.request_id).status) == (retry.request_id, "finished")
 
 
-def _waiting_on_decision(e, conversation_id, body):
-    """Request active có run chờ approval và decision đã ghi (lượt trước đã nhả lease)."""
+def _waiting_on_decision(e, conversation_id, body, *, decided=True, expires="now() + interval '1 hour'"):
+    """Request active có run chờ approval và decision đã ghi (lượt trước đã nhả lease).
+
+    `decided=False`: proposal còn chờ, chưa có decision; `expires` là biểu thức SQL cho `expires_at`.
+    """
     queue = e["platform"].queue
     accepted = post(e, conversation_id, body)
     claimed = queue.claim_next(org_id=e["org"])
@@ -309,11 +312,12 @@ def _waiting_on_decision(e, conversation_id, body):
         conn.execute(text(
             "INSERT INTO proposals (proposal_id, revision, org_id, run_id, action, recipient_ref, approver_ref,"
             " payload_ref, payload, content_digest, expires_at) VALUES (:p, 1, :org, :run, 'assign_task', :owner,"
-            " :owner, :ref, '{}', 'digest', now() + interval '1 hour')"),
+            f" :owner, :ref, '{{}}', 'digest', {expires})"),
             {"p": proposal_id, "org": e["org"], "run": run.run_id, "owner": e["owner"], "ref": f"{proposal_id}/r1"})
-        conn.execute(text("INSERT INTO decisions (decision_id, org_id, proposal_id, revision, actor_id, choice)"
-                          " VALUES (:d, :org, :p, 1, :owner, 'approve')"),
-                     {"d": f"dec_{uuid4().hex}", "org": e["org"], "p": proposal_id, "owner": e["owner"]})
+        if decided:
+            conn.execute(text("INSERT INTO decisions (decision_id, org_id, proposal_id, revision, actor_id, choice)"
+                              " VALUES (:d, :org, :p, 1, :owner, 'approve')"),
+                         {"d": f"dec_{uuid4().hex}", "org": e["org"], "p": proposal_id, "owner": e["owner"]})
     return claimed.request_id, run.run_id
 
 
@@ -345,6 +349,93 @@ def test_poisoned_resume_item_does_not_block_other_items(env):
     row = request_row(e, poisoned_request)
     assert (row.status, row.failure_code) == ("failed", "attempts_exhausted")
     assert PgRunStore(e["engine"]).get(poisoned_run).failure["code"] == "attempts_exhausted"
+
+
+# --- Proposal hết hạn (CAI_APPROVAL_TTL_HOURS) ---
+
+
+def test_expired_approval_closes_run_releases_slot_and_notifies_requester(env):
+    e = env
+    conv, other_conv, decided_conv = conversation(e), conversation(e), conversation(e)
+    expired_request, expired_run = _waiting_on_decision(
+        e, conv, "chờ duyệt quá hạn", decided=False, expires="now() - interval '1 minute'")
+    pending_request, pending_run = _waiting_on_decision(e, other_conv, "chờ duyệt còn hạn", decided=False)
+    # Decision đã ghi trước khi hết hạn: resume như thường, không bị coi là hết hạn.
+    decided_request, decided_run = _waiting_on_decision(
+        e, decided_conv, "đã duyệt rồi hết hạn", expires="now() - interval '1 minute'")
+    worker = worker_for(e)
+
+    (closed,) = worker.expire_approvals()
+    assert (closed.run_id, closed.status, closed.reason) == (expired_run, "failed", "approval_expired")
+    run = PgRunStore(e["engine"]).get(expired_run)
+    assert (run.status, run.failure["code"], run.wait_reason) == ("failed", "approval_expired", None)
+    row = request_row(e, expired_request)
+    assert (row.status, row.failure_code) == ("failed", "approval_expired")
+    with e["engine"].connect() as conn:
+        notice = conn.execute(select(notifications).where(notifications.c.org_id == e["org"],
+            notifications.c.kind == "request.failed")).one()
+    assert (notice.recipient_id, notice.target_ref) == (e["owner"], conv) and "hết hạn" in notice.summary
+    (audit,) = audit_rows(e, "worker.approval_expired")
+    assert (audit["resource_id"], audit["reason_code"], audit["actor_id"]) == (
+        expired_run, "approval_expired", e["owner"])
+
+    # Proposal còn hạn và proposal đã có decision không bị đóng; chạy lại không đóng thêm lần nữa.
+    assert worker.expire_approvals() == []
+    assert PgRunStore(e["engine"]).get(pending_run).status == "waiting_human"
+    assert request_row(e, pending_request).status == "active"
+    assert [item.run_id for item in worker.resume_decided_runs()] == [decided_run]
+    assert request_row(e, decided_request).status == "finished"
+
+    # Decision trên proposal hết hạn vẫn 409.
+    proposal_id = run.proposal["proposal_id"]
+    response = e["client"].post(f"/api/v1/approvals/{proposal_id}/decisions",
+        json={"proposal_revision": 1, "expected_version": 1, "choice": "approve"},
+        headers={"X-Dev-User": e["owner"], "Idempotency-Key": uuid4().hex})
+    assert response.status_code == 409
+    view = e["client"].get(f"/api/v1/conversations/{conv}/requests", headers={"X-Dev-User": e["owner"]}).json()
+    assert (view["items"][0]["status"], view["items"][0]["failure_code"]) == ("failed", "approval_expired")
+
+    # Slot của conversation được giải phóng: tin nhắn mới chạy bình thường.
+    retry = post(e, conv, "gửi lại")
+    assert (worker.poll_once().request_id, request_row(e, retry.request_id).status) == (retry.request_id, "finished")
+
+
+def test_expired_approval_of_child_run_closes_whole_tree(env):
+    e = env
+    conv = conversation(e)
+    accepted = post(e, conv, "cha chờ con")
+    queue = e["platform"].queue
+    claimed = queue.claim_next(org_id=e["org"])
+    store = PgRunStore(e["engine"])
+    scope = e["platform"].prepare_execution_scope(org_id=e["org"], requester_id=e["owner"], agent_id=e["agent"])
+    root = store.create(RunRecord(run_id=f"run_{uuid4().hex}", org_id=e["org"], initiator_id=e["owner"],
+        agent_id=e["agent"], objective="cha", scope_ref=scope, conversation_id=conv,
+        request_id=claimed.request_id, status="waiting_children"))
+    proposal_id = f"{uuid4().hex}:step:1"
+    child = store.create(RunRecord(run_id=f"run_{uuid4().hex}", org_id=e["org"], initiator_id=e["owner"],
+        agent_id=e["agent_b"], objective="con", scope_ref=scope, parent_run_id=root.run_id,
+        status="waiting_human", wait_reason="approval", wait_id=proposal_id, wait_revision=1,
+        proposal={"proposal_id": proposal_id, "revision": 1}))
+    queue.attach_run(claimed.request_id, root.run_id)
+    assert queue.end_pass(claimed.request_id, claimed.attempt)
+    with e["engine"].begin() as conn:
+        conn.execute(text(
+            "INSERT INTO proposals (proposal_id, revision, org_id, run_id, action, recipient_ref, approver_ref,"
+            " payload_ref, payload, content_digest, expires_at) VALUES (:p, 1, :org, :run, 'step.approval', :agent,"
+            " :owner, :ref, '{}', 'digest', now() - interval '1 minute')"),
+            {"p": proposal_id, "org": e["org"], "run": child.run_id, "agent": e["agent_b"], "owner": e["owner"],
+             "ref": f"{proposal_id}/r1"})
+
+    # Một lượt khác đang giữ request: chưa đóng, xét lại ở vòng sau.
+    attempt = queue.begin_pass(claimed.request_id, lease_seconds=60)
+    assert worker_for(e).expire_approvals() == []
+    assert queue.end_pass(claimed.request_id, attempt)
+
+    (closed,) = worker_for(e).expire_approvals()
+    assert (closed.run_id, closed.reason) == (root.run_id, "approval_expired")
+    assert {store.get(run_id).status for run_id in (root.run_id, child.run_id)} == {"failed"}
+    assert store.get(child.run_id).failure["code"] == "approval_expired"
+    assert request_row(e, accepted.request_id).failure_code == "approval_expired"
 
 
 # --- Backoff giữa các lượt thử (Phase H) ---

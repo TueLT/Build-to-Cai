@@ -81,6 +81,33 @@ def test_agent_requested_step_approved_runs_exact_action_without_new_model_call(
     assert h.runs.get(run.run_id).status == "succeeded"
 
 
+def test_approved_delegate_step_counts_as_investigate_gate_confirmation():
+    """Duyệt bước giao việc (người duyệt = requester) là xác nhận cổng "có điều tra không?": không hỏi lại."""
+    h = topo.make_harness({(topo.COORDINATOR, "plan"): _ask_delegate,
+                           (topo.COORDINATOR, "synthesize"): lambda ctx: FinalOutcome(summary="FIXTURE xong")},
+                          proposals=Proposals(), investigate_gate=True)
+    run = topo.start(h)
+    assert (run.status, run.wait_reason) == ("waiting_human", "approval")
+    decided = _decide(h, run.run_id, "approve")
+    # Không có wait input của cổng điều tra: việc được giao ngay theo đúng hành động đã duyệt.
+    assert decided.status == "waiting_children" and decided.wait_id is None
+    assert len(h.assignments.rows) == 1
+    h.coordinator.dispatch_pending(run.run_id)
+    assert h.runs.get(run.run_id).status == "succeeded"
+
+
+def test_investigate_gate_still_asks_when_delegation_was_not_an_approved_step():
+    """Delegate trực tiếp (không qua bước được duyệt) vẫn qua cổng; bước duyệt không có hành động cũng vậy."""
+    h = topo.make_harness({(topo.COORDINATOR, "plan"): lambda ctx: StepApprovalOutcome(
+                               description="FIXTURE xem lại phạm vi", reason="FIXTURE chưa rõ"),
+                           (topo.COORDINATOR, "step_decided"): lambda ctx: _delegate()},
+                          proposals=Proposals(), investigate_gate=True)
+    run = topo.start(h)
+    asked = _decide(h, run.run_id, "approve")
+    assert (asked.status, asked.wait_reason, asked.wait_id) == ("waiting_human", "input", f"{run.run_id}:investigate")
+    assert h.assignments.rows == {}
+
+
 def test_rejected_step_is_not_performed_and_agent_gets_decision():
     seen: list[ModelContext] = []
 
