@@ -107,13 +107,20 @@ function openTab(name: string) {
 }
 
 describe('AdminView', () => {
-  it('Tổng quan: số liệu 24 giờ, tracing tắt, link trace có cấu hình', async () => {
+  it('Tổng quan: đang chạy/chờ theo trạng thái hiện tại, sự kiện trong 24 giờ, tracing tắt, link trace có cấu hình', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
-    const running = await screen.findByRole('region', { name: 'Run đang chạy' });
-    expect(running).toHaveTextContent('2');
-    expect(screen.getByRole('region', { name: 'Lỗi tool call' })).toHaveTextContent('5');
-    expect(screen.getByRole('region', { name: 'Request dead letter' })).toHaveTextContent('1');
+    const current = await screen.findByRole('region', { name: 'Hiện tại' });
+    expect(within(current).getByRole('region', { name: 'Run đang chạy' })).toHaveTextContent('2');
+    expect(within(current).getByRole('region', { name: 'Run đang chờ' })).toHaveTextContent('3');
+    expect(within(current).getByRole('region', { name: 'Phê duyệt đang chờ' })).toBeInTheDocument();
+    expect(within(current).queryByRole('region', { name: 'Run lỗi' })).not.toBeInTheDocument();
+    const events = screen.getByRole('region', { name: '24 giờ gần nhất' });
+    expect(within(events).getByRole('region', { name: 'Run lỗi' })).toHaveTextContent('1');
+    expect(within(events).getByRole('region', { name: 'Phê duyệt hết hạn' })).toBeInTheDocument();
+    expect(within(events).getByRole('region', { name: 'Lỗi tool call' })).toHaveTextContent('5');
+    expect(within(events).getByRole('region', { name: 'Request dead letter' })).toHaveTextContent('1');
+    expect(within(events).queryByRole('region', { name: 'Run đang chạy' })).not.toBeInTheDocument();
     expect(screen.getByText('Tắt (không gửi dữ liệu ra ngoài)')).toBeInTheDocument();
     expect(screen.getByText('Có (CAI_TRACE_URL_TEMPLATE)')).toBeInTheDocument();
     expect(stub.callsTo('/api/v1/admin/overview')[0].headers['X-Dev-User']).toBe(ADMIN);

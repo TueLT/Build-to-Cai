@@ -36,7 +36,9 @@ export interface paths {
   "/api/v1/admin/overview": {
     /**
      * Get Admin Overview
-     * @description Tổng quan 24 giờ gần nhất; FE dùng route này để biết có hiện mục "Quản trị" không (403 thì ẩn).
+     * @description Tổng quan: run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại; run lỗi, phê duyệt hết hạn,
+     * dead letter, lỗi tool call trong 24 giờ gần nhất. FE dùng route này để biết có hiện mục "Quản trị" không
+     * (403 thì ẩn).
      */
     get: operations["get_admin_overview"];
   };
@@ -484,14 +486,24 @@ export interface components {
     };
     /**
      * AdminOverviewView
-     * @description Số liệu 24 giờ gần nhất của org (run/proposal theo lúc tạo, dead letter theo lúc cập nhật).
+     * @description Tổng quan của org: số đang chạy/chờ theo trạng thái hiện tại (không lọc thời gian); số sự kiện
+     * (run lỗi, phê duyệt hết hạn, dead letter, lỗi tool call) trong 24 giờ gần nhất theo thời điểm xảy ra.
      */
     AdminOverviewView: {
-      /** Approvals Expired */
+      /**
+       * Approvals Expired
+       * @description Proposal pending có hạn (expires_at) rơi vào 24 giờ gần nhất
+       */
       approvals_expired: number;
-      /** Approvals Pending */
+      /**
+       * Approvals Pending
+       * @description Proposal pending chưa quá hạn, bất kể lúc tạo
+       */
       approvals_pending: number;
-      /** Dead Letters */
+      /**
+       * Dead Letters
+       * @description Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)
+       */
       dead_letters: number;
       /**
        * Generated At
@@ -500,13 +512,25 @@ export interface components {
       generated_at: string;
       /** Org Id */
       org_id: string;
-      /** Runs Failed */
+      /**
+       * Runs Failed
+       * @description Run chuyển failed trong 24 giờ (theo lần cập nhật cuối)
+       */
       runs_failed: number;
-      /** Runs Running */
+      /**
+       * Runs Running
+       * @description Run đang ở trạng thái running, bất kể lúc tạo
+       */
       runs_running: number;
-      /** Runs Waiting */
+      /**
+       * Runs Waiting
+       * @description Run đang queued/waiting_children/waiting_human, bất kể lúc tạo
+       */
       runs_waiting: number;
-      /** Tool Call Errors */
+      /**
+       * Tool Call Errors
+       * @description Audit tool_call khác ok trong 24 giờ
+       */
       tool_call_errors: number;
       /** Trace Links Enabled */
       trace_links_enabled: boolean;
@@ -515,6 +539,7 @@ export interface components {
       /**
        * Window Start
        * Format: date-time
+       * @description Đầu cửa sổ 24 giờ, chỉ áp cho các số liệu sự kiện
        */
       window_start: string;
     };
@@ -1999,7 +2024,9 @@ export interface operations {
   };
   /**
    * Get Admin Overview
-   * @description Tổng quan 24 giờ gần nhất; FE dùng route này để biết có hiện mục "Quản trị" không (403 thì ẩn).
+   * @description Tổng quan: run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại; run lỗi, phê duyệt hết hạn,
+   * dead letter, lỗi tool call trong 24 giờ gần nhất. FE dùng route này để biết có hiện mục "Quản trị" không
+   * (403 thì ẩn).
    */
   get_admin_overview: {
     parameters: {

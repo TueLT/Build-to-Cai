@@ -55,7 +55,9 @@ def _range(since: datetime | None, until: datetime | None) -> TimeRange:
 
 @router.get("/overview", response_model=AdminOverviewView, responses=READ_ERRORS)
 def get_admin_overview(caller: Caller, services: Services) -> AdminOverviewView:
-    """Tổng quan 24 giờ gần nhất; FE dùng route này để biết có hiện mục "Quản trị" không (403 thì ẩn)."""
+    """Tổng quan: run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại; run lỗi, phê duyệt hết hạn,
+    dead letter, lỗi tool call trong 24 giờ gần nhất. FE dùng route này để biết có hiện mục "Quản trị" không
+    (403 thì ẩn)."""
     return AdminOverviewView.model_validate(AdminServices(services).overview(caller))
 
 

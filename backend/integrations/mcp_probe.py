@@ -21,9 +21,10 @@ from integrations.mcp_client import (
 )
 from template.connectors import McpParams
 
-# Đề xuất, chưa chốt: đủ ngắn để tab mở nhanh khi server treo, đủ dài cho server chạy bình thường.
+# Project Lead duyệt 26/09/2026, giữ là hằng số (không env): đủ ngắn để tab mở nhanh khi server treo,
+# đủ dài cho server chạy bình thường.
 PROBE_TIMEOUT_SECONDS = 5.0
-# Đề xuất, chưa chốt: "không cache lâu" (Spec 013 §2).
+# Project Lead duyệt 26/09/2026, hằng số: "không cache lâu" (Spec 013 §2).
 PROBE_CACHE_SECONDS = 30.0
 
 Reachability = Literal["reachable", "unreachable", "blocked", "misconfigured"]

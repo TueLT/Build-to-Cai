@@ -196,7 +196,10 @@ export const en: Translations = {
       d7: 'Last 7 days',
     },
     overview: {
-      window: 'Last 24 hours (since {{time}})',
+      current: 'Now',
+      currentHint: 'Counted by current status, regardless of when created.',
+      events: 'Last 24 hours',
+      window: 'Events since {{time}}, by when they happened.',
       runsRunning: 'Runs running',
       runsWaiting: 'Runs waiting',
       runsFailed: 'Runs failed',

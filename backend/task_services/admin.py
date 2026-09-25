@@ -36,7 +36,9 @@ from template.model import Template, TemplateMeta
 from template.repository import current_pin
 from template.validate import destructive_hint
 
-# Cửa sổ của tab Tổng quan (Spec 013 §2).
+# Cửa sổ của tab Tổng quan (Spec 013 §2), chỉ cho số liệu dạng sự kiện (run lỗi, dead letter, phê duyệt
+# hết hạn, lỗi tool call) tính theo thời điểm xảy ra. Run đang chạy/chờ và phê duyệt đang chờ đếm theo
+# trạng thái hiện tại, không lọc thời gian (quyết định Project Lead, platform-core §15).
 OVERVIEW_WINDOW = timedelta(hours=24)
 WAITING_RUN_STATUSES = ("queued", "waiting_children", "waiting_human")
 # Action của proposal không phải effect của Template (cùng quy ước với `api.mappers`).
@@ -89,14 +91,21 @@ class AdminServices:
         with self._engine.connect() as conn:
             now = conn.execute(select(func.now())).scalar_one()
             since = now - OVERVIEW_WINDOW
-            by_status = dict(conn.execute(
-                select(runs.c.status, func.count()).where(runs.c.org_id == org_id, runs.c.created_at >= since)
-                .group_by(runs.c.status)).all())
-            pending, expired = conn.execute(
-                select(func.count().filter(proposals.c.expires_at > now),
-                       func.count().filter(proposals.c.expires_at <= now))
-                .where(proposals.c.org_id == org_id, proposals.c.status == "pending",
-                       proposals.c.created_at >= since)).one()
+            # Trạng thái hiện tại, bất kể lúc tạo: run chờ/chạy lâu hơn 24 giờ vẫn được đếm.
+            running, waiting = conn.execute(
+                select(func.count().filter(runs.c.status == "running"),
+                       func.count().filter(runs.c.status.in_(WAITING_RUN_STATUSES)))
+                .where(runs.c.org_id == org_id)).one()
+            pending = conn.execute(select(func.count()).where(
+                proposals.c.org_id == org_id, proposals.c.status == "pending",
+                proposals.c.expires_at > now)).scalar_one()
+            # Sự kiện trong 24 giờ, theo thời điểm xảy ra: run lỗi theo lần cập nhật cuối (failed là trạng
+            # thái kết thúc), phê duyệt hết hạn theo `expires_at`, dead letter theo lần cập nhật cuối.
+            failed = conn.execute(select(func.count()).where(
+                runs.c.org_id == org_id, runs.c.status == "failed", runs.c.updated_at >= since)).scalar_one()
+            expired = conn.execute(select(func.count()).where(
+                proposals.c.org_id == org_id, proposals.c.status == "pending",
+                proposals.c.expires_at <= now, proposals.c.expires_at > since)).scalar_one()
             dead_letters = conn.execute(select(func.count()).where(
                 turn_requests.c.org_id == org_id, turn_requests.c.status == "failed",
                 turn_requests.c.updated_at >= since)).scalar_one()
@@ -105,9 +114,7 @@ class AdminServices:
                 audit_events.c.reason_code != "ok", audit_events.c.created_at >= since)).scalar_one()
         return {
             "org_id": org_id, "window_start": since, "generated_at": now,
-            "runs_running": by_status.get("running", 0),
-            "runs_waiting": sum(by_status.get(status, 0) for status in WAITING_RUN_STATUSES),
-            "runs_failed": by_status.get("failed", 0),
+            "runs_running": running, "runs_waiting": waiting, "runs_failed": failed,
             "approvals_pending": pending, "approvals_expired": expired,
             "dead_letters": dead_letters, "tool_call_errors": tool_errors,
             **tracing,

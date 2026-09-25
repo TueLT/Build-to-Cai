@@ -18,13 +18,13 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, insert, select, text
 
 from api.main import create_app
 from harness.coordination import runner
 from persistence.audit import append_audit
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import audit_events, turn_requests
+from persistence.schema import audit_events, proposals, runs, turn_requests
 from task_services import admin as admin_module
 from task_services.platform import PlatformServices
 from template.loader import load_template_dir
@@ -146,6 +146,56 @@ def test_overview_counts_last_24_hours(dashboard):
     assert body["org_id"] == ORG
     assert body["runs_running"] >= 0 and body["runs_failed"] >= 0 and body["dead_letters"] >= 0
     assert body["tracing_enabled"] is False and body["trace_links_enabled"] is False
+
+
+OVERVIEW_COUNTS = ("runs_running", "runs_waiting", "runs_failed", "approvals_pending", "approvals_expired",
+                   "dead_letters", "tool_call_errors")
+
+
+def test_overview_current_status_ignores_age_events_use_24h_window(dashboard, engine):
+    """Đang chạy/chờ/phê duyệt đang chờ đếm theo trạng thái hiện tại dù tạo từ lâu; run lỗi và phê duyệt
+    hết hạn chỉ đếm khi sự kiện rơi vào 24 giờ gần nhất (quyết định Project Lead, platform-core §15)."""
+    client, ids = dashboard
+    tag = uuid.uuid4().hex[:8]
+    with engine.connect() as conn:
+        scope_ref = conn.execute(select(runs.c.execution_scope_ref).where(runs.c.run_id == ids["run_id"])).scalar_one()
+    old, recent = text("now() - interval '3 days'"), text("now() - interval '1 hour'")
+
+    def run_row(suffix, status, updated_at):
+        return {"run_id": f"run-overview-{tag}-{suffix}", "org_id": ORG, "initiator_id": MANAGER, "agent_id": ORCH,
+                "execution_scope_ref": scope_ref, "objective": "tổng hợp", "status": status,
+                "created_at": old, "updated_at": updated_at}
+
+    new_runs = [
+        run_row("running", "running", old), run_row("queued", "queued", old),
+        run_row("waiting", "waiting_human", old), run_row("children", "waiting_children", old),
+        run_row("failed-old", "failed", old), run_row("failed-recent", "failed", recent),
+    ]
+    anchor = new_runs[0]["run_id"]
+
+    def proposal_row(suffix, expires_at):
+        return {"proposal_id": f"prop-overview-{tag}-{suffix}", "revision": 1, "org_id": ORG, "run_id": anchor,
+                "action": "step.approval", "recipient_ref": MANAGER, "approver_ref": MANAGER,
+                "payload_ref": f"payload-overview-{tag}-{suffix}", "payload": {}, "content_digest": "sha256:0",
+                "status": "pending", "expires_at": expires_at, "created_at": old}
+
+    new_proposals = [
+        proposal_row("pending", text("now() + interval '1 day'")),
+        proposal_row("expired-recent", recent), proposal_row("expired-old", text("now() - interval '2 days'")),
+    ]
+    before = get(client, "overview").json()
+    try:
+        with engine.begin() as conn:
+            conn.execute(insert(runs).values(new_runs))
+            conn.execute(insert(proposals).values(new_proposals))
+        after = get(client, "overview").json()
+    finally:
+        with engine.begin() as conn:
+            conn.execute(delete(proposals).where(proposals.c.proposal_id.in_([row["proposal_id"] for row in new_proposals])))
+            conn.execute(delete(runs).where(runs.c.run_id.in_([row["run_id"] for row in new_runs])))
+    delta = {key: after[key] - before[key] for key in OVERVIEW_COUNTS}
+    assert delta == {"runs_running": 1, "runs_waiting": 3, "runs_failed": 1, "approvals_pending": 1,
+                     "approvals_expired": 1, "dead_letters": 0, "tool_call_errors": 0}
 
 
 def test_runs_list_metadata_only_with_trace_id(dashboard):

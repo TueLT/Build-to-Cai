@@ -14,9 +14,11 @@ test('admin org: tổng quan → kết nối MCP → audit; người thường k
   await adminNav.click();
   await expect(page).toHaveURL(/\/admin$/);
 
-  // Tổng quan: số liệu 24 giờ, tracing tắt.
-  await expect(page.getByRole('region', { name: 'Run đang chạy' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Lỗi tool call' })).toBeVisible();
+  // Tổng quan: đang chạy/chờ theo trạng thái hiện tại, sự kiện trong 24 giờ, tracing tắt.
+  const current = page.getByRole('region', { name: 'Hiện tại', exact: true });
+  await expect(current.getByRole('region', { name: 'Run đang chạy', exact: true })).toBeVisible();
+  const events = page.getByRole('region', { name: '24 giờ gần nhất', exact: true });
+  await expect(events.getByRole('region', { name: 'Lỗi tool call', exact: true })).toBeVisible();
   await expect(page.getByText('Tắt (không gửi dữ liệu ra ngoài)')).toBeVisible();
   await expect(page.getByText('Chưa cấu hình')).toBeVisible();
 

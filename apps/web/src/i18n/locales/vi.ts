@@ -197,7 +197,10 @@ export const vi = {
       d7: '7 ngày gần nhất',
     },
     overview: {
-      window: '24 giờ gần nhất (từ {{time}})',
+      current: 'Hiện tại',
+      currentHint: 'Đếm theo trạng thái hiện tại, không giới hạn thời điểm tạo.',
+      events: '24 giờ gần nhất',
+      window: 'Sự kiện từ {{time}}, theo thời điểm xảy ra.',
       runsRunning: 'Run đang chạy',
       runsWaiting: 'Run đang chờ',
       runsFailed: 'Run lỗi',

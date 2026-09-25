@@ -3,6 +3,7 @@
 - Trạng thái: **Approved** — 26/09/2026. Project Lead chốt: admin theo role của từng org; sáu tab; chỉ đọc; chuẩn bị chỗ nối LangSmith, tracing tắt mặc định.
 - Nhánh: `feat/admin-dashboard` (xếp trên `feat/mcp-m1`)
 - Thực hiện: đã implement trên `feat/admin-dashboard` ngày 26/09/2026 (migration 0020, `DERIVATION_VERSION` 6); chi tiết và giới hạn ở [platform core §15](../implementation/platform-core.md#15-dashboard-quản-trị-chỉ-đọc-spec-013). Chưa review.
+- Quyết định bổ sung (Project Lead, 26/09/2026): (1) Tổng quan đếm run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại, không lọc thời điểm tạo; cửa sổ 24 giờ chỉ áp cho số liệu sự kiện (run lỗi, dead letter, phê duyệt hết hạn, lỗi tool call) — thay mô tả "24 giờ gần nhất" của dòng Tổng quan ở §2; (2) `CAI_TRACING_ENABLED=true` bị từ chối lúc khởi động cho tới khi có tích hợp LangSmith; (3) kiểm tra connector timeout 5 s, cache 30 s, là hằng số (không env).
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 011](../decisions/011-tool-platform-and-connector-framework.md), [Spec 012](012-mcp-m1.md), [platform core](../implementation/platform-core.md)
 
 ## Mục tiêu
@@ -38,7 +39,7 @@
 
 | Tab | Nội dung | Nguồn |
 | --- | --- | --- |
-| Tổng quan | Số run đang chạy / chờ / lỗi (24 giờ gần nhất); phê duyệt đang chờ / hết hạn; request dead-letter; lỗi tool call | runs, turn_requests, proposals, audit |
+| Tổng quan | Số run đang chạy / chờ và phê duyệt đang chờ (trạng thái hiện tại); run lỗi, phê duyệt hết hạn, request dead-letter, lỗi tool call (24 giờ gần nhất) | runs, turn_requests, proposals, audit |
 | Runs & hàng đợi | Run theo trạng thái; request đang active kèm lease, attempts, `next_attempt_at`; dead letter kèm `failure_code`. Lọc theo trạng thái, thời gian, agent | runs, turn_requests |
 | Phê duyệt | Proposal: kind (effect / assignment / step), trạng thái, revision, người duyệt, thời điểm quyết định, hạn | proposals, decisions |
 | Kết nối (MCP) | Mỗi server origin: có trong allowlist không, truy cập được không (kiểm tra khi mở tab, có timeout, không cache lâu). Mỗi tool: risk tier, remote tool, digest schema đã pin, trạng thái drift, agent đang bind. Lời gọi gần đây từ audit `tool_call` (thời gian, requester, agent, kết quả, thời lượng) | Template version hiện hành, cấu hình allowlist, audit |

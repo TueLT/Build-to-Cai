@@ -21,18 +21,19 @@ ChangeKind = Literal["added", "removed", "changed"]
 
 
 class AdminOverviewView(ContractModel):
-    """Số liệu 24 giờ gần nhất của org (run/proposal theo lúc tạo, dead letter theo lúc cập nhật)."""
+    """Tổng quan của org: số đang chạy/chờ theo trạng thái hiện tại (không lọc thời gian); số sự kiện
+    (run lỗi, phê duyệt hết hạn, dead letter, lỗi tool call) trong 24 giờ gần nhất theo thời điểm xảy ra."""
 
     org_id: OpaqueId
-    window_start: UtcDatetime
+    window_start: UtcDatetime = Field(description="Đầu cửa sổ 24 giờ, chỉ áp cho các số liệu sự kiện")
     generated_at: UtcDatetime
-    runs_running: int = Field(ge=0)
-    runs_waiting: int = Field(ge=0)
-    runs_failed: int = Field(ge=0)
-    approvals_pending: int = Field(ge=0)
-    approvals_expired: int = Field(ge=0)
-    dead_letters: int = Field(ge=0)
-    tool_call_errors: int = Field(ge=0)
+    runs_running: int = Field(ge=0, description="Run đang ở trạng thái running, bất kể lúc tạo")
+    runs_waiting: int = Field(ge=0, description="Run đang queued/waiting_children/waiting_human, bất kể lúc tạo")
+    runs_failed: int = Field(ge=0, description="Run chuyển failed trong 24 giờ (theo lần cập nhật cuối)")
+    approvals_pending: int = Field(ge=0, description="Proposal pending chưa quá hạn, bất kể lúc tạo")
+    approvals_expired: int = Field(ge=0, description="Proposal pending có hạn (expires_at) rơi vào 24 giờ gần nhất")
+    dead_letters: int = Field(ge=0, description="Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)")
+    tool_call_errors: int = Field(ge=0, description="Audit tool_call khác ok trong 24 giờ")
     # Chỗ nối LangSmith (Spec 013 §4): tracing luôn tắt ở spec này; link trace khi có CAI_TRACE_URL_TEMPLATE.
     tracing_enabled: bool
     trace_links_enabled: bool

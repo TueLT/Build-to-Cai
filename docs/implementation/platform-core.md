@@ -324,7 +324,7 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 
 | Route | Nội dung | Nguồn |
 | --- | --- | --- |
-| `/admin/overview` | 24 giờ gần nhất: run đang chạy / chờ (`queued`, `waiting_children`, `waiting_human`) / lỗi (theo lúc tạo run); proposal đang chờ / hết hạn (pending quá `expires_at`, theo lúc tạo); request dead letter (`failed`, theo lần cập nhật cuối); lỗi tool call (audit `tool_call` khác `ok`); `tracing_enabled`, `trace_links_enabled`. FE dùng 200/403 của route này để hiện/ẩn mục "Quản trị" | runs, proposals, turn_requests, audit_events |
+| `/admin/overview` | **Hiện tại** (trạng thái lúc gọi, không lọc thời điểm tạo): run đang chạy (`running`), run đang chờ (`queued`, `waiting_children`, `waiting_human`), proposal đang chờ (pending, chưa quá `expires_at`). **24 giờ gần nhất** (`window_start` = `now() - 24h`, theo thời điểm xảy ra): run lỗi (`failed`, theo `updated_at`), proposal hết hạn (pending có `expires_at` trong cửa sổ), request dead letter (`failed`, theo `updated_at`), lỗi tool call (audit `tool_call` khác `ok`, theo `created_at`). Kèm `tracing_enabled`, `trace_links_enabled`. FE dùng 200/403 của route này để hiện/ẩn mục "Quản trị" | runs, proposals, turn_requests, audit_events |
 | `/admin/runs` | Run: trạng thái, wait reason, agent, người khởi tạo, run cha, request, mã lỗi (`failure.code`, không message), `trace_id`, `trace_url`. Lọc `status`, `agent_id`, `since`/`until` (lúc tạo) | runs |
 | `/admin/requests` | Hàng đợi: trạng thái, lease (`lease_expires_at`), `attempts`, `next_attempt_at`, `failure_code` (dead letter). Lọc `status`, `agent_id` (agent đích), thời gian | turn_requests |
 | `/admin/approvals` | Proposal theo revision: `kind` (effect / assignment / step), trạng thái + `state` (`expired` = pending quá hạn), người duyệt, hạn, decision (người, lựa chọn, thời điểm; không comment). Lọc `kind`, `state`, thời gian | proposals, decisions |
@@ -338,16 +338,16 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 
 ### Kiểm tra connector
 
-`backend/integrations/mcp_probe.py` (`ConnectorProbe`): mỗi `(server_ref, auth_ref)` của binding `mcp` một lần kiểm khi mở tab, đi đúng egress guard của Spec 012 §4 (`resolve_server`: URL từ env, allowlist, HTTPS/loopback chỉ local|test; `check_egress`: chặn địa chỉ nội bộ; transport cùng origin + trần byte), chỉ `initialize` + `tools/list`, không `tools/call`. Timeout `min(CAI_MCP_TIMEOUT_SECONDS, 5 s)`, cache kết quả 30 s trong process (đề xuất, chưa chốt; hằng số `PROBE_TIMEOUT_SECONDS`, `PROBE_CACHE_SECONDS`). Trạng thái: `reachable`, `unreachable` (`unavailable`/`timeout`/`protocol_error`/`response_too_large`), `blocked` (`not_allowed`/`egress_blocked`), `misconfigured` (`config_error`/`credential_missing`). Server tắt không làm hỏng trang (200, trạng thái `unreachable`, drift `unknown`). Drift so như gate lúc chạy: `origin_changed`, `tool_missing`, `schema_changed` (digest `inputSchema`), `destructive_hint`; thiếu manifest → `not_pinned`.
+`backend/integrations/mcp_probe.py` (`ConnectorProbe`): mỗi `(server_ref, auth_ref)` của binding `mcp` một lần kiểm khi mở tab, đi đúng egress guard của Spec 012 §4 (`resolve_server`: URL từ env, allowlist, HTTPS/loopback chỉ local|test; `check_egress`: chặn địa chỉ nội bộ; transport cùng origin + trần byte), chỉ `initialize` + `tools/list`, không `tools/call`. Timeout `min(CAI_MCP_TIMEOUT_SECONDS, 5 s)`, cache kết quả 30 s trong process (Project Lead duyệt 26/09/2026; hằng số `PROBE_TIMEOUT_SECONDS`, `PROBE_CACHE_SECONDS`, không có env). Trạng thái: `reachable`, `unreachable` (`unavailable`/`timeout`/`protocol_error`/`response_too_large`), `blocked` (`not_allowed`/`egress_blocked`), `misconfigured` (`config_error`/`credential_missing`). Server tắt không làm hỏng trang (200, trạng thái `unreachable`, drift `unknown`). Drift so như gate lúc chạy: `origin_changed`, `tool_missing`, `schema_changed` (digest `inputSchema`), `destructive_hint`; thiếu manifest → `not_pinned`.
 
 ### Chỗ nối LangSmith (Spec 013 §4)
 
 - `trace_id` của run = `run_id` (không bảng/cột mới). `CAI_TRACE_URL_TEMPLATE` (mặc định rỗng): URL http(s) chứa `{trace_id}` (giá trị được URL-encode); có giá trị thì mỗi run trong dashboard có link "Mở trace"; sai dạng → API 503 `unavailable`, không echo giá trị.
-- `CAI_TRACING_ENABLED` (mặc định `false`, nhận `true|false|1|0`): `false` = không gửi gì ra ngoài; API (`create_app`) và worker (`runner.main`) gọi `apply_tracing_policy()` ép `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` về `false` vì `langsmith` có sẵn qua dependency bắc cầu của LangGraph. `true` **chưa được hỗ trợ** ở Spec 013 nên API/worker từ chối khởi động (bật tracing cần spec + chính sách dữ liệu riêng). Không thêm dependency LangSmith.
+- `CAI_TRACING_ENABLED` (mặc định `false`, nhận `true|false|1|0`): `false` = không gửi gì ra ngoài; API (`create_app`) và worker (`runner.main`) gọi `apply_tracing_policy()` ép `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` về `false` vì `langsmith` có sẵn qua dependency bắc cầu của LangGraph. `true` **chưa được hỗ trợ** nên API/worker từ chối khởi động cho tới khi có tích hợp LangSmith (Project Lead duyệt 26/09/2026; bật tracing cần spec + chính sách dữ liệu riêng). Không thêm dependency LangSmith.
 
 ### FE
 
-Mục sidebar "Quản trị" (`/admin`) chỉ hiện khi `GET /admin/overview` trả 200 cho danh tính hiện tại (`useAdminAccess`, `components/workspace/AdminView.tsx`); vào `/admin` trực tiếp khi không có quyền thì thấy lỗi 403. Sáu tab: Tổng quan, Runs & hàng đợi, Phê duyệt, Kết nối (MCP), Audit, Template; bảng/bộ lọc (`Dropdown`)/"Tải thêm" theo khung hiện có, i18n vi/en (`admin.*`).
+Mục sidebar "Quản trị" (`/admin`) chỉ hiện khi `GET /admin/overview` trả 200 cho danh tính hiện tại (`useAdminAccess`, `components/workspace/AdminView.tsx`); vào `/admin` trực tiếp khi không có quyền thì thấy lỗi 403. Tab Tổng quan chia hai nhóm theo quy tắc đếm ở trên: "Hiện tại" (run đang chạy/chờ, phê duyệt đang chờ) và "24 giờ gần nhất" (run lỗi, phê duyệt hết hạn, dead letter, lỗi tool call; ghi mốc `window_start`). Sáu tab: Tổng quan, Runs & hàng đợi, Phê duyệt, Kết nối (MCP), Audit, Template; bảng/bộ lọc (`Dropdown`)/"Tải thêm" theo khung hiện có, i18n vi/en (`admin.*`).
 
 ### Test
 
@@ -355,7 +355,7 @@ Mục sidebar "Quản trị" (`/admin`) chỉ hiện khi `GET /admin/overview` t
 
 ### Giới hạn
 
-- Số liệu tổng quan tính theo cửa sổ 24 giờ cố định; run/proposal lọc theo lúc tạo nên run chờ lâu hơn 24 giờ không nằm trong số "đang chờ".
+- Cửa sổ sự kiện của tổng quan cố định 24 giờ (không chọn được). Run lỗi và dead letter lấy `updated_at` làm thời điểm xảy ra (`failed` là trạng thái kết thúc nên không đổi sau đó). Proposal hết hạn là pending quá `expires_at` (platform không đổi status sang `expired`); hết hạn trước cửa sổ thì không còn đếm ở tổng quan nhưng vẫn lọc được ở tab Phê duyệt (`state=expired`).
 - Audit tìm theo khớp chính xác (event đầy đủ hoặc phần sau `:`), không full-text; mỗi lần mở dashboard ghi thêm dòng audit `authorization:admin.view` (FE thử `overview` mỗi lần đổi danh tính).
 - Cache kiểm tra connector theo process API (nhiều process → mỗi process kiểm riêng). Origin trong allowlist mà không binding nào dùng không được kiểm (không biết đường dẫn MCP).
 - Diff Template chỉ nêu đường dẫn trường; muốn xem giá trị phải có quyền thường (export/config editor).

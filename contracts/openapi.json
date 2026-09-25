@@ -705,19 +705,22 @@
       },
       "AdminOverviewView": {
         "additionalProperties": false,
-        "description": "Số liệu 24 giờ gần nhất của org (run/proposal theo lúc tạo, dead letter theo lúc cập nhật).",
+        "description": "Tổng quan của org: số đang chạy/chờ theo trạng thái hiện tại (không lọc thời gian); số sự kiện\n(run lỗi, phê duyệt hết hạn, dead letter, lỗi tool call) trong 24 giờ gần nhất theo thời điểm xảy ra.",
         "properties": {
           "approvals_expired": {
+            "description": "Proposal pending có hạn (expires_at) rơi vào 24 giờ gần nhất",
             "minimum": 0.0,
             "title": "Approvals Expired",
             "type": "integer"
           },
           "approvals_pending": {
+            "description": "Proposal pending chưa quá hạn, bất kể lúc tạo",
             "minimum": 0.0,
             "title": "Approvals Pending",
             "type": "integer"
           },
           "dead_letters": {
+            "description": "Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)",
             "minimum": 0.0,
             "title": "Dead Letters",
             "type": "integer"
@@ -733,21 +736,25 @@
             "type": "string"
           },
           "runs_failed": {
+            "description": "Run chuyển failed trong 24 giờ (theo lần cập nhật cuối)",
             "minimum": 0.0,
             "title": "Runs Failed",
             "type": "integer"
           },
           "runs_running": {
+            "description": "Run đang ở trạng thái running, bất kể lúc tạo",
             "minimum": 0.0,
             "title": "Runs Running",
             "type": "integer"
           },
           "runs_waiting": {
+            "description": "Run đang queued/waiting_children/waiting_human, bất kể lúc tạo",
             "minimum": 0.0,
             "title": "Runs Waiting",
             "type": "integer"
           },
           "tool_call_errors": {
+            "description": "Audit tool_call khác ok trong 24 giờ",
             "minimum": 0.0,
             "title": "Tool Call Errors",
             "type": "integer"
@@ -761,6 +768,7 @@
             "type": "boolean"
           },
           "window_start": {
+            "description": "Đầu cửa sổ 24 giờ, chỉ áp cho các số liệu sự kiện",
             "format": "date-time",
             "title": "Window Start",
             "type": "string"
@@ -5065,7 +5073,7 @@
     },
     "/api/v1/admin/overview": {
       "get": {
-        "description": "Tổng quan 24 giờ gần nhất; FE dùng route này để biết có hiện mục \"Quản trị\" không (403 thì ẩn).",
+        "description": "Tổng quan: run đang chạy/chờ và phê duyệt đang chờ theo trạng thái hiện tại; run lỗi, phê duyệt hết hạn,\ndead letter, lỗi tool call trong 24 giờ gần nhất. FE dùng route này để biết có hiện mục \"Quản trị\" không\n(403 thì ẩn).",
         "operationId": "get_admin_overview",
         "parameters": [
           {

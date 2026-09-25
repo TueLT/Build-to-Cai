@@ -140,14 +140,21 @@ function OverviewTab({ devUser }: AdminViewProps) {
   const blue = 'text-[var(--blue)]';
   const amber = 'text-[var(--amber)]';
   const red = 'text-[var(--red)]';
-  const stats: [string, number, string][] = [
-    ['runsRunning', data.runs_running, blue], ['runsWaiting', data.runs_waiting, amber], ['runsFailed', data.runs_failed, red],
-    ['approvalsPending', data.approvals_pending, amber], ['approvalsExpired', data.approvals_expired, red],
+  // Hiện tại: theo trạng thái, không lọc lúc tạo. Sự kiện: trong cửa sổ 24 giờ theo thời điểm xảy ra (platform-core §15).
+  const current: [string, number, string][] = [
+    ['runsRunning', data.runs_running, blue], ['runsWaiting', data.runs_waiting, amber],
+    ['approvalsPending', data.approvals_pending, amber],
+  ];
+  const events: [string, number, string][] = [
+    ['runsFailed', data.runs_failed, red], ['approvalsExpired', data.approvals_expired, red],
     ['deadLetters', data.dead_letters, red], ['toolCallErrors', data.tool_call_errors, red],
   ];
-  return (
-    <div className="space-y-4">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.window', { time: formatTime(data.window_start) })}</p>
+  const group = (title: string, hint: string, stats: [string, number, string][]) => (
+    <section aria-label={title} className="space-y-2">
+      <div>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <p className="text-xs text-[var(--muted-foreground)]">{hint}</p>
+      </div>
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
         {stats.map(([key, value, tone]) => (
           <section key={key} aria-label={t(`admin.overview.${key}`)} className="rounded-xl border border-[var(--border)] p-3 space-y-1">
@@ -156,6 +163,12 @@ function OverviewTab({ devUser }: AdminViewProps) {
           </section>
         ))}
       </div>
+    </section>
+  );
+  return (
+    <div className="space-y-4">
+      {group(t('admin.overview.current'), t('admin.overview.currentHint'), current)}
+      {group(t('admin.overview.events'), t('admin.overview.window', { time: formatTime(data.window_start) }), events)}
       <dl className="text-xs grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
         <dt className="text-[var(--muted-foreground)]">{t('admin.overview.tracing')}</dt>
         <dd>{t(data.tracing_enabled ? 'admin.overview.tracingOn' : 'admin.overview.tracingOff')}</dd>
