@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ApiError } from '../../api/client';
-import { TARGET_AGENTS } from '../../api/identities';
+import type { AgentOption } from '../../api/useDirectory';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
@@ -8,6 +8,9 @@ import { X, Send } from 'lucide';
 
 interface NewTaskModalProps {
   isOpen: boolean;
+  /** Agent đích từ GET /agents (không hardcode). */
+  agents: AgentOption[];
+  agentsError?: ApiError | null;
   onClose: () => void;
   targetAgentId: string;
   onChangeTargetAgent: (agentId: string) => void;
@@ -23,6 +26,8 @@ interface NewTaskModalProps {
  */
 export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   isOpen,
+  agents,
+  agentsError = null,
   onClose,
   targetAgentId,
   onChangeTargetAgent,
@@ -64,12 +69,13 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             <Dropdown
               id="new-task-agent"
               aria-label="Agent đích"
-              options={TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }))}
+              options={agents.map((agent) => ({ value: agent.agent_id, label: agent.name, sublabel: agent.agent_id }))}
               value={targetAgentId}
               onChange={onChangeTargetAgent}
               width="full"
               showCheckmark
             />
+            {agentsError && <div className="mt-2"><ApiErrorBanner error={agentsError} /></div>}
           </div>
 
           <div>
@@ -82,7 +88,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               required
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="Ví dụ: Số tài xế không hoạt động tuần này thế nào?"
+              placeholder="Ví dụ: Tổng hợp tình hình tuần này và đề xuất việc cần làm."
               className="w-full border border-[var(--input)] rounded-lg p-2 bg-[var(--background)] outline-none focus:border-[var(--ring)] resize-none"
             />
           </div>
@@ -95,7 +101,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={sending || !text.trim()}
+              disabled={sending || !text.trim() || !targetAgentId}
               className="btn primary text-xs flex items-center gap-1.5"
             >
               <MorphIcon icon={Send} size={14} />

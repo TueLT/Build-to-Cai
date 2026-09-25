@@ -1,4 +1,4 @@
-"""Sequence chung cho notification của approval và handoff trong transaction caller."""
+"""Sequence chung cho notification của approval và effect trong transaction caller."""
 
 from sqlalchemy import Connection, func, select, text
 

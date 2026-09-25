@@ -69,7 +69,7 @@ Các phương án dưới đây được đưa ra và chọn trong trao đổi n
 ### 4. Phạm vi
 
 - **Giữ trong core:** các feature đã chạy hoặc chạy một phần mà tổng quát cho mọi use case. F06 quay lại dưới dạng Template.
-- **Chuyển sang legacy:** F07, F08, F16–F18, SharePoint scaffold (F22), F23, Settings mock (F24), F28, F30–F32, các màn mock và toàn bộ nội dung GSM v0.
+- **Chuyển sang legacy:** F07, F08, F16–F18 (F17 quay lại core dưới dạng skill trong Template, xem [bổ sung 25/09/2026](#bổ-sung-25092026--skill-thuộc-template)), SharePoint scaffold (F22), F23, Settings mock (F24), F28, F30–F32, các màn mock và toàn bộ nội dung GSM v0.
 - **Giai đoạn vertical:** nội dung GSM Template v1, gồm căn chỉnh với charter (charter script do team của Project Lead đang thảo luận), Policy/Notification agent, trigger theo ngưỡng metric, policy corpus, T01/T02.
 - **Eval runner** không thuộc scope platform; team AI xây như một luồng việc riêng.
 - Chi tiết từng feature: [Scope v1.0 §4](../scope.md).
@@ -120,6 +120,24 @@ PR #51 đã xóa 11 file test FE (commit `01ba308`). Project Lead quyết địn
 - Sự kiện 19/10 phụ thuộc việc qua cổng platform rồi xây GSM v1. Phương án dự phòng về nội dung demo do Project Lead quyết.
 - Bỏ màn mock làm FE team mất phần việc cũ. Việc mới: bề mặt thật và sửa lỗi FE, chờ mockup UI.
 - Chữ "template" trong F30 (prompt template eval, đã sang legacy) không còn dùng. Từ nay **Template** chỉ mang nghĩa trong ADR này.
+
+## Bổ sung 25/09/2026 — skill thuộc Template
+
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 25/09/2026.
+- **Skill là một phần của Template.** Template khai skill trong `skills/<skill_id>.md` (front matter + hướng dẫn Markdown) và agent member bind skill bằng `skills: [skill_id]`. Skill được lưu trong nội dung Template version, tính vào digest, export/seed lại được như mọi phần khác.
+- **F17 (skill có sẵn) quay lại scope platform** dưới dạng skill trong Template. **F18 (skill synthesis từ trace) vẫn là legacy.**
+- Nguyên tắc cũ của [ADR 003](003-templates-and-skills.md) vẫn áp dụng: skill là hướng dẫn quy trình, không phải tool; không cấp quyền, không mang credential; có version (chính là Template version chứa skill).
+- Định dạng, luật validate và hành vi runtime: [Spec 009 §1](../specs/009-platform-core.md#skill-trong-template-bổ-sung-25092026), [platform core §1](../implementation/platform-core.md#skill).
+
+## Bổ sung 25/09/2026 — hai lớp duyệt
+
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 25/09/2026.
+- **Hai lớp, một chiều.** Approval rule của platform/Template là sàn mà agent không bỏ qua được. Agent được thêm điểm duyệt cho bước nó thấy rủi ro hoặc chưa rõ, không bao giờ bỏ điểm duyệt bắt buộc.
+- **Agent xin duyệt một bước.** Agent có thêm outcome "xin duyệt bước này", kèm mô tả rõ bước và lý do. Run dừng ở wait approval; proposal được tạo (digest theo nội dung, có audit, người duyệt là requester theo [policy decisions](policy-framework-decisions.md)). Duyệt → run làm tiếp đúng bước như đã mô tả. Từ chối hoặc yêu cầu sửa → run nhận quyết định (ghi chú khi yêu cầu sửa là input) và không được làm bước đó. Duyệt không cấp quyền mà run chưa có.
+- **Approval rule của Template, v1 đúng hai loại:**
+  - *Corpus nhạy cảm:* truy xuất corpus được đánh dấu cần duyệt dừng chờ duyệt trước khi chạy; đã duyệt thì giữ cho tới hết run (theo run + corpus).
+  - *Giao việc cho role:* mọi human task (và effect) giao cho role được khai cần duyệt phải được duyệt, kể cả khi người nhận nằm trong chuỗi của requester.
+- Cú pháp, cách thực thi và hành vi: [platform core §12](../implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h).
 
 ## Quan hệ với quyết định khác
 

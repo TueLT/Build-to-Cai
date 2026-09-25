@@ -7,7 +7,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - **Nguyên tắc:** con người và agent là đồng nghiệp. cAI là platform áp dụng được mọi use case mà không sửa core. Làm platform trước, vertical sau.
 - **Template:** mỗi use case/org có một Template, là profile của org/use case. Template chỉ chứa dữ liệu và nằm trong `templates/<name>/`. Core không được chứa code riêng của một kịch bản. Ngoại lệ duy nhất cho việc sửa core là thêm một loại connector mới.
 - **GSM:** GSM v0 (hero flow tuần 1) chuyển sang nhánh legacy. GSM Template v1 chỉ bắt đầu sau khi qua cổng platform (Scope §5). Không thêm logic GSM hay HR vào core.
-- **Feature legacy:** không tự khôi phục F07, F08, F16–F18, SharePoint scaffold, F23, Settings mock, F28, F30–F32 hoặc màn mock nếu task không yêu cầu rõ.
+- **Feature legacy:** không tự khôi phục F07, F08, F16, F18, SharePoint scaffold, F23, Settings mock, F28, F30–F32 hoặc màn mock nếu task không yêu cầu rõ. F17 (skill) đã quay lại dưới dạng skill trong Template (bổ sung ADR 009, 25/09/2026).
 - **Thứ tự việc:** theo Scope §5. Bước 4 (Template, member, assignment) cần spec đã duyệt trước khi code.
 - **Lịch:** do Project Lead quản lý. Không tự đặt ngày hay lịch trong tài liệu, plan hoặc ticket.
 - **Để sau:** integrations do một thành viên team phụ trách, chưa chốt thiết kế. Eval runner do team AI làm, ngoài scope platform.
@@ -41,9 +41,9 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 **Lệnh (chạy từ root):**
 
 - Cài đặt: `npm ci`, `uv sync --directory backend --locked`.
-- Kiểm tra: `npm run build`, `npm test`, `npm run test:api`, `npm run test:e2e`.
-- E2E cần browser và cổng 8000/5173 còn trống. Worker chạy bằng `npm run dev:worker`; thiếu worker thì run không được xử lý.
-- DB cần migrate tới 0010. Xem thêm docs/development.md.
+- Kiểm tra: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db` (integration, cần `npm run db:up`), `npm run test:e2e`.
+- DB cần migrate tới head (0015): `npm run db:migrate`. Seed hai Template mẫu `_sample` (org-sample) và `_sample_b` (org-sample-b) bằng `npm run template:seed-samples`; seed/export từng Template bằng `npm run template:seed -- <dir> --org <org>` và `npm run template:export -- --org <org> <dir>`. Org chưa có Template bị từ chối (`template_not_configured`); không còn `seed:demo`/cấu hình file.
+- E2E cần browser và cổng 8000/5173 còn trống; hiện còn dùng persona GSM cũ của FE. Worker chạy bằng `npm run dev:worker`; thiếu worker thì run không được xử lý. Xem thêm docs/development.md.
 
 **Báo cáo:**
 
@@ -61,15 +61,11 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Quyền của một run = requester ∩ agent ∩ task. Delegation không tăng quyền. Kiểm access trước khi dựng context.
 - Chỉ con người phê duyệt. Approval không tự cấp access. Agent không tự escalate; chỉ escalate lên cấp trên khi con người yêu cầu.
 - Mọi route API phải gọi authorization qua `PlatformServices.authorize` để quyết định được ghi audit.
-- Grant chuyển dần sang role do Template khai báo; người thật được gắn vào role lúc chạy.
+- Grant sinh từ role do Template khai báo; người thật được gắn vào role lúc chạy.
+- Route mới phải có dòng trong `backend/tests/route_authorization.py`; thiếu thì route-coverage test fail.
+- `CAI_ENV` bắt buộc (`local`/`test`/`demo`/`production`); dev identity và config editor chỉ chạy ở `local`/`test`/`demo`; `demo` phải nằm sau access gate.
 
-**Governance gaps đã biết** (đóng ở bước 5):
-
-- Config editor chưa kiểm `agent.configure`.
-- Cancel và notification chưa kiểm grant.
-- Routine và worker chưa ghi audit.
-- Approval rule bị bỏ qua trên đường chính.
-- `CAI_ENV` mặc định là `local`.
+Năm governance gaps phát hiện ngày 24/09 đã đóng ở bước 5 (nhánh `feat/platform-core`); chi tiết trong `docs/implementation/platform-core.md`.
 
 ## Quy tắc kỹ thuật vẫn hiệu lực
 

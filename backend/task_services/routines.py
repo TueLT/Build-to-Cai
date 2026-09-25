@@ -1,4 +1,5 @@
 """Routine daily: quyền creator hiện hành, receipt bền, missed occurrence không chạy bù."""
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -12,14 +13,15 @@ from api.schemas.configuration import (
 )
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
-from governance.auth.context import ResourceRef
-from governance.auth.decision import ApprovalRequirement
+from governance.auth.repository import PolicyNotFound
 from persistence.outbox import append_event
 from persistence.schema import (
     conversations, idempotency_keys, messages, routine_occurrences, routines, turn_requests, runs,
 )
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound, PlatformServices
+
+logger = logging.getLogger("cai.routines")
 
 
 def next_daily(schedule: str, timezone: str, after: datetime) -> datetime:
@@ -41,13 +43,10 @@ class RoutineServices:
         self.clock = clock or (lambda: datetime.now(UTC))
 
     def _authorize(self, user, action, *, digest=None):
+        """Qua `PlatformServices.authorize`: mỗi decision được audit; approval rule → `ApprovalRequired`
+        (routine chưa có luồng duyệt nên không lưu/chạy)."""
         context = self.platform.viewer(user)
-        decision = self.platform._evaluator(context.org_id).authorize(context, action,
-            ResourceRef(org_id=context.org_id, resource_type=ResourceType.ROUTINE, resource_id=user), digest)
-        if not decision.allowed:
-            raise Denied(decision.reason_code.value)
-        if decision.approval is ApprovalRequirement.REQUIRED:
-            raise Denied("routine_approval_required")
+        self.platform.authorize(context, action, ResourceType.ROUTINE, user, payload_digest=digest)
         return context
 
     def _execution_authority(self, user, row):
@@ -58,12 +57,7 @@ class RoutineServices:
             (Action.CONVERSATION_READ, ResourceType.CONVERSATION, user),
             (Action.CONVERSATION_WRITE, ResourceType.CONVERSATION, user),
         ]:
-            decision = self.platform._evaluator(context.org_id).authorize(context, action,
-                ResourceRef(org_id=context.org_id, resource_type=kind, resource_id=resource), digest)
-            if not decision.allowed:
-                raise Denied(decision.reason_code.value)
-            if decision.approval is ApprovalRequirement.REQUIRED:
-                raise Denied("routine_approval_required")
+            self.platform.authorize(context, action, kind, resource, payload_digest=digest)
 
     @staticmethod
     def _digest(operation, payload):
@@ -71,14 +65,19 @@ class RoutineServices:
             canonical_payload={key: value.isoformat() if isinstance(value, datetime) else value
                                for key, value in payload.items()})
 
-    @staticmethod
-    def _owned(conn, context, user, routine_id, *, lock=False):
+    def _owned(self, conn, context, user, routine_id, *, lock=False):
         query = select(routines).where(routines.c.org_id == context.org_id,
             routines.c.routine_id == routine_id, routines.c.creator_id == user)
         if lock:
             query = query.with_for_update()
         row = conn.execute(query).mappings().one_or_none()
         if row is None:
+            exists = conn.execute(select(routines.c.routine_id).where(
+                routines.c.org_id == context.org_id, routines.c.routine_id == routine_id)).first()
+            if exists is not None:
+                # Routine của người khác: vẫn 404 để che sự tồn tại, nhưng audit deny membership.
+                self.platform.audit_membership_denial(context, "routine_not_creator", resource_type="routine",
+                                                      resource_id=routine_id)
             raise NotFound(routine_id)
         return dict(row)
 
@@ -89,7 +88,8 @@ class RoutineServices:
             (runs.c.org_id == turn_requests.c.org_id) & (runs.c.run_id == turn_requests.c.run_id)).where(
             routine_occurrences.c.org_id == row["org_id"],
             routine_occurrences.c.routine_id == row["routine_id"]
-        ).order_by(routine_occurrences.c.created_at.desc(), routine_occurrences.c.occurrence_id.desc()).limit(1)).mappings().first()
+        # "Gần nhất" theo `created_seq` (đơn điệu lúc insert), không theo đồng hồ DB (0017).
+        ).order_by(routine_occurrences.c.created_seq.desc()).limit(1)).mappings().first()
         return RoutineView(routine_id=row["routine_id"], creator_ref=row["creator_id"],
             agent_id=row["agent_id"], task_content=row["task_content"], schedule=row["schedule"],
             timezone=row["timezone"], enabled=row["enabled"], version=row["version"],
@@ -135,7 +135,7 @@ class RoutineServices:
         append_event(conn, org_id=row["org_id"], aggregate_type="routine", aggregate_id=row["routine_id"],
             aggregate_version=row["version"], event_type="routine.changed",
             payload={"routine_id": row["routine_id"], "version": row["version"]},
-            audience={"recipient_id": row["creator_id"]}, correlation_id=uuid4().hex)
+            audience={"user_ids": [row["creator_id"]]}, correlation_id=uuid4().hex)
 
     def create(self, user, body: CreateRoutineCommand, key):
         data = body.model_dump()
@@ -250,34 +250,49 @@ class RoutineServices:
                 .order_by(routines.c.next_scheduled_at.asc().nullsfirst()).limit(100)
                 .with_for_update(skip_locked=True)).mappings().all()
             for raw in rows:
-                row = dict(raw)
-                due = row["next_scheduled_at"] or next_daily(row["schedule"], row["timezone"], row["created_at"])
-                for _ in range(31):
-                    if due > now:
-                        break
-                    occurrence_id = f"scheduled_{uuid4().hex}"
-                    exists = conn.execute(select(routine_occurrences.c.occurrence_id).where(
-                        routine_occurrences.c.org_id == row["org_id"],
-                        routine_occurrences.c.routine_id == row["routine_id"],
-                        routine_occurrences.c.scheduled_at == due)).first()
-                    if not exists:
-                        occurrence_status = "skipped"
-                        if now < due + timedelta(minutes=1):
-                            try:
-                                self._authorize(row["creator_id"], Action.ROUTINE_TRIGGER,
-                                    digest=self._digest("routine.trigger", {"routine_id": row["routine_id"]}))
-                                self._execution_authority(row["creator_id"], row)
-                            except Denied:
-                                occurrence_status = "failed"
-                            else:
-                                receipts.append(self._enqueue(conn, row, occurrence_id, due))
-                                occurrence_status = "submitted"
-                        if occurrence_status != "submitted":
-                            conn.execute(pg_insert(routine_occurrences).values(occurrence_id=occurrence_id,
-                                org_id=row["org_id"], routine_id=row["routine_id"], scheduled_at=due,
-                                routine_version=row["version"], trigger_kind="scheduled", status=occurrence_status)
-                                .on_conflict_do_nothing(index_elements=["org_id", "routine_id", "scheduled_at"]))
-                    due = next_daily(row["schedule"], row["timezone"], due)
-                conn.execute(update(routines).where(routines.c.routine_id == row["routine_id"])
-                    .values(next_scheduled_at=due))
+                # Savepoint mỗi routine: một routine lỗi (dữ liệu hỏng, lỗi tạm thời) chỉ log và thử lại
+                # ở tick sau, không rollback/chặn các routine khác trong cùng tick (B5).
+                savepoint = conn.begin_nested()
+                try:
+                    receipts.extend(self._tick_routine(conn, dict(raw), now))
+                except Exception:
+                    savepoint.rollback()
+                    logger.exception("routine %s lỗi khi tick; thử lại ở tick sau", raw["routine_id"])
+                else:
+                    savepoint.commit()
+        return receipts
+
+    def _tick_routine(self, conn, row, now):
+        """Occurrence đến hạn của một routine (trong savepoint của `tick`)."""
+        receipts = []
+        due = row["next_scheduled_at"] or next_daily(row["schedule"], row["timezone"], row["created_at"])
+        for _ in range(31):
+            if due > now:
+                break
+            occurrence_id = f"scheduled_{uuid4().hex}"
+            exists = conn.execute(select(routine_occurrences.c.occurrence_id).where(
+                routine_occurrences.c.org_id == row["org_id"],
+                routine_occurrences.c.routine_id == row["routine_id"],
+                routine_occurrences.c.scheduled_at == due)).first()
+            if not exists:
+                occurrence_status = "skipped"
+                if now < due + timedelta(minutes=1):
+                    try:
+                        self._authorize(row["creator_id"], Action.ROUTINE_TRIGGER,
+                            digest=self._digest("routine.trigger", {"routine_id": row["routine_id"]}))
+                        self._execution_authority(row["creator_id"], row)
+                    except (Denied, PolicyNotFound):
+                        # Org không còn Template hiện hành cũng fail closed như deny.
+                        occurrence_status = "failed"
+                    else:
+                        receipts.append(self._enqueue(conn, row, occurrence_id, due))
+                        occurrence_status = "submitted"
+                if occurrence_status != "submitted":
+                    conn.execute(pg_insert(routine_occurrences).values(occurrence_id=occurrence_id,
+                        org_id=row["org_id"], routine_id=row["routine_id"], scheduled_at=due,
+                        routine_version=row["version"], trigger_kind="scheduled", status=occurrence_status)
+                        .on_conflict_do_nothing(index_elements=["org_id", "routine_id", "scheduled_at"]))
+            due = next_daily(row["schedule"], row["timezone"], due)
+        conn.execute(update(routines).where(routines.c.routine_id == row["routine_id"])
+            .values(next_scheduled_at=due))
         return receipts

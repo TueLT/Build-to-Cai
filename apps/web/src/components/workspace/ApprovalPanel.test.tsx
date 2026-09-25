@@ -1,0 +1,87 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ApprovalPanel } from './ApprovalPanel';
+import type { ApprovalView } from '../../api/client';
+import { MANAGER, REVIEWER, WithDirectory } from '../../test/fixtures';
+import { jsonResponse, stubFetch } from '../../test/apiStub';
+
+const FUTURE = new Date(Date.now() + 3_600_000).toISOString();
+
+function approval(overrides: Partial<ApprovalView>): ApprovalView {
+  return {
+    proposal_id: 'prop-1', revision: 1, version: 1, run_id: 'run-1', status: 'pending', approver_ref: MANAGER,
+    action: 'assign_task', recipient_ref: REVIEWER, candidates: [], content_digest: 'digest', expires_at: FUTURE,
+    source_refs: [], effect_ref: null, kind: 'effect', step: null,
+    canonical_payload: { title: 'Rà soát kho A', summary: 'Tồn kho lệch', requested_followup: 'Kiểm tra thực tế kho A' },
+    ...overrides,
+  };
+}
+
+function renderPanel(view: ApprovalView, extra: (url: string) => Response | undefined = () => undefined) {
+  const stub = stubFetch((url) => url.endsWith(`/api/v1/approvals/${encodeURIComponent(view.proposal_id)}`) ? jsonResponse(view) : extra(url));
+  render(<WithDirectory><ApprovalPanel proposalId={view.proposal_id} devUser={MANAGER} onClose={vi.fn()} /></WithDirectory>);
+  return stub;
+}
+
+describe('ApprovalPanel', () => {
+  it('effect: loại, effect type và danh sách ứng viên người nhận', async () => {
+    renderPanel(approval({ candidates: [REVIEWER, 'user-sample-reviewer-2'] }));
+    expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Effect của Template');
+    expect(screen.getByText('assign_task')).toBeInTheDocument();
+    const candidates = screen.getByRole('region', { name: 'Ứng viên người nhận' });
+    const items = within(candidates).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Chuyên viên rà soát 1 (mẫu)');
+    expect(items[0]).toHaveTextContent('Được đề xuất');
+    expect(items[1]).toHaveTextContent('Không khả dụng');
+    expect(screen.getByText('Kiểm tra thực tế kho A')).toBeInTheDocument();
+  });
+
+  it('assignment: đề xuất giao việc cho người, gửi quyết định từ chối kèm version', async () => {
+    const view = approval({ proposal_id: 'asg-1:approval', kind: 'assignment', action: 'assignment.human_task',
+      canonical_payload: { title: 'Giao việc cho Chuyên viên', summary: 'Kiểm tra kệ B', requested_followup: 'Kiểm tra kệ B' } });
+    const stub = renderPanel(view, (url) => url.includes('/decisions')
+      ? jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'reject', processing_status: 'accepted' }, 202)
+      : undefined);
+    expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Giao việc cho người');
+    expect(screen.getByText('Đề xuất giao việc cho')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Từ chối/));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
+    expect(await screen.findByText(/Đã ghi nhận quyết định/)).toBeInTheDocument();
+    const [call] = stub.callsTo('/decisions');
+    expect(call.body).toEqual({ proposal_revision: 1, expected_version: 1, choice: 'reject', comment: null });
+    // Chỉ effect mới có bản ghi chuyển việc để theo dõi.
+    expect(stub.callsTo('/effect')).toHaveLength(0);
+  });
+
+  it('step: mô tả, lý do, nguồn duyệt, hành động giao việc và corpus cần duyệt; revise bắt buộc góp ý', async () => {
+    const view = approval({
+      proposal_id: 'run-1:step:1', kind: 'step', action: 'step.approval', recipient_ref: 'sample-orchestrator',
+      canonical_payload: { title: 'Duyệt bước', summary: 'Giao phân tích' },
+      step: {
+        description: 'Giao phân tích số liệu kho A', reason: 'Phạm vi chưa rõ', origin: 'agent_request',
+        agent_ref: 'sample-orchestrator', corpus_refs: ['service-handbook'],
+        action: { outcome_kind: 'delegate', assignments: [{ target_agent_id: 'sample-orchestrator', objective: 'Đọc số liệu kho A' }] },
+      },
+    });
+    const stub = renderPanel(view);
+    expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Duyệt một bước');
+    expect(screen.getByText('Giao phân tích số liệu kho A')).toBeInTheDocument();
+    expect(screen.getByText('Phạm vi chưa rõ')).toBeInTheDocument();
+    expect(screen.getByText('Agent tự xin duyệt')).toBeInTheDocument();
+    expect(screen.getByText(/Đọc số liệu kho A/)).toBeInTheDocument();
+    expect(screen.getByText('service-handbook')).toBeInTheDocument();
+    expect(screen.queryByText('Đề xuất chuyển cho')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/Yêu cầu sửa/));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('bắt buộc có nội dung góp ý');
+    expect(stub.callsTo('/decisions')).toHaveLength(0);
+  });
+
+  it('phiếu quá hạn không cho gửi quyết định', async () => {
+    renderPanel(approval({ expires_at: new Date(Date.now() - 1000).toISOString() }));
+    expect(await screen.findByText(/đã quá hạn/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gửi quyết định' })).not.toBeInTheDocument();
+  });
+});

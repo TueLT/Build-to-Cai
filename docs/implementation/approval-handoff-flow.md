@@ -1,5 +1,7 @@
 # Flow approval → HR handoff
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 21/09/2026 · F05, Spec 002–005. Tiếp nối chat/human input của PR #18 đã merge.
 
 ## Hành vi

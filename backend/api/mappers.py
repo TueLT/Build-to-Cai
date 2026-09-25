@@ -4,8 +4,10 @@ from typing import Any
 
 from api.schemas.views import (
     ApprovalView,
+    StepApprovalView,
     ConversationView,
-    HandoffView,
+    EffectView,
+    HumanTaskResultView,
     Message,
     NotificationView,
     RequestView,
@@ -49,6 +51,8 @@ def request_view(row: dict[str, Any]) -> RequestView:
         status=row["status"],
         run_id=row["run_id"],
         version=row["version"],
+        failure_code=row.get("failure_code"),
+        next_attempt_at=row.get("next_attempt_at"),
     )
 
 
@@ -71,21 +75,41 @@ def run_view(row: dict[str, Any]) -> RunView:
 
 
 def task_view(row: dict[str, Any]) -> TaskView:
+    human = (row.get("result_payload") or {}).get("human_result")
     return TaskView(
         task_id=row["task_id"],
         objective=row["objective"],
         status=row["status"],
         requester_ref=row["requester_id"],
         assignee_ref=row["assignee_ref"],
+        # Kind lấy từ principal nhận task; thiếu principal (dữ liệu cũ) thì mặc định agent.
+        assignee_kind="user" if row.get("assignee_kind") == "user" else "agent",
+        source_run_id=row.get("source_run_id"),
         conversation_id=row["conversation_id"],
         source_task_id=row["source_task_id"],
         result_ref=row["result_ref"],
+        human_result=HumanTaskResultView(outcome=human["outcome"], summary=human["summary"],
+                                         refs=human.get("refs", []), reason=human.get("reason", "submitted"))
+        if human else None,
         version=row["version"],
     )
 
 
+# Action của proposal không phải effect_type của Template (có dấu chấm, xem orchestrator/types).
+_APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step"}
+
+
+def _step_view(payload: dict[str, Any]) -> StepApprovalView:
+    return StepApprovalView(description=payload["summary"], reason=payload["reason"], origin=payload["origin"],
+                            agent_ref=payload["agent_id"], action=payload.get("action"),
+                            corpus_refs=payload.get("corpus_refs", []))
+
+
 def approval_view(row: dict[str, Any]) -> ApprovalView:
+    kind = _APPROVAL_KINDS.get(row["action"], "effect")
     return ApprovalView(
+        kind=kind,
+        step=_step_view(row["payload"]) if kind == "step" else None,
         proposal_id=row["proposal_id"],
         run_id=row["run_id"],
         revision=row["revision"],
@@ -100,11 +124,12 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
         source_refs=[],
         approver_ref=row["approver_ref"],
         effect_ref=row.get("effect_ref"),
+        candidates=row.get("recipient_candidates") or [],
     )
 
 
-def handoff_view(row: dict[str, Any]) -> HandoffView:
-    return HandoffView(**row)
+def effect_view(row: dict[str, Any]) -> EffectView:
+    return EffectView(**row)
 
 
 def notification_view(row: dict[str, Any]) -> NotificationView:

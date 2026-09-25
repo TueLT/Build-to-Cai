@@ -54,9 +54,13 @@ class RunStatusChangedPayload(ContractModel):
 
 
 class AssignmentCompletedPayload(ContractModel):
+    """Assignment có kết quả; human task (Spec 009 §3) không có child run mà có task_id."""
+
     assignment_id: OpaqueId
-    child_run_id: OpaqueId
+    child_run_id: OpaqueId | None = None
     parent_run_id: OpaqueId
+    task_id: OpaqueId | None = None
+    assignee_kind: Literal["agent", "user"] = "agent"
 
 
 class ApprovalPayload(ContractModel):
@@ -64,8 +68,8 @@ class ApprovalPayload(ContractModel):
     revision: Revision
 
 
-class HandoffStatusChangedPayload(ContractModel):
-    handoff_id: OpaqueId
+class EffectStatusChangedPayload(ContractModel):
+    effect_id: OpaqueId
     proposal_id: OpaqueId
     proposal_revision: Revision
     version: Version
@@ -85,6 +89,13 @@ class TaskPayload(ContractModel):
 class NotificationCreatedPayload(ContractModel):
     notification_id: OpaqueId
     sequence: Sequence
+
+
+class RoutinePayload(ContractModel):
+    """Cấu hình routine đổi (tạo/sửa, seed Template); FE đọc lại RoutineView theo quyền."""
+
+    routine_id: OpaqueId
+    version: Version
 
 
 class RequestStatusChangedEvent(WireEventBase):
@@ -112,9 +123,9 @@ class ApprovalDecidedEvent(WireEventBase):
     payload: ApprovalPayload
 
 
-class HandoffStatusChangedEvent(WireEventBase):
-    event_type: Literal["handoff.status_changed"]
-    payload: HandoffStatusChangedPayload
+class EffectStatusChangedEvent(WireEventBase):
+    event_type: Literal["effect.status_changed"]
+    payload: EffectStatusChangedPayload
 
 
 class MessageCreatedEvent(WireEventBase):
@@ -135,6 +146,11 @@ class TaskStatusChangedEvent(WireEventBase):
 class NotificationCreatedEvent(WireEventBase):
     event_type: Literal["notification.created"]
     payload: NotificationCreatedPayload
+
+
+class RoutineChangedEvent(WireEventBase):
+    event_type: Literal["routine.changed"]
+    payload: RoutinePayload
 
 
 class StreamReadyFrame(ContractModel):
@@ -158,11 +174,12 @@ EVENT_MODELS: dict[str, type[WireEventBase]] = {
         AssignmentCompletedEvent,
         ApprovalRequestedEvent,
         ApprovalDecidedEvent,
-        HandoffStatusChangedEvent,
+        EffectStatusChangedEvent,
         MessageCreatedEvent,
         TaskCreatedEvent,
         TaskStatusChangedEvent,
         NotificationCreatedEvent,
+        RoutineChangedEvent,
     )
 }
 
@@ -177,10 +194,11 @@ WireEvent = Annotated[
     | AssignmentCompletedEvent
     | ApprovalRequestedEvent
     | ApprovalDecidedEvent
-    | HandoffStatusChangedEvent
+    | EffectStatusChangedEvent
     | MessageCreatedEvent
     | TaskCreatedEvent
     | TaskStatusChangedEvent
-    | NotificationCreatedEvent,
+    | NotificationCreatedEvent
+    | RoutineChangedEvent,
     Field(discriminator="event_type"),
 ]

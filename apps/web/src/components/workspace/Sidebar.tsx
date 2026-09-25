@@ -1,21 +1,14 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Agent, NavPage, Persona, PersonaId } from '../../types/cai-workspace';
+import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
+import type { AgentOption } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
-  LayoutGrid, CheckSquare, Users, Cpu, Wrench, Settings, Search, ChevronDown, ChevronRight,
-  LogOut, Plus, MessageSquare,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare,
 } from 'lucide';
-
-const AGENT_STATUS_LABEL: Record<Agent['status'], string> = {
-  running: 'Đang xử lý',
-  idle: 'Sẵn sàng',
-  waiting: 'Cần phản hồi',
-  review: 'Cần duyệt',
-};
 
 interface SidebarProps {
   currentPage: NavPage;
@@ -25,13 +18,15 @@ interface SidebarProps {
   onLogout: () => void;
   personas: Record<string, Persona>;
   pendingTaskCount: number;
-  agents: Agent[];
+  /** Agent đích thật (GET /agents). */
+  agents: AgentOption[];
   activeConversationId?: string | null;
   conversations: ConversationView[];
   conversationsLoading: boolean;
   conversationsError: ApiError | null;
   onReloadConversations: () => void;
-  onNewConversation: () => void;
+  /** Mở hội thoại mới; có agentId thì chọn sẵn agent đích. */
+  onNewConversation: (agentId?: string) => void;
   onSelectConversation: (c: ConversationView) => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
@@ -51,7 +46,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen, onCloseMobile,
 }) => {
   const { t } = useTranslation();
-  const [isGroupChatOpen, setIsGroupChatOpen] = React.useState(true);
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
   const toggleAgent = (id: string) => {
@@ -64,12 +58,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace', 'Không gian làm việc'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
-    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ / Công việc'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
-    { id: 'agents', label: t('nav.agents', 'Tác tử & Mẫu đội ngũ'), icon: <MorphIcon icon={Users} size={16} /> },
-    { id: 'studio', label: t('nav.studio', 'Agent Studio'), icon: <MorphIcon icon={Cpu} size={16} /> },
-    { id: 'tools', label: t('nav.tools', 'Công cụ & Nguồn tri thức'), icon: <MorphIcon icon={Wrench} size={16} /> },
-    { id: 'settings', label: t('nav.settings', 'Cài đặt & Quyền truy cập'), icon: <MorphIcon icon={Settings} size={16} /> },
+    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
+    { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
+    { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
   ];
+  const agentIds = new Set(agents.map((agent) => agent.agent_id));
+  const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
 
   return (
     <>
@@ -96,13 +90,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
       <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-1 no-scrollbar">
-        <nav className="space-y-0.5">
+        <nav className="space-y-0.5" aria-label="Điều hướng chính">
           {navItems.map((item) => {
             const isActive = currentPage === item.id;
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => onSelectPage(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={`nav-item ${isActive ? 'active' : ''}`}
               >
                 <span>{item.icon}</span>
@@ -117,34 +113,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        <section aria-label="Group chats">
-          <div className="sidebar-section">
-            <button
-              type="button"
-              className="sidebar-section-toggle"
-              aria-expanded={isGroupChatOpen}
-              onClick={() => setIsGroupChatOpen((v) => !v)}
-            >
-              <MorphIcon icon={isGroupChatOpen ? ChevronDown : ChevronRight} size={12} />
-              <span>Group chat</span>
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              disabled
-              title="Group chat chưa có API — F02/Q06 còn mở"
-              aria-label="Tạo group chat"
-            >
-              <MorphIcon icon={Plus} size={16} />
-            </button>
-          </div>
-          {isGroupChatOpen && (
-            <p className="px-3 text-xs text-[var(--muted-foreground)]">
-              Chưa có group chat nào
-            </p>
-          )}
-        </section>
-
         <section aria-label="Agents & conversations">
           <div className="sidebar-section">
             <button
@@ -154,14 +122,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => setIsAgentsSectionOpen((v) => !v)}
             >
               <MorphIcon icon={isAgentsSectionOpen ? ChevronDown : ChevronRight} size={12} />
-              <span>Agents & conversations</span>
+              <span>{t('nav.conversations')}</span>
             </button>
             <button
               type="button"
               className="icon-button"
-              onClick={onNewConversation}
-              title="Tạo hội thoại mới"
-              aria-label="Tạo hội thoại mới"
+              onClick={() => onNewConversation()}
+              title={t('nav.newConversation')}
+              aria-label={t('nav.newConversation')}
             >
               <MorphIcon icon={Plus} size={16} />
             </button>
@@ -172,9 +140,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
-          {isAgentsSectionOpen && agents.map((agent) => {
+          {isAgentsSectionOpen && [...agents.map((agent) => ({ id: agent.agent_id, name: agent.name, isAgent: true })),
+            ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false }] : [])].map((agent) => {
             const isOpen = expandedAgentIds.has(agent.id);
-            const agentConversations = conversations.filter((c) => c.target_agent_id === agent.id);
+            const agentConversations = agent.isAgent
+              ? conversations.filter((c) => c.target_agent_id === agent.id) : otherConversations;
             return (
               <div key={agent.id}>
                 <button
@@ -182,13 +152,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="nav-item agent-toggle"
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
+                  title={agent.isAgent ? agent.id : undefined}
                 >
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
-                  <span className={`avatar tiny ${agent.color}`}>{agent.name.slice(0, 1)}</span>
-                  <span>{agent.name}</span>
-                  <span className={`status ${agent.status}`} aria-label={AGENT_STATUS_LABEL[agent.status]}>
-                    <span className="dot" />
-                  </span>
+                  <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
+                  <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
+                  {agentConversations.length > 0 && <span className="text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>
 
                 {isOpen && (
@@ -205,16 +174,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         >
                           <MorphIcon icon={MessageSquare} size={15} className="text-[var(--muted-foreground)]" />
                           <span className="min-w-0">
-                            <span className="title">{c.target_agent_id}</span>
-                            <span className="sub">Shared conversation</span>
+                            <span className="title">{new Date(c.created_at).toLocaleString()}</span>
+                            <span className="sub mono">{c.conversation_id}</span>
                           </span>
                         </button>
                       ))
                     ) : null}
-                    <button type="button" className="btn ghost small" onClick={onNewConversation}>
-                      <MorphIcon icon={Plus} size={12} />
-                      Hội thoại mới
-                    </button>
+                    {agent.isAgent && (
+                      <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
+                        <MorphIcon icon={Plus} size={12} />
+                        {t('nav.newConversation')}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -229,7 +200,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,
             label: p.full,
-            badge: p.name,
+            sublabel: `${p.id} · ${p.org}`,
             icon: (
               <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
                 {p.initials}

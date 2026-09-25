@@ -4,28 +4,21 @@ Không có CAI_DATABASE_URL thì route nghiệp vụ trả 503, còn `/api/healt
 xác nhận process sống, không chứng minh DB/model/integration sẵn sàng.
 """
 
-import os
 from functools import lru_cache
-from pathlib import Path
 
 from fastapi import Request
 
 from api.errors import unavailable
-from governance.auth.repository import FilePolicyRepository
 from persistence.db import DatabaseNotConfigured, create_engine_from_env
 from task_services.platform import PlatformServices
-
-POLICY_DIR_ENV = "CAI_POLICY_DIR"
-DEFAULT_POLICY_DIR = Path(__file__).resolve().parents[2] / "configs" / "policies"
-
-
-def policy_directory() -> Path:
-    return Path(os.environ.get(POLICY_DIR_ENV, DEFAULT_POLICY_DIR))
+from template.repository import policy_repository
 
 
 @lru_cache(maxsize=1)
 def _services_from_env() -> PlatformServices:
-    return PlatformServices(create_engine_from_env(), policies=FilePolicyRepository(policy_directory()))
+    engine = create_engine_from_env()
+    # Policy chỉ sinh từ Template version hiện hành; org chưa có Template → 409 template_not_configured.
+    return PlatformServices(engine, policies=policy_repository(engine))
 
 
 def reset_services_cache() -> None:

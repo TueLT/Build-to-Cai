@@ -25,10 +25,10 @@ Các phân biệt dưới đây phản ánh hướng thiết kế đã thảo lu
 | Session state | State hỗ trợ tiếp tục conversation, như summary và context coverage | Browser session/controller trong C6 cũ |
 | Checkpoint | Execution snapshot/position để khôi phục graph | Persistent memory dùng lại tùy ý cho mọi agent |
 | Agent config version | Instruction/model/skill/tool selection tại một phiên bản | Agent identity hoặc permission hiện hành vĩnh viễn |
-| Template | Profile của một org hoặc use case: member, binding tool/nguồn, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, thuộc một org | Code/connector, màn UI, grant cho người cụ thể; "prompt template" (không dùng nữa) |
+| Template | Profile của một org hoặc use case: member, binding tool/nguồn, skill, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, thuộc một org | Code/connector, màn UI, grant cho người cụ thể; "prompt template" (không dùng nữa) |
 | Role (access) | Tập quyền mà Template khai báo; người thật được gắn vào role lúc chạy | Role chuyên môn của agent; người cụ thể |
 | Corpus | Một tập knowledge có nguồn, chiến lược phục vụ (`full_context`/`indexed`/`live`), mô tả "khi nào dùng" và grant riêng | Toàn bộ KB; một thư mục Drive bất kỳ |
-| Skill | Procedural instruction: cách thực hiện một loại việc | Executable tool, fact hoặc credential |
+| Skill | Procedural instruction: cách thực hiện một loại việc. Khai trong `skills/` của Template, bind cho agent, version theo Template version (từ 25/09/2026) | Executable tool, fact, credential hoặc quyền; skill không cấp quyền, không thêm tool/nguồn |
 | Tool definition | Schema và mô tả capability thực tế trong catalog/version | Việc agent được chọn tool đồng nghĩa được phép gọi |
 | Connection | Binding tới external system/identity và credential reference | Tool definition chung cho mọi user |
 | Operation / receipt | Một action attempt logic và record kết quả external effect | Kết quả LLM nói rằng action đã thành công |
@@ -63,7 +63,7 @@ Field dưới đây là **ý nghĩa cần có**, chưa chọn tên/type/nullabil
 | Source + document/chunk/index generation | Connection/source identity, document/version, digest, passage ref, embedding config, permission/freshness information | Knowledge; external system giữ bản nguồn |
 | Retrieval evidence | Query/case correlation, source/document/chunk/version, passages được phép, outcome | Knowledge; citation không phải reusable permission grant |
 | Memory entry | Subject/scope, category, content, provenance, version/status và expiry nếu policy yêu cầu | Memory service/module |
-| Skill version | Instructions/parameters, required tools, source trace refs nếu synthesized, validation/review/publication | Skills; Registry tham chiếu version được gắn cho agent |
+| Skill version | Hiện hành (Template, 25/09/2026): `skill_id`, tên, mô tả khi nào dùng, `required_tools`, instructions; version chính là Template version chứa skill, run pin qua snapshot. Source trace refs và review/publication chỉ cần khi có synthesis (F18, legacy) | Template (`skills/`); agent tham chiếu bằng `skills: [skill_id]` |
 | Eval case/dataset + result | Case/version, input, expected behavior/rubric, grader/model/prompt/team/skill versions, observations/verdict/evidence | Evaluation; không ép mọi artifact thành SQL table |
 | Audit entry | Actor, action, target/version, decision/effect, timestamp, correlation, safe details | Governance/Audit |
 | Trace/metrics | Run/tool/model correlation, duration, errors, usage/cost, telemetry metadata | Observability; không làm execution source of truth |
@@ -98,7 +98,7 @@ LangGraph phân biệt checkpointer theo thread với store dùng cho memory gi�
 | Run | Nhận/đợi chạy, đang chạy, đợi dependency/human, đang dừng, kết thúc | Requested cancel không bằng stopped; terminal run không tự mở lại vì duplicate event |
 | Tool operation | Chưa dispatch, chờ approval, đã dispatch, thành công, thất bại chắc chắn, chưa rõ effect | Timeout không chứng minh external write thất bại; retry phải dựa receipt/reconciliation |
 | Approval | Draft/submitted, approved/rejected, stale/expired, applied | Approved không bằng đã thực hiện; decision phải bind nội dung hiện hành |
-| Skill | Draft, validation/review, published, suspended/retired | Draft hoặc validation failed không được runtime dùng như published |
+| Skill | Draft, validation/review, published, suspended/retired | Draft hoặc validation failed không được runtime dùng như published. Skill trong Template chỉ có một trạng thái: có trong Template version đã validate; lifecycle đầy đủ chờ F18 |
 | Ingestion | Đang đọc/xử lý, candidate generation, published, failed/revoked | Chưa xử lý xong không tự quảng bá toàn bộ generation là searchable/current |
 | Memory | Đề xuất/đã chấp nhận, superseded/revoked/expired nếu policy dùng | Phải biết entry nào còn hiệu lực; scope/provenance không biến mất khi update |
 

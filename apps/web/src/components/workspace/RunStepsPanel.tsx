@@ -4,6 +4,7 @@ import { RUN_STATUS_LABEL, WAIT_REASON_LABEL } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Bot, ChevronDown, FileJson, FileSpreadsheet, FileText, Link } from 'lucide';
 import { Steps, type StepItem } from '../common/Steps';
+import { useRefDisplay } from './identityDisplay';
 
 /** Run gốc và toàn bộ run con theo thứ tự duyệt cây; chặn vòng lặp child_refs. */
 export function collectRuns(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
@@ -19,18 +20,23 @@ export function collectRuns(run: RunView, runs: Record<string, RunView>, ancesto
  * `activeStep` là giai đoạn đầu tiên chưa xong; mọi trạng thái trong Steps suy ra từ chỉ số này.
  * Run con chạy song song vẫn được xếp tuần tự, nên run con sau có thể hiện "chưa bắt đầu" dù đã chạy.
  */
-export function buildStages(rootRun: RunView, runs: Record<string, RunView>, messageByRunId: Map<string, Message>) {
+export function buildStages(
+  rootRun: RunView,
+  runs: Record<string, RunView>,
+  messageByRunId: Map<string, Message>,
+  nameOf: (ref: string) => string = (ref) => ref,
+) {
   const children = collectRuns(rootRun, runs).filter((run) => run.run_id !== rootRun.run_id);
   const stages: (StepItem & { done: boolean })[] = [
     {
       key: 'accepted',
       label: 'Nhận yêu cầu',
-      description: rootRun.status === 'queued' ? RUN_STATUS_LABEL.queued : rootRun.agent_ref,
+      description: rootRun.status === 'queued' ? RUN_STATUS_LABEL.queued : nameOf(rootRun.agent_ref),
       done: rootRun.status !== 'queued',
     },
     ...children.map((run) => ({
       key: run.run_id,
-      label: run.agent_ref,
+      label: nameOf(run.agent_ref),
       description: run.status === 'succeeded'
         ? messageByRunId.get(run.run_id)?.text ?? RUN_STATUS_LABEL.succeeded
         : run.status === 'waiting_human' && run.wait_reason ? WAIT_REASON_LABEL[run.wait_reason] : RUN_STATUS_LABEL[run.status],
@@ -72,7 +78,9 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
     steps.flatMap((run) => messageByRunId.get(run.run_id)?.source_refs ?? []).map((source) => [source.source_id, source])
   ).values()];
   const agents = [...new Set(steps.map((run) => run.agent_ref))];
-  const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId);
+  const refDisplay = useRefDisplay();
+  const nameOf = (ref: string) => refDisplay(ref).label;
+  const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId, nameOf);
 
   return (
     <div>
@@ -90,7 +98,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
                 </span>
                 <div className="min-w-0">
                   <div className="truncate text-xs font-medium text-[var(--foreground)]" title={ref}>{ref}</div>
-                  <div className="truncate text-[10px] text-[var(--muted-foreground)]">{run.agent_ref}</div>
+                  <div className="truncate text-[10px] text-[var(--muted-foreground)]">{nameOf(run.agent_ref)}</div>
                 </div>
               </li>
             ))}
@@ -107,7 +115,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
             <div className="flex flex-wrap gap-1.5">
               {agents.map((agent) => (
                 <span key={agent} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-[11px] text-[var(--foreground)]">
-                  <MorphIcon icon={Bot} size={11} className="text-[var(--muted-foreground)]" />{agent}
+                  <MorphIcon icon={Bot} size={11} className="text-[var(--muted-foreground)]" />{nameOf(agent)}
                 </span>
               ))}
             </div>

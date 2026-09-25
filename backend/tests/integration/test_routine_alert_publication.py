@@ -1,17 +1,31 @@
-"""Alert/citation là durable output, không fixture hiển thị sẵn trên frontend."""
-from pathlib import Path
+"""Alert/citation là durable output, không fixture hiển thị sẵn trên frontend.
+
+Trigger → alert tổng quát: routine sinh từ `triggers.yaml` của `_sample` chạy qua runner thật,
+nội dung lấy qua tool binding bình thường (Spec 009 §6), không có lớp giả model riêng cho routine.
+"""
+import uuid
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from governance.auth.policy import load_policy
+from api.main import create_app
+from harness.coordination import runner
 from harness.coordination.orchestrator import RunRecord
-from integrations.headlines import HEADLINE_SOURCE, load_headline
+from harness.runtime.types import (
+    DelegateOutcome, DelegationRequest, FinalOutcome, MetricQuery, Observation, Report, SourceRef, ToolRequestOutcome,
+)
 from persistence import harness_stores
+from persistence.checkpoint import postgres_checkpointer
 from persistence.harness_stores import PgRunStore
-from persistence.schema import messages, notifications, outbox_events
-from test_routines import routine_env  # pytest thêm integration directory vào import path
+from persistence.schema import messages, notifications, outbox_events, routine_occurrences
+from task_services.platform import PlatformServices
+from template.repository import policy_repository
+from template.store import routine_id_for
+from test_routine_followup_runner import CONFIG, seed  # pytest thêm integration directory vào import path
+from test_routines import routine_env  # noqa: F401 — fixture dùng chung
 
 
 def prepare_run(e):
@@ -30,15 +44,19 @@ def count(e, table):
         return conn.execute(select(func.count()).select_from(table).where(table.c.org_id == e["org"])).scalar_one()
 
 
+def synthetic_source() -> SourceRef:
+    return SourceRef(source_id="read_metrics", connection_ref="fixture_file", provider="fixture",
+                     locator="fixture://read_metrics", source_version="test-1", content_hash="hash-test",
+                     citation_ref="read_metrics", synthetic=True, access_ref="read_metrics")
+
+
 def test_alert_only_after_success_and_exactly_one_logical_publication(routine_env):
     e = routine_env
     store, run = prepare_run(e)
     assert count(e, notifications) == 0
     store.update(run.run_id, status="running")
     assert count(e, notifications) == 0
-    fixture = Path(__file__).resolve().parents[3] / "configs/fixtures/headline.json"
-    data, source = load_headline(fixture)
-    output = {"summary": f"[Mô phỏng] {data['title']}", "source_refs": [source.model_dump(mode="json")]}
+    output = {"summary": "Kết quả routine (tổng hợp)", "source_refs": [synthetic_source().model_dump(mode="json")]}
     store.update(run.run_id, status="succeeded", output=output)
     store.update(run.run_id, status="succeeded", output=output)
     assert count(e, notifications) == 1
@@ -75,18 +93,71 @@ def test_notification_failure_rolls_back_message_and_run(routine_env, monkeypatc
     assert count(e, notifications) == 0 and count(e, messages) == 1
 
 
-def test_headline_citation_requires_access_and_exact_hash(routine_env, monkeypatch):
-    e = routine_env
-    configs = Path(__file__).resolve().parents[3] / "configs"
-    monkeypatch.setenv("CAI_CONFIG_DIR", str(configs))
-    headers = {"X-Dev-User": e["owner"]}
-    assert e["client"].get("/api/v1/demo/headline", headers=headers).status_code == 403
-    e["document"]["grants"].append(dict(grant_id="headline-source", principal_type="user",
-        principal_id=e["owner"], action="source.read", resource_type="source", resource_id=HEADLINE_SOURCE))
-    e["platform"]._policies._cache[e["org"]] = load_policy(e["document"])
-    response = e["client"].get("/api/v1/demo/headline", headers=headers)
-    assert response.status_code == 200 and response.json()["synthetic"] is True
-    source_hash = response.json()["content_hash"]
-    assert e["client"].get(f"/api/v1/demo/headline?expected_hash={source_hash}", headers=headers).status_code == 200
-    assert e["client"].get("/api/v1/demo/headline?expected_hash=oldhash", headers=headers).status_code == 409
-    assert e["client"].get("/api/v1/demo/headline", headers={"X-Dev-User": e["outsider"]}).status_code == 403
+class TriggerModel:
+    """Routine của `_sample`: orchestrator giao stock-analyst đọc số liệu qua binding, trả báo cáo (không đề xuất)."""
+
+    def __init__(self):
+        self.contexts = []
+
+    def decide(self, c):
+        self.contexts.append(c)
+        if c.agent_id == "sample-orchestrator" and c.phase == "plan":
+            return DelegateOutcome(assignments=[DelegationRequest(
+                delegation_key="metrics", target_agent_id="stock-analyst", objective=c.objective, allowed_scope_ref="x")])
+        if c.agent_id == "stock-analyst":
+            if c.metrics_results:
+                return FinalOutcome(summary="Đã đọc số liệu")
+            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                metric_id="ton-kho-kha-dung", window_start="2026-09-10", window_end="2026-09-10", dimensions={}))
+        sources = sorted({ref.source_id for child in c.child_results.values()
+                          for metric in child.metrics_results for ref in metric.source_refs})
+        observation = Observation(statement="Tồn kho khả dụng ngày 2026-09-10 (tổng hợp).", source_refs=sources,
+                                  metric_id="ton-kho-kha-dung")
+        return FinalOutcome(summary="Rà soát tồn kho hằng ngày (tổng hợp)",
+                            report=Report(observations=[observation], source_refs=sources))
+
+
+def test_template_trigger_publishes_alert_with_sources_from_tool_binding(engine, database_url, monkeypatch):
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
+    monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
+    org = seed(engine, "_sample")
+    creator, outsider = "user-sample-manager", "user-sample-director"
+    model = TriggerModel()
+    monkeypatch.setattr(runner, "OpenAIModelPort", lambda *args, **kwargs: model)
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    app = create_app()
+    app.state.services = services
+    routine_id = routine_id_for(org, "daily-stock-review")
+    settings = runner.RunnerSettings(CONFIG, org, .1, 10, 1000, timedelta(hours=1), 100)
+
+    def headers(user=creator):
+        return {"X-Dev-User": user, "Idempotency-Key": uuid.uuid4().hex}
+
+    with postgres_checkpointer(database_url) as cp, TestClient(app) as client:
+        worker = runner.build_worker(engine, cp, settings)
+        routine = client.get(f"/api/v1/routines/{routine_id}", headers=headers()).json()
+        before = {n["notification_id"] for n in client.get("/api/v1/notifications", headers=headers()).json()["items"]}
+        assert client.post(f"/api/v1/routines/{routine_id}/trigger", headers=headers(outsider)).status_code in {403, 404}
+        triggered = client.post(f"/api/v1/routines/{routine_id}/trigger", headers=headers())
+        assert triggered.status_code == 202, triggered.text
+        processed = worker.poll_once()
+        assert processed.status == "succeeded", processed
+        # Nội dung trigger lấy từ task_content của triggers.yaml.
+        assert model.contexts[0].objective.startswith("Rà soát tồn kho khả dụng")
+        assert client.get(f"/api/v1/routines/{routine_id}", headers=headers()).json()["last_occurrence_status"] == "succeeded"
+        alerts = [n for n in client.get("/api/v1/notifications", headers=headers()).json()["items"]
+                  if n["notification_id"] not in before]
+        assert [(n["kind"], n["target_ref"]) for n in alerts] == [("routine.alert", routine["conversation_id"])]
+        with engine.connect() as conn:
+            alert = conn.execute(select(messages).where(messages.c.run_id == processed.run_id)).mappings().one()
+            occurrence = conn.execute(select(routine_occurrences.c.trigger_kind).where(
+                routine_occurrences.c.request_id == processed.request_id)).scalar_one()
+        assert occurrence == "manual"
+        (source,) = alert["source_refs"]
+        assert (source["source_id"], source["synthetic"], source["locator"]) == ("read_metrics", True, "fixture://read_metrics")
+        # Citation của alert mở được đúng phiên bản qua source registry.
+        viewer = client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
+                            headers=headers())
+        assert viewer.status_code == 200 and viewer.json()["source_ref"] == source

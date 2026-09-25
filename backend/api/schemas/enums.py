@@ -36,8 +36,8 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class HandoffStatus(StrEnum):
-    """Spec 004 §3, Spec 003 §5, ADR 004 D03."""
+class EffectStatus(StrEnum):
+    """Spec 004 §3, Spec 003 §5, ADR 004 D03; đổi tên từ HandoffStatus (Spec 009 §10), giá trị giữ nguyên."""
 
     PENDING = "pending"
     WAITING_ACCESS = "waiting_access"
@@ -69,6 +69,8 @@ class SourceProvider(StrEnum):
     SHAREPOINT = "sharepoint"
     GOOGLE = "google"
     FIXTURE = "fixture"
+    # Kết quả một lần gọi tool connector MCP (Spec 012 §4.6): dữ liệu không tin cậy.
+    MCP = "mcp"
 
 
 class DelegationRole(StrEnum):

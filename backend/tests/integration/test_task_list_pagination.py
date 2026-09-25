@@ -56,7 +56,7 @@ def policy_document():
 
 
 def handoff_payload(*source_ids):
-    return {"handoff_payload": {"source_refs": list(source_ids), "observations": []}}
+    return {"effect_payload": {"source_refs": list(source_ids), "observations": []}}
 
 
 @pytest.fixture(scope="module")
@@ -143,3 +143,32 @@ def test_limit_vuot_max_va_cursor_sai_tra_loi_dung(seeded):
     assert list_page(seeded, OPS, limit=101).status_code == 422
     # Cursor hỏng là lỗi schema request (422), không phải deny (errors.py: invalid_cursor).
     assert list_page(seeded, OPS, cursor="cursor-bia-dat").status_code == 422
+
+
+def test_newest_first_follows_insert_order_not_db_clock(engine, tmp_path, monkeypatch):
+    """Task tạo sau mang `created_at` sớm hơn (đồng hồ DB lùi giữa hai connection) vẫn đứng trước;
+    cursor theo `created_seq` (migration 0016) không bỏ sót/lặp dòng. Org riêng, không đụng `seeded`."""
+    org, user = f"org-taskorder-{uuid.uuid4().hex[:8]}", f"user-taskorder-{uuid.uuid4().hex[:8]}"
+    document = {"org_id": org, "approval_rules": [], "grants": [grant("g-read-self", user, "task.read", "task", user)]}
+    (tmp_path / f"{org}.json").write_text(json.dumps(document), encoding="utf-8")
+    services = PlatformServices(engine, policies=FilePolicyRepository(tmp_path))
+    services.identities.ensure_principal(org_id=org, principal_id=user, kind="user", display_name=user)
+    base = datetime.now(UTC)
+    ids = [f"order-{index}-{uuid.uuid4().hex[:6]}" for index in range(3)]
+    with engine.begin() as conn:
+        for index, task_id in enumerate(ids):  # insert tuần tự, timestamp lùi dần
+            conn.execute(insert(tasks).values(task_id=task_id, org_id=org, requester_id=user, assignee_ref=user,
+                                              objective="Mục tiêu tổng hợp", status="open",
+                                              created_at=base - timedelta(seconds=index)))
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    app = create_app()
+    app.state.services = services
+    seen, cursor = [], None
+    with TestClient(app) as client:
+        for _ in range(5):
+            body = list_page(client, user, cursor=cursor, limit=1).json()
+            seen += [item["task_id"] for item in body["items"]]
+            cursor = body["next_cursor"]
+            if not cursor:
+                break
+    assert seen == list(reversed(ids))

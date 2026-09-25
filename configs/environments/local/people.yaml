@@ -1,0 +1,91 @@
+# Người demo tổng hợp cho môi trường local (Spec 009 §2, S7). Không chứa người thật.
+# Môi trường thật dùng file ngoài git, đường dẫn qua CAI_PEOPLE_FILE.
+# principal_id là danh tính toàn cục (bảng principals), phải duy nhất qua mọi org.
+# Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
+people:
+  # --- org-sample (templates/_sample) ---
+  - principal_id: user-sample-director
+    display_name: Giám đốc khu vực (mẫu)
+    org_id: org-sample
+    role_ids: [area-director]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-sample-manager
+    display_name: Trưởng vận hành kho (mẫu)
+    org_id: org-sample
+    role_ids: [ops-manager]
+    reports_to: user-sample-director
+    availability: available
+
+  - principal_id: user-sample-reviewer-1
+    display_name: Chuyên viên rà soát 1 (mẫu)
+    org_id: org-sample
+    role_ids: [reviewer]
+    reports_to: user-sample-manager
+    availability: available
+
+  - principal_id: user-sample-reviewer-2
+    display_name: Chuyên viên rà soát 2 (mẫu)
+    org_id: org-sample
+    role_ids: [reviewer]
+    reports_to: user-sample-manager
+    availability: unavailable
+
+  - principal_id: user-sample-no-role
+    display_name: Tài khoản kiểm thử không có role (mẫu)
+    org_id: org-sample
+    role_ids: []
+    reports_to: null
+    availability: available
+    position: Tài khoản kiểm thử không có role
+
+  # --- org-sample-b (templates/_sample_b) ---
+  - principal_id: user-b-desk-head
+    display_name: Quản lý bàn dịch vụ chính (mẫu B)
+    org_id: org-sample-b
+    role_ids: [desk-manager]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-b-desk-deputy
+    display_name: Quản lý bàn dịch vụ phó (mẫu B)
+    org_id: org-sample-b
+    role_ids: [desk-manager]
+    reports_to: user-b-desk-head
+    availability: available
+
+  - principal_id: user-b-ops-lead
+    display_name: Trưởng nhóm vận hành (mẫu B)
+    org_id: org-sample-b
+    role_ids: [ops-lead]
+    reports_to: user-b-desk-head
+    availability: available
+
+  - principal_id: user-b-tech-1
+    display_name: Kỹ thuật viên 1 (mẫu B)
+    org_id: org-sample-b
+    role_ids: [field-tech]
+    reports_to: user-b-ops-lead
+    availability: available
+
+  - principal_id: user-b-tech-2
+    display_name: Kỹ thuật viên 2 (mẫu B)
+    org_id: org-sample-b
+    role_ids: [field-tech]
+    reports_to: user-b-ops-lead
+    availability: unavailable
+
+  - principal_id: user-b-no-role
+    display_name: Tài khoản kiểm thử không có role (mẫu B)
+    org_id: org-sample-b
+    role_ids: []
+    reports_to: null
+    availability: available
+    position: Tài khoản kiểm thử không có role
+
+# desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
+supervisors:
+  - {org_id: org-sample-b, agent: desk-orchestrator, principal_id: user-b-desk-head}
+  - {org_id: org-sample-b, agent: triage-lead, principal_id: user-b-desk-head}
+  - {org_id: org-sample-b, agent: kb-researcher, principal_id: user-b-desk-deputy}

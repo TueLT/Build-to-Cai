@@ -15,7 +15,7 @@ from api.schemas.common import (
 )
 from api.schemas.enums import (
     DecisionChoice,
-    HandoffStatus,
+    EffectStatus,
     ProposalStatus,
     RunStatus,
     SourceProvider,
@@ -107,6 +107,10 @@ class RequestView(ContractModel):
     status: str = Field(min_length=1)
     run_id: OpaqueId | None = None
     version: Version
+    # Lý do khi request `failed` (dead letter của worker, ví dụ `attempts_exhausted`).
+    failure_code: str | None = None
+    # Request bị xếp lại sau lượt lỗi (backoff, Phase H): worker không nhận lại trước thời điểm này.
+    next_attempt_at: UtcDatetime | None = None
 
 
 class RequestPage(ContractModel):
@@ -124,16 +128,39 @@ class ReplyReceipt(ContractModel):
     correlation_id: OpaqueId
 
 
+class HumanTaskResultView(ContractModel):
+    """Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối."""
+
+    outcome: Literal["done", "cannot_do"]
+    summary: str
+    refs: list[OpaqueId] = []
+    reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"]
+
+
 class TaskView(ContractModel):
     task_id: OpaqueId
     objective: str
     status: TaskStatus
     requester_ref: OpaqueId
     assignee_ref: OpaqueId
+    # Spec 009 §10: người nhận là agent hay con người; run đã giao task (human task, effect).
+    assignee_kind: Literal["agent", "user"]
+    source_run_id: OpaqueId | None = None
     conversation_id: OpaqueId | None = None
     source_task_id: OpaqueId | None = None
     result_ref: OpaqueId | None = None
+    human_result: HumanTaskResultView | None = None
     version: Version
+
+
+class TaskResultReceipt(ContractModel):
+    """Kết quả đã ghi bền; worker resume run đang chờ sau (accepted ≠ run đã chạy tiếp)."""
+
+    task_id: OpaqueId
+    status: TaskStatus
+    outcome: Literal["done", "cannot_do"]
+    version: Version
+    processing_status: Literal["accepted"]
 
 
 class TaskPage(ContractModel):
@@ -166,8 +193,28 @@ class RunView(ContractModel):
         return self
 
 
+class StepApprovalView(ContractModel):
+    """Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
+
+    `origin`: `agent_request` = agent tự xin; `approval_rule` = luật duyệt của Template (corpus cần
+    duyệt). `action`: hành động cụ thể sẽ chạy nếu được duyệt (tool/giao việc), None khi bước chỉ
+    mô tả bằng lời. Duyệt không cấp thêm quyền cho run.
+    """
+
+    description: str
+    reason: str
+    origin: Literal["agent_request", "approval_rule"]
+    agent_ref: OpaqueId
+    action: dict[str, Any] | None = None
+    corpus_refs: list[str] = []
+
+
 class ApprovalView(ContractModel):
-    """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary."""
+    """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
+
+    `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
+    khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
+    """
 
     proposal_id: OpaqueId
     run_id: OpaqueId
@@ -182,6 +229,11 @@ class ApprovalView(ContractModel):
     source_refs: list[SourceRef]
     approver_ref: OpaqueId
     effect_ref: OpaqueId | None = None
+    # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng khi proposal không qua
+    # routing theo role (duyệt giao việc cho người, duyệt một bước).
+    candidates: list[OpaqueId] = []
+    kind: Literal["effect", "assignment", "step"] = "effect"
+    step: StepApprovalView | None = None
 
 
 class DecisionReceipt(ContractModel):
@@ -194,11 +246,12 @@ class DecisionReceipt(ContractModel):
     processing_status: str = Field(min_length=1)
 
 
-class HandoffView(ContractModel):
-    handoff_id: OpaqueId
+class EffectView(ContractModel):
+    effect_id: OpaqueId
+    effect_type: str | None = None
     proposal_id: OpaqueId
     proposal_revision: Revision
-    status: HandoffStatus
+    status: EffectStatus
     version: Version
     reason: str | None = None
     task_ref: OpaqueId | None = None
@@ -217,3 +270,101 @@ class NotificationView(ContractModel):
 class NotificationPage(ContractModel):
     items: list[NotificationView]
     next_cursor: Cursor | None = None
+
+
+# --- Member và Template (Spec 009 §2, §10) ---
+
+
+class AgentDetailsView(ContractModel):
+    """Cấu hình agent; chỉ trả khi viewer có `agent.read` trên agent đó."""
+
+    instructions: str
+    model_ref: str
+    tools: list[str]
+    corpora: list[str]
+    effects: list[str]
+    delegation_role: Literal["coordinator", "specialist"]
+    delegate_ids: list[OpaqueId]
+
+
+class MemberView(ContractModel):
+    """Trường danh bạ đọc được bởi mọi member của org; `agent` cần `agent.read`."""
+
+    member_id: OpaqueId
+    kind: Literal["user", "agent"]
+    display_name: str
+    position: str
+    responsibilities: str
+    role_ids: list[str]
+    reports_to: OpaqueId | None = None
+    supervisor_ref: OpaqueId | None = None
+    availability: Literal["available", "unavailable"]
+    agent: AgentDetailsView | None = None
+
+
+class MemberPage(ContractModel):
+    items: list[MemberView]
+    next_cursor: Cursor | None = None
+
+
+class TemplateRoleView(ContractModel):
+    role_id: str
+    title: str
+    responsibilities: str
+    reports_to: str | None = None
+
+
+class TemplateAgentView(ContractModel):
+    member_id: OpaqueId
+    display_name: str
+    position: str
+    supervisor_role: str
+    delegation_role: Literal["coordinator", "specialist"]
+    delegate_ids: list[OpaqueId]
+    details: AgentDetailsView | None = None
+
+
+class TemplateCorpusView(ContractModel):
+    corpus_id: str
+    description: str
+    strategy: Literal["full_context", "indexed"]
+    # Approval rule corpus nhạy cảm (Phase H): truy xuất dừng chờ requester duyệt.
+    requires_approval: bool = False
+
+
+class TemplateEffectView(ContractModel):
+    effect_type: str
+    description: str
+    recipient_role: str
+    requires_approval: bool
+
+
+class TemplateToolView(ContractModel):
+    """Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.
+
+    Không có URL server hay credential; `remote_tool` là tên tool phía MCP server.
+    """
+
+    tool_id: OpaqueId
+    description: str
+    connector: str | None = None
+    remote_tool: str | None = None
+    risk_tier: Literal["R", "RX", "W", "X"]
+    builtin: bool
+
+
+class TemplateSummaryView(ContractModel):
+    """Tóm tắt Template version hiện hành, lọc theo quyền của viewer (Spec 009 §10)."""
+
+    template_id: str
+    org_id: OpaqueId
+    name: str
+    description: str
+    version: Version
+    digest: str
+    investigate_gate: bool
+    roles: list[TemplateRoleView]
+    agents: list[TemplateAgentView]
+    corpora: list[TemplateCorpusView]
+    effects: list[TemplateEffectView]
+    tools: list[TemplateToolView] = Field(default_factory=list)

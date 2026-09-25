@@ -1,0 +1,115 @@
+"""Định nghĩa tool chuẩn (canonical) của platform (ADR 011; dựa trên 9253e5c).
+
+`ToolDefinition` là hình dạng duy nhất mà policy, snapshot, audit và UI dùng để nhìn một tool.
+Hai tool built-in khai ở đây; tool connector (Spec 012, MCP M1) dựng cùng hình dạng từ binding +
+manifest trong nội dung Template version (pin theo digest) qua `connector_tool_definition`, không có
+catalog DB theo org.
+
+Định nghĩa chỉ mô tả capability; không cấp quyền. Grant của agent vẫn sinh từ binding
+(`template.policy`); `required_actions` phải khớp đúng grant đó để gateway sau này kiểm được.
+Credential không nằm ở đây: connector nhận `env:NAME` trong tham số binding (`template.connectors`).
+"""
+
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
+from harness.runtime.types import KnowledgeQuery, MetricQuery
+
+
+class ToolRiskTier(StrEnum):
+    """Mức rủi ro do connector type khai; Template chỉ được siết thêm (ADR 011). Không phải quyền."""
+
+    R = "R"    # đọc dữ liệu nội bộ
+    RX = "RX"  # đọc từ bên ngoài: nội dung là untrusted input
+    W = "W"    # ghi nội bộ
+    X = "X"    # ghi ra ngoài org: chỉ qua effect sau khi con người duyệt
+
+
+class ToolActionRequirement(BaseModel):
+    """Action dữ liệu mà kết quả tool phải còn quyền khi vào context (addendum P-A2).
+
+    `resource_id=None`: resource xác định lúc gọi từ binding/đối số (ví dụ corpus được chọn),
+    không khai cứng trong định nghĩa.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action: Action
+    resource_type: ResourceType
+    resource_id: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _resource_type_of_action(self) -> "ToolActionRequirement":
+        expected = ACTION_REGISTRY[self.action].resource_type
+        if self.resource_type is not expected:
+            raise ValueError(f"{self.action.value} dùng resource_type {expected.value}")
+        return self
+
+
+class ToolDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    tool_id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")
+    name: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    # JSON Schema kiểu object mô tả đối số model được phép truyền cho tool.
+    parameters: dict[str, Any]
+    risk_tier: ToolRiskTier
+    required_actions: tuple[ToolActionRequirement, ...] = ()
+
+    @model_validator(mode="after")
+    def _parameters_is_object_schema(self) -> "ToolDefinition":
+        if self.parameters.get("type") != "object":
+            raise ValueError("parameters phải là JSON Schema kiểu object")
+        return self
+
+
+# Hai tool built-in, khai đúng một lần. JSON Schema sinh từ model đối số của runtime nên không
+# lệch contract. `required_actions` khớp grant sinh từ binding (`template.policy`):
+# `read_metrics` → `source.read` trên source `read_metrics`; corpus → `knowledge.retrieve` +
+# `source.read` trên từng corpus được bind.
+BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
+    "read_metrics": ToolDefinition(
+        tool_id="read_metrics",
+        name="Đọc số liệu",
+        description="Đọc số liệu theo metric, khoảng thời gian và chiều lọc từ nguồn Template bind; kết quả kèm provenance nguồn.",
+        parameters=MetricQuery.model_json_schema(),
+        risk_tier=ToolRiskTier.R,
+        required_actions=(
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                  resource_id="read_metrics"),
+        ),
+    ),
+    "retrieve_evidence": ToolDefinition(
+        tool_id="retrieve_evidence",
+        name="Tra cứu bằng chứng",
+        description="Truy xuất evidence từ corpus indexed được bind; quyền kiểm theo từng corpus.",
+        parameters=KnowledgeQuery.model_json_schema(),
+        risk_tier=ToolRiskTier.R,
+        required_actions=(
+            ToolActionRequirement(action=Action.KNOWLEDGE_RETRIEVE, resource_type=ResourceType.KNOWLEDGE),
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE),
+        ),
+    ),
+}
+
+
+def connector_tool_definition(tool_id: str, *, description: str, input_schema: dict[str, Any],
+                              risk_tier: str) -> ToolDefinition:
+    """Tool connector từ binding + manifest đã pin (Spec 012 §4.1).
+
+    `required_actions` khớp grant sinh từ binding (`template.policy`): `tool.execute` để gọi và
+    `source.read` để kết quả vào context, cùng trên `<tool_id>`.
+    """
+    return ToolDefinition(
+        tool_id=tool_id, name=tool_id, description=description or tool_id, parameters=input_schema,
+        risk_tier=ToolRiskTier(risk_tier),
+        required_actions=(
+            ToolActionRequirement(action=Action.TOOL_EXECUTE, resource_type=ResourceType.TOOL, resource_id=tool_id),
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE, resource_id=tool_id),
+        ),
+    )

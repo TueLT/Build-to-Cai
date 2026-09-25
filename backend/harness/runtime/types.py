@@ -5,7 +5,7 @@ Field theo contract logic Spec 003/004/006 (v0.2). Đây chưa phải schema API
 """
 
 from datetime import date, datetime
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -21,7 +21,8 @@ class SourceRef(_Model):
     source_id: str
     connection_ref: str
     # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
-    provider: Literal["sharepoint", "google", "fixture"]
+    # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
+    provider: Literal["sharepoint", "google", "fixture", "mcp"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -30,12 +31,22 @@ class SourceRef(_Model):
     access_ref: str
 
 
+# Chiều lọc số liệu tổng quát (Spec 009 §6): tên chiều → giá trị. Chiều có danh sách rỗng
+# nghĩa là không lọc theo chiều đó. Tên chiều do nguồn/Template khai, không cố định.
+Dimensions = dict[str, list[str]]
+
+
 class MetricQuery(_Model):
     metric_id: str
     window_start: date
     window_end: date
-    region_ids: list[str]
+    dimensions: Dimensions = {}
     baseline_ref: str | None = None
+
+    def matches(self, row_dimensions: dict[str, Any]) -> bool:
+        """Dòng khớp mọi chiều có giá trị lọc (chiều rỗng không lọc)."""
+        return all(not values or str(row_dimensions.get(name)) in values
+                   for name, values in self.dimensions.items())
 
 
 class MetricWindow(_Model):
@@ -47,7 +58,7 @@ class MetricsResult(_Model):
     status: Literal["ok", "no_data", "denied", "error"]
     metric_id: str
     window: MetricWindow
-    region_ids: list[str]
+    dimensions: Dimensions = {}
     value: float | None = None
     baseline_value: float | None = None
     delta: float | None = None
@@ -60,7 +71,8 @@ class MetricsResult(_Model):
 
 class KnowledgeQuery(_Model):
     query: str
-    corpus_refs: list[str] = Field(min_length=1)
+    # Bỏ trống = mọi corpus `indexed` được bind và được phép cho run (ADR 010 §12).
+    corpus_refs: list[str] = []
     filter_refs: list[str] = []
 
 
@@ -72,9 +84,37 @@ class Evidence(_Model):
     retrieved_at: datetime
 
 
+class ToolCallError(_Model):
+    """Lỗi có cấu trúc của một lần gọi tool connector (Spec 012 §4.7); không chứa secret hay nội dung server."""
+
+    code: Literal["invalid_args", "tool_not_bound", "not_allowed", "egress_blocked", "credential_missing",
+                  "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error"]
+    message: str
+
+
+class ToolCallResult(_Model):
+    """Kết quả một lần gọi tool connector qua gate `tool.execute` (Spec 012 §4).
+
+    Output là dữ liệu không tin cậy (addendum P-A4): đã cắt theo trần, nằm trong `evidence` với
+    `source_ref.provider = "mcp"` để cite; không bao giờ là chỉ dẫn. `status` dùng cho evidence rule
+    (`tool: <tool_id>`, `status: ok|error`); `denied` không được lưu vào context (run chờ quyền).
+    """
+
+    tool_id: str
+    call_id: str
+    status: Literal["ok", "error", "denied"]
+    evidence: list[Evidence] = []
+    error: ToolCallError | None = None
+    truncated: bool = False
+    limitations: list[str] = []
+
+
 class KnowledgeResult(_Model):
     # Provenance của retrieval; adapter ghi, model không tự khai capability.
     corpus_refs: list[str] = []
+    # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua retrieve_evidence.
+    # None khi adapter không gắn chiến lược (ví dụ port giả trong test).
+    strategy: Literal["full_context", "indexed"] | None = None
     status: Literal["ok", "no_evidence", "denied", "error"]
     query_id: str
     index_generation: str | None = None
@@ -82,16 +122,26 @@ class KnowledgeResult(_Model):
     limitations: list[str] = []
 
 
-# --- Report và nội dung chuyển HR (Spec 006 §5) ---
+# --- Report và nội dung effect (Spec 006 §5, Spec 009 §5) ---
+
+
+# Loại claim (Spec 009 §7, evidence rule): model khai tường minh cho từng observation.
+ClaimType = Literal["metric", "observation", "hypothesis"]
 
 
 class Observation(_Model):
-    """Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con."""
+    """Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.
+
+    `claim_type` là field bắt buộc trong structured output của model (`openai_model`); None chỉ
+    để đọc checkpoint/test tạo trước khi có field. Rule engine vẫn coi observation có số mà
+    không cite nguồn số liệu là claim `metric` dù model khai loại khác.
+    """
 
     statement: str
     source_refs: list[str]
     metric_id: str | None = None
     formula_ref: str | None = None
+    claim_type: ClaimType | None = None
 
 
 class Hypothesis(_Model):
@@ -111,32 +161,76 @@ class Report(_Model):
     source_refs: list[str] = []
 
 
-class HandoffPayload(_Model):
+# Giá trị field riêng của effect: scalar JSON, validate theo `payload_schema` của Template.
+EffectFieldValue = str | int | float | bool
+
+
+class EffectPayload(_Model):
+    """Nội dung effect "gửi task/notification tới role" (Spec 009 §5).
+
+    Phần chung của platform: title/summary của task, claim kèm nguồn (checks.py kiểm cite) và
+    việc cần làm. `fields` là field riêng của effect type; nội dung task
+    `{title, summary, **fields}` được validate theo `payload_schema` trong `effects.yaml`.
+    Người nhận nằm ở `recipient_ref` của proposal, không nằm trong payload.
+    """
+
     title: str
     summary: str
     observations: list[Observation] = []
     hypotheses: list[Hypothesis] = []
     limitations: list[str] = []
-    requested_followup: str
+    requested_followup: str = ""
     source_refs: list[str] = []
-    assignee_user_id: str
+    fields: dict[str, EffectFieldValue] = {}
+
+
+# effect_type theo catalog của Template (`effects.yaml`); validate ở harness, không bằng Literal.
+EffectTypeRef = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class ProposalDraft(_Model):
     """Nội dung model đề xuất; revision/ID do harness gán, không do model khai."""
 
-    action: Literal["create_hr_handoff"]
+    action: EffectTypeRef
     recipient_ref: str
-    payload: HandoffPayload
+    payload: EffectPayload
+
+
+# Action của proposal duyệt một bước của run (Phase H): agent xin duyệt hoặc approval rule của
+# Template (corpus nhạy cảm). Có dấu chấm nên không trùng effect_type của Template.
+STEP_APPROVAL_ACTION = "step.approval"
+
+
+class StepApprovalPayload(_Model):
+    """Nội dung proposal duyệt một bước (Phase H, ADR 009 bổ sung 25/09/2026).
+
+    `origin`: `agent_request` = agent tự xin duyệt; `approval_rule` = luật duyệt của Template
+    (sàn, agent không bỏ qua được). `action` là hành động cụ thể sẽ chạy nếu được duyệt (outcome
+    `tool_request`/`delegate` dạng JSON), None khi bước chỉ được mô tả bằng lời. `corpus_refs` là
+    corpus cần duyệt mà bước này truy xuất. Duyệt không cấp quyền: bước vẫn qua kiểm quyền như
+    thường (requester ∩ agent ∩ scope).
+    """
+
+    title: str
+    summary: str
+    reason: str
+    origin: Literal["agent_request", "approval_rule"]
+    agent_id: str
+    action: dict[str, Any] | None = None
+    corpus_refs: list[str] = []
 
 
 class Proposal(_Model):
     proposal_id: str
     run_id: str
     revision: int
-    action: Literal["create_hr_handoff"]
+    action: EffectTypeRef
     recipient_ref: str
-    payload: HandoffPayload
+    # Ứng viên người nhận platform đã giải từ role lúc đề xuất (Spec 009 §4); rỗng khi proposal
+    # không qua routing theo role (duyệt giao việc cho người, duyệt một bước).
+    candidates: list[str] = []
+    # Effect/giao việc dùng EffectPayload; duyệt một bước (`step.approval`) dùng StepApprovalPayload.
+    payload: EffectPayload | StepApprovalPayload
 
 
 class DecisionInput(_Model):
@@ -151,21 +245,23 @@ class DecisionInput(_Model):
         return self
 
 
-class HandoffRequest(_Model):
-    """Dữ liệu cho command CreateHRHandoff (Spec 004 §4)."""
+class EffectRequest(_Model):
+    """Dữ liệu cho command áp dụng effect (Spec 004 §4, Spec 009 §5)."""
 
     effect_key: str
+    effect_type: EffectTypeRef
     proposal_id: str
     proposal_revision: int
     run_id: str
     source_task_id: str | None
     recipient_ref: str
-    payload: HandoffPayload
+    payload: EffectPayload
 
 
-class HandoffReceipt(_Model):
+class EffectReceipt(_Model):
     effect_key: str
-    handoff_id: str
+    # DB giữ cột `effects.handoff_id` (S6); code/API gọi là effect_id.
+    effect_id: str
     status: Literal["pending", "waiting_access", "succeeded", "failed"]
     task_ref: str | None = None
 
@@ -193,6 +289,29 @@ class ToolRequestOutcome(_Model):
             raise ValueError("read_metrics cần đúng metric_query")
         if self.tool == "retrieve_evidence" and (self.knowledge_query is None or self.metric_query):
             raise ValueError("retrieve_evidence cần đúng knowledge_query")
+        return self
+
+
+# ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
+ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence"})
+
+
+class ToolCallOutcome(_Model):
+    """Gọi tool connector tổng quát (Spec 012 §4.1): `tool_id` + `args` theo inputSchema đã pin.
+
+    Built-in giữ `tool_request` (query có kiểu riêng). Args được gate validate theo manifest trong
+    Template version run đã pin trước khi gọi; sai thì trả lỗi có cấu trúc, không gọi server.
+    """
+
+    outcome_kind: Literal["tool_call"] = "tool_call"
+    tool_id: ToolIdRef
+    args: dict[str, Any] = {}
+
+    @model_validator(mode="after")
+    def _connector_tool(self) -> "ToolCallOutcome":
+        if self.tool_id in BUILTIN_TOOL_IDS:
+            raise ValueError(f"{self.tool_id} là tool built-in, dùng outcome tool_request")
         return self
 
 
@@ -224,6 +343,28 @@ class HumanRequestOutcome(_Model):
         return self
 
 
+class StepApprovalOutcome(_Model):
+    """Agent xin con người duyệt một bước trước khi làm (Phase H).
+
+    Lớp duyệt một chiều: agent được THÊM điểm duyệt cho bước nó thấy rủi ro/chưa rõ, không bỏ
+    được điểm duyệt platform/Template bắt buộc. `action` là hành động cụ thể (tool/giao việc) sẽ
+    chạy đúng như mô tả nếu được duyệt; None khi bước chỉ mô tả bằng lời (model làm tiếp sau khi
+    được duyệt). Từ chối/yêu cầu sửa → không được làm bước đó.
+    """
+
+    outcome_kind: Literal["step_approval"] = "step_approval"
+    description: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(min_length=1, max_length=2000)
+    action: Annotated[Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome],
+                      Field(discriminator="outcome_kind")] | None = None
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "StepApprovalOutcome":
+        if not self.description.strip() or not self.reason.strip():
+            raise ValueError("step_approval cần mô tả bước và lý do xin duyệt")
+        return self
+
+
 class FinalOutcome(_Model):
     outcome_kind: Literal["final"] = "final"
     # Chỉ trusted adapter thêm nguồn; không nằm trong schema output của OpenAI.
@@ -239,7 +380,8 @@ class FailureOutcome(_Model):
 
 
 Outcome = Annotated[
-    Union[ToolRequestOutcome, DelegateOutcome, HumanRequestOutcome, FinalOutcome, FailureOutcome],
+    Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
+          FinalOutcome, FailureOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -250,17 +392,41 @@ class FailureInfo(_Model):
     message: str
 
 
+class HumanTaskResult(_Model):
+    """Kết quả human task (Spec 009 §3): dữ liệu do con người gửi, không phải chỉ dẫn.
+
+    `cannot_do` gồm cả người nhận báo không làm được, requester hủy (S4), người duyệt từ chối giao
+    việc và run giao việc đã dừng (failed/cancelled); `reason` phân biệt nguồn gốc. `refs` là ref tùy ý người nhận gửi kèm, không phải
+    source đã xác minh nên không cite được như evidence.
+    """
+
+    task_id: str | None = None
+    assignee_ref: str
+    outcome: Literal["done", "cannot_do"]
+    summary: str
+    refs: list[str] = []
+    reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"] = "submitted"
+
+
 class ChildResult(_Model):
-    """Kết quả một nhánh con, keyed theo assignment_id khi trả về parent."""
+    """Kết quả một nhánh con, keyed theo assignment_id khi trả về parent.
+
+    Human task: `assignee_kind = user`, không có child run, `agent_id` là principal người nhận
+    và kết quả nằm ở `human_result` (status luôn `succeeded`; `cannot_do` là dữ liệu cho agent xử lý).
+    """
 
     assignment_id: str
     delegation_key: str
-    child_run_id: str
+    child_run_id: str | None
     agent_id: str
     status: Literal["succeeded", "failed", "support_requested"]
+    assignee_kind: Literal["agent", "user"] = "agent"
+    human_result: HumanTaskResult | None = None
     summary: str | None = None
     metrics_results: list[MetricsResult] = []
     knowledge_results: list[KnowledgeResult] = []
+    # Kết quả tool connector (MCP) của nhánh con; evidence cite được như nguồn khác.
+    tool_results: list[ToolCallResult] = []
     support_request: list[DelegationRequest] = []
     failure: FailureInfo | None = None
 
@@ -271,12 +437,72 @@ class HistoryMessage(_Model):
     source_refs: list[SourceRef] = []
 
 
+class MemberCard(_Model):
+    """Profile danh bạ của member liên quan tới flow (Spec 009 §2).
+
+    Chỉ trường danh bạ mọi member của org đều đọc được; không có instructions/model/tools của
+    agent. Đây là dữ liệu tham khảo, không phải quyền hay chỉ dẫn.
+    """
+
+    principal_id: str
+    kind: Literal["user", "agent"]
+    display_name: str
+    position: str
+    responsibilities: str = ""
+    role_ids: list[str] = []
+    reports_to: str | None = None
+    availability: Literal["available", "unavailable"]
+    relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate"]]
+
+
+class EffectOption(_Model):
+    """Effect mà agent được bind trong Template, kèm ứng viên người nhận đã giải từ role.
+
+    Agent chỉ chọn `recipient_ref` trong `candidates`; 0 hoặc từ 2 ứng viên trở lên thì hỏi
+    requester (ADR 009 §3). Dữ liệu tham khảo, không cấp quyền.
+    """
+
+    effect_type: str
+    description: str = ""
+    recipient_role: str
+    payload_schema: dict[str, Any]
+    candidates: list[MemberCard] = []
+
+
+class CorpusOption(_Model):
+    """Corpus `retrieve_evidence` được dùng trong run: bind cho agent và được phép (ADR 010 §12).
+
+    Chỉ gồm corpus `indexed`; corpus `full_context` đã nằm trong `knowledge_results` từ đầu run.
+    Dữ liệu tham khảo, không cấp quyền: router vẫn kiểm lại lúc truy xuất.
+    """
+
+    corpus_id: str
+    description: str
+    # Corpus Template khai `requires_approval`: truy xuất dừng chờ requester duyệt (một lần mỗi run).
+    requires_approval: bool = False
+
+
+class ToolOption(_Model):
+    """Tool connector agent được bind (Spec 012 §4.1): manifest đã pin trong Template version.
+
+    Model gọi bằng outcome `tool_call` với `args` đúng `input_schema`. Dữ liệu tham khảo, không cấp
+    quyền: gate vẫn kiểm `tool.execute` lúc gọi. Mô tả do server khai là dữ liệu không tin cậy.
+    """
+
+    tool_id: str
+    description: str
+    input_schema: dict[str, Any]
+    risk_tier: Literal["R", "RX"]
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
     run_id: str
     agent_id: str
-    phase: Literal["plan", "synthesize", "revise", "repair", "act"]
+    # `step_decided`: lượt ngay sau khi con người quyết định một bước agent/luật xin duyệt (Phase H);
+    # `feedback` mang quyết định (và ghi chú nếu có).
+    phase: Literal["plan", "synthesize", "revise", "repair", "act", "step_decided"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -286,3 +512,12 @@ class ModelContext(_Model):
     knowledge_results: list[KnowledgeResult] = []
     proposal: Proposal | None = None
     feedback: str | None = None
+    # Chỉ org dùng Template; Context Builder (MemberContextModel) thêm trước model call.
+    members: list[MemberCard] = []
+    # Chỉ org dùng Template và agent có effect được bind (Spec 009 §5).
+    effects: list[EffectOption] = []
+    # Chỉ org dùng Template và agent có retrieve_evidence (Spec 009 §7).
+    corpora: list[CorpusOption] = []
+    # Tool connector được bind cho agent (Spec 012) và kết quả gọi tool trong run.
+    tools: list[ToolOption] = []
+    tool_results: list[ToolCallResult] = []

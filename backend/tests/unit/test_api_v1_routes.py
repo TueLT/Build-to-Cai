@@ -4,7 +4,6 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 
 READ_ROUTES = [
-    ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
@@ -14,13 +13,16 @@ READ_ROUTES = [
     ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/approvals/{proposal_id}"),
-    ("get", "/api/v1/approvals/{proposal_id}/handoff"),
+    ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
     ("get", "/api/v1/stream"),
     ("get", "/api/v1/agents"),
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
+    ("get", "/api/v1/members"),
+    ("get", "/api/v1/members/{member_id}"),
+    ("get", "/api/v1/templates/current"),
 ]
 
 # (method, path template, request path, json body)
@@ -92,6 +94,8 @@ MUTATIONS = [
     ),
     ("patch", "/api/v1/routines/{routine_id}", "/api/v1/routines/rt1", {"expected_version": 1, "enabled": False}),
     ("post", "/api/v1/routines/{routine_id}/trigger", "/api/v1/routines/rt1/trigger", None),
+    ("post", "/api/v1/tasks/{task_id}/result", "/api/v1/tasks/t1/result", {"outcome": "done", "summary": "xong"}),
+    ("post", "/api/v1/tasks/{task_id}/cancel", "/api/v1/tasks/t1/cancel", {}),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -100,7 +104,6 @@ IMPLEMENTED = {
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply"),
-    ("get", "/api/v1/demo/headline"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
     ("post", "/api/v1/routines"),
@@ -120,16 +123,21 @@ IMPLEMENTED = {
     ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("post", "/api/v1/approvals/{proposal_id}/decisions"),
-    ("get", "/api/v1/approvals/{proposal_id}/handoff"),
+    ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
     ("post", "/api/v1/notifications/{notification_id}/read"),
     # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
     ("get", "/api/v1/stream"),
+    # Spec 009 phase E.
+    ("get", "/api/v1/members"),
+    ("get", "/api/v1/members/{member_id}"),
+    ("get", "/api/v1/templates/current"),
+    ("post", "/api/v1/tasks/{task_id}/result"),
+    ("post", "/api/v1/tasks/{task_id}/cancel"),
 }
 
 # (template, request path)
 READ_REQUESTS = [
-    ("/api/v1/demo/headline", "/api/v1/demo/headline"),
     ("/api/v1/conversations", "/api/v1/conversations"),
     ("/api/v1/conversations/{conversation_id}/messages", "/api/v1/conversations/c1/messages?after_sequence=3"),
     ("/api/v1/conversations/{conversation_id}/requests", "/api/v1/conversations/c1/requests"),
@@ -139,13 +147,16 @@ READ_REQUESTS = [
     ("/api/v1/sources/{source_id}", "/api/v1/sources/s1?expected_hash=hash1"),
     ("/api/v1/runs/{run_id}", "/api/v1/runs/run1"),
     ("/api/v1/approvals/{proposal_id}", "/api/v1/approvals/p1"),
-    ("/api/v1/approvals/{proposal_id}/handoff", "/api/v1/approvals/p1/handoff?revision=1"),
+    ("/api/v1/approvals/{proposal_id}/effect", "/api/v1/approvals/p1/effect?revision=1"),
     ("/api/v1/notifications", "/api/v1/notifications"),
     ("/api/v1/stream", "/api/v1/stream"),
     ("/api/v1/agents", "/api/v1/agents"),
     ("/api/v1/agents/{agent_id}/configuration", "/api/v1/agents/a1/configuration"),
     ("/api/v1/routines", "/api/v1/routines"),
     ("/api/v1/routines/{routine_id}", "/api/v1/routines/rt1"),
+    ("/api/v1/members", "/api/v1/members?kind=user&role=r1"),
+    ("/api/v1/members/{member_id}", "/api/v1/members/m1"),
+    ("/api/v1/templates/current", "/api/v1/templates/current"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]
@@ -293,7 +304,7 @@ def test_unknown_body_field_is_422_before_handler(client, stub_services):
 
 
 def test_handoff_requires_revision_query(client, stub_services):
-    assert client.get("/api/v1/approvals/p1/handoff", headers=stub_services).status_code == 422
+    assert client.get("/api/v1/approvals/p1/effect", headers=stub_services).status_code == 422
 
 
 def test_health_behaviour_unchanged(client):
@@ -310,8 +321,23 @@ def test_response_models_are_declared(openapi):
     assert ref("post", "/api/v1/conversations/{conversation_id}/messages", "202") == "AcceptedRequest"
     assert ref("post", "/api/v1/approvals/{proposal_id}/decisions", "202") == "DecisionReceipt"
     assert ref("get", "/api/v1/approvals/{proposal_id}", "200") == "ApprovalView"
-    assert ref("get", "/api/v1/approvals/{proposal_id}/handoff", "200") == "HandoffView"
+    assert ref("get", "/api/v1/approvals/{proposal_id}/effect", "200") == "EffectView"
     assert ref("get", "/api/v1/runs/{run_id}", "200") == "RunView"
     assert ref("get", "/api/v1/tasks/{task_id}", "200") == "TaskView"
     assert ref("post", "/api/v1/conversations", "201") == "ConversationView"
     assert ref("get", "/api/v1/runs/{run_id}", "501") == "ErrorBody"
+    assert ref("post", "/api/v1/tasks/{task_id}/result", "202") == "TaskResultReceipt"
+    assert ref("post", "/api/v1/tasks/{task_id}/cancel", "202") == "TaskResultReceipt"
+    assert ref("get", "/api/v1/members", "200") == "MemberPage"
+    assert ref("get", "/api/v1/members/{member_id}", "200") == "MemberView"
+    assert ref("get", "/api/v1/templates/current", "200") == "TemplateSummaryView"
+
+
+def test_task_result_rejects_unknown_outcome(client, stub_services):
+    response = client.post("/api/v1/tasks/t1/result", json={"outcome": "maybe", "summary": "x"},
+                           headers={"Idempotency-Key": "key-1", **stub_services})
+    assert response.status_code == 422
+
+
+def test_members_rejects_unknown_kind(client, stub_services):
+    assert client.get("/api/v1/members?kind=robot", headers=stub_services).status_code == 422

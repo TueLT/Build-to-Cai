@@ -1,7 +1,9 @@
-"""Hero flow end-to-end qua HTTP: API + policy + worker + PostgreSQL.
+"""Flow coordinator → specialist → approval → effect end-to-end qua HTTP: API + policy + worker + PostgreSQL.
 
-Chỉ model/metrics/knowledge là fake (FIXTURE của test unit). Danh tính dùng nhận diện tạm cho
-local (`X-Dev-User`) vì SSO còn chờ T05; mọi bước authorize/approval/effect phía sau là thật.
+Chỉ model/metrics/knowledge và catalog effect là fake (FIXTURE của `test_harness_topology`); policy
+viết tay cho org tổng hợp. Gate recipient dùng test double khớp catalog giả (org không có Template
+nên gate thật fail closed, xem `test_effect_routing`). Danh tính dùng nhận diện tạm cho local
+(`X-Dev-User`) vì SSO còn chờ T05; mọi bước authorize/approval/effect phía sau là thật.
 """
 
 import json
@@ -21,8 +23,8 @@ from api.main import create_app  # noqa: E402
 from governance.auth.repository import FilePolicyRepository  # noqa: E402
 from persistence.approvals import PgApprovalStore, PgProposalRecorder  # noqa: E402
 from persistence.checkpoint import postgres_checkpointer  # noqa: E402
-from persistence.handoff import PgHandoffPort  # noqa: E402
-from persistence.handoff_gates import PolicyHandoffGates  # noqa: E402
+from persistence.effect import PgEffectPort  # noqa: E402
+from persistence.effect_gates import PolicyEffectGates  # noqa: E402
 from persistence.harness_stores import PgAssignmentStore, PgRunStore  # noqa: E402
 from persistence.schema import principals, tasks  # noqa: E402
 from task_services.platform import PlatformServices  # noqa: E402
@@ -30,7 +32,7 @@ from harness.coordination.worker import Worker  # noqa: E402
 
 ORG = "org-api-hero"
 OPS = "user-api-ops"
-HR = "FIXTURE_hr_lead"  # recipient mà fake model đề xuất
+HR = topo.FIXTURE_RECIPIENT  # recipient mà fake model đề xuất (ứng viên duy nhất của catalog giả)
 APPROVAL_TTL = timedelta(hours=1)  # chỉ dùng trong test; giá trị thật là T08
 
 
@@ -62,12 +64,16 @@ def policy_document():
         grant("g-ops-kb-source", "user", OPS, "source.read", "source", "FIXTURE_kb_definition_doc"),
         grant("g-ops-approval-read", "user", OPS, "approval.read", "approval", OPS),
         grant("g-ops-approval-decide", "user", OPS, "approval.decide", "approval", OPS),
-        grant("g-ops-handoff-read", "user", OPS, "handoff.read", "handoff", OPS),
+        grant("g-ops-effect-read", "user", OPS, "effect.read", "effect", OPS),
         grant("g-agent-metric-source", "agent", topo.COORDINATOR, "source.read", "source", "FIXTURE_metric_table"),
         grant("g-agent-kb-source", "agent", topo.COORDINATOR, "source.read", "source", "FIXTURE_kb_definition_doc"),
         grant("g-agent-task-create", "agent", topo.COORDINATOR, "task.create", "task", HR),
         grant("g-agent-notify", "agent", topo.COORDINATOR, "notification.create", "notification", HR),
         grant("g-hr-task-read", "user", HR, "task.read", "task", HR),
+        # Inbox của chính mình (tương đương owner rule S2 của policy sinh từ Template).
+        grant("g-ops-notification-read", "user", OPS, "notification.read", "notification", OPS),
+        grant("g-hr-notification-read", "user", HR, "notification.read", "notification", HR),
+        grant("g-hr-notification-mark-read", "user", HR, "notification.mark_read", "notification", HR),
         # HR phải đọc được nguồn được trích dẫn, nếu không recipient access gate sẽ chặn.
         grant("g-hr-metric-source", "user", HR, "source.read", "source", "FIXTURE_metric_table"),
         grant("g-hr-kb-source", "user", HR, "source.read", "source", "FIXTURE_kb_definition_doc"),
@@ -112,12 +118,19 @@ def dev_identity(monkeypatch):
     monkeypatch.setenv("CAI_ENV", "test")
 
 
+def _catalog_eligibility(conn, run_id, effect_type, recipient_ref):
+    """Gate recipient theo catalog giả: người nhận phải còn là ứng viên của effect."""
+    candidates = topo.FIXTURE_CATALOG.view(run_id, topo.COORDINATOR).candidates.get(effect_type, ())
+    return recipient_ref in {candidate.principal_id for candidate in candidates}
+
+
 @pytest.fixture
 def worker(engine, services, policies, database_url):
     with postgres_checkpointer(database_url) as checkpointer:
         approvals = PgApprovalStore(engine)
         harness = topo.make_harness(
-            handoff=PgHandoffPort(engine, gates=PolicyHandoffGates(engine, policies=policies)),
+            effect=PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies,
+                                                                eligibility=_catalog_eligibility)),
             runs=PgRunStore(engine),
             assignments=PgAssignmentStore(engine),
             proposals=PgProposalRecorder(approvals, approval_ttl=APPROVAL_TTL),
@@ -198,28 +211,28 @@ def test_hero_flow_over_http(client, worker, engine):
     )
     assert decision.status_code == 202, decision.json()
     assert decision.json()["processing_status"] == "accepted"
-    handoff_before = client.get(
-        f"/api/v1/approvals/{proposal_id}/handoff?revision=1", headers=as_user(OPS)
+    effect_before = client.get(
+        f"/api/v1/approvals/{proposal_id}/effect?revision=1", headers=as_user(OPS)
     )
-    assert handoff_before.status_code == 404  # chưa có effect nào được tạo
+    assert effect_before.status_code == 404  # chưa có effect nào được tạo
 
     # 5. Worker resume run và thực hiện effect.
     resumed = worker.resume_decided_runs()
     assert [item.status for item in resumed] == ["succeeded"]
 
-    handoff = client.get(f"/api/v1/approvals/{proposal_id}/handoff?revision=1", headers=as_user(OPS)).json()
-    assert handoff["status"] == "succeeded" and handoff["task_ref"]
+    effect = client.get(f"/api/v1/approvals/{proposal_id}/effect?revision=1", headers=as_user(OPS)).json()
+    assert effect["status"] == "succeeded" and effect["task_ref"]
 
     # 6. HR nhận task và notification; task vẫn open (demo dừng ở đây).
-    hr_task = client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=as_user(HR))
+    hr_task = client.get(f"/api/v1/tasks/{effect['task_ref']}", headers=as_user(HR))
     assert hr_task.status_code == 200 and hr_task.json()["status"] == "open"
     hr_notifications = client.get("/api/v1/notifications", headers=as_user(HR)).json()["items"]
-    assert [item["target_ref"] for item in hr_notifications] == [handoff["task_ref"]]
+    assert [item["target_ref"] for item in hr_notifications] == [effect["task_ref"]]
     assert all(n['kind'] == 'approval.requested' for n in
                client.get('/api/v1/notifications', headers=as_user(OPS)).json()['items'])
 
     # Vận hành là requester của task nhưng không có grant đọc việc của HR.
-    assert client.get(f"/api/v1/tasks/{handoff['task_ref']}", headers=as_user(OPS)).status_code == 403
+    assert client.get(f"/api/v1/tasks/{effect['task_ref']}", headers=as_user(OPS)).status_code == 403
 
     # 7. Mark-read idempotent: read_at không đổi khi gọi lại.
     first = client.post(
@@ -301,7 +314,7 @@ def test_worker_skips_request_when_permission_revoked(client, worker, engine, mo
     assert all(row.task_id for row in created)  # không tạo task nào từ request bị chặn
 
 
-def test_handoff_waits_when_recipient_cannot_read_evidence(client, worker, engine, monkeypatch, policies):
+def test_effect_waits_when_recipient_cannot_read_evidence(client, worker, engine, monkeypatch, policies):
     """HR thiếu quyền đọc nguồn: chặn toàn bộ, không tạo task/notification một phần."""
     from governance.auth.policy import load_policy
 
@@ -331,8 +344,8 @@ def test_handoff_waits_when_recipient_cannot_read_evidence(client, worker, engin
 
     worker.resume_decided_runs()
 
-    handoff = client.get(f"/api/v1/approvals/{proposal_id}/handoff?revision=1", headers=as_user(OPS)).json()
-    assert handoff["status"] == "waiting_access" and handoff["task_ref"] is None
+    effect = client.get(f"/api/v1/approvals/{proposal_id}/effect?revision=1", headers=as_user(OPS)).json()
+    assert effect["status"] == "waiting_access" and effect["task_ref"] is None
     with engine.connect() as conn:
         rows = conn.execute(
             select(tasks.c.task_id).where(tasks.c.org_id == ORG, tasks.c.assignee_ref == HR)
@@ -340,7 +353,7 @@ def test_handoff_waits_when_recipient_cannot_read_evidence(client, worker, engin
     assert len(rows) == 1  # chỉ task của luồng thành công trước đó
 
 @pytest.mark.parametrize('revoked_grant', ['g-ops-metric-source', 'g-agent-metric-source'])
-def test_handoff_rechecks_caller_source_after_approval(client, worker, engine, policies, revoked_grant):
+def test_effect_rechecks_caller_source_after_approval(client, worker, engine, policies, revoked_grant):
     conversation_id = client.post('/api/v1/conversations', json={'target_agent_id':topo.COORDINATOR}, headers=idempotent(OPS)).json()['conversation_id']
     client.post(f'/api/v1/conversations/{conversation_id}/messages', json={'text':'Fixture revoke after approval', 'target_agent_id':topo.COORDINATOR}, headers=idempotent(OPS))
     processed = worker.poll_once()
@@ -358,9 +371,9 @@ def test_handoff_rechecks_caller_source_after_approval(client, worker, engine, p
     try:
         path.write_text(json.dumps({**policy, 'grants':[g for g in policy['grants'] if g['grant_id'] != revoked_grant]}), encoding='utf-8')
         worker.resume_decided_runs()
-        handoff = client.get(f'/api/v1/approvals/{proposal_id}/handoff?revision=1', headers=as_user(OPS)).json()
-        assert handoff['status'] == 'waiting_access' and handoff['task_ref'] is None
-        assert handoff['reason'] == 'caller_source_access_missing'
+        effect = client.get(f'/api/v1/approvals/{proposal_id}/effect?revision=1', headers=as_user(OPS)).json()
+        assert effect['status'] == 'waiting_access' and effect['task_ref'] is None
+        assert effect['reason'] == 'caller_source_access_missing'
         with engine.connect() as conn:
             assert set(conn.execute(select(tasks.c.task_id).where(tasks.c.org_id == ORG)).scalars()) == before
     finally:

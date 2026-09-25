@@ -1,0 +1,9 @@
+corpora:
+  - corpus_id: stock-policy
+    description: Quy định kho và ngưỡng cảnh báo; dùng cho câu hỏi "được phép/phải làm gì" khi tồn kho bất thường
+    source:
+      connector: fixture_file
+      params: {path: fixtures/stock-policy.md}
+    strategy: full_context
+    max_tokens: 4000
+    readers: [ops-manager, reviewer]

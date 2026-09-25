@@ -26,6 +26,7 @@ DELEGABLE_ACTIONS: frozenset[Action] = frozenset(
         Action.NOTIFICATION_CREATE,
         Action.REPORT_PUBLISH,
         Action.AGENT_EXECUTE,
+        Action.TOOL_EXECUTE,
     }
 )
 

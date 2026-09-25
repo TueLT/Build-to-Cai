@@ -7,7 +7,7 @@ lại đến khi gần hết hạn. Token không được log; khi Google từ c
 vận hành biết phải cấp lại token theo runbook §8.2.
 
 Chỉ dùng stdlib: repo không thêm HTTP client mới, script và adapter hiện có gọi
-API bằng `urllib` (xem `tools/demo/run_hero_flow.py`).
+API bằng `urllib`.
 """
 
 import json

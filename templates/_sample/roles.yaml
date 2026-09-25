@@ -1,0 +1,31 @@
+roles:
+  - role_id: area-director
+    title: Giám đốc khu vực
+    responsibilities: Theo dõi chung các kho trong khu vực
+    reports_to: null
+    permissions:
+      - {action: agent.read, resource: agent:sample-orchestrator}
+
+  - role_id: ops-manager
+    title: Trưởng vận hành kho
+    responsibilities: Theo dõi tồn kho, yêu cầu phân tích, duyệt đề xuất giao việc rà soát
+    reports_to: area-director
+    # Conversation/request/notification/routine/approval của chính mình là platform rule (S2),
+    # không khai grant self ở đây. Quyền đọc corpus sinh từ `readers` trong corpora.yaml.
+    permissions:
+      - {action: agent.execute, resource: agent:sample-orchestrator}
+      - {action: agent.execute, resource: agent:stock-analyst}
+      - {action: agent.execute, resource: agent:policy-reader}
+      - {action: agent.read, resource: agent:sample-orchestrator}
+      - {action: task.read, resource: agent:sample-orchestrator}
+      - {action: source.read, resource: tool:read_metrics}
+      - {action: task.create, resource: role:reviewer}
+      - {action: notification.create, resource: role:reviewer}
+
+  - role_id: reviewer
+    title: Chuyên viên rà soát tồn kho
+    responsibilities: Kiểm tra thực tế các mặt hàng được giao rà soát
+    reports_to: ops-manager
+    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
+    permissions:
+      - {action: source.read, resource: tool:read_metrics}

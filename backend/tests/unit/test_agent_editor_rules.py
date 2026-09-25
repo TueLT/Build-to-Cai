@@ -2,13 +2,11 @@ import hashlib
 import json
 from types import SimpleNamespace
 
-import pytest
 
 from agents.registry import AgentConfig
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 from domain.canonical import canonical_json
 from harness.runtime.openai_model import OpenAIModelPort
-from task_services.agent_configuration import validate_topology
 
 
 def agent(key, role="coordinator", targets=()):
@@ -16,20 +14,8 @@ def agent(key, role="coordinator", targets=()):
         model_ref="m", instructions="Instructions", delegate_agent_ids=targets)
 
 
-@pytest.mark.parametrize("agents", [
-    {"a":agent("a", targets=("a",))},
-    {"a":agent("a", targets=("b",)), "b":agent("b", targets=("a",))},
-    {"a":agent("a", "specialist", ("b",)), "b":agent("b", "specialist")},
-    {"a":agent("a", targets=("missing",))},
-])
-def test_invalid_delegation_rejected(agents):
-    with pytest.raises(ValueError):
-        validate_topology(agents)
-
-
-def test_headline_coordinator_specialist_topology_allowed():
-    validate_topology({"h":agent("h", "specialist", ("c",)),
-        "c":agent("c", targets=("s",)), "s":agent("s", "specialist")})
+# Luật topology delegation (vòng, specialist delegate, tham chiếu lạ) nằm trong validator của
+# Template: xem CASES của `test_template_loader`; config editor lưu qua `check_template`.
 
 
 def test_old_snapshot_digest_is_preserved_with_new_editor_fields():

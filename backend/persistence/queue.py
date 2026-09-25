@@ -4,10 +4,19 @@
   `FOR UPDATE SKIP LOCKED`, partial unique index là chốt chặn cuối ở DB.
 - Intake idempotent theo (org, requester, operation, Idempotency-Key); cùng key khác digest là conflict.
 - Hủy chỉ áp dụng request `queued` và serialize với claim qua row lock.
+- Lease/attempt (B3/B5, migration 0017): mỗi lượt xử lý (claim hoặc resume) giữ lease trên request
+  gốc và worker gia hạn khi đang chạy. Lease NULL nghĩa là không worker nào giữ (request queued,
+  run đang chờ human/children hoặc đã kết thúc) nên không bao giờ bị reclaim. Mọi chuyển trạng thái
+  của lease là UPDATE có điều kiện (`attempts` của lượt, hoặc lease đã hết hạn) dưới row lock.
+- Backoff (Phase H, migration 0018): request xếp lại sau lượt lỗi, hoặc lượt resume lỗi được thử
+  lại, mang `next_attempt_at`; claim và mở lượt resume bỏ qua request chưa tới giờ. Request đầu
+  hàng đang chờ backoff vẫn chặn request sau của cùng conversation (FIFO giữ nguyên).
 """
 
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import Connection, Engine, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +25,9 @@ from persistence.outbox import append_event
 from persistence.schema import conversations, idempotency_keys, messages, turn_requests
 
 ENQUEUE_OPERATION = "conversation.message.post"
+CREATE_CONVERSATION_OPERATION = "conversation.create"
+# Giá trị Project Lead duyệt 25/09/2026 (B3); worker đọc `CAI_WORKER_LEASE_SECONDS`.
+DEFAULT_LEASE_SECONDS = 600
 
 
 class IdempotencyConflict(Exception):
@@ -43,19 +55,54 @@ class ClaimedRequest:
     message_id: str
     target_agent_id: str
     version: int
+    # Số thứ tự lượt xử lý (giá trị `attempts` sau claim); mọi thao tác lease của lượt đối chiếu số này.
+    attempt: int = 1
 
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}"
 
 
+def _after(seconds: float):
+    """Thời điểm lượt thử kế tiếp theo đồng hồ DB; 0 = nhận được ngay (NULL)."""
+    return func.now() + timedelta(seconds=seconds) if seconds > 0 else None
+
+
 class TurnQueue:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def create_conversation(self, *, org_id: str, created_by: str, target_agent_id: str) -> str:
-        conversation_id = _new_id("conv")
+    def create_conversation(
+        self,
+        *,
+        org_id: str,
+        created_by: str,
+        target_agent_id: str,
+        idempotency_key: str | None = None,
+        payload_digest: str | None = None,
+    ) -> str:
+        """Tạo conversation; có Idempotency-Key thì cùng key + payload trả lại conversation cũ (B2).
+
+        Cùng key khác payload → `IdempotencyConflict`. Key và conversation ghi cùng transaction;
+        advisory lock theo key để hai request trùng key đồng thời không cùng tạo conversation.
+        """
         with self._engine.begin() as conn:
+            if idempotency_key is not None:
+                if payload_digest is None:
+                    raise ValueError("payload_digest bắt buộc khi có idempotency_key")
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                             {"key": f"{org_id}:{created_by}:{CREATE_CONVERSATION_OPERATION}:{idempotency_key}"})
+                previous = conn.execute(select(idempotency_keys).where(
+                    idempotency_keys.c.org_id == org_id,
+                    idempotency_keys.c.requester_id == created_by,
+                    idempotency_keys.c.operation == CREATE_CONVERSATION_OPERATION,
+                    idempotency_keys.c.idempotency_key == idempotency_key,
+                )).one_or_none()
+                if previous is not None:
+                    if previous.payload_digest != payload_digest:
+                        raise IdempotencyConflict(idempotency_key)
+                    return previous.result_ref["conversation_id"]
+            conversation_id = _new_id("conv")
             conn.execute(
                 insert(conversations).values(
                     conversation_id=conversation_id,
@@ -64,6 +111,12 @@ class TurnQueue:
                     target_agent_id=target_agent_id,
                 )
             )
+            if idempotency_key is not None:
+                conn.execute(insert(idempotency_keys).values(
+                    org_id=org_id, requester_id=created_by, operation=CREATE_CONVERSATION_OPERATION,
+                    idempotency_key=idempotency_key, payload_digest=payload_digest,
+                    result_ref={"conversation_id": conversation_id},
+                ))
         return conversation_id
 
     def enqueue(
@@ -153,12 +206,20 @@ class TurnQueue:
             )
         return result
 
-    def claim_next(self, *, org_id: str | None = None) -> ClaimedRequest | None:
-        """Claim request đầu hàng của một conversation không có request active; lọc org nếu có."""
+    def claim_next(
+        self, *, org_id: str | None = None, lease_seconds: float = DEFAULT_LEASE_SECONDS
+    ) -> ClaimedRequest | None:
+        """Claim request đầu hàng của một conversation không có request active; lọc org nếu có.
+
+        Giữa các conversation: request tạo trước claim trước theo `created_seq` (đơn điệu lúc
+        insert), không theo `created_at` vì đồng hồ DB có thể lùi giữa hai connection (0016/0017).
+        Claim mở một lượt xử lý: đặt lease và tăng `attempts`.
+        """
         claim_sql = text(
             """
             SELECT r.request_id FROM turn_requests r
             WHERE r.status = 'queued'
+              AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
               AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
               AND NOT EXISTS (
                   SELECT 1 FROM turn_requests a
@@ -166,7 +227,7 @@ class TurnQueue:
               AND r.enqueue_sequence = (
                   SELECT min(q.enqueue_sequence) FROM turn_requests q
                   WHERE q.org_id = r.org_id AND q.conversation_id = r.conversation_id AND q.status = 'queued')
-            ORDER BY r.created_at, r.request_id
+            ORDER BY r.created_seq
             LIMIT 1
             FOR UPDATE SKIP LOCKED
             """
@@ -184,6 +245,9 @@ class TurnQueue:
                         claimed_at=func.now(),
                         updated_at=func.now(),
                         version=turn_requests.c.version + 1,
+                        lease_expires_at=func.now() + timedelta(seconds=lease_seconds),
+                        attempts=turn_requests.c.attempts + 1,
+                        next_attempt_at=None,
                     )
                     .returning(turn_requests)
                 ).one()
@@ -209,6 +273,142 @@ class TurnQueue:
             message_id=row.message_id,
             target_agent_id=row.target_agent_id,
             version=row.version,
+            attempt=row.attempts,
+        )
+
+    # --- Lease của lượt xử lý (B3/B5) ---
+
+    def renew_lease(self, request_id: str, attempt: int, *, lease_seconds: float) -> bool:
+        """Heartbeat: gia hạn lease của đúng lượt; False nếu lượt đã bị reclaim/kết thúc."""
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(turn_requests)
+                .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
+                       turn_requests.c.attempts == attempt, turn_requests.c.lease_expires_at.is_not(None))
+                .values(lease_expires_at=func.now() + timedelta(seconds=lease_seconds))
+                .returning(turn_requests.c.request_id)
+            ).one_or_none()
+        return row is not None
+
+    def begin_pass(self, request_id: str, *, lease_seconds: float) -> int | None:
+        """Mở lượt resume trên request active không ai giữ lease; None nếu worker khác đang giữ
+        hoặc lượt thử lại chưa tới giờ backoff (`next_attempt_at`)."""
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(turn_requests)
+                .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
+                       turn_requests.c.lease_expires_at.is_(None),
+                       (turn_requests.c.next_attempt_at.is_(None)) | (turn_requests.c.next_attempt_at <= func.now()))
+                .values(lease_expires_at=func.now() + timedelta(seconds=lease_seconds),
+                        attempts=turn_requests.c.attempts + 1, next_attempt_at=None)
+                .returning(turn_requests.c.attempts)
+            ).one_or_none()
+        return None if row is None else row.attempts
+
+    def end_pass(self, request_id: str, attempt: int, *, reset_attempts: bool = True) -> bool:
+        """Kết thúc lượt ở điểm ổn định (run chờ human/children): nhả lease, slot giữ nguyên.
+
+        `reset_attempts=False` khi lượt lỗi nhưng item còn resume được: lượt sau tính tiếp attempts.
+        """
+        values: dict[str, Any] = {"lease_expires_at": None}
+        if reset_attempts:
+            values["attempts"] = 0
+            values["next_attempt_at"] = None
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(turn_requests)
+                .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
+                       turn_requests.c.attempts == attempt)
+                .values(**values)
+                .returning(turn_requests.c.request_id)
+            ).one_or_none()
+        return row is not None
+
+    def expired_request_ids(self, *, org_id: str | None = None, limit: int = 20) -> list[str]:
+        """Request active có lease hết hạn (worker chết giữa lượt), request cũ trước."""
+        statement = (
+            select(turn_requests.c.request_id)
+            .where(turn_requests.c.status == "active", turn_requests.c.lease_expires_at.is_not(None),
+                   turn_requests.c.lease_expires_at < func.now())
+            .order_by(turn_requests.c.created_seq)
+            .limit(limit)
+        )
+        if org_id is not None:
+            statement = statement.where(turn_requests.c.org_id == org_id)
+        with self._engine.connect() as conn:
+            return list(conn.execute(statement).scalars())
+
+    @staticmethod
+    def lock_for_recovery(conn: Connection, request_id: str, *, attempt: int | None = None,
+                          expired: bool = False):
+        """Khóa request active để xử lý lượt lỗi/lease hết hạn; None nếu điều kiện không còn đúng.
+
+        `attempt`: chỉ khi vẫn là lượt đó (lượt lỗi trong tiến trình). `expired`: chỉ khi lease đã
+        hết hạn — heartbeat kịp gia hạn trước khi khóa thì không reclaim. SKIP LOCKED để hai worker
+        không cùng xử lý một request.
+        """
+        statement = (
+            select(turn_requests)
+            .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active")
+            .with_for_update(skip_locked=True)
+        )
+        if attempt is not None:
+            statement = statement.where(turn_requests.c.attempts == attempt)
+        if expired:
+            statement = statement.where(turn_requests.c.lease_expires_at.is_not(None),
+                                        turn_requests.c.lease_expires_at < func.now())
+        return conn.execute(statement).one_or_none()
+
+    @staticmethod
+    def requeue_locked(conn: Connection, request_id: str, *, retry_after_seconds: float = 0) -> None:
+        """Đưa request về `queued` ở đúng vị trí FIFO cũ (giữ enqueue_sequence/created_seq).
+
+        Lượt sau chạy lại từ đầu bằng run mới; `attempts` giữ nguyên để tính tới dead letter.
+        `retry_after_seconds` > 0: không claim lại trước `now() + retry_after_seconds` (backoff).
+        """
+        TurnQueue._set_locked(conn, request_id, status="queued", run_id=None,
+                              next_attempt_at=_after(retry_after_seconds))
+
+    @staticmethod
+    def fail_locked(conn: Connection, request_id: str, failure_code: str) -> None:
+        """Dead letter: request `failed` kèm lý do, giải phóng slot của conversation."""
+        TurnQueue._set_locked(conn, request_id, status="failed", failure_code=failure_code)
+
+    @staticmethod
+    def finish_locked(conn: Connection, request_id: str) -> None:
+        TurnQueue._set_locked(conn, request_id, status="finished")
+
+    @staticmethod
+    def release_locked(conn: Connection, request_id: str, *, reset_attempts: bool = True,
+                       retry_after_seconds: float = 0) -> None:
+        """Run gốc đang chờ hợp lệ: chỉ nhả lease, không đổi status (slot giữ nguyên).
+
+        Lượt resume lỗi (`reset_attempts=False`) được thử lại sau `retry_after_seconds` (backoff).
+        """
+        values: dict[str, Any] = {"lease_expires_at": None, "next_attempt_at": _after(retry_after_seconds)}
+        if reset_attempts:
+            values["attempts"] = 0
+        conn.execute(update(turn_requests).where(turn_requests.c.request_id == request_id).values(**values))
+
+    @staticmethod
+    def _set_locked(conn: Connection, request_id: str, *, status: str, **values: Any) -> None:
+        row = conn.execute(
+            update(turn_requests)
+            .where(turn_requests.c.request_id == request_id)
+            .values(status=status, lease_expires_at=None, updated_at=func.now(),
+                    version=turn_requests.c.version + 1, **values)
+            .returning(turn_requests)
+        ).one()
+        append_event(
+            conn,
+            org_id=row.org_id,
+            aggregate_type="request",
+            aggregate_id=row.request_id,
+            aggregate_version=row.version,
+            event_type="request.status_changed",
+            payload={"request_id": row.request_id, "conversation_id": row.conversation_id, "status": status},
+            audience={"conversation_id": row.conversation_id},
+            correlation_id=row.request_id,
         )
 
     def attach_run(self, request_id: str, run_id: str) -> None:
@@ -233,7 +433,8 @@ class TurnQueue:
                     turn_requests.c.status == frm,
                     turn_requests.c.version == expected_version,
                 )
-                .values(status=to, updated_at=func.now(), version=turn_requests.c.version + 1)
+                .values(status=to, updated_at=func.now(), version=turn_requests.c.version + 1,
+                        lease_expires_at=None)
                 .returning(turn_requests.c.conversation_id, turn_requests.c.version)
             ).one_or_none()
             if row is None:

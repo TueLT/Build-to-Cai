@@ -10,7 +10,9 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Double,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     MetaData,
@@ -45,11 +47,16 @@ RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succe
 WAIT_REASONS = ("approval", "access", "input")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
-REQUEST_STATUSES = ("queued", "active", "finished", "cancelled")
-ASSIGNMENT_STATUSES = ("pending_dispatch", "dispatched", "completed")
+# `failed`: dead letter sau khi hết lượt xử lý (B5, migration 0017), kèm `failure_code`.
+REQUEST_STATUSES = ("queued", "active", "finished", "cancelled", "failed")
+# `pending_approval`: giao việc cho người ngoài chuỗi requester/theo interaction rule chờ duyệt (S5).
+ASSIGNMENT_STATUSES = ("pending_approval", "pending_dispatch", "dispatched", "completed")
+# Người nhận assignment (Spec 009 §3): agent (child run) hoặc con người (task).
+ASSIGNEE_KINDS = ("agent", "user")
 PROPOSAL_STATUSES = tuple(status.value for status in ProposalStatus)
 DECISION_CHOICES = ("approve", "reject", "revise")
-HANDOFF_STATUSES = ("pending", "waiting_access", "succeeded", "failed")
+# Giá trị status giữ nguyên trong DB (S6); chỉ đổi tên hằng trong code.
+EFFECT_STATUSES = ("pending", "waiting_access", "succeeded", "failed")
 OUTCOME_KINDS = ("tool_request", "delegate", "human_request", "final", "failure")
 
 
@@ -59,6 +66,15 @@ def _in(column: str, values: tuple[str, ...]) -> str:
 
 def _created() -> Column:
     return Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+def _created_seq() -> Column:
+    """Thứ tự tạo đơn điệu cho list "mới nhất trước" (migration 0016).
+
+    `created_at` theo đồng hồ server DB có thể lùi giữa hai connection nên không dùng làm khóa thứ
+    tự/cursor; identity cấp lúc insert thì dòng insert sau luôn lớn hơn.
+    """
+    return Column("created_seq", BigInteger, Identity(), nullable=False)
 
 
 def _updated() -> Column:
@@ -76,7 +92,8 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
 PRINCIPAL_KINDS = ("user", "agent", "service")
 PRINCIPAL_STATUSES = ("active", "disabled")
 
-# Bundle theo org: một transaction validate toàn topology và áp dụng một agent revision.
+# Bundle theo org của config editor cũ (trước Template). Bảng giữ trong DB (0008) nhưng không còn
+# code đọc/ghi: config editor tạo Template version mới (Spec 009). Xóa bảng cần migration riêng.
 agent_config_bundles = Table(
     "agent_config_bundles", metadata,
     Column("org_id", Text, primary_key=True),
@@ -96,6 +113,29 @@ agent_config_revisions = Table(
     UniqueConstraint("org_id", "actor_id", "idempotency_key"),
 )
 
+MEMBER_AVAILABILITY = ("available", "unavailable")
+
+# Template theo org (Spec 009 §1, §9): mỗi version bất biến (migration 0011 thêm trigger chặn
+# UPDATE/DELETE); `content` là Template đã validate, `digest` là SHA-256 canonical JSON của nó.
+template_versions = Table(
+    "template_versions", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("template_id", Text, nullable=False),
+    Column("content", JSONB(), nullable=False),
+    Column("digest", Text, nullable=False),
+    Column("created_by", Text, nullable=False),
+    _created(),
+    CheckConstraint("version >= 1", name="version_positive"),
+)
+template_current = Table(
+    "template_current", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("version", Integer, nullable=False),
+    _updated(),
+    ForeignKeyConstraint(["org_id", "version"], ["template_versions.org_id", "template_versions.version"]),
+)
+
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
 principals = Table(
     "principals",
@@ -113,6 +153,41 @@ principals = Table(
     CheckConstraint(_in("kind", PRINCIPAL_KINDS), name="kind"),
     CheckConstraint(_in("status", PRINCIPAL_STATUSES), name="status"),
 )
+
+# Member profile chung cho người và agent theo version Template (Spec 009 §2, migration 0012).
+# supervisor_principal_id chỉ dùng cho agent; availability loại member khỏi routing.
+member_profiles = Table(
+    "member_profiles", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("position", Text, nullable=False),
+    Column("responsibilities", Text, nullable=False, server_default=text("''")),
+    Column("reports_to_principal_id", Text),
+    Column("supervisor_principal_id", Text),
+    Column("availability", Text, nullable=False, server_default=text("'available'")),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("availability", MEMBER_AVAILABILITY), name="availability"),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    _same_org_fk(["reports_to_principal_id"], "principals", ["principal_id"]),
+    _same_org_fk(["supervisor_principal_id"], "principals", ["principal_id"]),
+)
+
+# Người gắn vào role của Template lúc chạy; policy hiện chỉ có grant theo principal (S8).
+role_memberships = Table(
+    "role_memberships", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("role_id", Text, primary_key=True),
+    _created(),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+Index("ix_role_memberships_org_id_template_version_role_id",
+      role_memberships.c.org_id, role_memberships.c.template_version, role_memberships.c.role_id)
 
 # Execution scope đã resolve (Spec 005 §2): child bằng hoặc hẹp hơn parent.
 execution_scopes = Table(
@@ -151,6 +226,9 @@ conversations = Table(
     _version(),
     UniqueConstraint("org_id", "conversation_id"),
 )
+conversations.append_column(_created_seq())
+Index("ix_conversations_org_id_created_by_created_seq", conversations.c.org_id, conversations.c.created_by,
+      conversations.c.created_seq)
 
 messages = Table(
     "messages",
@@ -201,6 +279,13 @@ turn_requests = Table(
     _created(),
     _updated(),
     _version(),
+    # Lease/attempt của lượt xử lý (B3/B5, migration 0017): NULL = không worker nào giữ.
+    Column("lease_expires_at", TIMESTAMP(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("failure_code", Text),
+    _created_seq(),
+    # Backoff (Phase H, migration 0018): lượt thử kế tiếp không bắt đầu trước thời điểm này.
+    Column("next_attempt_at", TIMESTAMP(timezone=True)),
     UniqueConstraint("org_id", "request_id"),
     UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
     CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),
@@ -215,7 +300,11 @@ Index(
     unique=True,
     postgresql_where=text("status = 'active'"),
 )
-Index("ix_turn_requests_queued", turn_requests.c.status, turn_requests.c.created_at, postgresql_where=text("status = 'queued'"))
+# Claim FIFO giữa các conversation theo `created_seq` (0017), không theo đồng hồ DB.
+Index("ix_turn_requests_queued_created_seq", turn_requests.c.created_seq, postgresql_where=text("status = 'queued'"))
+# Reclaim request có lease hết hạn (worker chết giữa lượt).
+Index("ix_turn_requests_active_lease", turn_requests.c.lease_expires_at,
+      postgresql_where=text("status = 'active' AND lease_expires_at IS NOT NULL"))
 
 tasks = Table(
     "tasks",
@@ -239,11 +328,16 @@ tasks = Table(
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["source_task_id"], "tasks", ["task_id"]),
 )
+# Run đã giao task (human task, effect; Spec 009 §3, §10). Không FK tới `runs` vì `runs.task_id`
+# đã trỏ ngược về `tasks` (tránh vòng khóa ngoại); org của run được kiểm ở code.
+tasks.append_column(Column("source_run_id", Text))
+Index("ix_tasks_source_run_id", tasks.c.source_run_id)
 
-# List task lọc membership (requester/assignee) trong SQL kèm cursor created_at/task_id
+# List task lọc membership (requester/assignee) trong SQL kèm cursor created_seq (0016)
 # (ADR 007: "cần tối ưu query khi tăng dữ liệu"); hai index cho planner quét bitmap OR.
-Index("ix_tasks_org_id_requester_id_created_at_task_id", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_at, tasks.c.task_id)
-Index("ix_tasks_org_id_assignee_ref_created_at_task_id", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_at, tasks.c.task_id)
+tasks.append_column(_created_seq())
+Index("ix_tasks_org_id_requester_id_created_seq", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_seq)
+Index("ix_tasks_org_id_assignee_ref_created_seq", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_seq)
 
 runs = Table(
     "runs",
@@ -303,7 +397,8 @@ assignments = Table(
     Column("org_id", Text, nullable=False),
     Column("parent_run_id", Text, nullable=False),
     # Child run được tạo lúc dispatch, sau assignment; không đặt FK để ghi assignment trước.
-    Column("child_run_id", Text, nullable=False, unique=True),
+    # Human task không có child run (NULL); kết quả đi qua task của người nhận.
+    Column("child_run_id", Text, unique=True),
     Column("delegation_key", Text, nullable=False),
     Column("target_agent_id", Text, nullable=False),
     Column("objective", Text, nullable=False),
@@ -313,10 +408,16 @@ assignments = Table(
     Column("result", JSONB()),
     _created(),
     _updated(),
+    Column("assignee_kind", Text, nullable=False, server_default=text("'agent'")),
+    Column("task_id", Text, unique=True),
+    _created_seq(),
     UniqueConstraint("org_id", "parent_run_id", "delegation_key"),
     CheckConstraint(_in("status", ASSIGNMENT_STATUSES), name="status"),
+    CheckConstraint(_in("assignee_kind", ASSIGNEE_KINDS), name="assignee_kind"),
     _same_org_fk(["parent_run_id"], "runs", ["run_id"]),
+    _same_org_fk(["task_id"], "tasks", ["task_id"]),
 )
+Index("ix_assignments_parent_run_id_created_seq", assignments.c.parent_run_id, assignments.c.created_seq)
 
 runtime_outcomes = Table(
     "runtime_outcomes",
@@ -367,6 +468,8 @@ proposals = Table(
     Column("payload_ref", Text, nullable=False, unique=True),
     Column("payload", JSONB(), nullable=False),
     Column("content_digest", Text, nullable=False),
+    # Ứng viên người nhận platform giải từ role lúc đề xuất (Spec 009 §4); ngoài digest, chỉ để hiển thị.
+    Column("recipient_candidates", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
     Column("status", Text, nullable=False, server_default=text("'pending'")),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
     _created(),
@@ -389,6 +492,7 @@ decisions = Table(
     Column("choice", Text, nullable=False),
     Column("comment", Text),
     _created(),
+    _created_seq(),
     CheckConstraint(_in("choice", DECISION_CHOICES), name="choice"),
     CheckConstraint("choice <> 'revise' OR (comment IS NOT NULL AND comment <> '')", name="revise_has_comment"),
     _same_org_fk(["proposal_id", "revision"], "proposals", ["proposal_id", "revision"]),
@@ -399,7 +503,10 @@ effects = Table(
     metadata,
     Column("effect_key", Text, primary_key=True),
     Column("org_id", Text, nullable=False),
+    # Tên cột giữ nguyên (S6); code/API gọi là effect_id.
     Column("handoff_id", Text, unique=True),
+    # effect_type trong catalog của Template; 0013, row cũ backfill từ proposal.
+    Column("effect_type", Text),
     Column("proposal_id", Text),
     Column("proposal_revision", Integer),
     Column("requester_id", Text, nullable=False),
@@ -411,7 +518,7 @@ effects = Table(
     _updated(),
     _version(),
     UniqueConstraint("org_id", "effect_key"),
-    CheckConstraint(_in("status", HANDOFF_STATUSES), name="status"),
+    CheckConstraint(_in("status", EFFECT_STATUSES), name="status"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["proposal_id", "proposal_revision"], "proposals", ["proposal_id", "revision"]),
 )
@@ -480,12 +587,15 @@ routine_occurrences = Table(
     Column("status", Text, nullable=False),
     Column("request_id", Text),
     _created(),
+    _created_seq(),
     UniqueConstraint("org_id", "routine_id", "scheduled_at"),
     CheckConstraint(_in("trigger_kind", ("scheduled", "manual")), name="trigger_kind"),
     CheckConstraint("(trigger_kind = 'scheduled' AND scheduled_at IS NOT NULL) OR (trigger_kind = 'manual' AND scheduled_at IS NULL)", name="trigger_time"),
     CheckConstraint(_in("status", ("submitted", "skipped", "failed")), name="status"),
     _same_org_fk(["routine_id"], "routines", ["routine_id"]),
 )
+Index("ix_routine_occurrences_org_id_routine_id_created_seq", routine_occurrences.c.org_id,
+      routine_occurrences.c.routine_id, routine_occurrences.c.created_seq)
 
 # Outbox cùng transaction với business mutation (Spec 003 §5). delivery_seq do dispatcher gán
 # SAU khi event đã commit, nên thứ tự replay không bị lệch bởi transaction commit đảo thứ tự.
@@ -506,8 +616,9 @@ outbox_events = Table(
     Column("delivery_seq", BigInteger, unique=True),
     Column("dispatched_at", TIMESTAMP(timezone=True)),
     _created(),
+    _created_seq(),
 )
-Index("ix_outbox_events_undispatched", outbox_events.c.created_at, postgresql_where=text("delivery_seq IS NULL"))
+Index("ix_outbox_events_undispatched", outbox_events.c.created_seq, postgresql_where=text("delivery_seq IS NULL"))
 
 
 # Audit metadata append-only qua service; không có endpoint update/delete.
@@ -526,6 +637,11 @@ audit_events = Table(
     Column("policy_version", Text),
     Column("reason_code", Text),
     Column("payload_digest", Text),
+    # Audit `tool_call` (Spec 012 §4.8, migration 0019): lần gọi, connector, origin server, thời lượng.
+    Column("call_id", Text),
+    Column("connector", Text),
+    Column("target_origin", Text),
+    Column("duration_ms", Integer),
     _created(),
     Index("ix_audit_events_org_run", "org_id", "run_id"),
 )
@@ -548,30 +664,50 @@ class PgVector(UserDefinedType):
         return f"vector({self.dimension})"
 
 
-# KB thật (ADR 008 giai đoạn 1): chunk đã ingest từ Google Drive, kèm vector và provenance.
-# Ghi qua integrations.google_drive (raw SQL với cast(:v as vector)); generation cũ bị thay
-# trọn vẹn trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
+# Registry corpus theo org + Template version (Spec 009 §7, migration 0014): nguồn, chiến lược,
+# mô tả, cap. Seed và config editor ghi cùng version Template; `source` là binding connector.
+CORPUS_STRATEGIES = ("full_context", "indexed")
+corpora = Table(
+    "corpora", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
+    Column("source", JSONB(), nullable=False),
+    Column("strategy", Text, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("max_tokens", Integer),
+    Column("top_k", Integer),
+    Column("min_similarity", Double),
+    _created(),
+    CheckConstraint(_in("strategy", CORPUS_STRATEGIES), name="strategy"),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
+)
+
+# Chunk của corpus `indexed` theo (org_id, corpus_id), kèm vector và provenance (ADR 010 §7).
+# Ghi qua `knowledge.ingest` (raw SQL với cast(:v as vector)); generation cũ bị thay trọn vẹn
+# trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
 knowledge_chunks = Table(
     "knowledge_chunks", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
     Column("chunk_id", Text, primary_key=True),
-    Column("corpus_ref", Text, nullable=False),
     Column("document_id", Text, nullable=False),
     Column("source_version", Text, nullable=False),
     Column("passage_locator", Text, nullable=False),
     Column("content", Text, nullable=False),
     Column("content_hash", Text, nullable=False),
     Column("source_ref_json", JSONB(), nullable=False),
-    Column("access_ref", Text, nullable=False),
     Column("embedding", PgVector(1536), nullable=False),
     Column("embedding_config_version", Text, nullable=False),
     Column("index_generation", Text, nullable=False),
     Column("ingested_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
-    Index("ix_knowledge_chunks_corpus_generation", "corpus_ref", "index_generation"),
+    Index("ix_knowledge_chunks_org_id_corpus_id_index_generation", "org_id", "corpus_id", "index_generation"),
 )
 
 knowledge_index_current = Table(
     "knowledge_index_current", metadata,
-    Column("corpus_ref", Text, primary_key=True),
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
     Column("index_generation", Text, nullable=False),
     Column("embedding_config_version", Text, nullable=False),
     Column("dimension", Integer, nullable=False),

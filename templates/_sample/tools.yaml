@@ -1,0 +1,5 @@
+tools:
+  - tool_id: read_metrics
+    description: Số liệu tồn kho và đơn xuất theo kho, theo ngày (tổng hợp)
+    connector: fixture_file
+    params: {path: fixtures/stock-metrics.json}

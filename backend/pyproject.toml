@@ -8,10 +8,12 @@ dependencies = [
     "fastapi==0.141.1",
     "langgraph==1.2.11",
     "langgraph-checkpoint-postgres==3.1.2",
+    "mcp==2.2.0",
     "openai==3.14.1",
     "psycopg-pool==3.3.2",
     "psycopg[binary]==3.3.6",
     "pydantic==2.13.5",
+    "pyyaml==6.0.3",
     "sqlalchemy==2.0.54",
     "uvicorn==0.53.0",
 ]

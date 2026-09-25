@@ -4,7 +4,7 @@
  */
 
 import type {
-  HandoffStatus,
+  EffectStatus,
   ProposalStatus,
   RunStatus,
   TaskStatus,
@@ -85,30 +85,31 @@ export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
   superseded: 'Đã bị thay thế',
 };
 
-export const HANDOFF_STATUS_LABEL: Record<HandoffStatus, string> = {
+export const HANDOFF_STATUS_LABEL: Record<EffectStatus, string> = {
   pending: 'Đang chuyển việc',
   waiting_access: 'Chờ cấp quyền',
   succeeded: 'Đã chuyển việc',
   failed: 'Chuyển việc thất bại',
 };
 
-export const HANDOFF_STATUS_TONE: Record<HandoffStatus, StatusTone> = {
+export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   pending: 'progress',
   waiting_access: 'waiting',
   succeeded: 'done',
   failed: 'blocked',
 };
 
-/** Trạng thái request trong queue (backend: queued/active/finished/cancelled, tập cuối chưa chốt). */
+/** Trạng thái request trong queue (backend: queued/active/finished/cancelled/failed). */
 export function requestStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     queued: 'Đã xếp hàng',
     active: 'Đang xử lý',
     finished: 'Đã xử lý xong',
     cancelled: 'Đã hủy',
+    failed: 'Không hoàn tất',
   };
   return labels[status] ?? status;
 }
 
-export const TERMINAL_REQUEST_STATUSES = ['finished', 'cancelled'];
+export const TERMINAL_REQUEST_STATUSES = ['finished', 'cancelled', 'failed'];
 export const TERMINAL_RUN_STATUSES: RunStatus[] = ['succeeded', 'failed', 'cancelled'];

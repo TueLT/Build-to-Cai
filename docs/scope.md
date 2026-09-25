@@ -29,7 +29,7 @@
 
 | Khái niệm | Tóm tắt | Nguồn |
 | --- | --- | --- |
-| **Template** | Profile của một org hoặc use case. Gồm member (agent + profile theo role của con người), binding tool/nguồn, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, một cấp, thuộc một org, tái dùng bằng copy. Khai báo role, không grant cho người cụ thể. Sau lần seed đầu, DB là nguồn sự thật; có lệnh export ra file. | ADR 009 §2 |
+| **Template** | Profile của một org hoặc use case. Gồm member (agent + profile theo role của con người), binding tool/nguồn, skill (hướng dẫn quy trình bind cho agent, không cấp quyền), role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, một cấp, thuộc một org, tái dùng bằng copy. Khai báo role, không grant cho người cụ thể. Sau lần seed đầu, DB là nguồn sự thật; có lệnh export ra file. | ADR 009 §2 |
 | **Member** | Một loại profile cho con người và agent: vị trí, trách nhiệm, tuyến báo cáo, role. Agent có thêm instructions/model/tools và có người giám sát là con người. Con người không báo cáo cho agent. | ADR 009 §3 |
 | **Assignment** | Cơ chế giao việc duy nhất, hai chiều giữa con người và agent. Chờ input, phê duyệt và handoff là các loại assignment. Routing theo role: agent đề xuất người nhận, con người xác nhận. | ADR 009 §3 |
 | **Corpus + chiến lược** | Knowledge được phục vụ theo `full_context`, `indexed` hoặc `live` (làm sau), do Template chọn cho từng corpus. Quyền cấp theo corpus. Số liệu đi qua tool. | ADR 010 |
@@ -70,11 +70,11 @@ Trạng thái "Code 24/09" là kết quả kiểm code tại 41d2993.
 | F14 | Context Builder | Một phần | **Core** | Thêm member profile theo quy tắc visibility |
 | F15 | Session state | Một phần | **Core** (phần đã có) | Chưa làm compaction |
 | F16 | Persistent memory | Chưa có | Legacy | |
-| F17 | Skills có sẵn | Một phần (catalog trống) | Legacy | |
-| F18 | Skill synthesis | Chưa có | Legacy | |
+| F17 | Skills có sẵn | Một phần (catalog trống) | **Core (skill trong Template, 25/09)** | Project Lead chốt 25/09/2026: skill là một phần của Template (`skills/`), bind cho agent, pin theo Template version; xem [ADR 009 — bổ sung 25/09](decisions/009-platform-first-scope-reset.md#bổ-sung-25092026--skill-thuộc-template) |
+| F18 | Skill synthesis | Chưa có | Legacy | Vẫn legacy sau bổ sung 25/09 |
 | F19 | RAG ingestion | Một phần | **Core** | Theo ADR 010. Ingest thủ công; sửa B6; thêm `org_id` |
 | F20 | RAG retrieval | Một phần | **Core** | Chiến lược theo corpus, nhiều corpus, luật evidence |
-| F21 | Integration framework | Một phần | **Core** | Connector library + port. Thành viên team đang làm; quyết định riêng |
+| F21 | Integration framework | Một phần | **Core** | Connector library + port. Hướng đã quyết 25/09/2026: [ADR 011](decisions/011-tool-platform-and-connector-framework.md), [Spec 010](specs/010-f21-tool-catalog.md) |
 | F22 | SharePoint connector | Scaffold | Legacy | Google (ADR 008) giữ trong core |
 | F23 | Teams gateway | Chưa có | Legacy | |
 | F24 | SSO và Settings | Mock | Hoãn | Giữ login demo tới khi có SSO; Settings mock sang legacy |
@@ -96,7 +96,9 @@ Thứ tự công việc (không kèm lịch):
 1. **Tài liệu:** ADR 009/010, scope v1.0, domain model, AGENTS.md, đánh dấu superseded.
 2. **Legacy:** ✅ nhánh `legacy/full-scope` tại `0e33a68` (24/09/2026).
 3. **Cắt:** xóa các feature legacy, các màn mock, thư mục chỉ có `.gitkeep`, nội dung GSM v0 (corpus, fixture, headline, prompt, eval dataset, script demo, policy demo).
+   - Trạng thái 25/09/2026: ✅ phần backend, cấu hình, tool, eval và tài liệu demo đã gỡ trên nhánh `feat/platform-core` (Spec 009 Phase F), **chờ merge**. Màn mock FE chưa cắt: FE chỉ giữ build/test pass, chờ mockup UI (bước 6).
 4. **Core (cần spec trước):**
+   - Trạng thái 25/09/2026: ✅ [Spec 009](specs/009-platform-core.md) phase A–F đã làm trên nhánh `feat/platform-core`, **chờ merge**. Còn mở: FE chưa nối (chữ theo kịch bản và persona GSM cũ vẫn nằm trong FE), E2E Playwright chưa cập nhật theo Template mẫu.
    - Tách GSM khỏi core: handoff HR → effect/assignment tổng quát; bỏ agent ID hardcode; chữ theo kịch bản trên FE lấy từ config.
    - Định dạng và loader Template; seed và export; hai Template `_sample` và `_sample_b`.
    - Member thống nhất, sơ đồ tổ chức, người giám sát agent.
@@ -106,6 +108,8 @@ Thứ tự công việc (không kèm lịch):
 5. **Hardening:**
    - **Governance gaps** (làm trước): kiểm quyền cho config editor; kiểm quyền cho cancel/notification; đưa audit vào routine và worker; tôn trọng approval rule; `CAI_ENV` bắt buộc; route-coverage test (gọi mọi route bằng tài khoản không quyền, mong đợi 403).
    - Idempotency (B2), lease/reclaim request (B3), loop budget (B4), độ bền của worker (B5), event bị rơi (B7), effect theo revision (B8), chunk ID trùng (B6), E2E cập nhật.
+     - Trạng thái 25/09/2026: B2, B3, B4, B5, B7, B8 đã làm trên nhánh `feat/platform-core` (migration 0017, [platform core §11](implementation/platform-core.md#11-hardening-bước-5-b2-b3-b5-b7-b8)), **chờ merge**. Còn B6 và E2E.
+     - Trạng thái 25/09/2026 (Phase H): approval rule trong Template (corpus nhạy cảm, giao việc cho role), agent xin duyệt một bước, backoff giữa các lượt thử của worker đã làm trên nhánh `feat/platform-core` (migration 0018, [platform core §12](implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h)), **chờ merge**; FE chưa hiển thị loại approval mới.
    - Bỏ khỏi đợt này: CD/VPS/`.env`, performance (B12), downgrade migration.
 6. **Bề mặt và FE:** tab Tasks chung, danh bạ member, notification; sửa lỗi FE (`dev_fe` đã vào `main` qua PR #51; 11 test FE bị xóa không khôi phục). Danh sách màn chờ mockup UI.
 7. **Group conversation.**
@@ -129,13 +133,13 @@ Thứ tự công việc (không kèm lịch):
 | # | Câu hỏi | Chặn |
 | --- | --- | --- |
 | O1 | Schema file của Template | Spec bước 4 |
-| O2 | Connector library, credential theo org (hiện một bộ `CAI_GOOGLE_*` cho mỗi deployment), MCP, ghi ra hệ thống ngoài, tổng quát hóa `read_metrics` | Việc integrations, do thành viên team phụ trách |
+| O2 | **Đã quyết 25/09/2026** — [ADR 011](decisions/011-tool-platform-and-connector-framework.md): connector type là code platform, Template chỉ binding (không catalog DB); credential một bộ `env:` mỗi deployment, OBO sau SSO; MCP sau cổng platform, bắt đầu một family chỉ đọc; ghi ra ngoài qua effect; `tool.execute` trên `tool:<tool_id>`. Còn mở: D9–D13 của ADR 011, tổng quát hóa `read_metrics` | Spec M1 (sau cổng platform) |
 | O3 | Danh sách màn hình | Bước 6, chờ mockup UI |
 | O4 | Thiết kế group conversation | Bước 7 |
 | O5 | Quy tắc "owner luôn truy cập item của chính mình" để giảm số grant | Spec bước 4 (đề xuất, chưa chốt) |
 | O6 | Q01/Q07/Q09/Q10 cũ: physical fields, budget/timeout, deployment, thông số SSE | Task liên quan |
 
-Q02/Q03 cũ đã có hướng trong ADR 009 §3 và policy decisions. Q04/Q05 cũ chuyển sang giai đoạn vertical, hoặc bị thay bởi ADR 008. Q06 cũ được thay bởi O1/O3/O4. Q08 cũ: phần knowledge chốt ở ADR 010, phần memory/skill sang legacy. Q11 cũ thuộc team AI. Q12 cũ: lịch do Project Lead quản lý.
+Q02/Q03 cũ đã có hướng trong ADR 009 §3 và policy decisions. Q04/Q05 cũ chuyển sang giai đoạn vertical, hoặc bị thay bởi ADR 008. Q06 cũ được thay bởi O1/O3/O4. Q08 cũ: phần knowledge chốt ở ADR 010, phần memory và skill synthesis sang legacy; skill có sẵn thành skill trong Template (25/09/2026). Q11 cũ thuộc team AI. Q12 cũ: lịch do Project Lead quản lý.
 
 ## 8. Cách giao task
 

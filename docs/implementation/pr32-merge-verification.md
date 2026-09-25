@@ -1,5 +1,7 @@
 # Tích hợp PR #32 — 22/09/2026
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 Phạm vi: F03 task list/status, investigation task từ delegation; Google Sheets/Drive adapter và ingestion; giữ các thao tác hero flow đã có trên main.
 
 - Khôi phục RoutinePanel thật và run tree trong conversation: trạng thái, child run, phiên bản config và nút approval. Giữ giao diện mới của team.

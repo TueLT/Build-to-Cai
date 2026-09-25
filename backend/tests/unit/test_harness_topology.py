@@ -1,7 +1,9 @@
-"""Topology harness GSM tuần 1 với port giả.
+"""Topology harness (coordinator + 2 specialist) với port giả.
 
 Mọi Fake*/FIXTURE_* dưới đây là MOCK cho unit test: số trung tính, không phải
-metric/dataset/prompt đã duyệt, không chứng minh SharePoint/KB/OpenAI thật.
+metric/dataset/prompt đã duyệt, không chứng minh nguồn/KB/OpenAI thật. Catalog effect giả
+`FIXTURE_CATALOG` đóng vai Template version run đã pin (effect `assign_task`, một ứng viên).
+Luật evidence theo Template được test ở `test_evidence_rules`.
 """
 
 from dataclasses import dataclass, field
@@ -13,6 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, thread_config
+from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.coordination.orchestrator import (
     AssignmentRecord,
     Coordinator,
@@ -27,9 +30,9 @@ from harness.runtime.types import (
     DelegationRequest,
     Evidence,
     FinalOutcome,
-    HandoffPayload,
-    HandoffReceipt,
-    HandoffRequest,
+    EffectPayload,
+    EffectReceipt,
+    EffectRequest,
     HumanRequestOutcome,
     Hypothesis,
     KnowledgeQuery,
@@ -74,7 +77,7 @@ FIXTURE_METRICS_RESULT = MetricsResult(
     status="ok",
     metric_id="FIXTURE_metric_a",
     window=MetricWindow(start=date(2000, 1, 1), end=date(2000, 1, 7)),
-    region_ids=["FIXTURE_region"],
+    dimensions={"FIXTURE_dimension": ["FIXTURE_value"]},
     value=100.0,
     baseline_value=120.0,
     delta=-20.0,
@@ -111,11 +114,30 @@ FIXTURE_OBSERVATION = Observation(
 )
 
 
-def fixture_proposal(title: str = "FIXTURE handoff", observations: list[Observation] | None = None) -> ProposalDraft:
+FIXTURE_EFFECT = "assign_task"
+FIXTURE_RECIPIENT = "FIXTURE_recipient"
+
+
+class StaticEffectCatalog:
+    """EffectCatalogPort giả: coordinator được bind `assign_task` tới một ứng viên duy nhất."""
+
+    def view(self, run_id: str, agent_id: str) -> EffectCatalogView:
+        spec = EffectSpec(effect_type=FIXTURE_EFFECT, recipient_role="FIXTURE_role", payload_schema={})
+        return EffectCatalogView(
+            requester_id=FIXTURE_INITIATOR, known_effect_types=frozenset({FIXTURE_EFFECT}),
+            effects={FIXTURE_EFFECT: spec},
+            candidates={FIXTURE_EFFECT: (Candidate(FIXTURE_RECIPIENT, "FIXTURE người nhận"),)},
+        )
+
+
+FIXTURE_CATALOG = StaticEffectCatalog()
+
+
+def fixture_proposal(title: str = "FIXTURE effect", observations: list[Observation] | None = None) -> ProposalDraft:
     return ProposalDraft(
-        action="create_hr_handoff",
-        recipient_ref="FIXTURE_hr_lead",
-        payload=HandoffPayload(
+        action=FIXTURE_EFFECT,
+        recipient_ref=FIXTURE_RECIPIENT,
+        payload=EffectPayload(
             title=title,
             summary="FIXTURE summary (mock)",
             observations=[FIXTURE_OBSERVATION] if observations is None else observations,
@@ -123,7 +145,6 @@ def fixture_proposal(title: str = "FIXTURE handoff", observations: list[Observat
             limitations=["FIXTURE: chưa có evidence nhân quả"],
             requested_followup="FIXTURE follow-up",
             source_refs=[FIXTURE_METRIC_SOURCE.source_id],
-            assignee_user_id="FIXTURE_hr_lead",
         ),
     )
 
@@ -133,7 +154,7 @@ def fixture_report(observations: list[Observation] | None = None) -> Report:
         observations=[FIXTURE_OBSERVATION] if observations is None else observations,
         hypotheses=[FIXTURE_FLOOD_HYPOTHESIS],
         limitations=["FIXTURE: chưa có evidence nhân quả"],
-        recommended_action="FIXTURE: chuyển HR",
+        recommended_action="FIXTURE: giao việc rà soát",
         source_refs=[FIXTURE_METRIC_SOURCE.source_id, FIXTURE_KB_SOURCE.source_id],
     )
 
@@ -171,27 +192,28 @@ class FakeKnowledgePort:
     def __init__(self):
         self.queries: list[KnowledgeQuery] = []
 
-    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str) -> KnowledgeResult:
+    def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str,
+                          approved_corpora: frozenset[str] = frozenset()) -> KnowledgeResult:
         self.queries.append(query)
         return FIXTURE_KNOWLEDGE_RESULT
 
 
-class FakeHandoffPort:
+class FakeEffectPort:
     """Idempotent theo effect_key; có thể giả crash sau commit, trước khi graph checkpoint."""
 
     def __init__(self, crash_after_commit: bool = False):
         self.crash_after_commit = crash_after_commit
-        self.calls: list[HandoffRequest] = []
-        self.committed: dict[str, HandoffReceipt] = {}
+        self.calls: list[EffectRequest] = []
+        self.committed: dict[str, EffectReceipt] = {}
 
-    def create_hr_handoff(self, request: HandoffRequest) -> HandoffReceipt:
+    def apply(self, request: EffectRequest) -> EffectReceipt:
         self.calls.append(request)
         if request.effect_key not in self.committed:
-            self.committed[request.effect_key] = HandoffReceipt(
+            self.committed[request.effect_key] = EffectReceipt(
                 effect_key=request.effect_key,
-                handoff_id=f"FIXTURE_handoff_{len(self.committed) + 1}",
+                effect_id=f"FIXTURE_effect_{len(self.committed) + 1}",
                 status="succeeded",
-                task_ref=f"FIXTURE_hr_task_{len(self.committed) + 1}",
+                task_ref=f"FIXTURE_task_{len(self.committed) + 1}",
             )
             if self.crash_after_commit:
                 self.crash_after_commit = False
@@ -291,7 +313,7 @@ def revise_with_feedback(ctx: ModelContext):
     return HumanRequestOutcome(
         wait_reason="approval",
         report=fixture_report(),
-        proposal=fixture_proposal(title=f"FIXTURE handoff revised: {ctx.feedback}"),
+        proposal=fixture_proposal(title=f"FIXTURE effect revised: {ctx.feedback}"),
     )
 
 
@@ -303,7 +325,7 @@ def sharepoint_act(ctx: ModelContext):
                 metric_id="FIXTURE_metric_a",
                 window_start=date(2000, 1, 1),
                 window_end=date(2000, 1, 7),
-                region_ids=["FIXTURE_region"],
+                dimensions={"FIXTURE_dimension": ["FIXTURE_value"]},
             ),
         )
     return FinalOutcome(summary="FIXTURE metrics done")
@@ -323,7 +345,7 @@ class Harness:
     coordinator: Coordinator
     checkpointer: InMemorySaver
     model: FakeModel
-    handoff: FakeHandoffPort
+    effect: FakeEffectPort
     runs: FakeRunStore
     assignments: FakeAssignmentStore
     coordinator_graph: Any
@@ -333,7 +355,7 @@ class Harness:
 
 def make_harness(
     overrides: dict[tuple[str, str], Callable] | None = None,
-    handoff: FakeHandoffPort | None = None,
+    effect: FakeEffectPort | None = None,
     *,
     runs: Any = None,
     assignments: Any = None,
@@ -341,6 +363,8 @@ def make_harness(
     proposals: Any = None,
     child_scopes: Any = None,
     new_id: Callable[[str], str] | None = None,
+    effect_catalog: Any = FIXTURE_CATALOG,
+    investigate_gate: bool = False,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
@@ -354,8 +378,9 @@ def make_harness(
     } | (overrides or {})
     model = FakeModel(journal, script)
     checkpointer = checkpointer if checkpointer is not None else InMemorySaver()
-    handoff = handoff or FakeHandoffPort()
-    coordinator_graph = build_coordinator_graph(model=model, handoff=handoff, checkpointer=checkpointer)
+    effect = effect or FakeEffectPort()
+    coordinator_graph = build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
+                                                effect_catalog=effect_catalog)
     specialists = {
         SHAREPOINT: build_specialist_graph(model=model, metrics=FakeMetricsPort(), checkpointer=checkpointer),
         KB: build_specialist_graph(model=model, knowledge=FakeKnowledgePort(), checkpointer=checkpointer),
@@ -372,8 +397,9 @@ def make_harness(
         proposals=proposals,
         child_scopes=child_scopes,
         new_id=new_id or (lambda prefix: f"{prefix}_{next(counter)}"),
+        investigate_gate=investigate_gate,
     )
-    return Harness(coordinator, checkpointer, model, handoff, runs, assignments, coordinator_graph, specialists, journal)
+    return Harness(coordinator, checkpointer, model, effect, runs, assignments, coordinator_graph, specialists, journal)
 
 
 def start(h: Harness) -> RunRecord:
@@ -483,16 +509,16 @@ def test_approve_creates_effect_once_even_when_decision_repeats():
     done = h.coordinator.decide(parent.run_id, approve)
     again = h.coordinator.decide(parent.run_id, approve)
 
-    assert done.status == "succeeded" and done.output["handoff"] == "transferred"
+    assert done.status == "succeeded" and done.output["effect"] == "applied"
     assert again == done
-    assert len(h.handoff.calls) == 1 and len(h.handoff.committed) == 1
-    request = h.handoff.calls[0]
+    assert len(h.effect.calls) == 1 and len(h.effect.committed) == 1
+    request = h.effect.calls[0]
     assert request.proposal_revision == 1 and request.source_task_id == "FIXTURE_task"
     assert done.output["effect_key"] == request.effect_key
 
 
 def test_replay_after_crash_reuses_effect_key_and_commits_once():
-    h = make_harness(handoff=FakeHandoffPort(crash_after_commit=True))
+    h = make_harness(effect=FakeEffectPort(crash_after_commit=True))
     parent = run_to_approval(h)
 
     with pytest.raises(RuntimeError):
@@ -503,9 +529,9 @@ def test_replay_after_crash_reuses_effect_key_and_commits_once():
     done = h.coordinator.retry_from_checkpoint(parent.run_id)
 
     assert done.status == "succeeded"
-    assert len(h.handoff.calls) == 2
-    assert h.handoff.calls[0].effect_key == h.handoff.calls[1].effect_key
-    assert len(h.handoff.committed) == 1
+    assert len(h.effect.calls) == 2
+    assert h.effect.calls[0].effect_key == h.effect.calls[1].effect_key
+    assert len(h.effect.committed) == 1
     assert h.model.phases(COORDINATOR) == ["plan", "synthesize"]
 
 
@@ -516,11 +542,11 @@ def test_reject_ends_without_effect():
     done = h.coordinator.decide(parent.run_id, DecisionInput(choice="reject", proposal_revision=1))
 
     assert done.status == "succeeded"
-    assert done.output == {"handoff": "not_transferred", "proposal_revision": 1}
-    assert h.handoff.calls == []
+    assert done.output == {"effect": "not_applied", "reason": "rejected", "proposal_revision": 1}
+    assert h.effect.calls == []
     with pytest.raises(InvalidRunState):
         h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
-    assert h.handoff.calls == []
+    assert h.effect.calls == []
 
 
 def test_revise_creates_new_revision_and_old_approval_is_not_applied():
@@ -532,18 +558,18 @@ def test_revise_creates_new_revision_and_old_approval_is_not_applied():
     )
     assert revised.status == "waiting_human"
     assert revised.proposal["revision"] == 2
-    assert revised.proposal["payload"]["title"] == "FIXTURE handoff revised: FIXTURE sửa tiêu đề"
+    assert revised.proposal["payload"]["title"] == "FIXTURE effect revised: FIXTURE sửa tiêu đề"
     assert revised.proposal["proposal_id"] == parent.proposal["proposal_id"]
 
     with pytest.raises(StaleProposalRevision):
         h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
-    assert h.handoff.calls == []
+    assert h.effect.calls == []
 
     done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=2))
     assert done.status == "succeeded"
-    assert [c.proposal_revision for c in h.handoff.calls] == [2]
-    assert h.handoff.calls[0].payload.title.startswith("FIXTURE handoff revised")
-    assert ":r2:" in h.handoff.calls[0].effect_key
+    assert [c.proposal_revision for c in h.effect.calls] == [2]
+    assert h.effect.calls[0].payload.title.startswith("FIXTURE effect revised")
+    assert ":r2:" in h.effect.calls[0].effect_key
 
 
 def test_graph_itself_ignores_decision_for_stale_revision():
@@ -559,12 +585,16 @@ def test_graph_itself_ignores_decision_for_stale_revision():
     snapshot = h.coordinator_graph.get_state(config)
     assert snapshot.next == ("await_decision",)
     assert snapshot.interrupts[0].value["proposal"]["revision"] == 2
-    assert h.handoff.calls == []
+    assert h.effect.calls == []
 
 
 def test_specialist_has_no_path_to_dispatch_another_specialist():
     for graph in make_harness().specialist_graphs.values():
-        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent", "prepare_access", "await_access", "fail", "__end__"}
+        # Node duyệt một bước (Phase H) chỉ dừng chờ human; không có node dispatch run khác.
+        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent",
+                                                "prepare_access", "await_access", "prepare_step_approval",
+                                                "await_step_decision", "apply_step", "note_step_decision", "fail",
+                                                "__end__"}
 
     def sharepoint_wants_help(_: ModelContext):
         return DelegateOutcome(
@@ -616,7 +646,7 @@ def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():
     assert failed.status == "failed"
     assert failed.failure["code"] == "unsupported_claim"
     assert failed.proposal is None
-    assert bad.handoff.calls == []
+    assert bad.effect.calls == []
     assert bad.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]  # sửa đúng 1 lần
     repair_context = bad.model.calls[-1]
     assert "FIXTURE_unverified_weather_news" in repair_context.feedback
@@ -644,68 +674,3 @@ def test_unsupported_claim_repaired_once_then_recorded():
     assert state["proposal"]["revision"] == 1
     assert [o["statement"] for o in state["proposal"]["payload"]["observations"]] == [FIXTURE_OBSERVATION.statement]
     assert h.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]
-
-
-@pytest.mark.parametrize("status", ["no_data", "denied", "error"])
-def test_t10_missing_metrics_never_records_approval_or_handoff(status):
-    h = make_harness()
-    result = FIXTURE_METRICS_RESULT.model_copy(update={"status": status, "value": None})
-
-    class MissingMetrics:
-        def read_metrics(self, query, *, scope_ref):
-            return result
-
-    h.specialist_graphs[SHAREPOINT] = build_specialist_graph(
-        model=h.model, checkpointer=h.checkpointer, metrics=MissingMetrics()
-    )
-    h.coordinator._specialists[SHAREPOINT] = h.specialist_graphs[SHAREPOINT]
-    parent = run_to_approval(h)
-    if status == "denied":
-        # Access wait trên main giữ child chờ human, không biến deny thành kết thúc thành công.
-        assert parent.status == "waiting_children"
-        child = next(h.runs.get(a.child_run_id) for a in h.assignments.list_for_parent(parent.run_id)
-                     if a.target_agent_id == SHAREPOINT)
-        assert child.status == "waiting_human" and child.wait_reason == "access"
-        assert parent.proposal is None and not h.handoff.calls
-        return
-    assert parent.status == "succeeded"
-    assert parent.proposal is None and h.handoff.calls == []
-    assert parent.output["handoff"] == "not_transferred"
-    assert parent.output["report"]["limitations"]
-    assert not h.coordinator_graph.get_state(thread_config(parent.run_id)).interrupts
-
-
-def test_t10_no_metrics_tool_call_cannot_request_hr_approval():
-    h = make_harness({(SHAREPOINT, "act"): lambda _: FinalOutcome(summary="no metrics")})
-    parent = run_to_approval(h)
-    assert parent.status == "succeeded" and parent.proposal is None
-    assert parent.output["handoff"] == "not_transferred" and not h.handoff.calls
-
-
-def test_t10_missing_kb_is_recorded_in_payload_before_approval():
-    h = make_harness({
-        (KB, "act"): lambda _: FinalOutcome(summary="no evidence"),
-        (COORDINATOR, "synthesize"): lambda _: HumanRequestOutcome(
-            wait_reason="approval", proposal=fixture_proposal(),
-            report=fixture_report().model_copy(update={"source_refs": [FIXTURE_METRIC_SOURCE.source_id]})),
-    })
-    parent = run_to_approval(h)
-    assert parent.status == "waiting_human"
-    assert any("Thiếu evidence từ KB" in item for item in parent.proposal["payload"]["limitations"])
-    state = h.coordinator_graph.get_state(thread_config(parent.run_id)).values
-    assert any("Thiếu evidence từ KB" in item for item in state["report"]["limitations"])
-    assert not h.handoff.calls
-
-
-def test_t10_preexisting_approval_with_missing_metrics_cannot_create_effect():
-    h = make_harness()
-    parent = run_to_approval(h)
-    config = thread_config(parent.run_id)
-    # Mô phỏng checkpoint của approval cũ được tạo trước bản sửa T10.
-    children = h.coordinator_graph.get_state(config).values["child_results"]
-    for child in children.values():
-        child["metrics_results"] = []
-    h.coordinator_graph.update_state(config, {"child_results": children})
-    done = h.coordinator.decide(parent.run_id, DecisionInput(choice="approve", proposal_revision=1))
-    assert done.status == "succeeded" and done.output["handoff"] == "not_transferred"
-    assert not h.handoff.calls

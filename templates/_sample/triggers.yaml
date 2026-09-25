@@ -1,0 +1,7 @@
+triggers:
+  - trigger_id: daily-stock-review
+    kind: routine
+    schedule: "07:30"
+    timezone: Asia/Ho_Chi_Minh
+    target: sample-orchestrator
+    task_content: Rà soát tồn kho khả dụng và đơn xuất trễ của ngày hôm qua ở tất cả các kho.

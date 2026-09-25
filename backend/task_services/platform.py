@@ -1,4 +1,4 @@
-"""Service cho các route hero flow: kiểm quyền rồi mới đọc/ghi persistence.
+"""Service cho các route platform: kiểm quyền rồi mới đọc/ghi persistence.
 
 Mọi method nhận `verified_user_id` là danh tính ĐÃ được xác minh ở tầng API. Org lấy từ record
 principal, không lấy từ client. Không có method nào trả dữ liệu trước khi authorize.
@@ -16,17 +16,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, or_, select, tuple_, update
+from sqlalchemy import Engine, func, or_, select, update
 
 from domain.canonical import proposal_content_digest
+from domain.sources import source_resource_id
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
-from governance.auth.decision import Authorization
+from governance.auth.decision import ApprovalRequirement, Authorization, Decision
 from governance.auth.evaluator import PolicyEvaluator
-from governance.auth.repository import FilePolicyRepository
+from governance.ports import PolicyRepository
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
-from persistence.audit import PgAuditSink
+from persistence.audit import UNKNOWN_ORG_ID, PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
+from persistence.effect import effect_payload_of
 from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
 from persistence.queue import IdempotencyConflict, TurnQueue
 from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlreadyAnswered
@@ -36,6 +38,7 @@ from persistence.schema import (
     effects,
     messages,
     notifications,
+    principals,
     proposals,
     receipts,
     runs,
@@ -44,7 +47,11 @@ from persistence.schema import (
     turn_requests,
 )
 from runtime_config import positive_number
-from task_services.pagination import Page, decode_cursor, encode_cursor, paginate, resolve_limit
+from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, paginate, resolve_limit
+
+
+# Notification trỏ tới task: chỉ hiện/đánh dấu đọc khi viewer vẫn đọc được task đó.
+TASK_NOTIFICATION_KINDS = frozenset({"task.assigned", "task.cancelled"})
 
 
 class Denied(Exception):
@@ -53,6 +60,19 @@ class Denied(Exception):
     def __init__(self, reason_code: str) -> None:
         super().__init__(reason_code)
         self.reason_code = reason_code
+
+
+class ApprovalRequired(Denied):
+    """Policy cho phép nhưng approval rule bắt action phải được con người duyệt trước.
+
+    Caller nào có luồng duyệt cho action (ví dụ giao human task → proposal duyệt giao việc) gọi
+    `authorize(..., approval_handled=True)` và tự xử lý `decision.approval`. Caller khác không có
+    luồng duyệt nên fail closed: không thực hiện action, API trả 403 `approval_required`.
+    Approval không mở deny và không tự cấp quyền (policy decisions).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("approval_required")
 
 
 class NotFound(LookupError):
@@ -76,7 +96,7 @@ class PlatformServices:
         self,
         engine: Engine,
         *,
-        policies: FilePolicyRepository,
+        policies: PolicyRepository,
         resolver: PgContextResolver | None = None,
         queue: TurnQueue | None = None,
         approvals: PgApprovalStore | None = None,
@@ -105,11 +125,19 @@ class PlatformServices:
         try:
             org_id = self.resolver.org_of_user(verified_user_id)
         except UnknownPrincipal as exc:
+            self._audit_unknown_principal(verified_user_id, UNKNOWN_ORG_ID)
             raise Denied("principal_unknown") from exc
         context = self.resolver.resolve_viewer_context(org_id, verified_user_id)
         if context is None:
+            self._audit_unknown_principal(verified_user_id, org_id)
             raise Denied("principal_unknown")
         return context
+
+    def _audit_unknown_principal(self, verified_user_id: str, org_id: str) -> None:
+        """Danh tính không resolve được (không có/đã disable) vẫn để lại dấu audit (bước 5)."""
+        PgAuditSink(self._engine).record_denial(
+            org_id=org_id, actor_id=verified_user_id, event="authorization:identity", resource_type="principal",
+            resource_id=verified_user_id, reason_code="principal_unknown")
 
     def authorize(
         self,
@@ -118,18 +146,72 @@ class PlatformServices:
         resource_type: ResourceType,
         resource_id: str,
         payload_digest: str | None = None,
-    ) -> None:
+        *,
+        approval_handled: bool = False,
+    ) -> Decision:
+        """Đường kiểm quyền có audit duy nhất cho API, routine và worker.
+
+        Mọi decision (allow/deny) được ghi audit trước khi caller làm gì tiếp. Deny → `Denied`.
+        Allow nhưng approval rule yêu cầu duyệt → `ApprovalRequired`, trừ khi caller khai
+        `approval_handled=True` (caller có luồng duyệt và tự đọc `decision.approval`).
+        """
+        if resource_type is ResourceType.SOURCE:
+            # Evidence tool connector có source_id theo lần gọi; quyền nằm trên nguồn của tool (Spec 012).
+            resource_id = source_resource_id(resource_id)
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
-        if decision.authorization is not Authorization.ALLOW:
-            raise Denied(decision.reason_code.value)
+        return self._enforce(decision, approval_handled=approval_handled)
 
     @staticmethod
-    def _require_member(is_member: bool, reason: str) -> None:
-        """Membership không thay policy: cả hai đều phải pass."""
+    def _enforce(decision: Decision, *, approval_handled: bool) -> Decision:
+        if decision.authorization is not Authorization.ALLOW:
+            raise Denied(decision.reason_code.value)
+        if decision.approval is ApprovalRequirement.REQUIRED and not approval_handled:
+            raise ApprovalRequired()
+        return decision
+
+    def authorize_any(
+        self,
+        context: ExecutionContext,
+        action: Action,
+        resource_type: ResourceType,
+        resource_ids: list[str],
+    ) -> Decision:
+        """Allow khi một trong các resource (theo thứ tự) được phép; chỉ audit decision cuối cùng.
+
+        Dùng khi cùng một item có nhiều quy ước resource hợp lệ (ví dụ task: grant theo assignee
+        hoặc owner rule của requester) để không ghi audit deny giả cho lần thử đầu. Approval rule
+        áp như `authorize` (không có luồng duyệt cho đọc → `ApprovalRequired`).
+        """
+        evaluator = self._evaluator(context.org_id)
+        for index, resource_id in enumerate(resource_ids):
+            resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
+            decision = evaluator.authorize(context, action, resource)
+            if decision.authorization is Authorization.ALLOW or index == len(resource_ids) - 1:
+                PgAuditSink(self._engine).record_authorization(context, action, resource, decision, None)
+                return self._enforce(decision, approval_handled=False)
+        raise Denied("resource_invalid")  # danh sách resource rỗng: fail closed
+
+    def _require_member(self, context: ExecutionContext, is_member: bool, reason: str, *,
+                        resource_type: str, resource_id: str, audit: bool = True) -> None:
+        """Membership không thay policy: cả hai đều phải pass. Deny membership được audit (bước 5).
+
+        `audit=False` chỉ cho bộ lọc nội bộ (stream lọc event theo conversation), nơi viewer không
+        truy cập record mà chỉ không thuộc audience.
+        """
         if not is_member:
+            if audit:
+                self.audit_membership_denial(context, reason, resource_type=resource_type, resource_id=resource_id)
             raise Denied(reason)
+
+    def audit_membership_denial(self, context: ExecutionContext, reason: str, *, resource_type: str,
+                                resource_id: str) -> None:
+        """Audit deny ở tầng membership (không phải chủ/thành viên record): chỉ ID + lý do."""
+        PgAuditSink(self._engine).record_denial(
+            org_id=context.org_id, actor_id=context.initiator_user_id, event="authorization:membership",
+            resource_type=resource_type, resource_id=resource_id, reason_code=reason,
+            run_id=context.run_id, agent_id=context.actor_agent_id)
 
     # --- Conversations và message ---
 
@@ -151,15 +233,12 @@ class PlatformServices:
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
         limit = resolve_limit(limit)
-        key = decode_cursor(self.CONVERSATION_CURSOR, cursor)
-        if key:
-            statement = statement.where(
-                tuple_(conversations.c.created_at, conversations.c.conversation_id)
-                < (datetime.fromisoformat(key["created_at"]), key["conversation_id"])
-            )
-        statement = statement.order_by(
-            conversations.c.created_at.desc(), conversations.c.conversation_id.desc()
-        )
+        boundary = self._sequence_boundary(self.CONVERSATION_CURSOR, cursor)
+        if boundary is not None:
+            statement = statement.where(conversations.c.created_seq < boundary)
+        # Thứ tự theo `created_seq` (đơn điệu lúc insert), không theo `created_at`: đồng hồ DB có
+        # thể lùi giữa hai connection nên "mới nhất trước" theo timestamp có lúc đảo (0016).
+        statement = statement.order_by(conversations.c.created_seq.desc())
         if limit is not None:
             statement = statement.limit(limit + 1)  # đọc dư 1 dòng để biết còn trang sau
         with self._engine.connect() as conn:
@@ -168,11 +247,19 @@ class PlatformServices:
             rows,
             limit=limit,
             kind=self.CONVERSATION_CURSOR,
-            key_of=lambda row: {
-                "created_at": row["created_at"].isoformat(),
-                "conversation_id": row["conversation_id"],
-            },
+            key_of=lambda row: {"created_seq": row["created_seq"]},
         )
+
+    @staticmethod
+    def _sequence_boundary(kind: str, cursor: str | None) -> int | None:
+        """Cursor của list theo `created_seq`; cursor cũ (theo created_at) hoặc sai kiểu → 422."""
+        key = decode_cursor(kind, cursor)
+        if not key:
+            return None
+        value = key.get("created_seq")
+        if set(key) != {"created_seq"} or isinstance(value, bool) or not isinstance(value, int):
+            raise InvalidCursor(kind)
+        return value
 
     def list_messages(
         self,
@@ -217,14 +304,28 @@ class PlatformServices:
             key_of=lambda row: {"sequence": row["sequence"]},
         )
 
-    def create_conversation(self, verified_user_id: str, *, target_agent_id: str) -> dict[str, Any]:
+    def create_conversation(
+        self, verified_user_id: str, *, target_agent_id: str, idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        """Tạo conversation; Idempotency-Key cùng payload trả lại conversation cũ, khác payload → 409 (B2).
+
+        Quyền được kiểm lại cả khi replay (Spec 004 §1): mất quyền thì không nhận lại receipt cũ.
+        """
         context = self.viewer(verified_user_id)
         # Mở conversation với agent nào thì cần quyền chạy agent đó; `conversation.create` trong
         # registry gắn với resource conversation cụ thể nên chưa dùng được lúc chưa có conversation (T04).
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
-        conversation_id = self.queue.create_conversation(
-            org_id=context.org_id, created_by=verified_user_id, target_agent_id=target_agent_id
-        )
+        digest = None
+        if idempotency_key is not None:
+            digest = proposal_content_digest(action="conversation.create", recipient_ref=target_agent_id,
+                                             canonical_payload={"target_agent_id": target_agent_id})
+        try:
+            conversation_id = self.queue.create_conversation(
+                org_id=context.org_id, created_by=verified_user_id, target_agent_id=target_agent_id,
+                idempotency_key=idempotency_key, payload_digest=digest,
+            )
+        except IdempotencyConflict as exc:
+            raise Conflict("idempotency_key đã dùng với payload khác") from exc
         return self._row(conversations, conversations.c.conversation_id == conversation_id)
 
     def post_message(
@@ -232,7 +333,8 @@ class PlatformServices:
     ) -> Enqueued:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
-        self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
+                             resource_type="conversation", resource_id=conversation_id)
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
@@ -261,7 +363,7 @@ class PlatformServices:
             context = self.viewer(verified_user_id)
             if context.org_id != org_id:
                 return False
-            self._read_conversation(context, verified_user_id, conversation_id)
+            self._read_conversation(context, verified_user_id, conversation_id, audit_membership=False)
         except (NotFound, Denied):
             return False
         return True
@@ -310,7 +412,8 @@ class PlatformServices:
     def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
-        self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
+                             resource_type="conversation", resource_id=conversation_id)
         self.authorize(context, Action.REQUEST_READ, ResourceType.REQUEST, verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
@@ -323,7 +426,14 @@ class PlatformServices:
     def cancel_request(self, verified_user_id: str, *, request_id: str, expected_version: int) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
-        self._require_member(request["requester_id"] == verified_user_id, "request_not_owner")
+        self._require_member(context, request["requester_id"] == verified_user_id, "request_not_owner",
+                             resource_type="request", resource_id=request_id)
+        # Hủy là effect: bind đúng request + version được hủy (Spec 005 §3). Owner rule (S2) cho
+        # requester `request.cancel` trên chính mình; người khác đã bị chặn ở membership.
+        digest = proposal_content_digest(action="request.cancel", recipient_ref=request_id,
+                                         canonical_payload={"expected_version": expected_version})
+        self.authorize(context, Action.REQUEST_CANCEL, ResourceType.REQUEST, request["requester_id"],
+                       payload_digest=digest)
         if not self.queue.cancel(
             org_id=context.org_id, request_id=request_id, expected_version=expected_version
         ):
@@ -341,10 +451,13 @@ class PlatformServices:
         elif run["task_id"]:
             self._read_task(context, verified_user_id, run["task_id"])
         else:
-            self._require_member(run["initiator_id"] == verified_user_id, "run_not_owner")
+            self._require_member(context, run["initiator_id"] == verified_user_id, "run_not_owner",
+                                 resource_type="run", resource_id=run_id)
         with self._engine.connect() as conn:
             children = conn.execute(
-                select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id)
+                # Human task không có child run; task của người nhận đọc qua /tasks (source_run_id).
+                select(assignments.c.child_run_id).where(assignments.c.parent_run_id == run_id,
+                                                         assignments.c.child_run_id.is_not(None))
             ).scalars()
             run["child_refs"] = list(children)
             bundle = conn.execute(select(run_config_snapshots.c.snapshot).where(
@@ -372,7 +485,8 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
         # Người được hỏi là người khởi tạo run; quyền đọc conversation không kéo theo quyền trả lời.
-        self._require_member(run["initiator_id"] == verified_user_id, "run_not_initiator")
+        self._require_member(context, run["initiator_id"] == verified_user_id, "run_not_initiator",
+                             resource_type="run", resource_id=run_id)
         # Reply là effect nên phải bind với đúng nội dung được ghi (Spec 005 §3).
         digest = proposal_content_digest(
             action="run.reply",
@@ -445,8 +559,7 @@ class PlatformServices:
         """
         context = self.viewer(verified_user_id)
         page_limit = resolve_limit(limit)
-        key = decode_cursor(self.TASK_CURSOR, cursor)
-        boundary = (datetime.fromisoformat(key["created_at"]), key["task_id"]) if key else None
+        boundary = self._sequence_boundary(self.TASK_CURSOR, cursor)
 
         items: list[dict[str, Any]] = []
         has_more = False
@@ -460,15 +573,14 @@ class PlatformServices:
                 ),
             )
             if boundary is not None:
-                statement = statement.where(tuple_(tasks.c.created_at, tasks.c.task_id) < boundary)
-            statement = statement.order_by(
-                tasks.c.created_at.desc(), tasks.c.task_id.desc()
-            ).limit(requested)
+                statement = statement.where(tasks.c.created_seq < boundary)
+            # Mới nhất trước theo `created_seq` (đơn điệu), không theo đồng hồ DB (0016).
+            statement = statement.order_by(tasks.c.created_seq.desc()).limit(requested)
             with self._engine.connect() as conn:
-                rows = conn.execute(statement).all()
+                rows = conn.execute(self._with_assignee_kind(statement)).all()
             if not rows:
                 break
-            boundary = (rows[-1].created_at, rows[-1].task_id)
+            boundary = rows[-1].created_seq
             for row in rows:
                 if len(items) >= page_limit:
                     # Row này chưa thẩm định; trang sau xét tiếp từ cursor mới.
@@ -479,24 +591,40 @@ class PlatformServices:
             # Chunk đầy nghĩa là có thể còn dòng sau; chunk thiếu là đã cạn dữ liệu.
             has_more = has_more or len(rows) == requested
         next_cursor = (
-            encode_cursor(
-                self.TASK_CURSOR,
-                {"created_at": items[-1]["created_at"].isoformat(), "task_id": items[-1]["task_id"]},
-            )
+            encode_cursor(self.TASK_CURSOR, {"created_seq": items[-1]["created_seq"]})
             if has_more and items
             else None
         )
         return Page(items=items, next_cursor=next_cursor)
+
+    @staticmethod
+    def _task_read_resources(verified_user_id: str, requester_id: str, assignee_ref: str) -> list[str]:
+        """Resource `task.read` hợp lệ cho viewer (quy ước resource_id = người, S2).
+
+        Grant theo assignee (role hoặc owner rule) luôn được xét; requester của task cũng là owner để đọc
+        (owner rule mở rộng Spec 009 phase E) nên xét thêm grant owner trên chính requester.
+        """
+        resources = [assignee_ref]
+        if verified_user_id == requester_id and requester_id != assignee_ref:
+            resources.append(requester_id)
+        return resources
+
+    @staticmethod
+    def _with_assignee_kind(statement):
+        """Thêm `assignee_kind` (kind của principal nhận task) cho task view (Spec 009 §10)."""
+        return statement.add_columns(principals.c.kind.label("assignee_kind")).outerjoin(
+            principals, (principals.c.org_id == tasks.c.org_id) & (principals.c.principal_id == tasks.c.assignee_ref))
 
     def _task_visible(self, context: ExecutionContext, verified_user_id: str, row: Any) -> bool:
         """Chuỗi kiểm tra của `_read_task` áp lên row đã fetch, dạng boolean cho list."""
         if verified_user_id not in {row.requester_id, row.assignee_ref}:
             return False
         try:
-            self.authorize(context, Action.TASK_READ, ResourceType.TASK, row.assignee_ref)
+            self.authorize_any(context, Action.TASK_READ, ResourceType.TASK,
+                               self._task_read_resources(verified_user_id, row.requester_id, row.assignee_ref))
         except Denied:
             return False
-        payload = (row.result_payload or {}).get("handoff_payload")
+        payload = effect_payload_of(row.result_payload)
         if payload:
             # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
             source_ids = set(payload.get("source_refs", []))
@@ -510,12 +638,19 @@ class PlatformServices:
         return True
 
     def _read_task(self, context: ExecutionContext, verified_user_id: str, task_id: str) -> dict[str, Any]:
-        task = self._row(tasks, tasks.c.task_id == task_id, org_id=context.org_id)
+        with self._engine.connect() as conn:
+            row = conn.execute(self._with_assignee_kind(select(tasks).where(
+                tasks.c.task_id == task_id, tasks.c.org_id == context.org_id))).one_or_none()
+        if row is None:
+            raise NotFound(task_id)
+        task = dict(row._mapping)
         self._require_member(
-            verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member"
+            context, verified_user_id in {task["requester_id"], task["assignee_ref"]}, "task_not_member",
+            resource_type="task", resource_id=task_id,
         )
-        self.authorize(context, Action.TASK_READ, ResourceType.TASK, task["assignee_ref"])
-        payload = (task.get("result_payload") or {}).get("handoff_payload")
+        self.authorize_any(context, Action.TASK_READ, ResourceType.TASK,
+                           self._task_read_resources(verified_user_id, task["requester_id"], task["assignee_ref"]))
+        payload = effect_payload_of(task.get("result_payload"))
         if payload:
             # Title/summary cũng suy ra từ nguồn: task.read không thay thế source.read.
             source_ids = set(payload.get("source_refs", []))
@@ -525,14 +660,15 @@ class PlatformServices:
                 self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         return task
 
-    # --- Approval và handoff ---
+    # --- Approval và effect ---
 
     def get_approval(self, verified_user_id: str, *, proposal_id: str, revision: int | None = None) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
         proposal = self._latest_proposal(context.org_id, proposal_id, revision)
         run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
         self._require_member(
-            verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member"
+            context, verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member",
+            resource_type="approval", resource_id=proposal_id,
         )
         self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
         payload = proposal.get("payload") or {}
@@ -541,7 +677,7 @@ class PlatformServices:
             source_ids.update(item.get("source_refs", []))
         for source_id in source_ids:
             self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
-        effect = self._effect_for(context.org_id, proposal_id)
+        effect = self._effect_for(context.org_id, proposal_id, proposal["revision"])
         proposal["effect_ref"] = effect["effect_key"] if effect else None
         return proposal
 
@@ -560,7 +696,8 @@ class PlatformServices:
         if proposal is None:
             raise NotFound(proposal_id)
         # Có grant decide vẫn chưa đủ: phải đúng approver của proposal này (Spec 005 §4).
-        self._require_member(proposal.approver_ref == verified_user_id, "actor_not_approver")
+        self._require_member(context, proposal.approver_ref == verified_user_id, "actor_not_approver",
+                             resource_type="approval", resource_id=proposal_id)
         # Decision là effect: bind với đúng nội dung proposal đang duyệt (Spec 005 §3).
         self.authorize(
             context,
@@ -585,15 +722,16 @@ class PlatformServices:
             "status": updated.status.value,
         }
 
-    def get_handoff(self, verified_user_id: str, *, proposal_id: str, revision: int) -> dict[str, Any]:
+    def get_effect(self, verified_user_id: str, *, proposal_id: str, revision: int) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
         proposal = self._latest_proposal(context.org_id, proposal_id, revision)
         run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
-        # Requester đọc được trạng thái handoff mà không cần quyền notification của HR (Spec 004 §3).
+        # Requester đọc được trạng thái effect mà không cần quyền notification của người nhận (Spec 004 §3).
         self._require_member(
-            verified_user_id in {run["initiator_id"], proposal["approver_ref"]}, "handoff_not_member"
+            context, verified_user_id in {run["initiator_id"], proposal["approver_ref"]}, "effect_not_member",
+            resource_type="effect", resource_id=proposal_id,
         )
-        self.authorize(context, Action.HANDOFF_READ, ResourceType.HANDOFF, run["initiator_id"])
+        self.authorize(context, Action.EFFECT_READ, ResourceType.EFFECT, run["initiator_id"])
         with self._engine.connect() as conn:
             row = conn.execute(
                 select(effects).where(
@@ -608,7 +746,8 @@ class PlatformServices:
                 select(receipts).where(receipts.c.effect_key == row.effect_key)
             ).one_or_none()
         return {
-            "handoff_id": row.handoff_id,
+            "effect_id": row.handoff_id,  # cột DB giữ tên cũ (S6)
+            "effect_type": row.effect_type,
             "proposal_id": proposal_id,
             "proposal_revision": revision,
             "status": row.status,
@@ -622,6 +761,9 @@ class PlatformServices:
 
     def list_notifications(self, verified_user_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
+        # Inbox của chính viewer (recipient resolve từ identity); grant `notification.read` trên
+        # resource = viewer (owner rule S2) vẫn phải có, như conversation/request.
+        self.authorize(context, Action.NOTIFICATION_READ, ResourceType.NOTIFICATION, verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
                 select(notifications)
@@ -633,7 +775,7 @@ class PlatformServices:
             ).all()
         visible = []
         for row in rows:
-            if row.kind == "task.assigned":
+            if row.kind in TASK_NOTIFICATION_KINDS:
                 try:
                     self._read_task(context, verified_user_id, row.target_ref)
                 except (Denied, NotFound):
@@ -645,8 +787,16 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         notification = self._row(notifications, notifications.c.notification_id == notification_id, org_id=context.org_id)
         if notification["recipient_id"] != verified_user_id:
+            # Che sự tồn tại notification của người khác (404) nhưng vẫn audit deny membership.
+            self.audit_membership_denial(context, "notification_not_recipient", resource_type="notification",
+                                         resource_id=notification_id)
             raise NotFound(notification_id)
-        if notification["kind"] == "task.assigned":
+        # Đánh dấu đã đọc là effect nhỏ: bind đúng notification (Spec 005 §3).
+        digest = proposal_content_digest(action="notification.mark_read", recipient_ref=notification_id,
+                                         canonical_payload={"notification_id": notification_id})
+        self.authorize(context, Action.NOTIFICATION_MARK_READ, ResourceType.NOTIFICATION,
+                       notification["recipient_id"], payload_digest=digest)
+        if notification["kind"] in TASK_NOTIFICATION_KINDS:
             self._read_task(context, verified_user_id, notification["target_ref"])
         with self._engine.begin() as conn:
             row = conn.execute(
@@ -714,11 +864,13 @@ class PlatformServices:
         return self._row(conversations, conversations.c.conversation_id == conversation_id, org_id=org_id)
 
     def _read_conversation(
-        self, context: ExecutionContext, verified_user_id: str, conversation_id: str
+        self, context: ExecutionContext, verified_user_id: str, conversation_id: str, *,
+        audit_membership: bool = True,
     ) -> dict[str, Any]:
         """Hai tầng kiểm cho đọc history: thành viên của record + grant `conversation.read`."""
         conversation = self._conversation(context.org_id, conversation_id)
-        self._require_member(conversation["created_by"] == verified_user_id, "conversation_not_member")
+        self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
+                             resource_type="conversation", resource_id=conversation_id, audit=audit_membership)
         self.authorize(
             context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, conversation["created_by"]
         )
@@ -746,11 +898,13 @@ class PlatformServices:
             raise NotFound(proposal_id)
         return dict(row._mapping)
 
-    def _effect_for(self, org_id: str, proposal_id: str) -> dict[str, Any] | None:
+    def _effect_for(self, org_id: str, proposal_id: str, revision: int) -> dict[str, Any] | None:
+        """Effect của đúng proposal + revision (B8): effect của revision cũ không gắn sang revision mới."""
         with self._engine.connect() as conn:
             row = conn.execute(
-                select(effects).where(effects.c.org_id == org_id, effects.c.proposal_id == proposal_id)
-            ).first()
+                select(effects).where(effects.c.org_id == org_id, effects.c.proposal_id == proposal_id,
+                                      effects.c.proposal_revision == revision)
+            ).one_or_none()
         return dict(row._mapping) if row else None
 
 

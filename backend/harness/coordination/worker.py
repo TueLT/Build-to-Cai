@@ -2,29 +2,68 @@
 
 Worker là nơi duy nhất chạy execution; API chỉ ghi intent bền (request, decision). Mỗi vòng
 đều resolve lại context và kiểm quyền hiện hành, vì quyền có thể đã đổi sau khi request xếp hàng.
+
+**Lượt xử lý, lease và attempt (B3/B5).** Mỗi lượt (claim request mới, hoặc resume sau decision,
+reply, kết quả human task) giữ lease trên request gốc và gia hạn bằng heartbeat khi đang chạy. Lượt
+tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) thì nhả lease và đặt lại attempts.
+
+- Lượt lỗi trong tiến trình hoặc worker chết (lease hết hạn) được xử lý như nhau (`_recover_locked`):
+  run gốc đã kết thúc → kết thúc request; run gốc đang chờ hợp lệ (cây run không còn run
+  `queued`/`running`) → **không reclaim**, chỉ nhả lease (lượt lỗi thì giữ attempts để resume lại);
+  còn lại → đóng các run dở (`worker_interrupted`) và đưa request về `queued` ở đúng vị trí FIFO cũ,
+  lượt sau chạy lại bằng run mới.
+- Hết `max_attempts` lượt liên tiếp → dead letter: request và run `failed` (`attempts_exhausted`),
+  audit, notification cho requester, slot conversation được giải phóng.
+- Proposal hết hạn (`CAI_APPROVAL_TTL_HOURS`): run chờ duyệt không chờ mãi — `expire_approvals` đóng cả
+  cây run (`approval_expired`, effect/bước không được áp dụng), giải phóng slot request/conversation và
+  báo requester bằng notification `request.failed`. Decision trên proposal hết hạn vẫn 409 ở API.
+- Backoff (Phase H): lượt thử kế tiếp của request (xếp lại hoặc resume lỗi) không bắt đầu trước
+  `retry_backoff[attempts - 1]` giây (lấy phần tử cuối khi vượt danh sách); queue bỏ qua request
+  chưa tới giờ, FIFO trong conversation giữ nguyên.
 """
 
+import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import Engine, and_, select, update
+from sqlalchemy import Connection, Engine, and_, func, insert, select, text, update
 
 from governance.auth.actions import Action, ResourceType
-from governance.auth.context import ResourceRef
-from governance.auth.decision import ApprovalRequirement, Authorization
-from governance.auth.evaluator import PolicyEvaluator
-from governance.auth.repository import FilePolicyRepository
+from governance.auth.repository import PolicyNotFound
+from governance.ports import PolicyRepository
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
-from harness.runtime.types import DecisionInput
+from harness.runtime.messages import platform_message
+from harness.runtime.types import ChildResult, DecisionInput, HumanTaskResult
+from persistence.audit import append_audit
+from persistence.human_tasks import TERMINAL_TASK_STATUSES, human_result_of
 from persistence.identity import PgContextResolver
-from persistence.queue import ClaimedRequest, TurnQueue
+from persistence.notifications import next_notification_sequence
+from persistence.outbox import append_event
+from persistence.queue import DEFAULT_LEASE_SECONDS, ClaimedRequest, TurnQueue
 from persistence.run_configs import MissingRunConfiguration
 from persistence.harness_stores import PgRunStore
-from persistence.schema import decisions, messages, proposals, runs, run_replies, routine_occurrences, routines
+from persistence.schema import (
+    assignments, decisions, messages, notifications, proposals, runs, run_replies, routine_occurrences,
+    routines, tasks, turn_requests,
+)
 from domain.canonical import proposal_content_digest
 from task_services.platform import Denied, PlatformServices
 
 CoordinatorFactory = Callable[[str], Coordinator]
+logger = logging.getLogger("cai.worker")
+
+# Giá trị Project Lead duyệt 25/09/2026 (B5); runner đọc `CAI_WORKER_MAX_ATTEMPTS`.
+DEFAULT_MAX_ATTEMPTS = 3
+# Backoff giữa các lượt thử (Project Lead duyệt 25/09/2026); runner đọc `CAI_WORKER_RETRY_BACKOFF_SECONDS`.
+DEFAULT_RETRY_BACKOFF_SECONDS: tuple[float, ...] = (30, 120, 480)
+TERMINAL_RUN_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+WAITING_RUN_STATUSES = frozenset({"waiting_human", "waiting_children"})
+IN_FLIGHT_RUN_STATUSES = frozenset({"queued", "running"})
+ATTEMPTS_EXHAUSTED = "attempts_exhausted"
+WORKER_INTERRUPTED = "worker_interrupted"
+APPROVAL_EXPIRED = "approval_expired"
 
 
 @dataclass(frozen=True)
@@ -32,6 +71,43 @@ class Processed:
     request_id: str
     run_id: str | None
     status: str
+    # Lý do khi request kết thúc mà không chạy (ví dụ `template_not_configured`).
+    reason: str | None = None
+
+
+class LeaseHeartbeat:
+    """Gia hạn lease của một lượt trong thread nền cho tới khi lượt kết thúc.
+
+    Lỗi DB khi gia hạn chỉ log rồi thử ở nhịp sau; gia hạn trả False (lượt đã bị reclaim) thì dừng.
+    """
+
+    def __init__(self, renew: Callable[[], bool], interval_seconds: float, *, label: str) -> None:
+        self._renew = renew
+        self._interval = interval_seconds
+        self._label = label
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.lost = False
+
+    def __enter__(self) -> "LeaseHeartbeat":
+        self._thread = threading.Thread(target=self._loop, name="cai-lease-heartbeat", daemon=True)
+        self._thread.start()
+        return self
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self._interval):
+            try:
+                if not self._renew():
+                    self.lost = True
+                    logger.warning("mất lease của %s (đã bị reclaim hoặc kết thúc)", self._label)
+                    return
+            except Exception:  # lỗi tạm thời của DB: thử lại ở nhịp sau
+                logger.exception("gia hạn lease của %s lỗi", self._label)
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
 
 
 class Worker:
@@ -40,11 +116,18 @@ class Worker:
         engine: Engine,
         *,
         services: PlatformServices,
-        policies: FilePolicyRepository,
+        policies: PolicyRepository,
         coordinator_for_agent: CoordinatorFactory,
         coordinator_for_run: CoordinatorFactory | None = None,
         org_id: str | None = None,
+        lease_seconds: float = DEFAULT_LEASE_SECONDS,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+        retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS,
     ) -> None:
+        if lease_seconds <= 0 or max_attempts < 1:
+            raise ValueError("lease_seconds phải dương và max_attempts >= 1")
+        if not retry_backoff_seconds or any(value < 0 for value in retry_backoff_seconds):
+            raise ValueError("retry_backoff_seconds phải có ít nhất một giá trị không âm")
         self._engine = engine
         self._services = services
         self._policies = policies
@@ -53,36 +136,318 @@ class Worker:
         self._org_id = org_id
         self._queue: TurnQueue = services.queue
         self._resolver: PgContextResolver = services.resolver
+        self._lease_seconds = lease_seconds
+        self._max_attempts = max_attempts
+        self._retry_backoff = tuple(retry_backoff_seconds)
+        # Gia hạn 3 lần mỗi chu kỳ lease: lỡ một nhịp (DB chậm) vẫn còn biên trước khi hết hạn.
+        self._heartbeat_seconds = lease_seconds / 3
 
     # --- Vòng lặp chính ---
 
     def poll_once(self) -> Processed | None:
-        """Claim một request và chạy tới điểm dừng đầu tiên (kết thúc hoặc chờ human)."""
-        claimed = self._queue.claim_next(org_id=self._org_id)
+        """Claim một request và chạy tới điểm dừng đầu tiên (kết thúc hoặc chờ human).
+
+        Lỗi của lượt không lan ra ngoài: request được xếp lại hoặc dead letter (`_pass_failed`).
+        """
+        claimed = self._queue.claim_next(org_id=self._org_id, lease_seconds=self._lease_seconds)
         if claimed is None:
             return None
-        return self._process(claimed)
+        try:
+            with self._heartbeat(claimed.request_id, claimed.attempt):
+                processed = self._process(claimed)
+        except Exception:
+            logger.exception("request %s lỗi ở lượt %s", claimed.request_id, claimed.attempt)
+            return self._pass_failed(claimed.request_id, claimed.attempt)
+        self._queue.end_pass(claimed.request_id, claimed.attempt)
+        return processed
+
+    def reclaim_expired(self) -> list[Processed]:
+        """Xử lý request có lease hết hạn (worker chết giữa lượt); lỗi của một item không chặn item khác."""
+        results = []
+        for request_id in self._queue.expired_request_ids(org_id=self._org_id):
+            try:
+                with self._engine.begin() as conn:
+                    row = TurnQueue.lock_for_recovery(conn, request_id, expired=True)
+                    if row is None:
+                        continue  # heartbeat kịp gia hạn, hoặc worker khác đang xử lý
+                    results.append(self._recover_locked(conn, row, crashed=True))
+            except Exception:
+                logger.exception("reclaim request %s lỗi; thử lại ở lượt sau", request_id)
+        return results
+
+    # --- Lượt xử lý: lease, lỗi, dead letter ---
+
+    def _heartbeat(self, request_id: str, attempt: int) -> LeaseHeartbeat:
+        return LeaseHeartbeat(
+            lambda: self._queue.renew_lease(request_id, attempt, lease_seconds=self._lease_seconds),
+            self._heartbeat_seconds, label=f"request {request_id} lượt {attempt}")
+
+    def _in_pass(self, run_id: str, work: Callable[[], Processed | None]) -> Processed | None:
+        """Chạy một lượt resume dưới lease của request gốc; None nếu worker khác đang giữ lượt."""
+        request_id = self._root_request_id(run_id)
+        if request_id is None:
+            # Run không thuộc request (không có slot/lease): lỗi chỉ log, không chặn item khác.
+            try:
+                return work()
+            except Exception:
+                logger.exception("resume run %s lỗi", run_id)
+                return None
+        attempt = self._queue.begin_pass(request_id, lease_seconds=self._lease_seconds)
+        if attempt is None:
+            return None
+        try:
+            with self._heartbeat(request_id, attempt):
+                result = work()
+        except Exception:
+            logger.exception("resume run %s (request %s) lỗi ở lượt %s", run_id, request_id, attempt)
+            return self._pass_failed(request_id, attempt)
+        self._queue.end_pass(request_id, attempt)
+        return result
+
+    def _pass_failed(self, request_id: str, attempt: int) -> Processed:
+        with self._engine.begin() as conn:
+            row = TurnQueue.lock_for_recovery(conn, request_id, attempt=attempt)
+            if row is None:
+                # Lượt đã bị reclaim hoặc request đã kết thúc bằng đường khác.
+                return Processed(request_id=request_id, run_id=None, status="abandoned")
+            return self._recover_locked(conn, row, crashed=False)
+
+    def retry_delay(self, attempts: int) -> float:
+        """Khoảng chờ trước lượt thử kế tiếp sau `attempts` lượt đã thất bại (1 → phần tử đầu)."""
+        return self._retry_backoff[min(max(attempts, 1), len(self._retry_backoff)) - 1]
+
+    def _recover_locked(self, conn: Connection, row: Any, *, crashed: bool) -> Processed:
+        """Quyết định cho lượt không kết thúc bình thường; `row` là request đang bị khóa trong `conn`."""
+        roots = self._request_roots(row.request_id, row.run_id)
+        current = next((run for run in roots if run["run_id"] == row.run_id), None) or next(
+            (run for run in roots if run["status"] not in TERMINAL_RUN_STATUSES), None)
+        if current is not None and current["status"] in TERMINAL_RUN_STATUSES:
+            # Run gốc đã kết thúc nhưng lượt chết trước khi giải phóng slot.
+            TurnQueue.finish_locked(conn, row.request_id)
+            return Processed(request_id=row.request_id, run_id=current["run_id"], status=current["status"])
+        if (current is not None and current["status"] in WAITING_RUN_STATUSES
+                and self._tree_settled(current["run_id"])):
+            # Chờ hợp lệ giữ slot: không bao giờ reclaim. Worker chết sau điểm ổn định → chỉ nhả lease.
+            if crashed:
+                TurnQueue.release_locked(conn, row.request_id)
+                return Processed(request_id=row.request_id, run_id=current["run_id"], status=current["status"],
+                                 reason="lease_released")
+            if row.attempts < self._max_attempts:
+                # Resume lỗi trước khi run đổi trạng thái: lượt sau resume lại (sau backoff), attempts tính tiếp.
+                TurnQueue.release_locked(conn, row.request_id, reset_attempts=False,
+                                         retry_after_seconds=self.retry_delay(row.attempts))
+                return Processed(request_id=row.request_id, run_id=current["run_id"], status="retrying")
+        if row.attempts >= self._max_attempts:
+            return self._dead_letter_locked(conn, row, roots)
+        self._close_runs(roots, WORKER_INTERRUPTED,
+                         "Worker dừng giữa lượt xử lý; request được xếp lại và chạy bằng run mới.")
+        delay = self.retry_delay(row.attempts)
+        TurnQueue.requeue_locked(conn, row.request_id, retry_after_seconds=delay)
+        logger.warning("request %s được xếp lại (lượt %s/%s), thử lại sau %ss", row.request_id, row.attempts,
+                       self._max_attempts, delay)
+        return Processed(request_id=row.request_id, run_id=None, status="requeued")
+
+    def _dead_letter_locked(self, conn: Connection, row: Any, roots: list[dict[str, Any]]) -> Processed:
+        """Hết lượt xử lý: request + run failed, audit, notification cho requester, giải phóng slot."""
+        self._close_runs(roots, ATTEMPTS_EXHAUSTED, platform_message(
+            "request.attempts_exhausted", attempts=str(row.attempts)))
+        TurnQueue.fail_locked(conn, row.request_id, ATTEMPTS_EXHAUSTED)
+        conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == row.org_id,
+            routine_occurrences.c.request_id == row.request_id).values(status="failed"))
+        append_audit(conn, org_id=row.org_id, actor_id=row.requester_id, event="worker.request_failed",
+                     resource_type="request", resource_id=row.request_id, decision="failed",
+                     run_id=row.run_id, agent_id=row.target_agent_id, reason_code=ATTEMPTS_EXHAUSTED)
+        notification_id = f"ntf:request-failed:{row.request_id}"
+        sequence = next_notification_sequence(conn, row.org_id, row.requester_id)
+        conn.execute(insert(notifications).values(
+            notification_id=notification_id, org_id=row.org_id, recipient_id=row.requester_id,
+            sequence=sequence, kind="request.failed", target_ref=row.conversation_id,
+            summary=platform_message("request.attempts_exhausted", attempts=str(row.attempts))))
+        append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
+                     event_type="notification.created",
+                     payload={"notification_id": notification_id, "sequence": sequence},
+                     audience={"user_ids": [row.requester_id]}, correlation_id=row.request_id)
+        logger.error("request %s dead letter sau %s lượt", row.request_id, row.attempts)
+        return Processed(request_id=row.request_id, run_id=row.run_id, status="failed", reason=ATTEMPTS_EXHAUSTED)
+
+    def _close_runs(self, roots: list[dict[str, Any]], code: str, message: str) -> None:
+        """Đóng mọi run chưa kết thúc trong cây của các run gốc (con trước, cha sau)."""
+        store = PgRunStore(self._engine)
+        for root in roots:
+            for run in reversed(self._run_tree(root["run_id"])):
+                if run["status"] in TERMINAL_RUN_STATUSES:
+                    continue
+                store.update(run["run_id"], expected_status=set(IN_FLIGHT_RUN_STATUSES | WAITING_RUN_STATUSES),
+                             status="failed", wait_reason=None, wait_id=None, wait_revision=None,
+                             failure={"code": code, "message": message})
+
+    def _request_roots(self, request_id: str, attached_run_id: str | None) -> list[dict[str, Any]]:
+        """Run gốc của request: run đã gắn và run gốc chưa kết thúc (lượt chết trước `attach_run`)."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(select(runs.c.run_id, runs.c.status).where(
+                runs.c.request_id == request_id, runs.c.parent_run_id.is_(None),
+                (runs.c.run_id == attached_run_id) | runs.c.status.not_in(sorted(TERMINAL_RUN_STATUSES)),
+            )).mappings().all()
+        return [dict(row) for row in rows]
+
+    def _run_tree(self, root_run_id: str) -> list[dict[str, Any]]:
+        """Run gốc và mọi run con cháu, theo độ sâu tăng dần."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(
+                """
+                WITH RECURSIVE tree AS (
+                    SELECT run_id, parent_run_id, status, 0 AS depth FROM runs WHERE run_id = :root
+                    UNION ALL
+                    SELECT r.run_id, r.parent_run_id, r.status, t.depth + 1
+                    FROM runs r JOIN tree t ON r.parent_run_id = t.run_id
+                )
+                SELECT run_id, parent_run_id, status FROM tree ORDER BY depth, run_id
+                """
+            ), {"root": root_run_id}).mappings().all()
+        return [dict(row) for row in rows]
+
+    def _tree_settled(self, root_run_id: str) -> bool:
+        """Cây run ở điểm ổn định: không run nào đang chạy dở và không assignment nào dispatch dở.
+
+        Dispatch dở = assignment `pending_dispatch` dưới run đang `waiting_children`, hoặc assignment
+        agent đã `dispatched` mà chưa có child run. Assignment của người (task mở) là chờ hợp lệ.
+        """
+        tree = self._run_tree(root_run_id)
+        if any(run["status"] in IN_FLIGHT_RUN_STATUSES for run in tree):
+            return False
+        status_of = {run["run_id"]: run["status"] for run in tree}
+        with self._engine.connect() as conn:
+            pending = conn.execute(select(
+                assignments.c.parent_run_id, assignments.c.status, assignments.c.assignee_kind,
+                assignments.c.child_run_id,
+            ).where(assignments.c.parent_run_id.in_(list(status_of)), assignments.c.result.is_(None))).all()
+        for item in pending:
+            if item.status == "pending_dispatch" and status_of.get(item.parent_run_id) == "waiting_children":
+                return False
+            if item.status == "dispatched" and item.assignee_kind == "agent" and item.child_run_id not in status_of:
+                return False
+        return True
+
+    def _root_request_id(self, run_id: str) -> str | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(runs.c.request_id, runs.c.parent_run_id).where(runs.c.run_id == run_id)).one()
+            seen = {run_id}
+            while row.parent_run_id is not None and row.parent_run_id not in seen:
+                seen.add(row.parent_run_id)
+                row = conn.execute(select(runs.c.request_id, runs.c.parent_run_id)
+                                   .where(runs.c.run_id == row.parent_run_id)).one()
+        return row.request_id
 
     def resume_decided_runs(self) -> list[Processed]:
         """Resume run đang chờ approval mà human đã quyết định (decision lưu trước wakeup)."""
         processed: list[Processed] = []
         for run_id, proposal_id, revision, choice, comment in self._decided_waits():
-            try:
-                coordinator = self._owner_for_run(run_id)
-            except MissingRunConfiguration:
-                self._fail_missing_config(run_id)
-                processed.append(Processed(request_id=proposal_id, run_id=run_id, status="failed"))
-                continue
-            decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment)
-            try:
-                run = coordinator.decide(run_id, decision)
-            except InvalidRunState:
-                continue  # run đã được resume bởi vòng khác
-            coordinator.dispatch_pending(run_id)
-            status = self._runs_status(run_id)
-            processed.append(Processed(request_id=proposal_id, run_id=run_id, status=status))
-            self._release_request(run_id, status)
+            def work(run_id=run_id, proposal_id=proposal_id, revision=revision, choice=choice, comment=comment):
+                try:
+                    # Specialist con chờ duyệt một bước (Phase H) thuộc graph của coordinator cha.
+                    coordinator = self._waiting_run_owner(self._run_ref(run_id))
+                except MissingRunConfiguration:
+                    self._fail_missing_config(run_id)
+                    return Processed(request_id=proposal_id, run_id=run_id, status="failed")
+                decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment)
+                try:
+                    coordinator.decide(run_id, decision)
+                except InvalidRunState:
+                    return None  # run đã được resume bởi vòng khác
+                coordinator.dispatch_pending(run_id)
+                status = self._runs_status(run_id)
+                self._release_request(run_id, status)
+                return Processed(request_id=proposal_id, run_id=run_id, status=status)
+
+            result = self._in_pass(run_id, work)
+            if result is not None:
+                processed.append(result)
         return processed
+
+    # --- Proposal hết hạn ---
+
+    def expire_approvals(self) -> list[Processed]:
+        """Đóng run chờ duyệt mà proposal (đúng revision đang chờ) đã quá hạn và chưa có decision.
+
+        Không áp dụng effect/bước: mọi run chưa kết thúc trong cây của run gốc `failed` với
+        `approval_expired` (human task do các run đó giao bị hủy như khi run cha dừng), request
+        `failed` cùng code để giải phóng slot conversation, occurrence routine `failed`, audit
+        `worker.approval_expired` và notification `request.failed` cho requester. Lỗi của một item
+        chỉ log, không chặn item khác.
+        """
+        results = []
+        for run_id in self._expired_approval_waits():
+            try:
+                outcome = self._expire_approval(run_id)
+            except Exception:
+                logger.exception("đóng run %s có proposal hết hạn lỗi; thử lại ở lượt sau", run_id)
+                continue
+            if outcome is not None:
+                results.append(outcome)
+        return results
+
+    def _expired_approval_statement(self):
+        decided = select(decisions.c.decision_id).where(
+            decisions.c.org_id == proposals.c.org_id, decisions.c.proposal_id == proposals.c.proposal_id,
+            decisions.c.revision == proposals.c.revision).exists()
+        statement = (
+            select(runs.c.run_id)
+            .select_from(runs.join(proposals, and_(
+                proposals.c.org_id == runs.c.org_id,
+                proposals.c.run_id == runs.c.run_id,
+                proposals.c.proposal_id == runs.c.proposal["proposal_id"].astext,
+                proposals.c.revision == runs.c.proposal["revision"].as_integer(),
+            )))
+            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval",
+                   proposals.c.status == "pending", proposals.c.expires_at < func.now(), ~decided)
+        )
+        if self._org_id is not None:
+            statement = statement.where(runs.c.org_id == self._org_id)
+        return statement
+
+    def _expired_approval_waits(self) -> list[str]:
+        with self._engine.connect() as conn:
+            return list(conn.execute(self._expired_approval_statement()).scalars())
+
+    def _expire_approval(self, run_id: str) -> Processed | None:
+        with self._engine.connect() as conn:
+            root = conn.execute(select(runs).where(runs.c.run_id == run_id)).one()
+            seen = {root.run_id}
+            while root.parent_run_id is not None and root.parent_run_id not in seen:
+                seen.add(root.parent_run_id)
+                root = conn.execute(select(runs).where(runs.c.run_id == root.parent_run_id)).one()
+        with self._engine.begin() as conn:
+            request = None
+            if root.request_id is not None:
+                request = conn.execute(select(turn_requests).where(turn_requests.c.request_id == root.request_id)
+                                       .with_for_update(skip_locked=True)).one_or_none()
+                if request is None or (request.status == "active" and request.lease_expires_at is not None):
+                    return None  # một lượt khác đang giữ request; xét lại ở vòng sau
+            # Kiểm lại dưới khóa: decision có thể vừa được ghi ngay trước khi hết hạn.
+            if conn.execute(self._expired_approval_statement().where(runs.c.run_id == run_id)).first() is None:
+                return None
+            message = platform_message("approval.expired")
+            self._close_runs([{"run_id": root.run_id}], APPROVAL_EXPIRED, message)
+            if request is not None and request.status == "active":
+                TurnQueue.fail_locked(conn, request.request_id, APPROVAL_EXPIRED)
+                conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == root.org_id,
+                    routine_occurrences.c.request_id == request.request_id).values(status="failed"))
+            append_audit(conn, org_id=root.org_id, actor_id=root.initiator_id, event="worker.approval_expired",
+                         resource_type="run", resource_id=run_id, decision="failed", run_id=run_id,
+                         agent_id=root.agent_id, reason_code=APPROVAL_EXPIRED)
+            notification_id = f"ntf:approval-expired:{root.run_id}"
+            sequence = next_notification_sequence(conn, root.org_id, root.initiator_id)
+            conn.execute(insert(notifications).values(
+                notification_id=notification_id, org_id=root.org_id, recipient_id=root.initiator_id,
+                sequence=sequence, kind="request.failed", target_ref=root.conversation_id or root.run_id,
+                summary=message))
+            append_event(conn, org_id=root.org_id, aggregate_type="notification", aggregate_id=notification_id,
+                         event_type="notification.created",
+                         payload={"notification_id": notification_id, "sequence": sequence},
+                         audience={"user_ids": [root.initiator_id]}, correlation_id=root.request_id or root.run_id)
+        logger.warning("run %s: proposal hết hạn, đã đóng run gốc %s", run_id, root.run_id)
+        return Processed(request_id=root.request_id or run_id, run_id=root.run_id, status="failed",
+                         reason=APPROVAL_EXPIRED)
 
     def resume_replied_runs(self) -> list[Processed]:
         statement = select(run_replies, messages.c.text).select_from(
@@ -97,31 +462,100 @@ class Worker:
             replies = conn.execute(statement).all()
         processed = []
         for reply in replies:
-            try:
-                run = self._services.get_run(reply.actor_id, run_id=reply.run_id)
-                context = self._services.viewer(reply.actor_id)
-                self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
-                digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
-                    canonical_payload={"wait_id": reply.wait_id, "wait_revision": reply.wait_revision, "text": reply.text})
-                self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
-                    reply.actor_id, payload_digest=digest)
-                coordinator = self._reply_coordinator(run)
-                resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
-                    wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text)
-            except MissingRunConfiguration:
-                self._fail_missing_config(reply.run_id)
-                processed.append(Processed(request_id=run["request_id"], run_id=reply.run_id, status="failed"))
-                continue
-            except (Denied, InvalidRunState):
-                continue
-            coordinator.dispatch_pending(resumed.run_id)
-            status = self._runs_status(resumed.run_id)
-            self._release_request(resumed.run_id, status)
-            processed.append(Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status))
+            result = self._in_pass(reply.run_id, lambda reply=reply: self._resume_reply(reply))
+            if result is not None:
+                processed.append(result)
         return processed
 
-    def _reply_coordinator(self, run):
-        # Kiểm chính child snapshot trước khi chọn graph owner của parent.
+    def _resume_reply(self, reply) -> Processed | None:
+        run = None
+        try:
+            run = self._services.get_run(reply.actor_id, run_id=reply.run_id)
+            context = self._services.viewer(reply.actor_id)
+            self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
+            digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
+                canonical_payload={"wait_id": reply.wait_id, "wait_revision": reply.wait_revision, "text": reply.text})
+            self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
+                reply.actor_id, payload_digest=digest)
+            coordinator = self._waiting_run_owner(run)
+            resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
+                wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text)
+        except MissingRunConfiguration:
+            self._fail_missing_config(reply.run_id)
+            return Processed(request_id=(run or {}).get("request_id") or reply.run_id, run_id=reply.run_id,
+                             status="failed")
+        except PolicyNotFound:
+            # Org không có Template hiện hành: không có policy để kiểm reply (fail closed).
+            self._fail_missing_config(reply.run_id, code="template_not_configured",
+                                      message="Org chưa có Template hiện hành. Cần seed Template rồi tạo request mới.")
+            return Processed(request_id=reply.run_id, run_id=reply.run_id, status="failed",
+                             reason="template_not_configured")
+        except (Denied, InvalidRunState):
+            return None
+        coordinator.dispatch_pending(resumed.run_id)
+        status = self._runs_status(resumed.run_id)
+        self._release_request(resumed.run_id, status)
+        return Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status)
+
+    def resume_human_results(self) -> list[Processed]:
+        """Đưa kết quả human task (người nhận gửi hoặc requester hủy, S4) vào run cha.
+
+        API chỉ ghi kết quả lên task; worker ghi vào assignment như kết quả child rồi resume run cha
+        khi mọi sibling xong (`deliver_child_result`, Spec 009 §3 bước 5). Idempotent: assignment
+        đã có kết quả không được ghi lại.
+        """
+        statement = (
+            select(assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.delegation_key,
+                   assignments.c.target_agent_id, tasks.c.task_id, tasks.c.result_payload)
+            .select_from(assignments.join(tasks, and_(tasks.c.org_id == assignments.c.org_id,
+                                                      tasks.c.task_id == assignments.c.task_id)))
+            .where(assignments.c.assignee_kind == "user", assignments.c.result.is_(None),
+                   tasks.c.status.in_(sorted(TERMINAL_TASK_STATUSES)))
+            .order_by(tasks.c.created_seq)
+        )
+        if self._org_id is not None:
+            statement = statement.where(assignments.c.org_id == self._org_id)
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement).all()
+        processed = []
+        for row in rows:
+            raw = human_result_of(row.result_payload)
+            if raw is None:
+                continue  # task đóng bởi đường khác, không có kết quả người nhận
+            result = ChildResult(
+                assignment_id=row.assignment_id, delegation_key=row.delegation_key, child_run_id=None,
+                agent_id=row.target_agent_id, status="succeeded", assignee_kind="user",
+                human_result=HumanTaskResult.model_validate(raw),
+            )
+
+            def work(row=row, result=result):
+                try:
+                    coordinator = self._owner_for_run(row.parent_run_id)
+                    coordinator.deliver_child_result(result)
+                except MissingRunConfiguration:
+                    self._fail_missing_config(row.parent_run_id)
+                    return Processed(request_id=row.task_id, run_id=row.parent_run_id, status="failed")
+                status = self._runs_status(row.parent_run_id)
+                self._release_request(row.parent_run_id, status)
+                return Processed(request_id=row.task_id, run_id=row.parent_run_id, status=status)
+
+            outcome = self._in_pass(row.parent_run_id, work)
+            if outcome is not None:
+                processed.append(outcome)
+        return processed
+
+    def _run_ref(self, run_id: str) -> dict[str, Any]:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(runs.c.run_id, runs.c.parent_run_id, runs.c.agent_id)
+                               .where(runs.c.run_id == run_id)).one()
+        return dict(row._mapping)
+
+    def _waiting_run_owner(self, run):
+        """Coordinator sở hữu graph của run đang chờ human (reply hoặc decision).
+
+        Specialist con chạy trên graph của coordinator cha; run khác dùng coordinator của chính nó.
+        Kiểm chính child snapshot trước khi chọn graph owner của parent.
+        """
         if self._coordinator_for_run is not None and run["parent_run_id"]:
             from persistence.run_configs import load_snapshot
             with self._engine.connect() as conn:
@@ -137,14 +571,14 @@ class Worker:
             return self._coordinator_for_run(run_id)
         return self._coordinator_for_agent(self._agent_of(run_id))
 
-    def _fail_missing_config(self, run_id):
+    def _fail_missing_config(self, run_id, *, code="missing_run_configuration",
+                             message="Không thể khôi phục cấu hình đã pin. Cần tạo request mới."):
         store = PgRunStore(self._engine)
         current = store.get(run_id)
         while True:
             if current.status not in {"succeeded", "failed"}:
                 store.update(current.run_id, status="failed", wait_reason=None, wait_id=None,
-                    wait_revision=None, failure={"code": "missing_run_configuration",
-                        "message": "Không thể khôi phục cấu hình đã pin. Cần tạo request mới."})
+                    wait_revision=None, failure={"code": code, "message": message})
             if current.parent_run_id is None:
                 self._release_request(current.run_id, "failed")
                 break
@@ -154,15 +588,24 @@ class Worker:
 
     def _process(self, claimed: ClaimedRequest) -> Processed:
         context = self._resolver.resolve_viewer_context(claimed.org_id, claimed.requester_id)
-        agent_resource = ResourceRef(
-            org_id=claimed.org_id, resource_type=ResourceType.AGENT, resource_id=claimed.target_agent_id
-        )
-        evaluator = PolicyEvaluator(self._policies.current_policy(claimed.org_id), self._resolver)
-        allowed = context is not None and (
-            evaluator.authorize(context, Action.AGENT_EXECUTE, agent_resource).authorization is Authorization.ALLOW
-        )
-        # Routine dùng quyền creator hiện hành, không authority riêng của scheduler.
-        allowed = allowed and self._routine_allowed(claimed, context, evaluator)
+        try:
+            # Org chưa có Template hiện hành: không có policy/agent để chạy (kiểm trước cả khi
+            # requester không còn resolve được, để lý do kết thúc rõ ràng).
+            self._policies.current_policy(claimed.org_id)
+            # Kiểm qua đường có audit của PlatformServices; approval rule trên agent.execute
+            # (chưa có luồng duyệt cho chạy agent) cũng chặn như deny.
+            allowed = context is not None and self._authorized(
+                context, Action.AGENT_EXECUTE, ResourceType.AGENT, claimed.target_agent_id)
+            # Routine dùng quyền creator hiện hành, không authority riêng của scheduler.
+            allowed = allowed and self._routine_allowed(claimed, context)
+        except PolicyNotFound as exc:
+            # Kết thúc request với lý do rõ ràng thay vì lỗi lặp lại mỗi vòng (không có fallback
+            # file, Spec 009 Phase F).
+            logger.warning("request %s thất bại: %s", claimed.request_id, exc)
+            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            self._deny_routine_occurrence(claimed)
+            return Processed(request_id=claimed.request_id, run_id=None, status="failed",
+                             reason="template_not_configured")
         if not allowed:
             # Quyền có thể đã bị thu hồi sau khi request xếp hàng: không chạy, giải phóng slot.
             self._queue.finish(
@@ -199,7 +642,14 @@ class Worker:
             )
         return Processed(request_id=claimed.request_id, run_id=run.run_id, status=status)
 
-    def _routine_allowed(self, claimed, context, evaluator) -> bool:
+    def _authorized(self, context, action, resource_type, resource_id, payload_digest=None) -> bool:
+        try:
+            self._services.authorize(context, action, resource_type, resource_id, payload_digest=payload_digest)
+        except Denied:  # gồm ApprovalRequired
+            return False
+        return True
+
+    def _routine_allowed(self, claimed, context) -> bool:
         with self._engine.connect() as conn:
             occurrence = conn.execute(select(routine_occurrences.c.routine_id, routines.c.creator_id)
                 .join(routines, and_(routines.c.org_id == routine_occurrences.c.org_id,
@@ -216,12 +666,8 @@ class Worker:
             (Action.ROUTINE_TRIGGER, ResourceType.ROUTINE),
             (Action.CONVERSATION_WRITE, ResourceType.CONVERSATION),
         ]
-        for action, resource_type in checks:
-            decision = evaluator.authorize(context, action, ResourceRef(org_id=claimed.org_id,
-                resource_type=resource_type, resource_id=claimed.requester_id), digest)
-            if decision.authorization is not Authorization.ALLOW or decision.approval is ApprovalRequirement.REQUIRED:
-                return False
-        return True
+        return all(self._authorized(context, action, resource_type, claimed.requester_id, digest)
+                   for action, resource_type in checks)
 
     def _deny_routine_occurrence(self, claimed) -> None:
         with self._engine.begin() as conn:
@@ -251,8 +697,11 @@ class Worker:
                     ),
                 )
             )
-            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval")
-            .order_by(decisions.c.created_at)
+            # Một run có thể có nhiều proposal (duyệt giao việc cho người, rồi effect): chỉ decision
+            # của đúng proposal run đang chờ mới resume run.
+            .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval",
+                   proposals.c.proposal_id == runs.c.proposal["proposal_id"].astext)
+            .order_by(decisions.c.created_seq)
         )
         if self._org_id is not None:
             statement = statement.where(runs.c.org_id == self._org_id)

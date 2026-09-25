@@ -1,0 +1,9 @@
+# Template test thứ hai (Spec 009 §8): cố ý khác _sample về số agent, lồng delegation, role nhận
+# việc và corpus. Chỉ dùng cho dev/E2E; dữ liệu hoàn toàn tổng hợp.
+format_version: 1
+template_id: _sample_b
+org_id: org-sample-b
+name: Mẫu bàn dịch vụ kỹ thuật (test)
+description: >-
+  Orchestrator hỏi requester có điều tra không, giao agent dẫn nhóm; agent này giao specialist tra
+  sổ tay và có thể giao việc kiểm tra hiện trường cho kỹ thuật viên. Effect gửi việc cho ops-lead.

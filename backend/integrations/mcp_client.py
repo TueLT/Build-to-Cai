@@ -1,0 +1,345 @@
+"""MCP client cho connector `mcp` (Spec 012 §2–§4, ADR 011 D14): Streamable HTTP, chỉ `tools`.
+
+cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi kiểm soát egress nằm ở đây:
+
+- URL chỉ lấy từ biến môi trường mà binding tham chiếu (`server_ref`), không nhận URL từ model;
+  URL không được chứa userinfo/query/fragment (credential chỉ qua `auth_ref`).
+- Origin phải nằm trong `CAI_MCP_ALLOWED_SERVERS` (mặc định rỗng = không server nào được phép).
+- HTTPS bắt buộc; chỉ `CAI_ENV=local|test` được dùng `http://localhost|127.0.0.1|[::1]`.
+- Host được resolve trước khi gọi; địa chỉ private, loopback, link-local (và reserved, multicast)
+  bị chặn trừ local/test. Mọi HTTP request của phiên phải cùng origin đã bind (SDK chỉ theo redirect
+  trong origin; transport ở đây chặn lần nữa).
+- Timeout tổng (`CAI_MCP_TIMEOUT_SECONDS`) và trần byte response (`CAI_MCP_MAX_RESPONSE_BYTES`).
+- Bearer token (`auth_ref`) đọc từ môi trường lúc gọi, chỉ nằm trong header HTTP; không vào lỗi,
+  log hay kết quả.
+
+Giới hạn đã biết: kiểm IP là resolve-rồi-kiểm, không ghim kết nối vào IP đã kiểm (còn khe DNS rebinding
+giữa hai lần resolve); cần egress proxy nếu triển khai ngoài mạng tin cậy.
+"""
+
+import asyncio
+import ipaddress
+import json
+import os
+import socket
+from collections.abc import AsyncIterator, Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any, TypeVar
+from urllib.parse import urlsplit
+
+import anyio
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import MCPError
+from mcp.types import CallToolResult, Tool
+
+from runtime_config import deployment_environment, positive_number
+from template.connectors import McpParams
+
+ALLOWED_SERVERS_ENV = "CAI_MCP_ALLOWED_SERVERS"
+TIMEOUT_ENV = "CAI_MCP_TIMEOUT_SECONDS"
+MAX_RESPONSE_BYTES_ENV = "CAI_MCP_MAX_RESPONSE_BYTES"
+MAX_OUTPUT_CHARS_ENV = "CAI_MCP_MAX_OUTPUT_CHARS"
+# Đề xuất, chưa chốt: giá trị khởi điểm cho M1 (xem .env.example).
+DEFAULT_TIMEOUT_SECONDS = "20"
+DEFAULT_MAX_RESPONSE_BYTES = "1000000"
+DEFAULT_MAX_OUTPUT_CHARS = "8000"
+# Môi trường được dùng http://loopback và gọi địa chỉ nội bộ (fixture MCP server trong repo).
+LOCAL_ENVIRONMENTS = frozenset({"local", "test"})
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# Trần số trang `tools/list` khi discover/kiểm drift.
+MAX_LIST_PAGES = 20
+CLIENT_NAME = "cai-platform"
+
+T = TypeVar("T")
+
+
+class McpCallError(Exception):
+    """Lỗi có cấu trúc; `message` an toàn để trả agent/ghi audit (không secret, không nội dung server).
+
+    `field` là tham số binding liên quan (`server_ref`, `auth_ref`, `remote_tool`) để lỗi seed chỉ đúng trường.
+    """
+
+    def __init__(self, code: str, message: str, *, field: str = "server_ref") -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.field = field
+
+
+@dataclass(frozen=True)
+class McpSettings:
+    timeout_seconds: float
+    max_response_bytes: int
+    max_output_chars: int
+
+    @classmethod
+    def from_env(cls) -> "McpSettings":
+        return cls(
+            timeout_seconds=positive_number(TIMEOUT_ENV, default=DEFAULT_TIMEOUT_SECONDS),
+            max_response_bytes=positive_number(MAX_RESPONSE_BYTES_ENV, integer=True, default=DEFAULT_MAX_RESPONSE_BYTES),
+            max_output_chars=positive_number(MAX_OUTPUT_CHARS_ENV, integer=True, default=DEFAULT_MAX_OUTPUT_CHARS),
+        )
+
+
+@dataclass(frozen=True)
+class McpTarget:
+    """Server đã resolve từ binding: URL từ env, origin chuẩn hóa, header xác thực (có thể rỗng)."""
+
+    url: str
+    origin: str
+    host: str
+    port: int
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
+
+
+def normalize_origin(url: str) -> str:
+    """`scheme://host[:port]` chữ thường, bỏ cổng mặc định; ValueError nếu không phải URL http(s)."""
+    parts = urlsplit(url.strip())
+    scheme = parts.scheme.lower()
+    if scheme not in {"http", "https"} or not parts.hostname:
+        raise ValueError("không phải URL http(s)")
+    host = parts.hostname.lower()
+    port = parts.port
+    shown = f"[{host}]" if ":" in host else host
+    if port is None or (scheme, port) in {("http", 80), ("https", 443)}:
+        return f"{scheme}://{shown}"
+    return f"{scheme}://{shown}:{port}"
+
+
+def allowed_origins() -> frozenset[str]:
+    raw = os.environ.get(ALLOWED_SERVERS_ENV, "")
+    origins = set()
+    for item in (part.strip() for part in raw.split(",")):
+        if not item:
+            continue
+        try:
+            origins.add(normalize_origin(item))
+        except ValueError:
+            raise McpCallError("config_error", f"{ALLOWED_SERVERS_ENV} có mục không phải origin http(s)") from None
+    return frozenset(origins)
+
+
+def _env_name(ref: str) -> str:
+    return ref[len("env:"):]
+
+
+def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True) -> McpTarget:
+    """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì."""
+    environment = environment or deployment_environment()
+    name = _env_name(params.server_ref)
+    url = os.environ.get(name, "").strip()
+    if not url:
+        raise McpCallError("config_error", f"chưa đặt biến môi trường {name} (URL MCP server)")
+    parts = urlsplit(url)
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise McpCallError("config_error", f"URL trong {name} không được chứa userinfo, query hay fragment")
+    try:
+        origin = normalize_origin(url)
+    except ValueError:
+        raise McpCallError("config_error", f"{name} không phải URL http(s) hợp lệ") from None
+    host = (parts.hostname or "").lower()
+    scheme = parts.scheme.lower()
+    if scheme != "https" and not (environment in LOCAL_ENVIRONMENTS and host in LOOPBACK_HOSTS):
+        raise McpCallError("not_allowed", "MCP server phải dùng HTTPS (http chỉ cho localhost ở CAI_ENV=local|test)")
+    if origin not in allowed_origins():
+        raise McpCallError("not_allowed", f"origin {origin} không nằm trong {ALLOWED_SERVERS_ENV}")
+    headers: dict[str, str] = {}
+    if with_credentials and params.auth_ref is not None:
+        token_name = _env_name(params.auth_ref)
+        token = os.environ.get(token_name, "").strip()
+        if not token:
+            raise McpCallError("credential_missing", f"chưa đặt biến môi trường {token_name} (credential MCP)",
+                               field="auth_ref")
+        headers["Authorization"] = f"Bearer {token}"
+    port = parts.port or (443 if scheme == "https" else 80)
+    return McpTarget(url=url, origin=origin, host=host, port=port, headers=headers)
+
+
+def _blocked_address(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
+            or ip.is_unspecified)
+
+
+def check_egress(target: McpTarget, *, environment: str | None = None,
+                 resolver: Callable[[str, int], list[str]] | None = None) -> None:
+    """Resolve host và chặn địa chỉ nội bộ (trừ local/test). Không resolve được = server không khả dụng."""
+    environment = environment or deployment_environment()
+    if environment in LOCAL_ENVIRONMENTS:
+        return
+    try:
+        addresses = (resolver or _resolve)(target.host, target.port)
+    except OSError:
+        raise McpCallError("unavailable", f"không resolve được host của {target.origin}") from None
+    if not addresses:
+        raise McpCallError("unavailable", f"không resolve được host của {target.origin}")
+    if any(_blocked_address(address) for address in addresses):
+        raise McpCallError("egress_blocked", f"{target.origin} trỏ tới địa chỉ nội bộ; bị chặn (SSRF)")
+
+
+def _resolve(host: str, port: int) -> list[str]:
+    return sorted({info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
+
+
+# --- Transport có kiểm origin và trần byte ---
+
+
+class _Violation:
+    def __init__(self) -> None:
+        self.code: str | None = None
+        self.message = ""
+
+    def set(self, code: str, message: str) -> McpCallError:
+        if self.code is None:
+            self.code, self.message = code, message
+        return McpCallError(code, message)
+
+
+class _CappedStream(httpx2.AsyncByteStream):
+    def __init__(self, stream: Any, limit: int, budget: list[int], violation: _Violation) -> None:
+        self._stream = stream
+        self._limit = limit
+        self._budget = budget
+        self._violation = violation
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in self._stream:
+            self._budget[0] += len(chunk)
+            if self._budget[0] > self._limit:
+                raise self._violation.set("response_too_large", f"response vượt {self._limit} byte")
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
+
+
+class _GuardedTransport(httpx2.AsyncBaseTransport):
+    """Chỉ cho request tới đúng origin đã bind; đếm byte response của cả phiên."""
+
+    def __init__(self, origin: str, max_bytes: int, violation: _Violation) -> None:
+        self._inner = httpx2.AsyncHTTPTransport()
+        self._origin = origin
+        self._max_bytes = max_bytes
+        self._violation = violation
+        self._budget = [0]
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        try:
+            origin = normalize_origin(str(request.url))
+        except ValueError:
+            origin = ""
+        if origin != self._origin:
+            raise self._violation.set("egress_blocked", "request ra ngoài origin đã bind bị chặn")
+        response = await self._inner.handle_async_request(request)
+        return httpx2.Response(status_code=response.status_code, headers=response.headers,
+                               stream=_CappedStream(response.stream, self._max_bytes, self._budget, self._violation),
+                               extensions=response.extensions, request=request)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
+def _leaves(error: BaseException) -> list[BaseException]:
+    if isinstance(error, BaseExceptionGroup):
+        return [leaf for inner in error.exceptions for leaf in _leaves(inner)]
+    chain = [error]
+    cause = error.__cause__ or error.__context__
+    while cause is not None and len(chain) < 5:
+        chain.append(cause)
+        cause = cause.__cause__ or cause.__context__
+    return chain
+
+
+def classify(error: BaseException, violation: _Violation, target: McpTarget) -> McpCallError:
+    """Lỗi SDK/HTTP → lỗi có cấu trúc; không đưa thông điệp gốc (có thể chứa header/URL) ra ngoài."""
+    if violation.code is not None:
+        return McpCallError(violation.code, violation.message)
+    leaves = _leaves(error)
+    if any(isinstance(leaf, McpCallError) for leaf in leaves):
+        return next(leaf for leaf in leaves if isinstance(leaf, McpCallError))
+    if any(isinstance(leaf, (TimeoutError, httpx2.TimeoutException)) for leaf in leaves):
+        return McpCallError("timeout", f"MCP server {target.origin} không phản hồi trong thời gian cho phép")
+    if any(isinstance(leaf, (httpx2.TransportError, OSError)) for leaf in leaves):
+        return McpCallError("unavailable", f"không kết nối được MCP server {target.origin}")
+    if any(isinstance(leaf, MCPError) for leaf in leaves):
+        return McpCallError("protocol_error", f"MCP server {target.origin} trả lỗi giao thức")
+    return McpCallError("protocol_error", f"lỗi giao thức khi gọi MCP server {target.origin}")
+
+
+async def _with_client(target: McpTarget, settings: McpSettings,
+                       work: Callable[[Client], Awaitable[T]]) -> T:
+    violation = _Violation()
+    try:
+        with anyio.fail_after(settings.timeout_seconds):
+            transport = _GuardedTransport(target.origin, settings.max_response_bytes, violation)
+            http = httpx2.AsyncClient(transport=transport, headers=target.headers, follow_redirects=False,
+                                      timeout=httpx2.Timeout(settings.timeout_seconds))
+            async with http:
+                async with Client(streamable_http_client(target.url, http_client=http), mode="legacy", cache=None,
+                                  read_timeout_seconds=settings.timeout_seconds) as client:
+                    return await work(client)
+    except McpCallError:
+        raise
+    except Exception as error:  # noqa: BLE001 — mọi lỗi SDK/HTTP thành lỗi có cấu trúc
+        raise classify(error, violation, target) from None
+
+
+def run_sync(fn: Callable[..., Awaitable[T]], *args: Any) -> T:
+    """Chạy coroutine từ code đồng bộ (graph node, CLI); trong event loop đang chạy thì dùng thread riêng."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return anyio.run(fn, *args)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(anyio.run, fn, *args).result()
+
+
+async def _list_all(client: Client) -> list[Tool]:
+    tools: list[Tool] = []
+    cursor = None
+    for _ in range(MAX_LIST_PAGES):
+        page = await client.list_tools(cursor=cursor)
+        tools.extend(page.tools)
+        cursor = page.next_cursor
+        if not cursor:
+            return tools
+    raise McpCallError("protocol_error", "tools/list có quá nhiều trang")
+
+
+def list_tools(target: McpTarget, settings: McpSettings) -> list[Tool]:
+    """`initialize` + `tools/list` (mọi trang)."""
+    return run_sync(_with_client, target, settings, _list_all)
+
+
+def call_tool(target: McpTarget, settings: McpSettings, remote_tool: str, args: dict[str, Any], *,
+              verify: Callable[[list[Tool]], None] | None = None) -> CallToolResult:
+    """`initialize` [+ `tools/list` để `verify` kiểm drift] + `tools/call` trong cùng một phiên."""
+
+    async def work(client: Client) -> CallToolResult:
+        if verify is not None:
+            verify(await _list_all(client))
+        return await client.call_tool(remote_tool, args, read_timeout_seconds=settings.timeout_seconds)
+
+    return run_sync(_with_client, target, settings, work)
+
+
+def tool_annotations(tool: Tool) -> dict[str, Any]:
+    """Annotation theo tên MCP (camelCase), bỏ giá trị trống; chỉ để ghi nhận."""
+    if tool.annotations is None:
+        return {}
+    return tool.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def result_text(result: CallToolResult) -> tuple[str, list[str]]:
+    """Nội dung văn bản của kết quả (không tin cậy) + ghi chú giới hạn. Nội dung không phải văn bản bị bỏ."""
+    parts = [block.text for block in result.content if getattr(block, "type", None) == "text"]
+    skipped = len(result.content) - len(parts)
+    if not parts and result.structured_content is not None:
+        parts.append(json.dumps(result.structured_content, ensure_ascii=False, sort_keys=True))
+    notes = [f"Bỏ qua {skipped} khối nội dung không phải văn bản của tool."] if skipped else []
+    return "\n\n".join(parts), notes

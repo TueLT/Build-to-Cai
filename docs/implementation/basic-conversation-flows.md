@@ -1,5 +1,7 @@
 # Flow cơ bản — chat và human input
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 > 20/09/2026 · Implementation để review theo yêu cầu “hoàn thiện từng flow cơ bản trước”. Phạm vi F02/F04/F05/F25, Spec 003–005. Branch dựa trên PR #17; không tự merge PR hoặc coi toàn hero flow đã hoàn tất.
 
 ## Đã nối

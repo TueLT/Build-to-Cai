@@ -107,4 +107,4 @@ def load_policy(data: PolicyDocument | Mapping[str, Any]) -> PolicyDocument:
     """Validate policy từ object/dict; wildcard, action lạ hoặc field lạ → ValidationError."""
     if isinstance(data, PolicyDocument):
         return PolicyDocument.model_validate(data.model_dump())
-    return PolicyDocument.model_validate(data)
+    return PolicyDocument.model_validate(dict(data))

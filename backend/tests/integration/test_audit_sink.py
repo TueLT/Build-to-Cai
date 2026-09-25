@@ -1,13 +1,13 @@
-"""Audit metadata không lưu content; lỗi sink rollback handoff."""
+"""Audit metadata không lưu content; lỗi sink rollback effect."""
 import pytest
 from sqlalchemy import insert, select, text
 from sqlalchemy.exc import DBAPIError
 
 from persistence.audit import append_audit
 from persistence.schema import audit_events, tasks
-from persistence.handoff import PgHandoffPort, GateVerdict
-from harness.runtime.types import HandoffRequest
-from test_approvals_and_handoff import org, people, run_id, make_proposal, PAYLOAD
+from persistence.effect import PgEffectPort, GateVerdict
+from harness.runtime.types import EffectRequest
+from test_approvals_and_effect import org, people, run_id, make_proposal, PAYLOAD
 from persistence.approvals import PgApprovalStore
 
 
@@ -22,28 +22,28 @@ def test_audit_is_append_only(engine):
                 conn.execute(text(statement))
 
 
-def test_approval_and_handoff_audit_transaction(engine, org, people, run_id, monkeypatch):
+def test_approval_and_effect_audit_transaction(engine, org, people, run_id, monkeypatch):
     store = PgApprovalStore(engine)
     proposal = make_proposal(store, org, run_id, people)
     store.append_decision(org, proposal.proposal_id, 1, people["ops"], "approve", proposal.version)
-    request = HandoffRequest(run_id=run_id, effect_key=f"{run_id}:effect",
+    request = EffectRequest(run_id=run_id, effect_key=f"{run_id}:effect", effect_type="assign_task",
         proposal_id=proposal.proposal_id, proposal_revision=1,
         recipient_ref=people["hr"], payload=PAYLOAD, source_task_id=None)
-    port = PgHandoffPort(engine, gates=lambda conn, ctx: GateVerdict(passed=True))
+    port = PgEffectPort(engine, gates=lambda conn, ctx: GateVerdict(passed=True))
     def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
     with monkeypatch.context() as patch:
-        patch.setattr("persistence.handoff.append_audit", fail)
+        patch.setattr("persistence.effect.append_audit", fail)
         with pytest.raises(RuntimeError, match="audit unavailable"):
-            port.create_hr_handoff(request)
+            port.apply(request)
     with engine.connect() as conn:
         assert not conn.execute(select(tasks).where(tasks.c.org_id == org)).first()
-    first = port.create_hr_handoff(request)
-    assert port.create_hr_handoff(request).task_ref == first.task_ref
+    first = port.apply(request)
+    assert port.apply(request).task_ref == first.task_ref
     with engine.connect() as conn:
         events = conn.execute(select(audit_events).where(audit_events.c.org_id == org)).mappings().all()
     # SELECT không ORDER BY không bảo đảm thứ tự; kiểm đủ đúng hai event, không trùng.
-    assert sorted(e["event"] for e in events) == ["approval.decided", "handoff.intent"]
+    assert sorted(e["event"] for e in events) == ["approval.decided", "effect.intent"]
     assert all(e["payload_digest"] for e in events)
     assert PAYLOAD.summary not in str(events)
 

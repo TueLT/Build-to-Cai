@@ -2,8 +2,8 @@
 
 Task trên board do "root workflow owner tổng hợp"; child run không tự complete task chung.
 Ngoài ra module này chứa sink tạo task điều tra cho agent top-level (P01.2, P01.6).
-Task HR do CreateHRHandoff tạo không có run nào trỏ tới nên giữ `open` — demo tuần 1 dừng
-ở đó, hàm transition không đụng tới.
+Task do effect (EffectPort) tạo không có run nào trỏ tới nên giữ `open`; kết quả của người
+nhận thuộc human task (Spec 009 §3, phase sau), hàm transition không đụng tới.
 
 Mọi nhánh no-op của transition đều im lặng: việc lưu run không được phép fail vì trạng thái task.
 """

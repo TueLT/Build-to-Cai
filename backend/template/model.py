@@ -1,0 +1,332 @@
+"""Pydantic model cho từng file của Template (Spec 009 §1).
+
+Model chỉ kiểm hình dạng từng phần tử; kiểm tham chiếu chéo, vòng báo cáo, connector, cap
+full_context và secret nằm ở `template.validate` để lỗi chỉ đúng file + trường.
+"""
+
+from typing import Annotated, Any, Literal, get_args
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from agents.catalog import TOOL_IDS
+from domain.payload_schema import schema_issues
+from governance.auth.actions import Action
+from harness.runtime.types import KnowledgeResult, MetricsResult
+
+FORMAT_VERSION = 1
+
+# ID trong Template: chữ thường, số, gạch ngang (kiểu slug). tool_id có gạch dưới (built-in hoặc tool
+# connector, ADR 011 D2); không trùng dạng với slug nên `tool:`/`corpus:` không lẫn nhau.
+Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
+# template_id cho phép gạch dưới đầu để khớp thư mục `_sample`, `_sample_b`.
+TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,62}$")]
+EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+NonEmpty = Annotated[str, StringConstraints(min_length=1)]
+# Giá trị tham số connector: scalar JSON; chuỗi có thể là `env:NAME` (giá trị lấy lúc chạy).
+ParamValue = str | int | float | bool
+
+# Status hợp lệ theo tool lấy từ contract kết quả của port, tránh lệch khi port đổi enum.
+TOOL_STATUSES: dict[str, frozenset[str]] = {
+    "read_metrics": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
+    "retrieve_evidence": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
+}
+# Status của tool connector mà evidence rule tham chiếu được (`denied` không bao giờ vào context).
+CONNECTOR_TOOL_STATUSES = frozenset({"ok", "error"})
+BUILTIN_TOOLS = frozenset(TOOL_IDS)
+RESOURCE_PREFIXES = ("agent", "corpus", "role", "tool")
+# `self` = chính principal; tham chiếu member dùng trong interaction rule.
+ResourceSpec = Annotated[str, StringConstraints(pattern=r"^(self|(agent|corpus|role|tool):[a-z0-9][a-z0-9_-]{0,62})$")]
+MemberRef = Annotated[str, StringConstraints(pattern=r"^(role|agent):[a-z0-9][a-z0-9-]{0,62}$")]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Permission(_Model):
+    """Quyền theo role; phase sau mở rộng thành grant theo principal lúc load policy (S8)."""
+
+    action: Action
+    resource: ResourceSpec
+
+
+class Role(_Model):
+    """Profile theo role của con người; Template không chứa người thật."""
+
+    role_id: Slug
+    title: NonEmpty
+    responsibilities: str = ""
+    reports_to: Slug | None = None
+    permissions: tuple[Permission, ...] = ()
+
+
+class Delegation(_Model):
+    role: Literal["coordinator", "specialist"]
+    delegates: tuple[Slug, ...] = ()
+
+
+class AgentMember(_Model):
+    """Agent member: profile chung + instructions, model, tools và role giám sát là con người."""
+
+    member_id: Slug
+    display_name: NonEmpty
+    position: NonEmpty
+    responsibilities: str = ""
+    supervisor_role: Slug
+    reports_to: Slug | None = None
+    model_ref: NonEmpty
+    delegation: Delegation
+    tools: tuple[ToolId, ...] = ()
+    corpora: tuple[Slug, ...] = ()
+    # Effect agent được phép đề xuất (Spec 009 §5); chỉ agent này có quyền giao việc tới role nhận.
+    effects: tuple[EffectType, ...] = ()
+    # Skill trong `skills/` của Template được bind cho agent (hướng dẫn quy trình, không cấp quyền).
+    skills: tuple[Slug, ...] = ()
+    instructions: NonEmpty
+
+
+class Skill(_Model):
+    """Skill = hướng dẫn quy trình (ADR 003): không phải tool, không cấp quyền, không mang credential.
+
+    Đọc từ `skills/<skill_id>.md`: front matter YAML (`skill_id`, `name`, `description`,
+    `required_tools`) + thân Markdown là `instructions`.
+    """
+
+    skill_id: Slug
+    name: NonEmpty
+    # Khi nào dùng skill; hiển thị cho người chọn skill và cho model.
+    description: NonEmpty
+    # Tool built-in skill cần; agent bind skill phải được bind đủ các tool này.
+    required_tools: tuple[ToolId, ...] = ()
+    instructions: NonEmpty
+
+    @field_validator("name", "description", "instructions")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("không được để trống")
+        return value
+
+    @property
+    def prompt_text(self) -> str:
+        """Văn bản đưa vào prompt (và pin vào snapshot): tên, khi nào dùng, rồi thân hướng dẫn.
+
+        Cap kích thước skill tính trên chuỗi này.
+        """
+        return f"{self.name}\nKhi dùng: {self.description}\n\n{self.instructions}"
+
+
+class Source(_Model):
+    connector: NonEmpty
+    params: dict[str, ParamValue] = Field(default_factory=dict)
+
+
+class Corpus(_Model):
+    """Nguồn và chiến lược là hai trục độc lập (ADR 010 §2)."""
+
+    corpus_id: Slug
+    description: NonEmpty
+    source: Source
+    strategy: Literal["full_context", "indexed"]
+    max_tokens: int | None = Field(default=None, gt=0)
+    top_k: int | None = Field(default=None, gt=0)
+    min_similarity: float | None = Field(default=None, ge=0, le=1)
+    readers: tuple[Slug, ...] = ()
+    # Approval rule "corpus nhạy cảm" (Phase H): truy xuất corpus này dừng chờ requester duyệt trước
+    # khi chạy (một lần mỗi run). Chỉ hỗ trợ `indexed` (truy xuất qua retrieve_evidence).
+    requires_approval: bool = False
+
+    @model_validator(mode="after")
+    def _strategy_fields(self) -> "Corpus":
+        if self.strategy == "full_context":
+            if self.max_tokens is None:
+                raise ValueError("full_context cần max_tokens")
+            if self.top_k is not None or self.min_similarity is not None:
+                raise ValueError("top_k/min_similarity chỉ dùng cho indexed")
+        else:
+            if self.top_k is None:
+                raise ValueError("indexed cần top_k")
+            if self.max_tokens is not None:
+                raise ValueError("max_tokens chỉ dùng cho full_context")
+        return self
+
+
+class ToolBinding(_Model):
+    """Binding tool → connector.
+
+    Built-in: `read_metrics` cần connector nguồn số liệu, `retrieve_evidence` đi qua corpus nên không có
+    connector. Tool ID khác là tool connector (ADR 011 D2, Spec 012 §1), bắt buộc khai connector loại
+    `tool` (hiện là `mcp`); manifest discover được nằm ở `Template.tool_manifests`, không khai tay.
+    """
+
+    tool_id: ToolId
+    description: str = ""
+    connector: str | None = None
+    params: dict[str, ParamValue] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _connector_by_tool(self) -> "ToolBinding":
+        if self.tool_id == "retrieve_evidence" and (self.connector is not None or self.params):
+            raise ValueError("retrieve_evidence lấy nguồn từ corpora.yaml, không khai connector")
+        if self.tool_id == "read_metrics" and not self.connector:
+            raise ValueError("read_metrics cần connector")
+        if self.tool_id not in BUILTIN_TOOLS and not self.connector:
+            raise ValueError(f"tool '{self.tool_id}' không phải built-in nên cần connector (ví dụ mcp)")
+        return self
+
+
+class ToolManifest(_Model):
+    """Manifest một tool connector, discover lúc seed/validate (Spec 012 §3, ADR 011 D2).
+
+    Lưu trong nội dung Template version nên tính vào digest; run pin version nên cũng pin manifest.
+    `server_origin` là origin đã resolve từ `server_ref` lúc discover (research §3: định danh server
+    bằng URL, không bằng tên); lúc chạy URL hiện hành phải cùng origin. `description` và
+    `annotations` do server khai: chỉ ghi nhận, không cấp quyền hay hạ risk tier.
+    """
+
+    tool_id: ToolId
+    connector: Literal["mcp"]
+    server_origin: NonEmpty
+    remote_tool: NonEmpty
+    description: str = ""
+    input_schema: dict[str, Any]
+    input_schema_digest: NonEmpty
+    annotations: dict[str, Any] = Field(default_factory=dict)
+
+
+class InteractionRule(_Model):
+    """Ai được giao việc cho ai; `requires_approval` bổ sung cho rule nền 'ngoài chuỗi phải duyệt'."""
+
+    rule_id: Slug
+    assigner: MemberRef
+    assignee: MemberRef
+    requires_approval: bool
+
+
+class EvidenceRequirement(_Model):
+    tool: ToolId
+    status: NonEmpty
+
+    @model_validator(mode="after")
+    def _status_of_tool(self) -> "EvidenceRequirement":
+        # Tool connector có chung tập status; tool có được bind hay không do validate kiểm.
+        allowed = TOOL_STATUSES.get(self.tool, CONNECTOR_TOOL_STATUSES)
+        if self.status not in allowed:
+            raise ValueError(f"status của {self.tool} phải thuộc {sorted(allowed)}")
+        return self
+
+
+class EvidenceRule(_Model):
+    """Loại claim bắt buộc có evidence trả về trong chính run (ADR 010 §6).
+
+    `metric` là observation mang số liệu; `observation`/`hypothesis` theo Report của harness.
+    """
+
+    rule_id: Slug
+    claim_type: Literal["metric", "observation", "hypothesis"]
+    require: tuple[EvidenceRequirement, ...] = Field(min_length=1)
+    on_missing: Literal["block", "add_limitation"]
+    message: NonEmpty
+
+
+class AssignToRoleApproval(_Model):
+    """Approval rule "giao việc cho role" (Phase H): mọi human task (và effect) giao cho member giữ
+    `role` phải được requester duyệt trước, kể cả khi người nhận nằm trong chuỗi của requester.
+
+    v1 chỉ có hai loại approval rule: rule này (`rules.yaml` `approval_rules`) và corpus nhạy cảm
+    (`corpora.yaml` `requires_approval`). Rule là sàn: agent không bỏ qua được, chỉ được xin thêm.
+    """
+
+    kind: Literal["assign_to_role"]
+    role: Slug
+
+
+class Rules(_Model):
+    investigate_gate: bool = False
+    interactions: tuple[InteractionRule, ...] = ()
+    evidence: tuple[EvidenceRule, ...] = ()
+    approval_rules: tuple[AssignToRoleApproval, ...] = ()
+
+
+class Trigger(_Model):
+    """Routine hằng ngày: schedule `HH:MM` theo timezone IANA, giống bảng `routines`."""
+
+    trigger_id: Slug
+    kind: Literal["routine"] = "routine"
+    schedule: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+    timezone: NonEmpty
+    target: Slug
+    task_content: NonEmpty
+
+    @field_validator("timezone")
+    @classmethod
+    def _iana(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("timezone phải là IANA timezone hợp lệ") from exc
+        return value
+
+
+# Nội dung task luôn có title + summary (bảng tasks, notification); field khác tùy effect.
+TASK_CONTENT_FIELDS = ("title", "summary")
+
+
+class Effect(_Model):
+    """Effect 'gửi task/notification tới role'.
+
+    `payload_schema` là JSON Schema (tập con, xem `domain.payload_schema`) của nội dung task
+    `{title, summary, **fields}`. `requires_approval` giữ cho tương thích về sau; hiện validate
+    từ chối `false` (ADR 009: phê duyệt trước mọi effect).
+    """
+
+    effect_type: EffectType
+    recipient_role: Slug
+    requires_approval: bool
+    description: str = ""
+    payload_schema: dict[str, Any]
+
+    @field_validator("payload_schema")
+    @classmethod
+    def _object_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
+        issues = schema_issues(value)
+        properties = value.get("properties", {}) if isinstance(value, dict) else {}
+        required = value.get("required", []) if isinstance(value, dict) else []
+        for name in TASK_CONTENT_FIELDS:
+            field = properties.get(name) if isinstance(properties, dict) else None
+            if not isinstance(field, dict) or field.get("type") != "string" or name not in required:
+                issues.append(f"phải khai '{name}' kiểu string và nằm trong required (nội dung task)")
+        if issues:
+            raise ValueError("payload_schema: " + "; ".join(issues))
+        return value
+
+
+class TemplateMeta(_Model):
+    """Nội dung `template.yaml`."""
+
+    format_version: Literal[1]
+    template_id: TemplateId
+    org_id: Slug
+    name: NonEmpty
+    description: str = ""
+
+
+class Template(TemplateMeta):
+    """Template đã gộp đủ file; `files` giữ nội dung `fixtures/` và `eval/` theo đường dẫn tương đối.
+
+    `skills` giữ skill đã parse từ `skills/*.md` (không nằm trong `files`). `tool_manifests` do
+    discovery ghi lúc seed/validate (Spec 012 §3), không đọc từ file nào của thư mục Template.
+    """
+
+    roles: tuple[Role, ...] = ()
+    agents: tuple[AgentMember, ...] = ()
+    corpora: tuple[Corpus, ...] = ()
+    tools: tuple[ToolBinding, ...] = ()
+    rules: Rules = Rules()
+    triggers: tuple[Trigger, ...] = ()
+    effects: tuple[Effect, ...] = ()
+    skills: tuple[Skill, ...] = ()
+    tool_manifests: tuple[ToolManifest, ...] = ()
+    files: dict[str, str] = Field(default_factory=dict)

@@ -1,19 +1,21 @@
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine, updateRoutine, type CreateRoutineCommand, type RoutineView } from '../../api/client';
-import { TARGET_AGENTS } from '../../api/identities';
+import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 
-const emptyDraft = (): CreateRoutineCommand => ({ agent_id: 'agent-headline', task_content: '', schedule: '09:00', timezone: 'Asia/Ho_Chi_Minh', enabled: false });
+const emptyDraft = (agentId: string): CreateRoutineCommand => ({ agent_id: agentId, task_content: '', schedule: '09:00', timezone: 'Asia/Ho_Chi_Minh', enabled: false });
 const timeLabel = (value?: string | null) => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có';
 const occurrenceLabel: Record<string, string> = { submitted: 'Đã xếp hàng', queued: 'Đang chờ', running: 'Đang chạy', succeeded: 'Hoàn tất', failed: 'Thất bại', denied: 'Không đủ quyền', skipped: 'Bỏ qua' };
 
 export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string; onOpenConversation: (id: string) => void }) {
   const stream = useStreamUpdates();
+  const { agents } = useDirectory();
+  const agentLabel = (id: string) => agents.find(agent => agent.agent_id === id)?.name ?? id;
   const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined);
   const [editing, setEditing] = useState<RoutineView | null | undefined>(undefined);
-  const [draft, setDraft] = useState<CreateRoutineCommand>(emptyDraft);
+  const [draft, setDraft] = useState<CreateRoutineCommand>(() => emptyDraft(defaultTargetAgent(agents)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState('');
@@ -23,7 +25,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
   const reload = () => { setError(null); setEditing(undefined); resource.reload(); };
   const edit = (routine: RoutineView | null) => {
     setEditing(routine); setError(null); setNotice('');
-    setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, enabled: routine.enabled } : emptyDraft());
+    setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, enabled: routine.enabled } : emptyDraft(defaultTargetAgent(agents)));
   };
   async function mutate(action: () => Promise<unknown>, message: string) {
     if (submitting.current) return;
@@ -44,7 +46,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
       <h3 className="font-semibold">Routine của bạn</h3>
       <button type="button" className="btn ghost text-xs" onClick={reload} disabled={busy}>Tải lại</button>
     </div>
-    <p className="text-[var(--muted-foreground)]">Lịch chạy hằng ngày được lưu trên hệ thống. Agent tin tức hiện dùng headline fixture có nhãn mô phỏng.</p>
+    <p className="text-[var(--muted-foreground)]">Lịch chạy hằng ngày được lưu trên hệ thống; routine chạy bằng quyền hiện hành của người tạo.</p>
     {resource.loading && <ApiLoading label="Đang tải routine…" />}
     {(error || resource.error) && <ApiErrorBanner error={(error || resource.error)!} onRetry={reload} />}
     {notice && <p role="status" className="text-[var(--foreground)]">{notice}</p>}
@@ -54,7 +56,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
         <strong className="break-words">{routine.task_content}</strong>
         <span className={`badge ${routine.enabled ? 'green' : ''} shrink-0`}>{routine.enabled ? 'Đã bật' : 'Đã tắt'}</span>
       </div>
-      <p className="break-words">{TARGET_AGENTS.find(agent => agent.id === routine.agent_id)?.label ?? routine.agent_id}</p>
+      <p className="break-words">{agentLabel(routine.agent_id)}</p>
       <p>{routine.schedule} mỗi ngày · {routine.timezone}</p>
       <p className="text-[var(--muted-foreground)]">Lần tới: {timeLabel(routine.next_scheduled_at)}<br />Lần gần nhất: {timeLabel(routine.last_occurrence_at)}{routine.last_occurrence_status ? ` · ${occurrenceLabel[routine.last_occurrence_status] ?? routine.last_occurrence_status}` : ''}</p>
       <div className="flex gap-2 flex-wrap">
@@ -72,7 +74,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
       }}>
         <h3 className="font-semibold">{editing ? 'Sửa routine' : 'Routine mới'}</h3>
         <fieldset disabled={busy} className="space-y-3 min-w-0">
-          <label className="block space-y-1"><span>Agent thực hiện</span><select className="control w-full" value={draft.agent_id} onChange={event => setDraft({ ...draft, agent_id: event.target.value })}>{TARGET_AGENTS.map(agent => <option key={agent.id} value={agent.id}>{agent.label}</option>)}</select></label>
+          <label className="block space-y-1"><span>Agent thực hiện</span><select className="control w-full" value={draft.agent_id} onChange={event => setDraft({ ...draft, agent_id: event.target.value })}>{!agents.some(agent => agent.agent_id === draft.agent_id) && <option value={draft.agent_id}>{draft.agent_id || '—'}</option>}{agents.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
           <label className="block space-y-1"><span>Nội dung công việc</span><textarea className="control w-full !h-auto min-h-20" required value={draft.task_content} onChange={event => setDraft({ ...draft, task_content: event.target.value })} /></label>
           <label className="block space-y-1"><span>Giờ chạy hằng ngày</span><input className="control w-full" type="time" required value={draft.schedule} onChange={event => setDraft({ ...draft, schedule: event.target.value })} /></label>
           <label className="block space-y-1"><span>Múi giờ</span><input className="control w-full" required value={draft.timezone} onChange={event => setDraft({ ...draft, timezone: event.target.value })} placeholder="Asia/Ho_Chi_Minh" /></label>

@@ -1,42 +1,59 @@
 /**
- * Danh tính tạm cho môi trường local.
+ * Danh tính tạm cho môi trường local/test/demo.
  *
- * SSO chưa có (T05) nên backend nhận diện người gọi bằng header `X-Dev-User`
- * (chỉ hoạt động khi CAI_DEV_IDENTITY=1 và CAI_ENV là local/test). Hai giá trị dưới đây trùng
- * với principal demo trong tools/setup/seed_demo.py và grant trong configs/policies/.
- * Đây **không** phải danh sách người dùng thật; xóa khi có SSO.
+ * SSO chưa có nên backend nhận diện người gọi bằng header `X-Dev-User` (chỉ khi
+ * CAI_DEV_IDENTITY=1 và CAI_ENV là local/test/demo). Danh sách dưới đây **chép tay** từ people file
+ * local `configs/environments/local/people.yaml` (người tổng hợp của hai Template mẫu `_sample` và
+ * `_sample_b`), gồm cả tài khoản không có role để thử đường bị từ chối.
+ *
+ * Chọn chép tay thay vì sinh lúc build: màn đăng nhập phải có danh sách trước khi có danh tính để
+ * gọi `GET /members`, và bundle FE không đọc file ngoài `apps/web`. `identities.test.ts` đối chiếu
+ * danh sách này với people file nên lệch là test fail. Tên hiển thị trong workspace lấy từ
+ * `GET /members` sau khi đăng nhập; đây **không** phải danh sách người dùng thật, xóa khi có SSO.
  */
 
 import type { Persona, PersonaId } from '../types/cai-workspace';
 
-export const DEFAULT_DEV_USER: PersonaId = 'user-van-hanh';
+interface SamplePerson {
+  id: string;
+  name: string;
+  org: string;
+}
 
-export const DEV_PERSONAS: Record<PersonaId, Persona> = {
-  'user-van-hanh': {
-    id: 'user-van-hanh',
-    name: 'Vận hành',
-    full: 'Giám đốc vận hành (demo)',
-    initials: 'VH',
-    role: 'user-van-hanh',
-  },
-  'user-nhan-luc': {
-    id: 'user-nhan-luc',
-    name: 'Nhân lực',
-    full: 'Trưởng phòng nhân lực (demo)',
-    initials: 'NL',
-    role: 'user-nhan-luc',
-  },
-};
-
-/**
- * Agent đích có thể giao việc. `GET /api/v1/agents` còn trả 501 nên danh sách lấy tạm từ
- * configs/agents/*.json; thay bằng dữ liệu API khi route được triển khai.
- */
-export const RUNNABLE_AGENTS: { id: string; label: string }[] = [
-  { id: 'agent-headline', label: 'Theo dõi tin tức — headline mô phỏng' },
-  { id: 'agent-coordinator', label: 'Coordinator — điều phối và tổng hợp' },
+export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
+  { id: 'user-sample-director', name: 'Giám đốc khu vực (mẫu)', org: 'org-sample' },
+  { id: 'user-sample-manager', name: 'Trưởng vận hành kho (mẫu)', org: 'org-sample' },
+  { id: 'user-sample-reviewer-1', name: 'Chuyên viên rà soát 1 (mẫu)', org: 'org-sample' },
+  { id: 'user-sample-reviewer-2', name: 'Chuyên viên rà soát 2 (mẫu)', org: 'org-sample' },
+  { id: 'user-sample-no-role', name: 'Tài khoản kiểm thử không có role (mẫu)', org: 'org-sample' },
+  { id: 'user-b-desk-head', name: 'Quản lý bàn dịch vụ chính (mẫu B)', org: 'org-sample-b' },
+  { id: 'user-b-desk-deputy', name: 'Quản lý bàn dịch vụ phó (mẫu B)', org: 'org-sample-b' },
+  { id: 'user-b-ops-lead', name: 'Trưởng nhóm vận hành (mẫu B)', org: 'org-sample-b' },
+  { id: 'user-b-tech-1', name: 'Kỹ thuật viên 1 (mẫu B)', org: 'org-sample-b' },
+  { id: 'user-b-tech-2', name: 'Kỹ thuật viên 2 (mẫu B)', org: 'org-sample-b' },
+  { id: 'user-b-no-role', name: 'Tài khoản kiểm thử không có role (mẫu B)', org: 'org-sample-b' },
 ];
 
-// Leaf specialist nhận assignment qua coordinator, chưa có entry point root.
-export const TARGET_AGENTS = RUNNABLE_AGENTS;
-export const DEFAULT_TARGET_AGENT_ID = 'agent-coordinator';
+/** Hai chữ cái đầu của tên (bỏ phần ghi chú trong ngoặc) để làm avatar. */
+export function initialsOf(name: string): string {
+  const words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
+  const letters = words.length >= 2 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? '?').slice(0, 2);
+  return letters.toUpperCase();
+}
+
+export const DEV_PERSONAS: Record<PersonaId, Persona> = Object.fromEntries(
+  SAMPLE_PEOPLE.map((person): [PersonaId, Persona] => [person.id, {
+    id: person.id,
+    name: person.name,
+    full: person.name,
+    initials: initialsOf(person.name),
+    role: person.id,
+    org: person.org,
+  }])
+);
+
+export const DEFAULT_DEV_USER: PersonaId = 'user-sample-manager';
+
+export function isKnownPersona(value: unknown): value is PersonaId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DEV_PERSONAS, value);
+}

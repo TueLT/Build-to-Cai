@@ -71,15 +71,25 @@ def sse_frame(event: str, data: Mapping[str, Any], *, event_id: str | None = Non
     return "\n".join(lines) + "\n\n"
 
 
+# Lý do event bị bỏ ở tầng wire (log + audit `stream.event_dropped`, B7).
+DROP_NO_WIRE_MODEL = "no_wire_model"
+DROP_WIRE_INVALID = "wire_validation_failed"
+
+
 def wire_event(row: Mapping[str, Any]) -> dict[str, Any] | None:
     """Envelope nội bộ → wire event (bỏ org_id, chỉ giữ field có trong contract).
 
     None khi event_type không có model wire hoặc dữ liệu không hợp contract: không đẩy ra
     những thứ FE không thể validate. Envelope dùng `sequence` khi aggregate không có version.
     """
+    return build_wire_event(row)[0]
+
+
+def build_wire_event(row: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """Như `wire_event` nhưng trả kèm lý do khi bỏ event, để stream log + audit thay vì im lặng."""
     model = EVENT_MODELS.get(row["event_type"])
     if model is None:
-        return None
+        return None, DROP_NO_WIRE_MODEL
     payload_model = model.model_fields["payload"].annotation
     stored = row["payload"] if isinstance(row["payload"], Mapping) else {}
     payload = {key: value for key, value in stored.items() if key in payload_model.model_fields}
@@ -102,9 +112,9 @@ def wire_event(row: Mapping[str, Any]) -> dict[str, Any] | None:
     else:
         envelope["aggregate_version"] = aggregate_version
     try:
-        return model.model_validate(envelope).model_dump(mode="json")
+        return model.model_validate(envelope).model_dump(mode="json"), None
     except ValidationError:
-        return None
+        return None, DROP_WIRE_INVALID
 
 
 async def _frames(
@@ -136,8 +146,10 @@ async def _frames(
         delivery_seq = batch.delivery_seq
         emitted = False
         for item in batch.events:
-            event = wire_event(item.row)
+            event, reason = build_wire_event(item.row)
             if event is None:
+                # Không đẩy event FE không validate được, nhưng không bỏ im lặng: log + audit.
+                await run_in_threadpool(service.record_dropped, viewer_id, item.row, reason)
                 continue
             yield sse_frame(event["event_type"], event, event_id=item.cursor)
             emitted = True

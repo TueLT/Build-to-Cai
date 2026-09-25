@@ -257,6 +257,13 @@
             "title": "Skill Ids",
             "type": "array"
           },
+          "skill_options": {
+            "items": {
+              "$ref": "#/components/schemas/SkillOption"
+            },
+            "title": "Skill Options",
+            "type": "array"
+          },
           "tool_catalog": {
             "items": {
               "minLength": 1,
@@ -271,6 +278,13 @@
               "type": "string"
             },
             "title": "Tool Ids",
+            "type": "array"
+          },
+          "tool_options": {
+            "items": {
+              "$ref": "#/components/schemas/ToolOptionView"
+            },
+            "title": "Tool Options",
             "type": "array"
           },
           "version": {
@@ -296,6 +310,68 @@
           "version"
         ],
         "title": "AgentConfigurationView",
+        "type": "object"
+      },
+      "AgentDetailsView": {
+        "additionalProperties": false,
+        "description": "Cấu hình agent; chỉ trả khi viewer có `agent.read` trên agent đó.",
+        "properties": {
+          "corpora": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
+          "delegate_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Delegate Ids",
+            "type": "array"
+          },
+          "delegation_role": {
+            "enum": [
+              "coordinator",
+              "specialist"
+            ],
+            "title": "Delegation Role",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model_ref": {
+            "title": "Model Ref",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "instructions",
+          "model_ref",
+          "tools",
+          "corpora",
+          "effects",
+          "delegation_role",
+          "delegate_ids"
+        ],
+        "title": "AgentDetailsView",
         "type": "object"
       },
       "AgentPage": {
@@ -402,7 +478,7 @@
       },
       "ApprovalView": {
         "additionalProperties": false,
-        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.",
+        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).",
         "properties": {
           "action": {
             "minLength": 1,
@@ -413,6 +489,15 @@
             "minLength": 1,
             "title": "Approver Ref",
             "type": "string"
+          },
+          "candidates": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
           },
           "canonical_payload": {
             "additionalProperties": true,
@@ -439,6 +524,16 @@
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
+            "type": "string"
+          },
+          "kind": {
+            "default": "effect",
+            "enum": [
+              "effect",
+              "assignment",
+              "step"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "proposal_id": {
@@ -470,6 +565,16 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepApprovalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "minimum": 0.0,
@@ -507,6 +612,25 @@
           "expected_version"
         ],
         "title": "CancelRequestCommand",
+        "type": "object"
+      },
+      "CancelTaskCommand": {
+        "additionalProperties": false,
+        "description": "Requester hủy human task (S4); run đang chờ nhận `cannot_do`.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CancelTaskCommand",
         "type": "object"
       },
       "ConfigurationApplyReceipt": {
@@ -857,6 +981,178 @@
         "title": "DelegationRole",
         "type": "string"
       },
+      "EffectPayload": {
+        "additionalProperties": false,
+        "description": "Nội dung effect \"gửi task/notification tới role\" (Spec 009 §5).\n\nPhần chung của platform: title/summary của task, claim kèm nguồn (checks.py kiểm cite) và\nviệc cần làm. `fields` là field riêng của effect type; nội dung task\n`{title, summary, **fields}` được validate theo `payload_schema` trong `effects.yaml`.\nNgười nhận nằm ở `recipient_ref` của proposal, không nằm trong payload.",
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "default": {},
+            "title": "Fields",
+            "type": "object"
+          },
+          "hypotheses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "limitations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "observations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "requested_followup": {
+            "default": "",
+            "title": "Requested Followup",
+            "type": "string"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary"
+        ],
+        "title": "EffectPayload",
+        "type": "object"
+      },
+      "EffectStatus": {
+        "description": "Spec 004 §3, Spec 003 §5, ADR 004 D03; đổi tên từ HandoffStatus (Spec 009 §10), giá trị giữ nguyên.",
+        "enum": [
+          "pending",
+          "waiting_access",
+          "succeeded",
+          "failed"
+        ],
+        "title": "EffectStatus",
+        "type": "string"
+      },
+      "EffectView": {
+        "additionalProperties": false,
+        "properties": {
+          "effect_id": {
+            "minLength": 1,
+            "title": "Effect Id",
+            "type": "string"
+          },
+          "effect_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect Type"
+          },
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "proposal_revision": {
+            "minimum": 0.0,
+            "title": "Proposal Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "receipt_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Ref"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EffectStatus"
+          },
+          "task_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Ref"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect_id",
+          "proposal_id",
+          "proposal_revision",
+          "status",
+          "version"
+        ],
+        "title": "EffectView",
+        "type": "object"
+      },
       "ErrorBody": {
         "additionalProperties": false,
         "description": "Error shape chung; danh sách `code` cuối chưa chốt nên để chuỗi mở.",
@@ -902,188 +1198,6 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
-      "HandoffPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "assignee_user_id": {
-            "title": "Assignee User Id",
-            "type": "string"
-          },
-          "hypotheses": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/Hypothesis"
-            },
-            "title": "Hypotheses",
-            "type": "array"
-          },
-          "limitations": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Limitations",
-            "type": "array"
-          },
-          "observations": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/Observation"
-            },
-            "title": "Observations",
-            "type": "array"
-          },
-          "requested_followup": {
-            "title": "Requested Followup",
-            "type": "string"
-          },
-          "source_refs": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Source Refs",
-            "type": "array"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "summary",
-          "requested_followup",
-          "assignee_user_id"
-        ],
-        "title": "HandoffPayload",
-        "type": "object"
-      },
-      "HandoffStatus": {
-        "description": "Spec 004 §3, Spec 003 §5, ADR 004 D03.",
-        "enum": [
-          "pending",
-          "waiting_access",
-          "succeeded",
-          "failed"
-        ],
-        "title": "HandoffStatus",
-        "type": "string"
-      },
-      "HandoffView": {
-        "additionalProperties": false,
-        "properties": {
-          "handoff_id": {
-            "minLength": 1,
-            "title": "Handoff Id",
-            "type": "string"
-          },
-          "proposal_id": {
-            "minLength": 1,
-            "title": "Proposal Id",
-            "type": "string"
-          },
-          "proposal_revision": {
-            "minimum": 0.0,
-            "title": "Proposal Revision",
-            "type": "integer"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "receipt_ref": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Receipt Ref"
-          },
-          "status": {
-            "$ref": "#/components/schemas/HandoffStatus"
-          },
-          "task_ref": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task Ref"
-          },
-          "version": {
-            "minimum": 0.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "handoff_id",
-          "proposal_id",
-          "proposal_revision",
-          "status",
-          "version"
-        ],
-        "title": "HandoffView",
-        "type": "object"
-      },
-      "HeadlineView": {
-        "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "content_hash": {
-            "title": "Content Hash",
-            "type": "string"
-          },
-          "source_id": {
-            "title": "Source Id",
-            "type": "string"
-          },
-          "synthetic": {
-            "title": "Synthetic",
-            "type": "boolean"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "body",
-          "synthetic",
-          "source_id",
-          "version",
-          "content_hash"
-        ],
-        "title": "HeadlineView",
-        "type": "object"
-      },
       "HealthResponse": {
         "properties": {
           "service": {
@@ -1100,6 +1214,50 @@
           }
         },
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "HumanTaskResultView": {
+        "additionalProperties": false,
+        "description": "Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "done",
+              "cannot_do"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "submitted",
+              "cancelled_by_requester",
+              "not_approved",
+              "parent_run_ended"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "refs": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "summary",
+          "reason"
+        ],
+        "title": "HumanTaskResultView",
         "type": "object"
       },
       "Hypothesis": {
@@ -1133,6 +1291,126 @@
           "needs_verification"
         ],
         "title": "Hypothesis",
+        "type": "object"
+      },
+      "MemberPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MemberPage",
+        "type": "object"
+      },
+      "MemberView": {
+        "additionalProperties": false,
+        "description": "Trường danh bạ đọc được bởi mọi member của org; `agent` cần `agent.read`.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentDetailsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member_id": {
+            "minLength": 1,
+            "title": "Member Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "role_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Role Ids",
+            "type": "array"
+          },
+          "supervisor_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supervisor Ref"
+          }
+        },
+        "required": [
+          "member_id",
+          "kind",
+          "display_name",
+          "position",
+          "responsibilities",
+          "role_ids",
+          "availability"
+        ],
+        "title": "MemberView",
         "type": "object"
       },
       "Message": {
@@ -1340,8 +1618,24 @@
       },
       "Observation": {
         "additionalProperties": false,
-        "description": "Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.",
+        "description": "Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.\n\n`claim_type` là field bắt buộc trong structured output của model (`openai_model`); None chỉ\nđể đọc checkpoint/test tạo trước khi có field. Rule engine vẫn coi observation có số mà\nkhông cite nguồn số liệu là claim `metric` dù model khai loại khác.",
         "properties": {
+          "claim_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "metric",
+                  "observation",
+                  "hypothesis"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Type"
+          },
           "formula_ref": {
             "anyOf": [
               {
@@ -1506,6 +1800,29 @@
             "minimum": 0.0,
             "title": "Enqueue Sequence",
             "type": "integer"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
           },
           "request_id": {
             "minLength": 1,
@@ -1958,6 +2275,32 @@
         "title": "SharePointLocator",
         "type": "object"
       },
+      "SkillOption": {
+        "additionalProperties": false,
+        "description": "Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "skill_id": {
+            "minLength": 1,
+            "title": "Skill Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "name",
+          "description"
+        ],
+        "title": "SkillOption",
+        "type": "object"
+      },
       "SourceContentView": {
         "additionalProperties": false,
         "properties": {
@@ -1968,7 +2311,8 @@
           "kind": {
             "enum": [
               "metrics",
-              "knowledge"
+              "knowledge",
+              "tool"
             ],
             "title": "Kind",
             "type": "string"
@@ -2016,7 +2360,8 @@
         "enum": [
           "sharepoint",
           "google",
-          "fixture"
+          "fixture",
+          "mcp"
         ],
         "title": "SourceProvider",
         "type": "string"
@@ -2087,13 +2432,101 @@
         "title": "SourceRef",
         "type": "object"
       },
+      "StepApprovalView": {
+        "additionalProperties": false,
+        "description": "Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.\n\n`origin`: `agent_request` = agent tự xin; `approval_rule` = luật duyệt của Template (corpus cần\nduyệt). `action`: hành động cụ thể sẽ chạy nếu được duyệt (tool/giao việc), None khi bước chỉ\nmô tả bằng lời. Duyệt không cấp thêm quyền cho run.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "agent_ref": {
+            "minLength": 1,
+            "title": "Agent Ref",
+            "type": "string"
+          },
+          "corpus_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Corpus Refs",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "agent_request",
+              "approval_rule"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "reason",
+          "origin",
+          "agent_ref"
+        ],
+        "title": "StepApprovalView",
+        "type": "object"
+      },
+      "SubmitTaskResultCommand": {
+        "additionalProperties": false,
+        "description": "Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "done",
+              "cannot_do"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "refs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "summary"
+        ],
+        "title": "SubmitTaskResultCommand",
+        "type": "object"
+      },
       "TaskDetailView": {
         "additionalProperties": false,
         "properties": {
           "canonical_payload": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HandoffPayload"
+                "$ref": "#/components/schemas/EffectPayload"
               },
               {
                 "type": "null"
@@ -2172,6 +2605,47 @@
         "title": "TaskPage",
         "type": "object"
       },
+      "TaskResultReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả đã ghi bền; worker resume run đang chờ sau (accepted ≠ run đã chạy tiếp).",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "done",
+              "cannot_do"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "processing_status": {
+            "const": "accepted",
+            "title": "Processing Status",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "task_id": {
+            "minLength": 1,
+            "title": "Task Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "outcome",
+          "version",
+          "processing_status"
+        ],
+        "title": "TaskResultReceipt",
+        "type": "object"
+      },
       "TaskStatus": {
         "description": "Spec 003 §3: open → in_progress → waiting → completed|failed|cancelled.",
         "enum": [
@@ -2188,6 +2662,14 @@
       "TaskView": {
         "additionalProperties": false,
         "properties": {
+          "assignee_kind": {
+            "enum": [
+              "agent",
+              "user"
+            ],
+            "title": "Assignee Kind",
+            "type": "string"
+          },
           "assignee_ref": {
             "minLength": 1,
             "title": "Assignee Ref",
@@ -2204,6 +2686,16 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "human_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HumanTaskResultView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "objective": {
             "title": "Objective",
@@ -2225,6 +2717,18 @@
               }
             ],
             "title": "Result Ref"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
           },
           "source_task_id": {
             "anyOf": [
@@ -2258,9 +2762,353 @@
           "status",
           "requester_ref",
           "assignee_ref",
+          "assignee_kind",
           "version"
         ],
         "title": "TaskView",
+        "type": "object"
+      },
+      "TemplateAgentView": {
+        "additionalProperties": false,
+        "properties": {
+          "delegate_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Delegate Ids",
+            "type": "array"
+          },
+          "delegation_role": {
+            "enum": [
+              "coordinator",
+              "specialist"
+            ],
+            "title": "Delegation Role",
+            "type": "string"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentDetailsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "member_id": {
+            "minLength": 1,
+            "title": "Member Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "supervisor_role": {
+            "title": "Supervisor Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member_id",
+          "display_name",
+          "position",
+          "supervisor_role",
+          "delegation_role",
+          "delegate_ids"
+        ],
+        "title": "TemplateAgentView",
+        "type": "object"
+      },
+      "TemplateCorpusView": {
+        "additionalProperties": false,
+        "properties": {
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "requires_approval": {
+            "default": false,
+            "title": "Requires Approval",
+            "type": "boolean"
+          },
+          "strategy": {
+            "enum": [
+              "full_context",
+              "indexed"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "description",
+          "strategy"
+        ],
+        "title": "TemplateCorpusView",
+        "type": "object"
+      },
+      "TemplateEffectView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "effect_type": {
+            "title": "Effect Type",
+            "type": "string"
+          },
+          "recipient_role": {
+            "title": "Recipient Role",
+            "type": "string"
+          },
+          "requires_approval": {
+            "title": "Requires Approval",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "effect_type",
+          "description",
+          "recipient_role",
+          "requires_approval"
+        ],
+        "title": "TemplateEffectView",
+        "type": "object"
+      },
+      "TemplateRoleView": {
+        "additionalProperties": false,
+        "properties": {
+          "reports_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title",
+          "responsibilities"
+        ],
+        "title": "TemplateRoleView",
+        "type": "object"
+      },
+      "TemplateSummaryView": {
+        "additionalProperties": false,
+        "description": "Tóm tắt Template version hiện hành, lọc theo quyền của viewer (Spec 009 §10).",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateAgentView"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "corpora": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateCorpusView"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateEffectView"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "investigate_gate": {
+            "title": "Investigate Gate",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateRoleView"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateToolView"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "org_id",
+          "name",
+          "description",
+          "version",
+          "digest",
+          "investigate_gate",
+          "roles",
+          "agents",
+          "corpora",
+          "effects"
+        ],
+        "title": "TemplateSummaryView",
+        "type": "object"
+      },
+      "TemplateToolView": {
+        "additionalProperties": false,
+        "description": "Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.\n\nKhông có URL server hay credential; `remote_tool` là tên tool phía MCP server.",
+        "properties": {
+          "builtin": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "remote_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Tool"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX",
+              "W",
+              "X"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tool_id": {
+            "minLength": 1,
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_id",
+          "description",
+          "risk_tier",
+          "builtin"
+        ],
+        "title": "TemplateToolView",
+        "type": "object"
+      },
+      "ToolOptionView": {
+        "additionalProperties": false,
+        "description": "Tool trong catalog của Template (built-in hoặc tool connector, Spec 012 §7); không cấp quyền.",
+        "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX",
+              "W",
+              "X"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tool_id": {
+            "minLength": 1,
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_id",
+          "description",
+          "risk_tier"
+        ],
+        "title": "ToolOptionView",
         "type": "object"
       },
       "UpdateRoutineCommand": {
@@ -3138,10 +3986,10 @@
         ]
       }
     },
-    "/api/v1/approvals/{proposal_id}/handoff": {
+    "/api/v1/approvals/{proposal_id}/effect": {
       "get": {
-        "description": "Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.",
-        "operationId": "get_handoff",
+        "description": "Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận.",
+        "operationId": "get_effect",
         "parameters": [
           {
             "in": "path",
@@ -3185,7 +4033,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HandoffView"
+                  "$ref": "#/components/schemas/EffectView"
                 }
               }
             },
@@ -3242,7 +4090,7 @@
             "description": "Not Implemented"
           }
         },
-        "summary": "Get Handoff",
+        "summary": "Get Effect",
         "tags": [
           "approvals"
         ]
@@ -3372,6 +4220,7 @@
         ]
       },
       "post": {
+        "description": "Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409.",
         "operationId": "create_conversation",
         "parameters": [
           {
@@ -3901,24 +4750,80 @@
         ]
       }
     },
-    "/api/v1/demo/headline": {
+    "/api/v1/members": {
       "get": {
-        "operationId": "get_headline_fixture",
+        "description": "Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`.",
+        "operationId": "list_members",
         "parameters": [
           {
             "in": "query",
-            "name": "expected_hash",
+            "name": "kind",
             "required": false,
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "user",
+                    "agent"
+                  ],
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Expected Hash"
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           },
           {
@@ -3943,11 +4848,41 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HeadlineView"
+                  "$ref": "#/components/schemas/MemberPage"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "content": {
@@ -3958,11 +4893,120 @@
               }
             },
             "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
           }
         },
-        "summary": "Get Headline Fixture",
+        "summary": "List Members",
         "tags": [
-          "demo-sources"
+          "members"
+        ]
+      }
+    },
+    "/api/v1/members/{member_id}": {
+      "get": {
+        "operationId": "get_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Member",
+        "tags": [
+          "members"
         ]
       }
     },
@@ -5611,6 +6655,136 @@
         ]
       }
     },
+    "/api/v1/tasks/{task_id}/cancel": {
+      "post": {
+        "description": "Requester hủy human task (S4, không tự timeout); run đang chờ nhận `cannot_do`.",
+        "operationId": "cancel_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelTaskCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResultReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Cancel Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/tasks/{task_id}/detail": {
       "get": {
         "operationId": "get_task_detail",
@@ -5717,6 +6891,226 @@
         "summary": "Get Task Detail",
         "tags": [
           "evidence"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/result": {
+      "post": {
+        "description": "Người nhận human task gửi kết quả (Spec 009 §3 bước 4): chỉ assignee, một lần mỗi task.\n\nKết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.",
+        "operationId": "submit_task_result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitTaskResultCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResultReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Submit Task Result",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/templates/current": {
+      "get": {
+        "description": "Tóm tắt Template version hiện hành của org viewer, lọc theo quyền.",
+        "operationId": "get_current_template",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateSummaryView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Current Template",
+        "tags": [
+          "templates"
         ]
       }
     }

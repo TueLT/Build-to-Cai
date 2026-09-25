@@ -11,11 +11,12 @@ SPEC_EVENT_TYPES = {
     "assignment.completed",
     "approval.requested",
     "approval.decided",
-    "handoff.status_changed",
+    "effect.status_changed",
     "message.created",
     "task.created",
     "task.status_changed",
     "notification.created",
+    "routine.changed",
 }
 
 

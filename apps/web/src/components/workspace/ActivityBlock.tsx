@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { Message, RunView } from '../../api/client';
-import { RUN_STATUS_LABEL, TERMINAL_RUN_STATUSES, WAIT_REASON_LABEL } from './apiLabels';
+import { useTranslation } from 'react-i18next';
+import type { Message, RunView, TaskView } from '../../api/client';
+import { RUN_STATUS_LABEL, TASK_STATUS_LABEL, TERMINAL_RUN_STATUSES, WAIT_REASON_LABEL } from './apiLabels';
+import { useRefDisplay } from './identityDisplay';
 import { MessageSources } from './MessageSources';
 import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, Check, ChevronDown, ChevronRight, ShieldCheck, X } from 'lucide';
@@ -18,15 +20,6 @@ export function descendantRuns(root: RunView, runs: Record<string, RunView>): { 
   };
   walk(root, 0, new Set([root.run_id]));
   return result;
-}
-
-const WORD_LABEL: Record<string, string> = { kb: 'KB', sharepoint: 'SharePoint', hr: 'HR', gsm: 'GSM' };
-
-/** Tên dễ đọc từ agent_ref ("agent-kb-specialist" → "KB specialist"); tooltip vẫn giữ ref gốc. */
-export function agentName(ref: string): string {
-  const words = ref.replace(/^agent-/, '').split('-').filter(Boolean).map((word) => WORD_LABEL[word] ?? word);
-  const text = words.join(' ');
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : ref;
 }
 
 type Tone = 'working' | 'done' | 'waiting' | 'failed' | 'idle';
@@ -65,18 +58,28 @@ function StatusIcon({ tone, size = 'sm' }: { tone: Tone; size?: 'sm' | 'md' }) {
 /**
  * Khối "hoạt động" của một yêu cầu: tiêu đề tóm tắt trạng thái run gốc, bên trong là từng run con
  * với một dòng tóm tắt; bấm dòng để xem đầy đủ kết quả + nguồn. Kết quả agent con chỉ nằm ở đây,
- * không thành tin nhắn riêng. Khối tự thu gọn khi run gốc kết thúc; người dùng vẫn mở lại được.
+ * không thành tin nhắn riêng. Việc run trong cây giao cho người (human task, `source_run_id`) hiện
+ * thành dòng riêng; bấm để mở task. Khối tự thu gọn khi run gốc kết thúc; người dùng vẫn mở lại được.
  */
-export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenApproval }: {
+export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenApproval, tasks = [], onOpenTask }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
   messageByRunId: Map<string, Message>;
   devUser: string;
   onOpenApproval: (proposalId: string) => void;
+  /** Task viewer được xem; lọc theo `source_run_id` thuộc cây run này. */
+  tasks?: TaskView[];
+  onOpenTask?: (task: TaskView) => void;
 }) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const agentName = (ref: string) => refDisplay(ref).label;
   const children = descendantRuns(rootRun, runs);
-  const total = children.length;
-  const done = children.filter(({ run }) => run.status === 'succeeded').length;
+  const treeIds = new Set([rootRun.run_id, ...children.map(({ run }) => run.run_id)]);
+  const humanTasks = tasks.filter((task) => task.assignee_kind === 'user' && task.source_run_id && treeIds.has(task.source_run_id));
+  const total = children.length + humanTasks.length;
+  const done = children.filter(({ run }) => run.status === 'succeeded').length
+    + humanTasks.filter((task) => task.status === 'completed').length;
   const terminal = TERMINAL_RUN_STATUSES.includes(rootRun.status);
   const tree = [rootRun, ...children.map(({ run }) => run)];
   const humanWait = tree.find((run) => run.status === 'waiting_human');
@@ -96,13 +99,13 @@ export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenAp
   const headerTone: Tone = humanWait ? 'waiting' : toneOf(rootRun);
   const title =
     rootRun.status === 'queued' ? `${name} đang nhận yêu cầu…`
-      : rootRun.status === 'succeeded' ? (total ? `Đã điều phối ${total} agent` : `${name} đã xử lý xong`)
+      : rootRun.status === 'succeeded' ? (total ? `Đã điều phối ${total} việc` : `${name} đã xử lý xong`)
       : rootRun.status === 'failed' ? `Công việc thất bại${progress}`
       : rootRun.status === 'cancelled' ? `Đã hủy${progress}`
       : humanWait?.wait_reason === 'approval' ? `Chờ bạn duyệt đề xuất${progress}`
       : humanWait?.wait_reason === 'input' ? `${agentName(humanWait.agent_ref)} cần thêm thông tin${progress}`
       : humanWait?.wait_reason === 'access' ? `${agentName(humanWait.agent_ref)} đang chờ cấp quyền${progress}`
-      : total ? `${name} đang điều phối ${total} agent${progress}`
+      : total ? `${name} đang điều phối ${total} việc${progress}`
       : `${name} đang xử lý…`;
 
   const toggleRow = (runId: string) => setOpenRows((current) => {
@@ -200,6 +203,38 @@ export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenAp
                         {message && <MessageSources sources={message.source_refs} devUser={devUser} />}
                       </div>
                     )}
+                  </li>
+                );
+              })}
+              {humanTasks.length > 0 && (
+                <li className="px-1.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                  {t('conversation.humanTasks')}
+                </li>
+              )}
+              {humanTasks.map((task) => {
+                const tone: Tone = task.status === 'completed' ? 'done'
+                  : task.status === 'failed' || task.status === 'cancelled' ? 'failed'
+                  : task.status === 'waiting' ? 'waiting' : 'working';
+                return (
+                  <li key={task.task_id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTask?.(task)}
+                      disabled={!onOpenTask}
+                      className="flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-[var(--secondary)] disabled:hover:bg-transparent"
+                    >
+                      <span className="mt-[3px] flex flex-none"><StatusIcon tone={tone} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-2">
+                          <span className="flex-none font-medium text-[var(--foreground)]" title={task.assignee_ref}>
+                            {agentName(task.assignee_ref)}
+                          </span>
+                          <span className="truncate text-xs text-[var(--muted-foreground)]">
+                            {TASK_STATUS_LABEL[task.status]} · {task.objective}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
                   </li>
                 );
               })}

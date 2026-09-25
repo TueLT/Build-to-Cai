@@ -42,12 +42,12 @@ export interface paths {
      */
     post: operations["post_decision"];
   };
-  "/api/v1/approvals/{proposal_id}/handoff": {
+  "/api/v1/approvals/{proposal_id}/effect": {
     /**
-     * Get Handoff
-     * @description Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.
+     * Get Effect
+     * @description Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận.
      */
-    get: operations["get_handoff"];
+    get: operations["get_effect"];
   };
   "/api/v1/conversations": {
     /**
@@ -55,7 +55,10 @@ export interface paths {
      * @description Chỉ trả conversation viewer là thành viên; mới nhất trước.
      */
     get: operations["list_conversations"];
-    /** Create Conversation */
+    /**
+     * Create Conversation
+     * @description Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409.
+     */
     post: operations["create_conversation"];
   };
   "/api/v1/conversations/{conversation_id}/messages": {
@@ -74,9 +77,16 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
-  "/api/v1/demo/headline": {
-    /** Get Headline Fixture */
-    get: operations["get_headline_fixture"];
+  "/api/v1/members": {
+    /**
+     * List Members
+     * @description Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`.
+     */
+    get: operations["list_members"];
+  };
+  "/api/v1/members/{member_id}": {
+    /** Get Member */
+    get: operations["get_member"];
   };
   "/api/v1/notifications": {
     /**
@@ -150,9 +160,32 @@ export interface paths {
     /** Get Task */
     get: operations["get_task"];
   };
+  "/api/v1/tasks/{task_id}/cancel": {
+    /**
+     * Cancel Task
+     * @description Requester hủy human task (S4, không tự timeout); run đang chờ nhận `cannot_do`.
+     */
+    post: operations["cancel_task"];
+  };
   "/api/v1/tasks/{task_id}/detail": {
     /** Get Task Detail */
     get: operations["get_task_detail"];
+  };
+  "/api/v1/tasks/{task_id}/result": {
+    /**
+     * Submit Task Result
+     * @description Người nhận human task gửi kết quả (Spec 009 §3 bước 4): chỉ assignee, một lần mỗi task.
+     *
+     * Kết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.
+     */
+    post: operations["submit_task_result"];
+  };
+  "/api/v1/templates/current": {
+    /**
+     * Get Current Template
+     * @description Tóm tắt Template version hiện hành của org viewer, lọc theo quyền.
+     */
+    get: operations["get_current_template"];
   };
 }
 
@@ -250,12 +283,39 @@ export interface components {
       skill_catalog: string[];
       /** Skill Ids */
       skill_ids: string[];
+      /** Skill Options */
+      skill_options?: components["schemas"]["SkillOption"][];
       /** Tool Catalog */
       tool_catalog: string[];
       /** Tool Ids */
       tool_ids: string[];
+      /** Tool Options */
+      tool_options?: components["schemas"]["ToolOptionView"][];
       /** Version */
       version: number;
+    };
+    /**
+     * AgentDetailsView
+     * @description Cấu hình agent; chỉ trả khi viewer có `agent.read` trên agent đó.
+     */
+    AgentDetailsView: {
+      /** Corpora */
+      corpora: string[];
+      /** Delegate Ids */
+      delegate_ids: string[];
+      /**
+       * Delegation Role
+       * @enum {string}
+       */
+      delegation_role: "coordinator" | "specialist";
+      /** Effects */
+      effects: string[];
+      /** Instructions */
+      instructions: string;
+      /** Model Ref */
+      model_ref: string;
+      /** Tools */
+      tools: string[];
     };
     /** AgentPage */
     AgentPage: {
@@ -288,12 +348,20 @@ export interface components {
     /**
      * ApprovalView
      * @description Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
+     *
+     * `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
+     * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
      */
     ApprovalView: {
       /** Action */
       action: string;
       /** Approver Ref */
       approver_ref: string;
+      /**
+       * Candidates
+       * @default []
+       */
+      candidates?: string[];
       /** Canonical Payload */
       canonical_payload: {
         [key: string]: unknown;
@@ -307,6 +375,12 @@ export interface components {
        * Format: date-time
        */
       expires_at: string;
+      /**
+       * Kind
+       * @default effect
+       * @enum {string}
+       */
+      kind?: "effect" | "assignment" | "step";
       /** Proposal Id */
       proposal_id: string;
       /** Recipient Ref */
@@ -318,6 +392,7 @@ export interface components {
       /** Source Refs */
       source_refs: components["schemas"]["SourceRef"][];
       status: components["schemas"]["ProposalStatus"];
+      step?: components["schemas"]["StepApprovalView"] | null;
       /** Version */
       version: number;
     };
@@ -325,6 +400,14 @@ export interface components {
     CancelRequestCommand: {
       /** Expected Version */
       expected_version: number;
+    };
+    /**
+     * CancelTaskCommand
+     * @description Requester hủy human task (S4); run đang chờ nhận `cannot_do`.
+     */
+    CancelTaskCommand: {
+      /** Reason */
+      reason?: string | null;
     };
     /**
      * ConfigurationApplyReceipt
@@ -452,6 +535,79 @@ export interface components {
      */
     DelegationRole: "coordinator" | "specialist";
     /**
+     * EffectPayload
+     * @description Nội dung effect "gửi task/notification tới role" (Spec 009 §5).
+     *
+     * Phần chung của platform: title/summary của task, claim kèm nguồn (checks.py kiểm cite) và
+     * việc cần làm. `fields` là field riêng của effect type; nội dung task
+     * `{title, summary, **fields}` được validate theo `payload_schema` trong `effects.yaml`.
+     * Người nhận nằm ở `recipient_ref` của proposal, không nằm trong payload.
+     */
+    EffectPayload: {
+      /**
+       * Fields
+       * @default {}
+       */
+      fields?: {
+        [key: string]: string | number | boolean;
+      };
+      /**
+       * Hypotheses
+       * @default []
+       */
+      hypotheses?: components["schemas"]["Hypothesis"][];
+      /**
+       * Limitations
+       * @default []
+       */
+      limitations?: string[];
+      /**
+       * Observations
+       * @default []
+       */
+      observations?: components["schemas"]["Observation"][];
+      /**
+       * Requested Followup
+       * @default
+       */
+      requested_followup?: string;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: string[];
+      /** Summary */
+      summary: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * EffectStatus
+     * @description Spec 004 §3, Spec 003 §5, ADR 004 D03; đổi tên từ HandoffStatus (Spec 009 §10), giá trị giữ nguyên.
+     * @enum {string}
+     */
+    EffectStatus: "pending" | "waiting_access" | "succeeded" | "failed";
+    /** EffectView */
+    EffectView: {
+      /** Effect Id */
+      effect_id: string;
+      /** Effect Type */
+      effect_type?: string | null;
+      /** Proposal Id */
+      proposal_id: string;
+      /** Proposal Revision */
+      proposal_revision: number;
+      /** Reason */
+      reason?: string | null;
+      /** Receipt Ref */
+      receipt_ref?: string | null;
+      status: components["schemas"]["EffectStatus"];
+      /** Task Ref */
+      task_ref?: string | null;
+      /** Version */
+      version: number;
+    };
+    /**
      * ErrorBody
      * @description Error shape chung; danh sách `code` cuối chưa chốt nên để chuỗi mở.
      */
@@ -470,76 +626,6 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
-    /** HandoffPayload */
-    HandoffPayload: {
-      /** Assignee User Id */
-      assignee_user_id: string;
-      /**
-       * Hypotheses
-       * @default []
-       */
-      hypotheses?: components["schemas"]["Hypothesis"][];
-      /**
-       * Limitations
-       * @default []
-       */
-      limitations?: string[];
-      /**
-       * Observations
-       * @default []
-       */
-      observations?: components["schemas"]["Observation"][];
-      /** Requested Followup */
-      requested_followup: string;
-      /**
-       * Source Refs
-       * @default []
-       */
-      source_refs?: string[];
-      /** Summary */
-      summary: string;
-      /** Title */
-      title: string;
-    };
-    /**
-     * HandoffStatus
-     * @description Spec 004 §3, Spec 003 §5, ADR 004 D03.
-     * @enum {string}
-     */
-    HandoffStatus: "pending" | "waiting_access" | "succeeded" | "failed";
-    /** HandoffView */
-    HandoffView: {
-      /** Handoff Id */
-      handoff_id: string;
-      /** Proposal Id */
-      proposal_id: string;
-      /** Proposal Revision */
-      proposal_revision: number;
-      /** Reason */
-      reason?: string | null;
-      /** Receipt Ref */
-      receipt_ref?: string | null;
-      status: components["schemas"]["HandoffStatus"];
-      /** Task Ref */
-      task_ref?: string | null;
-      /** Version */
-      version: number;
-    };
-    /** HeadlineView */
-    HeadlineView: {
-      /** Body */
-      body: string;
-      /** Content Hash */
-      content_hash: string;
-      /** Source Id */
-      source_id: string;
-      /** Synthetic */
-      synthetic: boolean;
-      /** Title */
-      title: string;
-      /** Version */
-      version: string;
-    };
     /** HealthResponse */
     HealthResponse: {
       /**
@@ -554,6 +640,29 @@ export interface components {
        * @constant
        */
       status?: "ok";
+    };
+    /**
+     * HumanTaskResultView
+     * @description Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối.
+     */
+    HumanTaskResultView: {
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "done" | "cannot_do";
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "submitted" | "cancelled_by_requester" | "not_approved" | "parent_run_ended";
+      /**
+       * Refs
+       * @default []
+       */
+      refs?: string[];
+      /** Summary */
+      summary: string;
     };
     /**
      * Hypothesis
@@ -571,6 +680,44 @@ export interface components {
       source_refs?: string[];
       /** Statement */
       statement: string;
+    };
+    /** MemberPage */
+    MemberPage: {
+      /** Items */
+      items: components["schemas"]["MemberView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * MemberView
+     * @description Trường danh bạ đọc được bởi mọi member của org; `agent` cần `agent.read`.
+     */
+    MemberView: {
+      agent?: components["schemas"]["AgentDetailsView"] | null;
+      /**
+       * Availability
+       * @enum {string}
+       */
+      availability: "available" | "unavailable";
+      /** Display Name */
+      display_name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "user" | "agent";
+      /** Member Id */
+      member_id: string;
+      /** Position */
+      position: string;
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities: string;
+      /** Role Ids */
+      role_ids: string[];
+      /** Supervisor Ref */
+      supervisor_ref?: string | null;
     };
     /**
      * Message
@@ -633,8 +780,14 @@ export interface components {
     /**
      * Observation
      * @description Điều quan sát được; bắt buộc trỏ tới source đã trả về từ nhánh con.
+     *
+     * `claim_type` là field bắt buộc trong structured output của model (`openai_model`); None chỉ
+     * để đọc checkpoint/test tạo trước khi có field. Rule engine vẫn coi observation có số mà
+     * không cite nguồn số liệu là claim `metric` dù model khai loại khác.
      */
     Observation: {
+      /** Claim Type */
+      claim_type?: ("metric" | "observation" | "hypothesis") | null;
       /** Formula Ref */
       formula_ref?: string | null;
       /** Metric Id */
@@ -694,6 +847,10 @@ export interface components {
       conversation_id: string;
       /** Enqueue Sequence */
       enqueue_sequence: number;
+      /** Failure Code */
+      failure_code?: string | null;
+      /** Next Attempt At */
+      next_attempt_at?: string | null;
       /** Request Id */
       request_id: string;
       /** Requester Id */
@@ -818,6 +975,18 @@ export interface components {
       /** Site Id */
       site_id: string;
     };
+    /**
+     * SkillOption
+     * @description Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill.
+     */
+    SkillOption: {
+      /** Description */
+      description: string;
+      /** Name */
+      name: string;
+      /** Skill Id */
+      skill_id: string;
+    };
     /** SourceContentView */
     SourceContentView: {
       /** Body */
@@ -826,7 +995,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "metrics" | "knowledge";
+      kind: "metrics" | "knowledge" | "tool";
       /** Passage Locator */
       passage_locator: string | null;
       /** Rows */
@@ -842,7 +1011,7 @@ export interface components {
      * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "google" | "fixture";
+    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
@@ -866,9 +1035,54 @@ export interface components {
       /** Synthetic */
       synthetic: boolean;
     };
+    /**
+     * StepApprovalView
+     * @description Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
+     *
+     * `origin`: `agent_request` = agent tự xin; `approval_rule` = luật duyệt của Template (corpus cần
+     * duyệt). `action`: hành động cụ thể sẽ chạy nếu được duyệt (tool/giao việc), None khi bước chỉ
+     * mô tả bằng lời. Duyệt không cấp thêm quyền cho run.
+     */
+    StepApprovalView: {
+      /** Action */
+      action?: {
+        [key: string]: unknown;
+      } | null;
+      /** Agent Ref */
+      agent_ref: string;
+      /**
+       * Corpus Refs
+       * @default []
+       */
+      corpus_refs?: string[];
+      /** Description */
+      description: string;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "agent_request" | "approval_rule";
+      /** Reason */
+      reason: string;
+    };
+    /**
+     * SubmitTaskResultCommand
+     * @description Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.
+     */
+    SubmitTaskResultCommand: {
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "done" | "cannot_do";
+      /** Refs */
+      refs?: string[];
+      /** Summary */
+      summary: string;
+    };
     /** TaskDetailView */
     TaskDetailView: {
-      canonical_payload: components["schemas"]["HandoffPayload"] | null;
+      canonical_payload: components["schemas"]["EffectPayload"] | null;
       /** Proposal Id */
       proposal_id: string | null;
       /** Proposal Revision */
@@ -885,6 +1099,27 @@ export interface components {
       next_cursor?: string | null;
     };
     /**
+     * TaskResultReceipt
+     * @description Kết quả đã ghi bền; worker resume run đang chờ sau (accepted ≠ run đã chạy tiếp).
+     */
+    TaskResultReceipt: {
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "done" | "cannot_do";
+      /**
+       * Processing Status
+       * @constant
+       */
+      processing_status: "accepted";
+      status: components["schemas"]["TaskStatus"];
+      /** Task Id */
+      task_id: string;
+      /** Version */
+      version: number;
+    };
+    /**
      * TaskStatus
      * @description Spec 003 §3: open → in_progress → waiting → completed|failed|cancelled.
      * @enum {string}
@@ -892,16 +1127,24 @@ export interface components {
     TaskStatus: "open" | "in_progress" | "waiting" | "completed" | "failed" | "cancelled";
     /** TaskView */
     TaskView: {
+      /**
+       * Assignee Kind
+       * @enum {string}
+       */
+      assignee_kind: "agent" | "user";
       /** Assignee Ref */
       assignee_ref: string;
       /** Conversation Id */
       conversation_id?: string | null;
+      human_result?: components["schemas"]["HumanTaskResultView"] | null;
       /** Objective */
       objective: string;
       /** Requester Ref */
       requester_ref: string;
       /** Result Ref */
       result_ref?: string | null;
+      /** Source Run Id */
+      source_run_id?: string | null;
       /** Source Task Id */
       source_task_id?: string | null;
       status: components["schemas"]["TaskStatus"];
@@ -909,6 +1152,134 @@ export interface components {
       task_id: string;
       /** Version */
       version: number;
+    };
+    /** TemplateAgentView */
+    TemplateAgentView: {
+      /** Delegate Ids */
+      delegate_ids: string[];
+      /**
+       * Delegation Role
+       * @enum {string}
+       */
+      delegation_role: "coordinator" | "specialist";
+      details?: components["schemas"]["AgentDetailsView"] | null;
+      /** Display Name */
+      display_name: string;
+      /** Member Id */
+      member_id: string;
+      /** Position */
+      position: string;
+      /** Supervisor Role */
+      supervisor_role: string;
+    };
+    /** TemplateCorpusView */
+    TemplateCorpusView: {
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Requires Approval
+       * @default false
+       */
+      requires_approval?: boolean;
+      /**
+       * Strategy
+       * @enum {string}
+       */
+      strategy: "full_context" | "indexed";
+    };
+    /** TemplateEffectView */
+    TemplateEffectView: {
+      /** Description */
+      description: string;
+      /** Effect Type */
+      effect_type: string;
+      /** Recipient Role */
+      recipient_role: string;
+      /** Requires Approval */
+      requires_approval: boolean;
+    };
+    /** TemplateRoleView */
+    TemplateRoleView: {
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities: string;
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * TemplateSummaryView
+     * @description Tóm tắt Template version hiện hành, lọc theo quyền của viewer (Spec 009 §10).
+     */
+    TemplateSummaryView: {
+      /** Agents */
+      agents: components["schemas"]["TemplateAgentView"][];
+      /** Corpora */
+      corpora: components["schemas"]["TemplateCorpusView"][];
+      /** Description */
+      description: string;
+      /** Digest */
+      digest: string;
+      /** Effects */
+      effects: components["schemas"]["TemplateEffectView"][];
+      /** Investigate Gate */
+      investigate_gate: boolean;
+      /** Name */
+      name: string;
+      /** Org Id */
+      org_id: string;
+      /** Roles */
+      roles: components["schemas"]["TemplateRoleView"][];
+      /** Template Id */
+      template_id: string;
+      /** Tools */
+      tools?: components["schemas"]["TemplateToolView"][];
+      /** Version */
+      version: number;
+    };
+    /**
+     * TemplateToolView
+     * @description Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.
+     *
+     * Không có URL server hay credential; `remote_tool` là tên tool phía MCP server.
+     */
+    TemplateToolView: {
+      /** Builtin */
+      builtin: boolean;
+      /** Connector */
+      connector?: string | null;
+      /** Description */
+      description: string;
+      /** Remote Tool */
+      remote_tool?: string | null;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX" | "W" | "X";
+      /** Tool Id */
+      tool_id: string;
+    };
+    /**
+     * ToolOptionView
+     * @description Tool trong catalog của Template (built-in hoặc tool connector, Spec 012 §7); không cấp quyền.
+     */
+    ToolOptionView: {
+      /** Connector */
+      connector?: string | null;
+      /** Description */
+      description: string;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX" | "W" | "X";
+      /** Tool Id */
+      tool_id: string;
     };
     /**
      * UpdateRoutineCommand
@@ -1314,10 +1685,10 @@ export interface operations {
     };
   };
   /**
-   * Get Handoff
-   * @description Trạng thái bền của việc chuyển việc; không cần quyền đọc notification của HR.
+   * Get Effect
+   * @description Trạng thái bền của effect đã duyệt; không cần quyền đọc notification của người nhận.
    */
-  get_handoff: {
+  get_effect: {
     parameters: {
       query: {
         revision: number;
@@ -1333,7 +1704,7 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
-          "application/json": components["schemas"]["HandoffView"];
+          "application/json": components["schemas"]["EffectView"];
         };
       };
       /** @description Unauthorized */
@@ -1421,7 +1792,10 @@ export interface operations {
       };
     };
   };
-  /** Create Conversation */
+  /**
+   * Create Conversation
+   * @description Idempotent theo Idempotency-Key: cùng key + payload trả lại conversation cũ, khác payload → 409.
+   */
   create_conversation: {
     parameters: {
       header: {
@@ -1653,11 +2027,17 @@ export interface operations {
       };
     };
   };
-  /** Get Headline Fixture */
-  get_headline_fixture: {
+  /**
+   * List Members
+   * @description Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`.
+   */
+  list_members: {
     parameters: {
       query?: {
-        expected_hash?: string | null;
+        kind?: ("user" | "agent") | null;
+        role?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
       };
       header?: {
         "X-Dev-User"?: string | null;
@@ -1667,13 +2047,86 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
-          "application/json": components["schemas"]["HeadlineView"];
+          "application/json": components["schemas"]["MemberPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Validation Error */
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Get Member */
+  get_member: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        member_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
     };
@@ -2460,6 +2913,70 @@ export interface operations {
       };
     };
   };
+  /**
+   * Cancel Task
+   * @description Requester hủy human task (S4, không tự timeout); run đang chờ nhận `cannot_do`.
+   */
+  cancel_task: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        task_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelTaskCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["TaskResultReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /** Get Task Detail */
   get_task_detail: {
     parameters: {
@@ -2509,6 +3026,121 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Submit Task Result
+   * @description Người nhận human task gửi kết quả (Spec 009 §3 bước 4): chỉ assignee, một lần mỗi task.
+   *
+   * Kết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.
+   */
+  submit_task_result: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        task_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubmitTaskResultCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["TaskResultReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Current Template
+   * @description Tóm tắt Template version hiện hành của org viewer, lọc theo quyền.
+   */
+  get_current_template: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateSummaryView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

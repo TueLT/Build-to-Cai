@@ -6,9 +6,11 @@ from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
+from harness.runtime.messages import platform_message
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
+from persistence.human_tasks import close_for_ended_parent
 from persistence.tasks import transition_task_for_run
 
 # RunRecord.scope_ref ↔ cột execution_scope_ref; các field khác trùng tên cột.
@@ -71,6 +73,8 @@ class PgRunStore:
             if row is not None:
                 # Root workflow owner tổng hợp task; no-op với run không gắn task/child run.
                 transition_task_for_run(conn, row)
+                # Run dừng (failed/cancelled): human task nó giao không còn ai chờ kết quả.
+                close_for_ended_parent(conn, row)
         if row is None:
             if expected_status is None:
                 raise KeyError(run_id)
@@ -89,10 +93,13 @@ class PgRunStore:
             return
         if row.status == "succeeded":
             body = output.get("summary")
-            if output.get("handoff") == "transferred":
-                body = "Đã chuyển việc và gửi thông báo cho người nhận."
-            elif output.get("handoff") == "not_transferred":
-                body = "Đã ghi nhận từ chối. Không chuyển việc."
+            # Kết quả effect là key trung tính; văn bản lấy từ catalog thông báo (Spec 009 §5).
+            if output.get("effect") == "applied":
+                body = platform_message("effect.applied")
+            elif output.get("effect") == "not_applied" and output.get("reason") == "rejected":
+                body = platform_message("effect.rejected")
+            elif output.get("effect") == "not_applied":
+                body = None  # lý do (vd thiếu evidence) nằm trong limitation của report bên dưới
             report = output.get("report")
             if report:
                 parts = [body] if body else []
@@ -103,7 +110,9 @@ class PgRunStore:
             key = "final"
         elif row.status == "waiting_human" and row.wait_reason == "approval":
             report = output.get("report") or {}
-            parts = [item["statement"] for item in report.get("observations", [])]
+            # Duyệt một bước (Phase H): câu mô tả bước + lý do đứng đầu message.
+            parts = [output["question"]] if output.get("question") else []
+            parts += [item["statement"] for item in report.get("observations", [])]
             parts += ["Giả thuyết: " + item["statement"] for item in report.get("hypotheses", [])]
             parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
             parts.append("Đang chờ bạn xem xét đề xuất trong phiếu approval.")
@@ -230,7 +239,8 @@ class PgAssignmentStore:
             rows = conn.execute(
                 select(assignments)
                 .where(assignments.c.parent_run_id == parent_run_id)
-                .order_by(assignments.c.created_at, assignments.c.assignment_id)
+                # Thứ tự tạo theo `created_seq` (đơn điệu lúc insert, 0017), không theo đồng hồ DB.
+                .order_by(assignments.c.created_seq)
             ).all()
         return [_assignment_record(row) for row in rows]
 
@@ -245,12 +255,39 @@ class PgAssignmentStore:
         return row is not None
 
     def record_result(self, assignment_id: str, result: dict[str, Any]) -> bool:
-        """Chỉ ghi lần đầu; kết quả trùng không ghi đè."""
+        """Chỉ ghi lần đầu; kết quả trùng không ghi đè.
+
+        Phát `assignment.completed` cùng transaction (Spec 009 §10) cho thành viên conversation
+        của run cha; run cha không thuộc conversation (ví dụ routine chưa gắn) thì không phát.
+        """
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(assignments)
                 .where(assignments.c.assignment_id == assignment_id, assignments.c.result.is_(None))
                 .values(result=result, status="completed", updated_at=func.now())
+                .returning(assignments)
+            ).one_or_none()
+            if row is not None:
+                conversation_id = conn.execute(select(runs.c.conversation_id).where(
+                    runs.c.org_id == row.org_id, runs.c.run_id == row.parent_run_id)).scalar_one_or_none()
+                if conversation_id:
+                    append_event(
+                        conn, org_id=row.org_id, aggregate_type="assignment", aggregate_id=row.assignment_id,
+                        aggregate_version=1, event_type="assignment.completed",
+                        payload={"assignment_id": row.assignment_id, "parent_run_id": row.parent_run_id,
+                                 "child_run_id": row.child_run_id, "task_id": row.task_id,
+                                 "assignee_kind": row.assignee_kind},
+                        audience={"conversation_id": conversation_id}, correlation_id=row.parent_run_id,
+                    )
+        return row is not None
+
+    def approve(self, assignment_id: str) -> bool:
+        """pending_approval → pending_dispatch sau khi người duyệt đồng ý giao việc (S5)."""
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                update(assignments)
+                .where(assignments.c.assignment_id == assignment_id, assignments.c.status == "pending_approval")
+                .values(status="pending_dispatch", updated_at=func.now())
                 .returning(assignments.c.assignment_id)
             ).one_or_none()
         return row is not None

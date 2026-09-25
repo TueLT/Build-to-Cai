@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from api.main import create_app
+from api.main import build_app
 from api.schemas.events import CONTROL_FRAME_MODELS, EVENT_MODELS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +24,7 @@ def _dump(document: Any) -> str:
 
 def build_artifacts() -> dict[str, str]:
     """Map đường dẫn tương đối (từ repo root, dùng `/`) → nội dung file."""
-    artifacts = {"contracts/openapi.json": _dump(create_app().openapi())}
+    artifacts = {"contracts/openapi.json": _dump(build_app().openapi())}
     for name, model in {**EVENT_MODELS, **CONTROL_FRAME_MODELS}.items():
         artifacts[f"contracts/events/{name}{EVENT_SCHEMA_SUFFIX}"] = _dump(model.model_json_schema())
     return artifacts

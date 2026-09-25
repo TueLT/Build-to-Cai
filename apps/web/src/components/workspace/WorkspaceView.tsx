@@ -1,338 +1,219 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
-  type ConversationView as ConversationResource,
-  type NotificationView,
-  type TaskStatus,
-  type TaskView,
+  ApiError, getApproval, type ApprovalView, type ConversationView, type NotificationView, type TaskView,
 } from '../../api/client';
-import { TARGET_AGENTS } from '../../api/identities';
-import type { Persona } from '../../types/cai-workspace';
+import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
-import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
-import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Network, Send } from 'lucide';
-import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
-import { getRefDisplay } from './identityDisplay';
-import { agentName } from './ActivityBlock';
-import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
+import { ArrowRight, ChevronDown, Send, MessageSquare, ShieldCheck } from 'lucide';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { RefName, useRefDisplay } from './identityDisplay';
+import { AssigneeKindBadge } from './TasksView';
+import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
 import { agentStatusFromTasks } from './RegistryAgentProfile';
 
+const OPEN_STATUSES: TaskView['status'][] = ['open', 'in_progress', 'waiting'];
+const MAX_APPROVAL_LOOKUPS = 10;
+
+/** Việc mở của tôi: được giao cho tôi hoặc do tôi yêu cầu, chưa kết thúc. */
+export function myOpenTasks(tasks: TaskView[], devUser: string): TaskView[] {
+  return tasks.filter((task) => OPEN_STATUSES.includes(task.status) &&
+    (task.assignee_ref === devUser || task.requester_ref === devUser));
+}
+
 /**
- * Workspace "trung tâm điều hành": công việc cần xử lý, sơ đồ agent theo registry, hội thoại gần đây
- * và ô giao việc. Chỉ dùng dữ liệu API đang có (task, thông báo, hội thoại, agent registry); chưa có
- * metric nghiệp vụ, mốc thời gian task hay run tree trên task nên các phần đó không xuất hiện ở đây.
+ * Phê duyệt đang chờ: proposal từ notification `approval.requested`, đọc lại bằng GET /approvals/{id}
+ * để chỉ giữ phiếu còn `pending` và chưa hết hạn (notification đã đọc không có nghĩa là đã duyệt).
  */
+async function loadPendingApprovals(notifications: NotificationView[], devUser: string, signal: AbortSignal): Promise<ApprovalView[]> {
+  const ids = [...new Set(notifications.filter((item) => item.kind === 'approval.requested').map((item) => item.target_ref))]
+    .slice(0, MAX_APPROVAL_LOOKUPS);
+  const views = await Promise.all(ids.map((id) => getApproval(id, { devUser, signal }).catch((cause: unknown) => {
+    if (cause instanceof ApiError && ['forbidden', 'not_found'].includes(cause.kind)) return null;
+    throw cause;
+  })));
+  const now = Date.now();
+  return views.filter((view): view is ApprovalView =>
+    view !== null && view.status === 'pending' && new Date(view.expires_at).getTime() > now);
+}
+
 interface WorkspaceViewProps {
   devUser: string;
-  currentPersona: Persona;
   tasks: TaskView[];
   tasksLoading: boolean;
   tasksError: ApiError | null;
   onReloadTasks: () => void;
   notifications: NotificationView[];
-  notificationsLoading: boolean;
-  notificationsError: ApiError | null;
-  onReloadNotifications: () => void;
-  onOpenNotificationTarget: (notification: NotificationView) => void;
-  onMarkNotificationRead: (id: string) => void;
-  conversations: ConversationResource[];
-  onOpenConversation: (id: string) => void;
+  conversations: ConversationView[];
+  conversationsLoading: boolean;
+  sending: boolean;
   onSelectTask: (task: TaskView) => void;
   onViewAllTasks: () => void;
-  targetAgentId: string;
-  onChangeTargetAgent: (id: string) => void;
-  onAssignWork: (text: string) => void;
-  sending: boolean;
-  loadSkills?: LoadSkills;
-  theme?: 'light' | 'dark';
-  /** agent_id thật đang mở hồ sơ ở Inspector. */
+  onOpenApproval: (proposalId: string) => void;
+  onOpenConversation: (conversation: ConversationView) => void;
+  onAssignWork: (prompt: string) => void;
+  /** Agent đang mở hồ sơ ở Inspector (chọn trên sơ đồ phân cấp). */
   selectedAgentId: string | null;
-  onSelectAgent: (id: string) => void;
+  onSelectAgent: (agentId: string) => void;
 }
 
-const STATUS_ORDER: TaskStatus[] = ['in_progress', 'waiting', 'open', 'failed', 'cancelled', 'completed'];
-const TASK_LIMIT = 8;
-
-function notificationMeta(kind: string): { label: string; action: string } {
-  if (kind.startsWith('approval')) return { label: 'Phiếu duyệt', action: 'Mở phiếu' };
-  if (kind === 'access.requested') return { label: 'Yêu cầu quyền', action: 'Mở hội thoại' };
-  if (kind === 'routine.alert') return { label: 'Cảnh báo routine', action: 'Mở hội thoại' };
-  if (kind === 'task.assigned') return { label: 'Task được giao', action: 'Xem task' };
-  return { label: kind, action: 'Mở' };
-}
-
-function Card({ title, icon, action, children }: { title: string; icon?: typeof Bell; action?: React.ReactNode; children: React.ReactNode }) {
+function SectionHeader({ title, action }: { title: string; action?: React.ReactNode }) {
   return (
-    <section aria-label={title} className="rounded-xl border border-[var(--border)] bg-[var(--card)]">
-      <header className="flex items-center justify-between gap-2 px-4 pb-2 pt-3.5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
-          {icon && <MorphIcon icon={icon} size={15} className="text-[var(--muted-foreground)]" />}
-          {title}
-        </h2>
-        {action}
-      </header>
-      <div className="px-4 pb-4">{children}</div>
-    </section>
+    <div className="flex items-center justify-between px-1">
+      <h2 className="text-sm font-bold tracking-tight text-[var(--foreground)] uppercase">{title}</h2>
+      {action}
+    </div>
   );
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-2 text-xs text-[var(--muted-foreground)]">{children}</p>;
-}
+/**
+ * Trang Không gian làm việc (Spec 011 §2.1): việc mở, phê duyệt đang chờ, hội thoại gần đây, và sơ đồ
+ * phân cấp agent vẽ theo dữ liệu thật (giữ từ PR #55).
+ */
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
+  devUser, tasks, tasksLoading, tasksError, onReloadTasks, notifications, conversations, conversationsLoading,
+  sending, onSelectTask, onViewAllTasks, onOpenApproval, onOpenConversation, onAssignWork, selectedAgentId, onSelectAgent,
+}) => {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const [promptText, setPromptText] = useState('');
+  const openTasks = myOpenTasks(tasks, devUser);
+  const approvalKey = notifications.filter((item) => item.kind === 'approval.requested')
+    .map((item) => `${item.notification_id}:${item.read_at ?? ''}`).join('|');
+  const approvals = useApiResource((signal) => loadPendingApprovals(notifications, devUser, signal), [devUser, approvalKey]);
+  const recent = conversations.slice(0, 5);
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
-  const {
-    devUser, currentPersona, tasks, tasksLoading, tasksError, onReloadTasks,
-    notifications, notificationsLoading, notificationsError, onReloadNotifications,
-    onOpenNotificationTarget, onMarkNotificationRead, conversations, onOpenConversation,
-    onSelectTask, onViewAllTasks, targetAgentId, onChangeTargetAgent, onAssignWork, sending, loadSkills,
-    theme, selectedAgentId, onSelectAgent,
-  } = props;
-  const [prompt, setPrompt] = useState('');
-  const [scope, setScope] = useState<'all' | 'mine' | 'assigned'>('all');
-  const [tab, setTab] = useState<'action' | 'all' | null>(null);
-  const slash = useSkillSlashMenu({ value: prompt, setValue: setPrompt, agentId: targetAgentId, loadSkills });
-
-  const submit = (event: React.FormEvent) => {
+  const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!prompt.trim() || sending) return;
-    onAssignWork(prompt.trim());
-    setPrompt('');
+    if (!promptText.trim() || sending) return;
+    onAssignWork(promptText.trim());
+    setPromptText('');
   };
 
-  // --- Cần bạn xử lý: thông báo chưa đọc + task đang chờ chưa có thông báo tương ứng. ---
-  const unread = notifications.filter((item) => !item.read_at);
-  const notifiedTargets = new Set(unread.map((item) => item.target_ref));
-  const waitingTasks = tasks.filter((task) => task.status === 'waiting' && !notifiedTargets.has(task.task_id));
-  const actionCount = unread.length + waitingTasks.length;
-  // Người dùng chưa chọn tab thì mở "Cần xử lý" khi có việc chờ, không thì "Tất cả công việc".
-  const activeTab = tab ?? (actionCount > 0 ? 'action' : 'all');
-
-  // --- Công việc ---
-  const visibleTasks = useMemo(() => {
-    return tasks
-      .filter((task) => scope === 'all'
-        || (scope === 'mine' ? task.requester_ref === currentPersona.id : task.assignee_ref === currentPersona.id))
-      .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
-  }, [tasks, scope, currentPersona.id]);
-
-  const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
-
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-[var(--background)] px-4 pt-6 sm:px-6">
-      <div className="mx-auto w-full max-w-6xl flex-1 space-y-5">
-        {/* Lời chào */}
-        <section aria-label="Lời chào">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <p className="text-xs capitalize text-[var(--muted-foreground)]">{today}</p>
-              <h1 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">Chào {currentPersona.full}</h1>
-            </div>
-          </div>
-        </section>
-
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-w-0 space-y-5">
-            <Card
-              title="Công việc"
-              action={
-                <div className="flex items-center gap-1" role="tablist" aria-label="Chế độ xem công việc">
-                  {([['action', `Cần xử lý${actionCount ? ` (${actionCount})` : ''}`], ['all', 'Tất cả công việc']] as const).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === value}
-                      onClick={() => setTab(value)}
-                      className={`rounded-md px-2.5 py-1 text-xs transition ${
-                        activeTab === value ? 'bg-[var(--secondary)] font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              }
+    <div className="w-full h-full overflow-y-auto bg-[var(--background)] flex flex-col items-center p-3 sm:p-6 space-y-6 pb-28">
+      <div className="w-full max-w-5xl">
+        <ChatComposer
+          id="workspace-chat-prompt"
+          value={promptText}
+          onChange={setPromptText}
+          onSubmit={handleSubmit}
+          ariaLabel={t('workspace.composerLabel')}
+          placeholder={t('workspace.composerPlaceholder')}
+          leading={
+            <span className="flex h-8 w-8 flex-none items-center justify-center text-[var(--muted-foreground)]">
+              <MorphIcon icon={MessageSquare} size={16} />
+            </span>
+          }
+          trailing={
+            <button
+              type="submit"
+              disabled={!promptText.trim() || sending}
+              aria-label={t('workspace.send')}
+              title={t('workspace.send')}
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
-              {activeTab === 'action' ? (
-                <div role="tabpanel" aria-label="Cần xử lý">
-                  {notificationsError && <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />}
-                  {notificationsLoading && <ApiLoading label="Đang tải thông báo…" />}
-                  {!notificationsLoading && !notificationsError && actionCount === 0 && (
-                    <Empty>Không có việc nào đang chờ bạn.</Empty>
-                  )}
-                  <ul className="divide-y divide-[var(--border)]">
-                    {unread.map((item) => {
-                      const meta = notificationMeta(item.kind);
-                      return (
-                        <li key={item.notification_id} className="flex items-center gap-3 py-2.5">
-                          <MorphIcon icon={AlertCircle} size={16} className="flex-none text-[var(--amber)]" />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{item.summary}</div>
-                            <div className="text-[11px] text-[var(--muted-foreground)]">{meta.label}</div>
-                          </div>
-                          <button type="button" className="btn ghost !h-7 text-xs" onClick={() => onMarkNotificationRead(item.notification_id)}>
-                            Đã đọc
-                          </button>
-                          <button type="button" className="btn primary !h-7 text-xs" onClick={() => onOpenNotificationTarget(item)}>
-                            {meta.action}
-                          </button>
-                        </li>
-                      );
-                    })}
-                    {waitingTasks.map((task) => (
-                      <li key={task.task_id} className="flex items-center gap-3 py-2.5">
-                        <span className="status waiting flex-none"><span className="dot" /></span>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{task.objective}</div>
-                          <div className="text-[11px] text-[var(--muted-foreground)]">Task đang chờ · {getRefDisplay(task.assignee_ref).label}</div>
-                        </div>
-                        <button type="button" className="btn ghost !h-7 text-xs" onClick={() => onSelectTask(task)}>Xem</button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <div role="tabpanel" aria-label="Tất cả công việc">
-                  <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1" role="group" aria-label="Phạm vi công việc">
-                      {([['all', 'Tất cả'], ['mine', 'Tôi giao'], ['assigned', 'Giao cho tôi']] as const).map(([value, label]) => (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={scope === value}
-                          onClick={() => setScope(value)}
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
-                            scope === value
-                              ? 'border-[var(--foreground)]/30 font-medium text-[var(--foreground)]'
-                              : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
-                  {tasksLoading && <ApiLoading label="Đang tải task…" />}
-                  {!tasksLoading && !tasksError && visibleTasks.length === 0 && (
-                    <Empty>{scope !== 'all' ? 'Không có task khớp bộ lọc.' : 'Chưa có task nào. Giao việc ở ô bên dưới để bắt đầu.'}</Empty>
-                  )}
-                  <ul className="divide-y divide-[var(--border)]">
-                    {visibleTasks.slice(0, TASK_LIMIT).map((task) => (
-                      <li key={task.task_id} className="flex items-center gap-3 py-2.5">
-                        <span className={`status ${TASK_STATUS_TONE[task.status]} w-24 flex-none`}>
-                          <span className="dot" />
-                          <span>{TASK_STATUS_LABEL[task.status]}</span>
-                        </span>
-                        <button type="button" onClick={() => onSelectTask(task)} className="min-w-0 flex-1 text-left">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:text-[var(--blue)]">{task.objective}</div>
-                          <div className="truncate text-[11px] text-[var(--muted-foreground)]">
-                            {getRefDisplay(task.requester_ref).label} → {getRefDisplay(task.assignee_ref).label}
-                          </div>
-                        </button>
-                        {task.conversation_id && (
-                          <button type="button" className="btn ghost !h-7 flex-none text-xs" onClick={() => onOpenConversation(task.conversation_id!)}>
-                            Mở chat
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <button type="button" onClick={onViewAllTasks} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--blue)]">
-                    Xem tất cả nhiệm vụ <MorphIcon icon={ArrowRight} size={12} />
-                  </button>
-                </div>
-              )}
-            </Card>
-
-            <HierarchySection devUser={devUser} tasks={tasks} theme={theme} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
-          </div>
-
-          <aside className="min-w-0 space-y-5">
-            <Card title="Hội thoại gần đây" icon={MessageSquare}>
-              {conversations.length === 0 ? <Empty>Chưa có hội thoại.</Empty> : (
-                <ul className="space-y-0.5">
-                  {conversations.slice(0, 5).map((item) => (
-                    <li key={item.conversation_id}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenConversation(item.conversation_id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-[var(--secondary)]"
-                      >
-                        <span className="truncate text-[var(--foreground)]">{agentName(item.target_agent_id)}</span>
-                        <span className="flex-none text-[11px] text-[var(--muted-foreground)]">
-                          {new Date(item.created_at).toLocaleDateString('vi-VN')}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </aside>
-        </div>
-
+              <MorphIcon icon={Send} size={16} />
+            </button>
+          }
+        />
       </div>
 
-      {/* Giao việc: dính đáy vùng cuộn để luôn dùng được; menu "/" mở lên trên. */}
-      <section aria-label="Giao việc" className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)]/95 px-4 pb-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
-        <div className="mx-auto w-full max-w-6xl space-y-2">
-              <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                <span>Giao cho</span>
-                <Dropdown
-                  size="sm"
-                  aria-label="Agent nhận việc"
-                  value={targetAgentId}
-                  onChange={onChangeTargetAgent}
-                  options={TARGET_AGENTS.map((agent) => ({ value: agent.id, label: agent.label }))}
-                />
-              </div>
-              <div>
-              <ChatComposer
-                compact
-                value={prompt}
-                onChange={setPrompt}
-                onSubmit={submit}
-                onKeyDown={slash.onKeyDown}
-                inputProps={slash.inputProps}
-                popover={slash.menu}
-                ariaLabel="Nội dung giao việc"
-                placeholder='Mô tả công việc cần giao'
-                leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
-                trailing={
-                  <button
-                    type="submit"
-                    disabled={!prompt.trim() || sending}
-                    aria-label={sending ? 'Đang gửi…' : 'Giao việc'}
-                    className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
-                  >
-                    <MorphIcon icon={Send} size={13} />
-                  </button>
-                }
-              />
-              </div>
-        </div>
+      <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.pendingApprovals')}>
+        <SectionHeader title={t('workspace.pendingApprovals')} />
+        {approvals.error && <ApiErrorBanner error={approvals.error} onRetry={approvals.reload} />}
+        {approvals.loading && !approvals.data && <ApiLoading />}
+        {approvals.data && (approvals.data.length ? (
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {approvals.data.map((view) => (
+              <li key={view.proposal_id} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-2">
+                <div className="flex items-center gap-2">
+                  <MorphIcon icon={ShieldCheck} size={14} className="text-[var(--amber)]" />
+                  <span className="badge purple">{t(`approval.kind.${view.kind ?? 'effect'}`)}</span>
+                </div>
+                <p className="text-sm font-semibold leading-snug line-clamp-2">
+                  {String((view.canonical_payload as { title?: unknown }).title ?? view.action)}
+                </p>
+                <p className="text-xs text-[var(--muted-foreground)]">{refDisplay(view.recipient_ref).label}</p>
+                <button type="button" className="btn primary !h-7 text-xs" onClick={() => onOpenApproval(view.proposal_id)}>
+                  {t('workspace.openApproval')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.noApprovals')}</p>)}
       </section>
+
+      <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.myOpenTasks')}>
+        <SectionHeader title={t('workspace.myOpenTasks')} action={
+          <button type="button" onClick={onViewAllTasks} className="text-xs font-medium text-[var(--blue)] flex items-center gap-1">
+            <span>{t('common.viewAll')}</span>
+            <MorphIcon icon={ArrowRight} size={13} />
+          </button>
+        } />
+        {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
+        {tasksLoading && <ApiLoading label={t('tasks.loading')} />}
+        {!tasksLoading && !tasksError && (openTasks.length ? (
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {openTasks.map((task) => (
+              <li key={task.task_id}>
+                <button type="button" onClick={() => onSelectTask(task)}
+                  className="w-full text-left rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-2 hover:border-[var(--blue)] transition-colors">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
+                    <span className="badge">{t(task.assignee_ref === devUser ? 'workspace.assignedToMe' : 'workspace.requestedByMe')}</span>
+                  </span>
+                  <span className="block text-sm font-semibold leading-snug line-clamp-2">{task.objective}</span>
+                  <span className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                    <RefName refId={task.assignee_ref} />
+                    <AssigneeKindBadge kind={task.assignee_kind} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.noOpenTasks')}</p>)}
+      </section>
+
+      <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.recentConversations')}>
+        <SectionHeader title={t('workspace.recentConversations')} />
+        {conversationsLoading && !conversations.length && <ApiLoading />}
+        {!conversationsLoading && !recent.length && <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.noConversations')}</p>}
+        {recent.length > 0 && (
+          <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--card)]">
+            {recent.map((item) => (
+              <li key={item.conversation_id}>
+                <button type="button" onClick={() => onOpenConversation(item)}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-xs hover:bg-[var(--secondary)]/60">
+                  <MorphIcon icon={MessageSquare} size={14} className="text-[var(--muted-foreground)]" />
+                  <span className="flex-1 font-medium">{refDisplay(item.target_agent_id).label}</span>
+                  <span className="mono text-[var(--muted-foreground)]">{new Date(item.created_at).toLocaleString()}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <HierarchySection devUser={devUser} tasks={tasks} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
     </div>
   );
 };
 
 const HIERARCHY_OPEN_KEY = 'cai.workspace.hierarchyOpen';
 
-/** Sơ đồ phân cấp agent vẽ theo registry thật; thu gọn được, nhớ lựa chọn theo trình duyệt. */
-function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgent }: {
+/** Sơ đồ phân cấp agent theo Template hiện hành; thu gọn được, nhớ lựa chọn theo trình duyệt. */
+function HierarchySection({ devUser, tasks, selectedAgentId, onSelectAgent }: {
   devUser: string;
   tasks: TaskView[];
-  theme?: 'light' | 'dark';
   selectedAgentId: string | null;
   onSelectAgent: (id: string) => void;
 }) {
-  const { agents, parentOf, error, loading, reload } = useAgentHierarchy(devUser);
+  const { t } = useTranslation();
+  const { agents, parentOf, delegationHidden, error, loading, reload } = useAgentHierarchy(devUser);
   const [open, setOpen] = useState(() => {
     try { return window.localStorage.getItem(HIERARCHY_OPEN_KEY) !== '0'; } catch { return true; }
   });
@@ -344,31 +225,29 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
   const diagramAgents: DiagramAgent[] = agents.map((agent, index) => ({
     id: agent.agent_id,
     name: agent.name,
-    role: agent.role,
+    role: agent.description,
     parentId: parentOf[agent.agent_id] ?? null,
     status: agentStatusFromTasks(agent.agent_id, tasks),
     color: agentMascotColor(index),
   }));
 
   return (
-    <section aria-label="Sơ đồ phân cấp agent" className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <button type="button" aria-expanded={open} onClick={toggle} className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
-          Sơ đồ phân cấp agent
-          <MorphIcon icon={ChevronDown} size={14} className={`text-[var(--muted-foreground)] transition-transform ${open ? '' : '-rotate-90'}`} />
+    <section className="w-full max-w-5xl space-y-3" aria-label={t('workspace.hierarchy.title')}>
+      <SectionHeader title={t('workspace.hierarchy.title')} action={
+        <button type="button" aria-expanded={open} aria-label={t('workspace.hierarchy.title')} onClick={toggle}
+          className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+          <MorphIcon icon={ChevronDown} size={14} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
         </button>
-      </div>
+      } />
       {open && (
         <>
-          {loading && <ApiLoading label="Đang tải agent…" />}
+          {loading && !agents.length && <ApiLoading label={t('workspace.hierarchy.loading')} />}
           {error && <ApiErrorBanner error={error} onRetry={reload} />}
-          {!loading && !error && (
-            <MultiAgentArchitectureDiagram
-              agents={diagramAgents}
-              selectedAgentId={selectedAgentId}
-              onSelectAgent={onSelectAgent}
-              theme={theme}
-            />
+          {!error && !(loading && !agents.length) && (
+            <>
+              {delegationHidden && <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('workspace.hierarchy.delegationHidden')}</p>}
+              <MultiAgentArchitectureDiagram agents={diagramAgents} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
+            </>
           )}
         </>
       )}

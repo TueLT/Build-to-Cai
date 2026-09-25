@@ -1,3 +1,0 @@
-# muc-2-dinh-nghia-trang-thai
-
-Tài liệu mô phỏng, bản nháp chờ duyệt. Tài xế không hoạt động là tài xế không có chuyến nào trong ngày; đơn vị đếm là lượt tài xế-ngày, không phải số cá nhân duy nhất, và không được cộng dồn nhiều ngày thành số tài xế. Tài xế nghỉ làm có phép là tài xế có đơn phép được duyệt trong hệ thống chấm công; đây là trạng thái tách riêng, không trộn với không hoạt động. Tài xế nghỉ việc là tài xế đã chấm dứt hợp tác; trạng thái này chỉ được xác định qua hồ sơ nhân sự, KHÔNG được suy ra từ số tài xế không hoạt động. Số không hoạt động tăng kéo dài chỉ là tín hiệu cần điều tra, không phải bằng chứng nghỉ việc.

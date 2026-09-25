@@ -1,10 +1,13 @@
+/** Mọi nhánh lá là chuỗi; `en` phải có đúng cấu trúc này. */
+type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
+
 export const vi = {
   common: {
     platform: 'cAI Platform',
     search: 'Tìm kiếm…',
     searchKbd: 'Ctrl K',
     activePersona: 'Nhân vật hoạt động',
-    switchPersona: 'Chuyển nhân vật',
+    switchPersona: 'Chuyển danh tính',
     rbac: 'RBAC',
     notifications: 'Thông báo',
     toggleTheme: 'Đổi giao diện',
@@ -16,123 +19,288 @@ export const vi = {
     language: 'Ngôn ngữ',
     switchLanguage: 'Chuyển sang tiếng Anh',
     currentLanguage: 'Tiếng Việt',
+    toggleSidebar: 'Mở menu',
+    close: 'Đóng',
+    reload: 'Tải lại',
+    viewAll: 'Xem tất cả',
+    none: '—',
+    user: 'Người',
+    agent: 'Agent',
+    all: 'Tất cả',
+    available: 'Khả dụng',
+    unavailable: 'Không khả dụng',
   },
   nav: {
     workspace: 'Không gian làm việc',
-    tasks: 'Nhiệm vụ / Công việc',
-    agents: 'Tác tử & Mẫu đội ngũ',
-    studio: 'Agent Studio',
-    tools: 'Công cụ & Nguồn tri thức',
-    settings: 'Cài đặt & Quyền truy cập',
+    tasks: 'Nhiệm vụ',
+    agents: 'Tác tử',
+    members: 'Thành viên',
+    conversations: 'Tác tử & hội thoại',
+    newConversation: 'Hội thoại mới',
+    noAgents: 'Chưa tải được danh sách agent.',
+    otherConversations: 'Hội thoại khác',
   },
   topbar: {
     titles: {
       workspace: 'Không gian làm việc',
       conversation: 'Hội thoại',
-      tasks: 'Nhiệm vụ / Công việc',
-      agents: 'Tác tử & Mẫu đội ngũ',
-      studio: 'Agent Studio',
-      tools: 'Công cụ & Nguồn tri thức',
-      settings: 'Cài đặt & Quyền truy cập',
+      tasks: 'Nhiệm vụ',
+      agents: 'Tác tử',
+      members: 'Thành viên',
     },
   },
+  workspace: {
+    myOpenTasks: 'Việc mở của tôi',
+    pendingApprovals: 'Phê duyệt đang chờ',
+    recentConversations: 'Hội thoại gần đây',
+    noOpenTasks: 'Không có việc mở nào giao cho bạn hoặc do bạn yêu cầu.',
+    noApprovals: 'Không có phê duyệt nào đang chờ bạn.',
+    noConversations: 'Chưa có hội thoại nào.',
+    assignedToMe: 'Giao cho tôi',
+    requestedByMe: 'Tôi yêu cầu',
+    openApproval: 'Mở phiếu duyệt',
+    composerLabel: 'Nội dung giao việc',
+    composerPlaceholder: 'Nhập yêu cầu cho agent…',
+    send: 'Giao việc',
+    hierarchy: {
+      title: 'Sơ đồ phân cấp agent',
+      loading: 'Đang tải agent…',
+      empty: 'Template chưa có agent nào bạn được xem.',
+      delegationHidden: 'Quan hệ giao việc giữa agent chỉ hiện với người có quyền agent.read.',
+      resetPositions: 'Đặt lại vị trí',
+      dragHint: 'Kéo agent hoặc dùng phím mũi tên để đổi vị trí.',
+      status: {
+        idle: 'Không có việc',
+        waiting: 'Đang chờ xử lý',
+        working: 'Đang xử lý',
+      },
+    },
+  },
+  tasks: {
+    title: 'Nhiệm vụ',
+    newTask: 'Giao việc mới',
+    scopeLabel: 'Phạm vi',
+    scope: {
+      mine: 'Giao cho tôi',
+      requested: 'Tôi yêu cầu',
+      all: 'Tất cả được xem',
+    },
+    kindFilter: 'Loại người nhận',
+    statusFilter: 'Lọc theo trạng thái',
+    allStatuses: 'Tất cả trạng thái',
+    search: 'Tìm theo mã task hoặc mục tiêu…',
+    searchLabel: 'Tìm task',
+    columns: {
+      id: 'Mã task',
+      objective: 'Mục tiêu',
+      requester: 'Người giao',
+      assignee: 'Người nhận',
+      kind: 'Loại',
+      status: 'Trạng thái',
+    },
+    loading: 'Đang tải danh sách task…',
+    empty: 'Không có task nào khớp bộ lọc cho danh tính hiện tại.',
+    loadMore: 'Tải thêm task',
+    loadingMore: 'Đang tải thêm…',
+    human: {
+      resultTitle: 'Gửi kết quả',
+      outcome: 'Kết quả',
+      done: 'Đã xong',
+      cannotDo: 'Không làm được',
+      summary: 'Tóm tắt kết quả',
+      summaryRequired: 'Cần nhập tóm tắt kết quả.',
+      refs: 'Tham chiếu (mỗi dòng một mục, tùy chọn)',
+      submit: 'Gửi kết quả',
+      submitting: 'Đang gửi…',
+      submitted: 'Đã gửi kết quả. Run giao việc sẽ tiếp tục khi worker xử lý.',
+      cancelTitle: 'Hủy việc đã giao',
+      cancelReason: 'Lý do hủy (tùy chọn)',
+      cancel: 'Hủy việc',
+      cancelling: 'Đang hủy…',
+      cancelled: 'Đã hủy việc. Run giao việc nhận kết quả "không làm được".',
+      received: 'Kết quả đã ghi',
+      reason: {
+        submitted: 'Người nhận gửi',
+        cancelled_by_requester: 'Người yêu cầu hủy',
+        not_approved: 'Không được duyệt giao việc',
+        parent_run_ended: 'Run giao việc đã dừng',
+      },
+    },
+  },
+  members: {
+    title: 'Thành viên',
+    tabs: {
+      directory: 'Danh bạ',
+      chart: 'Sơ đồ',
+      template: 'Template',
+    },
+    kindFilter: 'Loại member',
+    roleFilter: 'Role',
+    allRoles: 'Mọi role',
+    loading: 'Đang tải danh bạ…',
+    empty: 'Không có member nào khớp bộ lọc.',
+    columns: {
+      name: 'Tên',
+      kind: 'Loại',
+      position: 'Vị trí',
+      roles: 'Role',
+      reportsTo: 'Báo cáo cho',
+      availability: 'Khả dụng',
+    },
+    chartNote: 'Sơ đồ theo tuyến báo cáo (reports_to); agent không báo cáo cho ai được gắn dưới người giám sát.',
+    template: {
+      loading: 'Đang tải Template hiện hành…',
+      version: 'Version',
+      investigateGate: 'Cổng "có điều tra không?"',
+      on: 'Bật',
+      off: 'Tắt',
+      roles: 'Role',
+      agents: 'Agent',
+      corpora: 'Corpus',
+      effects: 'Effect',
+      requiresApproval: 'Cần duyệt',
+      recipientRole: 'Role nhận',
+      supervisorRole: 'Role giám sát',
+      delegates: 'Giao việc cho',
+      nothingVisible: 'Không có mục nào bạn được xem.',
+      fullContext: 'Nạp toàn văn',
+      indexed: 'Truy xuất theo chỉ mục',
+      tools: 'Tool',
+      builtin: 'Built-in',
+      riskTier: 'Mức rủi ro',
+      remoteTool: 'Tool phía server',
+    },
+  },
+  inspector: {
+    profile: 'Hồ sơ',
+    work: 'Công việc',
+    routines: 'Routine',
+    loading: 'Đang tải hồ sơ…',
+    position: 'Vị trí',
+    responsibilities: 'Trách nhiệm',
+    roles: 'Role',
+    reportsTo: 'Báo cáo cho',
+    supervisor: 'Người giám sát',
+    availability: 'Khả dụng',
+    config: 'Cấu hình',
+    model: 'Model',
+    tools: 'Tools',
+    corpora: 'Corpus',
+    effects: 'Effect',
+    delegates: 'Giao việc cho',
+    instructions: 'Instructions',
+    noConfig: 'Cấu hình agent chỉ hiện với người có quyền agent.read.',
+    openConversation: 'Mở hội thoại',
+    configure: 'Cấu hình agent',
+    tasksOf: 'Task giao cho member này',
+    noTasks: 'Không có task nào bạn được xem giao cho member này.',
+    loadingConfig: 'Đang đọc cấu hình agent…',
+    intro: 'Giới thiệu',
+    noIntro: 'Chưa có mô tả.',
+    status: 'Trạng thái',
+    delegationRole: 'Vai trò điều phối',
+    receivesFrom: 'Nhận việc từ',
+    skills: 'Skill',
+    noSkills: 'Chưa gán',
+    revision: 'Phiên bản cấu hình',
+    revisionApplied: 'Revision v{{revision}}',
+    revisionSeed: 'Bản seed',
+    noDirectTools: 'Chưa gán tool trực tiếp.',
+    noAgentTasks: 'Chưa có task nào bạn được xem giao cho agent này. Việc coordinator giao cho specialist là run nội bộ, không tạo task.',
+  },
+  agents: {
+    title: 'Tác tử',
+    skills: 'Skill',
+    skillsHint: 'Skill là hướng dẫn quy trình trong Template; không cấp thêm quyền, tool hay nguồn.',
+    noSkills: 'Template chưa có skill nào.',
+    toolsHint: 'Chỉ chọn trong tool đã bind ở tools.yaml của Template; quyền gọi tool vẫn kiểm theo requester ∩ agent. R: đọc nội bộ, RX: đọc từ ngoài (dữ liệu không tin cậy).',
+    noTools: 'Template chưa bind tool nào.',
+    forbidden: 'Bạn không có quyền xem cấu hình agent này (cần agent.read).',
+  },
+  approval: {
+    kind: {
+      effect: 'Effect của Template',
+      assignment: 'Giao việc cho người',
+      step: 'Duyệt một bước',
+    },
+    recipient: 'Người nhận đề xuất',
+    candidates: 'Ứng viên người nhận',
+    chosen: 'Được đề xuất',
+    noCandidates: 'Không có danh sách ứng viên.',
+    step: {
+      description: 'Bước sẽ làm',
+      reason: 'Lý do xin duyệt',
+      origin: 'Nguồn yêu cầu duyệt',
+      agent: 'Agent làm bước',
+      action: 'Hành động cụ thể',
+      noAction: 'Bước chỉ mô tả bằng lời; agent làm tiếp sau khi được duyệt.',
+      corpora: 'Corpus cần duyệt',
+      tool: 'Gọi tool',
+      delegate: 'Giao việc',
+      agent_request: 'Agent tự xin duyệt',
+      approval_rule: 'Luật duyệt của Template',
+    },
+    effectType: 'Loại effect',
+  },
+  notifications: {
+    kinds: {
+      task_assigned: 'Được giao việc',
+      task_cancelled: 'Việc đã bị hủy',
+      routine_alert: 'Routine có kết quả',
+      request_failed: 'Yêu cầu không hoàn tất',
+      approval_requested: 'Chờ bạn duyệt',
+      access_requested: 'Chờ xử lý quyền',
+      other: 'Thông báo',
+    },
+    unread: 'chưa đọc',
+    markRead: 'Đánh dấu đã đọc',
+    empty: 'Không có thông báo',
+    emptyHint: 'API chưa trả thông báo nào cho danh tính hiện tại',
+    loading: 'Đang tải thông báo…',
+    viewAllTasks: 'Xem tất cả công việc',
+    pendingApprovals: '{{count}} phê duyệt đang chờ',
+  },
   conversation: {
-    placeholder: 'Hỏi bất kỳ điều gì hoặc yêu cầu phân tích số liệu (ví dụ: "Cho tôi xem biểu đồ doanh số")…',
+    placeholder: 'Nhập yêu cầu gửi cho agent…',
     send: 'Gửi',
+    requestFailed: {
+      attempts_exhausted: 'Yêu cầu dừng sau nhiều lần thử lỗi. Bạn có thể gửi lại.',
+      approval_expired: 'Đề xuất chờ duyệt đã hết hạn; yêu cầu đã dừng, effect/bước chưa được thực hiện.',
+      other: 'Yêu cầu không hoàn tất ({{code}}).',
+    },
+    retryAt: 'Lượt xử lý lỗi; sẽ thử lại lúc {{time}}.',
+    investigateYes: 'Có, điều tra',
+    investigateNo: 'Không',
+    humanTasks: 'Việc giao cho người',
+    skillsOf: 'Skill của',
+    skillHelp: '↑↓ chọn · Enter chèn · Esc đóng',
+    skillsLoading: 'Đang tải skill…',
+    skillsError: 'Không tải được skill của agent này.',
+    skillsNoMatch: 'Không có skill khớp "{{query}}".',
+    skillsEmpty: 'Agent này chưa được gán skill nào.',
+    skillList: 'Skill của agent',
   },
   auth: {
     title: 'Đăng nhập',
     subtitle: 'cAI Workspace',
     username: 'Tên đăng nhập',
-    usernamePlaceholder: 'user-van-hanh',
+    usernamePlaceholder: 'user-sample-manager',
     password: 'Mật khẩu',
     showPassword: 'Hiện mật khẩu',
     hidePassword: 'Ẩn mật khẩu',
     submit: 'Đăng nhập',
     or: 'hoặc',
-    google: 'Đăng nhập với Google',
-    demoAccount: 'Chọn tài khoản demo để test',
-    demoPlaceholder: 'Chọn một tài khoản…',
-    demoEnter: 'Vào bằng tài khoản demo',
-    demoNames: {
-      'user-van-hanh': 'Vận hành',
-      'user-nhan-luc': 'Nhân lực',
-    },
+    demoAccount: 'Chọn người mẫu để test',
+    demoPlaceholder: 'Chọn một người…',
+    demoEnter: 'Vào bằng người mẫu',
     errorUsernameRequired: 'Vui lòng nhập tên đăng nhập',
     errorPasswordTooShort: 'Mật khẩu tối thiểu 6 ký tự',
     errorInvalidCredentials: 'Tên đăng nhập hoặc mật khẩu không đúng',
     mockTitle: 'Đăng nhập mô phỏng',
     mockBody:
-      'Màn này chỉ phục vụ demo: mật khẩu không được đối chiếu và không có OAuth thật. Đăng nhập doanh nghiệp thuộc T05, chưa triển khai.',
+      'Màn này chỉ phục vụ môi trường local/test/demo: danh tính là người mẫu trong people file, mật khẩu không được đối chiếu. Đăng nhập doanh nghiệp chưa triển khai.',
     logout: 'Đăng xuất',
   },
-} satisfies Translations;
+};
 
-export interface Translations {
-  common: {
-    platform: string;
-    search: string;
-    searchKbd: string;
-    activePersona: string;
-    switchPersona: string;
-    rbac?: string;
-    notifications: string;
-    toggleTheme: string;
-    switchToDark: string;
-    switchToLight: string;
-    collapseInspector: string;
-    expandInspector: string;
-    toggleInspector: string;
-    language: string;
-    switchLanguage: string;
-    currentLanguage: string;
-  };
-  nav: {
-    workspace: string;
-    tasks: string;
-    agents: string;
-    studio: string;
-    tools: string;
-    settings: string;
-  };
-  topbar: {
-    titles: {
-      workspace: string;
-      conversation?: string;
-      tasks: string;
-      agents: string;
-      studio: string;
-      tools: string;
-      settings: string;
-    };
-  };
-  conversation?: {
-    placeholder: string;
-    send: string;
-  };
-  auth: {
-    title: string;
-    subtitle: string;
-    username: string;
-    usernamePlaceholder: string;
-    password: string;
-    showPassword: string;
-    hidePassword: string;
-    submit: string;
-    or: string;
-    google: string;
-    demoAccount: string;
-    demoPlaceholder: string;
-    demoEnter: string;
-    demoNames: {
-      'user-van-hanh': string;
-      'user-nhan-luc': string;
-    };
-    errorUsernameRequired: string;
-    errorPasswordTooShort: string;
-    errorInvalidCredentials: string;
-    mockTitle: string;
-    mockBody: string;
-    logout: string;
-  };
-}
+export type Translations = Widen<typeof vi>;

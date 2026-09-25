@@ -1,5 +1,7 @@
 # Pin cấu hình theo run
 
+> **Legacy / tham khảo GSM v0.** Tài liệu này mô tả flow giai đoạn GSM v0 (trước Spec 009). Nội dung GSM (agent, policy, fixture trong `configs/`, headline, handoff HR, luật T10, đường cấu hình file-based) đã bị gỡ khỏi `main` ở Spec 009 Phase F và còn ở nhánh `legacy/full-scope`. Tên file, lệnh và ID nêu dưới đây có thể không còn tồn tại. Cơ chế hiện hành: [platform-core.md](platform-core.md).
+
 Run mới ghi `runs` và `run_config_snapshots` trong cùng transaction trước khi gọi model. Snapshot chứa agent instructions, role, model binding, danh sách delegate/supervisor, giới hạn output tokens và timeout model. `runs.config_version` là SHA-256 của toàn bộ bundle; khác với hash riêng từng `AgentConfig`.
 
 Child kế thừa bundle của parent, kể cả khi file config đã đổi. Worker restart/resume dựng lại graph family từ snapshot bền: không đọc prompt, binding hoặc topology mới cho run cũ. Request mới đọc lại file config. Snapshot được bảo vệ khỏi UPDATE/DELETE; migration `0007` không backfill run cũ bằng cấu hình hiện tại. Run thiếu snapshot bị dừng với `missing_run_configuration` và phải tạo request mới.

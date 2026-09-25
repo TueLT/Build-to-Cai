@@ -77,12 +77,12 @@ _DISPATCH_SQL = text(
     """
     WITH picked AS (
         SELECT event_id,
-               row_number() OVER (ORDER BY created_at, event_id) AS offset_in_batch
+               row_number() OVER (ORDER BY created_seq) AS offset_in_batch
         FROM (
-            SELECT event_id, created_at
+            SELECT event_id, created_seq
             FROM outbox_events
             WHERE delivery_seq IS NULL
-            ORDER BY created_at, event_id
+            ORDER BY created_seq
             LIMIT :batch_size
             FOR UPDATE SKIP LOCKED
         ) AS candidates

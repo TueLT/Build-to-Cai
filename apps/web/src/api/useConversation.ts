@@ -5,13 +5,26 @@ import {
   POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
   type ConversationView, type Message, type RequestView, type RunView,
 } from './client';
-import { DEFAULT_TARGET_AGENT_ID } from './identities';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
 import type { SentMessage } from '../components/workspace/ConversationView';
 
-export function useConversation(devUser: string, onChanged: () => void, updates: { revision: number; fallback: boolean } = { revision: 0, fallback: true }) {
+/** Lỗi cho thấy danh tính hiện tại không còn được xem hội thoại: phải bỏ nội dung đang giữ. */
+export function revokesAccess(error: ApiError): boolean {
+  return error.kind === 'forbidden' || error.kind === 'not_found' || error.kind === 'unauthenticated';
+}
+
+export function useConversation(
+  devUser: string,
+  onChanged: () => void,
+  updates: { revision: number; fallback: boolean } = { revision: 0, fallback: true },
+  defaultTargetAgentId = '',
+) {
   const [conversation, setConversation] = useState<ConversationView | null>(null);
-  const [targetAgentId, setTargetAgentId] = useState(DEFAULT_TARGET_AGENT_ID);
+  const [targetAgentId, setTargetAgentId] = useState(defaultTargetAgentId);
+  // Danh sách agent (GET /agents) tải sau: chưa chọn agent nào thì dùng mặc định khi có.
+  useEffect(() => {
+    if (defaultTargetAgentId) setTargetAgentId(current => current || defaultTargetAgentId);
+  }, [defaultTargetAgentId]);
   const [history, setHistory] = useState<Message[]>([]);
   const [outbox, setOutbox] = useState<SentMessage[]>([]);
   const [requests, setRequests] = useState<RequestView[]>([]);
@@ -89,9 +102,11 @@ export function useConversation(devUser: string, onChanged: () => void, updates:
         if (settled) { setPolling(false); changed.current(); return; }
       } catch (cause) {
         if (!valid() || controller.signal.aborted) return;
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
-        // Quyền bị thu hồi: bỏ nội dung đang giữ trên UI.
-        setHistory([]); setRequests([]); setRuns({});
+        const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+        setError(failure);
+        // Chỉ khi quyền bị thu hồi (401/403/404) mới bỏ nội dung đang giữ; lỗi mạng/5xx tạm thời giữ
+        // nguyên history/request/run đã đọc, người dùng thử lại từ banner hoặc SSE kích hoạt lần đọc sau.
+        if (revokesAccess(failure)) { setHistory([]); setRequests([]); setRuns({}); }
         setPolling(false);
         return;
       }
@@ -106,6 +121,10 @@ export function useConversation(devUser: string, onChanged: () => void, updates:
 
   const sendMessage = useCallback(async (text: string, options?: { newConversation?: boolean }) => {
     if (busy.current) return;
+    if (!(conversation?.target_agent_id || targetAgentId)) {
+      setError(new ApiError(422, { code: 'no_target_agent', message: 'Chưa có agent đích để gửi yêu cầu.' }));
+      return;
+    }
     busy.current = true;
     const current = generation.current;
     const valid = () => current === generation.current;

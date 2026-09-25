@@ -1,32 +1,24 @@
-# Policy document theo org
+# Policy của org — sinh từ Template
 
-Mỗi org một file `<org_id>.json`, đọc bởi `FilePolicyRepository` (đường dẫn đổi bằng `CAI_POLICY_DIR`).
-`policy_version` **không** ghi trong file: nó được tính từ nội dung cùng action registry trong code.
+Thư mục này không còn file policy nào. Policy của mỗi org được **sinh lúc chạy** từ Template
+version hiện hành cùng người được gắn vào role (Spec 009 §4, §9; S2, S8), không viết tay và không
+đọc từ file:
 
-```json
-{
-  "org_id": "org-vi-du",
-  "grants": [
-    {
-      "grant_id": "g-vi-du",
-      "principal_type": "user",
-      "principal_id": "user-vi-du",
-      "action": "task.read",
-      "resource_type": "task",
-      "resource_id": "user-nhan-viec"
-    }
-  ],
-  "approval_rules": []
-}
-```
+- `roles.yaml` của Template khai quyền theo role; lúc load, mỗi grant theo role được mở rộng thành
+  grant theo từng principal giữ role đó (`role_memberships` của đúng version). Resource `self` →
+  chính principal; `role:<id>` → từng member giữ role; `agent:`, `corpus:`, `tool:` → ID tương ứng.
+- Owner rule (S2): mọi user member đọc/xử lý item của chính mình (conversation, request,
+  notification, routine, approval mình duyệt, task giao cho/do mình yêu cầu).
+- `readers` của corpus trong `corpora.yaml` → `knowledge.retrieve` + `source.read` trên corpus.
+- Grant của agent suy ra từ binding (tool, corpus, effect, interaction rule); coordinator kế thừa
+  quyền đọc và quyền giao việc của delegate, nhưng vẫn cần interaction rule của chính mình để giao
+  việc cho người.
+- Người giám sát agent tự có `agent.configure` + `agent.read` trên agent mình giám sát.
 
-Quy ước hiện tại, **đề xuất chờ chốt cùng registry (T04)**:
+Evaluator giữ nguyên ngữ nghĩa: khớp chính xác sau khi mở rộng, không wildcard, fail-closed.
+`policy_version` là digest của Template version + member + quy tắc sinh (`backend/template/policy.py`).
+Org chưa có Template hiện hành thì mọi thao tác bị từ chối với lỗi `template_not_configured`.
 
-- Grant trỏ tới resource cụ thể; wildcard bị từ chối khi load.
-- Resource của `task.*` và `notification.*` mang ID của **người nhận**: "được giao việc cho người này".
-- `approval.*` và `handoff.read` mang ID của **người duyệt/người yêu cầu**.
-- Quyền theo từng conversation/task cụ thể do membership trong DB quyết định, không đặt trong file này.
-- Grant của agent và của người yêu cầu giao nhau tạo thành execution scope của run (`governance/auth/scopes.py`).
-
-Không commit file policy của môi trường thật vào repo khi nó chứa danh tính thật; giá trị demo do
-Project Lead cung cấp (T04). Chưa có file nào ở đây: tài khoản và grant demo chưa được chốt.
+Chi tiết: [docs/implementation/platform-core.md](../../docs/implementation/platform-core.md).
+Adapter `FilePolicyRepository` (đọc `<org_id>.json`) chỉ còn dùng trong test cơ chế platform với
+policy tổng hợp đặt ở thư mục tạm; API và worker không đọc thư mục này.

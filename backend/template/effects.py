@@ -1,0 +1,129 @@
+"""Catalog effect và routing theo role (Spec 009 §4, §5; ADR 009 §3).
+
+- Định nghĩa effect (effect_type, recipient_role, payload_schema) lấy từ Template version mà
+  run đã pin: run không đổi luật giữa chừng khi Template có version mới.
+- Ứng viên người nhận lấy theo member **hiện hành** của org (version Template hiện hành): chỉ
+  member khả dụng, principal active, đang giữ role. Người không khả dụng bị loại.
+- Chỉ agent khai effect trong `effects` của mình mới được đề xuất effect đó.
+
+Run không pin Template (snapshot thiếu hoặc tạo trước khi có Template) fail closed: catalog rỗng,
+gate recipient từ chối.
+"""
+
+from sqlalchemy import Connection, Engine, select
+
+from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
+from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
+from persistence.run_configs import MissingRunConfiguration, load_snapshot
+from persistence.schema import member_profiles, principals, role_memberships, runs
+from template.model import Effect, Template
+from template.repository import current_pin, load_template
+
+_TEMPLATES: dict[tuple[str, int], Template] = {}
+
+
+def template_version(conn: Connection, org_id: str, version: int) -> Template:
+    """Template version đã parse; version bất biến nên cache theo (org, version) là an toàn."""
+    key = (org_id, version)
+    if key not in _TEMPLATES:
+        _TEMPLATES[key] = load_template(conn, org_id, version)
+    return _TEMPLATES[key]
+
+
+def pinned_template(conn: Connection, run_id: str) -> Template:
+    """Template version run đã pin.
+
+    Run thiếu snapshot hoặc snapshot không pin Template raise MissingRunConfiguration để caller
+    fail closed; không đoán theo Template hiện hành.
+    """
+    pin = load_snapshot(conn, run_id).template
+    if pin is None:
+        raise MissingRunConfiguration(f"run {run_id} không pin Template version")
+    return template_version(conn, pin.org_id, pin.version)
+
+
+def resolve_candidates(conn: Connection, org_id: str, role_id: str) -> list[Candidate]:
+    """Member khả dụng giữ role theo version Template hiện hành của org, sắp theo principal_id."""
+    pin = current_pin(conn, org_id)
+    if pin is None:
+        return []
+    rows = conn.execute(
+        select(principals.c.principal_id, principals.c.display_name)
+        .join(member_profiles, (member_profiles.c.principal_id == principals.c.principal_id)
+              & (member_profiles.c.org_id == principals.c.org_id))
+        .join(role_memberships, (role_memberships.c.principal_id == member_profiles.c.principal_id)
+              & (role_memberships.c.org_id == member_profiles.c.org_id)
+              & (role_memberships.c.template_version == member_profiles.c.template_version))
+        .where(principals.c.org_id == org_id, principals.c.status == "active",
+               member_profiles.c.template_version == pin.version, member_profiles.c.availability == "available",
+               role_memberships.c.role_id == role_id)
+        .order_by(principals.c.principal_id)
+    ).all()
+    return [Candidate(principal_id=row.principal_id, display_name=row.display_name) for row in rows]
+
+
+def effect_spec(effect: Effect) -> EffectSpec:
+    return EffectSpec(effect_type=effect.effect_type, recipient_role=effect.recipient_role,
+                      payload_schema=effect.payload_schema, description=effect.description)
+
+
+def catalog_view(conn: Connection, run_id: str, agent_id: str) -> EffectCatalogView:
+    try:
+        template = pinned_template(conn, run_id)
+    except MissingRunConfiguration:
+        # Không biết Template version: catalog rỗng nên mọi proposal bị từ chối (fail closed).
+        return EffectCatalogView(requester_id="", known_effect_types=frozenset(), effects={})
+    requester_id = conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar_one()
+    agent = next((member for member in template.agents if member.member_id == agent_id), None)
+    bound = set(agent.effects) if agent is not None else set()
+    effects = {effect.effect_type: effect_spec(effect) for effect in template.effects if effect.effect_type in bound}
+    return EffectCatalogView(
+        requester_id=requester_id,
+        known_effect_types=frozenset(effect.effect_type for effect in template.effects),
+        effects=effects,
+        candidates={
+            effect_type: tuple(resolve_candidates(conn, template.org_id, spec.recipient_role))
+            for effect_type, spec in effects.items()
+        },
+    )
+
+
+class PgEffectCatalog:
+    """EffectCatalogPort đọc Template đã pin của run + member hiện hành."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def view(self, run_id: str, agent_id: str) -> EffectCatalogView:
+        with self._engine.connect() as conn:
+            return catalog_view(conn, run_id, agent_id)
+
+
+def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipient_ref: str) -> bool:
+    """Gate recipient lúc thực thi: người nhận còn giữ recipient_role và còn khả dụng.
+
+    False khi run không pin Template, effect không còn trong Template đã pin hoặc người nhận
+    không còn là ứng viên.
+    """
+    try:
+        template = pinned_template(conn, run_id)
+    except MissingRunConfiguration:
+        return False
+    effect = next((item for item in template.effects if item.effect_type == effect_type), None)
+    if effect is None:
+        return False
+    return any(c.principal_id == recipient_ref for c in resolve_candidates(conn, template.org_id, effect.recipient_role))
+
+
+def evidence_rules_for(template: Template) -> tuple[EvidenceRuleSpec, ...]:
+    """Evidence rule của Template version run đã pin (Spec 009 §7); rỗng = không có luật typed.
+
+    Chỉ luật khai trong `rules.yaml` được áp dụng; core không có luật evidence theo kịch bản.
+    """
+    return tuple(
+        EvidenceRuleSpec(
+            rule_id=rule.rule_id, claim_type=rule.claim_type, on_missing=rule.on_missing, message=rule.message,
+            require=tuple(Requirement(tool=req.tool, status=req.status) for req in rule.require),
+        )
+        for rule in template.rules.evidence
+    )

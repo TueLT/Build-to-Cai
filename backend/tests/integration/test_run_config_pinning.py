@@ -1,6 +1,7 @@
-"""Restart worker giữ prompt/model/settings cũ; request mới nhận config mới."""
+"""Restart worker giữ prompt/model/settings cũ; request mới nhận config mới (Template `_sample`)."""
 import json
 import uuid
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 
@@ -8,25 +9,49 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.exc import DBAPIError
 
+from agents.effective import effective_registry
+from agents.registry import AgentRegistry
+from agents.snapshot import RuntimeSnapshot
 from harness.coordination import runner
-from harness.coordination.orchestrator import RunRecord
+from harness.coordination.graphs import build_coordinator_graph
+from harness.coordination.orchestrator import Coordinator, RunRecord
+from harness.coordination.worker import Worker
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome
 from persistence.checkpoint import postgres_checkpointer
-from persistence.harness_stores import PgRunStore
+from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.run_configs import PgPinnedRunStore, MissingRunConfiguration, load_snapshot
 from persistence.schema import run_config_snapshots
-from test_basic_chat import chat, ScriptedModel
+from test_basic_chat import NoEffect, ScriptedModel, chat  # noqa: F401
+from test_template_platform import CONFIG, MANAGER, ORCH, ORG, _save, sample  # noqa: F401
 
 
-def configure(path, agent, *, instructions, model):
-    (path / "agents").mkdir(exist_ok=True)
-    (path / "agents" / "agent.json").write_text(json.dumps(dict(agent_id=agent, display_name="Agent",
-        role="chat", delegation_role="coordinator", model_ref="main", instructions=instructions)), encoding="utf-8")
-    (path / "models.json").write_text(json.dumps({"models": {"main": {"provider": "openai", "model": model}}}), encoding="utf-8")
+def models_dir(tmp_path, *, model):
+    """Catalog model riêng của test (cùng model_ref với Template, khác tên model)."""
+    catalog = json.loads((CONFIG / "models.json").read_text(encoding="utf-8"))
+    for binding in catalog["models"].values():
+        binding["model"] = model
+    (tmp_path / "models.json").write_text(json.dumps(catalog), encoding="utf-8")
+    return tmp_path
 
 
-def test_restart_pins_original_config_and_model_settings(chat, monkeypatch):
-    configure(chat.tmp_path, chat.agent, instructions="old prompt", model="old-model")
+def send(client, headers, text):
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": ORCH}, headers=headers())
+    assert conversation.status_code == 201, conversation.text
+    posted = client.post(f"/api/v1/conversations/{conversation.json()['conversation_id']}/messages",
+                         headers=headers(), json={"target_agent_id": ORCH, "text": text})
+    assert posted.status_code == 202, posted.text
+
+
+def reply(client, headers, services, run_id):
+    waiting = services.get_run(MANAGER, run_id=run_id)
+    response = client.post(f"/api/v1/runs/{run_id}/replies", headers=headers(), json={
+        "wait_id": waiting["wait_id"], "wait_revision": waiting["wait_revision"], "text": "Tiếp tục"})
+    assert response.status_code == 202, response.text
+
+
+def test_restart_pins_original_config_and_model_settings(sample, engine, database_url, tmp_path, monkeypatch):
+    client, services, headers = sample
+    config_dir = models_dir(tmp_path, model="old-model")
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-never-sent")
     observed = []
 
@@ -42,37 +67,36 @@ def test_restart_pins_original_config_and_model_settings(chat, monkeypatch):
             return FinalOutcome(summary="Done")
 
     monkeypatch.setattr(runner, "OpenAIModelPort", Model)
-    settings = runner.RunnerSettings(chat.tmp_path, chat.tmp_path, chat.org, .1, 10, 100,
-        timedelta(hours=1), 100)
-    chat.send("Start")
-    with postgres_checkpointer(chat.database_url) as cp:
-        first = runner.build_worker(chat.engine, cp, settings).poll_once()
-    waiting = chat.services.get_run(chat.owner, run_id=first.run_id)
-    response = chat.client.post(f"/api/v1/runs/{first.run_id}/replies", headers=chat.headers | {
-        "Idempotency-Key": uuid.uuid4().hex}, json={"wait_id": waiting["wait_id"],
-        "wait_revision": waiting["wait_revision"], "text": "Continue"})
-    assert response.status_code == 202, response.text
-    configure(chat.tmp_path, chat.agent, instructions="new prompt", model="new-model")
-    with postgres_checkpointer(chat.database_url) as cp:
-        restarted = runner.build_worker(chat.engine, cp, replace(settings, max_output_tokens=200, model_timeout_seconds=20))
+    settings = runner.RunnerSettings(config_dir, ORG, .1, 10, 100, timedelta(hours=1), 100)
+    old_instructions = effective_registry(engine, config_dir, ORG).get(ORCH).instructions
+    send(client, headers, "Bắt đầu")
+    with postgres_checkpointer(database_url) as cp:
+        first = runner.build_worker(engine, cp, settings).poll_once()
+    reply(client, headers, services, first.run_id)
+    # Sửa agent (Template version mới) và catalog model sau khi run đã pin.
+    assert client.post(f"/api/v1/agents/{ORCH}/configuration-revisions", headers=headers(),
+                       json=_save(client, headers, ORCH, instructions="Instructions mới.")).status_code == 201
+    models_dir(tmp_path, model="new-model")
+    with postgres_checkpointer(database_url) as cp:
+        restarted = runner.build_worker(engine, cp, replace(settings, max_output_tokens=200, model_timeout_seconds=20))
         assert restarted.resume_replied_runs()[0].status == "succeeded"
-        chat.send("New request")
+        send(client, headers, "Request mới")
         second = restarted.poll_once()
     assert observed[0] == observed[1]
-    assert observed[1] == ("old prompt", "old-model", {"max_output_tokens":100, "request_timeout_seconds":10})
-    assert observed[2] == ("new prompt", "new-model", {"max_output_tokens":200, "request_timeout_seconds":20})
-    with chat.engine.connect() as conn:
+    assert observed[1] == (old_instructions, "old-model", {"max_output_tokens": 100, "request_timeout_seconds": 10})
+    assert observed[2] == ("Instructions mới.", "new-model", {"max_output_tokens": 200, "request_timeout_seconds": 20})
+    with engine.connect() as conn:
         old = load_snapshot(conn, first.run_id)
         new = load_snapshot(conn, second.run_id)
-    assert old.version != new.version
-    parent = PgRunStore(chat.engine).get(first.run_id)
-    child = PgPinnedRunStore(chat.engine, old).create(RunRecord(run_id=f"child-{uuid.uuid4().hex}",
-        org_id=chat.org, initiator_id=chat.owner, agent_id=chat.agent, objective="child",
+    assert old.version != new.version and old.template.version + 1 == new.template.version
+    parent = PgRunStore(engine).get(first.run_id)
+    child = PgPinnedRunStore(engine, old).create(RunRecord(run_id=f"child-{uuid.uuid4().hex}",
+        org_id=ORG, initiator_id=MANAGER, agent_id=ORCH, objective="child",
         scope_ref=parent.scope_ref, parent_run_id=parent.run_id))
     assert child.config_version == old.version
     with pytest.raises(MissingRunConfiguration):
-        PgPinnedRunStore(chat.engine, new).create(child.model_copy(update={"run_id": f"bad-{uuid.uuid4().hex}"}))
-    with pytest.raises(DBAPIError), chat.engine.begin() as conn:
+        PgPinnedRunStore(engine, new).create(child.model_copy(update={"run_id": f"bad-{uuid.uuid4().hex}"}))
+    with pytest.raises(DBAPIError), engine.begin() as conn:
         conn.execute(update(run_config_snapshots).where(run_config_snapshots.c.run_id == first.run_id)
             .values(snapshot=new.model_dump(mode="json")))
 
@@ -85,22 +109,40 @@ def test_legacy_run_has_no_silent_current_config_fallback(chat):
         load_snapshot(conn, legacy.run_id)
 
 
-def test_worker_fails_legacy_wait_without_invoking_new_model(chat, monkeypatch):
-    configure(chat.tmp_path, chat.agent, instructions="new prompt", model="new-model")
+@pytest.mark.parametrize("pinning", ["no_snapshot", "snapshot_without_template"])
+def test_worker_fails_unpinned_wait_without_invoking_new_model(sample, engine, database_url, monkeypatch, pinning):
+    """Run tạo khi chưa pin Template version: resume không dùng Template/model hiện hành."""
+    client, services, headers = sample
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-never-sent")
-    chat.send("Legacy input")
-    with chat.worker(ScriptedModel([HumanRequestOutcome(wait_reason="input", question="Continue?")])) as worker:
+    if pinning == "no_snapshot":
+        runs = PgRunStore(engine)
+    else:
+        # Snapshot kiểu cũ: không pin Template, không có skill.
+        agents = {key: agent.model_copy(update={"skill_ids": ()})
+                  for key, agent in effective_registry(engine, CONFIG, ORG).agents().items()}
+        unpinned = AgentRegistry(CONFIG / "models.json", agents)  # không có template_pin
+        runs = PgPinnedRunStore(engine, RuntimeSnapshot.capture(unpinned, max_output_tokens=100, model_timeout_seconds=10))
+
+    @contextmanager
+    def old_worker(model):
+        with postgres_checkpointer(database_url) as saver:
+            coordinator = Coordinator(coordinator_agent_id=ORCH,
+                coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
+                specialist_graphs={}, runs=runs, assignments=PgAssignmentStore(engine))
+            yield Worker(engine, services=services, policies=services._policies,
+                         coordinator_for_agent=lambda _: coordinator, org_id=ORG)
+
+    send(client, headers, "Input cũ")
+    with old_worker(ScriptedModel([HumanRequestOutcome(wait_reason="input", question="Tiếp tục?")])) as worker:
         pending = worker.poll_once()
-    waiting = chat.services.get_run(chat.owner, run_id=pending.run_id)
-    response = chat.client.post(f"/api/v1/runs/{pending.run_id}/replies", headers=chat.headers | {
-        "Idempotency-Key": uuid.uuid4().hex}, json={"wait_id": waiting["wait_id"],
-        "wait_revision": waiting["wait_revision"], "text": "Continue"})
-    assert response.status_code == 202, response.text
+    assert pending.status == "waiting_human"
+    reply(client, headers, services, pending.run_id)
+
     def unexpected_model(*args, **kwargs):
-        raise AssertionError("Legacy run không được dùng config/model mới")
+        raise AssertionError("Run chưa pin Template không được dùng config/model mới")
     monkeypatch.setattr(runner, "OpenAIModelPort", unexpected_model)
-    settings = runner.RunnerSettings(chat.tmp_path, chat.tmp_path, chat.org, .1, 10, 100, timedelta(hours=1), 100)
-    with postgres_checkpointer(chat.database_url) as cp:
-        result = runner.build_worker(chat.engine, cp, settings).resume_replied_runs()
-    assert result[0].status == "failed"
-    assert PgRunStore(chat.engine).get(pending.run_id).failure["code"] == "missing_run_configuration"
+    settings = runner.RunnerSettings(CONFIG, ORG, .1, 10, 100, timedelta(hours=1), 100)
+    with postgres_checkpointer(database_url) as cp:
+        result = runner.build_worker(engine, cp, settings).resume_replied_runs()
+    assert [item.status for item in result if item.run_id == pending.run_id] == ["failed"]
+    assert PgRunStore(engine).get(pending.run_id).failure["code"] == "missing_run_configuration"
