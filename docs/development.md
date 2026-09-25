@@ -27,9 +27,12 @@ HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@
 
 ```shell
 npm run db:up                  # PostgreSQL 17 + pgvector ở cổng 5433 (database cai và cai_test)
-npm run db:migrate             # migrate tới head (0016)
+npm run db:migrate             # migrate tới head (0019)
+npm run mcp:fixture            # terminal riêng: fixture MCP server cho _sample_b (xem mục dưới)
 npm run template:seed-samples  # seed _sample → org-sample và _sample_b → org-sample-b
 ```
+
+`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: `.env.example` đặt `MCP_SERVICEDESK_URL` và `CAI_MCP_ALLOWED_SERVERS` trỏ fixture MCP server ở cổng 8765; worker cũng gọi server này khi agent dùng tool.
 
 `template:seed-samples` gắn người demo tổng hợp trong `configs/environments/local/people.yaml` vào role và bỏ qua org đã có Template (`--skip-existing`): sau lần seed đầu, sửa agent qua config editor tạo Template version mới trong DB, không bị file ghi đè. Muốn chủ động tạo version mới từ file, hoặc ghi version hiện hành ra thư mục rỗng:
 
@@ -60,6 +63,16 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/conversations/
 Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `waiting_human` với proposal có ứng viên người nhận theo role. Đọc approval qua `GET /api/v1/approvals/{proposal_id}` (ID từ RunView/notification), duyệt bằng `POST .../decisions`; worker áp dụng effect tạo task + notification cho người được chọn. Với `_sample_b` (`user-b-desk-head` → `desk-orchestrator`), orchestrator hỏi "có điều tra không?" trước khi giao việc, và `triage-lead` có thể giao việc cho kỹ thuật viên; người nhận gửi kết quả qua `POST /api/v1/tasks/{id}/result`.
 
 **Frontend (Spec 011):** màn đăng nhập liệt kê người mẫu của `configs/environments/local/people.yaml` (`user-sample-*`, `user-b-*`, gồm tài khoản không role); các trang Không gian làm việc, Nhiệm vụ, Tác tử, Thành viên đọc API thật. Chi tiết: [platform-core §13](implementation/platform-core.md#13-frontend-spec-011).
+
+## Fixture MCP server (Spec 012)
+
+`tools/mcp_fixture/servicedesk_server.py` là MCP server tất định (Streamable HTTP, dữ liệu bàn dịch vụ tổng hợp, chỉ lắng nghe loopback) dùng cho `_sample_b`, test và E2E:
+
+```shell
+npm run mcp:fixture    # = uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765
+```
+
+Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước). Biến liên quan trong `.env.example`: `CAI_MCP_ALLOWED_SERVERS` (origin được phép; không đặt = không server nào), `MCP_SERVICEDESK_URL` (URL mà `_sample_b` tham chiếu bằng `env:`), `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS`. `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
 
 ## API và nhận diện tạm
 
@@ -94,10 +107,10 @@ Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --dir
 
 `npm run test:e2e` chạy Playwright với hai `webServer` trong `playwright.config.ts`, tự bật và tự dừng khi xong:
 
-1. `node tools/e2e/start-backend.mjs`: dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
+1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server), dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
 2. `npm run dev:web`: Vite ở cổng **5173**, proxy `/api` sang 8000.
 
-Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173 trống (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
+Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765 trống (dừng cả `mcp:fixture` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
 | Biến (do `start-backend.mjs` đặt) | Giá trị E2E |
 | --- | --- |
@@ -106,11 +119,12 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `CAI_DATABASE_URL` | `CAI_E2E_DATABASE_URL` nếu có, mặc định `postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e` |
 | `CAI_MODEL_PROVIDER` / `CAI_MODEL_SCRIPT` | `scripted` / `tests/e2e/model-scripts` |
 | `CAI_WORKER_POLL_SECONDS` | `0.2` (`CAI_E2E_WORKER_POLL_SECONDS` để đổi) |
+| `MCP_SERVICEDESK_URL` / `CAI_MCP_ALLOWED_SERVERS` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` / origin tương ứng |
 | Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
-**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/sample.json`, `sample-b.json`): rule đầu tiên khớp `agent`, `phase`, `when`/`unless` (field context khác rỗng/rỗng) trả outcome; ứng viên effect, người nhận human task (`task_candidate`) và source_id của `read_metrics` lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
+**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 
-Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
+Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
