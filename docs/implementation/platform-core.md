@@ -18,10 +18,11 @@ templates/<template_id>/
   rules.yaml           # investigate_gate, interaction rule, evidence rule
   triggers.yaml        # routine theo lịch (tùy chọn)
   effects.yaml         # loại effect: gửi task/notification tới một role
+  skills/<skill>.md    # skill: front matter + hướng dẫn quy trình (tùy chọn)
   fixtures/  eval/     # dữ liệu tổng hợp / dataset cho team AI (tùy chọn)
 ```
 
-YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo (`backend/template/validate.py`). Mỗi lỗi báo dạng `<file>: <đường dẫn trường>: <message>` và loader gom mọi lỗi, không tự sửa. Luật chính: ID duy nhất; mọi tham chiếu (delegate, supervisor_role, reports_to, corpus, tool, role trong rule/effect, target của trigger) phải tồn tại; tuyến báo cáo và delegation không có vòng; con người không báo cáo cho agent; mỗi agent có `supervisor_role` là role của con người; specialist không delegate; chỉ coordinator được bind effect; `full_context` không vượt `max_tokens` và trần platform `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS`; connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
+YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo (`backend/template/validate.py`). Mỗi lỗi báo dạng `<file>: <đường dẫn trường>: <message>` và loader gom mọi lỗi, không tự sửa. Luật chính: ID duy nhất; mọi tham chiếu (delegate, supervisor_role, reports_to, corpus, tool, role trong rule/effect, target của trigger) phải tồn tại; tuyến báo cáo và delegation không có vòng; con người không báo cáo cho agent; mỗi agent có `supervisor_role` là role của con người; specialist không delegate; chỉ coordinator được bind effect; skill của agent phải tồn tại và agent có đủ `required_tools`; `full_context` không vượt `max_tokens` và trần platform `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS`; connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
 
 Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 
@@ -34,13 +35,23 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Trigger / cổng | routine hằng ngày 07:30 | cổng "có điều tra không?" |
 | Human task | không | `triage-lead` giao kỹ thuật viên (`field-tech`) |
 | Evidence rule | số liệu phải từ `read_metrics` status ok | giả thuyết phải cite corpus |
+| Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
+
+### Skill
+
+Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../decisions/009-platform-first-scope-reset.md#bổ-sung-25092026--skill-thuộc-template)) là hướng dẫn quy trình thuộc Template: không phải tool, không cấp quyền, không thêm tool/nguồn. Skill synthesis (F18) vẫn legacy.
+
+- **File:** `skills/<skill_id>.md` = front matter YAML (`skill_id` trùng tên file, `name`, `description` = khi nào dùng, `required_tools`) + thân Markdown (`instructions`). Agent bind bằng `skills: [skill_id]`. Parse ở `backend/template/loader.py`, model `Skill` ở `backend/template/model.py`; skill nằm trong nội dung Template version (digest, export/seed lại).
+- **Validate** (`backend/template/validate.py`): skill tồn tại, không trùng, `required_tools` ⊆ tool của agent, thân không rỗng, quét secret, cap mỗi skill `CAI_TEMPLATE_SKILL_MAX_TOKENS` và tổng theo agent `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (§8). Skill không agent nào bind được phép, không cảnh báo.
+- **Runtime** (`backend/harness/runtime/skills.py`, gọi từ `openai_model.py`): skill của agent vào system instructions mỗi lượt, bọc `<<<skill id>>>…<<<hết skill id>>>` kèm nhãn "hướng dẫn quy trình, không cấp quyền". Văn bản skill pin trong `RuntimeSnapshot.skills` nên run giữ skill của Template version đã pin. `/<skill_id>` ở đầu objective của run (run gốc: tin nhắn requester) mà skill được bind cho agent → skill đó lên đầu, prompt ghi là quy trình được yêu cầu; `/<id>` lạ hoặc không bind là chữ bình thường. Runtime áp lại trần tổng hiện hành, bỏ nguyên skill vượt trần và nêu tên trong prompt.
+- **Config editor:** chọn `skill_ids` trong catalog Template, validate cùng luật, tạo Template version mới. `GET /agents/{id}/configuration` trả `skill_ids`, `skill_catalog`, `skill_options` (id, tên, mô tả; không có thân).
 
 ### Vòng đời: seed, version, export
 
 - `npm run template:seed -- <dir> --org <org> [--people <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate, gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-samples` seed cả hai mẫu với `--skip-existing`.
 - Sau lần seed đầu, **DB là nguồn sự thật**. `npm run template:export -- --org <org> <dir>` ghi version hiện hành ra thư mục rỗng; export rồi seed lại cho cùng digest (acceptance 5).
 - Seed đồng bộ phần runtime: principal agent của version mới `active`, agent bị bỏ thì `disabled`; mỗi trigger thành một routine (`routine_tpl_...`, creator = người giám sát agent đích), trigger bị bỏ thì routine tắt; mỗi corpus thành một row `corpora` của đúng version; `member_profiles` + `role_memberships` theo version.
-- **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (người giám sát tự có). Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
+- **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (người giám sát tự có). Skill chọn trong catalog `skills/` của Template. Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
 - **Run pin version:** request mới chụp `RuntimeSnapshot` (agent, model binding, budget, `template: {org_id, version, digest}`) vào `run_config_snapshots`; child run kế thừa snapshot của cha. Run giữ version đã pin tới khi kết thúc dù Template có version mới. Snapshot thiếu hoặc không pin Template → `missing_run_configuration`, cần tạo request mới.
 
 ## 2. Member, people file, danh bạ
@@ -118,6 +129,8 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
 | `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` |
+| `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (đề xuất, chưa chốt) | Trần token (ước lượng) của một skill |
+| `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 6000 (đề xuất, chưa chốt) | Trần tổng skill của một agent; runtime áp lại khi dựng prompt |
 | `CAI_CONFIG_DIR` | `configs/` của repo | Chỉ để tìm `models.json` |
 | `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (duyệt 25/09/2026; trần 16) | Dispatch song song mỗi run cha |
 | `CAI_RUN_MAX_MODEL_STEPS` | 16 (duyệt 25/09/2026) | Loop budget mỗi run |
@@ -135,7 +148,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - Governance gaps (bước 5) đã đóng, xem §10. Hardening còn lại của bước 5 (idempotency B2, lease/reclaim B3, độ bền worker B5, event rơi B7, effect theo revision B8) chưa làm.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
-- Tool chỉ có hai built-in (`read_metrics`, `retrieve_evidence`); Template chưa tự khai tool, chưa có skill.
+- Tool chỉ có hai built-in (`read_metrics`, `retrieve_evidence`); Template chưa tự khai tool. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
 - Credential Google một bộ cho mỗi deployment (O2); chưa có sync incremental, hybrid search/rerank, kiểm ACL nguồn.
 - Human task không tự timeout; khi run cha dừng chỉ task do chính run đó giao bị hủy.
 - Contract còn giữ enum `SourceProvider.sharepoint` và `SharePointLocator` (không còn adapter); dọn khi FE nối lại contract.

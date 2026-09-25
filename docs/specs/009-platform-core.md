@@ -54,6 +54,7 @@ templates/<template_id>/
   rules.yaml           # interaction rules + evidence rules
   triggers.yaml        # routine/trigger theo lịch
   effects.yaml         # loại effect: gửi task/notification tới role
+  skills/<skill>.md    # skill: front matter + hướng dẫn quy trình (tuỳ chọn; bổ sung 25/09/2026)
   fixtures/            # dữ liệu tổng hợp (tuỳ chọn)
   eval/                # dataset cho team AI (tuỳ chọn; runner ngoài scope)
 ```
@@ -109,6 +110,42 @@ corpora:
 - `full_context` vượt `max_tokens` hoặc vượt mức tối đa của platform là lỗi (ADR 010 §8).
 - Không có trường nào chứa giá trị giống secret. Tham chiếu tới môi trường dùng dạng `env:NAME`; giá trị lấy lúc chạy.
 - `connector` phải có trong connector library; tham số phải hợp lệ theo connector đó.
+
+### Skill trong Template (bổ sung 25/09/2026)
+
+Project Lead chốt 25/09/2026: skill là một phần của Template ([ADR 009 — bổ sung 25/09](../decisions/009-platform-first-scope-reset.md#bổ-sung-25092026--skill-thuộc-template)); skill synthesis (F18) vẫn legacy. Skill là hướng dẫn quy trình, không phải tool: không cấp quyền, không thêm tool/nguồn, không mang credential.
+
+**Định dạng.** `skills/<skill_id>.md`: front matter YAML giữa hai dòng `---` rồi thân Markdown (= `instructions`).
+
+```markdown
+---
+skill_id: stock-review          # phải trùng tên file
+name: Rà soát tồn kho theo kho
+description: Dùng khi được giao rà soát tồn kho của một kho   # khi nào dùng
+required_tools: [read_metrics]  # tool built-in skill cần; có thể rỗng
+---
+
+1. Xác định kho và khoảng ngày...
+```
+
+Agent member bind skill bằng `skills: [skill_id]`. Skill nằm trong nội dung Template version (tính vào digest), export ra lại đúng file, seed lại cho cùng digest.
+
+**Validate** (cùng dạng lỗi `<file>: <trường>: <message>`):
+
+- `skill_id` duy nhất, trùng tên file; front matter chỉ nhận 4 key trên (thân không khai lại trong front matter); `name`, `description`, thân không rỗng.
+- `skills` của agent: skill phải tồn tại, không chọn trùng, `required_tools` ⊆ `tools` của agent.
+- Cap (đề xuất, chưa chốt; đổi bằng env như cap `full_context`): mỗi skill ≤ `CAI_TEMPLATE_SKILL_MAX_TOKENS` (mặc định 2000), tổng skill của một agent ≤ `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (mặc định 6000). Token ước lượng ~3 ký tự/token trên văn bản đưa vào prompt (tên + mô tả + thân).
+- Quét secret áp cho front matter và thân skill (cùng heuristic với trường YAML).
+- Skill không agent nào bind vẫn hợp lệ (catalog). Loader chưa có kênh cảnh báo nên không báo.
+
+**Runtime (v1).**
+
+- Skill của agent đi vào system instructions của mỗi lượt model, bọc giữa `<<<skill <id>>>>` và `<<<hết skill <id>>>>`, kèm câu nêu rõ skill là hướng dẫn quy trình, không cấp quyền. Thứ tự theo `skills` của agent.
+- Văn bản skill pin vào `RuntimeSnapshot.skills` lúc tạo request; child run kế thừa. Sửa Template giữa chừng không đổi run đang chạy.
+- `/<skill_id>` ở đầu objective của run (run gốc: tin nhắn của requester; run con: objective do coordinator giao), theo sau là khoảng trắng hoặc hết chuỗi: nếu skill được bind cho agent thì skill đó lên đầu và prompt ghi đây là quy trình requester yêu cầu cho lượt này. `/<id>` lạ hoặc skill không bind cho agent là chữ bình thường, không lỗi. Objective giữ nguyên.
+- Runtime áp lại trần tổng hiện hành (trần có thể bị hạ sau seed): skill vượt trần bị bỏ nguyên cái (skill được yêu cầu giữ trước), prompt nêu tên skill bị bỏ.
+
+**Config editor.** Org Template chọn `skill_ids` trong catalog `skills/` của Template; lưu qua cùng validator, tạo Template version mới như sửa khác (`agent.configure`). `GET /agents/{id}/configuration` (cần `agent.read`) trả `skill_ids`, `skill_catalog` (id) và `skill_options` (id, tên, mô tả; không có thân skill).
 
 **Seed và export (đề xuất):**
 
@@ -416,6 +453,7 @@ Phase A–F đã commit trên `feat/platform-core`, chưa merge. Đánh giá acc
 - Acceptance 1–5: đạt, kiểm bằng test (`test_core_isolation`, `test_template_loader`, `test_template_store`, `test_template_platform`, `test_effect_routing`, `test_human_task`, `test_routine_followup_runner`, `test_governance_policy`, `test_template_policy`).
 - Acceptance 6: `npm run test:api`, integration, `npm run build`, `npm test` pass; **E2E Playwright chưa cập nhật** (FE còn persona GSM cũ, chờ mockup UI).
 - Cổng platform: phần governance gaps/route-coverage thuộc bước 5 (hardening), chưa làm.
+- Phase G (25/09/2026): skill trong Template theo mục "Skill trong Template" ở §1; kiểm bằng `test_template_loader`, `test_template_skills`, `test_template_platform`, `test_agent_configuration`.
 
 ## Kết quả review
 

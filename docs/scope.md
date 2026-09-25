@@ -29,7 +29,7 @@
 
 | Khái niệm | Tóm tắt | Nguồn |
 | --- | --- | --- |
-| **Template** | Profile của một org hoặc use case. Gồm member (agent + profile theo role của con người), binding tool/nguồn, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, một cấp, thuộc một org, tái dùng bằng copy. Khai báo role, không grant cho người cụ thể. Sau lần seed đầu, DB là nguồn sự thật; có lệnh export ra file. | ADR 009 §2 |
+| **Template** | Profile của một org hoặc use case. Gồm member (agent + profile theo role của con người), binding tool/nguồn, skill (hướng dẫn quy trình bind cho agent, không cấp quyền), role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, một cấp, thuộc một org, tái dùng bằng copy. Khai báo role, không grant cho người cụ thể. Sau lần seed đầu, DB là nguồn sự thật; có lệnh export ra file. | ADR 009 §2 |
 | **Member** | Một loại profile cho con người và agent: vị trí, trách nhiệm, tuyến báo cáo, role. Agent có thêm instructions/model/tools và có người giám sát là con người. Con người không báo cáo cho agent. | ADR 009 §3 |
 | **Assignment** | Cơ chế giao việc duy nhất, hai chiều giữa con người và agent. Chờ input, phê duyệt và handoff là các loại assignment. Routing theo role: agent đề xuất người nhận, con người xác nhận. | ADR 009 §3 |
 | **Corpus + chiến lược** | Knowledge được phục vụ theo `full_context`, `indexed` hoặc `live` (làm sau), do Template chọn cho từng corpus. Quyền cấp theo corpus. Số liệu đi qua tool. | ADR 010 |
@@ -70,8 +70,8 @@ Trạng thái "Code 24/09" là kết quả kiểm code tại 41d2993.
 | F14 | Context Builder | Một phần | **Core** | Thêm member profile theo quy tắc visibility |
 | F15 | Session state | Một phần | **Core** (phần đã có) | Chưa làm compaction |
 | F16 | Persistent memory | Chưa có | Legacy | |
-| F17 | Skills có sẵn | Một phần (catalog trống) | Legacy | |
-| F18 | Skill synthesis | Chưa có | Legacy | |
+| F17 | Skills có sẵn | Một phần (catalog trống) | **Core (skill trong Template, 25/09)** | Project Lead chốt 25/09/2026: skill là một phần của Template (`skills/`), bind cho agent, pin theo Template version; xem [ADR 009 — bổ sung 25/09](decisions/009-platform-first-scope-reset.md#bổ-sung-25092026--skill-thuộc-template) |
+| F18 | Skill synthesis | Chưa có | Legacy | Vẫn legacy sau bổ sung 25/09 |
 | F19 | RAG ingestion | Một phần | **Core** | Theo ADR 010. Ingest thủ công; sửa B6; thêm `org_id` |
 | F20 | RAG retrieval | Một phần | **Core** | Chiến lược theo corpus, nhiều corpus, luật evidence |
 | F21 | Integration framework | Một phần | **Core** | Connector library + port. Thành viên team đang làm; quyết định riêng |
@@ -137,7 +137,7 @@ Thứ tự công việc (không kèm lịch):
 | O5 | Quy tắc "owner luôn truy cập item của chính mình" để giảm số grant | Spec bước 4 (đề xuất, chưa chốt) |
 | O6 | Q01/Q07/Q09/Q10 cũ: physical fields, budget/timeout, deployment, thông số SSE | Task liên quan |
 
-Q02/Q03 cũ đã có hướng trong ADR 009 §3 và policy decisions. Q04/Q05 cũ chuyển sang giai đoạn vertical, hoặc bị thay bởi ADR 008. Q06 cũ được thay bởi O1/O3/O4. Q08 cũ: phần knowledge chốt ở ADR 010, phần memory/skill sang legacy. Q11 cũ thuộc team AI. Q12 cũ: lịch do Project Lead quản lý.
+Q02/Q03 cũ đã có hướng trong ADR 009 §3 và policy decisions. Q04/Q05 cũ chuyển sang giai đoạn vertical, hoặc bị thay bởi ADR 008. Q06 cũ được thay bởi O1/O3/O4. Q08 cũ: phần knowledge chốt ở ADR 010, phần memory và skill synthesis sang legacy; skill có sẵn thành skill trong Template (25/09/2026). Q11 cũ thuộc team AI. Q12 cũ: lịch do Project Lead quản lý.
 
 ## 8. Cách giao task
 
