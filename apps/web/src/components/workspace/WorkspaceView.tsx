@@ -195,9 +195,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       </li>
                     ))}
                   </ul>
-                  <button type="button" onClick={onReloadNotifications} className="mt-2 text-xs font-medium text-[var(--blue)]">
-                    Tải lại
-                  </button>
                 </div>
               ) : (
                 <div role="tabpanel" aria-label="Tất cả công việc">
