@@ -7,7 +7,7 @@ import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck,
 } from 'lucide';
 
 interface SidebarProps {
@@ -30,6 +30,8 @@ interface SidebarProps {
   onSelectConversation: (c: ConversationView) => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
+  /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
+  showAdmin?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -43,7 +45,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile,
+  isMobileOpen, onCloseMobile, showAdmin = false,
 }) => {
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
@@ -61,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
     { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
+    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));

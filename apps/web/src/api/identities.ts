@@ -26,12 +26,14 @@ export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
   { id: 'user-sample-reviewer-1', name: 'Chuyên viên rà soát 1 (mẫu)', org: 'org-sample' },
   { id: 'user-sample-reviewer-2', name: 'Chuyên viên rà soát 2 (mẫu)', org: 'org-sample' },
   { id: 'user-sample-no-role', name: 'Tài khoản kiểm thử không có role (mẫu)', org: 'org-sample' },
+  { id: 'user-sample-admin', name: 'Quản trị org mẫu (mẫu)', org: 'org-sample' },
   { id: 'user-b-desk-head', name: 'Quản lý bàn dịch vụ chính (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-desk-deputy', name: 'Quản lý bàn dịch vụ phó (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-ops-lead', name: 'Trưởng nhóm vận hành (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-tech-1', name: 'Kỹ thuật viên 1 (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-tech-2', name: 'Kỹ thuật viên 2 (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-no-role', name: 'Tài khoản kiểm thử không có role (mẫu B)', org: 'org-sample-b' },
+  { id: 'user-b-admin', name: 'Quản trị org mẫu B (mẫu B)', org: 'org-sample-b' },
 ];
 
 /** Hai chữ cái đầu của tên (bỏ phần ghi chú trong ngoặc) để làm avatar. */

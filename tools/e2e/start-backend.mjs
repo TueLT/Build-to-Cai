@@ -4,7 +4,7 @@
 //    CAI_E2E_MCP_PORT (mặc định 8765): `_sample_b` bind tool MCP nên seed và run cần server này.
 // 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed `_sample`,
 //    `_sample_b` (tools/e2e/prepare_db.py).
-// 2. Chạy API (uvicorn, cổng 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
+// 2. Chạy API (uvicorn, cổng CAI_E2E_API_PORT, mặc định 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
 //    scripted (tests/e2e/model-scripts) — không gọi OpenAI; OPENAI_API_KEY bị xóa khỏi môi trường con.
 // 3. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
 //    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
@@ -21,6 +21,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWindows = process.platform === 'win32';
 const DEFAULT_DATABASE_URL = 'postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e';
 const mcpPort = process.env.CAI_E2E_MCP_PORT ?? '8765';
+// Cổng API của E2E; đổi khi 8000 đang bận (playwright.config.ts đọc cùng biến).
+const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
 
 function envExample() {
@@ -134,7 +136,7 @@ if (prepare.status !== 0) {
   stopAll(1);
 }
 
-start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', '8000']);
+start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', apiPort]);
 start('worker', ['python', '-m', 'harness.coordination.runner']);
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stopAll(0));
