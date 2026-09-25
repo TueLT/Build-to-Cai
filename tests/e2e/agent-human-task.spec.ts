@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
-  approveFromConversation, loginAs, openNotifications, startConversation, submitApproval, switchPersona,
+  apiAs, approveFromConversation, loginAs, openNotifications, startConversation, submitApproval, switchPersona,
 } from './support/workspace';
 
 /**
@@ -32,9 +32,19 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
   const form = inspector.getByRole('form', { name: 'Gửi kết quả' });
   await expect(form.getByRole('radio', { name: 'Đã xong' })).toBeChecked();
   await form.getByLabel('Tóm tắt kết quả').fill(summary);
+  const taskId = ((await inspector.getAttribute('aria-label')) ?? '').replace(/^Task /, '');
   await form.getByRole('button', { name: 'Gửi kết quả' }).click();
-  await expect(inspector.getByRole('status')).toContainText('Đã gửi kết quả');
+  // Không bám thông báo "Đã gửi kết quả": Inspector đọc lại task (version mới) rất nhanh và thông báo
+  // tạm thời có thể biến mất trước khi kịp kiểm. Kiểm trạng thái bền: kết quả đã ghi, task hoàn tất.
   await expect(inspector.getByRole('region', { name: 'Kết quả đã ghi' })).toContainText(summary);
+  await expect(inspector.getByText('Hoàn tất', { exact: true })).toBeVisible();
+  await expect(inspector.getByRole('form', { name: 'Gửi kết quả' })).toHaveCount(0);
+  const techApi = await apiAs('user-b-tech-1');
+  await expect.poll(async () => {
+    const task = await (await techApi.get(`tasks/${taskId}`)).json();
+    return { status: task.status, outcome: task.human_result?.outcome, summary: task.human_result?.summary };
+  }).toEqual({ status: 'completed', outcome: 'done', summary });
+  await techApi.dispose();
 
   // Requester: run tiếp tục tới effect request_follow_up, phiếu duyệt mang kết quả hiện trường.
   await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính (mẫu B)');
