@@ -161,6 +161,13 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         e.target.checked ? [...draft![field], option.id] : draft![field].filter(id => id !== option.id))} />
       <span className="min-w-0 break-words"><span className="block">{option.name}{option.name !== option.id && <span className="ml-1 font-mono text-xs text-[var(--muted-foreground)]">/{option.id}</span>}</span>
         {option.description && <span className="block text-xs text-[var(--muted-foreground)]">{option.description}</span>}</span></label>) : <p className="text-sm text-[var(--muted-foreground)]">{empty}</p>;
+  // Tool chọn trong tool đã bind của Template (tool_options: mô tả, connector, risk tier; Spec 012 §7).
+  const toolOptions = view ? view.tool_catalog.map(id => {
+    const option = view.tool_options?.find(item => item.tool_id === id);
+    if (!option) return { id, name: id };
+    const kind = option.connector === 'mcp' ? ' · MCP' : '';
+    return { id, name: id, description: `${t('members.template.riskTier')} ${option.risk_tier}${kind} — ${option.description}` };
+  }) : [];
   // Skill chọn trong catalog của Template (skill_options: id, tên, khi nào dùng); thiếu options thì dùng id.
   const skillOptions = view ? (view.skill_options?.length
     ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
@@ -199,7 +206,9 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
             options={agents.filter(a => a.agent_id !== agentId).map(a => ({ value: a.agent_id, label: a.name, sublabel: a.delegation_role }))} />
         </fieldset>
         <div className="grid gap-4 md:grid-cols-2">
-          <fieldset><legend className="font-semibold text-sm mb-2">Tools</legend>{toggles('tool_ids', view.tool_catalog.map(id => ({ id, name: id })))}</fieldset>
+          <fieldset aria-label="Tools"><legend className="font-semibold text-sm">Tools</legend>
+            <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('agents.toolsHint')}</p>
+            {toggles('tool_ids', toolOptions, t('agents.noTools'))}</fieldset>
           <fieldset aria-label={t('agents.skills')}><legend className="font-semibold text-sm">{t('agents.skills')}</legend>
             <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('agents.skillsHint')}</p>
             {toggles('skill_ids', skillOptions, t('agents.noSkills'))}</fieldset>

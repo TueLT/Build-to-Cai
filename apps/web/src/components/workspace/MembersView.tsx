@@ -185,6 +185,17 @@ function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUse
             <p className="text-[var(--muted-foreground)]">{corpus.description}</p>
           </li>
         )} />
+        <List title={t('members.template.tools')} items={view.tools ?? []} render={(tool) => (
+          <li key={tool.tool_id} className={card}>
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="mono">{tool.tool_id}</strong>
+              <span className="badge" title={t('members.template.riskTier')}>{t('members.template.riskTier')}: {tool.risk_tier}</span>
+              <span className="badge">{tool.builtin ? t('members.template.builtin') : tool.connector}</span>
+            </div>
+            <p className="text-[var(--muted-foreground)]">{tool.description}</p>
+            {tool.remote_tool && <p>{t('members.template.remoteTool')}: <span className="mono">{tool.remote_tool}</span></p>}
+          </li>
+        )} />
         <List title={t('members.template.effects')} items={view.effects} render={(effect) => (
           <li key={effect.effect_type} className={card}>
             <div className="flex flex-wrap items-center gap-2">

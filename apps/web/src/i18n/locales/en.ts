@@ -151,6 +151,10 @@ export const en: Translations = {
       nothingVisible: 'Nothing visible to you.',
       fullContext: 'Full context',
       indexed: 'Indexed retrieval',
+      tools: 'Tools',
+      builtin: 'Built-in',
+      riskTier: 'Risk tier',
+      remoteTool: 'Server tool',
     },
   },
   inspector: {
@@ -182,6 +186,8 @@ export const en: Translations = {
     skills: 'Skills',
     skillsHint: 'Skills are process guidance in the Template; they grant no extra permission, tool or source.',
     noSkills: 'The Template has no skills.',
+    toolsHint: 'Only tools bound in the Template tools.yaml; calling a tool is still checked as requester ∩ agent. R: internal read, RX: external read (untrusted data).',
+    noTools: 'The Template binds no tools.',
     forbidden: 'You are not allowed to read this agent configuration (agent.read required).',
   },
   approval: {

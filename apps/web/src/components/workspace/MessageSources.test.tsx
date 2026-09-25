@@ -1,0 +1,35 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { MessageSources } from './MessageSources';
+import { MANAGER } from '../../test/fixtures';
+import { jsonResponse, stubFetch } from '../../test/apiStub';
+
+const CALL = '0123456789abcdef0123456789abcdef';
+const MCP_SOURCE = {
+  source_id: `mcp:ticket_lookup:${CALL}`, connection_ref: 'mcp:ticket_lookup', provider: 'mcp' as const,
+  locator: `mcp://ticket_lookup/${CALL}`, source_version: 'manifest:abc', content_hash: 'h1',
+  citation_ref: `mcp:ticket_lookup:${CALL}`, synthetic: false, access_ref: 'tool:ticket_lookup',
+};
+
+describe('MessageSources', () => {
+  it('evidence tool MCP: mở kết quả tool đã lưu qua source viewer, ghi rõ dữ liệu không tin cậy', async () => {
+    const stub = stubFetch((url) => url.includes('/api/v1/sources/')
+      ? jsonResponse({ source_ref: MCP_SOURCE, kind: 'tool', title: 'Tra ticket', body: 'ticket_id: TCK-1001\nstatus: open',
+        rows: [], passage_locator: 'tool_result' })
+      : undefined);
+    render(<MessageSources sources={[MCP_SOURCE]} devUser={MANAGER} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: ticket_lookup' }));
+    const region = await screen.findByRole('region', { name: `Nội dung nguồn ${MCP_SOURCE.source_id}` });
+    expect(region).toHaveTextContent('dữ liệu không tin cậy');
+    expect(await screen.findByText(/ticket_id: TCK-1001/)).toBeInTheDocument();
+    const [call] = stub.callsTo('/api/v1/sources/');
+    expect(call.url).toContain(encodeURIComponent(MCP_SOURCE.source_id));
+    expect(call.url).toContain('expected_hash=h1');
+  });
+
+  it('nguồn MCP sai hình dạng không mở viewer', () => {
+    render(<MessageSources sources={[{ ...MCP_SOURCE, source_id: 'mcp:ticket_lookup:khong-hop-le' }]} devUser={MANAGER} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText(/Nguồn: mcp:ticket_lookup:khong-hop-le/)).toBeInTheDocument();
+  });
+});

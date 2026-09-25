@@ -43,6 +43,31 @@ describe('AgentsView', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('tool chọn trong tool đã bind của Template, kèm risk tier và connector', async () => {
+    const config = { ...CONFIG, tool_ids: [], tool_catalog: ['read_metrics', 'ticket_lookup'], tool_options: [
+      { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', risk_tier: 'R' },
+      { tool_id: 'ticket_lookup', description: 'Tra ticket bàn dịch vụ', connector: 'mcp', risk_tier: 'RX' },
+    ] };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...config, ...body, revision: 1, version: 1, status: 'applied', created_at: new Date().toISOString() }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    const tool = await screen.findByRole('checkbox', { name: /ticket_lookup/ });
+    expect(screen.getByText('Mức rủi ro RX · MCP — Tra ticket bàn dịch vụ')).toBeInTheDocument();
+    expect(screen.getByText('Mức rủi ro R — Đọc số liệu kho')).toBeInTheDocument();
+    fireEvent.click(tool);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).toMatchObject({ tool_ids: ['ticket_lookup'] });
+  });
+
   it('403 khi đọc cấu hình: nói rõ thiếu agent.read', async () => {
     stubFetch((url) => url.includes('/configuration') ? errorResponse(403, 'forbidden', 'Không đủ quyền')
       : url.includes('/api/v1/agents') ? jsonResponse({ items: [AGENT], next_cursor: null }) : undefined);

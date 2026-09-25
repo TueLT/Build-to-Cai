@@ -12,6 +12,10 @@ const TEMPLATE = {
     delegation_role: 'coordinator', delegate_ids: ['stock-analyst'], details: null }],
   corpora: [{ corpus_id: 'stock-policy', description: 'Quy định mẫu', strategy: 'full_context', requires_approval: false }],
   effects: [{ effect_type: 'assign_task', description: 'Giao rà soát', recipient_role: 'reviewer', requires_approval: true }],
+  tools: [
+    { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', remote_tool: null, risk_tier: 'R', builtin: true },
+    { tool_id: 'ticket_lookup', description: 'Tra ticket', connector: 'mcp', remote_tool: 'lookup_ticket', risk_tier: 'RX', builtin: false },
+  ],
 };
 
 function membersHandler(url: string) {
@@ -70,6 +74,13 @@ describe('MembersView', () => {
     expect(screen.getByText('stock-policy')).toBeInTheDocument();
     expect(screen.getByText('assign_task')).toBeInTheDocument();
     expect(screen.getByText('Chuyên viên rà soát')).toBeInTheDocument();
+    // Tool bind trong Template kèm risk tier (Spec 012 §7); tool connector ghi rõ connector và tool phía server.
+    const tools = screen.getByRole('region', { name: 'Tool' });
+    const mcp = within(tools).getByText('ticket_lookup').closest('li')!;
+    expect(mcp).toHaveTextContent('Mức rủi ro: RX');
+    expect(mcp).toHaveTextContent('mcp');
+    expect(mcp).toHaveTextContent('lookup_ticket');
+    expect(within(tools).getByText('read_metrics').closest('li')).toHaveTextContent('Built-in');
   });
 
   it('Template chưa cấu hình: báo lỗi template_not_configured', async () => {

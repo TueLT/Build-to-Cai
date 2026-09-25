@@ -152,6 +152,10 @@ export const vi = {
       nothingVisible: 'Không có mục nào bạn được xem.',
       fullContext: 'Nạp toàn văn',
       indexed: 'Truy xuất theo chỉ mục',
+      tools: 'Tool',
+      builtin: 'Built-in',
+      riskTier: 'Mức rủi ro',
+      remoteTool: 'Tool phía server',
     },
   },
   inspector: {
@@ -183,6 +187,8 @@ export const vi = {
     skills: 'Skill',
     skillsHint: 'Skill là hướng dẫn quy trình trong Template; không cấp thêm quyền, tool hay nguồn.',
     noSkills: 'Template chưa có skill nào.',
+    toolsHint: 'Chỉ chọn trong tool đã bind ở tools.yaml của Template; quyền gọi tool vẫn kiểm theo requester ∩ agent. R: đọc nội bộ, RX: đọc từ ngoài (dữ liệu không tin cậy).',
+    noTools: 'Template chưa bind tool nào.',
     forbidden: 'Bạn không có quyền xem cấu hình agent này (cần agent.read).',
   },
   approval: {

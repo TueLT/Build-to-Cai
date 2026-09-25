@@ -1,5 +1,7 @@
 // Backend cho E2E (Spec 011 §5), do `webServer` của playwright.config.ts gọi khi chạy `npm run test:e2e`.
 //
+// 0. Chạy fixture MCP server tất định (tools/mcp_fixture, Spec 012 §6) trên loopback, cổng
+//    CAI_E2E_MCP_PORT (mặc định 8765): `_sample_b` bind tool MCP nên seed và run cần server này.
 // 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed `_sample`,
 //    `_sample_b` (tools/e2e/prepare_db.py).
 // 2. Chạy API (uvicorn, cổng 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
@@ -11,12 +13,15 @@
 // Thông số vận hành lấy giá trị khởi điểm từ .env.example (T08), rồi ghi đè phần riêng của E2E.
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWindows = process.platform === 'win32';
 const DEFAULT_DATABASE_URL = 'postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e';
+const mcpPort = process.env.CAI_E2E_MCP_PORT ?? '8765';
+const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
 
 function envExample() {
   const values = {};
@@ -39,6 +44,9 @@ const env = {
   CAI_ORG_ID: '',
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',
+  // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL` và allowlist.
+  MCP_SERVICEDESK_URL: `${mcpOrigin}/mcp`,
+  CAI_MCP_ALLOWED_SERVERS: mcpOrigin,
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
@@ -46,14 +54,6 @@ delete env.OPENAI_API_KEY;
 delete env.VIRTUAL_ENV;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
-
-const prepare = spawnSync(...uv(['python', '../tools/e2e/prepare_db.py']), {
-  cwd: repoRoot, env, stdio: 'inherit',
-});
-if (prepare.status !== 0) {
-  console.error(`[e2e] dựng database E2E lỗi (exit ${prepare.status ?? prepare.signal})`);
-  process.exit(1);
-}
 
 const logDir = resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
@@ -101,6 +101,37 @@ function start(name, args) {
     stopAll(1);
   });
   children.push(child);
+}
+
+/** Chờ cổng TCP nhận kết nối (fixture MCP server đã lắng nghe). */
+async function waitForPort(port, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const open = await new Promise((done) => {
+      const socket = connect({ host: '127.0.0.1', port: Number(port) });
+      socket.once('connect', () => { socket.destroy(); done(true); });
+      socket.once('error', () => { socket.destroy(); done(false); });
+    });
+    if (open) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error(`fixture MCP server không lắng nghe cổng ${port}`);
+}
+
+start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
+try {
+  await waitForPort(mcpPort);
+} catch (error) {
+  console.error(`[e2e] ${error.message} (log: ${logPath})`);
+  stopAll(1);
+}
+
+const prepare = spawnSync(...uv(['python', '../tools/e2e/prepare_db.py']), {
+  cwd: repoRoot, env, stdio: 'inherit',
+});
+if (prepare.status !== 0) {
+  console.error(`[e2e] dựng database E2E lỗi (exit ${prepare.status ?? prepare.signal})`);
+  stopAll(1);
 }
 
 start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', '8000']);

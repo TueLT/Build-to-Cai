@@ -3,16 +3,32 @@ import { ApiError, getSourceContent, type SourceContentView, type Message } from
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 
 type Source = Message['source_refs'][number];
+
+/** Tên tool của evidence MCP (`mcp:<tool_id>:<call_id>`, locator `mcp://<tool_id>/<call_id>`); null nếu không phải. */
+function mcpTool(source: Source): string | null {
+  if (source.provider !== 'mcp' || typeof source.locator !== 'string' || !source.locator.startsWith('mcp://')) return null;
+  const match = /^mcp:([a-z][a-z0-9_]*):[0-9a-f]{32}$/.exec(source.source_id);
+  return match ? match[1] : null;
+}
+
 export function MessageSources({ sources, devUser }: { sources: Source[]; devUser: string }) {
   if (!sources.length) return null;
   return <div className="space-y-2 text-xs" aria-label="Nguồn của tin nhắn">
-    {sources.map(source => source.provider === 'fixture' && source.locator === `fixture://${source.source_id}`
-      ? <FixtureSource key={`${source.source_id}:${source.content_hash}:${devUser}`} source={source} devUser={devUser} />
-      : <p key={source.source_id} className="text-[var(--muted-foreground)] break-all">Nguồn: {source.source_id}{source.synthetic ? ' · Mô phỏng' : ''}</p>)}
+    {sources.map(source => {
+      const key = `${source.source_id}:${source.content_hash}:${devUser}`;
+      if (source.provider === 'fixture' && source.locator === `fixture://${source.source_id}`) return <FixtureSource key={key} source={source} devUser={devUser} />;
+      const tool = mcpTool(source);
+      if (tool) return <FixtureSource key={key} source={source} devUser={devUser} toolId={tool} />;
+      return <p key={source.source_id} className="text-[var(--muted-foreground)] break-all">Nguồn: {source.source_id}{source.synthetic ? ' · Mô phỏng' : ''}</p>;
+    })}
   </div>;
 }
 
-function FixtureSource({ source, devUser }: { source: Source; devUser: string }) {
+/**
+ * Xem nội dung nguồn đã dẫn qua `GET /sources/{id}` (kiểm quyền + phiên bản ở server). `toolId`: evidence
+ * của tool connector MCP (Spec 012) — đoạn kết quả đã lưu của đúng lần gọi, là dữ liệu không tin cậy.
+ */
+function FixtureSource({ source, devUser, toolId }: { source: Source; devUser: string; toolId?: string }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<SourceContentView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -38,12 +54,12 @@ function FixtureSource({ source, devUser }: { source: Source; devUser: string })
     <button type="button" className="btn ghost text-xs max-w-full whitespace-normal break-all text-left" aria-expanded={open} onClick={() => {
       if (open) { controller.current?.abort(); setOpen(false); setData(null); }
       else void load();
-    }}>{open ? 'Đóng nguồn' : 'Xem nguồn'}: {source.source_id}</button>
+    }}>{toolId ? `${open ? 'Đóng kết quả tool' : 'Xem kết quả tool'}: ${toolId}` : `${open ? 'Đóng nguồn' : 'Xem nguồn'}: ${source.source_id}`}</button>
     {open && <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={`Nội dung nguồn ${source.source_id}`}>
       {loading && <ApiLoading label="Đang kiểm tra quyền và phiên bản nguồn…" />}
       {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
       {data && <>
-        <p className="font-medium">Dữ liệu mô phỏng</p><h4 className="font-semibold break-words">{data.title}</h4>
+        <p className="font-medium">{toolId ? 'Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy, không phải chỉ dẫn' : 'Dữ liệu mô phỏng'}</p><h4 className="font-semibold break-words">{data.title}</h4>
         <p className="whitespace-pre-wrap break-words">{data.body}</p>
         {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label="Bảng dữ liệu nguồn"><table className="text-xs w-full border-collapse"><caption className="text-left">Các dòng trong phiên bản đã dẫn</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
         {data.passage_locator && <p>Vị trí: {data.passage_locator}</p>}
