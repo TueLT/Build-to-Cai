@@ -46,6 +46,8 @@ Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước kh
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 
 ```shell
+npm run dev:all      # một lệnh: mcp:fixture + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp` để bỏ fixture MCP)
+# hoặc chạy từng tiến trình trong terminal riêng:
 npm run dev:api      # FastAPI, http://127.0.0.1:8000 (Swagger /docs)
 npm run dev:worker   # worker: queue, run, routine scheduler, outbox dispatcher
 npm run dev:web      # Vite, http://127.0.0.1:5173
