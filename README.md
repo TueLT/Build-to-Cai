@@ -94,7 +94,7 @@ Chi tiết, ví dụ gọi API và ingest corpus: [hướng dẫn local](docs/de
 
 ### 5. Chạy ứng dụng
 
-Mở ba terminal: `npm run dev:api`, `npm run dev:worker` và `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. Đăng nhập demo chọn người mẫu của people file local (ví dụ `user-sample-manager`, `user-b-desk-head`).
+Chạy `npm run dev:all` (fixture MCP server, API, worker và web trong một lệnh; Ctrl+C dừng tất cả), hoặc mở từng terminal: `npm run mcp:fixture`, `npm run dev:api`, `npm run dev:worker`, `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. Đăng nhập demo chọn người mẫu của people file local (ví dụ `user-sample-manager`, `user-b-desk-head`).
 
 ### 6. Quy tắc khi code hằng ngày
 
