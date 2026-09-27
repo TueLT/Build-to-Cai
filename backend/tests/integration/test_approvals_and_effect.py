@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, insert, select
+from sqlalchemy import event, func, insert, select
 
 from domain.canonical import content_digest, proposal_content_digest
 from governance.approvals.effect_gates import binding_gate
@@ -173,6 +173,51 @@ def test_concurrent_effects_create_one_task(engine, org, run_id, people):
     assert len(results) == 6
     assert len({r.task_ref for r in results}) == 1
     assert counts(engine, org) == (1, 2, 1)
+
+
+def test_concurrent_effect_inserts_all_get_the_committed_receipt(engine, org, run_id, people):
+    """Spec 017 mục 5: `effect_key` nằm trong cả PK lẫn unique `(org_id, effect_key)`. Conflict qua
+    arbiter composite không được lọt ra thành IntegrityError; mọi caller nhận cùng receipt.
+
+    Race giữa hai arbiter rất hẹp nên không tái hiện chắc chắn bằng thread; test khóa thêm dạng SQL:
+    insert effect phải là `ON CONFLICT DO NOTHING` không chỉ định target (mọi unique conflict).
+    """
+    make_proposal(PgApprovalStore(engine), org, run_id, people)
+    port = PgEffectPort(engine, gates=always)
+    statements: list[str] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("INSERT INTO EFFECTS"):
+            statements.append(" ".join(statement.split()).upper())
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        port.apply(effect_request(run_id, people))
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert len(statements) == 1 and statements[0].endswith("ON CONFLICT DO NOTHING")
+
+    rounds, callers = 8, 12
+    for round_no in range(rounds):
+        request = effect_request(run_id, people).model_copy(
+            update={"effect_key": f"{run_id}:proposal:r1:assign_task:{round_no}"})
+        results, errors, barrier = [], [], threading.Barrier(callers)
+
+        def call():
+            try:
+                barrier.wait()
+                results.append(port.apply(request))
+            except Exception as exc:  # báo ở assert bên dưới
+                errors.append(exc)
+
+        threads = [threading.Thread(target=call) for _ in range(callers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert errors == []
+        assert len(results) == callers and len({(r.effect_id, r.task_ref) for r in results}) == 1
+    assert counts(engine, org) == (rounds + 1, rounds + 2, rounds + 1)
 
 
 def test_gate_failure_creates_nothing_then_succeeds_after_access_granted(engine, org, run_id, people):

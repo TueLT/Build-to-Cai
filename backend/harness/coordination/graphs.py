@@ -34,6 +34,7 @@ from harness.runtime.types import (
     ChildResult,
     DecisionInput,
     DelegateOutcome,
+    EffectReceipt,
     EffectRequest,
     FailureOutcome,
     FinalOutcome,
@@ -59,6 +60,8 @@ MAX_EVIDENCE_REPAIRS = 1
 
 LOOP_BUDGET_EXCEEDED = "loop_budget_exceeded"
 TREE_BUDGET_EXCEEDED = "tree_budget_exceeded"
+# Effect đã gọi nhưng receipt chưa xác nhận kết quả (pending/không rõ/không hợp lệ): cần đối soát.
+EFFECT_OUTCOME_UNCONFIRMED = "effect_outcome_unconfirmed"
 
 
 def thread_config(run_id: str, recursion_limit: int | None = None) -> dict[str, Any]:
@@ -612,16 +615,30 @@ def build_agent_graph(
         if effect is None:
             return _failed("effect_not_available", "graph không có EffectPort")
         proposal = Proposal.model_validate(state["proposal"])
-        receipt = effect.apply(EffectRequest(
+        request = EffectRequest(
             effect_key=effect_key_for(proposal), effect_type=proposal.action, proposal_id=proposal.proposal_id,
             proposal_revision=proposal.revision, run_id=state["run_id"], source_task_id=state.get("task_id"),
             recipient_ref=proposal.recipient_ref, payload=proposal.payload,
-        ))
+        )
+        raw_receipt = effect.apply(request)
+        # Receipt không đọc được, không khớp request hoặc chưa ở trạng thái xác định: không coi là
+        # thành công và không tự gọi lại effect; kết quả thật cần đối soát (Spec 017 mục 2).
+        try:
+            receipt = EffectReceipt.model_validate(
+                raw_receipt.model_dump(mode="python") if isinstance(raw_receipt, EffectReceipt) else raw_receipt)
+        except Exception:
+            return _failed(EFFECT_OUTCOME_UNCONFIRMED, "Effect trả receipt không hợp lệ; cần đối soát, không tự thử lại.")
+        if receipt.effect_key != request.effect_key:
+            return _failed(EFFECT_OUTCOME_UNCONFIRMED, "Effect receipt không khớp request; cần đối soát, không tự thử lại.")
         update: dict[str, Any] = {"receipt": receipt.model_dump(mode="json")}
         if receipt.status != "succeeded":
             if receipt.status == "waiting_access":
                 return update | {"access_retry": "effect"}
-            return update | _failed("effect_not_succeeded", f"effect status={receipt.status}")
+            if receipt.status == "failed":
+                return update | _failed("effect_not_succeeded", f"effect status={receipt.status}")
+            return update | _failed(EFFECT_OUTCOME_UNCONFIRMED,
+                                    f"Kết quả effect chưa được xác minh (status={receipt.status}); "
+                                    "cần đối soát, không tự thử lại.")
         return update | {"status": "succeeded", "result": {
             "effect": "applied", "proposal_revision": proposal.revision, "effect_key": receipt.effect_key,
             "task_ref": receipt.task_ref,

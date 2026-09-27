@@ -20,7 +20,7 @@ from api.main import create_app
 from api.schemas.configuration import CreateRoutineCommand
 from api.stream import wire_event
 from governance.auth.repository import FilePolicyRepository
-from harness.coordination.orchestrator import AssignmentRecord, InvalidRunState, RunRecord
+from harness.coordination.orchestrator import AssignmentRecord, ChildResultConflict, InvalidRunState, RunRecord
 from harness.coordination.worker import Worker
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.notifications import next_notification_sequence
@@ -290,10 +290,13 @@ def test_exhausted_attempts_dead_letter_and_other_conversations_keep_flowing(env
     assert (worker.poll_once().request_id, request_row(e, retry.request_id).status) == (retry.request_id, "finished")
 
 
-def _waiting_on_decision(e, conversation_id, body, *, decided=True, expires="now() + interval '1 hour'"):
+def _waiting_on_decision(e, conversation_id, body, *, decided=True, expires="now() + interval '1 hour'",
+                         wait_id=None, wait_revision=1, decision_actor=None):
     """Request active có run chờ approval và decision đã ghi (lượt trước đã nhả lease).
 
     `decided=False`: proposal còn chờ, chưa có decision; `expires` là biểu thức SQL cho `expires_at`.
+    Wait approval mặc định như orchestrator ghi (`wait_id` = proposal_id, `wait_revision` = revision);
+    `wait_id`/`wait_revision`/`decision_actor` cho phép dựng wait hoặc decision lệch danh tính.
     """
     queue = e["platform"].queue
     accepted = post(e, conversation_id, body)
@@ -304,7 +307,7 @@ def _waiting_on_decision(e, conversation_id, body, *, decided=True, expires="now
     run = PgRunStore(e["engine"]).create(RunRecord(
         run_id=f"run_{uuid4().hex}", org_id=e["org"], initiator_id=e["owner"], agent_id=e["agent"],
         objective=body, scope_ref=scope, conversation_id=conversation_id, request_id=claimed.request_id,
-        status="waiting_human", wait_reason="approval", wait_id=f"{proposal_id}:1", wait_revision=1,
+        status="waiting_human", wait_reason="approval", wait_id=wait_id or proposal_id, wait_revision=wait_revision,
         proposal={"proposal_id": proposal_id, "revision": 1}))
     queue.attach_run(claimed.request_id, run.run_id)
     assert queue.end_pass(claimed.request_id, claimed.attempt)
@@ -317,8 +320,47 @@ def _waiting_on_decision(e, conversation_id, body, *, decided=True, expires="now
         if decided:
             conn.execute(text("INSERT INTO decisions (decision_id, org_id, proposal_id, revision, actor_id, choice)"
                               " VALUES (:d, :org, :p, 1, :owner, 'approve')"),
-                         {"d": f"dec_{uuid4().hex}", "org": e["org"], "p": proposal_id, "owner": e["owner"]})
+                         {"d": f"dec_{uuid4().hex}", "org": e["org"], "p": proposal_id,
+                          "owner": decision_actor or e["owner"]})
     return claimed.request_id, run.run_id
+
+
+def test_conflicting_child_result_in_a_pass_is_audited(env):
+    """Spec 017 mục 4: kết quả con xung đột bị từ chối trong lượt xử lý → audit, không nội dung kết quả."""
+    e = env
+    accepted = post(e, conversation(e), "con trả kết quả xung đột")
+
+    def conflict(store, run):
+        raise ChildResultConflict(AssignmentRecord(
+            assignment_id=f"asg_{uuid4().hex}", org_id=run.org_id, parent_run_id=run.run_id,
+            child_run_id=f"run_{uuid4().hex}", delegation_key="k", target_agent_id=e["agent_b"],
+            objective="o", input_refs=[], allowed_scope_ref=run.scope_ref, status="completed"))
+
+    processed = worker_for(e, conflict).poll_once()
+
+    assert (processed.request_id, processed.status) == (accepted.request_id, "requeued")
+    (audit,) = audit_rows(e, "worker.child_result_conflict")
+    assert (audit["resource_type"], audit["decision"], audit["reason_code"], audit["actor_id"]) == (
+        "assignment", "deny", "child_result_conflict", e["owner"])
+    assert audit["payload_digest"] is None
+
+
+def test_worker_resumes_approval_only_when_wait_identity_and_approver_match(env):
+    """Spec 017 mục 3: phòng thủ ở tầng worker, độc lập với kiểm tra của API."""
+    e = env
+    wrong_wait = _waiting_on_decision(e, conversation(e), "wait_id lệch", wait_id=f"prop_{uuid4().hex}")
+    wrong_revision = _waiting_on_decision(e, conversation(e), "revision lệch", wait_revision=2)
+    wrong_actor = _waiting_on_decision(e, conversation(e), "người quyết định không phải approver",
+                                       decision_actor=e["outsider"])
+    matching_request, matching_run = _waiting_on_decision(e, conversation(e), "đúng danh tính")
+    worker = worker_for(e)
+
+    assert [(item.run_id, item.status) for item in worker.resume_decided_runs()] == [(matching_run, "succeeded")]
+    assert request_row(e, matching_request).status == "finished"
+    for request_id, run_id in (wrong_wait, wrong_revision, wrong_actor):
+        assert PgRunStore(e["engine"]).get(run_id).status == "waiting_human"
+        assert request_row(e, request_id).status == "active"
+    assert worker.resume_decided_runs() == []
 
 
 def test_poisoned_resume_item_does_not_block_other_items(env):
