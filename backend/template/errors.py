@@ -1,7 +1,7 @@
 """Lỗi validate Template/people file: mỗi lỗi chỉ rõ file và đường dẫn trường.
 
 Định dạng một dòng: `<file>: <field path>: <message>`, ví dụ
-`agents/orchestrator.yaml: delegation.delegates[1]: member 'x' không tồn tại`.
+`agents/orchestrator.yaml: delegates[1]: member 'x' không tồn tại`.
 Vi phạm là lỗi, loader không tự sửa (Spec 009 §1).
 """
 
@@ -30,7 +30,7 @@ class TemplateError(ValueError):
 
 
 def field_path(loc: Iterable[object]) -> str:
-    """Chuyển loc kiểu Pydantic ('delegation', 'delegates', 1) → 'delegation.delegates[1]'."""
+    """Chuyển loc kiểu Pydantic ('tools', 1, 'tool_id') → 'tools[1].tool_id'."""
     path = ""
     for part in loc:
         if isinstance(part, int):

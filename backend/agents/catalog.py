@@ -12,7 +12,5 @@ TOOL_IDS = tuple(sorted(BUILTIN_TOOL_DEFINITIONS))
 
 
 def effective_tools(agent) -> tuple[str, ...]:
-    if agent.tool_ids is not None:
-        return agent.tool_ids
-    # AgentConfig không khai tool_ids (dựng tay trong test): leaf specialist có hai port.
-    return TOOL_IDS if agent.delegation_role == "specialist" and not agent.supervisor_agent_id else ()
+    # AgentConfig không khai tool_ids (chỉ khi dựng tay trong test): không có tool nào (fail closed).
+    return agent.tool_ids if agent.tool_ids is not None else ()

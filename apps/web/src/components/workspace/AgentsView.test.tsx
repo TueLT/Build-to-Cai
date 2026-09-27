@@ -5,7 +5,7 @@ import { MANAGER } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 const AGENT = { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: 'Phân tích', role: 'Specialist',
-  delegation_role: 'specialist', applied_revision: 0, pending_revision: null };
+  applied_revision: 0, pending_revision: null };
 
 const CONFIG = {
   ...AGENT, version: 0, instructions: 'Dùng tool để đọc số liệu.', model_ref: 'model-specialist', model_catalog: ['model-specialist'],
@@ -73,6 +73,73 @@ describe('AgentsView', () => {
       : url.includes('/api/v1/agents') ? jsonResponse({ items: [AGENT], next_cursor: null }) : undefined);
     render(<AgentsView devUser="user-sample-no-role" onTryAgent={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('cần agent.read');
+  });
+
+  it('Spec 014: không có agent.create (403) thì không hiện nút Tạo agent', async () => {
+    stubFetch((url) => url.includes('/creation-options') ? errorResponse(403, 'forbidden', 'Không đủ quyền')
+      : url.includes('/api/v1/agents/stock-analyst/configuration') ? jsonResponse(CONFIG)
+      : url.includes('/api/v1/agents') ? jsonResponse({ items: [AGENT], next_cursor: null }) : undefined);
+    render(<AgentsView devUser="user-sample-reviewer-1" onTryAgent={vi.fn()} />);
+    await screen.findByRole('form', { name: 'Sửa cấu hình agent' });
+    expect(screen.queryByRole('button', { name: 'Tạo agent' })).not.toBeInTheDocument();
+  });
+
+  it('Spec 014: form tạo agent chỉ gồm lựa chọn API trả về và gửi đúng body', async () => {
+    const options = {
+      template_version: 4, supervisor_roles: ['ops-manager'], model_catalog: ['model-specialist'], model_labels: {},
+      default_model_ref: 'model-specialist',
+      tool_options: [{ tool_id: 'read_metrics', description: 'Đọc số liệu', connector: 'fixture_file', risk_tier: 'R' }],
+      corpus_options: [], skill_options: [], effect_options: [],
+      delegate_options: [{ agent_id: 'policy-reader', name: 'Đọc quy định', description: 'Quy định kho' }],
+      parent_options: [{ agent_id: 'sample-orchestrator', name: 'Điều phối', description: '' }],
+    };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/creation-options')) return jsonResponse(options);
+      if (url.endsWith('/api/v1/agents') && init?.method === 'POST') {
+        return jsonResponse({ agent_id: 'kho-moi', template_version: 5, disabled: false, revision: 0 }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
+      if (url.includes('/api/v1/agents/kho-moi/configuration')) return jsonResponse({ ...CONFIG, agent_id: 'kho-moi' });
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    const onSaved = vi.fn();
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={onSaved} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo agent' }));
+    const form = screen.getByRole('form', { name: 'Tạo agent mới' });
+    expect(screen.queryByRole('checkbox', { name: /ticket_lookup/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/ID agent/), { target: { value: 'kho-moi' } });
+    fireEvent.change(screen.getByLabelText('Tên agent'), { target: { value: 'Kho mới' } });
+    fireEvent.change(screen.getByLabelText('Chuyên môn'), { target: { value: 'Tra cứu' } });
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /read_metrics/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Đọc quy định/ }));
+    fireEvent.submit(form);
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo agent kho-moi (Template v5).');
+    const [created] = stub.calls.filter(call => call.method === 'POST');
+    expect(created.body).toMatchObject({ expected_template_version: 4, member_id: 'kho-moi', supervisor_role: 'ops-manager',
+      model_ref: 'model-specialist', tools: ['read_metrics'], delegates: ['policy-reader'], reports_to: null });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('Spec 014: agent đã tắt hiện trạng thái, không mở chat thử, bật lại gửi status', async () => {
+    const disabled = { ...CONFIG, disabled: true, template_version: 7 };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/status') && init?.method === 'POST') {
+        return jsonResponse({ agent_id: 'stock-analyst', template_version: 8, disabled: false, revision: 2 });
+      }
+      if (url.includes('/creation-options')) return errorResponse(403, 'forbidden', 'Không đủ quyền');
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(disabled);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [{ ...AGENT, disabled: true }], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    expect(await screen.findByText(/Agent đang tắt/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở chat thử' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Bật lại agent' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã bật lại agent (Template v8).');
+    const [status] = stub.callsTo('/status');
+    expect(status.body).toEqual({ expected_template_version: 7, disabled: false });
   });
 
   it('demo_configuration_only: báo môi trường không cho sửa cấu hình', async () => {

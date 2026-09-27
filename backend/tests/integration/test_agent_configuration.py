@@ -22,7 +22,7 @@ from test_effect_routing import DESK_HEAD, ORG_B, seed_template
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, current_version, sample  # noqa: F401
 
 FIELDS = {"name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids",
-          "delegation_role", "delegate_agent_ids"}
+          "delegate_agent_ids"}
 
 
 @pytest.fixture
@@ -82,7 +82,8 @@ def test_save_is_applied_durable_audited_and_idempotent(editor, engine):
     (ANALYST, {"tool_ids": ["shell"]}),
     (ANALYST, {"skill_ids": ["unknown"]}),
     (ORCH, {"delegate_agent_ids": ["foreign-agent"]}),
-    (ORCH, {"tool_ids": ["read_metrics"]}),
+    # Graph hợp nhất (Spec 015): agent giao việc được bind tool; vòng delegate vẫn bị chặn.
+    (ANALYST, {"delegate_agent_ids": [ORCH]}),
 ])
 def test_invalid_configuration_preserves_effective_version(editor, engine, agent_id, changes):
     client, services, headers, url, get, body, save, revisions = editor

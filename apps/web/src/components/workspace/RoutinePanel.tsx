@@ -11,11 +11,11 @@ const occurrenceLabel: Record<string, string> = { submitted: 'Đã xếp hàng',
 
 export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string; onOpenConversation: (id: string) => void }) {
   const stream = useStreamUpdates();
-  const { agents } = useDirectory();
+  const { agents, members } = useDirectory();
   const agentLabel = (id: string) => agents.find(agent => agent.agent_id === id)?.name ?? id;
   const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined);
   const [editing, setEditing] = useState<RoutineView | null | undefined>(undefined);
-  const [draft, setDraft] = useState<CreateRoutineCommand>(() => emptyDraft(defaultTargetAgent(agents)));
+  const [draft, setDraft] = useState<CreateRoutineCommand>(() => emptyDraft(defaultTargetAgent(agents, members)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState('');
@@ -25,7 +25,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
   const reload = () => { setError(null); setEditing(undefined); resource.reload(); };
   const edit = (routine: RoutineView | null) => {
     setEditing(routine); setError(null); setNotice('');
-    setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, enabled: routine.enabled } : emptyDraft(defaultTargetAgent(agents)));
+    setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, enabled: routine.enabled } : emptyDraft(defaultTargetAgent(agents, members)));
   };
   async function mutate(action: () => Promise<unknown>, message: string) {
     if (submitting.current) return;

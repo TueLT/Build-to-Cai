@@ -388,6 +388,17 @@ run_config_snapshots = Table(
     _created(),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
+# Budget lượt model của cả cây run (Spec 015 §2, `CAI_RUN_TREE_MAX_MODEL_STEPS`, migration 0021): một
+# dòng theo run gốc, tăng nguyên tử mỗi lượt model của bất kỳ run nào trong cây.
+run_tree_budgets = Table(
+    "run_tree_budgets", metadata,
+    Column("root_run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("model_steps", Integer, nullable=False, server_default=text("0")),
+    _created(),
+    _updated(),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+)
 Index("ix_runs_parent", runs.c.parent_run_id)
 # Thứ tự tạo cho dashboard quản trị (Spec 013 §2, migration 0020): list theo sequence, không theo created_at.
 runs.append_column(_created_seq())

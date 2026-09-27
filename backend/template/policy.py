@@ -13,16 +13,16 @@ Grant không viết tay mà được mở rộng lúc load:
   - tool connector (ví dụ `mcp`, Spec 012 §4.2) → `tool.execute` + `source.read` trên `<tool_id>`:
     gọi tool và đọc kết quả tool trả về (evidence `mcp:<tool_id>:<call_id>` kiểm quyền trên `<tool_id>`);
   - corpus được bind → `knowledge.retrieve` + `source.read` trên corpus;
-  - coordinator → quyền đọc của mọi delegate (bắc cầu), vì kết quả con đi qua context của
-    coordinator và evidence được trích lại trong proposal; kèm `tool.execute` của delegate để scope
-    con (giao scope cha với grant agent con) còn chứa quyền gọi tool. Coordinator không có đường gọi
-    tool (ADR 011 D12) nên grant này chỉ để không chặn scope của specialist;
+  - agent có `delegates` → quyền đọc của mọi delegate (bắc cầu), vì kết quả con đi qua context của agent
+    giao việc và evidence được trích lại trong proposal; kèm `tool.execute` của delegate để scope
+    con (giao scope cha với grant agent con) còn chứa quyền gọi tool. Grant kế thừa không cho agent
+    giao việc gọi tool của delegate: gate `tool.execute` kiểm binding của chính agent trước quyền;
   - effect agent khai trong `effects` → `task.create` + `notification.create` tới member của
     `recipient_role` của effect đó (chỉ agent được bind, Spec 009 §5);
   - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`;
-    coordinator nhận thêm quyền này của mọi delegate (bắc cầu) như quyền đọc, vì scope của agent
+    agent có `delegates` nhận thêm quyền này của mọi delegate (bắc cầu) như quyền đọc, vì scope của agent
     con chỉ hẹp hơn scope cha (delegation không mở rộng quyền): thiếu ở cha thì con cũng không có.
-    Quyền không kèm rule không cho coordinator tự giao việc: admission human task còn kiểm
+    Quyền không kèm rule không cho agent tự giao việc: admission human task còn kiểm
     interaction rule của chính agent giao việc (`template.interactions`).
 - **Người giám sát** → `agent.configure` + `agent.read` trên agent mình giám sát.
 - **Approval rule `assign_to_role`** (`rules.yaml` `approval_rules`, Phase H) → approval rule của
@@ -56,7 +56,9 @@ from template.model import BUILTIN_TOOLS, AgentMember, Template
 # 4: approval rule `assign_to_role` → approval rule `task.create` theo member (Phase H).
 # 5: tool connector → `tool.execute` + `source.read` trên tool (Spec 012 §5).
 # 6: resource `org:<org_id>` cho `admin.view` (dashboard quản trị chỉ đọc, Spec 013 §1).
-DERIVATION_VERSION = 6
+# 7: graph hợp nhất (Spec 015): mọi agent có `delegates` kế thừa quyền đọc/giao việc của delegate (bắc
+#    cầu), không còn điều kiện `delegation.role == coordinator`.
+DERIVATION_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -146,13 +148,13 @@ def agent_read_resources(agent: AgentMember) -> set[tuple[Action, str]]:
 
 def _transitive_delegates(agent_id: str, agents: dict[str, AgentMember]) -> list[str]:
     seen: list[str] = []
-    stack = list(agents[agent_id].delegation.delegates)
+    stack = list(agents[agent_id].delegates)
     while stack:
         target = stack.pop()
         if target in seen or target not in agents:
             continue
         seen.append(target)
-        stack.extend(agents[target].delegation.delegates)
+        stack.extend(agents[target].delegates)
     return seen
 
 
@@ -186,9 +188,9 @@ def build_template_policy(
     effects = {effect.effect_type: effect for effect in template.effects}
     for agent in template.agents:
         reads = set(agent_read_resources(agent))
-        if agent.delegation.role == "coordinator":
-            for target in _transitive_delegates(agent.member_id, agents):
-                reads |= agent_read_resources(agents[target])
+        # Agent có delegate kế thừa quyền đọc của mọi delegate (bắc cầu) để scope con không bị chặn.
+        for target in _transitive_delegates(agent.member_id, agents):
+            reads |= agent_read_resources(agents[target])
         for effect_type in agent.effects:
             effect = effects.get(effect_type)
             for recipient in role_members.get(effect.recipient_role, []) if effect else []:
@@ -210,8 +212,7 @@ def build_template_policy(
             if kind == "role":
                 assigns.setdefault(assigner, set()).add((rule.rule_id, Action.NOTIFICATION_CREATE, target))
     for agent in template.agents:
-        inherited = (_transitive_delegates(agent.member_id, agents)
-                     if agent.delegation.role == "coordinator" else [])
+        inherited = _transitive_delegates(agent.member_id, agents)
         for source in [agent.member_id, *inherited]:
             for rule_id, action, target in sorted(assigns.get(source, ()), key=lambda item: (item[0], item[1].value, item[2])):
                 grants.add(f"interaction:{rule_id}", PrincipalType.AGENT, agent.member_id, action, target)

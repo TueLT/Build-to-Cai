@@ -1,10 +1,11 @@
-"""Nested follow-up với scripted model; không xác nhận dataset/connector thật."""
+"""Delegate lồng nhiều cấp trên graph hợp nhất (Spec 015) với scripted model; không xác nhận
+dataset/connector thật. Agent cấp giữa đề xuất effect: luồng duyệt như ở run gốc (acceptance 6)."""
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 import test_harness_topology as topo
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.coordination.orchestrator import Coordinator
 from harness.runtime.types import DecisionInput, DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome
 
@@ -20,6 +21,14 @@ class NarrowScopes:
         return f"{parent.scope_ref}/{target_agent_id}"
 
 
+class RecordedProposals:
+    def __init__(self):
+        self.recorded = []
+
+    def record_proposal(self, run, proposal):
+        self.recorded.append((run.run_id, proposal["proposal_id"], proposal["revision"]))
+
+
 def setup_nested(*, final=False, intake_target=topo.COORDINATOR, coordinator_plan=None):
     journal = []
     runs = topo.FakeRunStore(journal)
@@ -27,29 +36,31 @@ def setup_nested(*, final=False, intake_target=topo.COORDINATOR, coordinator_pla
     checkpointer = InMemorySaver()
     scopes = NarrowScopes()
     model = topo.FakeModel(journal, {
-        (INTAKE, "plan"): lambda c: DelegateOutcome(assignments=[DelegationRequest(
+        (INTAKE, "act"): lambda c: DelegateOutcome(assignments=[DelegationRequest(
             delegation_key="investigation", target_agent_id=intake_target,
             objective="FIXTURE question with selected synthetic intake item only",
             input_refs=["FIXTURE_alert"], allowed_scope_ref="MODEL_MUST_NOT_CONTROL")]),
-        (topo.COORDINATOR, "plan"): coordinator_plan or topo.plan_delegate,
+        (topo.COORDINATOR, "act"): coordinator_plan or topo.plan_delegate,
         (topo.COORDINATOR, "synthesize"): (lambda c: FinalOutcome(summary="FIXTURE report", report=topo.fixture_report())) if final else topo.synthesize_ok,
         (topo.COORDINATOR, "revise"): topo.revise_with_feedback,
+        (INTAKE, "synthesize"): lambda c: FinalOutcome(summary="FIXTURE intake tổng hợp"),
         (topo.SHAREPOINT, "act"): topo.sharepoint_act,
         (topo.KB, "act"): topo.kb_act,
     })
     effect = topo.FakeEffectPort()
-    specialists = {
-        topo.SHAREPOINT: build_specialist_graph(model=model, checkpointer=checkpointer, metrics=topo.FakeMetricsPort()),
-        topo.KB: build_specialist_graph(model=model, checkpointer=checkpointer, knowledge=topo.FakeKnowledgePort()),
+    graphs = {
+        INTAKE: build_agent_graph(model=model, effect=effect, checkpointer=checkpointer, effect_catalog=topo.FIXTURE_CATALOG),
+        topo.COORDINATOR: build_agent_graph(model=model, effect=effect, checkpointer=checkpointer,
+                                            effect_catalog=topo.FIXTURE_CATALOG),
+        topo.SHAREPOINT: build_agent_graph(model=model, checkpointer=checkpointer, metrics=topo.FakeMetricsPort()),
+        topo.KB: build_agent_graph(model=model, checkpointer=checkpointer, knowledge=topo.FakeKnowledgePort()),
     }
-    coordinators = {}
-    for agent, targets, relay in [(INTAKE, (topo.COORDINATOR,), True),
-                                  (topo.COORDINATOR, (topo.SHAREPOINT, topo.KB), False)]:
-        coordinators[agent] = Coordinator(coordinator_agent_id=agent,
-            coordinator_graph=build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer, relay_child_result=relay,
-                effect_catalog=topo.FIXTURE_CATALOG),
-            specialist_graphs=specialists, runs=runs, assignments=assignments,
-            child_scopes=scopes, nested_coordinators=coordinators, allowed_delegate_agent_ids=targets)
+    delegates = {INTAKE: (topo.COORDINATOR,), topo.COORDINATOR: (topo.SHAREPOINT, topo.KB),
+                 topo.SHAREPOINT: (), topo.KB: ()}
+    proposals = RecordedProposals()
+    coordinators = {agent: Coordinator(coordinator_agent_id=agent, graphs=graphs, delegates=delegates, runs=runs,
+                                       assignments=assignments, child_scopes=scopes, proposals=proposals)
+                    for agent in graphs}
     root = coordinators[INTAKE].start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
         objective="FIXTURE follow-up", scope_ref="FIXTURE_ROOT", conversation_id="FIXTURE_conversation",
         request_id="FIXTURE_request", history=[{"author_ref":INTAKE, "text":"FIXTURE private previous unrelated turn"}])
@@ -74,7 +85,7 @@ def test_followup_waits_on_child_approval_and_keeps_context_authority_isolated()
     assert child.output["report"]["source_refs"]
     assert not effect.calls
     assert len(assignments.list_for_parent(child.run_id)) == 2
-    nested_context = next(c for c in model.calls if c.agent_id == topo.COORDINATOR and c.phase == "plan")
+    nested_context = next(c for c in model.calls if c.agent_id == topo.COORDINATOR and c.phase == "act")
     assert nested_context.history == []
     assert nested_context.input_refs == ["FIXTURE_alert"]
     assert "private" not in nested_context.objective
@@ -90,8 +101,9 @@ def test_child_decision_completes_root_without_duplicate_summary(choice):
     decision = DecisionInput(choice=choice, proposal_revision=1)
     coordinators[topo.COORDINATOR].decide(child.run_id, decision)
     assert runs.get(root.run_id).status == "succeeded"
-    assert runs.get(root.run_id).output == {"delegated_child_run_ids": [child.run_id], "suppress_conversation_message": True}
-    assert model.phases(INTAKE) == ["plan"]
+    # Không còn nhánh relay (Q15.15): agent gốc tiếp vòng lặp của chính nó sau khi đủ kết quả.
+    assert runs.get(root.run_id).output["summary"] == "FIXTURE intake tổng hợp"
+    assert model.phases(INTAKE) == ["act", "synthesize"]
     assert len(effect.committed) == (1 if choice == "approve" else 0)
     assert len(effect.calls) == (1 if choice == "approve" else 0)
     coordinators[topo.COORDINATOR].decide(child.run_id, decision)
@@ -131,14 +143,18 @@ def test_intake_agent_cannot_dispatch_specialist_directly():
     assert len(model.calls) == 1
 
 
-def test_unauthorized_child_delegation_fails_root_without_running_targets():
+def test_unauthorized_child_delegation_fails_child_without_running_targets():
     plan = lambda c: DelegateOutcome(assignments=[DelegationRequest(delegation_key="bad", target_agent_id=INTAKE,
         objective="FIXTURE cycle", allowed_scope_ref="FAKE")])
     runs, assignments, coordinators, root, model, effect, scopes, cp = setup_nested(coordinator_plan=plan)
     child = nested_child(runs, assignments, root)
-    assert child.status == "failed"
-    assert runs.get(root.run_id).status == "failed"
-    assert model.phases(INTAKE) == ["plan"]
+    assert child.status == "failed" and child.failure["code"] == "delegation_not_allowed"
+    assert not assignments.list_for_parent(child.run_id)
+    # Graph hợp nhất: kết quả lỗi của con là dữ liệu cho cha, cha tiếp vòng lặp của chính nó (không relay).
+    result = assignments.list_for_parent(root.run_id)[0].result
+    assert result["status"] == "failed" and result["failure"]["code"] == "delegation_not_allowed"
+    assert model.phases(INTAKE) == ["act", "synthesize"]
+    assert runs.get(root.run_id).status == "succeeded"
     assert not effect.calls
 
 def test_nested_human_input_stays_on_child_then_resumes_investigation():
@@ -158,7 +174,7 @@ def test_nested_human_input_stays_on_child_then_resumes_investigation():
     coordinators[topo.COORDINATOR].dispatch_pending(child.run_id)
     assert runs.get(child.run_id).wait_reason == "approval"
     assert runs.get(root.run_id).status == "waiting_children"
-    calls = [call for call in model.calls if call.agent_id == topo.COORDINATOR and call.phase == "plan"]
+    calls = [call for call in model.calls if call.agent_id == topo.COORDINATOR and call.phase == "act"]
     assert len(calls) == 2
     assert [message.text for message in calls[-1].history] == ["FIXTURE cần chọn phạm vi?", "FIXTURE region"]
-    assert model.phases(INTAKE) == ["plan"]
+    assert model.phases(INTAKE) == ["act"]

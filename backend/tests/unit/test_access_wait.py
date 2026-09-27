@@ -3,7 +3,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 import test_harness_topology as topo
-from harness.coordination.graphs import ACCESS_QUESTION, build_coordinator_graph, build_specialist_graph, thread_config
+from harness.coordination.graphs import ACCESS_QUESTION, build_agent_graph, thread_config
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome, DecisionInput, EffectReceipt
 from task_services.platform import Denied
@@ -25,18 +25,18 @@ def leaf_harness():
     runs, assignments = topo.FakeRunStore(journal), topo.FakeAssignmentStore(journal)
     metrics = ToggleMetrics()
     model = topo.FakeModel(journal, {
-        (topo.COORDINATOR, "plan"): topo.plan_delegate,
+        (topo.COORDINATOR, "act"): topo.plan_delegate,
         (topo.COORDINATOR, "synthesize"): lambda ctx: FinalOutcome(summary="Đã đủ hai kết quả"),
         (topo.SHAREPOINT, "act"): topo.sharepoint_act,
         (topo.KB, "act"): topo.kb_act,
     })
     specialists = {
-        topo.SHAREPOINT: build_specialist_graph(model=model, metrics=metrics, checkpointer=cp),
-        topo.KB: build_specialist_graph(model=model, knowledge=topo.FakeKnowledgePort(), checkpointer=cp),
+        topo.SHAREPOINT: build_agent_graph(model=model, metrics=metrics, checkpointer=cp),
+        topo.KB: build_agent_graph(model=model, knowledge=topo.FakeKnowledgePort(), checkpointer=cp),
     }
-    coordinator = Coordinator(coordinator_agent_id=topo.COORDINATOR,
-        coordinator_graph=build_coordinator_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp),
-        specialist_graphs=specialists, runs=runs, assignments=assignments)
+    graphs = {topo.COORDINATOR: build_agent_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp),
+              **specialists}
+    coordinator = Coordinator(coordinator_agent_id=topo.COORDINATOR, graphs=graphs, runs=runs, assignments=assignments)
     parent = coordinator.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
         objective="FIXTURE investigate", scope_ref="ROOT_SCOPE")
     coordinator.dispatch_pending(parent.run_id)
@@ -74,7 +74,7 @@ def test_denied_leaf_waits_retries_same_tool_scope_without_model_or_grants():
 
 def test_coordinator_model_access_request_is_generic_and_resumable():
     outcomes = iter([HumanRequestOutcome(wait_reason="access", question="SECRET source description"), FinalOutcome(summary="Done")])
-    h = topo.make_harness(overrides={(topo.COORDINATOR, "plan"): lambda _: next(outcomes)})
+    h = topo.make_harness(overrides={(topo.COORDINATOR, "act"): lambda _: next(outcomes)})
     run = topo.start(h)
     assert run.wait_reason == "access" and run.output["question"] == ACCESS_QUESTION
     assert reply(h.coordinator, run).status == "succeeded"
@@ -155,7 +155,7 @@ def test_access_reply_model_exception_finishes_root_instead_of_stranding_running
         if len(calls) == 1:
             return HumanRequestOutcome(wait_reason="access", question="Access needed")
         raise RuntimeError("SECRET provider details")
-    h = topo.make_harness(overrides={(topo.COORDINATOR, "plan"): act})
+    h = topo.make_harness(overrides={(topo.COORDINATOR, "act"): act})
     waiting = topo.start(h)
     failed = reply(h.coordinator, waiting)
     assert failed.status == "failed" and failed.wait_id is None
@@ -201,6 +201,6 @@ def test_access_retry_retains_phase_children_and_feedback(phase):
     if phase == "revise":
         assert contexts[-1].feedback == "Keep this review feedback"
         assert restored.proposal["revision"] == 2
-    assert h.model.phases(topo.COORDINATOR).count("plan") == 1
+    assert h.model.phases(topo.COORDINATOR).count("act") == 1
     assert list(h.assignments.rows) == assignments_before
     assert sum(c.agent_id != topo.COORDINATOR for c in h.model.calls) == child_calls_before

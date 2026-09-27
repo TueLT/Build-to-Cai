@@ -315,6 +315,7 @@ class PlatformServices:
         # Mở conversation với agent nào thì cần quyền chạy agent đó; `conversation.create` trong
         # registry gắn với resource conversation cụ thể nên chưa dùng được lúc chưa có conversation (T04).
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        self.reject_disabled_agent(context.org_id, target_agent_id)
         digest = None
         if idempotency_key is not None:
             digest = proposal_content_digest(action="conversation.create", recipient_ref=target_agent_id,
@@ -336,6 +337,7 @@ class PlatformServices:
         self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
                              resource_type="conversation", resource_id=conversation_id)
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        self.reject_disabled_agent(context.org_id, target_agent_id)
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
             action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text, "target_agent_id": target_agent_id}
@@ -356,6 +358,15 @@ class PlatformServices:
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
         return Enqueued(result.request_id, result.message_id, result.conversation_id, correlation_id)
+
+    def reject_disabled_agent(self, org_id: str, agent_id: str) -> None:
+        """Request mới tới agent bị tắt → 409 `agent_disabled` (Spec 014 §3); kiểm sau quyền."""
+        from api.errors import ApiError
+        from template.repository import disabled_agent_ids
+        with self._engine.connect() as conn:
+            disabled = agent_id in disabled_agent_ids(conn, org_id)
+        if disabled:
+            raise ApiError(409, "agent_disabled", "Agent đang bị tắt; không nhận yêu cầu mới.")
 
     def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str) -> bool:
         """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False."""

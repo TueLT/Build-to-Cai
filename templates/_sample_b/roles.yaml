@@ -14,6 +14,8 @@ roles:
       # Tool connector MCP (Spec 012): gọi tool và đọc kết quả tool trả về.
       - {action: tool.execute, resource: tool:ticket_lookup}
       - {action: source.read, resource: tool:ticket_lookup}
+      # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
+      - {action: agent.create, resource: org:org-sample-b}
       - {action: task.create, resource: role:ops-lead}
       - {action: notification.create, resource: role:ops-lead}
       - {action: task.create, resource: role:field-tech}

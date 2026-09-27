@@ -88,3 +88,16 @@ class EffectPort(Protocol):
     """
 
     def apply(self, request: EffectRequest) -> EffectReceipt: ...
+
+
+class TreeBudgetPort(Protocol):
+    """Budget lượt model cho cả cây run (Spec 015 §2, Q15.13, `CAI_RUN_TREE_MAX_MODEL_STEPS`).
+
+    `consume(run_id)` ghi thêm một lượt model cho cây chứa run (tính theo run gốc) và trả False khi
+    cây đã dùng hết `limit`; khi đó lượt model không được gọi. Adapter bền (PostgreSQL) vì một cây
+    chạy qua nhiều lượt worker.
+    """
+
+    limit: int
+
+    def consume(self, run_id: str) -> bool: ...

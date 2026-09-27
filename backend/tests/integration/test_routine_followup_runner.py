@@ -113,7 +113,7 @@ def approval(case: Case, c, report: Report, sources: list[str]) -> HumanRequestO
 
 
 def sample_script(case: Case, c):
-    if c.agent_id == "sample-orchestrator" and c.phase == "plan":
+    if c.agent_id == "sample-orchestrator" and c.phase == "act":
         return delegate(("stock-analyst", "metrics"), ("policy-reader", "policy"))  # song song
     if c.agent_id == "stock-analyst":
         if c.metrics_results:
@@ -129,10 +129,10 @@ def sample_script(case: Case, c):
 
 
 def sample_b_script(case: Case, c):
-    if c.agent_id == "desk-orchestrator" and c.phase == "plan":
+    if c.agent_id == "desk-orchestrator" and c.phase == "act":
         return delegate(("triage-lead", "triage"))
     if c.agent_id == "triage-lead":
-        return delegate(("kb-researcher", "handbook")) if c.phase == "plan" else FinalOutcome(summary="Đã tra sổ tay qua specialist")
+        return delegate(("kb-researcher", "handbook")) if c.phase == "act" else FinalOutcome(summary="Đã tra sổ tay qua specialist")
     if c.agent_id == "kb-researcher":
         if any(k.strategy == "indexed" for k in c.knowledge_results):
             return FinalOutcome(summary="Đã tìm thấy đoạn sổ tay liên quan")

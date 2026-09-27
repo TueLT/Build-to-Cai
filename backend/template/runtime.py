@@ -8,13 +8,12 @@ Agent member của Template được ánh xạ sang `AgentConfig` để graph/sn
 | display_name        | display_name                         |
 | position            | role (role chuyên môn, không cấp quyền) |
 | responsibilities    | description                          |
-| delegation          | delegation_role, delegate_agent_ids  |
+| delegates           | delegate_agent_ids                   |
 | tools / corpora     | tool_ids / corpus_ids                |
 | skills              | skill_ids                            |
 | reports_to (agent)  | reports_to_agent_id                  |
 
-`supervisor_agent_id` giữ None: field này là cạnh relay specialist → coordinator, không phải tuyến
-báo cáo; Template cấm specialist delegate nên không có cạnh relay. Người giám sát
+Mọi agent chạy cùng một graph (Spec 015), không còn vai coordinator/specialist. Người giám sát
 (con người) nằm ở `member_profiles`, không nằm trong AgentConfig.
 
 Skill bind cho agent vào `RuntimeSnapshot.skills` (skill_id → văn bản skill đã dựng) lúc tạo
@@ -60,15 +59,15 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
         display_name=member.display_name,
         role=member.position,
         description=member.responsibilities,
-        delegation_role=member.delegation.role,
         model_ref=member.model_ref,
-        delegate_agent_ids=member.delegation.delegates,
+        delegate_agent_ids=member.delegates,
         instructions=member.instructions,
         tool_ids=member.tools,
         skill_ids=member.skills,
         config_revision=revision,
         reports_to_agent_id=member.reports_to,
         corpus_ids=member.corpora,
+        **({"disabled": True} if member.disabled else {}),
     )
 
 

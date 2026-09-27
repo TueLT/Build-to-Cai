@@ -185,10 +185,10 @@ class SampleBModel:
             return DelegateOutcome(assignments=[DelegationRequest(
                 delegation_key=key, target_agent_id=agent_id, objective="Điều tra sự cố lặp lại (tổng hợp)",
                 allowed_scope_ref="ignored")])
-        if c.agent_id == DESK_ORCH and c.phase == "plan":
+        if c.agent_id == DESK_ORCH and c.phase == "act":
             return delegate(TRIAGE, "triage")
         if c.agent_id == TRIAGE:
-            if c.phase == "plan":
+            if c.phase == "act":
                 return delegate(KB_RESEARCHER, "handbook")
             return FinalOutcome(summary="Đã tra sổ tay qua specialist (tổng hợp).")
         if c.agent_id == KB_RESEARCHER:

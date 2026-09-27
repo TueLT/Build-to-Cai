@@ -17,7 +17,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 import servicedesk_server
 from domain.canonical import content_digest
 from domain.sources import mcp_source_id, parse_mcp_source_id, source_resource_id
-from harness.coordination.graphs import build_specialist_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.checks import collect_source_ids
 from harness.runtime.evidence_rules import returned_sources
 from harness.runtime.ports import ToolDrift
@@ -140,9 +140,11 @@ def test_seed_rejects_bad_mcp_bindings_with_field_path(tmp_path, monkeypatch, se
     assert any(expected in issue for issue in issues), issues
 
 
-def test_connector_tool_only_binds_to_specialist(tmp_path):
-    issues = issues_of(variant(tmp_path, coordinator_tools="[ticket_lookup]"))
-    assert "agents/triage-lead.yaml: tools[0]: tool connector 'ticket_lookup' chỉ bind cho specialist" in issues
+def test_connector_tool_binds_to_agent_that_also_delegates(tmp_path):
+    """ADR 011 D12 sửa theo Spec 015: tool connector bind cho agent bất kỳ, kể cả agent có delegate."""
+    template = load_template_dir(variant(tmp_path, coordinator_tools="[ticket_lookup]"))
+    lead = next(agent for agent in template.agents if agent.member_id == "triage-lead")
+    assert lead.tools == ("ticket_lookup",) and lead.delegates == ("kb-researcher",)
 
 
 def test_evidence_rule_can_reference_connector_tool(tmp_path):
@@ -414,7 +416,7 @@ class FakeTools:
 
 def run_specialist(tools, rules):
     model = ScriptedModelPort(ModelScript.model_validate({"rules": rules}), registry=None)
-    graph = build_specialist_graph(model=model, checkpointer=InMemorySaver(), tools=tools)
+    graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), tools=tools)
     config = thread_config("run-t")
     graph.invoke({"run_id": "run-t", "agent_id": AGENT, "objective": "Tra ticket TCK-1001", "scope_ref": "s"}, config)
     return graph.get_state(config)
@@ -438,7 +440,7 @@ def test_specialist_graph_runs_tool_call_and_verifies_drift_once_per_run():
             return FinalOutcome(summary="xong")
 
     tools = FakeTools()
-    graph = build_specialist_graph(model=TwoCalls(), checkpointer=InMemorySaver(), tools=tools)
+    graph = build_agent_graph(model=TwoCalls(), checkpointer=InMemorySaver(), tools=tools)
     config = thread_config("run-two")
     graph.invoke({"run_id": "run-two", "agent_id": AGENT, "objective": "Tra ticket", "scope_ref": "s"}, config)
     state = graph.get_state(config).values

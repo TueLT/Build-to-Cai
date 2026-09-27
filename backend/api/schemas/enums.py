@@ -73,8 +73,3 @@ class SourceProvider(StrEnum):
     MCP = "mcp"
 
 
-class DelegationRole(StrEnum):
-    """Spec 007 §1: vai trò trong delegation graph."""
-
-    COORDINATOR = "coordinator"
-    SPECIALIST = "specialist"

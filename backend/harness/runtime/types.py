@@ -419,15 +419,17 @@ class ChildResult(_Model):
     delegation_key: str
     child_run_id: str | None
     agent_id: str
-    status: Literal["succeeded", "failed", "support_requested"]
+    status: Literal["succeeded", "failed"]
     assignee_kind: Literal["agent", "user"] = "agent"
     human_result: HumanTaskResult | None = None
     summary: str | None = None
+    # Source ID mà agent con cite trong report/kết quả cuối (Spec 015 §2, Q15.12), đã lọc về các ID
+    # thật sự được trả về trong cây của con. Evidence thô nằm ở các field kết quả bên dưới.
+    citations: list[str] = []
     metrics_results: list[MetricsResult] = []
     knowledge_results: list[KnowledgeResult] = []
     # Kết quả tool connector (MCP) của nhánh con; evidence cite được như nguồn khác.
     tool_results: list[ToolCallResult] = []
-    support_request: list[DelegationRequest] = []
     failure: FailureInfo | None = None
 
 
@@ -495,14 +497,29 @@ class ToolOption(_Model):
     risk_tier: Literal["R", "RX"]
 
 
+class DelegateOption(_Model):
+    """Agent mà agent hiện tại được giao việc trong run này (Spec 015 §2, Q15.1).
+
+    Chỉ gồm agent khai trong `delegates` của agent **và** requester còn quyền `agent.execute` trên
+    agent đó; agent bị tắt bị ẩn. `description` lấy từ `responsibilities` của agent nhận. Dữ liệu
+    tham khảo, không cấp quyền: orchestrator vẫn kiểm lại khi ghi assignment.
+    """
+
+    agent_id: str
+    display_name: str
+    description: str = ""
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
     run_id: str
     agent_id: str
+    # Graph hợp nhất (Spec 015): `act` = lượt thường (đầu run, sau kết quả tool, sau khi requester trả
+    # lời); `synthesize` = lượt ngay sau khi đủ kết quả delegate; `revise`/`repair` như trước;
     # `step_decided`: lượt ngay sau khi con người quyết định một bước agent/luật xin duyệt (Phase H);
     # `feedback` mang quyết định (và ghi chú nếu có).
-    phase: Literal["plan", "synthesize", "revise", "repair", "act", "step_decided"]
+    phase: Literal["act", "synthesize", "revise", "repair", "step_decided"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -521,3 +538,5 @@ class ModelContext(_Model):
     # Tool connector được bind cho agent (Spec 012) và kết quả gọi tool trong run.
     tools: list[ToolOption] = []
     tool_results: list[ToolCallResult] = []
+    # Agent được giao việc trong run này (Spec 015 §2): `delegates` của agent ∩ quyền hiện hành.
+    delegates: list[DelegateOption] = []

@@ -5,7 +5,7 @@ import { MANAGER, REVIEWER, WithDirectory, member, task } from '../../test/fixtu
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
 const AGENT_DETAILS = { instructions: 'Điều phối việc rà soát.', model_ref: 'model-coordinator', tools: [], corpora: [],
-  effects: ['assign_task'], delegation_role: 'coordinator' as const, delegate_ids: ['stock-analyst'] };
+  effects: ['assign_task'], delegate_ids: ['stock-analyst'] };
 
 function renderInspector(memberId: string, withConfig: boolean, onConfigure = vi.fn()) {
   stubFetch((url) => {

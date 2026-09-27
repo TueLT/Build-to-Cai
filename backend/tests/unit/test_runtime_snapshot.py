@@ -10,7 +10,7 @@ from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
 def write_config(path, *, instruction="original", model="old-model", delegates=()):
     (path / "agents").mkdir(exist_ok=True)
     (path / "agents" / "agent.json").write_text(json.dumps(dict(agent_id="agent", display_name="Agent",
-        role="worker", delegation_role="coordinator", model_ref="main", instructions=instruction,
+        role="worker", model_ref="main", instructions=instruction,
         delegate_agent_ids=list(delegates))), encoding="utf-8")
     (path / "models.json").write_text(json.dumps({"models": {"main": {"provider": "openai", "model": model}}}), encoding="utf-8")
 

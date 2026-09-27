@@ -8,6 +8,12 @@ from agents.registry import AgentConfig, AgentRegistry, ModelBinding, UnknownAge
 from domain.canonical import canonical_json
 
 
+# Phiên bản code graph của harness (Spec 015 §3, Q15.14). Checkpoint LangGraph resume theo tên node nên
+# run chỉ chạy tiếp trên đúng phiên bản graph đã pin; đổi cấu trúc graph thì tăng số này. 2 = graph hợp
+# nhất (Spec 015); snapshot thiếu field (tạo trước Spec 015) coi như phiên bản 1.
+GRAPH_VERSION = 2
+
+
 class TemplatePin(BaseModel):
     """Template version mà run pin (Spec 009 §1): run giữ version này tới khi kết thúc."""
 
@@ -29,11 +35,13 @@ class RuntimeSnapshot(BaseModel):
     # Template version run pin. Runtime từ chối snapshot thiếu field này (run tạo trước khi có
     # Template phải tạo request mới); field vẫn optional để đọc được và báo lỗi rõ ràng.
     template: TemplatePin | None = None
+    # Phiên bản graph run pin (Spec 015 §3); khác GRAPH_VERSION hiện hành → `graph_version_retired`.
+    graph_version: int | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
-        for field in ("skills", "template"):
+        for field in ("skills", "template", "graph_version"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -50,8 +58,6 @@ class RuntimeSnapshot(BaseModel):
                 raise ValueError("model_ref không có trong snapshot")
             if not set(agent.delegate_agent_ids) <= ids:
                 raise ValueError("delegate agent không có trong snapshot")
-            if agent.supervisor_agent_id and agent.supervisor_agent_id not in ids:
-                raise ValueError("supervisor không có trong snapshot")
         return self
 
     @property
@@ -65,7 +71,7 @@ class RuntimeSnapshot(BaseModel):
         pin = getattr(registry, "template_pin", None)
         if pin is not None:
             extra["template"] = pin
-        return cls(**extra, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
+        return cls(**extra, graph_version=GRAPH_VERSION, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
 

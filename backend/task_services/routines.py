@@ -14,6 +14,7 @@ from api.schemas.configuration import (
 from domain.canonical import proposal_content_digest
 from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
+from persistence.audit import append_audit
 from persistence.outbox import append_event
 from persistence.schema import (
     conversations, idempotency_keys, messages, routine_occurrences, routines, turn_requests, runs,
@@ -227,6 +228,9 @@ class RoutineServices:
             self._execution_authority(user, row)
             if replay:
                 return RoutineTriggerReceipt.model_validate(replay)
+            if self._agent_disabled(conn, row):
+                from api.errors import ApiError
+                raise ApiError(409, "agent_disabled", "Agent đang bị tắt; không nhận yêu cầu mới.")
             result = self._enqueue(conn, row, f"manual_{uuid4().hex}", None)
             self._remember(conn, context, user, operation, key, digest, result)
             return result
@@ -262,6 +266,11 @@ class RoutineServices:
                     savepoint.commit()
         return receipts
 
+    @staticmethod
+    def _agent_disabled(conn, row) -> bool:
+        from template.repository import disabled_agent_ids
+        return row["agent_id"] in disabled_agent_ids(conn, row["org_id"])
+
     def _tick_routine(self, conn, row, now):
         """Occurrence đến hạn của một routine (trong savepoint của `tick`)."""
         receipts = []
@@ -276,7 +285,12 @@ class RoutineServices:
                 routine_occurrences.c.scheduled_at == due)).first()
             if not exists:
                 occurrence_status = "skipped"
-                if now < due + timedelta(minutes=1):
+                if now < due + timedelta(minutes=1) and self._agent_disabled(conn, row):
+                    # Trigger nhắm agent bị tắt (Spec 014 §3): bỏ qua occurrence, ghi audit.
+                    append_audit(conn, org_id=row["org_id"], actor_id=row["creator_id"], event="routine.skipped",
+                                 resource_type="routine", resource_id=row["routine_id"], decision="deny",
+                                 agent_id=row["agent_id"], reason_code="agent_disabled")
+                elif now < due + timedelta(minutes=1):
                     try:
                         self._authorize(row["creator_id"], Action.ROUTINE_TRIGGER,
                             digest=self._digest("routine.trigger", {"routine_id": row["routine_id"]}))

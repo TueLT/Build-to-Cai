@@ -39,6 +39,14 @@ def load_template(conn, org_id: str, version: int) -> Template:
     return template_from_content(content)
 
 
+def disabled_agent_ids(conn, org_id: str) -> frozenset[str]:
+    """Agent bị tắt trong Template version hiện hành (Spec 014 §3); org chưa có Template → rỗng."""
+    pin = current_pin(conn, org_id)
+    if pin is None:
+        return frozenset()
+    return frozenset(agent.member_id for agent in load_template(conn, org_id, pin.version).agents if agent.disabled)
+
+
 def load_members(conn, org_id: str, version: int) -> list[Member]:
     rows = conn.execute(
         select(member_profiles.c.principal_id, principals.c.kind, member_profiles.c.supervisor_principal_id)

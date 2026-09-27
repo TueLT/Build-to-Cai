@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from harness.coordination.graphs import build_specialist_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.types import FinalOutcome, KnowledgeQuery, SourceRef
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import EmbeddingConfig
@@ -158,7 +158,7 @@ def test_specialist_receives_full_context_before_first_act():
             seen.append(context)
             return FinalOutcome(summary="đã đọc thuật ngữ")
 
-    graph = build_specialist_graph(model=Model(), checkpointer=InMemorySaver(), context_loader=_loader())
+    graph = build_agent_graph(model=Model(), checkpointer=InMemorySaver(), context_loader=_loader())
     graph.invoke({"run_id": "run-1", "agent_id": KB, "objective": "o", "scope_ref": "scope"}, thread_config("run-1"))
     (context,) = seen
     assert [r.strategy for r in context.knowledge_results] == ["full_context"]

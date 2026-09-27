@@ -142,7 +142,7 @@ def propose(recipient="user-b", action="assign_task", **fields):
 
 def test_graph_asks_requester_then_records_candidates_on_proposal():
     catalog = Catalog(view((A, B), requester=topo.FIXTURE_INITIATOR))
-    h = topo.make_harness({(topo.COORDINATOR, "synthesize"): propose(), (topo.COORDINATOR, "plan"): lambda ctx: (
+    h = topo.make_harness({(topo.COORDINATOR, "synthesize"): propose(), (topo.COORDINATOR, "act"): lambda ctx: (
         propose()(ctx) if ctx.history else topo.plan_delegate(ctx))}, effect_catalog=catalog)
     waiting = topo.run_to_approval(h)
     assert waiting.status == "waiting_human" and waiting.wait_reason == "input"
@@ -167,7 +167,7 @@ def test_graph_rejects_proposal_outside_catalog_after_one_repair():
                           effect_catalog=catalog)
     failed = topo.run_to_approval(h)
     assert failed.status == "failed" and failed.failure["code"] == "invalid_effect_proposal"
-    assert h.model.phases(topo.COORDINATOR) == ["plan", "synthesize", "repair"]
+    assert h.model.phases(topo.COORDINATOR) == ["act", "synthesize", "repair"]
     assert failed.proposal is None and not h.effect.calls
 
 

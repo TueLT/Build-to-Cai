@@ -170,7 +170,7 @@ function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUse
             <button type="button" className="font-semibold hover:text-[var(--blue)]" onClick={() => onSelectMember(agent.member_id)}>
               {agent.display_name}
             </button>
-            <p className="text-[var(--muted-foreground)]">{agent.position} · {agent.delegation_role}</p>
+            <p className="text-[var(--muted-foreground)]">{agent.position}</p>
             <p>{t('members.template.supervisorRole')}: <span className="mono">{agent.supervisor_role}</span></p>
             {agent.delegate_ids.length > 0 && <p>{t('members.template.delegates')}: <span className="mono">{agent.delegate_ids.join(', ')}</span></p>}
           </li>

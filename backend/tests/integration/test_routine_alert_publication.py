@@ -101,7 +101,7 @@ class TriggerModel:
 
     def decide(self, c):
         self.contexts.append(c)
-        if c.agent_id == "sample-orchestrator" and c.phase == "plan":
+        if c.agent_id == "sample-orchestrator" and c.phase == "act":
             return DelegateOutcome(assignments=[DelegationRequest(
                 delegation_key="metrics", target_agent_id="stock-analyst", objective=c.objective, allowed_scope_ref="x")])
         if c.agent_id == "stock-analyst":

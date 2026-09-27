@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from governance.auth.policy import load_policy
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph
+from harness.coordination.graphs import build_agent_graph
 from harness.coordination.orchestrator import Coordinator
 from harness.coordination.worker import Worker
 from harness.runtime.types import DelegateOutcome, DelegationRequest, FinalOutcome
@@ -47,7 +47,7 @@ def test_leaf_access_wait_reply_retry_after_restart_and_current_wait_binding(cha
             if context.agent_id == leaf:
                 self.leaf_calls += 1
                 return topo.sharepoint_act(context)
-            if context.phase == "plan":
+            if context.phase == "act":
                 return DelegateOutcome(assignments=[DelegationRequest(delegation_key="metrics", target_agent_id=leaf,
                     objective="FIXTURE metrics", input_refs=[], allowed_scope_ref=context.scope_ref)])
             return FinalOutcome(summary="Đã hoàn tất nhánh được cấp quyền")
@@ -61,11 +61,11 @@ def test_leaf_access_wait_reply_retry_after_restart_and_current_wait_binding(cha
     def worker():
         with postgres_checkpointer(chat.database_url) as saver:
             coordinator = Coordinator(coordinator_agent_id=chat.agent,
-                coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
-                specialist_graphs={leaf: build_specialist_graph(model=model, metrics=metrics, checkpointer=saver)},
+                graphs={chat.agent: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver),
+                        leaf: build_agent_graph(model=model, metrics=metrics, checkpointer=saver)},
                 runs=PgRunStore(chat.engine), assignments=PgAssignmentStore(chat.engine), child_scopes=Scopes())
             yield Worker(chat.engine, services=chat.services, policies=chat.policies, org_id=chat.org,
-                coordinator_for_agent=lambda agent: coordinator if agent == chat.agent else (_ for _ in ()).throw(KeyError(agent)))
+                coordinator_for_agent=lambda agent: coordinator)  # graph hợp nhất: một family đẩy mọi run
 
     request = chat.send("Đọc số liệu fixture")
     with worker() as instance:

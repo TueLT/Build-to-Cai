@@ -11,7 +11,7 @@ from agents.tool_catalog import (
 )
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import BUILTIN_TOOL_IDS, KnowledgeQuery, MetricQuery, ToolCallOutcome, ToolRequestOutcome
-from template.model import AgentMember, Delegation, ToolId
+from template.model import AgentMember, ToolId
 from template.policy import agent_read_resources
 
 
@@ -37,8 +37,7 @@ def test_tool_ids_match_template_and_runtime_contract():
 
 def test_connector_tool_required_actions_match_binding_grants():
     agent = AgentMember(member_id="probe", display_name="Probe", position="Probe", supervisor_role="owner",
-                        model_ref="default", delegation=Delegation(role="specialist"),
-                        tools=("ticket_lookup",), instructions="probe")
+                        model_ref="default", tools=("ticket_lookup",), instructions="probe")
     definition = connector_tool_definition("ticket_lookup", description="Tra ticket",
                                            input_schema={"type": "object", "properties": {}}, risk_tier="RX")
     declared = {(requirement.action, requirement.resource_id) for requirement in definition.required_actions}
@@ -60,8 +59,7 @@ def test_builtin_parameters_match_runtime_query_models():
 def test_builtin_required_actions_match_binding_grants():
     # Grant của agent sinh từ binding (template.policy); định nghĩa tool phải khai đúng các quyền đó.
     agent = AgentMember(member_id="probe", display_name="Probe", position="Probe", supervisor_role="owner",
-                        model_ref="default", delegation=Delegation(role="specialist"),
-                        tools=TOOL_IDS, corpora=("corpus-a", "corpus-b"), instructions="probe")
+                        model_ref="default", tools=TOOL_IDS, corpora=("corpus-a", "corpus-b"), instructions="probe")
     declared = set()
     for tool_id in agent.tools:
         for requirement in BUILTIN_TOOL_DEFINITIONS[tool_id].required_actions:

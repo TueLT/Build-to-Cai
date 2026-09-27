@@ -6,21 +6,21 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 
 from agents.effective import effective_registry
 from agents.registry import AgentRegistry
 from agents.snapshot import RuntimeSnapshot
 from harness.coordination import runner
-from harness.coordination.graphs import build_coordinator_graph
+from harness.coordination.graphs import build_agent_graph
 from harness.coordination.orchestrator import Coordinator, RunRecord
 from harness.coordination.worker import Worker
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome
 from persistence.checkpoint import postgres_checkpointer
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.run_configs import PgPinnedRunStore, MissingRunConfiguration, load_snapshot
-from persistence.schema import run_config_snapshots
+from persistence.schema import notifications, run_config_snapshots, turn_requests
 from test_basic_chat import NoEffect, ScriptedModel, chat  # noqa: F401
 from test_template_platform import CONFIG, MANAGER, ORCH, ORG, _save, sample  # noqa: F401
 
@@ -109,26 +109,20 @@ def test_legacy_run_has_no_silent_current_config_fallback(chat):
         load_snapshot(conn, legacy.run_id)
 
 
-@pytest.mark.parametrize("pinning", ["no_snapshot", "snapshot_without_template"])
-def test_worker_fails_unpinned_wait_without_invoking_new_model(sample, engine, database_url, monkeypatch, pinning):
-    """Run tạo khi chưa pin Template version: resume không dùng Template/model hiện hành."""
-    client, services, headers = sample
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only-never-sent")
-    if pinning == "no_snapshot":
-        runs = PgRunStore(engine)
-    else:
-        # Snapshot kiểu cũ: không pin Template, không có skill.
-        agents = {key: agent.model_copy(update={"skill_ids": ()})
-                  for key, agent in effective_registry(engine, CONFIG, ORG).agents().items()}
-        unpinned = AgentRegistry(CONFIG / "models.json", agents)  # không có template_pin
-        runs = PgPinnedRunStore(engine, RuntimeSnapshot.capture(unpinned, max_output_tokens=100, model_timeout_seconds=10))
+def old_graph_runs(engine):
+    """Run pin phiên bản graph trước Spec 015 (graph_version=1), còn lại như snapshot hiện hành."""
+    current = RuntimeSnapshot.capture(effective_registry(engine, CONFIG, ORG), max_output_tokens=100,
+                                      model_timeout_seconds=10)
+    return PgPinnedRunStore(engine, current.model_copy(update={"graph_version": 1}))
 
+
+def start_waiting_run(client, headers, services, engine, database_url, runs):
     @contextmanager
     def old_worker(model):
         with postgres_checkpointer(database_url) as saver:
             coordinator = Coordinator(coordinator_agent_id=ORCH,
-                coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
-                specialist_graphs={}, runs=runs, assignments=PgAssignmentStore(engine))
+                graphs={ORCH: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver)},
+                runs=runs, assignments=PgAssignmentStore(engine))
             yield Worker(engine, services=services, policies=services._policies,
                          coordinator_for_agent=lambda _: coordinator, org_id=ORG)
 
@@ -136,6 +130,27 @@ def test_worker_fails_unpinned_wait_without_invoking_new_model(sample, engine, d
     with old_worker(ScriptedModel([HumanRequestOutcome(wait_reason="input", question="Tiếp tục?")])) as worker:
         pending = worker.poll_once()
     assert pending.status == "waiting_human"
+    return pending
+
+
+@pytest.mark.parametrize("pinning", ["no_snapshot", "snapshot_without_template", "old_graph_version"])
+def test_worker_fails_unpinned_wait_without_invoking_new_model(sample, engine, database_url, monkeypatch, pinning):
+    """Run tạo khi chưa pin Template version hoặc pin phiên bản graph cũ (Spec 015 §3): resume không
+    dùng Template/model/graph hiện hành."""
+    client, services, headers = sample
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-never-sent")
+    if pinning == "no_snapshot":
+        runs = PgRunStore(engine)
+    elif pinning == "old_graph_version":
+        runs = old_graph_runs(engine)
+    else:
+        # Snapshot kiểu cũ: không pin Template, không có skill.
+        agents = {key: agent.model_copy(update={"skill_ids": ()})
+                  for key, agent in effective_registry(engine, CONFIG, ORG).agents().items()}
+        unpinned = AgentRegistry(CONFIG / "models.json", agents)  # không có template_pin
+        runs = PgPinnedRunStore(engine, RuntimeSnapshot.capture(unpinned, max_output_tokens=100, model_timeout_seconds=10))
+
+    pending = start_waiting_run(client, headers, services, engine, database_url, runs)
     reply(client, headers, services, pending.run_id)
 
     def unexpected_model(*args, **kwargs):
@@ -145,4 +160,31 @@ def test_worker_fails_unpinned_wait_without_invoking_new_model(sample, engine, d
     with postgres_checkpointer(database_url) as cp:
         result = runner.build_worker(engine, cp, settings).resume_replied_runs()
     assert [item.status for item in result if item.run_id == pending.run_id] == ["failed"]
-    assert PgRunStore(engine).get(pending.run_id).failure["code"] == "missing_run_configuration"
+    expected = "graph_version_retired" if pinning == "old_graph_version" else "missing_run_configuration"
+    assert PgRunStore(engine).get(pending.run_id).failure["code"] == expected
+
+
+def test_worker_retires_open_runs_pinned_to_old_graph_version(sample, engine, database_url, monkeypatch):
+    """Run đang mở lúc đổi phiên bản graph (không cần ai trả lời) bị kết thúc với mã rõ ràng (Spec 015 §3)."""
+    client, services, headers = sample
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-never-sent")
+    pending = start_waiting_run(client, headers, services, engine, database_url, old_graph_runs(engine))
+
+    def unexpected_model(*args, **kwargs):
+        raise AssertionError("Run pin graph cũ không được chạy tiếp")
+    monkeypatch.setattr(runner, "OpenAIModelPort", unexpected_model)
+    settings = runner.RunnerSettings(CONFIG, ORG, .1, 10, 100, timedelta(hours=1), 100)
+    with postgres_checkpointer(database_url) as cp:
+        worker = runner.build_worker(engine, cp, settings)
+        retired = worker.retire_graph_versions()
+        assert worker.retire_graph_versions() == []  # lượt sau không còn gì
+    assert [(item.run_id, item.status, item.reason) for item in retired] == [
+        (pending.run_id, "failed", "graph_version_retired")]
+    run = PgRunStore(engine).get(pending.run_id)
+    assert run.status == "failed" and run.failure["code"] == "graph_version_retired"
+    with engine.connect() as conn:
+        request = conn.execute(select(turn_requests).where(turn_requests.c.run_id == pending.run_id)).one()
+        notice = conn.execute(select(notifications).where(
+            notifications.c.notification_id == f"ntf:graph-retired:{pending.run_id}")).one()
+    assert (request.status, request.failure_code) == ("failed", "graph_version_retired")
+    assert notice.recipient_id == MANAGER and notice.kind == "request.failed"

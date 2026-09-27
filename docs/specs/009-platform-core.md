@@ -84,6 +84,8 @@ supervisor_role: ops-manager
 reports_to: null
 model_ref: model-coordinator
 delegation: {role: coordinator, delegates: [metrics-specialist, knowledge-specialist]}
+# Format 2 (Spec 015, 26/09/2026): thay dòng trên bằng `delegates: [metrics-specialist, knowledge-specialist]`;
+# không còn vai coordinator/specialist.
 tools: []
 corpora: []
 instructions: |
@@ -106,7 +108,7 @@ corpora:
 - Tuyến báo cáo không có vòng.
 - Con người không báo cáo cho agent.
 - Mỗi agent có `supervisor_role` là role của con người.
-- Specialist không delegate cho specialist (giữ quy tắc F12).
+- Specialist không delegate cho specialist (giữ quy tắc F12). *Đã bỏ theo [Spec 015](015-unified-agent-graph.md): mọi agent chạy một graph; giữ luật tham chiếu, không tự delegate, không vòng, độ sâu `CAI_DELEGATION_MAX_DEPTH`.*
 - `full_context` vượt `max_tokens` hoặc vượt mức tối đa của platform là lỗi (ADR 010 §8).
 - Không có trường nào chứa giá trị giống secret. Tham chiếu tới môi trường dùng dạng `env:NAME`; giá trị lấy lúc chạy.
 - `connector` phải có trong connector library; tham số phải hợp lệ theo connector đó.

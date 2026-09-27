@@ -56,8 +56,8 @@ def test_sample_shapes_differ_as_spec_table():
     assert not any(t.tool_id == "read_metrics" for t in b.tools) and not b.triggers and b.rules.investigate_gate
     assert a.effects[0].recipient_role == "reviewer" and b.effects[0].recipient_role == "ops-lead"
     nested = {x.member_id: x for x in b.agents}
-    assert nested["desk-orchestrator"].delegation.delegates == ("triage-lead",)
-    assert nested["triage-lead"].delegation.delegates == ("kb-researcher",)
+    assert nested["desk-orchestrator"].delegates == ("triage-lead",)
+    assert nested["triage-lead"].delegates == ("kb-researcher",)
     assert any(r.assignee.startswith("role:") and r.assigner.startswith("agent:") for r in b.rules.interactions)
 
 
@@ -103,12 +103,14 @@ CASES = [
      "roles.yaml: roles[4].role_id: ID 'reviewer' trùng"),
     ("_sample", "roles.yaml", _append("roles", {"role_id": "stock-analyst", "title": "x"}),
      "agents/stock-analyst.yaml: member_id: ID 'stock-analyst' trùng"),
-    ("_sample", "agents/sample-orchestrator.yaml", lambda d: d["delegation"].update(delegates=["stock-analyst", "x"]),
-     "agents/sample-orchestrator.yaml: delegation.delegates[1]: member 'x' không tồn tại"),
-    ("_sample", "agents/sample-orchestrator.yaml", lambda d: d["delegation"].update(delegates=["sample-orchestrator"]),
-     "delegation.delegates[0]: agent không delegate cho chính mình"),
-    ("_sample", "agents/stock-analyst.yaml", lambda d: d["delegation"].update(delegates=["policy-reader"]),
-     "agents/stock-analyst.yaml: delegation.delegates: specialist không được delegate"),
+    ("_sample", "agents/sample-orchestrator.yaml", _set(delegates=["stock-analyst", "x"]),
+     "agents/sample-orchestrator.yaml: delegates[1]: member 'x' không tồn tại"),
+    ("_sample", "agents/sample-orchestrator.yaml", _set(delegates=["sample-orchestrator"]),
+     "delegates[0]: agent không delegate cho chính mình"),
+    ("_sample", "agents/sample-orchestrator.yaml", _set(delegates=["stock-analyst", "stock-analyst"]),
+     "agents/sample-orchestrator.yaml: delegates[1]: agent 'stock-analyst' khai trùng"),
+    ("_sample", "agents/sample-orchestrator.yaml", _set(delegates=["ops-manager"]),
+     "agents/sample-orchestrator.yaml: delegates[0]: member 'ops-manager' không tồn tại hoặc không phải agent"),
     ("_sample", "agents/stock-analyst.yaml", _set(supervisor_role="nobody"),
      "agents/stock-analyst.yaml: supervisor_role: role 'nobody' không tồn tại"),
     ("_sample", "agents/stock-analyst.yaml", _set(supervisor_role="policy-reader"),
@@ -123,8 +125,9 @@ CASES = [
      "agents/policy-reader.yaml: corpora[0]: corpus 'missing' không tồn tại"),
     ("_sample", "agents/policy-reader.yaml", _set(member_id="other-name"),
      "agents/policy-reader.yaml: member_id: member_id 'other-name' phải trùng tên file"),
-    ("_sample", "agents/policy-reader.yaml", lambda d: d["delegation"].update(role="boss"),
-     "agents/policy-reader.yaml: delegation.role:"),
+    # Format 2 (Spec 015): khối `delegation` cũ là field lạ.
+    ("_sample", "agents/policy-reader.yaml", _set(delegation={"role": "specialist"}),
+     "agents/policy-reader.yaml: delegation: Extra inputs are not permitted"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1].update(reports_to="nobody"),
      "roles.yaml: roles[1].reports_to: role 'nobody' không tồn tại"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1].update(reports_to="sample-orchestrator"),
@@ -133,14 +136,14 @@ CASES = [
      "roles.yaml: roles[0].reports_to: vòng báo cáo: area-director → reviewer → ops-manager → area-director"),
     ("_sample", "agents/sample-orchestrator.yaml", _set(reports_to="policy-reader"),
      "agents/policy-reader.yaml: reports_to: vòng báo cáo: policy-reader → sample-orchestrator → policy-reader"),
-    ("_sample_b", "agents/triage-lead.yaml", lambda d: d["delegation"].update(delegates=["kb-researcher", "desk-orchestrator"]),
-     "agents/desk-orchestrator.yaml: delegation.delegates: vòng delegate: desk-orchestrator → triage-lead → desk-orchestrator"),
+    ("_sample_b", "agents/triage-lead.yaml", _set(delegates=["kb-researcher", "desk-orchestrator"]),
+     "agents/desk-orchestrator.yaml: delegates: vòng delegate: desk-orchestrator → triage-lead → desk-orchestrator"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "role:ghost"}),
-     "roles.yaml: roles[1].permissions[8].resource: role 'ghost' không tồn tại"),
+     "roles.yaml: roles[1].permissions[9].resource: role 'ghost' không tồn tại"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "knowledge.retrieve", "resource": "role:reviewer"}),
-     "roles.yaml: roles[1].permissions[8].resource: action knowledge.retrieve không áp dụng cho resource role:"),
+     "roles.yaml: roles[1].permissions[9].resource: action knowledge.retrieve không áp dụng cho resource role:"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "*"}),
-     "roles.yaml: roles[1].permissions[8].resource: String should match pattern"),
+     "roles.yaml: roles[1].permissions[9].resource: String should match pattern"),
     ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(readers=["ops-manager", "ghost"]),
      "corpora.yaml: corpora[0].readers[1]: role 'ghost' không tồn tại"),
     ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(max_tokens=10),
@@ -188,8 +191,6 @@ CASES = [
     # Effect gắn với agent (Spec 009 phase C).
     ("_sample", "agents/sample-orchestrator.yaml", _set(effects=["ghost_effect"]),
      "agents/sample-orchestrator.yaml: effects[0]: effect 'ghost_effect' không có trong effects.yaml"),
-    ("_sample", "agents/stock-analyst.yaml", _set(effects=["assign_task"]),
-     "agents/stock-analyst.yaml: effects[0]: chỉ agent coordinator được bind effect"),
     ("_sample", "effects.yaml", lambda d: d["effects"][0].update(requires_approval=False),
      "effects.yaml: effects[0].requires_approval: requires_approval: false chưa được hỗ trợ"),
     ("_sample", "effects.yaml", lambda d: d["effects"][0]["payload_schema"]["required"].remove("summary"),
@@ -229,6 +230,65 @@ def test_validation_rule_reports_file_and_field(tmp_path, name, file, change, ex
     directory = copy_sample(tmp_path, name)
     edit(directory / file, change)
     assert expected in errors(directory)
+
+
+def test_format_version_1_is_rejected_with_migration_hint(tmp_path):
+    directory = copy_sample(tmp_path, "_sample")
+    edit(directory / "template.yaml", _set(format_version=1))
+    with pytest.raises(TemplateError) as exc:
+        load_template_dir(directory)
+    (issue,) = exc.value.issues  # một lỗi rõ ràng, không liệt kê lỗi từng file agent
+    assert str(issue).startswith("template.yaml: format_version: format_version 1 không còn được hỗ trợ")
+    assert "delegates: [...]" in str(issue)
+
+
+def test_template_from_db_content_with_format_1_is_rejected():
+    from template.loader import template_content, template_from_content
+    content = template_content(load_template_dir(TEMPLATES / "_sample")) | {"format_version": 1}
+    with pytest.raises(TemplateError, match="reset DB rồi seed lại"):
+        template_from_content(content)
+
+
+def _chain(directory: Path, agents: list[str]) -> None:
+    """Thêm agent vào `_sample` thành chuỗi delegate sample-orchestrator → agents[0] → ... → agents[-1]."""
+    source = yaml.safe_load((directory / "agents/policy-reader.yaml").read_text(encoding="utf-8"))
+    for index, member_id in enumerate(agents):
+        data = dict(source, member_id=member_id, display_name=member_id, reports_to=None,
+                    delegates=[agents[index + 1]] if index + 1 < len(agents) else [])
+        (directory / "agents" / f"{member_id}.yaml").write_text(
+            yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    edit(directory / "agents/sample-orchestrator.yaml", _set(delegates=["stock-analyst", agents[0]]))
+
+
+def test_delegate_depth_limit_is_enforced_from_environment(tmp_path, monkeypatch):
+    directory = copy_sample(tmp_path, "_sample")
+    _chain(directory, ["chain-a", "chain-b", "chain-c"])  # sample-orchestrator → a → b → c: 3 cạnh
+    monkeypatch.delenv("CAI_DELEGATION_MAX_DEPTH", raising=False)
+    load_template_dir(directory)  # mặc định 3: vừa đủ
+    monkeypatch.setenv("CAI_DELEGATION_MAX_DEPTH", "2")
+    assert ("agents/sample-orchestrator.yaml: delegates: chuỗi delegate sâu 3 cấp, vượt CAI_DELEGATION_MAX_DEPTH=2: "
+            "sample-orchestrator → chain-a → chain-b → chain-c") in errors(directory)
+    monkeypatch.setenv("CAI_DELEGATION_MAX_DEPTH", "0")
+    from runtime_config import ConfigurationError
+    with pytest.raises(ConfigurationError):
+        load_template_dir(directory)
+
+
+def test_default_delegate_depth_rejects_four_levels(tmp_path, monkeypatch):
+    monkeypatch.delenv("CAI_DELEGATION_MAX_DEPTH", raising=False)
+    directory = copy_sample(tmp_path, "_sample")
+    _chain(directory, ["chain-a", "chain-b", "chain-c", "chain-d"])
+    assert "chuỗi delegate sâu 4 cấp, vượt CAI_DELEGATION_MAX_DEPTH=3" in errors(directory)
+
+
+def test_agent_may_combine_tools_effects_and_delegates(tmp_path):
+    """Spec 015: không còn luật specialist/coordinator; agent vừa có tool, effect vừa delegate."""
+    directory = copy_sample(tmp_path, "_sample")
+    edit(directory / "agents/stock-analyst.yaml", _set(delegates=["policy-reader"], effects=["assign_task"]))
+    template = load_template_dir(directory)
+    analyst = next(agent for agent in template.agents if agent.member_id == "stock-analyst")
+    assert analyst.tools == ("read_metrics",) and analyst.delegates == ("policy-reader",)
+    assert analyst.effects == ("assign_task",)
 
 
 def test_platform_max_from_environment(tmp_path, monkeypatch):

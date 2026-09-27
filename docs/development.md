@@ -27,7 +27,7 @@ HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@
 
 ```shell
 npm run db:up                  # PostgreSQL 17 + pgvector ở cổng 5433 (database cai và cai_test)
-npm run db:migrate             # migrate tới head (0020)
+npm run db:migrate             # migrate tới head (0021)
 npm run mcp:fixture            # terminal riêng: fixture MCP server cho _sample_b (xem mục dưới)
 npm run template:seed-samples  # seed _sample → org-sample và _sample_b → org-sample-b
 ```
@@ -126,9 +126,9 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `MCP_SERVICEDESK_URL` / `CAI_MCP_ALLOWED_SERVERS` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` / origin tương ứng |
 | Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
-**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
+**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 
-Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
+Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `agent-lifecycle.spec.ts` (Spec 014: ops-manager tạo agent → chat → tắt → chat bị từ chối `agent_disabled`), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
@@ -151,6 +151,7 @@ npm run db:down        # tắt; dữ liệu giữ trong volume cai-pgdata
 - Schema nằm ở `backend/persistence/schema.py`; migration ở `backend/migrations/versions/` (head `0016`). Không sửa migration cũ; migration mới viết SQL tường minh, không import bảng từ `persistence.schema`. `alembic check` phải sạch.
 - Bảng checkpoint của LangGraph do `PostgresSaver.setup()` tự tạo, không thuộc migration platform.
 - Dữ liệu demo GSM cũ trong DB local không được backfill: DB local có dữ liệu trước Spec 009 thì reset (`npm run db:down`, xóa volume `cai-pgdata`, `npm run db:up`, migrate, seed lại). Run tạo trước khi pin Template version không chạy tiếp được (`missing_run_configuration`); tạo request mới.
+- Template version seed trước Spec 015 (`format_version: 1`, khối `delegation`) không đọc được nữa: reset DB như trên rồi seed lại. Run đang mở pin phiên bản graph cũ được worker kết thúc với `graph_version_retired`; tạo request mới ([platform core §16](implementation/platform-core.md#16-graph-agent-hợp-nhất-spec-015)).
 - `CAI_TEST_DATABASE_URL` đổi database test.
 
 ## Quyết định vận hành

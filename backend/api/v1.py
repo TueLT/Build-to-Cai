@@ -32,6 +32,7 @@ from api.errors import unavailable
 from task_services.platform import ApprovalRequired, Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
+from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 
@@ -57,6 +58,7 @@ from api.schemas.configuration import (
     RoutineTriggerReceipt,
     RoutineView,
     UpdateRoutineCommand,
+    AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
 )
 from api.schemas.views import (
     AcceptedRequest,
@@ -510,6 +512,41 @@ def open_stream(
 def list_agents(caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None) -> AgentPage:
     page = AgentConfigurationServices(services).list(caller, cursor=cursor, limit=limit)
     return AgentPage(items=page.items, next_cursor=page.next_cursor)
+
+
+@router.get("/agents/creation-options", response_model=AgentCreationOptions, responses=_READ_ERRORS, tags=["agents"])
+def get_agent_creation_options(caller: Caller, services: Services) -> AgentCreationOptions:
+    """Lựa chọn tạo agent (Spec 014): cần `agent.create` trên org; chỉ gồm thứ người gọi được gắn.
+
+    200/403 của route này quyết định FE có hiện nút "Tạo agent" hay không.
+    """
+    return AgentCreationOptions.model_validate(AgentLifecycleServices(services).options(caller))
+
+
+@router.post(
+    "/agents",
+    response_model=AgentLifecycleReceipt,
+    status_code=status.HTTP_201_CREATED,
+    responses=_MUTATION_ERRORS,
+    tags=["agents"],
+)
+def create_agent(body: CreateAgentCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                 services: Services) -> AgentLifecycleReceipt:
+    """Tạo agent mới → Template version mới + audit `agent.created` (Spec 014 §2)."""
+    return AgentLifecycleReceipt.model_validate(AgentLifecycleServices(services).create(caller, body, idempotency_key))
+
+
+@router.post(
+    "/agents/{agent_id}/status",
+    response_model=AgentLifecycleReceipt,
+    responses=_MUTATION_ERRORS,
+    tags=["agents"],
+)
+def set_agent_status(agent_id: OpaqueId, body: SetAgentStatusCommand, idempotency_key: IdempotencyKey,
+                     caller: Caller, services: Services) -> AgentLifecycleReceipt:
+    """Tắt/bật agent (cần `agent.configure`) → Template version mới + audit `agent.disabled`/`agent.enabled`."""
+    return AgentLifecycleReceipt.model_validate(
+        AgentLifecycleServices(services).set_status(caller, agent_id, body, idempotency_key))
 
 
 @router.get(

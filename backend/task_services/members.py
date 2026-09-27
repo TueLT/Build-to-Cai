@@ -84,8 +84,8 @@ class MemberServices:
             "roles": [{"role_id": role.role_id, "title": role.title, "responsibilities": role.responsibilities,
                        "reports_to": role.reports_to} for role in template.roles],
             "agents": [{"member_id": agent.member_id, "display_name": agent.display_name, "position": agent.position,
-                        "supervisor_role": agent.supervisor_role, "delegation_role": agent.delegation.role,
-                        "delegate_ids": list(agent.delegation.delegates),
+                        "supervisor_role": agent.supervisor_role,
+                        "delegate_ids": list(agent.delegates),
                         "details": self._details(agent) if allowed(Action.AGENT_READ, ResourceType.AGENT, agent.member_id)
                         else None}
                        for agent in template.agents],
@@ -137,7 +137,7 @@ class MemberServices:
     def _details(agent: AgentMember) -> dict[str, Any]:
         return {"instructions": agent.instructions, "model_ref": agent.model_ref, "tools": list(agent.tools),
                 "corpora": list(agent.corpora), "effects": list(agent.effects),
-                "delegation_role": agent.delegation.role, "delegate_ids": list(agent.delegation.delegates)}
+                "delegate_ids": list(agent.delegates)}
 
 
 _NO_ENTRY = DirectoryEntry(principal_id="", kind="user", display_name="", position="", responsibilities="",

@@ -33,7 +33,7 @@ from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateError
 from template.loader import check_template
-from template.model import AgentMember, Delegation, Template
+from template.model import AgentMember, Template
 from template.repository import agent_revisions, current_pin, load_template
 from template.runtime import agent_config
 from template.store import TemplateStore, lock_org
@@ -63,13 +63,13 @@ class AgentConfigurationServices:
         return dict(agent_id=agent.agent_id, name=agent.display_name, description=agent.description,
             role=agent.role, instructions=agent.instructions, model_ref=agent.model_ref,
             skill_ids=list(agent.skill_ids), tool_ids=list(effective_tools(agent)),
-            delegation_role=agent.delegation_role, delegate_agent_ids=list(agent.delegate_agent_ids))
+            delegate_agent_ids=list(agent.delegate_agent_ids), disabled=agent.disabled)
 
     def list(self, caller, *, cursor=None, limit=None):
         context = self._context(caller)
         agents = self._registry(context.org_id).agents()
         rows = [dict(agent_id=a.agent_id, name=a.display_name, description=a.description, role=a.role,
-            delegation_role=a.delegation_role, applied_revision=a.config_revision, pending_revision=None)
+            applied_revision=a.config_revision, pending_revision=None, disabled=a.disabled)
             for a in sorted(agents.values(), key=lambda a: a.agent_id)]
         return paginate_authorized(rows, limit=limit, kind=f"agents:{context.org_id}", cursor=cursor,
             key_of=lambda row: {"agent_id": row["agent_id"]})
@@ -89,7 +89,8 @@ class AgentConfigurationServices:
         return self._fields(agent) | dict(model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             tool_options=registry.tool_options,
-            applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision)
+            applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
+            template_version=registry.template_pin.version)
 
     def save(self, caller, agent_id, body, idempotency_key):
         context = self._context(caller)
@@ -127,14 +128,12 @@ class AgentConfigurationServices:
             try:
                 if len(set(body.tool_ids)) != len(body.tool_ids):
                     raise ValueError("Tool không được chọn trùng.")
-                # Runtime coordinator/relay chưa có đường tool loop riêng.
-                if body.tool_ids and (body.delegation_role == "coordinator" or body.delegate_agent_ids):
-                    raise ValueError("Tool trực tiếp hiện chỉ hỗ trợ specialist không có delegation; hãy giao việc cho specialist tool.")
+                # Graph hợp nhất (Spec 015): agent vừa có tool vừa giao việc được; validator Template
+                # kiểm tham chiếu, vòng và độ sâu delegate.
                 edited = AgentMember.model_validate(members[agent_id].model_dump() | dict(
                     display_name=body.name, position=body.role, responsibilities=body.description,
                     instructions=body.instructions, model_ref=body.model_ref, tools=tuple(body.tool_ids),
-                    skills=tuple(body.skill_ids),
-                    delegation=Delegation(role=body.delegation_role, delegates=tuple(body.delegate_agent_ids)).model_dump(),
+                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids),
                 ))
                 updated = Template.model_validate(template.model_dump() | {"agents": [
                     (edited if member.member_id == agent_id else member).model_dump() for member in template.agents]})

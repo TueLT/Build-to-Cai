@@ -37,6 +37,8 @@ class Action(StrEnum):
     AGENT_EXECUTE = "agent.execute"
     AGENT_READ = "agent.read"
     AGENT_CONFIGURE = "agent.configure"
+    # Tạo agent mới trong org (Spec 014 §1): resource_id = org_id; Template khai `org:<org_id>`.
+    AGENT_CREATE = "agent.create"
     ROUTINE_READ = "routine.read"
     ROUTINE_CONFIGURE = "routine.configure"
     ROUTINE_TRIGGER = "routine.trigger"
@@ -81,6 +83,7 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.AGENT_EXECUTE: ActionSpec(ResourceType.AGENT, _EXECUTION),
     Action.AGENT_READ: ActionSpec(ResourceType.AGENT, _READ),
     Action.AGENT_CONFIGURE: ActionSpec(ResourceType.AGENT, _EFFECT),
+    Action.AGENT_CREATE: ActionSpec(ResourceType.AGENT, _EFFECT),
     Action.ROUTINE_READ: ActionSpec(ResourceType.ROUTINE, _READ),
     Action.ROUTINE_CONFIGURE: ActionSpec(ResourceType.ROUTINE, _EFFECT),
     Action.ROUTINE_TRIGGER: ActionSpec(ResourceType.ROUTINE, _EFFECT),

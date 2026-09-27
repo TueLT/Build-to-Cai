@@ -16,7 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 import test_harness_topology as topo
 import test_knowledge_router as kr
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.step_approval import action_key
 from harness.runtime.types import (
@@ -59,7 +59,7 @@ def _coordinator(overrides, proposals: Proposals | None = None):
 
 def test_agent_requested_step_approved_runs_exact_action_without_new_model_call():
     proposals = Proposals()
-    h = _coordinator({(topo.COORDINATOR, "plan"): _ask_delegate,
+    h = _coordinator({(topo.COORDINATOR, "act"): _ask_delegate,
                       (topo.COORDINATOR, "synthesize"): lambda ctx: FinalOutcome(summary="FIXTURE xong")}, proposals)
     run = topo.start(h)
     assert (run.status, run.wait_reason) == ("waiting_human", "approval")
@@ -76,14 +76,14 @@ def test_agent_requested_step_approved_runs_exact_action_without_new_model_call(
     (assignment,) = h.assignments.rows.values()
     assert (assignment.target_agent_id, assignment.objective) == (topo.SHAREPOINT, "FIXTURE đọc số liệu")
     # Được duyệt thì chạy đúng hành động trong proposal: không có lượt model mới trước khi giao việc.
-    assert h.model.phases(topo.COORDINATOR) == ["plan"]
+    assert h.model.phases(topo.COORDINATOR) == ["act"]
     h.coordinator.dispatch_pending(run.run_id)
     assert h.runs.get(run.run_id).status == "succeeded"
 
 
 def test_approved_delegate_step_counts_as_investigate_gate_confirmation():
     """Duyệt bước giao việc (người duyệt = requester) là xác nhận cổng "có điều tra không?": không hỏi lại."""
-    h = topo.make_harness({(topo.COORDINATOR, "plan"): _ask_delegate,
+    h = topo.make_harness({(topo.COORDINATOR, "act"): _ask_delegate,
                            (topo.COORDINATOR, "synthesize"): lambda ctx: FinalOutcome(summary="FIXTURE xong")},
                           proposals=Proposals(), investigate_gate=True)
     run = topo.start(h)
@@ -98,7 +98,7 @@ def test_approved_delegate_step_counts_as_investigate_gate_confirmation():
 
 def test_investigate_gate_still_asks_when_delegation_was_not_an_approved_step():
     """Delegate trực tiếp (không qua bước được duyệt) vẫn qua cổng; bước duyệt không có hành động cũng vậy."""
-    h = topo.make_harness({(topo.COORDINATOR, "plan"): lambda ctx: StepApprovalOutcome(
+    h = topo.make_harness({(topo.COORDINATOR, "act"): lambda ctx: StepApprovalOutcome(
                                description="FIXTURE xem lại phạm vi", reason="FIXTURE chưa rõ"),
                            (topo.COORDINATOR, "step_decided"): lambda ctx: _delegate()},
                           proposals=Proposals(), investigate_gate=True)
@@ -115,7 +115,7 @@ def test_rejected_step_is_not_performed_and_agent_gets_decision():
         seen.append(ctx)
         return FinalOutcome(summary="FIXTURE dừng theo quyết định")
 
-    h = _coordinator({(topo.COORDINATOR, "plan"): _ask_delegate, (topo.COORDINATOR, "step_decided"): after_decision})
+    h = _coordinator({(topo.COORDINATOR, "act"): _ask_delegate, (topo.COORDINATOR, "step_decided"): after_decision})
     run = topo.start(h)
     done = _decide(h, run.run_id, "reject", "FIXTURE không giao")
     assert done.status == "succeeded" and h.assignments.rows == {}
@@ -125,7 +125,7 @@ def test_rejected_step_is_not_performed_and_agent_gets_decision():
 
 
 def test_agent_cannot_perform_rejected_action_directly():
-    h = _coordinator({(topo.COORDINATOR, "plan"): _ask_delegate,
+    h = _coordinator({(topo.COORDINATOR, "act"): _ask_delegate,
                       # Sau khi bị từ chối, model cố giao đúng việc đó mà không xin lại.
                       (topo.COORDINATOR, "step_decided"): lambda ctx: _delegate()})
     run = topo.start(h)
@@ -133,7 +133,7 @@ def test_agent_cannot_perform_rejected_action_directly():
     assert done.status == "failed" and done.failure["code"] == "step_rejected"
     assert h.assignments.rows == {}
     # Được gọi lại đúng một lần kèm cảnh báo trước khi dừng.
-    assert h.model.phases(topo.COORDINATOR) == ["plan", "step_decided", "step_decided"]
+    assert h.model.phases(topo.COORDINATOR) == ["act", "step_decided", "step_decided"]
     assert "không được thực hiện lại" in h.model.calls[-1].feedback
 
 
@@ -148,7 +148,7 @@ def test_revise_comment_reaches_agent_and_new_request_is_next_revision():
                                        DelegationRequest(delegation_key="a", target_agent_id=topo.SHAREPOINT,
                                                          objective="FIXTURE chỉ kho A", allowed_scope_ref="x")]}))
 
-    h = _coordinator({(topo.COORDINATOR, "plan"): _ask_delegate, (topo.COORDINATOR, "step_decided"): revised},
+    h = _coordinator({(topo.COORDINATOR, "act"): _ask_delegate, (topo.COORDINATOR, "step_decided"): revised},
                      proposals)
     run = topo.start(h)
     again = _decide(h, run.run_id, "revise", "FIXTURE chỉ kho A thôi")
@@ -162,7 +162,7 @@ def test_revise_comment_reaches_agent_and_new_request_is_next_revision():
 
 
 def test_stale_revision_decision_is_rejected():
-    h = _coordinator({(topo.COORDINATOR, "plan"): _ask_delegate})
+    h = _coordinator({(topo.COORDINATOR, "act"): _ask_delegate})
     run = topo.start(h)
     from harness.coordination.orchestrator import StaleProposalRevision
     with pytest.raises(StaleProposalRevision):
@@ -197,11 +197,10 @@ def _leaf(script, router: RecordingRouter, proposals: Proposals | None = None):
     journal, cp = [], InMemorySaver()
     runs, assignments = topo.FakeRunStore(journal), topo.FakeAssignmentStore(journal)
     model = topo.FakeModel(journal, script)
-    specialists = {kr.KB: build_specialist_graph(model=model, knowledge=router, retrieval_approvals=router,
-                                                 checkpointer=cp)}
+    graphs = {kr.KB: build_agent_graph(model=model, knowledge=router, retrieval_approvals=router, checkpointer=cp),
+              topo.COORDINATOR: build_agent_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp)}
     coordinator = Coordinator(
-        coordinator_agent_id=topo.COORDINATOR, specialist_graphs=specialists, runs=runs, assignments=assignments,
-        coordinator_graph=build_coordinator_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp),
+        coordinator_agent_id=topo.COORDINATOR, graphs=graphs, runs=runs, assignments=assignments,
         proposals=proposals if proposals is not None else Proposals())
     parent = coordinator.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
                                    objective="FIXTURE điều tra", scope_ref="ROOT_SCOPE")
@@ -216,7 +215,7 @@ def _plan_kb(_: ModelContext):
 
 
 def _script(kb_act):
-    return {(topo.COORDINATOR, "plan"): _plan_kb,
+    return {(topo.COORDINATOR, "act"): _plan_kb,
             (topo.COORDINATOR, "synthesize"): lambda ctx: FinalOutcome(summary="FIXTURE tổng hợp"),
             (kr.KB, "act"): kb_act, (kr.KB, "step_decided"): kb_act}
 
@@ -349,9 +348,8 @@ def test_specialist_approval_without_recorder_fails_closed():
     model = topo.FakeModel(journal, _script(kb_act))
     coordinator = Coordinator(
         coordinator_agent_id=topo.COORDINATOR, runs=runs, assignments=assignments,
-        specialist_graphs={kr.KB: build_specialist_graph(model=model, knowledge=router, retrieval_approvals=router,
-                                                         checkpointer=cp)},
-        coordinator_graph=build_coordinator_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp))
+        graphs={kr.KB: build_agent_graph(model=model, knowledge=router, retrieval_approvals=router, checkpointer=cp),
+                topo.COORDINATOR: build_agent_graph(model=model, effect=topo.FakeEffectPort(), checkpointer=cp)})
     parent = coordinator.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR, objective="o",
                                    scope_ref="ROOT_SCOPE")
     with pytest.raises(InvalidRunState):

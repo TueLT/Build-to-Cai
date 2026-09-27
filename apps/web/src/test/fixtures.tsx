@@ -30,8 +30,8 @@ export const MEMBERS: MemberView[] = [
 ];
 
 export const AGENTS: AgentOption[] = [
-  { agent_id: 'sample-orchestrator', name: 'Điều phối mẫu', description: 'Điều phối', delegation_role: 'coordinator' },
-  { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: 'Phân tích', delegation_role: 'specialist' },
+  { agent_id: 'sample-orchestrator', name: 'Điều phối mẫu', description: 'Điều phối' },
+  { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: 'Phân tích' },
 ];
 
 export function directoryValue(overrides: Partial<Directory> = {}): Directory {

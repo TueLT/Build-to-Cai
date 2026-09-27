@@ -283,7 +283,6 @@ class AgentDetailsView(ContractModel):
     tools: list[str]
     corpora: list[str]
     effects: list[str]
-    delegation_role: Literal["coordinator", "specialist"]
     delegate_ids: list[OpaqueId]
 
 
@@ -319,7 +318,6 @@ class TemplateAgentView(ContractModel):
     display_name: str
     position: str
     supervisor_role: str
-    delegation_role: Literal["coordinator", "specialist"]
     delegate_ids: list[OpaqueId]
     details: AgentDetailsView | None = None
 

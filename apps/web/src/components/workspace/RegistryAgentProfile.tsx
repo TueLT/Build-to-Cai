@@ -53,7 +53,6 @@ export function RegistryAgentProfile({
   const details = memberEntry?.agent ?? null;
   const name = config.data?.name ?? summary?.name ?? memberEntry?.display_name ?? agentId;
   const intro = (config.data?.description || config.data?.role || summary?.description || memberEntry?.position || '').trim();
-  const delegationRole = config.data?.delegation_role ?? details?.delegation_role ?? summary?.delegation_role;
   const parentId = hierarchy.parentOf[agentId];
   const delegates = config.data?.delegate_agent_ids ?? details?.delegate_ids ?? hierarchy.delegatesOf[agentId] ?? [];
   const agentTasks = tasks.filter((task) => task.assignee_ref === agentId);
@@ -116,13 +115,6 @@ export function RegistryAgentProfile({
                 <span>{t(status.labelKey)}</span>
               </span>
             </dd>
-
-            {delegationRole && (
-              <>
-                <dt>{t('inspector.delegationRole')}</dt>
-                <dd><span className="badge">{delegationRole}</span></dd>
-              </>
-            )}
 
             <dt>{t('inspector.receivesFrom')}</dt>
             <dd>{parentId ? agentLink(parentId) : t('common.none')}</dd>

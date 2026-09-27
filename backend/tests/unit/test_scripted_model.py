@@ -24,7 +24,7 @@ class Registry:
         return [("check-list", "1. Làm theo danh sách.")] if agent_id == "leaf" else []
 
 
-def context(agent="coord", phase="plan", **extra) -> ModelContext:
+def context(agent="coord", phase="act", **extra) -> ModelContext:
     return ModelContext(run_id="run-1", agent_id=agent, phase=phase, objective=extra.pop("objective", "Việc tổng hợp"),
                         scope_ref="scope", **extra)
 
@@ -47,7 +47,7 @@ def write_script(tmp_path, name, rules):
 
 def test_rules_match_by_agent_phase_and_context_fields(tmp_path):
     write_script(tmp_path, "a.json", [
-        {"agent": "coord", "phase": "plan", "outcome": {"outcome_kind": "delegate", "assignments": [
+        {"agent": "coord", "phase": "act", "outcome": {"outcome_kind": "delegate", "assignments": [
             {"delegation_key": "k", "target_agent_id": "$task_candidate", "objective": "Kiểm tra"}]}},
         {"agent": "coord", "when": ["child_results"], "outcome": {"outcome_kind": "final", "summary": "Người: {human_results}"}},
     ])
@@ -100,7 +100,7 @@ def test_effect_candidate_and_metric_sources_come_from_context(tmp_path):
 
 
 def test_no_matching_rule_is_failure_not_guess(tmp_path):
-    path = write_script(tmp_path, "s.json", [{"agent": "coord", "phase": "plan",
+    path = write_script(tmp_path, "s.json", [{"agent": "coord", "phase": "act",
                                               "outcome": {"outcome_kind": "final", "summary": "x"}}])
     outcome = ScriptedModelPort(load_model_script(path), Registry()).decide(context(agent="other"))
     assert (outcome.outcome_kind, outcome.code) == ("failure", "script_no_match")

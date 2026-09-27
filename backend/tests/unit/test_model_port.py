@@ -17,7 +17,7 @@ from template.runtime import TemplateAgentRegistry
 
 REPO = Path(__file__).resolve().parents[3]
 ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
-CONTEXT = ModelContext(run_id="run-1", agent_id=ORCH, phase="plan", objective="phân tích", scope_ref="scope-1")
+CONTEXT = ModelContext(run_id="run-1", agent_id=ORCH, phase="act", objective="phân tích", scope_ref="scope-1")
 
 
 @pytest.fixture
@@ -85,8 +85,8 @@ def test_template_agents_map_to_runtime_configs(registry):
     agents = registry.agents()
     assert set(agents) == {ORCH, ANALYST, READER}
     coordinator = agents[ORCH]
-    assert coordinator.delegation_role == "coordinator"
     assert set(coordinator.delegate_agent_ids) == {ANALYST, READER}
+    assert agents[ANALYST].delegate_agent_ids == ()
     assert registry.binding_for_agent(ORCH).model  # model_ref phải có trong catalog
     with pytest.raises(UnknownAgent):
         registry.get("agent-khong-co")
@@ -99,7 +99,6 @@ def test_config_version_changes_with_content():
         agent_id="a",
         display_name="A",
         role="r",
-        delegation_role="specialist",
         model_ref="m",
         instructions="x",
     )

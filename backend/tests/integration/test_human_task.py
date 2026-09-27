@@ -47,9 +47,9 @@ class HumanTaskModel:
         def request(target, key):
             return DelegationRequest(delegation_key=key, target_agent_id=target, allowed_scope_ref="ignored",
                                      objective="Kiểm tra máy in mạng tại chỗ (tổng hợp)")
-        if c.agent_id == DESK_ORCH and c.phase == "plan":
+        if c.agent_id == DESK_ORCH and c.phase == "act":
             return DelegateOutcome(assignments=[request(TRIAGE, "triage")])
-        if c.agent_id == TRIAGE and c.phase == "plan":
+        if c.agent_id == TRIAGE and c.phase == "act":
             techs = [m.principal_id for m in c.members if "task_candidate" in m.relations]
             return DelegateOutcome(assignments=[request(KB_RESEARCHER, "handbook"),
                                                 *(request(tech, f"field-{tech}") for tech in techs)])
@@ -105,7 +105,7 @@ def test_human_task_happy_path_resumes_run_and_reaches_effect(flow, engine):
     root_id, resumed = start_investigation(client, headers, worker, DESK_HEAD)
     assert resumed.status == "waiting_children"
     triage_id = triage_run(client, headers, DESK_HEAD, root_id)
-    plan = next(c for c in HumanTaskModel.contexts if c.agent_id == TRIAGE and c.phase == "plan")
+    plan = next(c for c in HumanTaskModel.contexts if c.agent_id == TRIAGE and c.phase == "act")
     # Chỉ kỹ thuật viên khả dụng là task_candidate (tech-2 unavailable).
     assert [m.principal_id for m in plan.members if "task_candidate" in m.relations] == [TECH]
 

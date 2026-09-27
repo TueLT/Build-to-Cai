@@ -43,7 +43,7 @@ class TicketModel:
 
     def decide(self, c):
         type(self).contexts.append(c)
-        if c.agent_id == TRIAGE and c.phase == "plan":
+        if c.agent_id == TRIAGE and c.phase == "act":
             return DelegateOutcome(assignments=[DelegationRequest(
                 delegation_key="ticket", target_agent_id=KB_RESEARCHER, allowed_scope_ref="ignored",
                 objective="Tra ticket TCK-1001 (tổng hợp)")])

@@ -18,7 +18,6 @@ from api.schemas.common import (
     UtcDatetime,
     Version,
 )
-from api.schemas.enums import DelegationRole
 
 
 class AgentSummary(ContractModel):
@@ -26,9 +25,10 @@ class AgentSummary(ContractModel):
     name: str
     description: str
     role: str
-    delegation_role: DelegationRole
     applied_revision: Revision | None = None
     pending_revision: Revision | None = None
+    # Spec 014: agent bị tắt không nhận request/trigger mới.
+    disabled: bool = False
 
 
 class AgentPage(ContractModel):
@@ -64,7 +64,6 @@ class AgentConfigurationView(ContractModel):
     model_ref: OpaqueId
     skill_ids: list[OpaqueId]
     tool_ids: list[OpaqueId]
-    delegation_role: DelegationRole
     delegate_agent_ids: list[OpaqueId]
     model_catalog: list[OpaqueId]
     model_labels: dict[str, str] = Field(default_factory=dict)
@@ -77,6 +76,9 @@ class AgentConfigurationView(ContractModel):
     applied_revision: Revision | None = None
     pending_revision: Revision | None = None
     version: Version
+    disabled: bool = False
+    # Version Template hiện hành: body tắt/bật agent gửi lại để kiểm tranh chấp (Spec 014).
+    template_version: Version | None = None
 
 
 class CreateConfigurationRevisionCommand(CommandModel):
@@ -90,7 +92,6 @@ class CreateConfigurationRevisionCommand(CommandModel):
     model_ref: OpaqueId
     skill_ids: list[OpaqueId]
     tool_ids: list[OpaqueId]
-    delegation_role: DelegationRole
     delegate_agent_ids: list[OpaqueId]
 
     @field_validator("name", "role", "instructions")
@@ -112,10 +113,91 @@ class AgentConfigurationRevisionView(ContractModel):
     model_ref: OpaqueId
     skill_ids: list[OpaqueId]
     tool_ids: list[OpaqueId]
-    delegation_role: DelegationRole
     delegate_agent_ids: list[OpaqueId]
     created_at: UtcDatetime
     version: Version
+    disabled: bool = False
+
+
+# --- Tạo / tắt agent (Spec 014) ---
+
+MemberIdPattern = r"^[a-z0-9][a-z0-9-]{0,62}$"
+
+
+class AgentRefOption(ContractModel):
+    agent_id: OpaqueId
+    name: str
+    description: str = ""
+
+
+class CorpusOptionView(ContractModel):
+    corpus_id: OpaqueId
+    description: str
+    strategy: Literal["full_context", "indexed"]
+
+
+class EffectOptionView(ContractModel):
+    effect_type: OpaqueId
+    description: str
+    recipient_role: OpaqueId
+
+
+class AgentCreationOptions(ContractModel):
+    """Lựa chọn khi tạo agent: chỉ gồm thứ người tạo đang có quyền gắn (không tăng quyền, Spec 014 §2).
+
+    `supervisor_roles` là role của chính người tạo; `parent_options` là agent người tạo có
+    `agent.configure` (gắn agent mới dưới agent đó).
+    """
+
+    template_version: Version
+    supervisor_roles: list[OpaqueId]
+    model_catalog: list[OpaqueId]
+    model_labels: dict[str, str] = Field(default_factory=dict)
+    default_model_ref: OpaqueId
+    tool_options: list[ToolOptionView]
+    corpus_options: list[CorpusOptionView]
+    skill_options: list[SkillOption]
+    delegate_options: list[AgentRefOption]
+    effect_options: list[EffectOptionView]
+    parent_options: list[AgentRefOption]
+
+
+class CreateAgentCommand(CommandModel):
+    expected_template_version: Version
+    member_id: str = Field(pattern=MemberIdPattern)
+    display_name: str = Field(min_length=1, max_length=200)
+    position: str = Field(min_length=1, max_length=1000)
+    responsibilities: str = Field(default="", max_length=4000)
+    instructions: str = Field(min_length=1, max_length=30000)
+    model_ref: OpaqueId | None = None
+    supervisor_role: OpaqueId
+    tools: list[OpaqueId] = Field(default_factory=list)
+    corpora: list[OpaqueId] = Field(default_factory=list)
+    skills: list[OpaqueId] = Field(default_factory=list)
+    delegates: list[OpaqueId] = Field(default_factory=list)
+    effects: list[OpaqueId] = Field(default_factory=list)
+    reports_to: OpaqueId | None = None
+
+    @field_validator("display_name", "position", "instructions")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("Không được để trống")
+        return value
+
+
+class SetAgentStatusCommand(CommandModel):
+    expected_template_version: Version
+    disabled: bool
+
+
+class AgentLifecycleReceipt(ContractModel):
+    """Kết quả tạo/tắt/bật agent: Template version mới đã đặt hiện hành."""
+
+    agent_id: OpaqueId
+    template_version: Version
+    disabled: bool
+    revision: Revision
 
 
 class ApplyConfigurationCommand(CommandModel):

@@ -7,7 +7,7 @@
  */
 import { createContext, useContext, useMemo } from 'react';
 import {
-  ApiError, listAllAgents, listMembers, type AgentSummary, type MemberView,
+  ApiError, listAllAgents, listMembers, type MemberView,
 } from './client';
 import { useApiResource } from './useApiResource';
 
@@ -15,7 +15,6 @@ export interface AgentOption {
   agent_id: string;
   name: string;
   description: string;
-  delegation_role: AgentSummary['delegation_role'];
 }
 
 export interface Directory {
@@ -37,22 +36,23 @@ export const useDirectory = () => useContext(DirectoryContext);
 async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<AgentOption[]> {
   try {
     const page = await listAllAgents({ devUser, signal });
-    return page.items.map(({ agent_id, name, description, delegation_role }) => ({
-      agent_id, name, description, delegation_role,
-    }));
+    return page.items.map(({ agent_id, name, description }) => ({ agent_id, name, description }));
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.kind !== 'forbidden') throw cause;
     const page = await listMembers({ devUser, signal, kind: 'agent' });
     return page.items.map((member) => ({
       agent_id: member.member_id, name: member.display_name, description: member.position,
-      delegation_role: member.agent?.delegation_role ?? 'specialist',
     }));
   }
 }
 
-/** Agent đích mặc định: coordinator đầu tiên (theo agent_id), không có thì agent đầu tiên. */
-export function defaultTargetAgent(agents: AgentOption[]): string {
-  return (agents.find((agent) => agent.delegation_role === 'coordinator') ?? agents[0])?.agent_id ?? '';
+/**
+ * Agent đích mặc định: agent đầu tiên (theo agent_id) không báo cáo cho ai trong danh bạ (đỉnh tuyến báo cáo),
+ * không có thì agent đầu tiên. Graph hợp nhất (Spec 015) không còn vai coordinator/specialist.
+ */
+export function defaultTargetAgent(agents: AgentOption[], members: Map<string, MemberView> = new Map()): string {
+  return (agents.find((agent) => members.has(agent.agent_id) && !members.get(agent.agent_id)?.reports_to)
+    ?? agents[0])?.agent_id ?? '';
 }
 
 export function useDirectoryResource(devUser: string): Directory {

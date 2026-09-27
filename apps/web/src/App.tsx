@@ -192,7 +192,7 @@ function WorkspaceApp({
   const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
-  }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultTargetAgent(directory.agents));
+  }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultTargetAgent(directory.agents, directory.members));
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 

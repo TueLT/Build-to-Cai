@@ -43,7 +43,7 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
 _CONFIGURATION = {
     "expected_version": 0, "name": "Điều phối (sửa)", "description": "Mô tả tổng hợp", "role": "Điều phối",
     "instructions": "Chỉ dẫn tổng hợp", "model_ref": "{model_ref}", "skill_ids": [], "tool_ids": [],
-    "delegation_role": "coordinator", "delegate_agent_ids": [],
+    "delegate_agent_ids": [],
 }
 
 V1 = "/api/v1"
@@ -95,6 +95,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         "200: danh sách agent chỉ gồm trường danh bạ (tên, mô tả, role), như GET /members; instructions/"
         "model/tools cần agent.read ở GET /agents/{id}/configuration.")),
     ("GET", f"{V1}/agents/{{agent_id}}/configuration"): Expectation(403, f"{V1}/agents/{{agent_id}}/configuration"),
+    # Tạo / tắt agent (Spec 014): `agent.create` trên org, `agent.configure` trên agent.
+    ("GET", f"{V1}/agents/creation-options"): Expectation(403, f"{V1}/agents/creation-options"),
+    ("POST", f"{V1}/agents"): Expectation(403, f"{V1}/agents", {
+        "expected_template_version": 0, "member_id": "agent-route-coverage", "display_name": "Agent tổng hợp",
+        "position": "Tra cứu", "instructions": "Chỉ dẫn tổng hợp", "supervisor_role": "reviewer"}),
+    ("POST", f"{V1}/agents/{{agent_id}}/status"): Expectation(
+        403, f"{V1}/agents/{{agent_id}}/status", {"expected_template_version": 0, "disabled": True}),
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions"): Expectation(
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions", _CONFIGURATION),
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(

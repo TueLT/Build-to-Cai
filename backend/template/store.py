@@ -253,15 +253,25 @@ class TemplateStore:
                 changed(row)
 
     @staticmethod
-    def append_edited_version(conn: Connection, template: Template, *, base_version: int, created_by: str) -> TemplatePin:
+    def append_edited_version(conn: Connection, template: Template, *, base_version: int, created_by: str,
+                              added_agents: dict[str, str] | None = None) -> TemplatePin:
         """Version mới từ config editor; caller đã `lock_org` và validate Template trong cùng transaction.
 
         Member và role giữ như version gốc (sửa agent không đổi người); profile agent lấy lại vị trí,
         trách nhiệm, tuyến báo cáo từ nội dung mới. Người giám sát giữ nguyên.
+
+        `added_agents` (Spec 014, tạo agent): member_id → principal người giám sát của agent mới. Caller
+        đã tạo principal agent; ở đây chỉ thêm profile theo nội dung Template mới.
         """
         org_id = template.org_id
         version, digest = _insert_version(conn, template, created_by=created_by)
         agents = {agent.member_id: agent for agent in template.agents}
+        for member_id, supervisor in (added_agents or {}).items():
+            agent = agents[member_id]
+            conn.execute(insert(member_profiles).values(
+                org_id=org_id, template_version=version, principal_id=member_id, position=agent.position,
+                responsibilities=agent.responsibilities, reports_to_principal_id=agent.reports_to,
+                supervisor_principal_id=supervisor, availability="available"))
         rows = conn.execute(select(member_profiles).where(
             member_profiles.c.org_id == org_id, member_profiles.c.template_version == base_version)).mappings().all()
         copied = []

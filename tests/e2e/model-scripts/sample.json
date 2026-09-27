@@ -3,7 +3,7 @@
   "rules": [
     {
       "agent": "sample-orchestrator",
-      "phase": "plan",
+      "phase": "act",
       "outcome": {
         "outcome_kind": "delegate",
         "assignments": [

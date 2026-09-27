@@ -1,0 +1,9 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "e2e-tro-ly-kho",
+      "outcome": {"outcome_kind": "final", "summary": "Trợ lý kho E2E đã nhận yêu cầu (dữ liệu tổng hợp)."}
+    }
+  ]
+}

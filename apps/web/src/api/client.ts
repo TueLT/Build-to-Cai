@@ -434,6 +434,14 @@ export const listAllAgents = (options: CallOptions) => listAllPages<AgentSummary
 export const getAgentConfiguration = (id: string, options: CallOptions) => request<AgentConfigurationView>(`/agents/${encodeURIComponent(id)}/configuration`, options);
 export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });
 
+// --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
+export type AgentCreationOptions = Schemas['AgentCreationOptions'];
+export type CreateAgentCommand = Schemas['CreateAgentCommand'];
+export type AgentLifecycleReceipt = Schemas['AgentLifecycleReceipt'];
+export const getAgentCreationOptions = (options: CallOptions) => request<AgentCreationOptions>('/agents/creation-options', options);
+export const createAgent = (body: CreateAgentCommand, options: CallOptions) => request<AgentLifecycleReceipt>('/agents', { ...options, method: 'POST', body });
+export const setAgentStatus = (id: string, body: Schemas['SetAgentStatusCommand'], options: CallOptions) => request<AgentLifecycleReceipt>(`/agents/${encodeURIComponent(id)}/status`, { ...options, method: 'POST', body });
+
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
 export type AdminOverviewView = Schemas['AdminOverviewView'];

@@ -234,12 +234,10 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
     agents = registry.agents()
     assert agents[ANALYST] == AgentConfig(
         agent_id=ANALYST, display_name="Phân tích số liệu kho", role="Specialist số liệu tồn kho",
-        description="Đọc chỉ số tồn kho và đơn xuất theo kho, so với tuần trước", delegation_role="specialist",
+        description="Đọc chỉ số tồn kho và đơn xuất theo kho, so với tuần trước",
         model_ref="model-specialist", delegate_agent_ids=(), instructions=agents[ANALYST].instructions,
         tool_ids=("read_metrics",), skill_ids=("stock-review",), config_revision=2, reports_to_agent_id=ORCH,
         corpus_ids=())
-    # Tuyến báo cáo không phải cạnh relay của runtime legacy: specialist vẫn là leaf có tool.
-    assert all(agent.supervisor_agent_id is None for agent in agents.values())
     assert agents[ORCH].delegate_agent_ids == (ANALYST, READER) and agents[READER].corpus_ids == ("stock-policy",)
     assert registry.tool_catalog == ["read_metrics"]
 
@@ -256,8 +254,7 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
 
 
 def test_legacy_snapshot_digest_unchanged_without_template_fields():
-    agent = AgentConfig(agent_id="a", display_name="A", role="r", delegation_role="coordinator",
-                        model_ref="m", instructions="i")
+    agent = AgentConfig(agent_id="a", display_name="A", role="r", model_ref="m", instructions="i")
     dumped = agent.model_dump(mode="json")
     assert "reports_to_agent_id" not in dumped and "corpus_ids" not in dumped
     snapshot = RuntimeSnapshot(context_contract_version=1, agents=(agent,),
@@ -282,7 +279,7 @@ def test_model_payload_carries_member_directory_only_when_present():
     from harness.runtime.openai_model import _context_payload
     from harness.runtime.types import MemberCard, ModelContext
 
-    legacy = ModelContext(run_id="r", agent_id="a", phase="plan", objective="o", scope_ref="s")
+    legacy = ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s")
     assert "members" not in json.loads(_context_payload(legacy))
     card = MemberCard(principal_id=MANAGER, kind="user", display_name="M", position="p",
                       availability="available", relations=["requester", "approver"])

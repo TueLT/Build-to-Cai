@@ -73,6 +73,20 @@ export interface paths {
   "/api/v1/agents": {
     /** List Agents */
     get: operations["list_agents"];
+    /**
+     * Create Agent
+     * @description Tạo agent mới → Template version mới + audit `agent.created` (Spec 014 §2).
+     */
+    post: operations["create_agent"];
+  };
+  "/api/v1/agents/creation-options": {
+    /**
+     * Get Agent Creation Options
+     * @description Lựa chọn tạo agent (Spec 014): cần `agent.create` trên org; chỉ gồm thứ người gọi được gắn.
+     *
+     * 200/403 của route này quyết định FE có hiện nút "Tạo agent" hay không.
+     */
+    get: operations["get_agent_creation_options"];
   };
   "/api/v1/agents/{agent_id}/configuration": {
     /** Get Agent Configuration */
@@ -85,6 +99,13 @@ export interface paths {
   "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply": {
     /** Apply Configuration Revision */
     post: operations["apply_configuration_revision"];
+  };
+  "/api/v1/agents/{agent_id}/status": {
+    /**
+     * Set Agent Status
+     * @description Tắt/bật agent (cần `agent.configure`) → Template version mới + audit `agent.disabled`/`agent.enabled`.
+     */
+    post: operations["set_agent_status"];
   };
   "/api/v1/approvals/{proposal_id}": {
     /**
@@ -717,9 +738,13 @@ export interface components {
       created_at: string;
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
-      delegation_role: components["schemas"]["DelegationRole"];
       /** Description */
       description: string;
+      /**
+       * Disabled
+       * @default false
+       */
+      disabled?: boolean;
       /** Instructions */
       instructions: string;
       /** Model Ref */
@@ -750,9 +775,13 @@ export interface components {
       applied_revision?: number | null;
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
-      delegation_role: components["schemas"]["DelegationRole"];
       /** Description */
       description: string;
+      /**
+       * Disabled
+       * @default false
+       */
+      disabled?: boolean;
       /** Instructions */
       instructions: string;
       /** Model Catalog */
@@ -775,6 +804,8 @@ export interface components {
       skill_ids: string[];
       /** Skill Options */
       skill_options?: components["schemas"]["SkillOption"][];
+      /** Template Version */
+      template_version?: number | null;
       /** Tool Catalog */
       tool_catalog: string[];
       /** Tool Ids */
@@ -785,6 +816,39 @@ export interface components {
       version: number;
     };
     /**
+     * AgentCreationOptions
+     * @description Lựa chọn khi tạo agent: chỉ gồm thứ người tạo đang có quyền gắn (không tăng quyền, Spec 014 §2).
+     *
+     * `supervisor_roles` là role của chính người tạo; `parent_options` là agent người tạo có
+     * `agent.configure` (gắn agent mới dưới agent đó).
+     */
+    AgentCreationOptions: {
+      /** Corpus Options */
+      corpus_options: components["schemas"]["CorpusOptionView"][];
+      /** Default Model Ref */
+      default_model_ref: string;
+      /** Delegate Options */
+      delegate_options: components["schemas"]["AgentRefOption"][];
+      /** Effect Options */
+      effect_options: components["schemas"]["EffectOptionView"][];
+      /** Model Catalog */
+      model_catalog: string[];
+      /** Model Labels */
+      model_labels?: {
+        [key: string]: string;
+      };
+      /** Parent Options */
+      parent_options: components["schemas"]["AgentRefOption"][];
+      /** Skill Options */
+      skill_options: components["schemas"]["SkillOption"][];
+      /** Supervisor Roles */
+      supervisor_roles: string[];
+      /** Template Version */
+      template_version: number;
+      /** Tool Options */
+      tool_options: components["schemas"]["ToolOptionView"][];
+    };
+    /**
      * AgentDetailsView
      * @description Cấu hình agent; chỉ trả khi viewer có `agent.read` trên agent đó.
      */
@@ -793,11 +857,6 @@ export interface components {
       corpora: string[];
       /** Delegate Ids */
       delegate_ids: string[];
-      /**
-       * Delegation Role
-       * @enum {string}
-       */
-      delegation_role: "coordinator" | "specialist";
       /** Effects */
       effects: string[];
       /** Instructions */
@@ -807,6 +866,20 @@ export interface components {
       /** Tools */
       tools: string[];
     };
+    /**
+     * AgentLifecycleReceipt
+     * @description Kết quả tạo/tắt/bật agent: Template version mới đã đặt hiện hành.
+     */
+    AgentLifecycleReceipt: {
+      /** Agent Id */
+      agent_id: string;
+      /** Disabled */
+      disabled: boolean;
+      /** Revision */
+      revision: number;
+      /** Template Version */
+      template_version: number;
+    };
     /** AgentPage */
     AgentPage: {
       /** Items */
@@ -814,15 +887,31 @@ export interface components {
       /** Next Cursor */
       next_cursor?: string | null;
     };
+    /** AgentRefOption */
+    AgentRefOption: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /** Name */
+      name: string;
+    };
     /** AgentSummary */
     AgentSummary: {
       /** Agent Id */
       agent_id: string;
       /** Applied Revision */
       applied_revision?: number | null;
-      delegation_role: components["schemas"]["DelegationRole"];
       /** Description */
       description: string;
+      /**
+       * Disabled
+       * @default false
+       */
+      disabled?: boolean;
       /** Name */
       name: string;
       /** Pending Revision */
@@ -936,6 +1025,52 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** CorpusOptionView */
+    CorpusOptionView: {
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Strategy
+       * @enum {string}
+       */
+      strategy: "full_context" | "indexed";
+    };
+    /** CreateAgentCommand */
+    CreateAgentCommand: {
+      /** Corpora */
+      corpora?: string[];
+      /** Delegates */
+      delegates?: string[];
+      /** Display Name */
+      display_name: string;
+      /** Effects */
+      effects?: string[];
+      /** Expected Template Version */
+      expected_template_version: number;
+      /** Instructions */
+      instructions: string;
+      /** Member Id */
+      member_id: string;
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Position */
+      position: string;
+      /** Reports To */
+      reports_to?: string | null;
+      /**
+       * Responsibilities
+       * @default
+       */
+      responsibilities?: string;
+      /** Skills */
+      skills?: string[];
+      /** Supervisor Role */
+      supervisor_role: string;
+      /** Tools */
+      tools?: string[];
+    };
     /**
      * CreateConfigurationRevisionCommand
      * @description Lưu và apply version atomically; không draft/approval config trong demo.
@@ -943,7 +1078,6 @@ export interface components {
     CreateConfigurationRevisionCommand: {
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
-      delegation_role: components["schemas"]["DelegationRole"];
       /** Description */
       description: string;
       /** Expected Version */
@@ -1018,12 +1152,15 @@ export interface components {
       /** Proposal Revision */
       proposal_revision: number;
     };
-    /**
-     * DelegationRole
-     * @description Spec 007 §1: vai trò trong delegation graph.
-     * @enum {string}
-     */
-    DelegationRole: "coordinator" | "specialist";
+    /** EffectOptionView */
+    EffectOptionView: {
+      /** Description */
+      description: string;
+      /** Effect Type */
+      effect_type: string;
+      /** Recipient Role */
+      recipient_role: string;
+    };
     /**
      * EffectPayload
      * @description Nội dung effect "gửi task/notification tới role" (Spec 009 §5).
@@ -1453,6 +1590,13 @@ export interface components {
       /** Wait Revision */
       wait_revision?: number | null;
     };
+    /** SetAgentStatusCommand */
+    SetAgentStatusCommand: {
+      /** Disabled */
+      disabled: boolean;
+      /** Expected Template Version */
+      expected_template_version: number;
+    };
     /**
      * SharePointLocator
      * @description Spec 006 §2: locator SharePoint gồm site_id, drive_id, item_id.
@@ -1647,11 +1791,6 @@ export interface components {
     TemplateAgentView: {
       /** Delegate Ids */
       delegate_ids: string[];
-      /**
-       * Delegation Role
-       * @enum {string}
-       */
-      delegation_role: "coordinator" | "specialist";
       details?: components["schemas"]["AgentDetailsView"] | null;
       /** Display Name */
       display_name: string;
@@ -2377,6 +2516,118 @@ export interface operations {
       };
     };
   };
+  /**
+   * Create Agent
+   * @description Tạo agent mới → Template version mới + audit `agent.created` (Spec 014 §2).
+   */
+  create_agent: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateAgentCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["AgentLifecycleReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Creation Options
+   * @description Lựa chọn tạo agent (Spec 014): cần `agent.create` trên org; chỉ gồm thứ người gọi được gắn.
+   *
+   * 200/403 của route này quyết định FE có hiện nút "Tạo agent" hay không.
+   */
+  get_agent_creation_options: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentCreationOptions"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /** Get Agent Configuration */
   get_agent_configuration: {
     parameters: {
@@ -2509,6 +2760,70 @@ export interface operations {
       202: {
         content: {
           "application/json": components["schemas"]["ConfigurationApplyReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Agent Status
+   * @description Tắt/bật agent (cần `agent.configure`) → Template version mới + audit `agent.disabled`/`agent.enabled`.
+   */
+  set_agent_status: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetAgentStatusCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentLifecycleReceipt"];
         };
       };
       /** @description Unauthorized */
