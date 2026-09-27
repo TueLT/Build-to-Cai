@@ -462,7 +462,7 @@ function WorkspaceApp({
                     onResumePolling={startPolling}
                     onSendMessage={(text) => void sendMessage(text)}
                     onOpenApproval={setActiveProposalId}
-                    onReply={(run, text) => void chat.replyToRun(run, text)}
+                    onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}

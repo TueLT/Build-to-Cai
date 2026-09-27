@@ -1,0 +1,20 @@
+# Mỗi bên tranh luận chỉ được bind bản tóm tắt phương án của mình: bên kia chỉ thấy nhãn citation, không
+# thấy nội dung nguồn (Spec 019 D2). Requester và người nhận effect đọc được cả hai.
+corpora:
+  - corpus_id: option-a-brief
+    description: Bản tóm tắt tổng hợp của phương án A (lợi ích, chi phí, rủi ro)
+    source:
+      connector: fixture_file
+      params: {path: fixtures/option-a-brief.md}
+    strategy: full_context
+    max_tokens: 2000
+    readers: [decision-owner, follow-up-owner]
+
+  - corpus_id: option-b-brief
+    description: Bản tóm tắt tổng hợp của phương án B (lợi ích, chi phí, rủi ro)
+    source:
+      connector: fixture_file
+      params: {path: fixtures/option-b-brief.md}
+    strategy: full_context
+    max_tokens: 2000
+    readers: [decision-owner, follow-up-owner]

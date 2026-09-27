@@ -3,8 +3,8 @@
  *
  * SSO chưa có nên backend nhận diện người gọi bằng header `X-Dev-User` (chỉ khi
  * CAI_DEV_IDENTITY=1 và CAI_ENV là local/test/demo). Danh sách dưới đây **chép tay** từ people file
- * local `configs/environments/local/people.yaml` (người tổng hợp của hai Template mẫu `_sample` và
- * `_sample_b`), gồm cả tài khoản không có role để thử đường bị từ chối.
+ * local `configs/environments/local/people.yaml` (người tổng hợp của Template mẫu `_sample`, `_sample_b`
+ * và Template test `_sample_debate`), gồm cả tài khoản không có role để thử đường bị từ chối.
  *
  * Chọn chép tay thay vì sinh lúc build: màn đăng nhập phải có danh sách trước khi có danh tính để
  * gọi `GET /members`, và bundle FE không đọc file ngoài `apps/web`. `identities.test.ts` đối chiếu
@@ -34,6 +34,9 @@ export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
   { id: 'user-b-tech-2', name: 'Kỹ thuật viên 2 (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-no-role', name: 'Tài khoản kiểm thử không có role (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-admin', name: 'Quản trị org mẫu B (mẫu B)', org: 'org-sample-b' },
+  // Template test tranh luận có điều phối `_sample_debate` (Spec 019).
+  { id: 'user-debate-owner', name: 'Người ra quyết định (mẫu tranh luận)', org: 'org-sample-debate' },
+  { id: 'user-debate-follow-up', name: 'Người theo dõi quyết định (mẫu tranh luận)', org: 'org-sample-debate' },
 ];
 
 /** Hai chữ cái đầu của tên (bỏ phần ghi chú trong ngoặc) để làm avatar. */

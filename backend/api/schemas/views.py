@@ -184,6 +184,8 @@ class RunView(ContractModel):
     child_refs: list[OpaqueId]
     output_refs: list[OpaqueId]
     version: Version
+    # Spec 019: run này điều phối một cuộc tranh luận (đọc chi tiết ở `GET /runs/{run_id}/debate`).
+    has_debate: bool = False
 
     @model_validator(mode="after")
     def _wait_reason_only_when_waiting_human(self) -> "RunView":
@@ -191,6 +193,94 @@ class RunView(ContractModel):
         if waiting != (self.wait_reason is not None):
             raise ValueError("wait_reason bắt buộc khi và chỉ khi status = waiting_human")
         return self
+
+
+class DebateCitationView(ContractModel):
+    source_id: str
+    label: str
+
+
+class DebateArgumentView(ContractModel):
+    """Lập luận cuối của một bên trong một vòng; `withheld` khi viewer không còn quyền đọc nguồn được cite."""
+
+    participant_id: OpaqueId
+    status: Literal["succeeded", "failed"]
+    argument: str
+    citations: list[DebateCitationView]
+    withheld: bool = False
+    child_run_id: OpaqueId | None = None
+    failure_code: str | None = None
+
+
+class DebateAssessmentView(ContractModel):
+    round: int
+    consensus: bool
+    agreed_points: list[str] = []
+    open_points: list[str] = []
+    note: str | None = None
+
+
+class DebateRoundView(ContractModel):
+    round: int
+    arguments: list[DebateArgumentView]
+    assessment: DebateAssessmentView | None = None
+
+
+class DebatePositionView(ContractModel):
+    participant_id: str
+    position: str
+    source_refs: list[str] = []
+
+
+class DebateDisputedPointView(ContractModel):
+    point: str
+    positions: list[DebatePositionView] = []
+
+
+class DebateSummaryView(ContractModel):
+    agreed_points: list[str] = []
+    disputed_points: list[DebateDisputedPointView] = []
+    recommendation: str = ""
+    conclusion: str | None = None
+    limitations: list[str] = []
+    platform_generated: bool = False
+
+
+class DebateJudgmentView(ContractModel):
+    choice: Literal["side", "conclusion", "more_round"]
+    participant_id: OpaqueId | None = None
+    text: str = ""
+    actor_id: OpaqueId
+    after_round: int
+
+
+class PendingJudgmentView(ContractModel):
+    """Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`."""
+
+    wait_id: OpaqueId
+    wait_revision: Revision
+    more_round_allowed: bool
+    can_judge: bool
+
+
+class DebateView(ContractModel):
+    """Tranh luận có điều phối của một run (Spec 019 §3): vòng → participant → lập luận + citation."""
+
+    run_id: OpaqueId
+    moderator_ref: OpaqueId
+    question: str
+    participants: list[OpaqueId]
+    max_rounds: int
+    stop: Literal["consensus_or_max_rounds", "max_rounds"]
+    judge: Literal["requester", "moderator"]
+    status: Literal["running", "awaiting_judgment", "concluded"]
+    end_reason: Literal["consensus", "max_rounds", "tree_budget", "run_budget", "participants_failed"] | None = None
+    rounds_completed: int
+    rounds: list[DebateRoundView]
+    summary: DebateSummaryView | None = None
+    summary_withheld: bool = False
+    judgments: list[DebateJudgmentView] = []
+    pending_judgment: PendingJudgmentView | None = None
 
 
 class StepApprovalView(ContractModel):

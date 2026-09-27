@@ -25,11 +25,30 @@ class CancelRequestCommand(CommandModel):
     expected_version: Version
 
 
+class DebateJudgmentCommand(CommandModel):
+    """Phân xử của requester cho wait phân xử tranh luận (Spec 019 §2): dữ liệu cho moderator.
+
+    `side` = chọn lập luận của `participant_id`; `conclusion` = kết luận khác (nội dung ở `text` của reply);
+    `more_round` = thêm một vòng (chỉ khi tranh luận chưa chạm `max_rounds`, nếu không 409).
+    """
+
+    choice: Literal["side", "conclusion", "more_round"]
+    participant_id: OpaqueId | None = None
+
+    @model_validator(mode="after")
+    def _participant_only_for_side(self) -> "DebateJudgmentCommand":
+        if (self.choice == "side") != (self.participant_id is not None):
+            raise ValueError("participant_id bắt buộc khi và chỉ khi choice = side")
+        return self
+
+
 class RunReplyCommand(CommandModel):
     wait_id: OpaqueId
     wait_revision: Revision
     text: str = Field(min_length=1)
     attachment_refs: list[OpaqueId] = Field(default_factory=list)
+    # Chỉ cho wait phân xử tranh luận (Spec 019); reply thường không gửi field này.
+    judgment: DebateJudgmentCommand | None = None
 
 
 class SubmitTaskResultCommand(CommandModel):

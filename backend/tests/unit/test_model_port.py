@@ -71,6 +71,14 @@ def decision(**overrides) -> _Decision:
         "step_action": None,
         "failure_code": None,
         "failure_message": None,
+        "debate_question": None,
+        "consensus": None,
+        "agreed_points": None,
+        "open_points": None,
+        "disputed_points": None,
+        "recommendation": None,
+        "conclusion": None,
+        "debate_limitations": None,
     }
     return _Decision.model_validate({**body, **overrides})
 

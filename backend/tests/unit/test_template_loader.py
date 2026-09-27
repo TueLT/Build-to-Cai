@@ -364,8 +364,14 @@ def test_people_validation(tmp_path, name, change, expected):
 
 
 def test_people_file_rejects_duplicate_principal(tmp_path):
-    path = _people(tmp_path, lambda d: d["people"].append(dict(d["people"][0])))
-    with pytest.raises(TemplateError, match=r"people\[13\]\.principal_id: principal_id 'user-sample-director' trùng"):
+    appended: list[int] = []
+
+    def duplicate_first(d):
+        d["people"].append(dict(d["people"][0]))
+        appended.append(len(d["people"]) - 1)  # vị trí phụ thuộc số người trong people file local
+
+    path = _people(tmp_path, duplicate_first)
+    with pytest.raises(TemplateError, match=rf"people\[{appended[0]}\]\.principal_id: principal_id 'user-sample-director' trùng"):
         load_people_file(path)
 
 

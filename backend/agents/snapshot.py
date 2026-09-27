@@ -10,8 +10,9 @@ from domain.canonical import canonical_json
 
 # Phiên bản code graph của harness (Spec 015 §3, Q15.14). Checkpoint LangGraph resume theo tên node nên
 # run chỉ chạy tiếp trên đúng phiên bản graph đã pin; đổi cấu trúc graph thì tăng số này. 2 = graph hợp
-# nhất (Spec 015); snapshot thiếu field (tạo trước Spec 015) coi như phiên bản 1.
-GRAPH_VERSION = 2
+# nhất (Spec 015); 3 = thêm node tranh luận có điều phối (Spec 019). Snapshot thiếu field (tạo trước Spec
+# 015) coi như phiên bản 1.
+GRAPH_VERSION = 3
 
 
 class TemplatePin(BaseModel):

@@ -7,7 +7,9 @@ full_context và secret nằm ở `template.validate` để lỗi chỉ đúng f
 from typing import Annotated, Any, Literal, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_serializer, model_validator,
+)
 
 from agents.catalog import TOOL_IDS
 from domain.payload_schema import schema_issues
@@ -63,6 +65,22 @@ class Role(_Model):
     permissions: tuple[Permission, ...] = ()
 
 
+class Interaction(_Model):
+    """Cách agent tương tác với các agent khác ngoài delegate thường (Spec 019 §1).
+
+    `mode: debate`: agent này là moderator của một cuộc tranh luận nhiều vòng giữa `participants`.
+    Validator kiểm participants (≥ 2, không trùng, là agent trong `delegates`, không phải chính agent)
+    và `max_rounds` trong 1..`CAI_DEBATE_MAX_ROUNDS` (`template.validate`) để lỗi có câu chữ rõ.
+    """
+
+    mode: Literal["debate"]
+    participants: tuple[Slug, ...] = ()
+    max_rounds: int
+    stop: Literal["consensus_or_max_rounds", "max_rounds"] = "consensus_or_max_rounds"
+    # D1: người phân xử mặc định là requester (con người); `moderator` = moderator tự kết luận.
+    judge: Literal["requester", "moderator"] = "requester"
+
+
 class AgentMember(_Model):
     """Agent member: profile chung + instructions, model, tools và role giám sát là con người.
 
@@ -89,6 +107,16 @@ class AgentMember(_Model):
     # Agent bị tắt (Spec 014 §3): không nhận request/trigger mới, bị ẩn khỏi danh sách delegate lúc chạy;
     # vẫn nằm trong `delegates` của cha. Run đang chạy giữ version đã pin.
     disabled: bool = False
+    # Spec 019: agent là moderator của tranh luận có điều phối; không khai = hoạt động như Spec 015.
+    interaction: Interaction | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        # Không khai `interaction` thì không ghi: Template cũ giữ nguyên nội dung/digest.
+        if self.interaction is None:
+            value.pop("interaction", None)
+        return value
 
 
 class Skill(_Model):

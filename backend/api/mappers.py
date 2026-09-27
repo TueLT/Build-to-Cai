@@ -71,6 +71,7 @@ def run_view(row: dict[str, Any]) -> RunView:
         child_refs=row.get("child_refs", []),
         output_refs=[value for key, value in output.items() if key.endswith("_ref") and isinstance(value, str)],
         version=row["version"],
+        has_debate=bool(row.get("has_debate")),
     )
 
 
