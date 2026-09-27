@@ -34,7 +34,7 @@
   - version mới thêm `agent.execute` trên agent mới vào role đó trong `roles.yaml`; `agent.read`/`agent.configure` có sẵn theo luật người giám sát.
   - Đây là ngoại lệ có chủ ý với nguyên tắc "sửa config không cấp agent.execute": chỉ áp cho agent vừa tạo và chỉ cho role của chính người tạo.
 - **Không tăng quyền** (Q4, Q5'): người tạo chỉ gắn được thứ mình đang có:
-  - tool: người tạo có grant đọc/gọi tool đó (`source.read` với tool built-in, `tool.execute` với tool connector);
+  - tool: người tạo có `agent.execute` trên ít nhất một agent đang có tool đó (thay luật grant tool theo role, Spec 016 Q9e''); chỉ `connector.manage` đưa tool mới vào org;
   - corpus: người tạo có `knowledge.retrieve` trên corpus;
   - delegate X: người tạo có `agent.execute` trên X;
   - effect E: người tạo có `task.create`/`notification.create` trên role nhận của E;

@@ -4,16 +4,14 @@ roles:
     responsibilities: Tiếp nhận sự cố lặp lại, yêu cầu điều tra, duyệt giao việc
     reports_to: null
     # Conversation/request/notification/routine/approval của chính mình là platform rule (S2).
-    # Quyền đọc corpus sinh từ `readers` trong corpora.yaml.
+    # Quyền đọc corpus sinh từ `readers` trong corpora.yaml. Quyền dùng tool (kể cả tool MCP ticket_lookup)
+    # sinh từ agent.execute trên agent bind tool (Spec 016), không khai ở đây.
     permissions:
       - {action: agent.execute, resource: agent:desk-orchestrator}
       - {action: agent.execute, resource: agent:triage-lead}
       - {action: agent.execute, resource: agent:kb-researcher}
       - {action: agent.read, resource: agent:desk-orchestrator}
       - {action: task.read, resource: agent:desk-orchestrator}
-      # Tool connector MCP (Spec 012): gọi tool và đọc kết quả tool trả về.
-      - {action: tool.execute, resource: tool:ticket_lookup}
-      - {action: source.read, resource: tool:ticket_lookup}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
       - {action: agent.create, resource: org:org-sample-b}
       - {action: task.create, resource: role:ops-lead}
@@ -40,5 +38,7 @@ roles:
     responsibilities: Theo dõi sức khỏe và hoạt động của platform trong org qua dashboard chỉ đọc
     reports_to: null
     # Chỉ xem metadata (Spec 013); không tự có quyền đọc nội dung hội thoại, output hay evidence.
+    # Bật/tắt connector trong danh mục của deployment (Spec 016); không tự được dùng tool.
     permissions:
       - {action: admin.view, resource: org:org-sample-b}
+      - {action: connector.manage, resource: org:org-sample-b}

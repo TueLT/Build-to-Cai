@@ -442,6 +442,19 @@ export const getAgentCreationOptions = (options: CallOptions) => request<AgentCr
 export const createAgent = (body: CreateAgentCommand, options: CallOptions) => request<AgentLifecycleReceipt>('/agents', { ...options, method: 'POST', body });
 export const setAgentStatus = (id: string, body: Schemas['SetAgentStatusCommand'], options: CallOptions) => request<AgentLifecycleReceipt>(`/agents/${encodeURIComponent(id)}/status`, { ...options, method: 'POST', body });
 
+// --- Trang Kết nối (Spec 016): cần connector.manage trên org; 403 = ẩn mục "Kết nối" ---
+export type ConnectorDirectoryView = Schemas['ConnectorDirectoryView'];
+export type ConnectorView = Schemas['ConnectorView'];
+export type ConnectorPreviewView = Schemas['ConnectorPreviewView'];
+export type ConnectorReceipt = Schemas['ConnectorReceipt'];
+export const listConnectors = (options: CallOptions) => request<ConnectorDirectoryView>('/connectors', options);
+export const previewConnectorTools = (id: string, options: CallOptions) =>
+  request<ConnectorPreviewView>(`/connectors/${encodeURIComponent(id)}/tools`, options);
+export const enableConnector = (id: string, body: Schemas['EnableConnectorCommand'], options: CallOptions) =>
+  request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
+export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
+  request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
+
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
 export type AdminOverviewView = Schemas['AdminOverviewView'];

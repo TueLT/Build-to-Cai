@@ -1,7 +1,9 @@
 // Backend cho E2E (Spec 011 §5), do `webServer` của playwright.config.ts gọi khi chạy `npm run test:e2e`.
 //
 // 0. Chạy fixture MCP server tất định (tools/mcp_fixture, Spec 012 §6) trên loopback, cổng
-//    CAI_E2E_MCP_PORT (mặc định 8765): `_sample_b` bind tool MCP nên seed và run cần server này.
+//    CAI_E2E_MCP_PORT (mặc định 8765): `_sample_b` bind tool MCP nên seed và run cần server này. Chạy MCP
+//    server Google ở chế độ fake (tools/mcp_google, Spec 016, dữ liệu tổng hợp, không gọi Google) ở cổng
+//    CAI_E2E_GOOGLE_PORT (mặc định 8766). Danh mục connector của E2E ghi ra .local/e2e/mcp-directory.yaml.
 // 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed `_sample`,
 //    `_sample_b` (tools/e2e/prepare_db.py).
 // 2. Chạy API (uvicorn, cổng CAI_E2E_API_PORT, mặc định 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
@@ -12,7 +14,7 @@
 //
 // Thông số vận hành lấy giá trị khởi điểm từ .env.example (T08), rồi ghi đè phần riêng của E2E.
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +26,8 @@ const mcpPort = process.env.CAI_E2E_MCP_PORT ?? '8765';
 // Cổng API của E2E; đổi khi 8000 đang bận (playwright.config.ts đọc cùng biến).
 const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
+const googlePort = process.env.CAI_E2E_GOOGLE_PORT ?? '8766';
+const googleOrigin = `http://127.0.0.1:${googlePort}`;
 
 function envExample() {
   const values = {};
@@ -46,20 +50,40 @@ const env = {
   CAI_ORG_ID: '',
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',
-  // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL` và allowlist.
+  // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL`; allowlist là danh mục
+  // connector của E2E (Spec 016, ghi bên dưới).
   MCP_SERVICEDESK_URL: `${mcpOrigin}/mcp`,
-  CAI_MCP_ALLOWED_SERVERS: mcpOrigin,
+  CAI_GOOGLE_MCP_FAKE: '1',
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
 delete env.OPENAI_API_KEY;
 delete env.VIRTUAL_ENV;
+delete env.CAI_MCP_ALLOWED_SERVERS;
+delete env.CAI_GOOGLE_SA_KEY_FILE;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
 const logDir = resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
 const logPath = resolve(logDir, 'backend.log');
+// Danh mục connector của E2E: cùng hai mục như local nhưng theo cổng E2E.
+const directoryPath = resolve(logDir, 'mcp-directory.yaml');
+writeFileSync(directoryPath, [
+  'connectors:',
+  '  - connector_id: servicedesk',
+  '    name: Bàn dịch vụ (fixture)',
+  '    description: Fixture MCP server tất định (E2E, dữ liệu tổng hợp).',
+  `    url: ${mcpOrigin}/mcp`,
+  '    risk_tier: R',
+  '  - connector_id: google-workspace',
+  '    name: Google Drive và Sheets',
+  '    description: MCP server Google chế độ fake (E2E, dữ liệu tổng hợp, không gọi Google).',
+  `    url: ${googleOrigin}/mcp`,
+  '    risk_tier: RX',
+  '',
+].join('\n'), 'utf8');
+env.CAI_MCP_DIRECTORY_FILE = directoryPath;
 const log = createWriteStream(logPath, { flags: 'w' });
 const recent = [];
 console.log(`[e2e] log API/worker: ${logPath}`);
@@ -106,7 +130,7 @@ function start(name, args) {
 }
 
 /** Chờ cổng TCP nhận kết nối (fixture MCP server đã lắng nghe). */
-async function waitForPort(port, timeoutMs = 30_000) {
+async function waitForPort(port, timeoutMs = 30_000, label = 'fixture MCP server') {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const open = await new Promise((done) => {
@@ -117,12 +141,14 @@ async function waitForPort(port, timeoutMs = 30_000) {
     if (open) return;
     await new Promise((done) => setTimeout(done, 200));
   }
-  throw new Error(`fixture MCP server không lắng nghe cổng ${port}`);
+  throw new Error(`${label} không lắng nghe cổng ${port}`);
 }
 
 start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
+start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort, '--fake']);
 try {
   await waitForPort(mcpPort);
+  await waitForPort(googlePort, 30_000, 'MCP server Google (fake)');
 } catch (error) {
   console.error(`[e2e] ${error.message} (log: ${logPath})`);
   stopAll(1);

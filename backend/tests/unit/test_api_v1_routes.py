@@ -33,6 +33,10 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/audit"),
     ("get", "/api/v1/admin/template-versions"),
     ("get", "/api/v1/admin/template-versions/diff"),
+    ("get", "/api/v1/connectors"),
+    ("get", "/api/v1/connectors/{connector_id}/tools"),
+    ("post", "/api/v1/connectors/{connector_id}/enable"),
+    ("post", "/api/v1/connectors/{connector_id}/disable"),
 ]
 
 # (method, path template, request path, json body)

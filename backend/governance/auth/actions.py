@@ -20,6 +20,8 @@ class ResourceType(StrEnum):
     TOOL = "tool"
     # Dashboard quản trị của một org (Spec 013 §1): resource_id = org_id; Template khai `org:<org_id>`.
     ADMIN = "admin"
+    # Danh mục connector của org (Spec 016 §3): resource_id = org_id; Template khai `org:<org_id>`.
+    CONNECTOR = "connector"
 
 
 class ActionKind(StrEnum):
@@ -60,6 +62,8 @@ class Action(StrEnum):
     TOOL_EXECUTE = "tool.execute"
     # Xem dashboard quản trị chỉ đọc của org (Spec 013 §1): chỉ metadata, không cấp quyền đọc nội dung.
     ADMIN_VIEW = "admin.view"
+    # Bật/tắt connector trong danh mục của deployment cho org (Spec 016 §3): ghi Template version mới.
+    CONNECTOR_MANAGE = "connector.manage"
 
 
 @dataclass(frozen=True)
@@ -104,6 +108,7 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     # Gọi tool chỉ đọc: requester ∩ agent ∩ scope như chạy agent, không bind digest (M1 không có tool ghi).
     Action.TOOL_EXECUTE: ActionSpec(ResourceType.TOOL, _EXECUTION),
     Action.ADMIN_VIEW: ActionSpec(ResourceType.ADMIN, _READ),
+    Action.CONNECTOR_MANAGE: ActionSpec(ResourceType.CONNECTOR, _EFFECT),
 }
 
 

@@ -139,15 +139,20 @@ def test_create_rejects_escalation_with_clear_reason(sample, engine):
         (dict(minimal, effects=["assign_task"]), "effect_not_held:assign_task"),
         (dict(minimal, reports_to=ORCH), f"parent_not_configurable:{ORCH}"),
         (dict(minimal, tools=["retrieve_evidence"]), "tool_not_held:retrieve_evidence"),
+        # Spec 016 Q9e'' (acceptance 7): reviewer không chạy được agent nào có read_metrics nên không gắn được,
+        # dù role vẫn có `source.read` để đọc số liệu được trích trong task giao cho mình.
+        (dict(minimal, tools=["read_metrics"]), "tool_not_held:read_metrics"),
     ]
     for changes, reason in cases:
         response = create(client, headers, user=REVIEWER, **changes)
         assert response.status_code == 403, (changes, response.text)
         assert reason in response.json()["message"], response.text
-    # Chỉ gắn thứ reviewer có (source.read read_metrics, corpus stock-policy): được phép.
-    ok = create(client, headers, user=REVIEWER, **dict(minimal, tools=["read_metrics"], corpora=["stock-policy"]))
+    # Chỉ gắn thứ reviewer có (corpus stock-policy qua readers): được phép.
+    ok = create(client, headers, user=REVIEWER, **dict(minimal, corpora=["stock-policy"]))
     assert ok.status_code == 201, ok.text
     assert current_version(engine) == before + 1
+    # Q9e'': ops-manager chạy được stock-analyst (có read_metrics) nên gắn được read_metrics.
+    assert create(client, headers, user=MANAGER, tools=["read_metrics"]).status_code == 201
     # Validator Template vẫn áp nguyên: tham chiếu lạ → 422.
     invalid = create(client, headers, user=MANAGER, delegates=["khong-co"])
     assert invalid.status_code == 422, invalid.text

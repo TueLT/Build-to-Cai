@@ -11,14 +11,14 @@ roles:
     responsibilities: Theo dõi tồn kho, yêu cầu phân tích, duyệt đề xuất giao việc rà soát
     reports_to: area-director
     # Conversation/request/notification/routine/approval của chính mình là platform rule (S2),
-    # không khai grant self ở đây. Quyền đọc corpus sinh từ `readers` trong corpora.yaml.
+    # không khai grant self ở đây. Quyền đọc corpus sinh từ `readers` trong corpora.yaml. Quyền dùng tool
+    # (read_metrics) sinh từ agent.execute trên agent bind tool (Spec 016), không khai ở đây.
     permissions:
       - {action: agent.execute, resource: agent:sample-orchestrator}
       - {action: agent.execute, resource: agent:stock-analyst}
       - {action: agent.execute, resource: agent:policy-reader}
       - {action: agent.read, resource: agent:sample-orchestrator}
       - {action: task.read, resource: agent:sample-orchestrator}
-      - {action: source.read, resource: tool:read_metrics}
       - {action: task.create, resource: role:reviewer}
       - {action: notification.create, resource: role:reviewer}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
@@ -28,7 +28,9 @@ roles:
     title: Chuyên viên rà soát tồn kho
     responsibilities: Kiểm tra thực tế các mặt hàng được giao rà soát
     reports_to: ops-manager
-    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task).
+    # Đọc task được giao cho mình là platform rule (S2: assignee là owner của task). Reviewer không chạy
+    # agent nên không dùng tool; grant dưới chỉ để đọc số liệu được trích trong task giao cho mình
+    # (người nhận effect phải đọc được nguồn được trích).
     permissions:
       - {action: source.read, resource: tool:read_metrics}
 
@@ -37,5 +39,7 @@ roles:
     responsibilities: Theo dõi sức khỏe và hoạt động của platform trong org qua dashboard chỉ đọc
     reports_to: null
     # Chỉ xem metadata (Spec 013); không tự có quyền đọc nội dung hội thoại, output hay evidence.
+    # Bật/tắt connector trong danh mục của deployment (Spec 016); không tự được dùng tool.
     permissions:
       - {action: admin.view, resource: org:org-sample}
+      - {action: connector.manage, resource: org:org-sample}

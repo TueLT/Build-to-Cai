@@ -126,6 +126,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(
         403, f"{V1}/admin/template-versions/diff", params={"from_version": 1, "to_version": 1}),
+    # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
+    ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
+    ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),
+    ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
+        403, f"{V1}/connectors/servicedesk/enable",
+        {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
+    ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
+        403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
 }
 
 

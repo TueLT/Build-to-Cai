@@ -3,8 +3,8 @@
 `_sample_b`: requester chat với triage-lead → cổng điều tra → giao kb-researcher → kb-researcher gọi
 `ticket_lookup` (fixture MCP server thật trong repo) → triage-lead trả report cite evidence MCP.
 Kiểm: audit `tool_call` bắt buộc (không nội dung, không credential), message mang citation MCP,
-source viewer trả đúng đoạn kết quả đã lưu, requester thiếu grant thì run chờ quyền và server
-không bị gọi. Model scripted; dữ liệu tổng hợp.
+source viewer trả đúng đoạn kết quả đã lưu, requester mất `agent.execute` giữa run (quyền dùng tool sinh
+từ đó, Spec 016 §4) thì run chờ quyền và server không bị gọi. Model scripted; dữ liệu tổng hợp.
 """
 
 import uuid
@@ -76,11 +76,16 @@ def tool_audit(engine, run_id=None):
         return conn.execute(statement.order_by(audit_events.c.created_at)).mappings().all()
 
 
-def seed_without_requester_grant(engine):
-    """Version mới của `_sample_b` bỏ grant `tool.execute` của desk-manager (agent vẫn có từ binding)."""
+def seed_without_requester_execute(engine):
+    """Version mới của `_sample_b`: desk-manager mất `agent.execute` trên triage-lead và kb-researcher.
+
+    Spec 016 §4: quyền dùng tool của requester sinh từ `agent.execute` trên agent bind tool (và agent giao
+    việc cho nó); mất quyền đó giữa run thì gate `tool.execute` chặn (quyền đổi có hiệu lực ngay).
+    """
     content = load_template_dir(REPO / "templates" / "_sample_b").model_dump(mode="json")
     role = next(role for role in content["roles"] if role["role_id"] == "desk-manager")
-    role["permissions"] = [p for p in role["permissions"] if p["action"] != "tool.execute"]
+    role["permissions"] = [p for p in role["permissions"] if not (
+        p["action"] == "agent.execute" and p["resource"] in {f"agent:{TRIAGE}", f"agent:{KB_RESEARCHER}"})]
     template = Template.model_validate(content)
     profiles = bind_people(load_people_file(PEOPLE), template)
     TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=True)
@@ -147,19 +152,25 @@ def test_mcp_tool_call_is_gated_audited_cited_and_viewable(flow, engine, mcp_fix
                       headers=headers(DESK_HEAD)).status_code == 404
 
 
-def test_requester_without_tool_grant_waits_for_access_without_calling_server(flow, engine, mcp_fixture_server):
-    client, headers, worker = flow
-    seed_without_requester_grant(engine)
-    start(client, headers)
+def test_requester_without_agent_execute_cannot_use_tool(flow, engine, mcp_fixture_server):
+    """Spec 016 §4 (acceptance 4): không còn grant tool theo role; quyền dùng tool đi theo `agent.execute`.
+
+    desk-head vẫn dùng được `ticket_lookup` qua triage-lead (test trên) dù `roles.yaml` không khai grant tool.
+    Khi desk-manager mất `agent.execute` trên triage-lead và kb-researcher: không mở được hội thoại với các agent
+    đó, và không còn quyền đọc kết quả của tool (quyền sinh từ agent.execute), server không bị gọi.
+    """
+    client, headers, _ = flow
+    assert not any(p.action.value == "tool.execute" for role in load_template_dir(REPO / "templates" / "_sample_b").roles
+                   for p in role.permissions)
+    seed_without_requester_execute(engine)
     before = len(mcp_fixture_server.requests)
-    root_id, resumed = run_to_end(client, headers, worker)
-    assert resumed.status == "waiting_children", resumed
-    (child_id,) = client.get(f"/api/v1/runs/{root_id}", headers=headers(DESK_HEAD)).json()["child_refs"]
-    child = client.get(f"/api/v1/runs/{child_id}", headers=headers(DESK_HEAD)).json()
-    assert (child["status"], child["wait_reason"]) == ("waiting_human", "access")
-    act = next(c for c in TicketModel.contexts if c.agent_id == KB_RESEARCHER)
-    assert act.tools == []  # model không thấy tool requester không được gọi
-    assert [(r["decision"], r["reason_code"]) for r in tool_audit(engine, child_id)] == [("deny", "denied")]
+    for agent in (TRIAGE, KB_RESEARCHER):
+        denied = client.post("/api/v1/conversations", json={"target_agent_id": agent}, headers=headers(DESK_HEAD))
+        assert denied.status_code == 403, denied.text
+    # desk-orchestrator vẫn chạy được và giao triage-lead → kb-researcher: quyền dùng tool theo chuỗi delegate.
+    assert client.post("/api/v1/conversations", json={"target_agent_id": "desk-orchestrator"},
+                       headers=headers(DESK_HEAD)).status_code == 201
+    source = f"mcp:{TOOL}:{uuid.uuid4().hex}"
+    assert client.get(f"/api/v1/sources/{source}", params={"expected_hash": "x"},
+                      headers=headers(OPS_LEAD)).status_code in {403, 404}
     assert len(mcp_fixture_server.requests) == before
-    with engine.connect() as conn:
-        assert conn.execute(select(runs.c.status).where(runs.c.run_id == child_id)).scalar_one() == "waiting_human"

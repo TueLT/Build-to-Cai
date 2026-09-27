@@ -25,6 +25,7 @@ from template.loader import load_template_dir, template_digest
 from template.model import ToolManifest
 from template.policy import DERIVATION_VERSION, Member, build_template_policy
 from template.people import bind_people, load_people_file
+from tests.mcp_support import use_directory
 from tests.unit.test_template_loader import PEOPLE, TEMPLATES, copy_sample, edit, errors
 
 ORG, ORG_B = "org-sample", "org-sample-b"
@@ -55,7 +56,7 @@ def _admin_view(evaluator, user, org, resource_org=None):
 def test_admin_view_is_a_read_action_on_admin_resource():
     spec = ACTION_REGISTRY[Action.ADMIN_VIEW]
     assert (spec.resource_type, spec.kind) == (ResourceType.ADMIN, ActionKind.READ)
-    assert DERIVATION_VERSION == 7  # 7: graph hợp nhất (Spec 015)
+    assert DERIVATION_VERSION == 8  # 8: quyền dùng tool theo agent.execute (Spec 016)
 
 
 @pytest.mark.parametrize(("name", "org", "admin", "others"), [
@@ -98,7 +99,7 @@ def test_org_prefix_only_for_admin_view(tmp_path):
     directory = copy_sample(tmp_path, "_sample")
     edit(directory / "roles.yaml", lambda d: d["roles"][3]["permissions"].append(
         {"action": "agent.read", "resource": "org:org-sample"}))
-    assert "roles.yaml: roles[3].permissions[1].resource: action agent.read không áp dụng cho resource org:" in errors(directory)
+    assert "roles.yaml: roles[3].permissions[2].resource: action agent.read không áp dụng cho resource org:" in errors(directory)
 
 
 # --- Tracing (Spec 013 §4) ---
@@ -223,8 +224,8 @@ def test_probe_reachable_via_fixture_and_cached(mcp_fixture_server):
     assert probe.check(ORG_B, PARAMS).cached is False and len(calls) == 2
 
 
-def test_probe_statuses_for_egress_guard(monkeypatch, mcp_fixture_server):
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", "")
+def test_probe_statuses_for_egress_guard(monkeypatch, tmp_path, mcp_fixture_server):
+    use_directory(monkeypatch, tmp_path, {})
     result = ConnectorProbe().check(ORG_B, PARAMS)
     assert (result.reachability, result.error_code) == ("blocked", "not_allowed")
     monkeypatch.delenv("MCP_SERVICEDESK_URL")
@@ -232,7 +233,7 @@ def test_probe_statuses_for_egress_guard(monkeypatch, mcp_fixture_server):
     assert (result.reachability, result.error_code) == ("misconfigured", "config_error")
     # Môi trường không phải local/test: http bị chặn trước khi kết nối (egress guard của Spec 012).
     monkeypatch.setenv("MCP_SERVICEDESK_URL", mcp_fixture_server.url)
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", mcp_fixture_server.origin)
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url})
     production = ConnectorProbe(environment="production", lister=lambda *_: pytest.fail("không được kết nối"))
     blocked = production.check(ORG_B, PARAMS)
     assert (blocked.reachability, blocked.error_code) == ("blocked", "not_allowed")

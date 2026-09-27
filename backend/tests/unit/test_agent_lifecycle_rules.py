@@ -38,14 +38,14 @@ def test_only_manager_roles_get_agent_create_on_own_org(name, org, creator, othe
 
 
 @pytest.mark.parametrize(("resource", "expected"), [
-    ("self", "roles.yaml: roles[1].permissions[8].resource: action agent.create cần resource org:org-sample"),
-    ("agent:sample-orchestrator", "roles.yaml: roles[1].permissions[8].resource: action agent.create không áp dụng cho resource agent:"),
-    ("org:org-khac", "roles.yaml: roles[1].permissions[8].resource: org 'org-khac' không phải org của Template"),
+    ("self", "roles.yaml: roles[1].permissions[7].resource: action agent.create cần resource org:org-sample"),
+    ("agent:sample-orchestrator", "roles.yaml: roles[1].permissions[7].resource: action agent.create không áp dụng cho resource agent:"),
+    ("org:org-khac", "roles.yaml: roles[1].permissions[7].resource: org 'org-khac' không phải org của Template"),
 ])
 def test_agent_create_resource_is_validated(tmp_path, resource, expected):
     directory = copy_sample(tmp_path, "_sample")
-    # permissions[8] của ops-manager là `agent.create` trên org:org-sample.
-    edit(directory / "roles.yaml", lambda d: d["roles"][1]["permissions"][8].update(resource=resource))
+    # permissions[7] của ops-manager là `agent.create` trên org:org-sample.
+    edit(directory / "roles.yaml", lambda d: d["roles"][1]["permissions"][7].update(resource=resource))
     assert expected in errors(directory)
 
 

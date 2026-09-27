@@ -39,15 +39,16 @@ RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
     "agent": frozenset({ResourceType.AGENT, ResourceType.TASK}),
     "corpus": frozenset({ResourceType.KNOWLEDGE, ResourceType.SOURCE}),
     "role": frozenset({ResourceType.TASK, ResourceType.NOTIFICATION}),
-    # `source.read` trên nguồn của tool; `tool.execute` gọi tool connector (Spec 012 §5).
-    "tool": frozenset({ResourceType.SOURCE, ResourceType.TOOL}),
-    # `admin.view` trên org của chính Template (Spec 013 §1).
-    "org": frozenset({ResourceType.ADMIN, ResourceType.AGENT}),
+    # `source.read` trên nguồn của tool (đọc kết quả tool được trích, ví dụ người nhận task). Quyền **dùng**
+    # tool không khai theo role: sinh từ `agent.execute` trên agent bind tool (Spec 016 §4, Q9e).
+    "tool": frozenset({ResourceType.SOURCE}),
+    # `admin.view` (Spec 013 §1), `agent.create` (Spec 014), `connector.manage` (Spec 016) trên org của chính Template.
+    "org": frozenset({ResourceType.ADMIN, ResourceType.AGENT, ResourceType.CONNECTOR}),
 }
 
-# Action chỉ khai được trên `org:<org_id>` của chính Template (Spec 013 `admin.view`, Spec 014 `agent.create`);
-# ngược lại tiền tố `org:` chỉ nhận các action này.
-ORG_SCOPED_ACTIONS = frozenset({"admin.view", "agent.create"})
+# Action chỉ khai được trên `org:<org_id>` của chính Template (Spec 013 `admin.view`, Spec 014 `agent.create`,
+# Spec 016 `connector.manage`); ngược lại tiền tố `org:` chỉ nhận các action này.
+ORG_SCOPED_ACTIONS = frozenset({"admin.view", "agent.create", "connector.manage"})
 
 ROLES_FILE = "roles.yaml"
 CORPORA_FILE = "corpora.yaml"
@@ -220,6 +221,11 @@ def validate_template(
             ploc = field_path((*loc, "permissions", j, "resource"))
             resource_type = ACTION_REGISTRY[permission.action].resource_type
             org_scoped = permission.action.value in ORG_SCOPED_ACTIONS
+            if permission.action.value == "tool.execute":
+                # Spec 016 §4 (Q9e): quyền dùng tool = agent.execute trên agent bind tool; không cấp theo role.
+                issues.append(Issue(ROLES_FILE, ploc, "tool.execute không khai theo role: quyền dùng tool sinh từ "
+                                                      "agent.execute trên agent được bind tool đó"))
+                continue
             if permission.resource == "self":
                 if org_scoped:
                     issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} cần resource org:{template.org_id}"))

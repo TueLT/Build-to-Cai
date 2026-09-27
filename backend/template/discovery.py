@@ -9,6 +9,8 @@ tool không tồn tại là lỗi validate có đường dẫn trường; không
 Credential (`auth_ref`) chỉ dùng cho header HTTP của phiên discover, không vào manifest hay lỗi.
 """
 
+from typing import Any
+
 from pydantic import ValidationError
 
 from domain.canonical import content_digest
@@ -30,12 +32,17 @@ def discover_manifest(tool_id: str, params: McpParams, *, environment: str | Non
     remote = next((tool for tool in tools if tool.name == params.remote_tool), None)
     if remote is None:
         raise McpCallError("config_error", f"MCP server không có tool '{params.remote_tool}'", field="remote_tool")
-    schema = remote.input_schema
-    if not isinstance(schema, dict):
+    if not isinstance(remote.input_schema, dict):
         raise McpCallError("config_error", f"inputSchema của '{params.remote_tool}' không phải object",
                            field="remote_tool")
+    return manifest_from_tool(tool_id, target.origin, remote)
+
+
+def manifest_from_tool(tool_id: str, origin: str, remote: Any) -> ToolManifest:
+    """Manifest từ một tool của `tools/list` (tên, mô tả, inputSchema object, annotations)."""
+    schema = remote.input_schema
     return ToolManifest(
-        tool_id=tool_id, connector="mcp", server_origin=target.origin, remote_tool=remote.name,
+        tool_id=tool_id, connector="mcp", server_origin=origin, remote_tool=remote.name,
         description=remote.description or "", input_schema=schema, input_schema_digest=content_digest(schema),
         annotations=tool_annotations(remote),
     )

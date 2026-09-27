@@ -11,6 +11,16 @@ Ngày: 18/09/2026. Đây là ghi nhận các quyết định đã xác nhận tr
 - Approval chuyển về human trực tiếp giao task qua chuỗi giao việc. Chỉ escalate lên cấp trên khi human đó chủ động yêu cầu; chức vụ hoặc việc giao task không tự sinh quyền duyệt.
 - Khi thiếu quyền, agent tạm dừng phần công việc bị chặn và yêu cầu human xử lý. Approval không tự vượt quyền dữ liệu. Cơ chế cấp quyền bổ sung còn mở, chưa chọn quy trình riêng hay integration cấp quyền.
 
+## Bổ sung — quyền dùng tool theo agent (Spec 016, Q9e/Q9e'/Q9e'')
+
+Project Lead chốt trong trao đổi Spec 016 ([Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) §4); cài đặt ở [platform core §18](../implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016).
+
+- Tool gắn với agent. Quyền dùng tool của requester = có `agent.execute` trên agent của run (và chuỗi delegate dẫn tới agent gọi tool) + tool được bind cho agent gọi nó. Không khai grant tool theo role phía requester nữa.
+- Áp cho mọi tool: tool connector và built-in như `read_metrics`. Corpus giữ `readers` / `knowledge.retrieve` (ADR 010).
+- Nguyên tắc requester ∩ agent ∩ task không đổi: gate `tool.execute` vẫn chạy mỗi lần gọi (binding, quyền hiện hành, egress, drift, audit); phía requester giờ sinh từ `agent.execute`.
+- Tạo agent (Spec 014): người tạo chỉ gắn được tool mà mình đã `agent.execute` được trên ít nhất một agent đang có tool đó. Chỉ `connector.manage` (trên `org:<org_id>`) đưa tool mới vào org, và chỉ chọn trong danh mục connector của deployment.
+- Connector dùng một tài khoản chung của org (service account): nó thấy gì thì mọi người chạy được agent có tool đó thấy nấy; quyền cAI là cổng duy nhất. Chỉ share cho tài khoản đó dữ liệu dành cho agent, tách theo audience.
+
 ## Mặc định đã đồng ý — đầu vào cho policy sau này
 
 - Đọc/tìm kiếm dữ liệu đã có quyền, phân tích và tạo bản nháp: tự thực hiện.

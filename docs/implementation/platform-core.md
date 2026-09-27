@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) và graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17) và Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -70,15 +70,17 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 | Nguồn | Grant sinh ra |
 | --- | --- |
-| `roles.yaml` permission | Mở rộng thành grant cho từng principal giữ role. Resource `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID. |
+| `roles.yaml` permission | Mở rộng thành grant cho từng principal giữ role. Resource `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID. `tool:` chỉ nhận `source.read` (đọc kết quả tool được trích, ví dụ người nhận task); `tool.execute` theo role bị từ chối lúc validate (Spec 016). |
+| Quyền dùng tool (Spec 016 §4, §18) | Member có `agent.execute` trên agent A (từ `roles.yaml`) được dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>` (grant `agent_tool:<A>`). Không còn grant tool theo role phía requester. Corpus giữ `readers` (ADR 010). |
 | Owner rule (S2) | Mọi user member đọc/xử lý item của chính mình: conversation, request, notification, routine, approval mình duyệt, trạng thái effect của run mình khởi tạo, task giao cho mình hoặc do mình yêu cầu (`backend/governance/auth/owner.py`). |
 | `readers` của corpus | Member giữ role reader có `knowledge.retrieve` + `source.read` trên corpus. |
 | Binding của agent | Tool `read_metrics` → `source.read` trên `read_metrics`; tool connector (MCP, §14) → `tool.execute` + `source.read` trên `<tool_id>`; corpus được bind → `knowledge.retrieve` + `source.read`; agent có `delegates` kế thừa quyền đọc (và `tool.execute`, chỉ để scope con không bị chặn: gate `tool.execute` kiểm binding của chính agent trước quyền) của mọi delegate (bắc cầu). |
 | Effect agent bind | `task.create` + `notification.create` tới từng member giữ `recipient_role`. |
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; agent có `delegates` kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
 | Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
-| `roles.yaml` `agent.create` trên `org:<org_id>` | Tạo agent mới trong org (Spec 014, §17); chỉ org của chính Template. Tiền tố `org:` chỉ nhận `admin.view` và `agent.create`, và hai action này chỉ nhận `org:<org_id>`. |
-| `roles.yaml` `admin.view` trên `org:<org_id>` | Xem dashboard quản trị chỉ đọc của org (Spec 013, §15); chỉ org của chính Template, không cấp quyền đọc nội dung. `DERIVATION_VERSION` 6; 7 khi kế thừa theo `delegates` thay cho vai coordinator (Spec 015). |
+| `roles.yaml` `agent.create` trên `org:<org_id>` | Tạo agent mới trong org (Spec 014, §17); chỉ org của chính Template. Tiền tố `org:` chỉ nhận `admin.view`, `agent.create` và `connector.manage`, và các action này chỉ nhận `org:<org_id>`. |
+| `roles.yaml` `connector.manage` trên `org:<org_id>` | Bật/tắt connector trong danh mục của deployment (Spec 016, §18); Template mẫu cấp cho `org-admin`. Không cấp quyền dùng tool hay đọc kết quả tool. |
+| `roles.yaml` `admin.view` trên `org:<org_id>` | Xem dashboard quản trị chỉ đọc của org (Spec 013, §15); chỉ org của chính Template, không cấp quyền đọc nội dung. `DERIVATION_VERSION` 6; 7 khi kế thừa theo `delegates` thay cho vai coordinator (Spec 015); 8 khi quyền dùng tool sinh từ `agent.execute` và thêm `connector.manage` (Spec 016). |
 
 `policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions). Approval rule `assign_to_role` của Template sinh approval rule `task.create` theo member (`DERIVATION_VERSION` 4, §12); cách evaluator/`authorize` xử lý approval rule xem §10.
 
@@ -115,6 +117,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 npm run db:up
 npm run db:migrate              # head 0021
 npm run template:seed-samples   # org-sample + org-sample-b
+npm run mcp:google -- --fake    # tùy chọn: MCP server Google dữ liệu tổng hợp (§18), cổng 8766
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
 npm run dev:worker              # terminal 2
@@ -152,9 +155,12 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_TRACING_ENABLED` | `false` | Chỗ nối LangSmith (Spec 013, §15): `false` không gửi gì ra ngoài và ép tắt tracing tự động của LangSmith; `true` chưa hỗ trợ (API/worker từ chối khởi động) |
 | `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `run_id`); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15) |
 | `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 20 / 12000 | History đưa vào context |
+| `CAI_MCP_DIRECTORY_FILE` | — (không đặt = không MCP server nào được phép) | Danh mục connector MCP của deployment (Spec 016, §18): allowlist server và danh sách trang Kết nối; đường dẫn tương đối tính từ gốc repo. Local: `configs/environments/local/mcp-directory.yaml` |
+| `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` | 20 / 1000000 / 8000 | Egress guard và trần kết quả tool MCP (§14) |
+| `CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE` | — | Biến của **server** `npm run mcp:google` (§18), không phải của API/worker: file key service account ngoài repo / chế độ dữ liệu tổng hợp |
 | `CAI_GOOGLE_CLIENT_ID`, `CAI_GOOGLE_CLIENT_SECRET`, `CAI_GOOGLE_INGESTION_REFRESH_TOKEN` | — | Chỉ khi Template bind `google_drive`/`google_sheets`; thư mục/sheet là biến `env:NAME` do Template khai ([runbook](../guides/google-workspace-setup.md)) |
 
-Đã bỏ: `CAI_SOURCE_PROVIDER`, `CAI_POLICY_DIR`, `CAI_GOOGLE_DRIVE_FOLDER_ID`, `CAI_GOOGLE_SHEET_ID`, `CAI_GOOGLE_SHEET_RANGE`, `CAI_GOOGLE_RAG_MIN_SIMILARITY`.
+Đã bỏ: `CAI_MCP_ALLOWED_SERVERS` (thay bằng danh mục `CAI_MCP_DIRECTORY_FILE`, Spec 016), `CAI_SOURCE_PROVIDER`, `CAI_POLICY_DIR`, `CAI_GOOGLE_DRIVE_FOLDER_ID`, `CAI_GOOGLE_SHEET_ID`, `CAI_GOOGLE_SHEET_RANGE`, `CAI_GOOGLE_RAG_MIN_SIMILARITY`.
 
 ## 9. Giới hạn đã biết
 
@@ -165,7 +171,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
-- Tool: hai built-in (`read_metrics`, `retrieve_evidence`) và tool connector `mcp` chỉ đọc (§14, Spec 012); chưa có tool ghi, OpenAPI, OAuth/OBO. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
+- Tool: hai built-in (`read_metrics`, `retrieve_evidence`) và tool connector `mcp` chỉ đọc (§14, Spec 012), gồm Google Drive/Sheets qua MCP server trong repo (§18, Spec 016); chưa có tool ghi, OpenAPI, OAuth/OBO. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
 - Credential Google một bộ cho mỗi deployment (O2); chưa có sync incremental, hybrid search/rerank, kiểm ACL nguồn.
 - Human task không tự timeout; khi run cha dừng chỉ task do chính run đó giao bị hủy.
 - Contract còn giữ enum `SourceProvider.sharepoint` và `SharePointLocator` (không còn adapter); dọn khi FE nối lại contract.
@@ -271,7 +277,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 
 - `tools.yaml` khai tool ID ngoài built-in với `connector: mcp` và `params`: `server_ref` (`env:NAME`, URL server), `remote_tool` (tên tool phía server), `auth_ref` (tùy chọn, `env:NAME`, bearer token), `risk_tier` (`R` hoặc `RX`; W/X bị từ chối). Tham số mô tả ở `McpParams` (`backend/template/connectors.py`, usage `tool`). Tool connector bind cho agent bất kỳ (D12 sửa theo Spec 015, kể cả agent có `delegates`); agent liệt kê trong `tools` như built-in. Không wildcard.
 - **Discover lúc seed/validate** (`backend/template/discovery.py`, gọi từ `load_template_dir`): resolve URL từ env, kiểm allowlist/HTTPS/địa chỉ nội bộ, `initialize` + `tools/list`, lấy manifest của đúng `remote_tool`. Manifest (`ToolManifest`: `server_origin` đã resolve, tên, mô tả, `input_schema` + digest, annotations) nằm trong `Template.tool_manifests` của nội dung version, tính vào digest; không nằm trong file nào (khai tay trong `tools.yaml` bị từ chối, export không ghi, load lại discover lại). Template không có tool connector giữ nguyên digest như trước (không ghi `tool_manifests` rỗng).
-- Validate (`_manifest_issues` trong `backend/template/validate.py`, áp cả Template đọc từ DB hoặc sửa qua editor): mỗi binding `mcp` có đúng một manifest khớp `remote_tool`; `inputSchema` phải nằm trong tập con JSON Schema của `domain.payload_schema` (object phẳng, scalar; ngoài tập con là schema không hợp lệ) và khớp digest; server tự khai `destructiveHint: true` → từ chối bind (phòng thủ). `readOnlyHint` không cấp gì. Lỗi có đường dẫn trường, ví dụ `tools.yaml: tools[1].params.server_ref: origin … không nằm trong CAI_MCP_ALLOWED_SERVERS`, `tools[1].params.remote_tool: MCP server không có tool 'x'`, `tools[1].params.risk_tier: server khai destructiveHint: true …`.
+- Validate (`_manifest_issues` trong `backend/template/validate.py`, áp cả Template đọc từ DB hoặc sửa qua editor): mỗi binding `mcp` có đúng một manifest khớp `remote_tool`; `inputSchema` phải nằm trong tập con JSON Schema của `domain.payload_schema` (object phẳng, scalar; ngoài tập con là schema không hợp lệ) và khớp digest; server tự khai `destructiveHint: true` → từ chối bind (phòng thủ). `readOnlyHint` không cấp gì. Lỗi có đường dẫn trường, ví dụ `tools.yaml: tools[1].params.server_ref: origin … không nằm trong danh mục connector (CAI_MCP_DIRECTORY_FILE)`, `tools[1].params.remote_tool: MCP server không có tool 'x'`, `tools[1].params.risk_tier: server khai destructiveHint: true …`.
 - `npm run template:validate -- <dir>` validate (kể cả discover) mà không ghi DB. Seed cần server truy cập được.
 
 ### Gate `tool.execute` lúc chạy
@@ -281,9 +287,9 @@ Model thấy tool connector được bind **và** quyền hiện hành cho gọi
 | Bước | Kiểm | Khi không qua |
 | --- | --- | --- |
 | 1. Binding + args | tool được bind cho agent trong Template version run đã pin; `args` đúng `input_schema` đã pin | `status: error`, `invalid_args`/`tool_not_bound`; không gọi server |
-| 2. Quyền | `tool.execute` trên `tool:<tool_id>` = requester ∩ agent ∩ scope (fail closed), và `source.read` trên `<tool_id>` để kết quả được vào context (kiểm access trước context) | `status: denied` → run `waiting_human` `access` (cơ chế hiện có); kết quả không vào checkpoint |
+| 2. Quyền | `tool.execute` trên `tool:<tool_id>` = requester ∩ agent ∩ scope (fail closed; phía requester sinh từ `agent.execute`, Spec 016 §18), và `source.read` trên `<tool_id>` để kết quả được vào context (kiểm access trước context) | `status: denied` → run `waiting_human` `access` (cơ chế hiện có); kết quả không vào checkpoint |
 | 3. Drift | lần gọi đầu mỗi run (`tool_manifest_verified` trong state): origin hiện hành bằng origin đã pin; `tools/list` còn tool, digest `inputSchema` khớp, không `destructiveHint` | run `failed` với `tool_drift`; không gọi |
-| 4. Egress | URL chỉ từ env của binding (không userinfo/query), allowlist `CAI_MCP_ALLOWED_SERVERS`, HTTPS (http chỉ localhost ở `CAI_ENV=local` hoặc `test`), resolve host rồi chặn private/loopback/link-local/reserved (trừ local/test), mọi request cùng origin (không theo redirect sang host khác), timeout `CAI_MCP_TIMEOUT_SECONDS`, trần byte `CAI_MCP_MAX_RESPONSE_BYTES` | `status: error` (`not_allowed`, `egress_blocked`, `timeout`, `response_too_large`…) |
+| 4. Egress | URL chỉ từ env hoặc mục danh mục của binding (`server_ref: env:NAME` hoặc `directory:<id>`; không userinfo/query), allowlist = danh mục connector (`CAI_MCP_DIRECTORY_FILE`, Spec 016), HTTPS (http chỉ localhost ở `CAI_ENV=local` hoặc `test`), resolve host rồi chặn private/loopback/link-local/reserved (trừ local/test), mọi request cùng origin (không theo redirect sang host khác), timeout `CAI_MCP_TIMEOUT_SECONDS`, trần byte `CAI_MCP_MAX_RESPONSE_BYTES` | `status: error` (`not_allowed`, `egress_blocked`, `timeout`, `response_too_large`…) |
 | 5. Credential | `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header `Authorization` | `credential_missing`; token không vào prompt, log, audit, lỗi, manifest |
 | 6. Kết quả | văn bản (không tin cậy, P-A4) cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`; nội dung không phải văn bản bị bỏ (ghi limitation) | `isError` của server → `tool_error` |
 | 7. Lỗi | server không phản hồi hoặc lỗi giao thức | `status: error` có cấu trúc (`unavailable`, `protocol_error`), run không chết |
@@ -294,7 +300,7 @@ Kết quả là `ToolCallResult` trong `tool_results` của run, `ChildResult` v
 
 ### Policy và audit
 
-- `Action.TOOL_EXECUTE` (`tool.execute`, kind `execution`, không bind digest) trên `ResourceType.TOOL`; tiền tố `tool:` trong `roles.yaml` nhận `source` và `tool`; `tool.execute` ủy quyền được trong execution scope; `DERIVATION_VERSION` 5. Requester cần khai trong `roles.yaml` cả `tool.execute` (gọi) và `source.read` (đọc kết quả) trên `tool:<id>`; agent có cả hai từ binding.
+- `Action.TOOL_EXECUTE` (`tool.execute`, kind `execution`, không bind digest) trên `ResourceType.TOOL`; `tool.execute` ủy quyền được trong execution scope; `DERIVATION_VERSION` 5. Agent có `tool.execute` + `source.read` từ binding. Từ Spec 016 (§18) requester không khai grant tool trong `roles.yaml` nữa: quyền sinh từ `agent.execute` trên agent bind tool; tiền tố `tool:` trong `roles.yaml` chỉ còn nhận `source.read` (đọc kết quả được trích).
 - Audit `tool_call` (`PgToolCallAudit`; migration **0019** thêm cột `call_id`, `connector`, `target_origin`, `duration_ms` vào `audit_events`): mỗi lần qua gate một dòng, kể cả bị từ chối; actor là requester, kèm agent, run, `resource_id` = tool, `payload_digest` = digest args, `decision` allow/deny, `reason_code` = kết quả (`ok`, `denied`, `tool_drift`, mã lỗi), origin server, thời lượng. Không ghi args thô, nội dung trả về hay credential. Lỗi ghi audit raise (kết quả không đi tiếp). Kiểm quyền vẫn ghi `authorization:tool.execute` như mọi action.
 
 ### FE
@@ -304,7 +310,7 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 ### Fixture, mẫu và test
 
 - Fixture MCP server tất định `tools/mcp_fixture/servicedesk_server.py` (Streamable HTTP stateless, JSON response, chỉ loopback): `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (`destructiveHint: true`), `slow_lookup` và `bulk_export` (test timeout và trần), route `/redirect-mcp` (redirect sang host khác). pytest chạy fixture một lần cho cả phiên (`backend/tests/conftest.py`); E2E chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chạy tay: [development](../development.md#fixture-mcp-server-spec-012).
-- `_sample_b`: `ticket_lookup` → `lookup_ticket`, tier R, bind cho `kb-researcher`; `desk-manager` có `tool.execute` + `source.read` trên `tool:ticket_lookup`.
+- `_sample_b`: `ticket_lookup` → `lookup_ticket`, tier R, bind cho `kb-researcher`; `desk-manager` dùng được qua `agent.execute` trên `desk-orchestrator`/`triage-lead`/`kb-researcher` (Spec 016), không khai grant tool.
 - Test: `tests/unit/test_mcp_connector.py` (seed/validate và từ chối có đường dẫn trường, policy, gate: quyền, args, drift schema/origin, server down, timeout, trần byte, cắt output, địa chỉ nội bộ, redirect, credential; graph và model scripted), `tests/integration/test_mcp_tool_flow.py` (runner + HTTP + PostgreSQL: audit, citation, source viewer, requester thiếu grant chờ quyền và server không bị gọi), E2E `tests/e2e/mcp-tool.spec.ts`.
 
 ### Giới hạn M1
@@ -333,7 +339,7 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 | `/admin/runs` | Run: trạng thái, wait reason, agent, người khởi tạo, run cha, request, mã lỗi (`failure.code`, không message), `trace_id`, `trace_url`. Lọc `status`, `agent_id`, `since`/`until` (lúc tạo) | runs |
 | `/admin/requests` | Hàng đợi: trạng thái, lease (`lease_expires_at`), `attempts`, `next_attempt_at`, `failure_code` (dead letter). Lọc `status`, `agent_id` (agent đích), thời gian | turn_requests |
 | `/admin/approvals` | Proposal theo revision: `kind` (effect / assignment / step), trạng thái + `state` (`expired` = pending quá hạn), người duyệt, hạn, decision (người, lựa chọn, thời điểm; không comment). Lọc `kind`, `state`, thời gian | proposals, decisions |
-| `/admin/connectors` | MCP server theo binding của Template version hiện hành (origin đã resolve, tên biến `env:`, có trong `CAI_MCP_ALLOWED_SERVERS` không, truy cập được không + mã lỗi + thời lượng); origin trong allowlist mà không binding nào dùng liệt kê `not_checked`. Tool: risk tier, remote tool, digest `inputSchema` đã pin, drift, agent đang bind. 50 lời gọi gần nhất từ audit `tool_call` | Template version hiện hành, env, audit_events |
+| `/admin/connectors` | MCP server theo binding của Template version hiện hành (origin đã resolve, `server_ref`, có trong danh mục connector (`CAI_MCP_DIRECTORY_FILE`) không, truy cập được không + mã lỗi + thời lượng); origin trong allowlist mà không binding nào dùng liệt kê `not_checked`. Tool: risk tier, remote tool, digest `inputSchema` đã pin, drift, agent đang bind. 50 lời gọi gần nhất từ audit `tool_call` | Template version hiện hành, env, audit_events |
 | `/admin/audit` | Tìm audit theo `action` (tên event đầy đủ, hoặc phần sau `:` — `admin.view` khớp `authorization:admin.view`), `actor_id`, `decision` (allow/deny), thời gian | audit_events |
 | `/admin/template-versions` | Version: số, template_id, digest, người tạo, lúc tạo, hiện hành | template_versions |
 | `/admin/template-versions/diff?from_version=&to_version=` | Diff hai version theo file (layout như export: `template.yaml`, `roles.yaml`, `agents/<id>.yaml`, `skills/<id>.md`, file `fixtures/`/`eval/` so bằng hash, `(tool_manifests)`) và trường; phần tử list định danh theo ID (`roles[reviewer].permissions[0]`). **Chỉ đường dẫn + loại thay đổi (added/removed/changed), không giá trị** (instructions/fixture là nội dung cần `agent.read`/`source.read`). Version không có trong org → 404 | template_versions |
@@ -434,7 +440,7 @@ API/SSE không thêm route hay event. Trường `delegation_role` bị bỏ kh�
 
 ### Tạo agent (không tăng quyền)
 
-- Người tạo chỉ gắn được thứ mình có; thiếu → 403 với lý do trong message: `supervisor_role_not_held:<role>`, `tool_not_held:<tool>` (`source.read` với `read_metrics`, `tool.execute` với tool connector; `retrieve_evidence` chỉ khi gắn kèm ít nhất một corpus `indexed` người tạo có `knowledge.retrieve`), `corpus_not_held:<corpus>` (`knowledge.retrieve`), `delegate_not_held:<agent>` (`agent.execute`), `effect_not_held:<effect>` (`task.create` + `notification.create` tới **mọi** member đang giữ role nhận, và role có ít nhất một member; approval rule như `assign_to_role` không tính là thiếu quyền vì vẫn áp khi giao việc thật), `parent_not_configurable:<agent>` (`reports_to` cần `agent.configure` trên cha). ID không có trong Template để validator báo 422.
+- Người tạo chỉ gắn được thứ mình có; thiếu → 403 với lý do trong message: `supervisor_role_not_held:<role>`, `tool_not_held:<tool>` (Spec 016 Q9e'': người tạo có `agent.execute` trên ít nhất một agent đang bật có tool đó trong `tools`, áp cho `read_metrics` và tool connector; tool chưa agent nào có — ví dụ vừa bật ở trang Kết nối — chỉ gắn được qua editor agent; `retrieve_evidence` chỉ khi gắn kèm ít nhất một corpus `indexed` người tạo có `knowledge.retrieve`), `corpus_not_held:<corpus>` (`knowledge.retrieve`), `delegate_not_held:<agent>` (`agent.execute`), `effect_not_held:<effect>` (`task.create` + `notification.create` tới **mọi** member đang giữ role nhận, và role có ít nhất một member; approval rule như `assign_to_role` không tính là thiếu quyền vì vẫn áp khi giao việc thật), `parent_not_configurable:<agent>` (`reports_to` cần `agent.configure` trên cha). ID không có trong Template để validator báo 422.
 - Version mới: agent mới (principal agent `active`, profile với người giám sát = người tạo, `reports_to` như body), `agent.execute` trên agent mới thêm vào `supervisor_role` (ngoại lệ có chủ ý của Q3a), `reports_to` = X thì agent mới được thêm vào `delegates` của X. Member/role giữ như version gốc. Audit `agent.created`.
 
 ### Tắt / bật
@@ -455,3 +461,59 @@ Màn Tác tử: nút "Tạo agent" chỉ khi `creation-options` trả 200; form 
 - Agent tạo qua platform chỉ nằm trong DB (Template version); seed lại từ thư mục bằng `--force-new-version` sẽ bỏ agent đó (principal bị `disabled`), như mọi sửa đổi qua config editor. Muốn giữ thì export trước.
 - Kiểm quyền để dựng options/kiểm leo quyền ghi một dòng audit `authorization:*` cho mỗi mục được xét.
 - Chưa có xóa agent, sửa role/người/effect/corpus/tool binding của Template qua UI.
+
+## 18. Google Drive/Sheets qua MCP và danh mục connector (Spec 016)
+
+[Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md), Project Lead chốt Q1–Q9f. Agent đọc Drive/Sheets lúc chạy (chiến lược `live`) qua connector `mcp` sẵn có, không sửa core; admin org bật/tắt connector trong danh mục của deployment. Chỉ ở `local`/`test`/`demo` (`production` → 403 `demo_configuration_only`). Hướng dẫn service account: [google-drive-mcp-setup](../guides/google-drive-mcp-setup.md).
+
+### MCP server Google (`tools/mcp_google/`)
+
+- `server.py`: MCP SDK như fixture (Streamable HTTP stateless, JSON response), chỉ loopback, cổng mặc định 8766 (`npm run mcp:google`). Không import backend cAI; `google_backend.py` gọi Drive v3/Sheets v4 bằng `urllib`, ký JWT service account bằng `pyjwt[crypto]` (có sẵn qua dependency của MCP SDK, không thêm dependency).
+- Credential: `CAI_GOOGLE_SA_KEY_FILE` (file key ngoài repo) là env của **server**; script không đọc `.env` của cAI, key không đi qua API/worker. Scope `drive.readonly` + `spreadsheets.readonly`.
+- Tool chỉ đọc (`readOnlyHint: true`), `inputSchema` phẳng không `default` (tập con `payload_schema`): `drive_search(query, max_results ≤ 25)`, `drive_read(file_id)` (Docs → text, Sheets → giá trị ≤ 10 sheet, `text/*` → nội dung; loại khác → `isError` `{"error": {"code": "unsupported_file_type"}}`), `sheets_read(spreadsheet_id, range)`. Lỗi khác: `not_found` (không thấy hoặc chưa share), `invalid_argument`, `google_error`.
+- Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets `gsheets:<id>@<modified_time>#<range>`); trần 6000 ký tự, 500 ô, 25 file (hằng số), vượt thì cắt và `truncated: true`. cAI vẫn coi kết quả là dữ liệu không tin cậy và cắt thêm theo `CAI_MCP_MAX_OUTPUT_CHARS` (§14).
+- Chế độ fake (`--fake` hoặc `CAI_GOOGLE_MCP_FAKE=1`): dữ liệu tổng hợp `tools/mcp_google/fixtures/drive.json`, dùng cho pytest (thread cổng trống), E2E (`CAI_E2E_GOOGLE_PORT`, mặc định 8766) và dev không có key. Test/E2E không gọi Google.
+- `npm run dev:all` chạy thêm `mcp:google` khi shell có `CAI_GOOGLE_SA_KEY_FILE` hoặc `CAI_GOOGLE_MCP_FAKE=1`; thiếu cả hai thì bỏ qua kèm cảnh báo; `--no-google` bỏ hẳn.
+
+### Danh mục connector (`backend/integrations/mcp_directory.py`)
+
+- File YAML theo môi trường, đường dẫn `CAI_MCP_DIRECTORY_FILE` (tương đối tính từ gốc repo; đọc lại khi file đổi). Mỗi mục: `connector_id` (`^[a-z][a-z0-9-]{0,62}$`, duy nhất), `name`, `description`, `url` (http(s), không userinfo/query/fragment), `auth_ref` tùy chọn (`env:NAME`, bearer token), `risk_tier` (`R`/`RX`, mặc định `RX`, ghi vào binding khi bật). Field lạ bị từ chối. Local: `configs/environments/local/mcp-directory.yaml` (servicedesk 8765, google-workspace 8766).
+- Danh mục **thay `CAI_MCP_ALLOWED_SERVERS`**: origin được phép = origin các mục; không đặt biến = không server nào được phép. Egress guard của Spec 012 giữ nguyên.
+- `McpParams.server_ref` nhận thêm `directory:<connector_id>` (URL lấy từ danh mục lúc discover/gọi; mục không có → `not_allowed`). Binding `env:NAME` cũ vẫn chạy nếu origin nằm trong danh mục.
+
+### Bật / tắt (`backend/api/connectors.py`, service `backend/task_services/connectors.py`)
+
+Quyền: `Action.CONNECTOR_MANAGE` (`connector.manage`, kind `effect`, `ResourceType.CONNECTOR`, `resource_id` = org ID), khai `{action: connector.manage, resource: org:<org_id>}`; Template mẫu cấp cho `org-admin`. Mọi route gọi `PlatformServices.authorize` trước khi tra danh mục (route-coverage: 403 cho member không role).
+
+| Route | Nội dung |
+| --- | --- |
+| `GET /connectors` | Danh mục + trạng thái cho org: `enabled` (có binding thuộc mục trong Template hiện hành), tool đã bật + agent đang bind, `reachability` (kiểm `initialize` + `tools/list` qua egress guard, cache 30 giây như §15), `origin` (không URL đầy đủ, không credential). FE dùng 200/403 để hiện/ẩn mục "Kết nối" |
+| `GET /connectors/{id}/tools` | Xem trước: `initialize` + `tools/list` (không gọi tool); mỗi tool: `tool_id` sẽ dùng (tên server viết thường, ký tự khác `[a-z0-9_]` → `_`), `bindable` + `reason` (`destructive_hint`, `unsupported_schema`, `tool_id_invalid`, `tool_id_conflict`), `manifest_digest` của danh sách. Mục không có trong danh mục → 404; lỗi kết nối → 503 `connector_unreachable`, bị chặn → 422 `connector_not_allowed` |
+| `POST /connectors/{id}/enable` | `EnableConnectorCommand` (`expected_template_version`, `manifest_digest`, `tools` = tên tool phía server) → discover lại; digest khác bản đã xem → 409; connector đã bật → 409; tool không có/không bind được → 422. Template version mới: binding `mcp` (`server_ref: directory:<id>`, `remote_tool`, `risk_tier` của mục, `auth_ref` nếu mục khai) + manifest đã pin (tính vào digest); validator Template áp nguyên; audit `connector.enabled` (`resource_type = connector`, `target_origin`) |
+| `POST /connectors/{id}/disable` | `DisableConnectorCommand` (`expected_template_version`) → Template version mới gỡ binding + manifest thuộc connector và gỡ các tool đó khỏi mọi agent (`removed_from_agents`); chưa bật → 409; skill/evidence rule còn cần tool → 422 từ validator (không tự sửa); audit `connector.disabled` |
+
+Binding thuộc một mục khi `server_ref = directory:<id>` hoặc (binding `env:`) manifest đã pin có origin trùng origin của mục — nên `ticket_lookup` viết tay của `_sample_b` hiện là "đã kết nối" với mục `servicedesk` và ngắt được. Idempotency-Key bắt buộc (bảng `idempotency_keys`, operation `connector.enable`/`connector.disable`): cùng key + payload trả lại kết quả cũ, khác payload → 409. Bật một lần là bền (Template version trong DB), còn hiệu lực qua khởi động lại API/worker. Run đang chạy giữ Template version đã pin, nhưng quyền không pin theo run (§3): sau khi tắt, tool không còn binding hiện hành nên model của run đó không thấy tool nữa và run vẫn kết thúc bình thường.
+
+Gắn tool vào agent: editor agent hiện có (`tool_options` liệt kê mọi tool của `tools.yaml`) hoặc form tạo agent (Spec 014, chỉ tool người tạo đã dùng được qua một agent đang bật — Q9e'').
+
+### Quyền dùng tool (Q9e, Q9e')
+
+- Bỏ grant tool theo role phía requester: requester dùng được tool T trong run khi có `agent.execute` trên agent của run gốc và T bind cho agent gọi nó trong chuỗi delegate (grant `agent_tool:<agent>` sinh từ `agent.execute`, §3). Gate `tool.execute` vẫn chạy mỗi lần gọi: binding của chính agent, requester ∩ agent ∩ scope, egress, drift, audit `tool_call` (§14). Áp cho mọi tool, kể cả `read_metrics`; corpus giữ `readers` / `knowledge.retrieve`.
+- `roles.yaml` khai `tool.execute` → lỗi validate; `source.read` trên `tool:<id>` vẫn khai được để đọc kết quả được trích (Template mẫu giữ cho `reviewer` của `_sample`, người nhận task có số liệu `read_metrics`). `_sample`/`_sample_b` bỏ grant tool của `ops-manager`/`desk-manager`.
+- Hệ quả cần biết: người giám sát gắn tool cho agent qua editor là cho mọi người chạy được agent đó (hoặc agent giao việc cho nó) dùng tool; service account Google thấy gì thì những người đó thấy nấy.
+
+### FE
+
+Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `GET /connectors` trả 200; thẻ mỗi mục (tên, mô tả, origin, rủi ro, đã kết nối/chưa, truy cập được/không/bị chặn, tool + agent đang bind), nút **Kết nối** (hộp thoại xem trước tool, tool không bind được bị khóa kèm lý do, bỏ chọn được) và **Ngắt kết nối** (xác nhận). Cảnh báo tài khoản chung của org. i18n vi/en (`connections.*`, `nav.connections`).
+
+### Test
+
+`tests/unit/test_mcp_google.py` (fake qua MCP + egress guard của cAI: đúng ba tool chỉ đọc, source ID, trần/`truncated`, `unsupported_file_type`, `not_found`, `invalid_argument`; backend Google thật với HTTP giả: JWT RS256 đúng scope chỉ đọc, cache token, escape query, map lỗi — không gọi mạng), `tests/unit/test_connector_directory.py` (danh mục, `directory:` ref, `connector.manage` chỉ `org-admin`, quyền dùng tool theo `agent.execute`, mẫu không còn grant tool), `tests/integration/test_connectors.py` (403 người không có quyền, 404 ngoài danh mục, xem trước, bật → version + binding + digest + audit + idempotency + 409, bền sau khi dựng lại app, gắn tool qua editor → chat → citation + source viewer, người không có `agent.execute` bị chặn, server tắt → lỗi có cấu trúc + trang báo không truy cập được, tắt → gỡ binding và tool khỏi agent, run đang chạy xong, `production`), `tests/integration/test_agent_lifecycle.py` (Q9e''), `ConnectionsView.test.tsx`, E2E `tests/e2e/connections.spec.ts`.
+
+### Giới hạn
+
+- Chưa thử với Google thật (acceptance 10 là bước thủ công, xem hướng dẫn). Không có tool ghi, OAuth theo người dùng, domain-wide delegation; không đọc PDF/ảnh/Office nhị phân.
+- MCP server Google không yêu cầu xác thực từ client (chỉ lắng nghe loopback): process khác trên cùng máy gọi được nó. Triển khai ngoài máy dev cần đặt sau HTTPS + `auth_ref` (danh mục đã hỗ trợ `auth_ref`, server chưa kiểm token).
+- Citation: kết quả tool do chính run gốc gọi không vào `source_refs` của message (như §14, evidence chỉ đi theo lineage kết quả con); luồng mẫu và E2E cho agent con gọi tool, agent cha cite.
+- Bật chọn tool một lần; muốn thêm/bớt tool của connector đang bật thì ngắt rồi bật lại. Trạng thái "truy cập được" cache 30 giây.
+- Tool ID lấy theo tên tool phía server; trùng tool đã có trong Template thì không bind được (`tool_id_conflict`), chưa có tiền tố theo connector.

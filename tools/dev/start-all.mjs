@@ -3,12 +3,16 @@
 // Khởi động theo thứ tự các script có sẵn trong package.json:
 //   1. `mcp:fixture` (cổng 8765): fixture MCP server; `_sample_b` bind tool MCP nên API/worker cần nó.
 //      Bỏ qua bằng `--no-mcp` khi không dùng Template có tool MCP.
-//   2. `dev:api` (cổng 8000), chờ cổng mở.
-//   3. `dev:worker`.
-//   4. `dev:web` (cổng 5173).
-// Log của từng tiến trình được gắn tiền tố [mcp]/[api]/[worker]/[web]. Ctrl+C hoặc một tiến trình dừng
+//   2. `mcp:google` (cổng 8766): MCP server Google Drive/Sheets (Spec 016). Cần `CAI_GOOGLE_SA_KEY_FILE`
+//      (key service account) hoặc `CAI_GOOGLE_MCP_FAKE=1` (dữ liệu tổng hợp) trong môi trường của shell; thiếu
+//      cả hai thì tự bỏ qua kèm cảnh báo. Bỏ qua hẳn bằng `--no-google`. Hai biến này không đọc từ `.env`
+//      để key service account không đi qua cAI.
+//   3. `dev:api` (cổng 8000), chờ cổng mở.
+//   4. `dev:worker`.
+//   5. `dev:web` (cổng 5173).
+// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[api]/[worker]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
-// Cấu hình vẫn đọc từ `.env` như khi chạy từng script riêng.
+// Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 import { spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -17,10 +21,18 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWindows = process.platform === 'win32';
 const withMcp = !process.argv.includes('--no-mcp');
+const googleFake = ['1', 'true'].includes((process.env.CAI_GOOGLE_MCP_FAKE ?? '').trim().toLowerCase());
+const googleKey = (process.env.CAI_GOOGLE_SA_KEY_FILE ?? '').trim() !== '';
+const withGoogle = !process.argv.includes('--no-google') && (googleFake || googleKey);
+if (!process.argv.includes('--no-google') && !withGoogle) {
+  console.warn('[dev] bỏ qua mcp:google: chưa đặt CAI_GOOGLE_SA_KEY_FILE hoặc CAI_GOOGLE_MCP_FAKE=1 trong shell '
+    + '(xem docs/guides/google-drive-mcp-setup.md); trang Kết nối sẽ báo Google không truy cập được.');
+}
 
-const COLORS = { mcp: 35, api: 36, worker: 33, web: 32 };
+const COLORS = { mcp: 35, google: 34, api: 36, worker: 33, web: 32 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
+  ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766 }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   { name: 'worker', script: 'dev:worker' },
   { name: 'web', script: 'dev:web', port: 5173 },

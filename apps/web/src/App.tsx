@@ -30,6 +30,7 @@ import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
+import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
 import { Inspector } from './components/workspace/Inspector';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
@@ -42,7 +43,7 @@ function toApiError(cause: unknown): ApiError {
 const INSPECTOR_SLIDE_MS = 220;
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'connections'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
@@ -62,6 +63,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/members')) return 'members';
   if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/connections')) return 'connections';
   return 'workspace';
 }
 
@@ -169,6 +171,8 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
+  // Mục "Kết nối" chỉ hiện khi có connector.manage (Spec 016 §5): thử GET /connectors, 403 thì ẩn.
+  const canManageConnections = useConnectionsAccess(devUser);
 
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
@@ -374,6 +378,7 @@ function WorkspaceApp({
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
+        showConnections={canManageConnections}
       />
 
       <div className="app-body">
@@ -506,6 +511,8 @@ function WorkspaceApp({
               />
 
               <Route path="/admin" element={<AdminView devUser={devUser} />} />
+
+              <Route path="/connections" element={<ConnectionsView devUser={devUser} />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

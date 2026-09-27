@@ -8,7 +8,10 @@ version đã pin. Skill chọn trong catalog `skills/` của Template, kiểm b�
 `TemplateNotConfigured` (API 409). Bảng
 `agent_config_bundles` của editor cũ không còn được đọc/ghi.
 
-Không dùng quyền sửa config để cấp agent.execute/source/tool grant. Scope exception này chỉ
+Không dùng quyền sửa config để cấp agent.execute/source/tool grant cho role. Lưu ý Spec 016 §4: quyền dùng
+tool sinh từ `agent.execute` trên agent bind tool, nên gắn thêm tool (trong `tools.yaml` của Template, do
+`connector.manage` hoặc Template author đưa vào) cho agent qua editor là cho mọi người chạy được agent đó dùng
+tool này; người giám sát agent quyết định việc đó. Scope exception này chỉ
 cho môi trường `local`/`test`/`demo` (demo sau access gate); `production` cần policy riêng trước khi bật.
 """
 import hashlib

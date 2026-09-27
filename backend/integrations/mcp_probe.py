@@ -1,7 +1,7 @@
 """Kiểm tra truy cập MCP server cho dashboard quản trị (Spec 013 §2 tab Kết nối, §3).
 
 Là lời gọi ra ngoài nên đi đúng egress guard của gate `tool.execute` (Spec 012 §4, `mcp_client`):
-URL chỉ từ env của binding, allowlist `CAI_MCP_ALLOWED_SERVERS`, HTTPS (http chỉ loopback ở
+URL chỉ từ env hoặc danh mục connector của binding, allowlist = danh mục (`CAI_MCP_DIRECTORY_FILE`), HTTPS (http chỉ loopback ở
 local/test), chặn địa chỉ nội bộ, cùng origin, trần byte. Chỉ `initialize` + `tools/list`, không bao
 giờ `tools/call`. Timeout ngắn hơn lời gọi tool (`PROBE_TIMEOUT_SECONDS`, không vượt
 `CAI_MCP_TIMEOUT_SECONDS`) và kết quả chỉ cache ngắn (`PROBE_CACHE_SECONDS`) để mở tab nhiều lần

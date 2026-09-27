@@ -1,0 +1,45 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "triage-lead",
+      "objective_contains": "DRIVE-E2E",
+      "unless": ["child_results"],
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {"delegation_key": "drive", "target_agent_id": "kb-researcher",
+           "objective": "Tìm quy trình xử lý máy in trên Drive bằng drive_search (DRIVE-E2E, dữ liệu tổng hợp)"}
+        ]
+      }
+    },
+    {
+      "agent": "triage-lead",
+      "objective_contains": "DRIVE-E2E",
+      "when": ["child_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Kết quả tìm trên Google Drive (E2E).",
+        "report": {
+          "observations": [
+            {"statement": "Drive có tài liệu quy trình xử lý sự cố máy in mạng (theo drive_search)", "claim_type": "observation",
+             "source_refs": "$tool_source_ids"}
+          ],
+          "source_refs": "$tool_source_ids"
+        }
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "DRIVE-E2E",
+      "unless": ["tool_results"],
+      "outcome": {"outcome_kind": "tool_call", "tool_id": "drive_search", "args": {"query": "máy in", "max_results": 3}}
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "DRIVE-E2E",
+      "when": ["tool_results"],
+      "outcome": {"outcome_kind": "final", "summary": "Đã tìm trên Drive bằng drive_search (E2E)."}
+    }
+  ]
+}

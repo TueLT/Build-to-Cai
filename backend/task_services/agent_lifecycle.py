@@ -4,9 +4,10 @@ Mọi thay đổi đi qua validator Template, tạo Template version mới (memb
 đặt hiện hành và ghi audit; idempotency + kiểm tranh chấp version như config editor
 (`agent_configuration.py`). Chỉ chạy ở `local`/`test`/`demo`; `production` → `demo_configuration_only`.
 
-**Không tăng quyền (Q4, Q5'):** người tạo chỉ gắn được thứ mình đang có — tool (`source.read` với tool
-built-in `read_metrics`, `tool.execute` với tool connector; `retrieve_evidence` chỉ gắn được cùng ít nhất
-một corpus `indexed` mà người tạo có `knowledge.retrieve`), corpus (`knowledge.retrieve`), delegate X
+**Không tăng quyền (Q4, Q5'; tool theo Spec 016 Q9e''):** người tạo chỉ gắn được thứ mình đang có — tool
+T khi người tạo có `agent.execute` trên ít nhất một agent đang bật có T trong `tools` (áp cho `read_metrics`
+và tool connector; chỉ `connector.manage` đưa tool mới vào org); `retrieve_evidence` chỉ gắn được cùng ít
+nhất một corpus `indexed` mà người tạo có `knowledge.retrieve`; corpus (`knowledge.retrieve`), delegate X
 (`agent.execute` trên X), effect E (`task.create` + `notification.create` tới mọi member đang giữ role nhận
 của E, và role đó có ít nhất một member), agent cha qua `reports_to` (`agent.configure` trên cha; agent
 mới được thêm vào `delegates` của cha).
@@ -41,7 +42,6 @@ from template.runtime import tool_views
 from template.store import TemplateStore, lock_org
 
 DEFAULT_MODEL_REF = "model-specialist"
-BUILTIN_SOURCE_TOOLS = frozenset({"read_metrics"})
 
 
 class AgentLifecycleServices:
@@ -97,18 +97,18 @@ class AgentLifecycleServices:
         allowed = lambda action, rtype, rid: self._allowed(context, action, rtype, rid, probe)  # noqa: E731
         corpora = {c.corpus_id: c for c in template.corpora
                    if allowed(Action.KNOWLEDGE_RETRIEVE, ResourceType.KNOWLEDGE, c.corpus_id)}
-        tools = set()
-        for binding in template.tools:
-            if binding.tool_id in BUILTIN_SOURCE_TOOLS:
-                ok = allowed(Action.SOURCE_READ, ResourceType.SOURCE, binding.tool_id)
-            elif binding.tool_id == "retrieve_evidence":
-                ok = any(c.strategy == "indexed" for c in corpora.values())
-            else:
-                ok = allowed(Action.TOOL_EXECUTE, ResourceType.TOOL, binding.tool_id)
-            if ok:
-                tools.add(binding.tool_id)
         delegates = {a.member_id for a in template.agents
                      if allowed(Action.AGENT_EXECUTE, ResourceType.AGENT, a.member_id)}
+        # Spec 016 Q9e'': tool T gắn được khi người tạo chạy được ít nhất một agent đang bật có T.
+        usable = {tool for a in template.agents if a.member_id in delegates and not a.disabled for tool in a.tools}
+        tools = set()
+        for binding in template.tools:
+            if binding.tool_id == "retrieve_evidence":
+                ok = any(c.strategy == "indexed" for c in corpora.values())
+            else:
+                ok = binding.tool_id in usable
+            if ok:
+                tools.add(binding.tool_id)
         parents = {a.member_id for a in template.agents
                    if allowed(Action.AGENT_CONFIGURE, ResourceType.AGENT, a.member_id)}
         effects = set()

@@ -128,6 +128,36 @@ export interface paths {
      */
     get: operations["get_effect"];
   };
+  "/api/v1/connectors": {
+    /**
+     * List Connectors
+     * @description Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.
+     *
+     * FE dùng 200/403 để hiện/ẩn mục "Kết nối".
+     */
+    get: operations["list_connectors"];
+  };
+  "/api/v1/connectors/{connector_id}/disable": {
+    /**
+     * Disable Connector
+     * @description Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`.
+     */
+    post: operations["disable_connector"];
+  };
+  "/api/v1/connectors/{connector_id}/enable": {
+    /**
+     * Enable Connector
+     * @description Bật: ghi binding + manifest đã pin vào Template version mới, audit `connector.enabled`.
+     */
+    post: operations["enable_connector"];
+  };
+  "/api/v1/connectors/{connector_id}/tools": {
+    /**
+     * Preview Connector Tools
+     * @description Xem trước: `initialize` + `tools/list` qua egress guard (không gọi tool); tool nào bind được.
+     */
+    get: operations["preview_connector_tools"];
+  };
   "/api/v1/conversations": {
     /**
      * List Conversations
@@ -1004,6 +1034,105 @@ export interface components {
       /** Revision */
       revision: number;
     };
+    /** ConnectorDirectoryView */
+    ConnectorDirectoryView: {
+      /** Items */
+      items: components["schemas"]["ConnectorView"][];
+      /** Template Version */
+      template_version: number;
+    };
+    /** ConnectorPreviewTool */
+    ConnectorPreviewTool: {
+      /** Bindable */
+      bindable: boolean;
+      /** Description */
+      description: string;
+      /** Read Only Hint */
+      read_only_hint?: boolean | null;
+      /** Reason */
+      reason?: ("destructive_hint" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
+      /** Remote Tool */
+      remote_tool: string;
+      /** Tool Id */
+      tool_id: string;
+    };
+    /**
+     * ConnectorPreviewView
+     * @description Kết quả `initialize` + `tools/list` qua egress guard; `manifest_digest` gửi lại khi bật.
+     */
+    ConnectorPreviewView: {
+      /** Connector Id */
+      connector_id: string;
+      /** Enabled */
+      enabled: boolean;
+      /** Manifest Digest */
+      manifest_digest: string;
+      /** Origin */
+      origin: string;
+      /** Template Version */
+      template_version: number;
+      /** Tools */
+      tools: components["schemas"]["ConnectorPreviewTool"][];
+    };
+    /**
+     * ConnectorReceipt
+     * @description Kết quả bật/tắt: Template version mới đã đặt hiện hành.
+     */
+    ConnectorReceipt: {
+      /** Connector Id */
+      connector_id: string;
+      /** Enabled */
+      enabled: boolean;
+      /** Removed From Agents */
+      removed_from_agents: string[];
+      /** Template Version */
+      template_version: number;
+      /** Tool Ids */
+      tool_ids: string[];
+    };
+    /** ConnectorToolView */
+    ConnectorToolView: {
+      /** Bound Agents */
+      bound_agents: string[];
+      /** Remote Tool */
+      remote_tool?: string | null;
+      /** Tool Id */
+      tool_id: string;
+    };
+    /**
+     * ConnectorView
+     * @description Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.
+     */
+    ConnectorView: {
+      /** Checked At */
+      checked_at?: string | null;
+      /** Connector Id */
+      connector_id: string;
+      /** Description */
+      description: string;
+      /** Enabled */
+      enabled: boolean;
+      /** Error Code */
+      error_code?: string | null;
+      /** Latency Ms */
+      latency_ms?: number | null;
+      /** Name */
+      name: string;
+      /** Origin */
+      origin: string;
+      /**
+       * Reachability
+       * @enum {string}
+       */
+      reachability: "reachable" | "unreachable" | "blocked" | "misconfigured";
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX";
+      /** Tools */
+      tools: components["schemas"]["ConnectorToolView"][];
+    };
     /** ConversationPage */
     ConversationPage: {
       /** Items */
@@ -1152,6 +1281,11 @@ export interface components {
       /** Proposal Revision */
       proposal_revision: number;
     };
+    /** DisableConnectorCommand */
+    DisableConnectorCommand: {
+      /** Expected Template Version */
+      expected_template_version: number;
+    };
     /** EffectOptionView */
     EffectOptionView: {
       /** Description */
@@ -1233,6 +1367,15 @@ export interface components {
       task_ref?: string | null;
       /** Version */
       version: number;
+    };
+    /** EnableConnectorCommand */
+    EnableConnectorCommand: {
+      /** Expected Template Version */
+      expected_template_version: number;
+      /** Manifest Digest */
+      manifest_digest: string;
+      /** Tools */
+      tools: string[];
     };
     /**
      * ErrorBody
@@ -3029,6 +3172,249 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Connectors
+   * @description Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.
+   *
+   * FE dùng 200/403 để hiện/ẩn mục "Kết nối".
+   */
+  list_connectors: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorDirectoryView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Disable Connector
+   * @description Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`.
+   */
+  disable_connector: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DisableConnectorCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Enable Connector
+   * @description Bật: ghi binding + manifest đã pin vào Template version mới, audit `connector.enabled`.
+   */
+  enable_connector: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EnableConnectorCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Preview Connector Tools
+   * @description Xem trước: `initialize` + `tools/list` qua egress guard (không gọi tool); tool nào bind được.
+   */
+  preview_connector_tools: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorPreviewView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

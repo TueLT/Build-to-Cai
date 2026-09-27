@@ -5,6 +5,12 @@ Grant không viết tay mà được mở rộng lúc load:
 - **Role** → mọi principal giữ role đó (`role_memberships` của đúng version). Resource:
   `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID;
   `org:<org_id>` (chỉ org của Template, `admin.view`, Spec 013) → org ID.
+- **Quyền dùng tool (Spec 016 §4, Q9e/Q9e')** → member có `agent.execute` trên agent A (từ role) được
+  quyền dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu, vì run con chạy dưới scope của run
+  gốc): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
+  Không còn grant tool theo role phía requester; `roles.yaml` chỉ còn khai được `source.read` trên
+  `tool:<id>` để đọc kết quả tool được trích (ví dụ người nhận task). Gate vẫn kiểm binding của chính
+  agent gọi tool và requester ∩ agent ∩ scope như trước. Corpus giữ `readers` (ADR 010).
 - **Owner (S2)** → platform rule trong `governance.auth.owner`, cho mọi user member của org.
 - **Reader của corpus** (`corpora.yaml` `readers`) → mọi member giữ role đó có
   `knowledge.retrieve` + `source.read` trên corpus; không cần khai lại trong `roles.yaml`.
@@ -58,7 +64,9 @@ from template.model import BUILTIN_TOOLS, AgentMember, Template
 # 6: resource `org:<org_id>` cho `admin.view` (dashboard quản trị chỉ đọc, Spec 013 §1).
 # 7: graph hợp nhất (Spec 015): mọi agent có `delegates` kế thừa quyền đọc/giao việc của delegate (bắc
 #    cầu), không còn điều kiện `delegation.role == coordinator`.
-DERIVATION_VERSION = 7
+# 8: quyền dùng tool của requester sinh từ `agent.execute` trên agent bind tool (Spec 016 §4); resource
+#    `org:<org_id>` nhận `connector.manage`.
+DERIVATION_VERSION = 8
 
 
 @dataclass(frozen=True)
@@ -130,16 +138,25 @@ def _resource_ids(spec: str, principal_id: str, role_members: dict[str, list[str
     return [key]
 
 
-def agent_read_resources(agent: AgentMember) -> set[tuple[Action, str]]:
-    """Resource mà binding của chính agent dùng: đọc nguồn và gọi tool connector (chưa gồm delegate)."""
-    reads: set[tuple[Action, str]] = set()
+def agent_tool_resources(agent: AgentMember) -> set[tuple[Action, str]]:
+    """Quyền dùng tool mà binding của chính agent cần (không gồm corpus, không gồm delegate).
+
+    `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
+    `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus.
+    """
+    uses: set[tuple[Action, str]] = set()
     if "read_metrics" in agent.tools:
-        reads.add((Action.SOURCE_READ, "read_metrics"))
+        uses.add((Action.SOURCE_READ, "read_metrics"))
     for tool_id in agent.tools:
         if tool_id not in BUILTIN_TOOLS:
-            # Tool connector: gọi tool (tool.execute) và đọc kết quả trả về (source.read).
-            reads.add((Action.TOOL_EXECUTE, tool_id))
-            reads.add((Action.SOURCE_READ, tool_id))
+            uses.add((Action.TOOL_EXECUTE, tool_id))
+            uses.add((Action.SOURCE_READ, tool_id))
+    return uses
+
+
+def agent_read_resources(agent: AgentMember) -> set[tuple[Action, str]]:
+    """Resource mà binding của chính agent dùng: đọc nguồn và gọi tool connector (chưa gồm delegate)."""
+    reads = agent_tool_resources(agent)
     for corpus_id in agent.corpora:
         reads.add((Action.KNOWLEDGE_RETRIEVE, corpus_id))
         reads.add((Action.SOURCE_READ, corpus_id))
@@ -181,6 +198,12 @@ def build_template_policy(
             for permission in role.permissions:
                 for resource_id in _resource_ids(permission.resource, member.principal_id, role_members):
                     grants.add(f"role:{role_id}", principal_type, member.principal_id, permission.action, resource_id)
+                    if permission.action is Action.AGENT_EXECUTE and resource_id in agents:
+                        # Spec 016 §4: chạy được agent thì dùng được tool bind cho agent và delegate của nó.
+                        for agent_id in [resource_id, *_transitive_delegates(resource_id, agents)]:
+                            for action, tool_resource in sorted(agent_tool_resources(agents[agent_id])):
+                                grants.add(f"agent_tool:{resource_id}", principal_type, member.principal_id,
+                                           action, tool_resource)
         if member.kind == "user":
             grants.extend(owner_grants(member.principal_id))
 

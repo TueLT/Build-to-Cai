@@ -32,7 +32,7 @@ npm run mcp:fixture            # terminal riêng: fixture MCP server cho _sample
 npm run template:seed-samples  # seed _sample → org-sample và _sample_b → org-sample-b
 ```
 
-`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: `.env.example` đặt `MCP_SERVICEDESK_URL` và `CAI_MCP_ALLOWED_SERVERS` trỏ fixture MCP server ở cổng 8765; worker cũng gọi server này khi agent dùng tool.
+`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: `.env.example` đặt `MCP_SERVICEDESK_URL` trỏ fixture MCP server ở cổng 8765 và `CAI_MCP_DIRECTORY_FILE` trỏ danh mục connector local (`configs/environments/local/mcp-directory.yaml`, allowlist server — Spec 016); worker cũng gọi server này khi agent dùng tool.
 
 `template:seed-samples` gắn người demo tổng hợp trong `configs/environments/local/people.yaml` vào role và bỏ qua org đã có Template (`--skip-existing`): sau lần seed đầu, sửa agent qua config editor tạo Template version mới trong DB, không bị file ghi đè. Muốn chủ động tạo version mới từ file, hoặc ghi version hiện hành ra thư mục rỗng:
 
@@ -46,7 +46,7 @@ Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước kh
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 
 ```shell
-npm run dev:all      # một lệnh: mcp:fixture + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp` để bỏ fixture MCP)
+npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi shell có CAI_GOOGLE_SA_KEY_FILE hoặc CAI_GOOGLE_MCP_FAKE=1) + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ)
 # hoặc chạy từng tiến trình trong terminal riêng:
 npm run dev:api      # FastAPI, http://127.0.0.1:8000 (Swagger /docs)
 npm run dev:worker   # worker: queue, run, routine scheduler, outbox dispatcher
@@ -74,7 +74,20 @@ Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `wai
 npm run mcp:fixture    # = uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765
 ```
 
-Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước). Biến liên quan trong `.env.example`: `CAI_MCP_ALLOWED_SERVERS` (origin được phép; không đặt = không server nào), `MCP_SERVICEDESK_URL` (URL mà `_sample_b` tham chiếu bằng `env:`), `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS`. `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
+Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước). Biến liên quan trong `.env.example`: `CAI_MCP_DIRECTORY_FILE` (danh mục connector = allowlist origin; không đặt = không server nào; thay `CAI_MCP_ALLOWED_SERVERS` cũ), `MCP_SERVICEDESK_URL` (URL mà `_sample_b` tham chiếu bằng `env:`), `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS`. `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
+
+## MCP server Google Drive/Sheets và trang Kết nối (Spec 016)
+
+`tools/mcp_google/server.py`: MCP server chỉ đọc (`drive_search`, `drive_read`, `sheets_read`), Streamable HTTP, chỉ loopback, cổng 8766.
+
+```shell
+npm run mcp:google -- --fake   # dữ liệu tổng hợp tools/mcp_google/fixtures/drive.json, không gọi Google
+npm run mcp:google             # Google thật: cần CAI_GOOGLE_SA_KEY_FILE (key service account ngoài repo) trong shell
+```
+
+Biến của server (`CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE`) đặt trong shell chạy server; script không đọc `.env` để key không đi qua cAI. Tạo service account, bật API, share folder: [google-drive-mcp-setup](guides/google-drive-mcp-setup.md).
+
+Bật connector: đăng nhập `user-b-admin` hoặc `user-sample-admin` (`org-admin`, có `connector.manage`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Tác tử**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống; E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766).
 
 ## API và nhận diện tạm
 
@@ -109,12 +122,12 @@ Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --dir
 
 `npm run test:e2e` chạy Playwright với hai `webServer` trong `playwright.config.ts`, tự bật và tự dừng khi xong:
 
-1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server), dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng `CAI_E2E_API_PORT`, mặc định **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
+1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server) và MCP server Google chế độ fake (cổng `CAI_E2E_GOOGLE_PORT`, mặc định **8766**), ghi danh mục connector của E2E ra `.local/e2e/mcp-directory.yaml`, dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed `_sample` + `_sample_b` với people file local), rồi chạy API (cổng `CAI_E2E_API_PORT`, mặc định **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
 2. Vite của `apps/web` ở cổng `CAI_E2E_WEB_PORT` (mặc định **5173**, `--strictPort`), proxy `/api` sang cổng API E2E qua `CAI_API_PROXY` (`playwright.config.ts` đặt, `vite.config.ts` đọc).
 
-Cổng đổi được qua env khi cần chạy E2E song song với môi trường dev đang giữ cổng mặc định (mặc định giữ nguyên): `CAI_E2E_API_PORT` (8000), `CAI_E2E_WEB_PORT` (5173), `CAI_E2E_MCP_PORT` (8765); DB qua `CAI_E2E_DATABASE_URL` (tên phải kết thúc bằng `_e2e`). `tests/e2e/support/workspace.ts` gọi API trực tiếp theo cùng `CAI_E2E_API_PORT`. Ví dụ khi các cổng mặc định đang bận (PowerShell): `$env:CAI_E2E_API_PORT='8100'; $env:CAI_E2E_WEB_PORT='5273'; $env:CAI_E2E_MCP_PORT='8865'; npm run test:e2e`.
+Cổng đổi được qua env khi cần chạy E2E song song với môi trường dev đang giữ cổng mặc định (mặc định giữ nguyên): `CAI_E2E_API_PORT` (8000), `CAI_E2E_WEB_PORT` (5173), `CAI_E2E_MCP_PORT` (8765), `CAI_E2E_GOOGLE_PORT` (8766); DB qua `CAI_E2E_DATABASE_URL` (tên phải kết thúc bằng `_e2e`). `tests/e2e/support/workspace.ts` gọi API trực tiếp theo cùng `CAI_E2E_API_PORT`. Ví dụ khi các cổng mặc định đang bận (PowerShell): `$env:CAI_E2E_API_PORT='8100'; $env:CAI_E2E_WEB_PORT='5273'; $env:CAI_E2E_MCP_PORT='8865'; $env:CAI_E2E_GOOGLE_PORT='8866'; npm run test:e2e`.
 
-Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765 (hoặc cổng đã đổi) trống (dừng cả `mcp:fixture` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
+Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766 (hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
 | Biến (do `start-backend.mjs` đặt) | Giá trị E2E |
 | --- | --- |
@@ -123,12 +136,13 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `CAI_DATABASE_URL` | `CAI_E2E_DATABASE_URL` nếu có, mặc định `postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e` |
 | `CAI_MODEL_PROVIDER` / `CAI_MODEL_SCRIPT` | `scripted` / `tests/e2e/model-scripts` |
 | `CAI_WORKER_POLL_SECONDS` | `0.2` (`CAI_E2E_WORKER_POLL_SECONDS` để đổi) |
-| `MCP_SERVICEDESK_URL` / `CAI_MCP_ALLOWED_SERVERS` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` / origin tương ứng |
+| `MCP_SERVICEDESK_URL` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` |
+| `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_FAKE=1`) |
 | Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
-**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
+**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 
-Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `agent-lifecycle.spec.ts` (Spec 014: ops-manager tạo agent → chat → tắt → chat bị từ chối `agent_disabled`), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
+Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `agent-lifecycle.spec.ts` (Spec 014: ops-manager tạo agent → chat → tắt → chat bị từ chối `agent_disabled`), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier), `connections.spec.ts` (Spec 016: org-admin bật connector Google (fake) ở trang Kết nối → người giám sát gắn `drive_search` cho kb-researcher → chat → kết luận cite kết quả tool → ngắt kết nối). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'

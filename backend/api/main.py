@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from api import v1
 from api.admin import router as admin_router
+from api.connectors import router as connectors_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
 from runtime_config import apply_tracing_policy, deployment_environment
@@ -34,6 +35,7 @@ def build_app() -> FastAPI:
     v1.install(app)
     app.include_router(evidence_router)
     app.include_router(admin_router)
+    app.include_router(connectors_router)
     return app
 
 
