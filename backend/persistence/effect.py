@@ -77,7 +77,11 @@ class PgEffectPort:
                     run_id=request.run_id,
                     payload_digest=content_digest(request.payload.model_dump(mode="json")),
                 )
-                .on_conflict_do_nothing(index_elements=["effect_key"])
+                # `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`. Insert đồng thời có
+                # thể va chạm qua bất kỳ arbiter nào; chỉ target PK thì conflict composite lọt ra thành
+                # IntegrityError và một caller không nhận receipt. Không chỉ định target: mọi unique
+                # conflict đi vào nhánh đọc effect đã commit bên dưới (Spec 017 mục 5).
+                .on_conflict_do_nothing()
             )
             # Khóa effect: lần gọi đồng thời cùng effect_key chờ ở đây rồi đọc kết quả đã commit.
             effect = conn.execute(

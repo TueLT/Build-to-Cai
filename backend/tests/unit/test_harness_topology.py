@@ -18,6 +18,7 @@ from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.coordination.orchestrator import (
     AssignmentRecord,
+    ChildResultConflict,
     Coordinator,
     InvalidRunState,
     RunRecord,
@@ -503,12 +504,99 @@ def test_duplicate_child_result_does_not_trigger_second_synthesis():
     parent = run_to_approval(h)
     row = h.assignments.list_for_parent(parent.run_id)[0]
     original = row.result
-    duplicate = ChildResult.model_validate(original).model_copy(update={"summary": "FIXTURE duplicate"})
+    duplicate = ChildResult.model_validate(original)
 
     assert h.coordinator.deliver_child_result(duplicate) is False
     assert h.model.phases(COORDINATOR).count("synthesize") == 1
     assert h.assignments.get(row.assignment_id).result == original
     assert h.runs.get(parent.run_id).status == "waiting_human"
+
+
+def test_conflicting_child_result_is_rejected_and_first_result_kept():
+    """Spec 017 mục 4: cùng assignment, khác nội dung → từ chối, không ghi đè, không resume lại."""
+    h = make_harness()
+    parent = run_to_approval(h)
+    row = h.assignments.list_for_parent(parent.run_id)[0]
+    original = row.result
+    conflicting = ChildResult.model_validate(original).model_copy(update={"summary": "FIXTURE khác nội dung"})
+
+    with pytest.raises(ChildResultConflict) as raised:
+        h.coordinator.deliver_child_result(conflicting)
+    assert (raised.value.assignment_id, raised.value.parent_run_id) == (row.assignment_id, parent.run_id)
+    assert h.assignments.get(row.assignment_id).result == original
+    assert h.model.phases(COORDINATOR).count("synthesize") == 1
+    assert h.runs.get(parent.run_id).status == "waiting_human"
+
+
+def test_lost_parent_wakeup_is_resumed_once_by_sweep(monkeypatch):
+    """Spec 017 mục 1: kết quả con đã ghi nhưng cha chưa được đánh thức (crash giữa hai bước)."""
+    h = make_harness()
+    parent = start(h)
+    first, second = h.assignments.list_for_parent(parent.run_id)
+    h.coordinator.dispatch(first.assignment_id)
+    with monkeypatch.context() as patch:
+        patch.setattr(h.coordinator, "_resume_if_complete", lambda _parent_run_id: None)
+        h.coordinator.dispatch(second.assignment_id)
+    assert h.runs.get(parent.run_id).status == "waiting_children"
+    assert all(item.result is not None for item in h.assignments.list_for_parent(parent.run_id))
+    assert h.model.phases(COORDINATOR) == ["act"]
+
+    resumed = h.coordinator.resume_completed_assignments(parent.run_id)
+
+    assert resumed is not None and resumed.status == "waiting_human"
+    assert h.coordinator.resume_completed_assignments(parent.run_id) is None
+    assert h.model.phases(COORDINATOR) == ["act", "synthesize"]
+
+
+def test_sweep_does_not_resume_parent_with_missing_child_result():
+    h = make_harness()
+    parent = start(h)
+    first, _ = h.assignments.list_for_parent(parent.run_id)
+    h.coordinator.dispatch(first.assignment_id)
+
+    assert h.coordinator.resume_completed_assignments(parent.run_id) is None
+    assert h.runs.get(parent.run_id).status == "waiting_children"
+    assert h.model.phases(COORDINATOR) == ["act"]
+
+
+class ReceiptEffectPort(FakeEffectPort):
+    """Effect port giả trả receipt tùy ý (pending, trạng thái lạ, không khớp key) để kiểm graph."""
+
+    def __init__(self, make_receipt: Callable[[EffectRequest], Any]):
+        super().__init__()
+        self.make_receipt = make_receipt
+
+    def apply(self, request: EffectRequest):
+        self.calls.append(request)
+        return self.make_receipt(request)
+
+
+@pytest.mark.parametrize("make_receipt", [
+    pytest.param(lambda request: EffectReceipt(effect_key=request.effect_key, effect_id="FIXTURE_effect",
+                                               status="pending"), id="pending"),
+    pytest.param(lambda request: {"effect_key": request.effect_key, "effect_id": "FIXTURE_effect",
+                                  "status": "unknown"}, id="unknown-status"),
+    pytest.param(lambda request: EffectReceipt.model_construct(effect_key=request.effect_key,
+                                                               effect_id="FIXTURE_effect", status="unknown"),
+                 id="unknown-constructed"),
+    pytest.param(lambda request: EffectReceipt(effect_key="FIXTURE_other_key", effect_id="FIXTURE_effect",
+                                               status="succeeded", task_ref="FIXTURE_task_x"), id="key-mismatch"),
+    pytest.param(lambda request: None, id="no-receipt"),
+])
+def test_unconfirmed_effect_receipt_fails_without_reapplying(make_receipt):
+    """Spec 017 mục 2: receipt pending/không rõ → `effect_outcome_unconfirmed`, không coi là thành công."""
+    effect = ReceiptEffectPort(make_receipt)
+    h = make_harness(effect=effect)
+    parent = run_to_approval(h)
+    approve = DecisionInput(choice="approve", proposal_revision=1)
+
+    done = h.coordinator.decide(parent.run_id, approve)
+
+    assert done.status == "failed" and done.failure["code"] == "effect_outcome_unconfirmed"
+    assert (done.output or {}).get("effect") != "applied"
+    assert h.coordinator_graph.get_state(thread_config(parent.run_id)).next == ()
+    assert h.coordinator.decide(parent.run_id, approve) == done
+    assert len(effect.calls) == 1
 
 
 def test_approve_creates_effect_once_even_when_decision_repeats():

@@ -1,7 +1,7 @@
 # SPEC 016 — Google Drive/Sheets qua MCP và danh mục connector
 
 - Trạng thái: **Approved (thiết kế)** — 27/09/2026. Project Lead chốt Q1–Q9f trong trao đổi; văn bản chờ Project Lead review khi mở PR.
-- Nhánh: chưa tạo; xếp trên Spec 015 và 014
+- Nhánh: chung một nhánh với Spec 014–017 (tên nhánh do Project Lead đặt khi push)
 - Thực hiện: đã implement (commit trên nhánh Spec 015, chưa review); chi tiết, tên file/biến đã chốt và giới hạn ở [platform core §18](../implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). Danh mục: `CAI_MCP_DIRECTORY_FILE` (local `configs/environments/local/mcp-directory.yaml`); binding `server_ref: directory:<connector_id>`.
 - Quyết định sau implement (Project Lead, 27/09/2026): (a) role nhận task giữ `source.read` trên tool để đọc số liệu được trích (quyền đọc phía người nhận, không phải quyền dùng tool); (b) editor agent gắn được mọi tool trong `tools.yaml`, người sửa agent chịu trách nhiệm; (c) ngắt connector có hiệu lực ngay, kể cả run đang chạy; (d) citation cho tool do run gốc gọi trực tiếp: spec nhỏ sau; (e) bật lại connector đang bật trả 409, `risk_tier` mặc định `RX`.
 - Quyết định nền: [ADR 011](../decisions/011-tool-platform-and-connector-framework.md) (D14), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md) (chiến lược `live`), [Spec 012](012-mcp-m1.md), [Spec 014](014-agent-create-disable.md), [Spec 015](015-unified-agent-graph.md)

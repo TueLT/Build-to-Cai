@@ -1,8 +1,8 @@
 # SPEC 015 — Graph agent hợp nhất ("agent as tool")
 
 - Trạng thái: **Approved (thiết kế)** — 26/09/2026. Project Lead chốt Q15.1–Q15.15 trong trao đổi; văn bản chờ Project Lead review khi mở PR.
-- Nhánh: chưa tạo
-- Thực hiện: chưa
+- Nhánh: chung một nhánh với Spec 014–017 (tên nhánh do Project Lead đặt khi push)
+- Thực hiện: đã implement (commit `0e59300`, chưa review); chi tiết và giới hạn ở [platform core §16](../implementation/platform-core.md#16-graph-agent-hợp-nhất-spec-015). Tên outcome giữ `human_request` (đóng vai `propose_effect` và `ask`).
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 011](../decisions/011-tool-platform-and-connector-framework.md) (D12 sửa theo spec này), [platform core](../implementation/platform-core.md)
 - Liên quan: Spec 014 (tạo/tắt agent) xây trên spec này; debate có điều phối là spec riêng sau 014.
 

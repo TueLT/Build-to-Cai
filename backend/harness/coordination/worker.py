@@ -33,7 +33,7 @@ from sqlalchemy import Connection, Engine, and_, func, insert, select, text, upd
 from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
 from governance.ports import PolicyRepository
-from harness.coordination.orchestrator import Coordinator, InvalidRunState
+from harness.coordination.orchestrator import ChildResultConflict, Coordinator, InvalidRunState
 from harness.runtime.messages import platform_message
 from harness.runtime.types import ChildResult, DecisionInput, HumanTaskResult
 from persistence.audit import append_audit
@@ -156,7 +156,8 @@ class Worker:
         try:
             with self._heartbeat(claimed.request_id, claimed.attempt):
                 processed = self._process(claimed)
-        except Exception:
+        except Exception as exc:
+            self._audit_child_result_conflict(exc)
             logger.exception("request %s lỗi ở lượt %s", claimed.request_id, claimed.attempt)
             return self._pass_failed(claimed.request_id, claimed.attempt)
         self._queue.end_pass(claimed.request_id, claimed.attempt)
@@ -190,7 +191,8 @@ class Worker:
             # Run không thuộc request (không có slot/lease): lỗi chỉ log, không chặn item khác.
             try:
                 return work()
-            except Exception:
+            except Exception as exc:
+                self._audit_child_result_conflict(exc)
                 logger.exception("resume run %s lỗi", run_id)
                 return None
         attempt = self._queue.begin_pass(request_id, lease_seconds=self._lease_seconds)
@@ -199,11 +201,26 @@ class Worker:
         try:
             with self._heartbeat(request_id, attempt):
                 result = work()
-        except Exception:
+        except Exception as exc:
+            self._audit_child_result_conflict(exc)
             logger.exception("resume run %s (request %s) lỗi ở lượt %s", run_id, request_id, attempt)
             return self._pass_failed(request_id, attempt)
         self._queue.end_pass(request_id, attempt)
         return result
+
+    def _audit_child_result_conflict(self, exc: Exception) -> None:
+        """Kết quả con khác nội dung bị từ chối (Spec 017 mục 4): ghi audit, không ghi nội dung kết quả."""
+        if not isinstance(exc, ChildResultConflict):
+            return
+        try:
+            with self._engine.begin() as conn:
+                initiator = conn.execute(select(runs.c.initiator_id).where(
+                    runs.c.org_id == exc.org_id, runs.c.run_id == exc.parent_run_id)).scalar_one()
+                append_audit(conn, org_id=exc.org_id, actor_id=initiator, event="worker.child_result_conflict",
+                             resource_type="assignment", resource_id=exc.assignment_id, decision="deny",
+                             run_id=exc.parent_run_id, reason_code="child_result_conflict")
+        except Exception:
+            logger.exception("ghi audit kết quả con xung đột (assignment %s) lỗi", exc.assignment_id)
 
     def _pass_failed(self, request_id: str, attempt: int) -> Processed:
         with self._engine.begin() as conn:
@@ -612,6 +629,52 @@ class Worker:
                 processed.append(outcome)
         return processed
 
+    # Vòng quét lost wake-up chuyển thể hành vi (không copy code) từ Hermes Agent
+    # `tools/async_delegation.py` (`sweep_orphaned_completions`/`restore_undelivered_completions`),
+    # commit be59f0411e8fffa1e6f48425f7885c5c6badb705, Copyright (c) 2025 Nous Research, MIT License
+    # (toàn văn trong docs/implementation/hermes-harness-provenance.md). Khác Hermes: PostgreSQL là nguồn
+    # sự thật, claim bằng lease request gốc + CAS trạng thái run cha, không có hàng đợi trong process.
+    def resume_completed_assignments(self) -> list[Processed]:
+        """Resume run cha `waiting_children` mà mọi assignment đã có kết quả bền (Spec 017 mục 1).
+
+        Đường thường resume cha ngay sau khi ghi kết quả con cuối (`deliver_child_result`); worker chết
+        giữa lúc commit kết quả và lúc đánh thức cha thì cha treo mãi. Mỗi vòng worker quét lại từ DB;
+        lease request gốc (`_in_pass`) và CAS `waiting_children → running` bảo đảm chỉ resume một lần.
+        Assignment còn chờ duyệt/dispatch/kết quả (result NULL) làm run cha không đủ điều kiện.
+        """
+        has_assignment = select(assignments.c.assignment_id).where(
+            assignments.c.org_id == runs.c.org_id, assignments.c.parent_run_id == runs.c.run_id).exists()
+        has_open_assignment = select(assignments.c.assignment_id).where(
+            assignments.c.org_id == runs.c.org_id, assignments.c.parent_run_id == runs.c.run_id,
+            assignments.c.result.is_(None)).exists()
+        statement = (select(runs.c.run_id)
+                     .where(runs.c.status == "waiting_children", has_assignment, ~has_open_assignment)
+                     .order_by(runs.c.created_at, runs.c.run_id))
+        if self._org_id is not None:
+            statement = statement.where(runs.c.org_id == self._org_id)
+        with self._engine.connect() as conn:
+            parent_ids = list(conn.execute(statement).scalars())
+        processed = []
+        for parent_run_id in parent_ids:
+            def work(parent_run_id=parent_run_id):
+                try:
+                    resumed = self._owner_for_run(parent_run_id).resume_completed_assignments(parent_run_id)
+                except MissingRunConfiguration as exc:
+                    self._fail_missing_config(parent_run_id, exc)
+                    return Processed(request_id=self._root_request_id(parent_run_id) or parent_run_id,
+                                     run_id=parent_run_id, status="failed", reason=exc.code)
+                if resumed is None:
+                    return None  # worker khác đã resume, hoặc run cha không còn đủ điều kiện
+                status = self._runs_status(parent_run_id)
+                self._release_request(parent_run_id, status)
+                return Processed(request_id=self._root_request_id(parent_run_id) or parent_run_id,
+                                 run_id=parent_run_id, status=status)
+
+            outcome = self._in_pass(parent_run_id, work)
+            if outcome is not None:
+                processed.append(outcome)
+        return processed
+
     def _owner_for_run(self, run_id):
         """Coordinator đẩy run này (graph hợp nhất: mọi run, kể cả run con, chạy trên graph của agent
         của chính nó trong family của snapshot đã pin; Spec 015)."""
@@ -765,9 +828,14 @@ class Worker:
                 )
             )
             # Một run có thể có nhiều proposal (duyệt giao việc cho người, rồi effect): chỉ decision
-            # của đúng proposal run đang chờ mới resume run.
+            # của đúng proposal run đang chờ mới resume run. Phòng thủ nhiều lớp (Spec 017 mục 3; API
+            # đã kiểm ở `PlatformServices.decide`): wait đang mở phải đúng proposal/revision này
+            # (`wait_id`/`wait_revision`) và người quyết định phải là `approver_ref` của proposal.
             .where(runs.c.status == "waiting_human", runs.c.wait_reason == "approval",
-                   proposals.c.proposal_id == runs.c.proposal["proposal_id"].astext)
+                   proposals.c.proposal_id == runs.c.proposal["proposal_id"].astext,
+                   proposals.c.proposal_id == runs.c.wait_id,
+                   proposals.c.revision == runs.c.wait_revision,
+                   decisions.c.actor_id == proposals.c.approver_ref)
             .order_by(decisions.c.created_seq)
         )
         if self._org_id is not None:

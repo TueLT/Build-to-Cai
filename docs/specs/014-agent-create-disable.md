@@ -1,8 +1,8 @@
 # SPEC 014 — Tạo và tắt agent qua platform
 
 - Trạng thái: **Approved (thiết kế)** — 26/09/2026. Project Lead chốt Q1–Q10 trong trao đổi; văn bản chờ Project Lead review khi mở PR.
-- Nhánh: chưa tạo; xếp trên Spec 015
-- Thực hiện: chưa
+- Nhánh: chung một nhánh với Spec 014–017 (tên nhánh do Project Lead đặt khi push)
+- Thực hiện: đã implement (commit `0e59300`, chưa review); chi tiết và giới hạn ở [platform core §17](../implementation/platform-core.md#17-tạo-và-tắtbật-agent-qua-platform-spec-014). Luật kiểm tool khi tạo agent đã đổi theo Spec 016 Q9e''.
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [Spec 009](009-platform-core.md), [Spec 015](015-unified-agent-graph.md) (phải xong trước), [platform core §1, §4](../implementation/platform-core.md)
 
 ## Mục tiêu

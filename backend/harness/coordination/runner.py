@@ -453,7 +453,8 @@ def main() -> None:
                 logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
             for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
                 logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
-            for name, resume in (("resume decision", worker.resume_decided_runs),
+            for name, resume in (("resume completed assignments", worker.resume_completed_assignments),
+                                 ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume human task", worker.resume_human_results)):
                 for resumed in run_stage(name, resume, []):

@@ -18,6 +18,7 @@ Assignment `pending_dispatch` của cùng run cha được dispatch song song, g
 `dispatch_concurrency` (Spec 009 §6).
 """
 
+import logging
 import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,8 @@ from harness.runtime.types import (
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
 HUMAN_TASK_ACTION = "assignment.human_task"
 _APPROVAL_SUFFIX = ":approval"
+
+logger = logging.getLogger("cai.coordination")
 
 RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed"]
 TERMINAL: frozenset[str] = frozenset({"succeeded", "failed"})
@@ -178,6 +181,21 @@ class InvalidRunState(Exception):
 
 class StaleProposalRevision(Exception):
     pass
+
+
+class ChildResultConflict(Exception):
+    """Assignment đã có kết quả khác nội dung; kết quả mới bị từ chối, không ghi đè (Spec 017 mục 4).
+
+    Mang ID để worker ghi audit `worker.child_result_conflict`; không mang nội dung kết quả. Không kế
+    thừa `InvalidRunState` để các đường resume bắt `InvalidRunState` ("đã resume ở vòng khác") không
+    nuốt mất xung đột.
+    """
+
+    def __init__(self, assignment: "AssignmentRecord") -> None:
+        super().__init__(f"assignment {assignment.assignment_id} đã có kết quả khác; không ghi đè")
+        self.org_id = assignment.org_id
+        self.assignment_id = assignment.assignment_id
+        self.parent_run_id = assignment.parent_run_id
 
 
 def _new_id(prefix: str) -> str:
@@ -401,10 +419,37 @@ class Coordinator:
         Dùng chung cho child run của agent và kết quả human task (worker gọi sau khi người nhận
         gửi kết quả hoặc requester hủy, S4).
         """
-        if not self._assignments.record_result(result.assignment_id, result.model_dump(mode="json")):
+        payload = result.model_dump(mode="json")
+        if not self._assignments.record_result(result.assignment_id, payload):
+            # Assignment đã có kết quả: bản trùng giống hệt là idempotent; bản khác nội dung bị từ
+            # chối, kết quả đầu giữ nguyên (Spec 017 mục 4).
+            self._require_same_committed_result(self._assignments.get(result.assignment_id), payload)
             return False
         self._resume_if_complete(self._assignments.get(result.assignment_id).parent_run_id)
         return True
+
+    @staticmethod
+    def _require_same_committed_result(assignment: AssignmentRecord, payload: dict[str, Any]) -> None:
+        committed = assignment.result
+        try:
+            committed = ChildResult.model_validate(committed).model_dump(mode="json")
+        except Exception:
+            pass  # kết quả đã ghi không đọc được theo contract: so nguyên dạng, khác thì từ chối
+        if committed != payload:
+            logger.warning("từ chối kết quả con xung đột cho assignment %s (run cha %s); giữ kết quả đầu",
+                           assignment.assignment_id, assignment.parent_run_id)
+            raise ChildResultConflict(assignment)
+
+    def resume_completed_assignments(self, parent_run_id: str) -> RunRecord | None:
+        """Khôi phục wake-up bị mất: mọi kết quả con đã bền nhưng run cha vẫn `waiting_children`.
+
+        Worker gọi từ vòng quét (`Worker.resume_completed_assignments`). CAS `waiting_children →
+        running` trong `_resume_if_complete` bảo đảm nhiều worker quét cùng lúc chỉ resume một lần.
+        None khi run cha không có assignment, còn kết quả chưa về hoặc đã được resume.
+        """
+        if not self._assignments.list_for_parent(parent_run_id):
+            return None
+        return self._resume_if_complete(parent_run_id)
 
     def _resume_if_complete(self, parent_run_id: str) -> RunRecord | None:
         """Resume run cha khi mọi sibling đã có kết quả; CAS bảo đảm chỉ một luồng resume."""
