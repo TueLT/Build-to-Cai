@@ -6,4 +6,4 @@ corpora:
       params: {path: fixtures/stock-policy.md}
     strategy: full_context
     max_tokens: 4000
-    readers: [ops-manager, reviewer]
+    readers: [ops-manager, reviewer, org-admin]

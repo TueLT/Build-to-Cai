@@ -36,8 +36,8 @@ class _NoScopes:
         return None
 
 
-def _evaluator(name):
-    template = load_template_dir(TEMPLATES / name)
+def _evaluator(name, directory=None):
+    template = load_template_dir(directory or TEMPLATES / name)
     profiles = bind_people(load_people_file(PEOPLE), template)
     members = [Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles]
     policy = build_template_policy(template, template_digest=template_digest(template), members=members)
@@ -72,8 +72,25 @@ def test_only_org_admin_role_gets_admin_view_on_own_org(name, org, admin, others
     assert _admin_view(evaluator, admin, org, resource_org="org-khac") is Authorization.DENY
 
 
-def test_admin_view_does_not_grant_content_reads():
-    evaluator = _evaluator("_sample")
+def _only_admin_permissions(tmp_path, name, permissions):
+    """Bản sao Template mẫu, role org-admin chỉ giữ các quyền đưa vào (org-admin mẫu có toàn quyền để kiểm thử)."""
+    directory = copy_sample(tmp_path, name)
+
+    def keep(data):
+        for role in data["roles"]:
+            if role["role_id"] == "org-admin":
+                role["permissions"] = [p for p in role["permissions"] if p["action"] in permissions]
+
+    def drop_reader(data):
+        for corpus in data["corpora"]:
+            corpus["readers"] = [r for r in corpus.get("readers", []) if r != "org-admin"]
+    edit(directory / "roles.yaml", keep)
+    edit(directory / "corpora.yaml", drop_reader)
+    return directory
+
+
+def test_admin_view_does_not_grant_content_reads(tmp_path):
+    evaluator = _evaluator("_sample", _only_admin_permissions(tmp_path, "_sample", {"admin.view"}))
     context = ExecutionContext(context_id="ctx", org_id=ORG, initiator_user_id="user-sample-admin")
     for action, resource_type, resource_id in (
         (Action.AGENT_READ, ResourceType.AGENT, "sample-orchestrator"),
@@ -97,9 +114,14 @@ def test_admin_view_resource_is_validated(tmp_path, resource, expected):
 
 def test_org_prefix_only_for_admin_view(tmp_path):
     directory = copy_sample(tmp_path, "_sample")
-    edit(directory / "roles.yaml", lambda d: d["roles"][3]["permissions"].append(
-        {"action": "agent.read", "resource": "org:org-sample"}))
-    assert "roles.yaml: roles[3].permissions[2].resource: action agent.read không áp dụng cho resource org:" in errors(directory)
+    added = []
+
+    def append(data):
+        added.append(len(data["roles"][3]["permissions"]))
+        data["roles"][3]["permissions"].append({"action": "agent.read", "resource": "org:org-sample"})
+    edit(directory / "roles.yaml", append)
+    assert (f"roles.yaml: roles[3].permissions[{added[0]}].resource: action agent.read không áp dụng cho resource org:"
+            in errors(directory))
 
 
 # --- Tracing (Spec 013 §4) ---

@@ -7,7 +7,7 @@ corpora:
     strategy: indexed
     top_k: 5
     min_similarity: 0.3
-    readers: [desk-manager, ops-lead]
+    readers: [desk-manager, ops-lead, org-admin]
     # Approval rule corpus nhạy cảm: truy xuất dừng chờ requester duyệt trước khi chạy (một lần mỗi run).
     requires_approval: true
 
@@ -18,4 +18,4 @@ corpora:
       params: {path: fixtures/service-glossary.md}
     strategy: full_context
     max_tokens: 2000
-    readers: [desk-manager, ops-lead, field-tech]
+    readers: [desk-manager, ops-lead, field-tech, org-admin]
