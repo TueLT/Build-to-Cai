@@ -13,7 +13,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from harness.coordination.graphs import (
-    build_coordinator_graph, build_specialist_graph, confirms_investigation, recursion_limit_for, thread_config,
+    build_agent_graph, confirms_investigation, recursion_limit_for, thread_config,
 )
 from harness.coordination.orchestrator import (
     HUMAN_TASK_ACTION, AssignmentRecord, Coordinator, HumanAdmission, RunRecord,
@@ -175,7 +175,7 @@ class Model:
     def decide(self, context):
         with self.lock:
             self.contexts.append(context)
-        if context.agent_id == COORD and context.phase == "plan":
+        if context.agent_id == COORD and context.phase == "act":
             return DelegateOutcome(assignments=[DelegationRequest(
                 delegation_key=f"k-{target}", target_agent_id=target, objective=f"Việc cho {target}",
                 allowed_scope_ref="ignored") for target in self.targets])
@@ -187,9 +187,8 @@ class Model:
 def coordinator(model, specialists=(), *, concurrency=1, investigate_gate=False, max_steps=None):
     saver = InMemorySaver()
     runs, assignments = Runs(), Assignments()
-    graph = build_coordinator_graph(model=model, effect=None, checkpointer=saver, max_model_steps=max_steps)
-    graphs = {agent: build_specialist_graph(model=model, checkpointer=saver, max_model_steps=max_steps)
-              for agent in specialists}
+    graphs = {agent: build_agent_graph(model=model, checkpointer=saver, max_model_steps=max_steps)
+              for agent in (COORD, *specialists)}
     counter = iter(range(1, 10_000))
     lock = threading.Lock()
 
@@ -199,7 +198,7 @@ def coordinator(model, specialists=(), *, concurrency=1, investigate_gate=False,
 
     human = HumanPort(assignments)
     proposals = Proposals()
-    coord = Coordinator(coordinator_agent_id=COORD, coordinator_graph=graph, specialist_graphs=graphs, runs=runs,
+    coord = Coordinator(coordinator_agent_id=COORD, graphs=graphs, runs=runs,
                         assignments=assignments, proposals=proposals, new_id=new_id, human_tasks=human,
                         dispatch_concurrency=concurrency, investigate_gate=investigate_gate,
                         recursion_limit=recursion_limit_for(max_steps) if max_steps else None)
@@ -229,7 +228,7 @@ def test_parallel_dispatch_runs_siblings_concurrently():
     assert runs.get(run_id).status == "succeeded"
     assert {row.status for row in assignments.list_for_parent(run_id)} == {"completed"}
     # Parent resume đúng một lần dù ba nhánh xong gần như cùng lúc.
-    assert [c.phase for c in model.contexts if c.agent_id == COORD] == ["plan", "synthesize"]
+    assert [c.phase for c in model.contexts if c.agent_id == COORD] == ["act", "synthesize"]
 
 
 def test_parallel_dispatch_is_bounded_by_concurrency_setting():
@@ -412,7 +411,7 @@ def test_specialist_exceeding_loop_budget_fails_with_clear_reason():
             calls.append(context.phase)
             return looping_tool(context)
 
-    graph = build_specialist_graph(model=Looping(), checkpointer=InMemorySaver(), metrics=Metrics(), max_model_steps=3)
+    graph = build_agent_graph(model=Looping(), checkpointer=InMemorySaver(), metrics=Metrics(), max_model_steps=3)
     config = thread_config("run-loop", recursion_limit_for(3))
     graph.invoke({"run_id": "run-loop", "agent_id": "spec", "objective": "o", "scope_ref": "s"}, config)
     values = graph.get_state(config).values
@@ -438,7 +437,7 @@ def test_coordinator_loop_budget_marks_run_failed():
 
 def test_recursion_limit_leaves_room_for_budget():
     # Không có budget: recursion limit mặc định của LangGraph (25) chặn trước bằng exception.
-    graph = build_specialist_graph(model=type("M", (), {"decide": lambda self, c: looping_tool(c)})(),
+    graph = build_agent_graph(model=type("M", (), {"decide": lambda self, c: looping_tool(c)})(),
                                    checkpointer=InMemorySaver(), metrics=Metrics(), max_model_steps=20)
     config = thread_config("run-deep", recursion_limit_for(20))
     graph.invoke({"run_id": "run-deep", "agent_id": "spec", "objective": "o", "scope_ref": "s"}, config)

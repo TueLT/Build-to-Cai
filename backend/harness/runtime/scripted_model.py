@@ -31,7 +31,7 @@ from harness.runtime.skills import requested_skill
 from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
 
 ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
-                       "history", "proposal", "feedback", "tools", "tool_results"]
+                       "history", "proposal", "feedback", "tools", "tool_results", "delegates"]
 _TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries)\}")
 
 

@@ -5,8 +5,6 @@ responsibilities: Tìm đoạn sổ tay liên quan và trích dẫn nguồn
 supervisor_role: desk-manager
 reports_to: triage-lead
 model_ref: model-specialist
-delegation:
-  role: specialist
 tools: [retrieve_evidence, ticket_lookup]
 corpora: [service-handbook, service-glossary]
 instructions: |

@@ -1347,12 +1347,14 @@
             "title": "Delegate Agent Ids",
             "type": "array"
           },
-          "delegation_role": {
-            "$ref": "#/components/schemas/DelegationRole"
-          },
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean"
           },
           "instructions": {
             "title": "Instructions",
@@ -1414,7 +1416,6 @@
           "model_ref",
           "skill_ids",
           "tool_ids",
-          "delegation_role",
           "delegate_agent_ids",
           "created_at",
           "version"
@@ -1451,12 +1452,14 @@
             "title": "Delegate Agent Ids",
             "type": "array"
           },
-          "delegation_role": {
-            "$ref": "#/components/schemas/DelegationRole"
-          },
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean"
           },
           "instructions": {
             "title": "Instructions",
@@ -1525,6 +1528,18 @@
             "title": "Skill Options",
             "type": "array"
           },
+          "template_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Version"
+          },
           "tool_catalog": {
             "items": {
               "minLength": 1,
@@ -1563,7 +1578,6 @@
           "model_ref",
           "skill_ids",
           "tool_ids",
-          "delegation_role",
           "delegate_agent_ids",
           "model_catalog",
           "skill_catalog",
@@ -1571,6 +1585,101 @@
           "version"
         ],
         "title": "AgentConfigurationView",
+        "type": "object"
+      },
+      "AgentCreationOptions": {
+        "additionalProperties": false,
+        "description": "Lựa chọn khi tạo agent: chỉ gồm thứ người tạo đang có quyền gắn (không tăng quyền, Spec 014 §2).\n\n`supervisor_roles` là role của chính người tạo; `parent_options` là agent người tạo có\n`agent.configure` (gắn agent mới dưới agent đó).",
+        "properties": {
+          "corpus_options": {
+            "items": {
+              "$ref": "#/components/schemas/CorpusOptionView"
+            },
+            "title": "Corpus Options",
+            "type": "array"
+          },
+          "default_model_ref": {
+            "minLength": 1,
+            "title": "Default Model Ref",
+            "type": "string"
+          },
+          "delegate_options": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRefOption"
+            },
+            "title": "Delegate Options",
+            "type": "array"
+          },
+          "effect_options": {
+            "items": {
+              "$ref": "#/components/schemas/EffectOptionView"
+            },
+            "title": "Effect Options",
+            "type": "array"
+          },
+          "model_catalog": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Model Catalog",
+            "type": "array"
+          },
+          "model_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Labels",
+            "type": "object"
+          },
+          "parent_options": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRefOption"
+            },
+            "title": "Parent Options",
+            "type": "array"
+          },
+          "skill_options": {
+            "items": {
+              "$ref": "#/components/schemas/SkillOption"
+            },
+            "title": "Skill Options",
+            "type": "array"
+          },
+          "supervisor_roles": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Supervisor Roles",
+            "type": "array"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          },
+          "tool_options": {
+            "items": {
+              "$ref": "#/components/schemas/ToolOptionView"
+            },
+            "title": "Tool Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "template_version",
+          "supervisor_roles",
+          "model_catalog",
+          "default_model_ref",
+          "tool_options",
+          "corpus_options",
+          "skill_options",
+          "delegate_options",
+          "effect_options",
+          "parent_options"
+        ],
+        "title": "AgentCreationOptions",
         "type": "object"
       },
       "AgentDetailsView": {
@@ -1591,14 +1700,6 @@
             },
             "title": "Delegate Ids",
             "type": "array"
-          },
-          "delegation_role": {
-            "enum": [
-              "coordinator",
-              "specialist"
-            ],
-            "title": "Delegation Role",
-            "type": "string"
           },
           "effects": {
             "items": {
@@ -1629,10 +1730,42 @@
           "tools",
           "corpora",
           "effects",
-          "delegation_role",
           "delegate_ids"
         ],
         "title": "AgentDetailsView",
+        "type": "object"
+      },
+      "AgentLifecycleReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả tạo/tắt/bật agent: Template version mới đã đặt hiện hành.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "template_version",
+          "disabled",
+          "revision"
+        ],
+        "title": "AgentLifecycleReceipt",
         "type": "object"
       },
       "AgentPage": {
@@ -1664,6 +1797,31 @@
         "title": "AgentPage",
         "type": "object"
       },
+      "AgentRefOption": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name"
+        ],
+        "title": "AgentRefOption",
+        "type": "object"
+      },
       "AgentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -1684,12 +1842,14 @@
             ],
             "title": "Applied Revision"
           },
-          "delegation_role": {
-            "$ref": "#/components/schemas/DelegationRole"
-          },
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -1716,8 +1876,7 @@
           "agent_id",
           "name",
           "description",
-          "role",
-          "delegation_role"
+          "role"
         ],
         "title": "AgentSummary",
         "type": "object"
@@ -1940,6 +2099,310 @@
         "title": "ConfigurationApplyReceipt",
         "type": "object"
       },
+      "ConnectorDirectoryView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_version",
+          "items"
+        ],
+        "title": "ConnectorDirectoryView",
+        "type": "object"
+      },
+      "ConnectorPreviewTool": {
+        "additionalProperties": false,
+        "properties": {
+          "bindable": {
+            "title": "Bindable",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "read_only_hint": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Only Hint"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "destructive_hint",
+                  "unsupported_schema",
+                  "tool_id_invalid",
+                  "tool_id_conflict"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "remote_tool": {
+            "title": "Remote Tool",
+            "type": "string"
+          },
+          "tool_id": {
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "remote_tool",
+          "tool_id",
+          "description",
+          "bindable"
+        ],
+        "title": "ConnectorPreviewTool",
+        "type": "object"
+      },
+      "ConnectorPreviewView": {
+        "additionalProperties": false,
+        "description": "Kết quả `initialize` + `tools/list` qua egress guard; `manifest_digest` gửi lại khi bật.",
+        "properties": {
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "manifest_digest": {
+            "minLength": 1,
+            "title": "Manifest Digest",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPreviewTool"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id",
+          "origin",
+          "template_version",
+          "manifest_digest",
+          "enabled",
+          "tools"
+        ],
+        "title": "ConnectorPreviewView",
+        "type": "object"
+      },
+      "ConnectorReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả bật/tắt: Template version mới đã đặt hiện hành.",
+        "properties": {
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "removed_from_agents": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Removed From Agents",
+            "type": "array"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          },
+          "tool_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Tool Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id",
+          "template_version",
+          "enabled",
+          "tool_ids",
+          "removed_from_agents"
+        ],
+        "title": "ConnectorReceipt",
+        "type": "object"
+      },
+      "ConnectorToolView": {
+        "additionalProperties": false,
+        "properties": {
+          "bound_agents": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Bound Agents",
+            "type": "array"
+          },
+          "remote_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Tool"
+          },
+          "tool_id": {
+            "minLength": 1,
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_id",
+          "bound_agents"
+        ],
+        "title": "ConnectorToolView",
+        "type": "object"
+      },
+      "ConnectorView": {
+        "additionalProperties": false,
+        "description": "Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "reachability": {
+            "enum": [
+              "reachable",
+              "unreachable",
+              "blocked",
+              "misconfigured"
+            ],
+            "title": "Reachability",
+            "type": "string"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorToolView"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id",
+          "name",
+          "description",
+          "origin",
+          "risk_tier",
+          "enabled",
+          "tools",
+          "reachability"
+        ],
+        "title": "ConnectorView",
+        "type": "object"
+      },
       "ConversationPage": {
         "additionalProperties": false,
         "properties": {
@@ -2002,6 +2465,153 @@
         "title": "ConversationView",
         "type": "object"
       },
+      "CorpusOptionView": {
+        "additionalProperties": false,
+        "properties": {
+          "corpus_id": {
+            "minLength": 1,
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "full_context",
+              "indexed"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "description",
+          "strategy"
+        ],
+        "title": "CorpusOptionView",
+        "type": "object"
+      },
+      "CreateAgentCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "corpora": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
+          "delegates": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Delegates",
+            "type": "array"
+          },
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "expected_template_version": {
+            "minimum": 0.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "instructions": {
+            "maxLength": 30000,
+            "minLength": 1,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "member_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "position": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Position",
+            "type": "string"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "supervisor_role": {
+            "minLength": 1,
+            "title": "Supervisor Role",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_template_version",
+          "member_id",
+          "display_name",
+          "position",
+          "instructions",
+          "supervisor_role"
+        ],
+        "title": "CreateAgentCommand",
+        "type": "object"
+      },
       "CreateConfigurationRevisionCommand": {
         "additionalProperties": false,
         "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
@@ -2013,9 +2623,6 @@
             },
             "title": "Delegate Agent Ids",
             "type": "array"
-          },
-          "delegation_role": {
-            "$ref": "#/components/schemas/DelegationRole"
           },
           "description": {
             "maxLength": 4000,
@@ -2076,7 +2683,6 @@
           "model_ref",
           "skill_ids",
           "tool_ids",
-          "delegation_role",
           "delegate_agent_ids"
         ],
         "title": "CreateConfigurationRevisionCommand",
@@ -2233,14 +2839,46 @@
         "title": "DecisionReceipt",
         "type": "object"
       },
-      "DelegationRole": {
-        "description": "Spec 007 §1: vai trò trong delegation graph.",
-        "enum": [
-          "coordinator",
-          "specialist"
+      "DisableConnectorCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_template_version": {
+            "minimum": 0.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_template_version"
         ],
-        "title": "DelegationRole",
-        "type": "string"
+        "title": "DisableConnectorCommand",
+        "type": "object"
+      },
+      "EffectOptionView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "effect_type": {
+            "minLength": 1,
+            "title": "Effect Type",
+            "type": "string"
+          },
+          "recipient_role": {
+            "minLength": 1,
+            "title": "Recipient Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "effect_type",
+          "description",
+          "recipient_role"
+        ],
+        "title": "EffectOptionView",
+        "type": "object"
       },
       "EffectPayload": {
         "additionalProperties": false,
@@ -2412,6 +3050,38 @@
           "version"
         ],
         "title": "EffectView",
+        "type": "object"
+      },
+      "EnableConnectorCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_template_version": {
+            "minimum": 0.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "manifest_digest": {
+            "minLength": 1,
+            "title": "Manifest Digest",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_template_version",
+          "manifest_digest",
+          "tools"
+        ],
+        "title": "EnableConnectorCommand",
         "type": "object"
       },
       "ErrorBody": {
@@ -3508,6 +4178,26 @@
         "title": "RunView",
         "type": "object"
       },
+      "SetAgentStatusCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "expected_template_version": {
+            "minimum": 0.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_template_version",
+          "disabled"
+        ],
+        "title": "SetAgentStatusCommand",
+        "type": "object"
+      },
       "SharePointLocator": {
         "additionalProperties": false,
         "description": "Spec 006 §2: locator SharePoint gồm site_id, drive_id, item_id.",
@@ -4040,14 +4730,6 @@
             "title": "Delegate Ids",
             "type": "array"
           },
-          "delegation_role": {
-            "enum": [
-              "coordinator",
-              "specialist"
-            ],
-            "title": "Delegation Role",
-            "type": "string"
-          },
           "details": {
             "anyOf": [
               {
@@ -4081,7 +4763,6 @@
           "display_name",
           "position",
           "supervisor_role",
-          "delegation_role",
           "delegate_ids"
         ],
         "title": "TemplateAgentView",
@@ -5965,6 +6646,214 @@
         "tags": [
           "agents"
         ]
+      },
+      "post": {
+        "description": "Tạo agent mới → Template version mới + audit `agent.created` (Spec 014 §2).",
+        "operationId": "create_agent",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentLifecycleReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Create Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/creation-options": {
+      "get": {
+        "description": "Lựa chọn tạo agent (Spec 014): cần `agent.create` trên org; chỉ gồm thứ người gọi được gắn.\n\n200/403 của route này quyết định FE có hiện nút \"Tạo agent\" hay không.",
+        "operationId": "get_agent_creation_options",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCreationOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Agent Creation Options",
+        "tags": [
+          "agents"
+        ]
       }
     },
     "/api/v1/agents/{agent_id}/configuration": {
@@ -6334,6 +7223,136 @@
         ]
       }
     },
+    "/api/v1/agents/{agent_id}/status": {
+      "post": {
+        "description": "Tắt/bật agent (cần `agent.configure`) → Template version mới + audit `agent.disabled`/`agent.enabled`.",
+        "operationId": "set_agent_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgentStatusCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentLifecycleReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Set Agent Status",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/v1/approvals/{proposal_id}": {
       "get": {
         "description": "Trả canonical payload đầy đủ để người duyệt đọc đúng thứ sẽ được thực hiện.",
@@ -6671,6 +7690,482 @@
         "summary": "Get Effect",
         "tags": [
           "approvals"
+        ]
+      }
+    },
+    "/api/v1/connectors": {
+      "get": {
+        "description": "Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.\n\nFE dùng 200/403 để hiện/ẩn mục \"Kết nối\".",
+        "operationId": "list_connectors",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorDirectoryView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_id}/disable": {
+      "post": {
+        "description": "Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`.",
+        "operationId": "disable_connector",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableConnectorCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Disable Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_id}/enable": {
+      "post": {
+        "description": "Bật: ghi binding + manifest đã pin vào Template version mới, audit `connector.enabled`.",
+        "operationId": "enable_connector",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnableConnectorCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Enable Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_id}/tools": {
+      "get": {
+        "description": "Xem trước: `initialize` + `tools/list` qua egress guard (không gọi tool); tool nào bind được.",
+        "operationId": "preview_connector_tools",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPreviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Preview Connector Tools",
+        "tags": [
+          "connectors"
         ]
       }
     },

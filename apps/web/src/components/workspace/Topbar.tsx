@@ -138,6 +138,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     agents: 'Tác tử',
     members: 'Thành viên',
     admin: 'Quản trị',
+    connections: 'Kết nối',
   };
 
   const pageTitle = t(`topbar.titles.${currentPage}`, {

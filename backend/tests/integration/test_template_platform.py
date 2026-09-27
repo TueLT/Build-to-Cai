@@ -90,7 +90,7 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     # Version mới bỏ policy-reader và trigger: agent bị disable, routine tắt (không xóa).
     content = base.model_dump(mode="json")
     content["agents"] = [a for a in content["agents"] if a["member_id"] != READER]
-    next(a for a in content["agents"] if a["member_id"] == ORCH)["delegation"]["delegates"] = [ANALYST]
+    next(a for a in content["agents"] if a["member_id"] == ORCH)["delegates"] = [ANALYST]
     content["triggers"] = []
     seed(engine, Template.model_validate(content))
     with engine.connect() as conn:
@@ -169,7 +169,7 @@ def test_org_without_template_gets_clear_error_from_api_and_worker(engine, datab
 def _save(client, headers, agent_id, **changes):
     view = client.get(f"/api/v1/agents/{agent_id}/configuration", headers=headers(MANAGER)).json()
     body = {key: view[key] for key in ("name", "description", "role", "instructions", "model_ref", "skill_ids",
-                                       "tool_ids", "delegation_role", "delegate_agent_ids")}
+                                       "tool_ids", "delegate_agent_ids")}
     return body | {"expected_version": view["version"]} | changes
 
 
@@ -222,9 +222,9 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()["instructions"] == edited.instructions
 
     # Validator của Template chặn cấu hình sai; version hiện hành không đổi.
-    for changes in [{"model_ref": "unknown"}, {"skill_ids": ["x"]}, {"delegate_agent_ids": ["ghost"],
-                    "delegation_role": "coordinator", "tool_ids": []}, {"tool_ids": ["retrieve_evidence"]},
-                    {"delegation_role": "coordinator", "delegate_agent_ids": [READER]}]:
+    # Graph hợp nhất (Spec 015): agent có tool vẫn delegate được; vòng delegate thì bị chặn.
+    for changes in [{"model_ref": "unknown"}, {"skill_ids": ["x"]}, {"delegate_agent_ids": ["ghost"], "tool_ids": []},
+                    {"tool_ids": ["retrieve_evidence"]}, {"delegate_agent_ids": [ORCH]}]:
         response = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions",
                                json=_save(client, headers, ANALYST, **changes), headers=headers())
         assert response.status_code == 422, (changes, response.text)
@@ -292,7 +292,7 @@ class TemplateFlowModel:
         def delegate(agent_id, key):
             return DelegationRequest(delegation_key=key, target_agent_id=agent_id,
                                      objective="Phân tích tổng hợp cho test", allowed_scope_ref="ignored")
-        if c.agent_id == ORCH and c.phase == "plan":
+        if c.agent_id == ORCH and c.phase == "act":
             return DelegateOutcome(assignments=[delegate(ANALYST, "metrics"), delegate(READER, "policy")])
         if c.agent_id == ANALYST:
             if c.metrics_results:

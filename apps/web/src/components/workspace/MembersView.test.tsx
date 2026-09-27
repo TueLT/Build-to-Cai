@@ -9,7 +9,7 @@ const TEMPLATE = {
   investigate_gate: false,
   roles: [{ role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: 'Rà soát', reports_to: 'ops-manager' }],
   agents: [{ member_id: 'sample-orchestrator', display_name: 'Điều phối mẫu', position: 'Điều phối', supervisor_role: 'ops-manager',
-    delegation_role: 'coordinator', delegate_ids: ['stock-analyst'], details: null }],
+    delegate_ids: ['stock-analyst'], details: null }],
   corpora: [{ corpus_id: 'stock-policy', description: 'Quy định mẫu', strategy: 'full_context', requires_approval: false }],
   effects: [{ effect_type: 'assign_task', description: 'Giao rà soát', recipient_role: 'reviewer', requires_approval: true }],
   tools: [

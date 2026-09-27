@@ -14,7 +14,8 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
 from harness.runtime.types import KnowledgeResult, MetricsResult
 
-FORMAT_VERSION = 1
+# 2 = graph hợp nhất (Spec 015): agent khai `delegates` trực tiếp, không còn `delegation.role`.
+FORMAT_VERSION = 2
 
 # ID trong Template: chữ thường, số, gạch ngang (kiểu slug). tool_id có gạch dưới (built-in hoặc tool
 # connector, ADR 011 D2); không trùng dạng với slug nên `tool:`/`corpus:` không lẫn nhau.
@@ -62,13 +63,12 @@ class Role(_Model):
     permissions: tuple[Permission, ...] = ()
 
 
-class Delegation(_Model):
-    role: Literal["coordinator", "specialist"]
-    delegates: tuple[Slug, ...] = ()
-
-
 class AgentMember(_Model):
-    """Agent member: profile chung + instructions, model, tools và role giám sát là con người."""
+    """Agent member: profile chung + instructions, model, tools và role giám sát là con người.
+
+    Mọi agent chạy cùng một graph (Spec 015): `delegates`, `tools`, `corpora`, `effects`, `skills`
+    đều tùy chọn và kết hợp tự do (agent vừa gọi tool vừa giao việc được).
+    """
 
     member_id: Slug
     display_name: NonEmpty
@@ -77,7 +77,8 @@ class AgentMember(_Model):
     supervisor_role: Slug
     reports_to: Slug | None = None
     model_ref: NonEmpty
-    delegation: Delegation
+    # Agent mà agent này được giao việc (Spec 015); đồ thị delegate không vòng, độ sâu có trần.
+    delegates: tuple[Slug, ...] = ()
     tools: tuple[ToolId, ...] = ()
     corpora: tuple[Slug, ...] = ()
     # Effect agent được phép đề xuất (Spec 009 §5); chỉ agent này có quyền giao việc tới role nhận.
@@ -85,6 +86,9 @@ class AgentMember(_Model):
     # Skill trong `skills/` của Template được bind cho agent (hướng dẫn quy trình, không cấp quyền).
     skills: tuple[Slug, ...] = ()
     instructions: NonEmpty
+    # Agent bị tắt (Spec 014 §3): không nhận request/trigger mới, bị ẩn khỏi danh sách delegate lúc chạy;
+    # vẫn nằm trong `delegates` của cha. Run đang chạy giữ version đã pin.
+    disabled: bool = False
 
 
 class Skill(_Model):
@@ -304,9 +308,9 @@ class Effect(_Model):
 
 
 class TemplateMeta(_Model):
-    """Nội dung `template.yaml`."""
+    """Nội dung `template.yaml`. Chỉ nhận `format_version: 2`; loader báo rõ khi gặp bản 1 (Spec 015)."""
 
-    format_version: Literal[1]
+    format_version: Literal[2]
     template_id: TemplateId
     org_id: Slug
     name: NonEmpty

@@ -52,6 +52,14 @@ PLATFORM_MESSAGES: dict[str, str] = {
     ),
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
+    # Budget cả cây run (Spec 015 §2, CAI_RUN_TREE_MAX_MODEL_STEPS).
+    "run.tree_budget_exceeded": (
+        "Cây run (run gốc và mọi run được giao việc) đã dùng hết {limit} lượt gọi model; cả cây đã dừng."
+    ),
+    # Run pin phiên bản graph cũ (Spec 015 §3): không chạy tiếp, cần tạo request mới.
+    "run.graph_version_retired": (
+        "Run này chạy trên phiên bản graph đã ngừng dùng nên không tiếp tục được. Hãy gửi lại yêu cầu."
+    ),
     # Proposal quá CAI_APPROVAL_TTL_HOURS: worker đóng run đang chờ, không áp dụng effect/bước.
     "approval.expired": (
         "Đề xuất chờ duyệt đã hết hạn nên yêu cầu đã dừng; effect/bước chưa được thực hiện. "

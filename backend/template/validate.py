@@ -30,17 +30,25 @@ SKILL_MAX_ENV = "CAI_TEMPLATE_SKILL_MAX_TOKENS"
 DEFAULT_SKILL_MAX_TOKENS = 2_000
 AGENT_SKILLS_MAX_ENV = "CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS"
 DEFAULT_AGENT_SKILLS_MAX_TOKENS = 6_000
+# Spec 015 (Q15.4): độ sâu tối đa của chuỗi delegate (số cạnh agent → agent), validate từ env.
+DELEGATION_MAX_DEPTH_ENV = "CAI_DELEGATION_MAX_DEPTH"
+DEFAULT_DELEGATION_MAX_DEPTH = 3
 
 # Loại resource mà mỗi tiền tố tham chiếu được phép dùng; `self` dùng với mọi action.
 RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
     "agent": frozenset({ResourceType.AGENT, ResourceType.TASK}),
     "corpus": frozenset({ResourceType.KNOWLEDGE, ResourceType.SOURCE}),
     "role": frozenset({ResourceType.TASK, ResourceType.NOTIFICATION}),
-    # `source.read` trên nguồn của tool; `tool.execute` gọi tool connector (Spec 012 §5).
-    "tool": frozenset({ResourceType.SOURCE, ResourceType.TOOL}),
-    # `admin.view` trên org của chính Template (Spec 013 §1).
-    "org": frozenset({ResourceType.ADMIN}),
+    # `source.read` trên nguồn của tool (đọc kết quả tool được trích, ví dụ người nhận task). Quyền **dùng**
+    # tool không khai theo role: sinh từ `agent.execute` trên agent bind tool (Spec 016 §4, Q9e).
+    "tool": frozenset({ResourceType.SOURCE}),
+    # `admin.view` (Spec 013 §1), `agent.create` (Spec 014), `connector.manage` (Spec 016) trên org của chính Template.
+    "org": frozenset({ResourceType.ADMIN, ResourceType.AGENT, ResourceType.CONNECTOR}),
 }
+
+# Action chỉ khai được trên `org:<org_id>` của chính Template (Spec 013 `admin.view`, Spec 014 `agent.create`,
+# Spec 016 `connector.manage`); ngược lại tiền tố `org:` chỉ nhận các action này.
+ORG_SCOPED_ACTIONS = frozenset({"admin.view", "agent.create", "connector.manage"})
 
 ROLES_FILE = "roles.yaml"
 CORPORA_FILE = "corpora.yaml"
@@ -68,6 +76,10 @@ def skill_max_tokens() -> int:
 
 def agent_skills_max_tokens() -> int:
     return positive_number(AGENT_SKILLS_MAX_ENV, integer=True, default=str(DEFAULT_AGENT_SKILLS_MAX_TOKENS))
+
+
+def delegation_max_depth() -> int:
+    return positive_number(DELEGATION_MAX_DEPTH_ENV, integer=True, default=str(DEFAULT_DELEGATION_MAX_DEPTH))
 
 
 def estimate_tokens(text: str) -> int:
@@ -119,6 +131,32 @@ def _graph_cycles(edges: dict[str, tuple[str, ...]]) -> list[list[str]]:
     return found
 
 
+def _longest_chain(start: str, edges: dict[str, tuple[str, ...]]) -> list[str]:
+    """Chuỗi delegate dài nhất bắt đầu từ `start` (đồ thị đã không vòng); chọn nhánh theo ID tăng dần."""
+    best = [start]
+    for nxt in sorted(edges.get(start, ())):
+        if nxt in edges:
+            chain = [start, *_longest_chain(nxt, edges)]
+            if len(chain) > len(best):
+                best = chain
+    return best
+
+
+def _depth_issues(edges: dict[str, tuple[str, ...]], max_depth: int) -> list[Issue]:
+    """Chuỗi delegate vượt `CAI_DELEGATION_MAX_DEPTH` cạnh; báo ở agent đầu chuỗi (không ai giao việc cho nó)."""
+    targets = {target for items in edges.values() for target in items}
+    issues = []
+    for start in sorted(edges):
+        if start in targets:
+            continue
+        chain = _longest_chain(start, edges)
+        if len(chain) - 1 > max_depth:
+            issues.append(Issue(agent_file(start), "delegates",
+                                f"chuỗi delegate sâu {len(chain) - 1} cấp, vượt {DELEGATION_MAX_DEPTH_ENV}="
+                                f"{max_depth}: {' → '.join(chain)}"))
+    return issues
+
+
 def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage: str, template: Template) -> list[Issue]:
     spec = CONNECTORS.get(connector)
     if spec is None:
@@ -139,8 +177,9 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
 
 def validate_template(
     template: Template, *, model_refs: set[str], full_context_max: int,
-    skill_max: int | None = None, agent_skills_max: int | None = None,
+    skill_max: int | None = None, agent_skills_max: int | None = None, max_delegation_depth: int | None = None,
 ) -> list[Issue]:
+    max_delegation_depth = max_delegation_depth if max_delegation_depth is not None else delegation_max_depth()
     skill_max = skill_max if skill_max is not None else skill_max_tokens()
     agent_skills_max = agent_skills_max if agent_skills_max is not None else agent_skills_max_tokens()
     issues: list[Issue] = []
@@ -181,11 +220,20 @@ def validate_template(
         for j, permission in enumerate(role.permissions):
             ploc = field_path((*loc, "permissions", j, "resource"))
             resource_type = ACTION_REGISTRY[permission.action].resource_type
+            org_scoped = permission.action.value in ORG_SCOPED_ACTIONS
+            if permission.action.value == "tool.execute":
+                # Spec 016 §4 (Q9e): quyền dùng tool = agent.execute trên agent bind tool; không cấp theo role.
+                issues.append(Issue(ROLES_FILE, ploc, "tool.execute không khai theo role: quyền dùng tool sinh từ "
+                                                      "agent.execute trên agent được bind tool đó"))
+                continue
             if permission.resource == "self":
-                if resource_type is ResourceType.ADMIN:
+                if org_scoped:
                     issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} cần resource org:{template.org_id}"))
                 continue
             prefix, key = permission.resource.split(":", 1)
+            if org_scoped != (prefix == "org"):
+                issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} không áp dụng cho resource {prefix}:"))
+                continue
             if prefix == "org" and not resource_exists(prefix, key):
                 issues.append(Issue(ROLES_FILE, ploc, f"org '{key}' không phải org của Template ('{template.org_id}')"))
             elif not resource_exists(prefix, key):
@@ -210,35 +258,37 @@ def validate_template(
             issues.append(Issue(file, "reports_to", f"agent '{agent.reports_to}' {detail}"))
         if agent.model_ref not in model_refs:
             issues.append(Issue(file, "model_ref", f"model_ref '{agent.model_ref}' không có trong configs/models.json"))
-        if agent.delegation.role == "specialist" and agent.delegation.delegates:
-            issues.append(Issue(file, "delegation.delegates", "specialist không được delegate"))
-        for j, target in enumerate(agent.delegation.delegates):
+        # Graph hợp nhất (Spec 015): agent bất kỳ được delegate, bind tool connector (ADR 011 D12 sửa)
+        # và effect; chỉ giữ luật tham chiếu, không tự delegate, không vòng và độ sâu.
+        seen_targets: set[str] = set()
+        for j, target in enumerate(agent.delegates):
             if target == agent.member_id:
-                issues.append(Issue(file, f"delegation.delegates[{j}]", "agent không delegate cho chính mình"))
+                issues.append(Issue(file, f"delegates[{j}]", "agent không delegate cho chính mình"))
             elif target not in agents:
-                issues.append(Issue(file, f"delegation.delegates[{j}]", f"member '{target}' không tồn tại hoặc không phải agent"))
+                issues.append(Issue(file, f"delegates[{j}]", f"member '{target}' không tồn tại hoặc không phải agent"))
+            elif target in seen_targets:
+                issues.append(Issue(file, f"delegates[{j}]", f"agent '{target}' khai trùng"))
+            seen_targets.add(target)
         for j, tool in enumerate(agent.tools):
             if tool not in tool_ids:
                 issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' chưa được binding trong tools.yaml"))
-            elif tool not in BUILTIN_TOOLS and agent.delegation.role != "specialist":
-                # ADR 011 D12: tool connector chỉ ở leaf specialist; coordinator không gọi tool trực tiếp.
-                issues.append(Issue(file, f"tools[{j}]", f"tool connector '{tool}' chỉ bind cho specialist"))
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
         for j, effect_type in enumerate(agent.effects):
             if effect_type not in effect_types:
                 issues.append(Issue(file, f"effects[{j}]", f"effect '{effect_type}' không có trong effects.yaml"))
-            elif agent.delegation.role != "coordinator":
-                # Specialist không có bước đề xuất/phê duyệt trong harness.
-                issues.append(Issue(file, f"effects[{j}]", "chỉ agent coordinator được bind effect"))
         issues += _agent_skill_issues(file, agent, skills, agent_skills_max)
     issues += _cycles(
         {a.member_id: a.reports_to for a in template.agents},
         lambda start, path: Issue(agent_file(start), "reports_to", f"vòng báo cáo: {' → '.join(path)}"),
     )
-    for cycle in _graph_cycles({a.member_id: a.delegation.delegates for a in template.agents}):
-        issues.append(Issue(agent_file(cycle[0]), "delegation.delegates", f"vòng delegate: {' → '.join(cycle)}"))
+    delegate_edges = {a.member_id: tuple(t for t in a.delegates if t in agents) for a in template.agents}
+    cycles = _graph_cycles(delegate_edges)
+    for cycle in cycles:
+        issues.append(Issue(agent_file(cycle[0]), "delegates", f"vòng delegate: {' → '.join(cycle)}"))
+    if not cycles:
+        issues += _depth_issues(delegate_edges, max_delegation_depth)
 
     # Corpus: connector, cap full_context, reader.
     for i, corpus in enumerate(template.corpora):

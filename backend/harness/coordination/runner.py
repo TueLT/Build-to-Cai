@@ -26,13 +26,16 @@ from runtime_config import ConfigurationError, apply_tracing_policy, deployment_
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
-from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
-from persistence.run_configs import PgPinnedRunStore, load_snapshot, MissingRunConfiguration
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, recursion_limit_for
+from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
+from persistence.run_configs import (
+    GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
+)
+from harness.coordination.graphs import build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
+from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
@@ -54,7 +57,7 @@ from task_services.human_tasks import PgHumanAssignmentPort
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 from template.effects import PgEffectCatalog, evidence_rules_for, template_version
-from template.repository import policy_repository
+from template.repository import disabled_agent_ids, policy_repository
 
 logger = logging.getLogger("cai.worker")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -77,6 +80,22 @@ def dispatch_concurrency_from_env() -> int:
     if value > MAX_DISPATCH_CONCURRENCY:
         raise ConfigurationError(f"CAI_DISPATCH_MAX_CONCURRENCY không được vượt {MAX_DISPATCH_CONCURRENCY}")
     return value
+
+
+# Trần độ sâu delegate và budget cây (Spec 015): validate từ env như các budget khác.
+DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
+
+
+def run_budgets_from_env() -> tuple[int, int]:
+    """`CAI_RUN_MAX_MODEL_STEPS` (mặc định 16, theo run) và `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48,
+    cho cả cây run, Spec 015 §2). Budget cây không nhỏ hơn budget một run: run gốc phải chạy được hết
+    budget của chính nó."""
+    per_run = positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16")
+    per_tree = positive_number("CAI_RUN_TREE_MAX_MODEL_STEPS", integer=True,
+                               default=str(DEFAULT_RUN_TREE_MAX_MODEL_STEPS))
+    if per_tree < per_run:
+        raise ConfigurationError("CAI_RUN_TREE_MAX_MODEL_STEPS không được nhỏ hơn CAI_RUN_MAX_MODEL_STEPS")
+    return per_run, per_tree
 
 
 def worker_lease_from_env() -> tuple[float, int]:
@@ -166,6 +185,8 @@ class RunnerSettings:
     # (CAI_RUN_MAX_MODEL_STEPS: số lượt model/tool tối đa mỗi run).
     dispatch_max_concurrency: int = 4
     max_model_steps: int = 16
+    # Spec 015 §2: budget lượt model của cả cây run (CAI_RUN_TREE_MAX_MODEL_STEPS).
+    tree_max_model_steps: int = DEFAULT_RUN_TREE_MAX_MODEL_STEPS
     # B3/B5: lease của lượt xử lý (heartbeat 1/3 lease) và số lượt tối đa trước dead letter.
     lease_seconds: float = 600
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
@@ -184,6 +205,7 @@ class RunnerSettings:
         if lease_seconds <= poll_seconds:
             raise ConfigurationError("CAI_WORKER_LEASE_SECONDS phải lớn hơn CAI_WORKER_POLL_SECONDS")
         model_provider, model_script = model_provider_from_env()
+        max_model_steps, tree_max_model_steps = run_budgets_from_env()
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
             org_id=os.environ.get("CAI_ORG_ID") or None,
@@ -193,7 +215,8 @@ class RunnerSettings:
             approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
             dispatch_max_concurrency=dispatch_concurrency_from_env(),
-            max_model_steps=positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16"),
+            max_model_steps=max_model_steps,
+            tree_max_model_steps=tree_max_model_steps,
             lease_seconds=lease_seconds,
             max_attempts=max_attempts,
             retry_backoff_seconds=worker_retry_backoff_from_env(),
@@ -285,10 +308,29 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     steps = settings.max_model_steps
     recursion_limit = recursion_limit_for(steps)
 
+    tree_budget = PgTreeBudget(engine, settings.tree_max_model_steps)
+
+    def delegate_permits(run_id: str, target_agent_id: str) -> bool:
+        """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
+        with engine.connect() as conn:
+            org_id = conn.execute(select(runs.c.org_id).where(runs.c.run_id == run_id)).scalar()
+        context = services.resolver.resolve_run_context(org_id, run_id) if org_id else None
+        if context is None:
+            return False
+        try:
+            viewer = services.viewer(context.initiator_user_id)
+            services.authorize(viewer, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
+        except Denied:
+            return False
+        return True
+
     def family(snapshot: RuntimeSnapshot):
         # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
         # Nguồn từ binding của Template version đã pin, corpus full_context nạp đầu run, evidence
-        # rule của Template. Snapshot không pin Template (run cũ) không chạy tiếp được.
+        # rule của Template. Snapshot không pin Template (run cũ) hoặc pin phiên bản graph khác
+        # (Spec 015 §3) không chạy tiếp được.
+        if snapshot.graph_version != GRAPH_VERSION:
+            raise GraphVersionRetired(f"snapshot pin graph_version={snapshot.graph_version}, hiện hành {GRAPH_VERSION}")
         if snapshot.template is None:
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
@@ -304,56 +346,40 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard)
         model = ToolContextModel(model, tools.tool_options)
+        # Agent bị tắt (Spec 014): theo snapshot đã pin hoặc đang tắt ở Template hiện hành → ẩn khỏi danh
+        # sách delegate và không nhận assignment mới (fail closed); run đang chạy của chính agent vẫn xong.
+        with engine.connect() as conn:
+            disabled = (frozenset(a.agent_id for a in registry.agents().values() if a.disabled)
+                        | disabled_agent_ids(conn, snapshot.template.org_id))
+        model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
         evidence_rules = evidence_rules_for(template)
         context_loader = sources.context_loader()
         investigate_gate = template.rules.investigate_gate
         model = AuthorizedContextModel(model, services)
         run_store = PgPinnedRunStore(engine, snapshot)
 
-        def specialist_graph(config):
-            # Router corpus vừa là KnowledgePort vừa mang luật duyệt truy xuất của Template (Phase H).
-            knowledge = (sources.knowledge_port(config.agent_id)
-                         if "retrieve_evidence" in effective_tools(config) else None)
-            return build_specialist_graph(
-                model=model, checkpointer=checkpointer,
-                metrics=sources.metrics_port() if "read_metrics" in effective_tools(config) else None,
+        def agent_graph(config):
+            # Một graph cho mọi agent (Spec 015); port theo binding của agent. Router corpus vừa là
+            # KnowledgePort vừa mang luật duyệt truy xuất của Template (Phase H).
+            bound = effective_tools(config)
+            knowledge = sources.knowledge_port(config.agent_id) if "retrieve_evidence" in bound else None
+            return build_agent_graph(
+                model=model, checkpointer=checkpointer, effect=effect, effect_catalog=effect_catalog,
+                evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=steps,
+                metrics=sources.metrics_port() if "read_metrics" in bound else None,
                 knowledge=knowledge, retrieval_approvals=knowledge,
-                tools=tools if tools.bound_tools(config.agent_id) else None,
-                context_loader=context_loader, max_model_steps=steps)
+                tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget)
 
-        specialists = {
-            config.agent_id: specialist_graph(config)
-            for config in registry.agents().values()
-            if config.delegation_role == "specialist" and config.supervisor_agent_id is None
-        }
-        coordinator_graph = build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-            effect_catalog=effect_catalog, evidence_rules=evidence_rules, context_loader=context_loader,
-            max_model_steps=steps)
-        coordinators = {}
-        for config in registry.agents().values():
-            if config.delegation_role != "coordinator" and config.supervisor_agent_id is None:
-                continue
-            graph = (build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-                         relay_child_result=True, effect_catalog=effect_catalog, evidence_rules=evidence_rules,
-                         max_model_steps=steps)
-                     if config.supervisor_agent_id else coordinator_graph)
-            coordinators[config.agent_id] = Coordinator(
-                coordinator_agent_id=config.agent_id, coordinator_graph=graph,
-                specialist_graphs=specialists, runs=run_store,
-                assignments=PgAssignmentStore(engine),
-                proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
-                child_scopes=ChildScopes(services), nested_coordinators=coordinators,
-                allowed_delegate_agent_ids=tuple(config.delegate_agent_ids),
-                task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
-                dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
-                investigate_gate=investigate_gate)
-        # Leaf specialist cũng có thể được chat trực tiếp, dùng cùng tool graph đã giới hạn. Có proposal
-        # recorder vì specialist có thể dừng chờ duyệt một bước (Phase H).
-        roots = {key: Coordinator(coordinator_agent_id=key, coordinator_graph=graph,
-            specialist_graphs={}, runs=run_store, assignments=PgAssignmentStore(engine),
+        agents = registry.agents()
+        graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
+        delegates = {agent_id: tuple(config.delegate_agent_ids) for agent_id, config in agents.items()}
+        return {agent_id: Coordinator(
+            coordinator_agent_id=agent_id, graphs=graphs, delegates=delegates, runs=run_store,
+            assignments=PgAssignmentStore(engine),
             proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
-            allowed_delegate_agent_ids=(), recursion_limit=recursion_limit) for key, graph in specialists.items()}
-        return {**roots, **coordinators}
+            child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
+            dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
+            investigate_gate=investigate_gate, disabled_agent_ids=disabled) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
@@ -375,7 +401,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
         coordinators = family(snapshot)
         if agent_id not in coordinators:
-            raise MissingRunConfiguration(f"Run {run_id} thiếu coordinator trong snapshot")
+            raise MissingRunConfiguration(f"Run {run_id} thiếu agent trong snapshot")
         return coordinators[agent_id]
 
     return Worker(engine, services=services, policies=policies,
@@ -425,7 +451,10 @@ def main() -> None:
                 logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
             for expired in run_stage("expire approvals", worker.expire_approvals, []):
                 logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
-            for name, resume in (("resume decision", worker.resume_decided_runs),
+            for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
+                logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
+            for name, resume in (("resume completed assignments", worker.resume_completed_assignments),
+                                 ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume human task", worker.resume_human_results)):
                 for resumed in run_stage(name, resume, []):

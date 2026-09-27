@@ -80,6 +80,10 @@ Project Lead cân nhắc thêm ngày 25/09/2026:
 - **D14 — cAI là MCP client và là gate.** Backend cAI kết nối trực tiếp tới từng MCP server (Streamable HTTP); mọi quyết định quyền, audit và kiểm soát egress nằm ở gate `tool.execute` trong cAI. **Không dựng MCP gateway/proxy riêng.** Chỉ thêm gateway về sau nếu có server nằm trong mạng riêng của org, server stdio/không tin cậy, hoặc yêu cầu điểm kiểm soát độc lập; khi đó gateway chỉ lo mạng, credential và egress, quyết định quyền vẫn ở cAI. Cơ sở: [khảo sát MCP 25/09](../research/2026-09-25-mcp-integration-in-agent-products.md): bên host của Codex, Claude và Grok Bot đều đặt MCP client trong backend của chính họ.
 - **M1 chỉ đọc**, theo [Spec 012](../specs/012-mcp-m1.md). D9, D10 (mốc M1), D11 (allowlist theo URL server, tên biến chốt trong Spec 012), D12 và D13 được duyệt cùng Spec 012.
 
+### Bổ sung 26/09/2026 (2) — Project Lead
+
+- **D12 sửa:** bỏ giới hạn tool chỉ ở leaf specialist. Theo [Spec 015](../specs/015-unified-agent-graph.md), mọi agent chạy trên một graph và được bind tool connector (kể cả MCP); quyền vẫn là requester ∩ agent ∩ task, gate `tool.execute` giữ nguyên.
+
 **Không được quyết định bởi ADR này:** spec và allowed paths của M1; family MCP cụ thể; hình dạng file manifest trong Template; tên biến allowlist; tổng quát hóa receipt; lịch.
 
 ## Lý do và hệ quả

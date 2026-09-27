@@ -5,8 +5,6 @@ responsibilities: Đọc chỉ số tồn kho và đơn xuất theo kho, so vớ
 supervisor_role: ops-manager
 reports_to: sample-orchestrator
 model_ref: model-specialist
-delegation:
-  role: specialist
 tools: [read_metrics]
 corpora: []
 skills: [stock-review]

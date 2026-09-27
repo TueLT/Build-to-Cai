@@ -31,6 +31,7 @@ from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore
+from tests.mcp_support import use_directory
 from test_effect_routing import ORG_B, REPO, seed_template, start_chat, worker_for
 from test_template_platform import CONFIG, MANAGER, NO_ROLE, ORCH, ORG, PEOPLE, TemplateFlowModel
 
@@ -317,12 +318,12 @@ def test_connectors_reachable_in_sync_with_bound_agents(dashboard, monkeypatch, 
     assert next(item for item in again["servers"] if item["server_ref"])["cached"] is True
 
 
-def test_connectors_unreachable_server_does_not_break_page(dashboard, monkeypatch, mcp_fixture_server):
+def test_connectors_unreachable_server_does_not_break_page(dashboard, monkeypatch, tmp_path, mcp_fixture_server):
     client, _ = dashboard
     reachable_probe(monkeypatch)
     closed = "http://127.0.0.1:9"  # cổng discard: không có server lắng nghe
     monkeypatch.setenv("MCP_SERVICEDESK_URL", f"{closed}/mcp")
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", f"{mcp_fixture_server.origin},{closed}")
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, "closed": f"{closed}/mcp"})
     response = get(client, "connectors", ADMIN_B)
     assert response.status_code == 200, response.text
     server = next(item for item in response.json()["servers"] if item["server_ref"] == "env:MCP_SERVICEDESK_URL")
@@ -334,10 +335,10 @@ def test_connectors_unreachable_server_does_not_break_page(dashboard, monkeypatc
     assert (unused["allowlisted"], unused["reachability"]) == (True, "not_checked")
 
 
-def test_connectors_server_outside_allowlist_is_blocked(dashboard, monkeypatch):
+def test_connectors_server_outside_allowlist_is_blocked(dashboard, monkeypatch, tmp_path):
     client, _ = dashboard
     reachable_probe(monkeypatch)
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", "")
+    use_directory(monkeypatch, tmp_path, {})
     server = next(item for item in get(client, "connectors", ADMIN_B).json()["servers"] if item["server_ref"])
     assert (server["allowlisted"], server["reachability"], server["error_code"]) == (False, "blocked", "not_allowed")
 

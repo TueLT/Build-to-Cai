@@ -12,7 +12,7 @@ function config(agentId: string, overrides: Record<string, unknown> = {}) {
   const agent = AGENTS.find((item) => item.agent_id === agentId)!;
   return {
     agent_id: agentId, name: agent.name, description: agent.description, role: agent.description,
-    delegation_role: agent.delegation_role, applied_revision: 2, pending_revision: null, version: 2,
+    applied_revision: 2, pending_revision: null, version: 2,
     instructions: 'Hướng dẫn mẫu.', model_ref: 'model-sample', model_catalog: ['model-sample'], model_labels: {},
     delegate_agent_ids: [], tool_ids: [], tool_catalog: [], skill_ids: [], skill_catalog: [], ...overrides,
   };
@@ -62,9 +62,9 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
     const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
     const specialist = await within(section).findByRole('button', { name: /Phân tích mẫu — Phân tích — Đang xử lý/ });
     expect(within(section).getByRole('button', { name: /Điều phối mẫu — Điều phối — Không có việc/ })).toBeInTheDocument();
-    // Chỉ đọc cấu hình coordinator để lấy quan hệ giao việc.
+    // Graph hợp nhất (Spec 015): agent nào cũng có thể giao việc, nên đọc cấu hình của mọi agent.
     await waitFor(() => expect(stub.callsTo(`/agents/${COORDINATOR}/configuration`)).toHaveLength(1));
-    expect(stub.callsTo(`/agents/${SPECIALIST}/configuration`)).toHaveLength(0);
+    await waitFor(() => expect(stub.callsTo(`/agents/${SPECIALIST}/configuration`)).toHaveLength(1));
     expect(screen.queryByText(/chỉ hiện với người có quyền agent.read/)).not.toBeInTheDocument();
 
     fireEvent.keyDown(specialist, { key: 'Enter' });
@@ -82,10 +82,13 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
 
   it('403 cấu hình nhưng hồ sơ member có agent.read: dùng delegate_ids của member, không báo ẩn', async () => {
     stubDenied();
-    const withDetails = MEMBERS.map((item) => item.member_id === COORDINATOR
-      ? member({ ...item, agent: { instructions: '', model_ref: 'model-sample', tools: [], corpora: [], effects: [],
-        delegation_role: 'coordinator', delegate_ids: [SPECIALIST] } })
-      : item);
+    const details = (delegates: string[]) => ({ instructions: '', model_ref: 'model-sample', tools: [], corpora: [],
+      effects: [], delegate_ids: delegates });
+    // Graph hợp nhất: quan hệ chỉ đầy đủ khi biết delegate của mọi agent (kể cả agent không giao việc).
+    const withDetails = [
+      ...MEMBERS.map((item) => item.member_id === COORDINATOR ? member({ ...item, agent: details([SPECIALIST]) }) : item),
+      member({ member_id: SPECIALIST, kind: 'agent', display_name: 'Phân tích mẫu', agent: details([]) }),
+    ];
     renderWorkspace(vi.fn(), directoryValue({ members: new Map(withDetails.map((item) => [item.member_id, item])) }));
     const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
     await within(section).findByRole('button', { name: /Phân tích mẫu/ });

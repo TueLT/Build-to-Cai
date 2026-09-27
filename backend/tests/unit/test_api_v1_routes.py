@@ -17,6 +17,7 @@ READ_ROUTES = [
     ("get", "/api/v1/notifications"),
     ("get", "/api/v1/stream"),
     ("get", "/api/v1/agents"),
+    ("get", "/api/v1/agents/creation-options"),
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
@@ -32,6 +33,10 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/audit"),
     ("get", "/api/v1/admin/template-versions"),
     ("get", "/api/v1/admin/template-versions/diff"),
+    ("get", "/api/v1/connectors"),
+    ("get", "/api/v1/connectors/{connector_id}/tools"),
+    ("post", "/api/v1/connectors/{connector_id}/enable"),
+    ("post", "/api/v1/connectors/{connector_id}/disable"),
 ]
 
 # (method, path template, request path, json body)
@@ -79,7 +84,6 @@ MUTATIONS = [
             "instructions": "test instructions", "model_ref": "model-test-1",
             "skill_ids": [],
             "tool_ids": [],
-            "delegation_role": "specialist",
             "delegate_agent_ids": [],
         },
     ),
@@ -89,6 +93,12 @@ MUTATIONS = [
         "/api/v1/agents/a1/configuration-revisions/2/apply",
         {"expected_version": 1},
     ),
+    # Tạo / tắt agent (Spec 014).
+    ("post", "/api/v1/agents", "/api/v1/agents",
+        {"expected_template_version": 1, "member_id": "agent-moi", "display_name": "Agent mới",
+         "position": "Tra cứu", "instructions": "Hướng dẫn", "supervisor_role": "r1"}),
+    ("post", "/api/v1/agents/{agent_id}/status", "/api/v1/agents/a1/status",
+        {"expected_template_version": 1, "disabled": True}),
     (
         "post",
         "/api/v1/routines",
@@ -110,6 +120,9 @@ MUTATIONS = [
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
 IMPLEMENTED = {
     ("get", "/api/v1/agents"),
+    ("get", "/api/v1/agents/creation-options"),
+    ("post", "/api/v1/agents"),
+    ("post", "/api/v1/agents/{agent_id}/status"),
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply"),
@@ -160,6 +173,7 @@ READ_REQUESTS = [
     ("/api/v1/notifications", "/api/v1/notifications"),
     ("/api/v1/stream", "/api/v1/stream"),
     ("/api/v1/agents", "/api/v1/agents"),
+    ("/api/v1/agents/creation-options", "/api/v1/agents/creation-options"),
     ("/api/v1/agents/{agent_id}/configuration", "/api/v1/agents/a1/configuration"),
     ("/api/v1/routines", "/api/v1/routines"),
     ("/api/v1/routines/{routine_id}", "/api/v1/routines/rt1"),

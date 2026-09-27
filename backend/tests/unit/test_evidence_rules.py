@@ -11,7 +11,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from harness.coordination.graphs import build_coordinator_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.effects import Candidate, EffectCatalogView
 from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement, evaluate_rules, returned_sources
 from harness.runtime.types import (
@@ -129,7 +129,7 @@ class ScriptedModel:
 
     def decide(self, context):
         self.phases.append(context.phase)
-        if context.phase == "plan":
+        if context.phase == "act":
             return DelegateOutcome(assignments=[DelegationRequest(
                 delegation_key=key, target_agent_id=agent, objective="o", allowed_scope_ref="s")
                 for key, agent in self.keys])
@@ -174,11 +174,13 @@ def proposal(template, *, observations=(), hypotheses=(), source_refs=()):
 
 def run_graph(template, drafts, children, own_context=None):
     model = ScriptedModel(drafts, [(item.delegation_key, item.agent_id) for item in children])
-    graph = build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=InMemorySaver(),
+    graph = build_agent_graph(model=model, effect=NoEffect(), checkpointer=InMemorySaver(),
                                     effect_catalog=Catalog(template), evidence_rules=evidence_rules_for(template),
                                     context_loader=OwnContext(own_context) if own_context is not None else None)
     config = thread_config("run-1")
-    graph.invoke({"run_id": "run-1", "agent_id": "orchestrator", "objective": "o", "scope_ref": "s", "history": []}, config)
+    # Run gốc: report cuối bị kiểm evidence (Spec 015 Q15.11).
+    graph.invoke({"run_id": "run-1", "agent_id": "orchestrator", "objective": "o", "scope_ref": "s", "history": [],
+                  "is_root": True}, config)
     results = {item.assignment_id: item.model_dump(mode="json") for item in children}
     graph.invoke(Command(resume=results), config)
     return graph.get_state(config), model
@@ -191,7 +193,7 @@ def test_sample_metric_claim_from_read_metrics_ok_reaches_approval():
     state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["read_metrics"])],
                              [child("stock-analyst", "m", metrics_results=[metrics()])])
     assert state.next == ("await_decision",) and state.values["proposal"]["candidates"] == ["user-recipient"]
-    assert model.phases == ["plan", "synthesize"]
+    assert model.phases == ["act", "synthesize"]
 
 
 def test_sample_metric_claim_without_ok_metrics_is_blocked_before_approval():
@@ -199,7 +201,7 @@ def test_sample_metric_claim_without_ok_metrics_is_blocked_before_approval():
                              [child("stock-analyst", "m", metrics_results=[metrics("no_data")])])
     rule = SAMPLE.rules.evidence[0]
     assert not state.next and state.values["proposal"] is None
-    assert model.phases == ["plan", "synthesize", "repair"]  # model được sửa đúng một lần
+    assert model.phases == ["act", "synthesize", "repair"]  # model được sửa đúng một lần
     result = state.values["result"]
     assert (result["effect"], result["reason"]) == ("not_applied", "evidence_missing")
     assert rule.message in result["summary"] and any(rule.message in item for item in result["report"]["limitations"])
@@ -213,7 +215,7 @@ def test_sample_block_is_repaired_when_model_removes_the_unsupported_metric_clai
     state, model = run_graph(SAMPLE, drafts, [
         child("stock-analyst", "m", metrics_results=[metrics("error")]),
         child("policy-reader", "p", knowledge_results=[knowledge("stock-policy", strategy="full_context")])])
-    assert state.next == ("await_decision",) and model.phases == ["plan", "synthesize", "repair"]
+    assert state.next == ("await_decision",) and model.phases == ["act", "synthesize", "repair"]
 
 
 def test_template_org_without_metrics_is_not_closed_by_legacy_t10():
@@ -292,7 +294,7 @@ def test_final_report_block_rule_repairs_once_then_degrades_to_limitation():
     state, model = run_graph(SAMPLE_B, [final_report([HYPOTHESIS])],
                              [child("triage-lead", "t", knowledge_results=[knowledge("service-handbook")])])
     message = SAMPLE_B.rules.evidence[0].message
-    assert model.phases == ["plan", "synthesize", "repair"]  # một lượt sửa như proposal
+    assert model.phases == ["act", "synthesize", "repair"]  # một lượt sửa như proposal
     assert state.values["status"] == "succeeded"
     assert message in state.values["result"]["report"]["limitations"]
 
@@ -301,5 +303,5 @@ def test_final_report_that_satisfies_rules_is_unchanged():
     cited = HYPOTHESIS.model_copy(update={"source_refs": ["service-handbook"]})
     state, model = run_graph(SAMPLE_B, [final_report([cited])],
                              [child("triage-lead", "t", knowledge_results=[knowledge("service-handbook")])])
-    assert model.phases == ["plan", "synthesize"]
+    assert model.phases == ["act", "synthesize"]
     assert state.values["result"]["report"]["limitations"] == []

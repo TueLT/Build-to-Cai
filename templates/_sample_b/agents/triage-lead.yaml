@@ -5,9 +5,7 @@ responsibilities: Giao specialist tra sổ tay, giao kỹ thuật viên kiểm t
 supervisor_role: desk-manager
 reports_to: desk-orchestrator
 model_ref: model-coordinator
-delegation:
-  role: coordinator
-  delegates: [kb-researcher]
+delegates: [kb-researcher]
 tools: []
 corpora: []
 skills: [ticket-triage]

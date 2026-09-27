@@ -19,7 +19,7 @@ test('thêm skill cho agent → dùng /skill trong chat → run pin Template ver
       headers: { 'Idempotency-Key': `e2e-remove-${Date.now()}` },
       data: {
         expected_version: current.version, name: current.name, description: current.description, role: current.role,
-        instructions: current.instructions, model_ref: current.model_ref, delegation_role: current.delegation_role,
+        instructions: current.instructions, model_ref: current.model_ref,
         delegate_agent_ids: current.delegate_agent_ids, tool_ids: current.tool_ids, skill_ids: [],
       },
     });
@@ -29,7 +29,7 @@ test('thêm skill cho agent → dùng /skill trong chat → run pin Template ver
 
   await loginAs(page, SUPERVISOR);
   await page.getByRole('button', { name: 'Tác tử', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Specialist' }).getByRole('button', { name: /Phân tích số liệu kho/ }).click();
+  await page.getByRole('navigation', { name: 'Agent', exact: true }).getByRole('button', { name: /Phân tích số liệu kho/ }).click();
   const form = page.getByRole('form', { name: 'Sửa cấu hình agent' });
   await expect(form.getByRole('heading', { name: 'Phân tích số liệu kho' })).toBeVisible();
   const skill = form.getByRole('checkbox', { name: new RegExp(`/${SKILL}`) });

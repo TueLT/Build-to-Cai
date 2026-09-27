@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from api.main import create_app
 from governance.auth.policy import load_policy
 from governance.auth.repository import FilePolicyRepository
-from harness.coordination.graphs import build_coordinator_graph
+from harness.coordination.graphs import build_agent_graph
 from harness.coordination.orchestrator import Coordinator
 from harness.coordination.worker import Worker
 from harness.runtime.types import DelegateOutcome, DelegationRequest, FinalOutcome
@@ -73,8 +73,8 @@ def work(engine, database_url, tmp_path, monkeypatch):
         def worker(model):
             with postgres_checkpointer(database_url) as saver:
                 coordinator = Coordinator(coordinator_agent_id=agent,
-                    coordinator_graph=build_coordinator_graph(model=model, effect=NoEffect(), checkpointer=saver),
-                    specialist_graphs={}, runs=PgRunStore(engine), assignments=PgAssignmentStore(engine),
+                    graphs={agent: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver)},
+                    runs=PgRunStore(engine), assignments=PgAssignmentStore(engine),
                     task_sink=PgInvestigationTaskSink(engine))
                 yield Worker(engine, services=services, policies=policies,
                              coordinator_for_agent=lambda _: coordinator, org_id=org)

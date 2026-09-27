@@ -5,9 +5,7 @@ responsibilities: Xác nhận có điều tra không, giao agent dẫn nhóm, t�
 supervisor_role: desk-manager
 reports_to: null
 model_ref: model-coordinator
-delegation:
-  role: coordinator
-  delegates: [triage-lead]
+delegates: [triage-lead]
 tools: []
 corpora: [service-glossary]
 effects: [request_follow_up]

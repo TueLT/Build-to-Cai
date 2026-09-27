@@ -5,8 +5,6 @@ responsibilities: Đối chiếu tình huống với quy định kho và ngưỡ
 supervisor_role: ops-manager
 reports_to: sample-orchestrator
 model_ref: model-specialist
-delegation:
-  role: specialist
 tools: []
 corpora: [stock-policy]
 instructions: |

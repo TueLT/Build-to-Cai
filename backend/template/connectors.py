@@ -15,6 +15,11 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 # Tham chiếu môi trường: giá trị thật lấy lúc chạy, không nằm trong Template.
 ENV_REF_PATTERN = r"^env:[A-Z][A-Z0-9_]*$"
 EnvRef = Annotated[str, StringConstraints(pattern=ENV_REF_PATTERN)]
+# Mục trong danh mục connector của deployment (Spec 016 §2): `directory:<connector_id>`.
+CONNECTOR_ID_PATTERN = r"^[a-z][a-z0-9-]{0,62}$"
+DIRECTORY_REF_PREFIX = "directory:"
+SERVER_REF_PATTERN = r"^(env:[A-Z][A-Z0-9_]*|directory:[a-z][a-z0-9-]{0,62})$"
+ServerRef = Annotated[str, StringConstraints(pattern=SERVER_REF_PATTERN)]
 
 Usage = Literal["corpus", "metrics", "tool"]
 
@@ -75,12 +80,13 @@ REMOTE_TOOL_PATTERN = r"^[A-Za-z0-9_.-]{1,128}$"
 class McpParams(_Params):
     """Tool của một MCP server qua Streamable HTTP (Spec 012 §1), chỉ đọc trong M1.
 
-    URL server và bearer token chỉ là tham chiếu `env:NAME`; giá trị đọc lúc discover/gọi, không
-    nằm trong Template, prompt, log hay audit. `risk_tier` do Template khai (R: đọc nội bộ, RX: đọc từ
+    URL server là tham chiếu `env:NAME` hoặc một mục của danh mục connector deployment
+    (`directory:<connector_id>`, Spec 016); bearer token chỉ là `env:NAME`. Giá trị đọc lúc discover/gọi,
+    không nằm trong Template, prompt, log hay audit. `risk_tier` do Template khai (R: đọc nội bộ, RX: đọc từ
     ngoài); M1 không nhận W/X. Annotation của server không cấp hay hạ tier.
     """
 
-    server_ref: EnvRef
+    server_ref: ServerRef
     remote_tool: Annotated[str, StringConstraints(pattern=REMOTE_TOOL_PATTERN)]
     auth_ref: EnvRef | None = None
     risk_tier: Literal["R", "RX"]

@@ -2,9 +2,11 @@
 
 cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi kiểm soát egress nằm ở đây:
 
-- URL chỉ lấy từ biến môi trường mà binding tham chiếu (`server_ref`), không nhận URL từ model;
+- URL chỉ lấy từ biến môi trường (`server_ref: env:NAME`) hoặc mục danh mục connector của deployment
+  (`server_ref: directory:<id>`, Spec 016) mà binding tham chiếu, không nhận URL từ model;
   URL không được chứa userinfo/query/fragment (credential chỉ qua `auth_ref`).
-- Origin phải nằm trong `CAI_MCP_ALLOWED_SERVERS` (mặc định rỗng = không server nào được phép).
+- Origin phải nằm trong danh mục connector (`CAI_MCP_DIRECTORY_FILE`, `integrations.mcp_directory`;
+  không đặt = không server nào được phép). Danh mục thay `CAI_MCP_ALLOWED_SERVERS` của Spec 012.
 - HTTPS bắt buộc; chỉ `CAI_ENV=local|test` được dùng `http://localhost|127.0.0.1|[::1]`.
 - Host được resolve trước khi gọi; địa chỉ private, loopback, link-local (và reserved, multicast)
   bị chặn trừ local/test. Mọi HTTP request của phiên phải cùng origin đã bind (SDK chỉ theo redirect
@@ -35,10 +37,10 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, Tool
 
+from integrations.mcp_directory import DIRECTORY_FILE_ENV, DirectoryError, load_directory
 from runtime_config import deployment_environment, positive_number
-from template.connectors import McpParams
+from template.connectors import DIRECTORY_REF_PREFIX, McpParams
 
-ALLOWED_SERVERS_ENV = "CAI_MCP_ALLOWED_SERVERS"
 TIMEOUT_ENV = "CAI_MCP_TIMEOUT_SECONDS"
 MAX_RESPONSE_BYTES_ENV = "CAI_MCP_MAX_RESPONSE_BYTES"
 MAX_OUTPUT_CHARS_ENV = "CAI_MCP_MAX_OUTPUT_CHARS"
@@ -110,16 +112,29 @@ def normalize_origin(url: str) -> str:
 
 
 def allowed_origins() -> frozenset[str]:
-    raw = os.environ.get(ALLOWED_SERVERS_ENV, "")
-    origins = set()
-    for item in (part.strip() for part in raw.split(",")):
-        if not item:
-            continue
+    """Origin được phép = origin của các mục trong danh mục connector (Spec 016 §2)."""
+    try:
+        return load_directory().origins()
+    except DirectoryError as error:
+        raise McpCallError("config_error", str(error)) from None
+
+
+def _server_url(server_ref: str) -> tuple[str, str]:
+    """(URL, nhãn dùng trong lỗi) của `server_ref`; không bao giờ đưa URL vào lỗi."""
+    if server_ref.startswith(DIRECTORY_REF_PREFIX):
+        connector_id = server_ref[len(DIRECTORY_REF_PREFIX):]
         try:
-            origins.add(normalize_origin(item))
-        except ValueError:
-            raise McpCallError("config_error", f"{ALLOWED_SERVERS_ENV} có mục không phải origin http(s)") from None
-    return frozenset(origins)
+            entry = load_directory().get(connector_id)
+        except DirectoryError as error:
+            raise McpCallError("config_error", str(error)) from None
+        if entry is None:
+            raise McpCallError("not_allowed", f"connector '{connector_id}' không có trong danh mục {DIRECTORY_FILE_ENV}")
+        return entry.url, f"mục '{connector_id}' của danh mục"
+    name = _env_name(server_ref)
+    url = os.environ.get(name, "").strip()
+    if not url:
+        raise McpCallError("config_error", f"chưa đặt biến môi trường {name} (URL MCP server)")
+    return url, name
 
 
 def _env_name(ref: str) -> str:
@@ -129,10 +144,7 @@ def _env_name(ref: str) -> str:
 def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True) -> McpTarget:
     """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì."""
     environment = environment or deployment_environment()
-    name = _env_name(params.server_ref)
-    url = os.environ.get(name, "").strip()
-    if not url:
-        raise McpCallError("config_error", f"chưa đặt biến môi trường {name} (URL MCP server)")
+    url, name = _server_url(params.server_ref)
     parts = urlsplit(url)
     if parts.username or parts.password or parts.query or parts.fragment:
         raise McpCallError("config_error", f"URL trong {name} không được chứa userinfo, query hay fragment")
@@ -145,7 +157,7 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
     if scheme != "https" and not (environment in LOCAL_ENVIRONMENTS and host in LOOPBACK_HOSTS):
         raise McpCallError("not_allowed", "MCP server phải dùng HTTPS (http chỉ cho localhost ở CAI_ENV=local|test)")
     if origin not in allowed_origins():
-        raise McpCallError("not_allowed", f"origin {origin} không nằm trong {ALLOWED_SERVERS_ENV}")
+        raise McpCallError("not_allowed", f"origin {origin} không nằm trong danh mục connector ({DIRECTORY_FILE_ENV})")
     headers: dict[str, str] = {}
     if with_credentials and params.auth_ref is not None:
         token_name = _env_name(params.auth_ref)

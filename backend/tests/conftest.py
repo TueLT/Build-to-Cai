@@ -6,12 +6,16 @@ Test chạy như môi trường `test` trừ khi shell đã đặt giá trị kh
 
 Fixture MCP server (Spec 012 §6, `tools/mcp_fixture`) chạy một lần cho cả phiên test trên cổng trống
 của loopback, khởi động ngay khi nạp conftest vì vài module test load `_sample_b` lúc import (Template
-này bind tool MCP nên load/seed cần server truy cập được). URL và allowlist đặt qua env như môi trường
-thật (`MCP_SERVICEDESK_URL`, `CAI_MCP_ALLOWED_SERVERS`); server dừng khi phiên pytest kết thúc.
+này bind tool MCP nên load/seed cần server truy cập được). MCP server Google ở chế độ fake
+(`tools/mcp_google`, Spec 016, dữ liệu tổng hợp, không gọi Google) chạy cùng cách. URL đặt qua env như
+môi trường thật (`MCP_SERVICEDESK_URL`); allowlist là danh mục connector (`CAI_MCP_DIRECTORY_FILE`) ghi ra
+thư mục tạm của phiên với hai mục `servicedesk` và `google-workspace`. Server dừng khi phiên pytest kết thúc.
 """
 
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -23,19 +27,37 @@ sys.path.insert(0, str(REPO / "tools" / "mcp_fixture"))
 
 import servicedesk_server  # noqa: E402 — cần sys.path ở trên
 
+from tests.mcp_support import DIRECTORY_FILE_ENV, directory_yaml, load_google_server  # noqa: E402
+
+mcp_google_server = load_google_server()
+start_google_server = mcp_google_server.start_in_thread
+
 SAMPLE_MCP_URL_ENV = "MCP_SERVICEDESK_URL"
-ALLOWED_SERVERS_ENV = "CAI_MCP_ALLOWED_SERVERS"
 
 MCP_FIXTURE = servicedesk_server.start_in_thread()
+GOOGLE_FAKE = start_google_server()
 os.environ[SAMPLE_MCP_URL_ENV] = MCP_FIXTURE.url
-os.environ[ALLOWED_SERVERS_ENV] = MCP_FIXTURE.origin
+os.environ.pop("CAI_MCP_ALLOWED_SERVERS", None)
+_DIRECTORY_DIR = Path(tempfile.mkdtemp(prefix="cai-mcp-directory-"))
+SESSION_DIRECTORY = _DIRECTORY_DIR / "mcp-directory.yaml"
+SESSION_DIRECTORY.write_text(directory_yaml({"servicedesk": MCP_FIXTURE.url, "google-workspace": GOOGLE_FAKE.url}),
+                             encoding="utf-8")
+os.environ[DIRECTORY_FILE_ENV] = str(SESSION_DIRECTORY)
 
 
 def pytest_unconfigure(config):
     MCP_FIXTURE.stop()
+    GOOGLE_FAKE.stop()
+    shutil.rmtree(_DIRECTORY_DIR, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")
 def mcp_fixture_server():
     """Fixture MCP server của phiên test (URL/origin cho test tự dựng binding)."""
     return MCP_FIXTURE
+
+
+@pytest.fixture(scope="session")
+def google_fake_server():
+    """MCP server Google chế độ fake của phiên test (Spec 016)."""
+    return GOOGLE_FAKE

@@ -1,4 +1,4 @@
-"""Topology harness (coordinator + 2 specialist) với port giả.
+"""Topology harness (agent giao việc + 2 agent có tool) trên graph hợp nhất (Spec 015) với port giả.
 
 Mọi Fake*/FIXTURE_* dưới đây là MOCK cho unit test: số trung tính, không phải
 metric/dataset/prompt đã duyệt, không chứng minh nguồn/KB/OpenAI thật. Catalog effect giả
@@ -14,10 +14,11 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from harness.coordination.graphs import build_coordinator_graph, build_specialist_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.coordination.orchestrator import (
     AssignmentRecord,
+    ChildResultConflict,
     Coordinator,
     InvalidRunState,
     RunRecord,
@@ -173,7 +174,11 @@ class FakeModel:
     def decide(self, context: ModelContext):
         self.calls.append(context)
         self.journal.append(f"model:{context.agent_id}:{context.phase}")
-        return self.script[(context.agent_id, context.phase)](context)
+        key = (context.agent_id, context.phase)
+        if key not in self.script and context.phase == "synthesize":
+            # Graph hợp nhất: lượt sau kết quả delegate là `synthesize`; kịch bản không khai thì dùng `act`.
+            key = (context.agent_id, "act")
+        return self.script[key](context)
 
     def phases(self, agent_id: str) -> list[str]:
         return [c.phase for c in self.calls if c.agent_id == agent_id]
@@ -351,6 +356,7 @@ class Harness:
     coordinator_graph: Any
     specialist_graphs: dict[str, Any]
     journal: list[str] = field(default_factory=list)
+    graphs: dict[str, Any] = field(default_factory=dict)
 
 
 def make_harness(
@@ -365,11 +371,14 @@ def make_harness(
     new_id: Callable[[str], str] | None = None,
     effect_catalog: Any = FIXTURE_CATALOG,
     investigate_gate: bool = False,
+    tree_budget: Any = None,
+    evidence_rules: Any = (),
+    max_model_steps: int | None = None,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
     script = {
-        (COORDINATOR, "plan"): plan_delegate,
+        (COORDINATOR, "act"): plan_delegate,
         (COORDINATOR, "synthesize"): synthesize_ok,
         (COORDINATOR, "revise"): revise_with_feedback,
         (COORDINATOR, "repair"): synthesize_ok,
@@ -379,19 +388,21 @@ def make_harness(
     model = FakeModel(journal, script)
     checkpointer = checkpointer if checkpointer is not None else InMemorySaver()
     effect = effect or FakeEffectPort()
-    coordinator_graph = build_coordinator_graph(model=model, effect=effect, checkpointer=checkpointer,
-                                                effect_catalog=effect_catalog)
+    common = dict(model=model, effect=effect, checkpointer=checkpointer, effect_catalog=effect_catalog,
+                  tree_budget=tree_budget, evidence_rules=evidence_rules, max_model_steps=max_model_steps)
+    # Một builder cho mọi agent (Spec 015); port theo binding của từng agent.
+    coordinator_graph = build_agent_graph(**common)
     specialists = {
-        SHAREPOINT: build_specialist_graph(model=model, metrics=FakeMetricsPort(), checkpointer=checkpointer),
-        KB: build_specialist_graph(model=model, knowledge=FakeKnowledgePort(), checkpointer=checkpointer),
+        SHAREPOINT: build_agent_graph(**common, metrics=FakeMetricsPort()),
+        KB: build_agent_graph(**common, knowledge=FakeKnowledgePort()),
     }
+    graphs = {COORDINATOR: coordinator_graph, **specialists}
     runs = runs if runs is not None else FakeRunStore(journal)
     assignments = assignments if assignments is not None else FakeAssignmentStore(journal)
     counter = iter(range(1, 1000))
     coordinator = Coordinator(
         coordinator_agent_id=COORDINATOR,
-        coordinator_graph=coordinator_graph,
-        specialist_graphs=specialists,
+        graphs=graphs,
         runs=runs,
         assignments=assignments,
         proposals=proposals,
@@ -399,7 +410,8 @@ def make_harness(
         new_id=new_id or (lambda prefix: f"{prefix}_{next(counter)}"),
         investigate_gate=investigate_gate,
     )
-    return Harness(coordinator, checkpointer, model, effect, runs, assignments, coordinator_graph, specialists, journal)
+    return Harness(coordinator, checkpointer, model, effect, runs, assignments, coordinator_graph, specialists, journal,
+                   graphs)
 
 
 def start(h: Harness) -> RunRecord:
@@ -467,7 +479,7 @@ def test_parent_waits_until_every_child_result_arrives():
 
     h.coordinator.dispatch(second.assignment_id)
     assert h.runs.get(parent.run_id).status == "waiting_human"
-    assert h.model.phases(COORDINATOR) == ["plan", "synthesize"]
+    assert h.model.phases(COORDINATOR) == ["act", "synthesize"]
 
 
 def test_child_results_keyed_by_assignment_id_without_overwrite():
@@ -492,12 +504,99 @@ def test_duplicate_child_result_does_not_trigger_second_synthesis():
     parent = run_to_approval(h)
     row = h.assignments.list_for_parent(parent.run_id)[0]
     original = row.result
-    duplicate = ChildResult.model_validate(original).model_copy(update={"summary": "FIXTURE duplicate"})
+    duplicate = ChildResult.model_validate(original)
 
     assert h.coordinator.deliver_child_result(duplicate) is False
     assert h.model.phases(COORDINATOR).count("synthesize") == 1
     assert h.assignments.get(row.assignment_id).result == original
     assert h.runs.get(parent.run_id).status == "waiting_human"
+
+
+def test_conflicting_child_result_is_rejected_and_first_result_kept():
+    """Spec 017 mục 4: cùng assignment, khác nội dung → từ chối, không ghi đè, không resume lại."""
+    h = make_harness()
+    parent = run_to_approval(h)
+    row = h.assignments.list_for_parent(parent.run_id)[0]
+    original = row.result
+    conflicting = ChildResult.model_validate(original).model_copy(update={"summary": "FIXTURE khác nội dung"})
+
+    with pytest.raises(ChildResultConflict) as raised:
+        h.coordinator.deliver_child_result(conflicting)
+    assert (raised.value.assignment_id, raised.value.parent_run_id) == (row.assignment_id, parent.run_id)
+    assert h.assignments.get(row.assignment_id).result == original
+    assert h.model.phases(COORDINATOR).count("synthesize") == 1
+    assert h.runs.get(parent.run_id).status == "waiting_human"
+
+
+def test_lost_parent_wakeup_is_resumed_once_by_sweep(monkeypatch):
+    """Spec 017 mục 1: kết quả con đã ghi nhưng cha chưa được đánh thức (crash giữa hai bước)."""
+    h = make_harness()
+    parent = start(h)
+    first, second = h.assignments.list_for_parent(parent.run_id)
+    h.coordinator.dispatch(first.assignment_id)
+    with monkeypatch.context() as patch:
+        patch.setattr(h.coordinator, "_resume_if_complete", lambda _parent_run_id: None)
+        h.coordinator.dispatch(second.assignment_id)
+    assert h.runs.get(parent.run_id).status == "waiting_children"
+    assert all(item.result is not None for item in h.assignments.list_for_parent(parent.run_id))
+    assert h.model.phases(COORDINATOR) == ["act"]
+
+    resumed = h.coordinator.resume_completed_assignments(parent.run_id)
+
+    assert resumed is not None and resumed.status == "waiting_human"
+    assert h.coordinator.resume_completed_assignments(parent.run_id) is None
+    assert h.model.phases(COORDINATOR) == ["act", "synthesize"]
+
+
+def test_sweep_does_not_resume_parent_with_missing_child_result():
+    h = make_harness()
+    parent = start(h)
+    first, _ = h.assignments.list_for_parent(parent.run_id)
+    h.coordinator.dispatch(first.assignment_id)
+
+    assert h.coordinator.resume_completed_assignments(parent.run_id) is None
+    assert h.runs.get(parent.run_id).status == "waiting_children"
+    assert h.model.phases(COORDINATOR) == ["act"]
+
+
+class ReceiptEffectPort(FakeEffectPort):
+    """Effect port giả trả receipt tùy ý (pending, trạng thái lạ, không khớp key) để kiểm graph."""
+
+    def __init__(self, make_receipt: Callable[[EffectRequest], Any]):
+        super().__init__()
+        self.make_receipt = make_receipt
+
+    def apply(self, request: EffectRequest):
+        self.calls.append(request)
+        return self.make_receipt(request)
+
+
+@pytest.mark.parametrize("make_receipt", [
+    pytest.param(lambda request: EffectReceipt(effect_key=request.effect_key, effect_id="FIXTURE_effect",
+                                               status="pending"), id="pending"),
+    pytest.param(lambda request: {"effect_key": request.effect_key, "effect_id": "FIXTURE_effect",
+                                  "status": "unknown"}, id="unknown-status"),
+    pytest.param(lambda request: EffectReceipt.model_construct(effect_key=request.effect_key,
+                                                               effect_id="FIXTURE_effect", status="unknown"),
+                 id="unknown-constructed"),
+    pytest.param(lambda request: EffectReceipt(effect_key="FIXTURE_other_key", effect_id="FIXTURE_effect",
+                                               status="succeeded", task_ref="FIXTURE_task_x"), id="key-mismatch"),
+    pytest.param(lambda request: None, id="no-receipt"),
+])
+def test_unconfirmed_effect_receipt_fails_without_reapplying(make_receipt):
+    """Spec 017 mục 2: receipt pending/không rõ → `effect_outcome_unconfirmed`, không coi là thành công."""
+    effect = ReceiptEffectPort(make_receipt)
+    h = make_harness(effect=effect)
+    parent = run_to_approval(h)
+    approve = DecisionInput(choice="approve", proposal_revision=1)
+
+    done = h.coordinator.decide(parent.run_id, approve)
+
+    assert done.status == "failed" and done.failure["code"] == "effect_outcome_unconfirmed"
+    assert (done.output or {}).get("effect") != "applied"
+    assert h.coordinator_graph.get_state(thread_config(parent.run_id)).next == ()
+    assert h.coordinator.decide(parent.run_id, approve) == done
+    assert len(effect.calls) == 1
 
 
 def test_approve_creates_effect_once_even_when_decision_repeats():
@@ -532,7 +631,7 @@ def test_replay_after_crash_reuses_effect_key_and_commits_once():
     assert len(h.effect.calls) == 2
     assert h.effect.calls[0].effect_key == h.effect.calls[1].effect_key
     assert len(h.effect.committed) == 1
-    assert h.model.phases(COORDINATOR) == ["plan", "synthesize"]
+    assert h.model.phases(COORDINATOR) == ["act", "synthesize"]
 
 
 def test_reject_ends_without_effect():
@@ -588,36 +687,42 @@ def test_graph_itself_ignores_decision_for_stale_revision():
     assert h.effect.calls == []
 
 
-def test_specialist_has_no_path_to_dispatch_another_specialist():
-    for graph in make_harness().specialist_graphs.values():
-        # Node duyệt một bước (Phase H) chỉ dừng chờ human; không có node dispatch run khác.
-        assert set(graph.get_graph().nodes) == {"__start__", "act", "run_tool", "finish", "return_to_parent",
-                                                "prepare_access", "await_access", "prepare_step_approval",
-                                                "await_step_decision", "apply_step", "note_step_decision", "fail",
-                                                "__end__"}
+def test_every_agent_runs_the_same_graph():
+    """Spec 015: một graph cho mọi agent; không còn nhánh relay/support_request riêng."""
+    h = make_harness()
+    node_sets = {frozenset(graph.get_graph().nodes) for graph in h.graphs.values()}
+    assert len(node_sets) == 1
+    nodes = next(iter(node_sets))
+    assert {"act", "run_tool", "await_children", "record_proposal", "complete"} <= nodes
+    assert not {"return_to_parent", "relay_complete", "finish"} & nodes
 
-    def sharepoint_wants_help(_: ModelContext):
-        return DelegateOutcome(
-            assignments=[
-                DelegationRequest(
-                    delegation_key="help",
-                    target_agent_id=KB,
-                    objective="FIXTURE nhờ KB",
-                    allowed_scope_ref="FIXTURE_scope_metrics",
-                )
-            ]
-        )
 
-    h = make_harness({(SHAREPOINT, "act"): sharepoint_wants_help})
+def test_agent_with_tool_can_delegate_again_in_the_same_run():
+    """Agent vừa gọi tool vừa giao việc trong cùng run; cha nhận kết quả của cả nhánh (Q15.1–15.2)."""
+
+    def sharepoint_reads_then_delegates(ctx: ModelContext):
+        if not ctx.metrics_results:
+            return sharepoint_act(ctx)
+        if not ctx.child_results:
+            return DelegateOutcome(assignments=[DelegationRequest(
+                delegation_key="help", target_agent_id=KB, objective="FIXTURE nhờ KB",
+                allowed_scope_ref="FIXTURE_scope_metrics")])
+        return FinalOutcome(summary="FIXTURE metrics + kb done")
+
+    h = make_harness({(SHAREPOINT, "act"): sharepoint_reads_then_delegates})
     parent = run_to_approval(h)
 
-    assert len(h.assignments.rows) == 2
-    assert len(h.runs.rows) == 3
-    assert h.model.phases(KB) == ["act", "act"]  # chỉ chạy nhánh KB do coordinator giao
+    assert parent.status == "waiting_human"
+    assert h.model.phases(SHAREPOINT) == ["act", "act", "synthesize"]
+    sharepoint_run = next(r for r in h.runs.rows.values() if r.agent_id == SHAREPOINT)
+    nested = [r for r in h.runs.rows.values() if r.parent_run_id == sharepoint_run.run_id]
+    assert [r.agent_id for r in nested] == [KB]
     stored = h.coordinator_graph.get_state(thread_config(parent.run_id)).values["child_results"]
-    helper = next(v for v in stored.values() if v["delegation_key"] == "metrics")
-    assert helper["status"] == "support_requested"
-    assert helper["support_request"][0]["target_agent_id"] == KB
+    metrics_branch = next(v for v in stored.values() if v["delegation_key"] == "metrics")
+    assert metrics_branch["status"] == "succeeded"
+    # Evidence thô của cả nhánh (tool của chính agent + nhánh con của nó) đi lên cha.
+    assert metrics_branch["metrics_results"][0]["value"] == FIXTURE_METRICS_RESULT.value
+    assert metrics_branch["knowledge_results"][0]["evidence"][0]["evidence_id"] == "FIXTURE_evidence"
 
 
 def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():
@@ -647,7 +752,7 @@ def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():
     assert failed.failure["code"] == "unsupported_claim"
     assert failed.proposal is None
     assert bad.effect.calls == []
-    assert bad.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]  # sửa đúng 1 lần
+    assert bad.model.phases(COORDINATOR) == ["act", "synthesize", "repair"]  # sửa đúng 1 lần
     repair_context = bad.model.calls[-1]
     assert "FIXTURE_unverified_weather_news" in repair_context.feedback
 
@@ -673,4 +778,4 @@ def test_unsupported_claim_repaired_once_then_recorded():
     state = h.coordinator_graph.get_state(thread_config(parent.run_id)).values
     assert state["proposal"]["revision"] == 1
     assert [o["statement"] for o in state["proposal"]["payload"]["observations"]] == [FIXTURE_OBSERVATION.statement]
-    assert h.model.phases(COORDINATOR) == ["plan", "synthesize", "repair"]
+    assert h.model.phases(COORDINATOR) == ["act", "synthesize", "repair"]

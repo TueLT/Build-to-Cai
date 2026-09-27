@@ -42,8 +42,8 @@ async function loadCoordinatorConfigs(ids: string[], devUser: string, signal: Ab
 
 export function useAgentHierarchy(devUser: string): AgentHierarchy {
   const directory = useDirectory();
+  // Graph hợp nhất (Spec 015): agent nào cũng có thể giao việc, nên đọc cấu hình của mọi agent.
   const coordinatorKey = directory.agents
-    .filter((agent) => agent.delegation_role === 'coordinator')
     .map((agent) => agent.agent_id)
     .join('|');
   const configs = useApiResource(

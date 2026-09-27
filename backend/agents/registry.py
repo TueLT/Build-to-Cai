@@ -32,25 +32,27 @@ class AgentConfig(BaseModel):
     agent_id: str = Field(min_length=1)
     display_name: str = Field(min_length=1)
     role: str
-    delegation_role: Literal["coordinator", "specialist"]
     model_ref: str = Field(min_length=1)
+    # Agent được giao việc (Spec 015): mọi agent chạy cùng một graph, không còn vai coordinator/specialist.
     delegate_agent_ids: tuple[str, ...] = ()
-    supervisor_agent_id: str | None = None
     instructions: str = Field(min_length=1)
     description: str = ""
+    # None (chỉ khi dựng tay trong test) = không có tool nào.
     tool_ids: tuple[str, ...] | None = None
     skill_ids: tuple[str, ...] = ()
     config_revision: int = 0
     # Tuyến báo cáo (member) và corpus được bind của agent trong Template.
-    # Khác `supervisor_agent_id` (cạnh relay specialist → coordinator; Template không sinh cạnh này).
     reports_to_agent_id: str | None = None
     corpus_ids: tuple[str, ...] = ()
+    # Spec 014: agent bị tắt vẫn nằm trong snapshot (cha còn khai trong delegates) nhưng không nhận việc mới.
+    disabled: bool = False
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
-        # Giữ digest của snapshot cũ trước khi thêm các field editor.
-        for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids"):
+        # Field không khai thì không ghi (snapshot gọn, digest ổn định).
+        for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids",
+                      "disabled"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

@@ -7,7 +7,7 @@ import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Plug,
 } from 'lucide';
 
 interface SidebarProps {
@@ -32,6 +32,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
+  /** Hiện mục "Kết nối" (Spec 016): chỉ khi `GET /connectors` trả 200 (connector.manage). */
+  showConnections?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -45,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false,
+  isMobileOpen, onCloseMobile, showAdmin = false, showConnections = false,
 }) => {
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
@@ -64,6 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
+    ...(showConnections ? [{ id: 'connections' as NavPage, label: t('nav.connections', 'Kết nối'), icon: <MorphIcon icon={Plug} size={16} /> }] : []),
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));

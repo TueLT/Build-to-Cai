@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from domain.canonical import content_digest
 from template.errors import Issue, TemplateError, field_path, pydantic_issues
 from template.model import (
-    AgentMember, Corpus, Effect, Role, Rules, Skill, Template, TemplateMeta, ToolBinding, Trigger,
+    FORMAT_VERSION, AgentMember, Corpus, Effect, Role, Rules, Skill, Template, TemplateMeta, ToolBinding, Trigger,
 )
 from template.secret_scan import scan_data
 from template.validate import full_context_max_tokens, validate_template
@@ -243,6 +243,10 @@ def load_template_dir(
 
     data, read_issues = read_yaml(directory / TEMPLATE_FILE, TEMPLATE_FILE)
     issues += read_issues
+    retired = retired_format_issue(data)
+    if retired is not None:
+        # Không parse tiếp: file agent của format cũ sẽ chỉ sinh lỗi trùng lặp (field `delegation`).
+        raise TemplateError([retired])
     meta, parse_issues = _parse(TemplateMeta, data, TEMPLATE_FILE) if not read_issues else (None, [])
     issues += parse_issues
 
@@ -322,8 +326,28 @@ def template_digest(template: Template) -> str:
     return content_digest(template_content(template))
 
 
+def retired_format_issue(data: Any) -> Issue | None:
+    """Template khai `format_version` cũ (1): báo rõ cách chuyển thay vì liệt kê lỗi từng field."""
+    if not isinstance(data, dict) or data.get("format_version") == FORMAT_VERSION:
+        return None
+    version = data.get("format_version")
+    if version == 1:
+        return Issue(TEMPLATE_FILE, "format_version",
+                     f"format_version 1 không còn được hỗ trợ; dùng format_version {FORMAT_VERSION} (Spec 015): "
+                     "trong agents/<id>.yaml thay khối `delegation: {role, delegates}` bằng `delegates: [...]`")
+    return None  # giá trị khác: để Pydantic báo lỗi theo field như mọi lỗi hình dạng
+
+
 def template_from_content(content: dict[str, Any]) -> Template:
-    """Dựng lại Template từ DB; chỉ kiểm hình dạng (đã validate đầy đủ lúc seed)."""
+    """Dựng lại Template từ DB; chỉ kiểm hình dạng (đã validate đầy đủ lúc seed).
+
+    Version lưu bằng format cũ (trước Spec 015) không đọc được: DB local cần reset rồi seed lại.
+    """
+    retired = retired_format_issue(content)
+    if retired is not None:
+        raise TemplateError([Issue(retired.file, retired.path,
+                                   f"{retired.message}. Template version trong DB được seed trước Spec 015: "
+                                   "reset DB rồi seed lại Template")])
     return Template.model_validate(content)
 
 

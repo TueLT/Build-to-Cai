@@ -43,7 +43,7 @@ class StepModel:
                 return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
             return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
                 metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={"kho": ["kho-a"]}))
-        if c.phase == "plan":
+        if c.phase == "act":
             return StepApprovalOutcome(description="Giao stock-analyst đọc đơn xuất trễ mọi kho",
                                        reason="Phạm vi yêu cầu chưa rõ (tổng hợp)",
                                        action=_delegate("Đọc đơn xuất trễ mọi kho"))
@@ -116,7 +116,7 @@ def test_agent_step_approval_approve_runs_the_described_action(flow, engine):
     assert (assignment.target_agent_id, assignment.objective) == (ANALYST, "Đọc đơn xuất trễ mọi kho")
     # Được duyệt thì chạy đúng hành động: orchestrator không có lượt model nào giữa quyết định và giao việc.
     orchestrator_phases = [c.phase for c in StepModel.contexts if c.agent_id == ORCH]
-    assert orchestrator_phases == ["plan", "synthesize"]
+    assert orchestrator_phases == ["act", "synthesize"]
     with engine.connect() as conn:
         audit = conn.execute(select(audit_events.c.event, audit_events.c.decision).where(
             audit_events.c.resource_id == run["proposal_id"])).all()

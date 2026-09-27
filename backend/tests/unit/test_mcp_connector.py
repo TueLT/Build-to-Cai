@@ -17,7 +17,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 import servicedesk_server
 from domain.canonical import content_digest
 from domain.sources import mcp_source_id, parse_mcp_source_id, source_resource_id
-from harness.coordination.graphs import build_specialist_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.checks import collect_source_ids
 from harness.runtime.evidence_rules import returned_sources
 from harness.runtime.ports import ToolDrift
@@ -34,6 +34,7 @@ from template.loader import export_template_dir, load_template_dir, template_con
 from template.model import Template
 from template.policy import build_template_policy, Member
 from template.runtime import tool_views
+from tests.mcp_support import DIRECTORY_FILE_ENV, use_directory
 
 REPO = Path(__file__).resolve().parents[3]
 SAMPLE_B = REPO / "templates" / "_sample_b"
@@ -114,7 +115,8 @@ def test_template_without_connector_tools_keeps_digest_shape():
 
 @pytest.mark.parametrize(("setup", "tool_yaml", "expected"), [
     ("no_allowlist", None, "tools.yaml: tools[1].params.server_ref: origin"),
-    ("other_allowlist", None, "không nằm trong CAI_MCP_ALLOWED_SERVERS"),
+    ("other_allowlist", None, "không nằm trong danh mục connector (CAI_MCP_DIRECTORY_FILE)"),
+    (None, mcp_tool(server_ref="directory:khong-co"), "tools.yaml: tools[1].params.server_ref: connector 'khong-co' không có trong danh mục"),
     (None, mcp_tool(remote="no_such_tool"), "tools.yaml: tools[1].params.remote_tool: MCP server không có tool 'no_such_tool'"),
     (None, mcp_tool(remote="close_ticket"), "tools.yaml: tools[1].params.risk_tier: server khai destructiveHint: true"),
     (None, mcp_tool(tier="RX", remote="close_ticket"), "tools.yaml: tools[1].params.risk_tier: server khai destructiveHint"),
@@ -129,9 +131,9 @@ def test_template_without_connector_tools_keeps_digest_shape():
 ])
 def test_seed_rejects_bad_mcp_bindings_with_field_path(tmp_path, monkeypatch, setup, tool_yaml, expected):
     if setup == "no_allowlist":
-        monkeypatch.delenv("CAI_MCP_ALLOWED_SERVERS")
+        monkeypatch.delenv(DIRECTORY_FILE_ENV)
     elif setup == "other_allowlist":
-        monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", "https://mcp.example.test")
+        use_directory(monkeypatch, tmp_path, {"other": "https://mcp.example.test/mcp"})
     elif setup == "demo_env":
         monkeypatch.setenv("CAI_ENV", "demo")
     elif setup == "unset_url":
@@ -140,9 +142,11 @@ def test_seed_rejects_bad_mcp_bindings_with_field_path(tmp_path, monkeypatch, se
     assert any(expected in issue for issue in issues), issues
 
 
-def test_connector_tool_only_binds_to_specialist(tmp_path):
-    issues = issues_of(variant(tmp_path, coordinator_tools="[ticket_lookup]"))
-    assert "agents/triage-lead.yaml: tools[0]: tool connector 'ticket_lookup' chỉ bind cho specialist" in issues
+def test_connector_tool_binds_to_agent_that_also_delegates(tmp_path):
+    """ADR 011 D12 sửa theo Spec 015: tool connector bind cho agent bất kỳ, kể cả agent có delegate."""
+    template = load_template_dir(variant(tmp_path, coordinator_tools="[ticket_lookup]"))
+    lead = next(agent for agent in template.agents if agent.member_id == "triage-lead")
+    assert lead.tools == ("ticket_lookup",) and lead.delegates == ("kb-researcher",)
 
 
 def test_evidence_rule_can_reference_connector_tool(tmp_path):
@@ -184,7 +188,7 @@ def test_policy_grants_tool_execute_from_binding_and_roles(sample):
     policy = build_template_policy(sample, template_digest="d", members=members)
     pairs = {(g.principal_id, g.action.value, g.resource_type.value, g.resource_id) for g in policy.grants}
     assert (AGENT, "tool.execute", "tool", TOOL) in pairs and (AGENT, "source.read", "source", TOOL) in pairs
-    # Coordinator kế thừa để scope con còn quyền gọi tool; requester lấy từ roles.yaml.
+    # Agent giao việc kế thừa để scope con còn quyền gọi tool; requester có từ agent.execute (Spec 016 §4).
     assert ("triage-lead", "tool.execute", "tool", TOOL) in pairs
     assert ("user-b-desk-head", "tool.execute", "tool", TOOL) in pairs
     assert not any(p[0] == "user-b-ops-lead" and p[1] == "tool.execute" for p in pairs)
@@ -296,18 +300,18 @@ def test_schema_drift_stops_before_call(sample, mcp_fixture_server):
     assert call(gw, verify=False).status == "ok"
 
 
-def test_server_origin_change_is_drift(sample, mcp_fixture_server, monkeypatch):
+def test_server_origin_change_is_drift(sample, mcp_fixture_server, monkeypatch, tmp_path):
     other = f"http://localhost:{mcp_fixture_server.port}"
     monkeypatch.setenv("MCP_SERVICEDESK_URL", f"{other}/mcp")
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", f"{mcp_fixture_server.origin},{other}")
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, "other": f"{other}/mcp"})
     with pytest.raises(ToolDrift, match="origin"):
         call(gateway(sample)[0])
 
 
-def test_server_down_gives_structured_error(monkeypatch):
+def test_server_down_gives_structured_error(monkeypatch, tmp_path):
     server = servicedesk_server.start_in_thread()
     monkeypatch.setenv("MCP_SERVICEDESK_URL", server.url)
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", server.origin)
+    use_directory(monkeypatch, tmp_path, {"servicedesk": server.url})
     template = load_template_dir(SAMPLE_B)
     server.stop()
     gw, audit, _ = gateway(template)
@@ -330,9 +334,9 @@ def test_timeout_and_response_caps(tmp_path, mcp_fixture_server):
     assert truncated.status == "ok" and truncated.truncated and len(truncated.evidence[0].excerpt) == 100
 
 
-def test_private_addresses_are_blocked_outside_local(sample, monkeypatch):
+def test_private_addresses_are_blocked_outside_local(sample, monkeypatch, tmp_path):
     monkeypatch.setenv("MCP_SERVICEDESK_URL", "https://10.0.0.5/mcp")
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", "https://10.0.0.5")
+    use_directory(monkeypatch, tmp_path, {"private": "https://10.0.0.5/mcp"})
     (manifest,) = sample.tool_manifests
     pinned = sample.model_copy(update={"tool_manifests": (manifest.model_copy(update={"server_origin": "https://10.0.0.5"}),)})
     gw, audit, _ = gateway(pinned, environment="production")
@@ -348,13 +352,14 @@ def test_private_addresses_are_blocked_outside_local(sample, monkeypatch):
     check_egress(target, environment="production", resolver=lambda host, port: ["93.184.216.34"])
     check_egress(target, environment="test", resolver=lambda host, port: ["10.0.0.5"])  # local/test được phép
     monkeypatch.setenv("MCP_SERVICEDESK_URL", "http://mcp.example.test/mcp")
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", "http://mcp.example.test")
+    use_directory(monkeypatch, tmp_path, {"plain": "http://mcp.example.test/mcp"})
     with pytest.raises(McpCallError, match="HTTPS"):
         resolve_server(params, environment="production")
     monkeypatch.setenv("MCP_SERVICEDESK_URL", "https://user:pw@mcp.example.test/mcp")
     with pytest.raises(McpCallError, match="userinfo"):
         resolve_server(params, environment="production")
-    monkeypatch.setenv("CAI_MCP_ALLOWED_SERVERS", "not a url")
+    (tmp_path / "mcp-directory.yaml").write_text(
+        "connectors:\n  - {connector_id: bad, name: x, url: not a url}\n", encoding="utf-8")
     with pytest.raises(McpCallError) as bad:
         allowed_origins()
     assert bad.value.code == "config_error"
@@ -414,7 +419,7 @@ class FakeTools:
 
 def run_specialist(tools, rules):
     model = ScriptedModelPort(ModelScript.model_validate({"rules": rules}), registry=None)
-    graph = build_specialist_graph(model=model, checkpointer=InMemorySaver(), tools=tools)
+    graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), tools=tools)
     config = thread_config("run-t")
     graph.invoke({"run_id": "run-t", "agent_id": AGENT, "objective": "Tra ticket TCK-1001", "scope_ref": "s"}, config)
     return graph.get_state(config)
@@ -438,7 +443,7 @@ def test_specialist_graph_runs_tool_call_and_verifies_drift_once_per_run():
             return FinalOutcome(summary="xong")
 
     tools = FakeTools()
-    graph = build_specialist_graph(model=TwoCalls(), checkpointer=InMemorySaver(), tools=tools)
+    graph = build_agent_graph(model=TwoCalls(), checkpointer=InMemorySaver(), tools=tools)
     config = thread_config("run-two")
     graph.invoke({"run_id": "run-two", "agent_id": AGENT, "objective": "Tra ticket", "scope_ref": "s"}, config)
     state = graph.get_state(config).values

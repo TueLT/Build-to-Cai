@@ -10,7 +10,7 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
 3. **Drift.** Lần gọi đầu mỗi run (`verify_manifest`): origin hiện hành phải trùng origin đã pin và
    `tools/list` phải còn tool với đúng digest `inputSchema`, không tự khai `destructiveHint`. Lệch →
    `ToolDrift` (run dừng, không gọi).
-4. **Egress.** URL chỉ từ env của binding; allowlist, HTTPS, chặn địa chỉ nội bộ, cùng origin, timeout,
+4. **Egress.** URL chỉ từ env hoặc danh mục connector của binding; allowlist (danh mục, Spec 016), HTTPS, chặn địa chỉ nội bộ, cùng origin, timeout,
    trần byte (`integrations.mcp_client`).
 5. **Credential.** `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header HTTP.
 6. **Kết quả.** Output là dữ liệu không tin cậy, cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`, thành evidence

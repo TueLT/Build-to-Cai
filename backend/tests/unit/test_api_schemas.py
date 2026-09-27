@@ -45,7 +45,6 @@ VALID_COMMANDS = [
             "model_ref": "model-test-1",
             "skill_ids": [],
             "tool_ids": [],
-            "delegation_role": "coordinator",
             "delegate_agent_ids": [],
         },
     ),

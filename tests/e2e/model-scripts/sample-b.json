@@ -3,7 +3,7 @@
   "rules": [
     {
       "agent": "desk-orchestrator",
-      "phase": "plan",
+      "phase": "act",
       "outcome": {
         "outcome_kind": "delegate",
         "assignments": [
