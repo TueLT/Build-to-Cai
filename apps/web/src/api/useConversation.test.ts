@@ -64,6 +64,30 @@ describe('useConversation', () => {
     expect(hook.result.current.requests).toEqual([]);
   });
 
+  it('phân xử tranh luận (Spec 019) gửi judgment cùng đúng wait; reply thường không gửi judgment', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/replies') && init?.method === 'POST') {
+        return jsonResponse({ run_id: 'run-1', wait_id: 'w', wait_revision: 1, message_id: 'm', correlation_id: 'c' }, 202);
+      }
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    const run = { run_id: 'run-1', status: 'waiting_human' as const, wait_reason: 'input' as const,
+      wait_id: 'run-1:debate-judgment:1', wait_revision: 1, proposal_id: null, agent_ref: 'debate-moderator',
+      child_refs: [], output_refs: [], version: 1, has_debate: true };
+    await act(() => hook.result.current.replyToRun(run, 'Chọn B', { choice: 'side', participant_id: 'option-b-advocate' }));
+    await act(() => hook.result.current.replyToRun({ ...run, wait_id: 'run-1:input:1' }, 'Trả lời thường'));
+    const bodies = stub.callsTo('/replies').map((call) => call.body);
+    expect(bodies).toEqual([
+      { wait_id: 'run-1:debate-judgment:1', wait_revision: 1, text: 'Chọn B',
+        judgment: { choice: 'side', participant_id: 'option-b-advocate' } },
+      { wait_id: 'run-1:input:1', wait_revision: 1, text: 'Trả lời thường' },
+    ]);
+  });
+
   it('agent đích mặc định lấy từ danh sách agent khi có; không có agent thì không gửi', async () => {
     stubConversation();
     const hook = renderHook(({ agent }) => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }, agent),

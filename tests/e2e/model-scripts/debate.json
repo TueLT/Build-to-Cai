@@ -1,0 +1,61 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "debate-moderator",
+      "phase": "act",
+      "unless": ["debate"],
+      "outcome": {"outcome_kind": "open_debate", "question": "Nên chọn phương án A hay B cho giai đoạn tới? (E2E)"}
+    },
+    {
+      "agent": "debate-moderator",
+      "phase": "debate_assess",
+      "debate_round": 1,
+      "outcome": {"outcome_kind": "debate_assessment", "consensus": false, "open_points": ["Chi phí dài hạn (E2E)"]}
+    },
+    {
+      "agent": "debate-moderator",
+      "phase": "debate_assess",
+      "outcome": {"outcome_kind": "debate_assessment", "consensus": true, "agreed_points": ["Cả hai phương án khả thi (E2E)"]}
+    },
+    {
+      "agent": "debate-moderator",
+      "phase": "debate_summarize",
+      "outcome": {
+        "outcome_kind": "debate_summary",
+        "agreed_points": ["Cả hai phương án khả thi (E2E)"],
+        "disputed_points": [
+          {"point": "Tốc độ triển khai và chi phí dài hạn (E2E)", "positions": [
+            {"participant_id": "option-a-advocate", "position": "A triển khai nhanh hơn", "source_refs": []},
+            {"participant_id": "option-b-advocate", "position": "B ổn định chi phí khi mở rộng", "source_refs": []}
+          ]}
+        ],
+        "recommendation": "Chạy thử phương án A trước, đánh giá lại khi khối lượng tăng (E2E)"
+      }
+    },
+    {
+      "agent": "debate-moderator",
+      "phase": "act",
+      "when": ["debate"],
+      "outcome": {"outcome_kind": "final", "summary": "Đã ghi nhận phân xử của bạn: {debate_judgment}"}
+    },
+    {
+      "agent": "option-a-advocate",
+      "objective_contains": "vòng 1/",
+      "outcome": {"outcome_kind": "final", "summary": "Bên A: phương án A triển khai nhanh (E2E vòng 1)"}
+    },
+    {
+      "agent": "option-a-advocate",
+      "outcome": {"outcome_kind": "final", "summary": "Bên A: vẫn chọn A, chấp nhận rủi ro mở rộng (E2E vòng 2)"}
+    },
+    {
+      "agent": "option-b-advocate",
+      "objective_contains": "vòng 1/",
+      "outcome": {"outcome_kind": "final", "summary": "Bên B: phương án B mở rộng tốt (E2E vòng 1)"}
+    },
+    {
+      "agent": "option-b-advocate",
+      "outcome": {"outcome_kind": "final", "summary": "Bên B: đồng ý A cho giai đoạn đầu (E2E vòng 2)"}
+    }
+  ]
+}

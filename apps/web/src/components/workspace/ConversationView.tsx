@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
   ApiError,
+  DebateJudgmentCommand,
   Message,
   ConversationView as ConversationResource,
   RequestView,
@@ -14,6 +15,7 @@ import { useRefDisplay } from './identityDisplay';
 import { MessageSources } from './MessageSources';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
+import { DebatePanel } from './DebatePanel';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
@@ -59,7 +61,8 @@ interface ConversationViewProps {
   onResumePolling: () => void;
   onSendMessage: (text: string) => void;
   onOpenApproval: (proposalId: string) => void;
-  onReply: (run: RunView, text: string) => void;
+  /** `judgment`: phân xử có cấu trúc cho wait phân xử tranh luận (Spec 019). */
+  onReply: (run: RunView, text: string, judgment?: DebateJudgmentCommand) => void;
   currentPersona: Persona;
   /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
   loadSkills?: LoadSkills;
@@ -251,16 +254,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return request?.run_id ? runs[request.run_id] : undefined;
   };
   const renderActivity = (run: RunView) => (
-    <ActivityBlock
-      key={`activity-${run.run_id}`}
-      rootRun={run}
-      runs={runs}
-      messageByRunId={messageByRunId}
-      devUser={currentPersona.id}
-      onOpenApproval={onOpenApproval}
-      tasks={tasks}
-      onOpenTask={onOpenTask}
-    />
+    <React.Fragment key={`activity-${run.run_id}`}>
+      <ActivityBlock
+        rootRun={run}
+        runs={runs}
+        messageByRunId={messageByRunId}
+        devUser={currentPersona.id}
+        onOpenApproval={onOpenApproval}
+        tasks={tasks}
+        onOpenTask={onOpenTask}
+      />
+      {/* Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester. */}
+      {[run, ...descendantRuns(run, runs).map((item) => item.run)]
+        .filter((item) => item.has_debate)
+        .map((item) => (
+          <DebatePanel key={`debate-${item.run_id}`} run={item} devUser={currentPersona.id}
+            busy={sending || replyPending} onJudge={onReply} />
+        ))}
+    </React.Fragment>
   );
   const hasActiveRootRun = requests.some((request) =>
     request.run_id && runs[request.run_id] && !TERMINAL_RUN_STATUSES.includes(runs[request.run_id].status)
@@ -361,6 +372,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
+  const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
 
   return (
     <div className={`relative mx-auto flex h-[calc(100vh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
@@ -541,7 +553,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 ? 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…'
                 : inputWait.wait_reason === 'access'
                   ? 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.'
-                  : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
+                  : debateJudgment
+                    ? t('debate.waitBanner')
+                    : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
             </span>
           </div>
           {investigateGate && !replyPending && (

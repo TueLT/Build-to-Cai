@@ -460,12 +460,56 @@ run_replies = Table(
     Column("wait_revision", Integer, nullable=False),
     Column("actor_id", Text, nullable=False),
     Column("message_id", Text, nullable=False),
+    # Spec 019 (migration 0022): phân xử có cấu trúc cho wait phân xử tranh luận
+    # (`{choice, participant_id}`); NULL với reply thường. Là dữ liệu cho moderator, không phải chỉ dẫn.
+    Column("judgment", JSONB()),
     _created(),
     UniqueConstraint("org_id", "run_id", "wait_id", "wait_revision"),
     CheckConstraint("wait_revision >= 0", name="wait_revision_non_negative"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["message_id"], "messages", ["message_id"]),
     _same_org_fk(["actor_id"], "principals", ["principal_id"]),
+)
+
+# Tranh luận có điều phối (Spec 019, migration 0022): một dòng theo run moderator + lập luận bất biến
+# theo (vòng, participant) để hiển thị và audit. Trạng thái nguồn nằm ở checkpoint của run; bảng này là
+# bản đọc bền do orchestrator ghi sau mỗi lượt.
+DEBATE_STATUSES = ("running", "awaiting_judgment", "concluded")
+run_debates = Table(
+    "run_debates", metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("moderator_id", Text, nullable=False),
+    Column("question", Text, nullable=False),
+    # `interaction` đã pin: participants, max_rounds, stop, judge.
+    Column("config", JSONB(), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("end_reason", Text),
+    Column("rounds_completed", Integer, nullable=False, server_default=text("0")),
+    Column("assessments", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("summary", JSONB()),
+    Column("judgments", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("status", DEBATE_STATUSES), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+)
+run_debate_arguments = Table(
+    "run_debate_arguments", metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("round", Integer, primary_key=True),
+    Column("participant_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("child_run_id", Text),
+    Column("status", Text, nullable=False),
+    Column("argument", Text, nullable=False),
+    # [{source_id, label}] đã lọc về ID trả về trong cây của participant.
+    Column("citations", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("failure_code", Text),
+    _created(),
+    CheckConstraint("round >= 1", name="round_positive"),
+    CheckConstraint(_in("status", ("succeeded", "failed")), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
 
 proposals = Table(

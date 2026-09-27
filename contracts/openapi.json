@@ -2839,6 +2839,482 @@
         "title": "CreateRoutineCommand",
         "type": "object"
       },
+      "DebateArgumentView": {
+        "additionalProperties": false,
+        "description": "Lập luận cuối của một bên trong một vòng; `withheld` khi viewer không còn quyền đọc nguồn được cite.",
+        "properties": {
+          "argument": {
+            "title": "Argument",
+            "type": "string"
+          },
+          "child_run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Run Id"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/DebateCitationView"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "participant_id": {
+            "minLength": 1,
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "participant_id",
+          "status",
+          "argument",
+          "citations"
+        ],
+        "title": "DebateArgumentView",
+        "type": "object"
+      },
+      "DebateAssessmentView": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed_points": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Agreed Points",
+            "type": "array"
+          },
+          "consensus": {
+            "title": "Consensus",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "open_points": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Points",
+            "type": "array"
+          },
+          "round": {
+            "title": "Round",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "round",
+          "consensus"
+        ],
+        "title": "DebateAssessmentView",
+        "type": "object"
+      },
+      "DebateCitationView": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "label"
+        ],
+        "title": "DebateCitationView",
+        "type": "object"
+      },
+      "DebateDisputedPointView": {
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "title": "Point",
+            "type": "string"
+          },
+          "positions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DebatePositionView"
+            },
+            "title": "Positions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "point"
+        ],
+        "title": "DebateDisputedPointView",
+        "type": "object"
+      },
+      "DebateJudgmentCommand": {
+        "additionalProperties": false,
+        "description": "Phân xử của requester cho wait phân xử tranh luận (Spec 019 §2): dữ liệu cho moderator.\n\n`side` = chọn lập luận của `participant_id`; `conclusion` = kết luận khác (nội dung ở `text` của reply);\n`more_round` = thêm một vòng (chỉ khi tranh luận chưa chạm `max_rounds`, nếu không 409).",
+        "properties": {
+          "choice": {
+            "enum": [
+              "side",
+              "conclusion",
+              "more_round"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "participant_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participant Id"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "DebateJudgmentCommand",
+        "type": "object"
+      },
+      "DebateJudgmentView": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "minLength": 1,
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "after_round": {
+            "title": "After Round",
+            "type": "integer"
+          },
+          "choice": {
+            "enum": [
+              "side",
+              "conclusion",
+              "more_round"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "participant_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participant Id"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "actor_id",
+          "after_round"
+        ],
+        "title": "DebateJudgmentView",
+        "type": "object"
+      },
+      "DebatePositionView": {
+        "additionalProperties": false,
+        "properties": {
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "participant_id",
+          "position"
+        ],
+        "title": "DebatePositionView",
+        "type": "object"
+      },
+      "DebateRoundView": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "items": {
+              "$ref": "#/components/schemas/DebateArgumentView"
+            },
+            "title": "Arguments",
+            "type": "array"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebateAssessmentView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "round": {
+            "title": "Round",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "round",
+          "arguments"
+        ],
+        "title": "DebateRoundView",
+        "type": "object"
+      },
+      "DebateSummaryView": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed_points": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Agreed Points",
+            "type": "array"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "disputed_points": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DebateDisputedPointView"
+            },
+            "title": "Disputed Points",
+            "type": "array"
+          },
+          "limitations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "platform_generated": {
+            "default": false,
+            "title": "Platform Generated",
+            "type": "boolean"
+          },
+          "recommendation": {
+            "default": "",
+            "title": "Recommendation",
+            "type": "string"
+          }
+        },
+        "title": "DebateSummaryView",
+        "type": "object"
+      },
+      "DebateView": {
+        "additionalProperties": false,
+        "description": "Tranh luận có điều phối của một run (Spec 019 §3): vòng → participant → lập luận + citation.",
+        "properties": {
+          "end_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "consensus",
+                  "max_rounds",
+                  "tree_budget",
+                  "run_budget",
+                  "participants_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "judge": {
+            "enum": [
+              "requester",
+              "moderator"
+            ],
+            "title": "Judge",
+            "type": "string"
+          },
+          "judgments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DebateJudgmentView"
+            },
+            "title": "Judgments",
+            "type": "array"
+          },
+          "max_rounds": {
+            "title": "Max Rounds",
+            "type": "integer"
+          },
+          "moderator_ref": {
+            "minLength": 1,
+            "title": "Moderator Ref",
+            "type": "string"
+          },
+          "participants": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
+          "pending_judgment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingJudgmentView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/DebateRoundView"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "rounds_completed": {
+            "title": "Rounds Completed",
+            "type": "integer"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "awaiting_judgment",
+              "concluded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop": {
+            "enum": [
+              "consensus_or_max_rounds",
+              "max_rounds"
+            ],
+            "title": "Stop",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebateSummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary_withheld": {
+            "default": false,
+            "title": "Summary Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "moderator_ref",
+          "question",
+          "participants",
+          "max_rounds",
+          "stop",
+          "judge",
+          "status",
+          "rounds_completed",
+          "rounds"
+        ],
+        "title": "DebateView",
+        "type": "object"
+      },
       "DecisionChoice": {
         "description": "Spec 004 §2 POST /approvals/{id}/decisions.",
         "enum": [
@@ -3693,6 +4169,38 @@
         "title": "Observation",
         "type": "object"
       },
+      "PendingJudgmentView": {
+        "additionalProperties": false,
+        "description": "Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`.",
+        "properties": {
+          "can_judge": {
+            "title": "Can Judge",
+            "type": "boolean"
+          },
+          "more_round_allowed": {
+            "title": "More Round Allowed",
+            "type": "boolean"
+          },
+          "wait_id": {
+            "minLength": 1,
+            "title": "Wait Id",
+            "type": "string"
+          },
+          "wait_revision": {
+            "minimum": 0.0,
+            "title": "Wait Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "wait_id",
+          "wait_revision",
+          "more_round_allowed",
+          "can_judge"
+        ],
+        "title": "PendingJudgmentView",
+        "type": "object"
+      },
       "PostMessageCommand": {
         "additionalProperties": false,
         "description": "Không có client_message_id; dedupe bằng Idempotency-Key header.",
@@ -4106,6 +4614,16 @@
             "title": "Attachment Refs",
             "type": "array"
           },
+          "judgment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebateJudgmentCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "text": {
             "minLength": 1,
             "title": "Text",
@@ -4183,6 +4701,11 @@
               }
             ],
             "title": "Config Version"
+          },
+          "has_debate": {
+            "default": false,
+            "title": "Has Debate",
+            "type": "boolean"
           },
           "output_refs": {
             "items": {
@@ -10332,6 +10855,106 @@
           }
         },
         "summary": "Get Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/debate": {
+      "get": {
+        "description": "Tranh luận của run (Spec 019): vòng → participant → lập luận + citation, tổng hợp, phân xử.\n\nQuyền đọc như `GET /runs/{run_id}`; nội dung suy ra từ nguồn viewer không còn quyền đọc bị ẩn. 404 khi\nrun không có tranh luận.",
+        "operationId": "get_run_debate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Run Debate",
         "tags": [
           "runs"
         ]

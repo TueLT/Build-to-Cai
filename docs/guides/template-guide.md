@@ -1,6 +1,6 @@
 # Hướng dẫn cấu hình Template
 
-Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 2** (graph agent hợp nhất, Spec 015). Hai Template mẫu để tham khảo: `templates/_sample` (kho hàng) và `templates/_sample_b` (bàn dịch vụ).
+Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 2** (graph agent hợp nhất, Spec 015). Hai Template mẫu để tham khảo: `templates/_sample` (kho hàng) và `templates/_sample_b` (bàn dịch vụ); `templates/_sample_debate` là Template test của tranh luận có điều phối (Spec 019, §4.3a).
 
 ---
 
@@ -151,6 +151,32 @@ instructions: |
 - `delegates`: không được tạo vòng (A→B→A), không tự giao cho mình, sâu tối đa 3 tầng (mặc định).
 - `supervisor_role` phải là role con người, không phải agent.
 - Nên để mỗi agent chuyên một việc, 1–3 corpus, vài tool.
+
+### 4.3a. `interaction` — agent điều phối tranh luận (Spec 019)
+
+Khai trên file của agent **moderator** khi muốn nhiều agent tranh luận về cùng một câu hỏi qua nhiều vòng, mỗi vòng thấy và phản biện lập luận của nhau; moderator đánh giá đồng thuận và tổng hợp, con người phân xử. Agent không khai `interaction` hoạt động như bình thường.
+
+```yaml
+member_id: debate-moderator
+delegates: [option-a-advocate, option-b-advocate]
+interaction:
+  mode: debate                                        # hiện chỉ có debate
+  participants: [option-a-advocate, option-b-advocate] # ≥ 2 agent, nằm trong delegates, không trùng
+  max_rounds: 3                                       # 1..CAI_DEBATE_MAX_ROUNDS (mặc định 5)
+  stop: consensus_or_max_rounds                       # hoặc max_rounds (luôn chạy đủ vòng)
+  judge: requester                                    # mặc định; hoặc moderator (moderator tự kết luận)
+```
+
+**Cách chạy:**
+
+- Moderator quyết định **có mở** tranh luận không (nêu câu hỏi); platform chạy các vòng, model không tự điều khiển vòng. Mỗi run mở tranh luận tối đa một lần.
+- Vòng 1: mọi participant nhận câu hỏi, chạy song song như agent được giao việc. Vòng sau: mỗi bên nhận câu hỏi, số vòng, lập luận của chính mình và lập luận + citation của các bên khác ở vòng trước; **không** nhận hội thoại của moderator.
+- Nội dung nguồn của bên khác chỉ hiện khi bên nhận **có quyền đọc** nguồn đó (agent được bind corpus/tool tương ứng và requester đọc được); không có quyền thì chỉ thấy nhãn citation. Muốn một bên đọc được tài liệu của bên kia thì bind corpus đó cho cả hai.
+- Lập luận của mỗi bên bị kiểm như report cuối (mỗi claim phải cite nguồn chính bên đó truy xuất). Viết `instructions` của participant để nêu lập luận trong kết quả cuối và trích đúng mục.
+- `judge: requester`: tranh luận xong, requester thấy bản tổng hợp và chọn một bên, đưa kết luận khác, hoặc yêu cầu thêm một vòng (chỉ khi chưa chạm `max_rounds`). Phân xử là dữ liệu cho moderator; sau đó moderator làm tiếp như bình thường (effect vẫn cần người duyệt).
+- Mỗi vòng tốn lượt model của cả cây (`CAI_RUN_TREE_MAX_MODEL_STEPS`): 2 bên × 3 vòng với 1–2 lượt mỗi bên cộng lượt đánh giá/tổng hợp của moderator. Hết budget giữa chừng thì tranh luận kết thúc với phần đã có, tổng hợp ghi rõ hạn chế.
+
+**Quyền:** requester cần `agent.execute` trên moderator **và** mọi participant; participant nên chỉ bind nguồn của phía mình.
 
 ### 4.4. `tools.yaml` — tool
 
@@ -321,6 +347,7 @@ Agent bị tắt thì routine của nó bị bỏ qua (có ghi audit).
 | **Chạy tự động hằng ngày** | `triggers.yaml` |
 | **Tài liệu nhạy cảm** | Corpus riêng, `readers` hẹp, `requires_approval: true` |
 | **Quy trình lặp lại có bước cố định** | Skill trong `skills/` |
+| **Cân nhắc nhiều phương án, các bên phản biện nhau** | Agent moderator có `delegates` + `interaction: {mode: debate, participants, max_rounds}`; mỗi participant bind nguồn của phía mình (§4.3a) |
 
 ---
 
@@ -374,6 +401,8 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | `model_ref` không có trong `configs/models.json` | Dùng `model-coordinator` hoặc `model-specialist` |
 | `full_context` vượt `max_tokens` | Rút gọn tài liệu, tăng `max_tokens` (trong trần platform) hoặc chuyển `indexed` |
 | skill thiếu tool | Gắn tool trong `required_tools` cho agent |
+| `interaction.participants`: cần ít nhất 2 / khai trùng / phải nằm trong delegates / moderator không tham gia | Khai ≥ 2 agent khác moderator, không trùng, đều có trong `delegates` của moderator |
+| `interaction.max_rounds` phải từ 1 tới `CAI_DEBATE_MAX_ROUNDS` | Giảm số vòng (trần mặc định 5) |
 | giá trị giống secret | Chuyển sang `env:TEN_BIEN` |
 | `tool.execute` trong `roles.yaml` bị từ chối | Xóa grant đó; quyền dùng tool đi theo `agent.execute` trên agent có tool |
 | server MCP không có trong danh mục | Thêm vào file danh mục của môi trường hoặc dùng connector có sẵn |
@@ -397,4 +426,4 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 - Tool **ghi** ra hệ thống ngoài: chưa hỗ trợ (hiện chỉ đọc); việc có tác động thật đi qua effect.
 - Logic riêng của một kịch bản trong code core: không được phép.
 
-Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md).
+Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md), [Spec 019](../specs/019-moderated-debate.md).

@@ -33,6 +33,9 @@ DEFAULT_AGENT_SKILLS_MAX_TOKENS = 6_000
 # Spec 015 (Q15.4): độ sâu tối đa của chuỗi delegate (số cạnh agent → agent), validate từ env.
 DELEGATION_MAX_DEPTH_ENV = "CAI_DELEGATION_MAX_DEPTH"
 DEFAULT_DELEGATION_MAX_DEPTH = 3
+# Spec 019 (D3): trần số vòng tranh luận của platform; Template chọn `interaction.max_rounds` ≤ trần.
+DEBATE_MAX_ROUNDS_ENV = "CAI_DEBATE_MAX_ROUNDS"
+DEFAULT_DEBATE_MAX_ROUNDS = 5
 
 # Loại resource mà mỗi tiền tố tham chiếu được phép dùng; `self` dùng với mọi action.
 RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
@@ -80,6 +83,10 @@ def agent_skills_max_tokens() -> int:
 
 def delegation_max_depth() -> int:
     return positive_number(DELEGATION_MAX_DEPTH_ENV, integer=True, default=str(DEFAULT_DELEGATION_MAX_DEPTH))
+
+
+def debate_max_rounds() -> int:
+    return positive_number(DEBATE_MAX_ROUNDS_ENV, integer=True, default=str(DEFAULT_DEBATE_MAX_ROUNDS))
 
 
 def estimate_tokens(text: str) -> int:
@@ -178,8 +185,10 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
 def validate_template(
     template: Template, *, model_refs: set[str], full_context_max: int,
     skill_max: int | None = None, agent_skills_max: int | None = None, max_delegation_depth: int | None = None,
+    max_debate_rounds: int | None = None,
 ) -> list[Issue]:
     max_delegation_depth = max_delegation_depth if max_delegation_depth is not None else delegation_max_depth()
+    max_debate_rounds = max_debate_rounds if max_debate_rounds is not None else debate_max_rounds()
     skill_max = skill_max if skill_max is not None else skill_max_tokens()
     agent_skills_max = agent_skills_max if agent_skills_max is not None else agent_skills_max_tokens()
     issues: list[Issue] = []
@@ -279,6 +288,7 @@ def validate_template(
             if effect_type not in effect_types:
                 issues.append(Issue(file, f"effects[{j}]", f"effect '{effect_type}' không có trong effects.yaml"))
         issues += _agent_skill_issues(file, agent, skills, agent_skills_max)
+        issues += _interaction_issues(file, agent, agents, max_debate_rounds)
     issues += _cycles(
         {a.member_id: a.reports_to for a in template.agents},
         lambda start, path: Issue(agent_file(start), "reports_to", f"vòng báo cáo: {' → '.join(path)}"),
@@ -418,6 +428,35 @@ def _manifest_issues(template: Template) -> list[Issue]:
 def destructive_hint(annotations: dict) -> bool:
     """Server tự khai tool có thể phá dữ liệu. Chỉ dùng để từ chối (phòng thủ), không bao giờ để cấp gì."""
     return annotations.get("destructiveHint") is True
+
+
+def _interaction_issues(file: str, agent, agents: dict, max_rounds: int) -> list[Issue]:
+    """`interaction.mode: debate` (Spec 019 §1): participant là agent trong delegates, ≥ 2, không trùng,
+    không phải chính moderator; `max_rounds` trong 1..CAI_DEBATE_MAX_ROUNDS."""
+    interaction = agent.interaction
+    if interaction is None:
+        return []
+    issues: list[Issue] = []
+    if len(interaction.participants) < 2:
+        issues.append(Issue(file, "interaction.participants",
+                            f"tranh luận cần ít nhất 2 participant (đang có {len(interaction.participants)})"))
+    seen: set[str] = set()
+    for j, participant in enumerate(interaction.participants):
+        path = f"interaction.participants[{j}]"
+        if participant in seen:
+            issues.append(Issue(file, path, f"participant '{participant}' khai trùng"))
+            continue
+        seen.add(participant)
+        if participant == agent.member_id:
+            issues.append(Issue(file, path, "moderator không tham gia tranh luận của chính mình"))
+        elif participant not in agents:
+            issues.append(Issue(file, path, f"participant '{participant}' không tồn tại hoặc không phải agent"))
+        elif participant not in agent.delegates:
+            issues.append(Issue(file, path, f"participant '{participant}' phải nằm trong delegates của moderator"))
+    if not 1 <= interaction.max_rounds <= max_rounds:
+        issues.append(Issue(file, "interaction.max_rounds",
+                            f"max_rounds {interaction.max_rounds} phải từ 1 tới {DEBATE_MAX_ROUNDS_ENV}={max_rounds}"))
+    return issues
 
 
 def _agent_skill_issues(file: str, agent, skills: dict, agent_skills_max: int) -> list[Issue]:

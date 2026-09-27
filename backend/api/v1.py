@@ -35,6 +35,7 @@ from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
+from task_services.debates import DebateServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -64,6 +65,7 @@ from api.schemas.views import (
     AcceptedRequest,
     ApprovalView,
     ConversationPage,
+    DebateView,
     ConversationView,
     DecisionReceipt,
     EffectView,
@@ -285,6 +287,7 @@ def post_run_reply(
         wait_revision=body.wait_revision,
         text=body.text,
         idempotency_key=idempotency_key,
+        judgment=body.judgment.model_dump(mode="json") if body.judgment is not None else None,
     )
     return ReplyReceipt(
         run_id=receipt["run_id"],
@@ -298,6 +301,16 @@ def post_run_reply(
 @router.get("/runs/{run_id}", response_model=RunView, responses=_READ_ERRORS, tags=["runs"])
 def get_run(run_id: OpaqueId, caller: Caller, services: Services) -> RunView:
     return mappers.run_view(services.get_run(caller, run_id=run_id))
+
+
+@router.get("/runs/{run_id}/debate", response_model=DebateView, responses=_READ_ERRORS, tags=["runs"])
+def get_run_debate(run_id: OpaqueId, caller: Caller, services: Services) -> DebateView:
+    """Tranh luận của run (Spec 019): vòng → participant → lập luận + citation, tổng hợp, phân xử.
+
+    Quyền đọc như `GET /runs/{run_id}`; nội dung suy ra từ nguồn viewer không còn quyền đọc bị ẩn. 404 khi
+    run không có tranh luận.
+    """
+    return DebateView.model_validate(DebateServices(services).get(caller, run_id))
 
 
 @router.get("/tasks", response_model=TaskPage, responses=_READ_ERRORS, tags=["tasks"])

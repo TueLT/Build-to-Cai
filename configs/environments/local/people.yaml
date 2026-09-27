@@ -98,6 +98,21 @@ people:
     reports_to: null
     availability: available
 
+  # --- org-sample-debate (templates/_sample_debate, Spec 019) ---
+  - principal_id: user-debate-owner
+    display_name: Người ra quyết định (mẫu tranh luận)
+    org_id: org-sample-debate
+    role_ids: [decision-owner]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-debate-follow-up
+    display_name: Người theo dõi quyết định (mẫu tranh luận)
+    org_id: org-sample-debate
+    role_ids: [follow-up-owner]
+    reports_to: user-debate-owner
+    availability: available
+
 # desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
 supervisors:
   - {org_id: org-sample-b, agent: desk-orchestrator, principal_id: user-b-desk-head}

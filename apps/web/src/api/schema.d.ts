@@ -244,6 +244,16 @@ export interface paths {
     /** Get Run */
     get: operations["get_run"];
   };
+  "/api/v1/runs/{run_id}/debate": {
+    /**
+     * Get Run Debate
+     * @description Tranh luận của run (Spec 019): vòng → participant → lập luận + citation, tổng hợp, phân xử.
+     *
+     * Quyền đọc như `GET /runs/{run_id}`; nội dung suy ra từ nguồn viewer không còn quyền đọc bị ẩn. 404 khi
+     * run không có tranh luận.
+     */
+    get: operations["get_run_debate"];
+  };
   "/api/v1/runs/{run_id}/replies": {
     /**
      * Post Run Reply
@@ -1287,6 +1297,202 @@ export interface components {
       timezone: string;
     };
     /**
+     * DebateArgumentView
+     * @description Lập luận cuối của một bên trong một vòng; `withheld` khi viewer không còn quyền đọc nguồn được cite.
+     */
+    DebateArgumentView: {
+      /** Argument */
+      argument: string;
+      /** Child Run Id */
+      child_run_id?: string | null;
+      /** Citations */
+      citations: components["schemas"]["DebateCitationView"][];
+      /** Failure Code */
+      failure_code?: string | null;
+      /** Participant Id */
+      participant_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "succeeded" | "failed";
+      /**
+       * Withheld
+       * @default false
+       */
+      withheld?: boolean;
+    };
+    /** DebateAssessmentView */
+    DebateAssessmentView: {
+      /**
+       * Agreed Points
+       * @default []
+       */
+      agreed_points?: string[];
+      /** Consensus */
+      consensus: boolean;
+      /** Note */
+      note?: string | null;
+      /**
+       * Open Points
+       * @default []
+       */
+      open_points?: string[];
+      /** Round */
+      round: number;
+    };
+    /** DebateCitationView */
+    DebateCitationView: {
+      /** Label */
+      label: string;
+      /** Source Id */
+      source_id: string;
+    };
+    /** DebateDisputedPointView */
+    DebateDisputedPointView: {
+      /** Point */
+      point: string;
+      /**
+       * Positions
+       * @default []
+       */
+      positions?: components["schemas"]["DebatePositionView"][];
+    };
+    /**
+     * DebateJudgmentCommand
+     * @description Phân xử của requester cho wait phân xử tranh luận (Spec 019 §2): dữ liệu cho moderator.
+     *
+     * `side` = chọn lập luận của `participant_id`; `conclusion` = kết luận khác (nội dung ở `text` của reply);
+     * `more_round` = thêm một vòng (chỉ khi tranh luận chưa chạm `max_rounds`, nếu không 409).
+     */
+    DebateJudgmentCommand: {
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "side" | "conclusion" | "more_round";
+      /** Participant Id */
+      participant_id?: string | null;
+    };
+    /** DebateJudgmentView */
+    DebateJudgmentView: {
+      /** Actor Id */
+      actor_id: string;
+      /** After Round */
+      after_round: number;
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "side" | "conclusion" | "more_round";
+      /** Participant Id */
+      participant_id?: string | null;
+      /**
+       * Text
+       * @default
+       */
+      text?: string;
+    };
+    /** DebatePositionView */
+    DebatePositionView: {
+      /** Participant Id */
+      participant_id: string;
+      /** Position */
+      position: string;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: string[];
+    };
+    /** DebateRoundView */
+    DebateRoundView: {
+      /** Arguments */
+      arguments: components["schemas"]["DebateArgumentView"][];
+      assessment?: components["schemas"]["DebateAssessmentView"] | null;
+      /** Round */
+      round: number;
+    };
+    /** DebateSummaryView */
+    DebateSummaryView: {
+      /**
+       * Agreed Points
+       * @default []
+       */
+      agreed_points?: string[];
+      /** Conclusion */
+      conclusion?: string | null;
+      /**
+       * Disputed Points
+       * @default []
+       */
+      disputed_points?: components["schemas"]["DebateDisputedPointView"][];
+      /**
+       * Limitations
+       * @default []
+       */
+      limitations?: string[];
+      /**
+       * Platform Generated
+       * @default false
+       */
+      platform_generated?: boolean;
+      /**
+       * Recommendation
+       * @default
+       */
+      recommendation?: string;
+    };
+    /**
+     * DebateView
+     * @description Tranh luận có điều phối của một run (Spec 019 §3): vòng → participant → lập luận + citation.
+     */
+    DebateView: {
+      /** End Reason */
+      end_reason?: ("consensus" | "max_rounds" | "tree_budget" | "run_budget" | "participants_failed") | null;
+      /**
+       * Judge
+       * @enum {string}
+       */
+      judge: "requester" | "moderator";
+      /**
+       * Judgments
+       * @default []
+       */
+      judgments?: components["schemas"]["DebateJudgmentView"][];
+      /** Max Rounds */
+      max_rounds: number;
+      /** Moderator Ref */
+      moderator_ref: string;
+      /** Participants */
+      participants: string[];
+      pending_judgment?: components["schemas"]["PendingJudgmentView"] | null;
+      /** Question */
+      question: string;
+      /** Rounds */
+      rounds: components["schemas"]["DebateRoundView"][];
+      /** Rounds Completed */
+      rounds_completed: number;
+      /** Run Id */
+      run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "running" | "awaiting_judgment" | "concluded";
+      /**
+       * Stop
+       * @enum {string}
+       */
+      stop: "consensus_or_max_rounds" | "max_rounds";
+      summary?: components["schemas"]["DebateSummaryView"] | null;
+      /**
+       * Summary Withheld
+       * @default false
+       */
+      summary_withheld?: boolean;
+    };
+    /**
      * DecisionChoice
      * @description Spec 004 §2 POST /approvals/{id}/decisions.
      * @enum {string}
@@ -1607,6 +1813,20 @@ export interface components {
       statement: string;
     };
     /**
+     * PendingJudgmentView
+     * @description Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`.
+     */
+    PendingJudgmentView: {
+      /** Can Judge */
+      can_judge: boolean;
+      /** More Round Allowed */
+      more_round_allowed: boolean;
+      /** Wait Id */
+      wait_id: string;
+      /** Wait Revision */
+      wait_revision: number;
+    };
+    /**
      * PostMessageCommand
      * @description Không có client_message_id; dedupe bằng Idempotency-Key header.
      */
@@ -1731,6 +1951,7 @@ export interface components {
     RunReplyCommand: {
       /** Attachment Refs */
       attachment_refs?: string[];
+      judgment?: components["schemas"]["DebateJudgmentCommand"] | null;
       /** Text */
       text: string;
       /** Wait Id */
@@ -1757,6 +1978,11 @@ export interface components {
       child_refs: string[];
       /** Config Version */
       config_version?: string | null;
+      /**
+       * Has Debate
+       * @default false
+       */
+      has_debate?: boolean;
       /** Output Refs */
       output_refs: string[];
       /** Proposal Id */
@@ -4374,6 +4600,61 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["RunView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Run Debate
+   * @description Tranh luận của run (Spec 019): vòng → participant → lập luận + citation, tổng hợp, phân xử.
+   *
+   * Quyền đọc như `GET /runs/{run_id}`; nội dung suy ra từ nguồn viewer không còn quyền đọc bị ẩn. 404 khi
+   * run không có tranh luận.
+   */
+  get_run_debate: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DebateView"];
         };
       };
       /** @description Unauthorized */

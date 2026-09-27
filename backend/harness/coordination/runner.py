@@ -47,6 +47,7 @@ from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
+from persistence.debates import PgDebateStore
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort
 from persistence.effect_gates import PolicyEffectGates
@@ -58,6 +59,7 @@ from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 from template.effects import PgEffectCatalog, evidence_rules_for, template_version
 from template.repository import disabled_agent_ids, policy_repository
+from template.validate import debate_max_rounds
 
 logger = logging.getLogger("cai.worker")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -206,6 +208,7 @@ class RunnerSettings:
             raise ConfigurationError("CAI_WORKER_LEASE_SECONDS phải lớn hơn CAI_WORKER_POLL_SECONDS")
         model_provider, model_script = model_provider_from_env()
         max_model_steps, tree_max_model_steps = run_budgets_from_env()
+        debate_max_rounds()  # Spec 019 (D3): trần số vòng tranh luận sai/thiếu thì dừng khởi động
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
             org_id=os.environ.get("CAI_ORG_ID") or None,
@@ -256,6 +259,54 @@ class CurrentToolAccess:
             return True
         except Denied:
             return False
+
+
+def _value(item) -> str:
+    """Giá trị chuỗi của enum hoặc chuỗi (scope entry đọc từ DB có thể là chuỗi)."""
+    return str(getattr(item, "value", item))
+
+
+class DebateSourceAccess:
+    """DebateSourceAccessPort (Spec 019 D2): participant có được đọc nguồn của bên khác không.
+
+    Tính trên scope con sẽ cấp cho participant (scope của run moderator ∩ grant của agent participant,
+    như `narrow_child_scope`), rồi kiểm lại quyền hiện hành của requester qua `authorize` (có audit).
+    Không resolve được / lỗi → False (chỉ nhãn citation).
+    """
+
+    def __init__(self, services: PlatformServices, policies) -> None:
+        self._services = services
+        self._policies = policies
+
+    def readable(self, run_id: str, agent_id: str, source_id: str) -> bool:
+        from domain.sources import source_resource_id
+        from governance.auth.scopes import narrow_scope_entries
+        with self._services.engine.connect() as conn:
+            row = conn.execute(select(runs.c.org_id, runs.c.execution_scope_ref).where(runs.c.run_id == run_id)).first()
+        if row is None or row.execution_scope_ref is None:
+            return False
+        scope = self._services.resolver.resolve_scope(row.org_id, row.execution_scope_ref)
+        if scope is None:
+            return False
+        resource = source_resource_id(source_id)
+        entries = narrow_scope_entries(scope, self._policies.current_policy(row.org_id), agent_id=agent_id)
+        if not any(_value(entry.action) == Action.SOURCE_READ.value and _value(entry.resource_type) == ResourceType.SOURCE.value
+                   and entry.resource_id == resource for entry in entries):
+            return False
+        try:
+            requester = self._services.viewer(scope.initiator_user_id)
+            self._services.authorize(requester, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
+        except Denied:
+            return False
+        return True
+
+
+def debate_config_for(config, ceiling: int):
+    """`interaction` đã pin, `max_rounds` không vượt trần hiện hành `CAI_DEBATE_MAX_ROUNDS` (D3)."""
+    interaction = getattr(config, "interaction", None)
+    if interaction is None:
+        return None
+    return interaction.model_copy(update={"max_rounds": min(interaction.max_rounds, ceiling)})
 
 
 def make_embedder(settings: RunnerSettings, client):
@@ -309,6 +360,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     recursion_limit = recursion_limit_for(steps)
 
     tree_budget = PgTreeBudget(engine, settings.tree_max_model_steps)
+    debate_access = DebateSourceAccess(services, policies)
+    debates = PgDebateStore(engine)
 
     def delegate_permits(run_id: str, target_agent_id: str) -> bool:
         """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
@@ -368,7 +421,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=steps,
                 metrics=sources.metrics_port() if "read_metrics" in bound else None,
                 knowledge=knowledge, retrieval_approvals=knowledge,
-                tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget)
+                tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
+                debate=debate_config_for(config, debate_ceiling), debate_access=debate_access)
+
+        debate_ceiling = debate_max_rounds()
 
         agents = registry.agents()
         graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
@@ -379,7 +435,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
-            investigate_gate=investigate_gate, disabled_agent_ids=disabled) for agent_id in agents}
+            investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.

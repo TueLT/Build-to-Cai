@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError, createConversation, postMessage, postRunReply, listMessages, listRequests, loadRunTree,
   POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
-  type ConversationView, type Message, type RequestView, type RunView,
+  type ConversationView, type DebateJudgmentCommand, type Message, type RequestView, type RunView,
 } from './client';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
 import type { SentMessage } from '../components/workspace/ConversationView';
@@ -158,13 +158,16 @@ export function useConversation(
     }
   }, [conversation, targetAgentId, devUser, startPolling]);
 
-  const replyToRun = useCallback(async (run: RunView, text: string) => {
+  /** `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; reply thường không gửi. */
+  const replyToRun = useCallback(async (run: RunView, text: string, judgment?: DebateJudgmentCommand) => {
     if (busy.current || !run.wait_id || !run.wait_revision) return;
     busy.current = true;
     const current = generation.current;
     setSending(true); setError(null);
     try {
-      await postRunReply(run.run_id, { wait_id: run.wait_id, wait_revision: run.wait_revision, text }, { devUser });
+      await postRunReply(run.run_id, {
+        wait_id: run.wait_id, wait_revision: run.wait_revision, text, ...(judgment ? { judgment } : {}),
+      }, { devUser });
       if (current === generation.current) {
         setPendingWait({ runId: run.run_id, waitId: run.wait_id, revision: run.wait_revision });
         startPolling();

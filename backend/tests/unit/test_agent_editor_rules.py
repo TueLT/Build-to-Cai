@@ -39,7 +39,11 @@ def test_pre_unified_graph_snapshot_is_retired_not_parsed():
     with pytest.raises(GraphVersionRetired) as caught:
         check_graph_version(raw, "run-old")
     assert caught.value.code == "graph_version_retired"
-    check_graph_version({**raw, "graph_version": 2}, "run-new")  # phiên bản hiện hành: không raise
+    from agents.snapshot import GRAPH_VERSION
+    check_graph_version({**raw, "graph_version": GRAPH_VERSION}, "run-new")  # phiên bản hiện hành: không raise
+    # Spec 019 thêm node tranh luận (GRAPH_VERSION 3): run pin graph hợp nhất bản 2 cũng bị retire.
+    with pytest.raises(GraphVersionRetired):
+        check_graph_version({**raw, "graph_version": 2}, "run-v2")
 
 
 def test_selected_skill_role_and_tools_enter_model_instructions():

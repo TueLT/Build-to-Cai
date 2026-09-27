@@ -63,6 +63,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
         403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),
     ("GET", f"{V1}/runs/{{run_id}}"): Expectation(403, f"{V1}/runs/{{run_id}}"),
+    # Spec 019: cùng quyền đọc như GET run (membership conversation + grant) trước khi đọc tranh luận.
+    ("GET", f"{V1}/runs/{{run_id}}/debate"): Expectation(403, f"{V1}/runs/{{run_id}}/debate"),
     ("GET", f"{V1}/tasks"): Expectation(200, f"{V1}/tasks", reason=OWN_ITEMS),
     ("GET", f"{V1}/tasks/{{task_id}}"): Expectation(403, f"{V1}/tasks/{{task_id}}"),
     ("POST", f"{V1}/tasks/{{task_id}}/result"): Expectation(

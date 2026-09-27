@@ -17,7 +17,11 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
   `$metric_source_ids` → danh sách source_id của kết quả `read_metrics` status ok (của run và run con);
   `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con).
 - trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
-  hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`.
+  hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`,
+  `{debate_question}`, `{debate_judgment}` (phân xử gần nhất của requester, Spec 019).
+- `$debate_source_ids` → mọi source_id mà các bên tranh luận đã cite (Spec 019).
+
+Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 """
 
 import json
@@ -31,8 +35,10 @@ from harness.runtime.skills import requested_skill
 from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
 
 ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
-                       "history", "proposal", "feedback", "tools", "tool_results", "delegates"]
-_TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries)\}")
+                       "history", "proposal", "feedback", "tools", "tool_results", "delegates", "debate_option",
+                       "debate"]
+_TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries"
+                    r"|debate_question|debate_judgment)\}")
 
 
 class ScriptRule(BaseModel):
@@ -41,6 +47,7 @@ class ScriptRule(BaseModel):
     agent: str = Field(min_length=1)
     phase: str | list[str] | None = None
     objective_contains: str | None = Field(default=None, min_length=1)
+    debate_round: int | None = Field(default=None, ge=0)
     when: list[ContextField] = []
     unless: list[ContextField] = []
     outcome: dict[str, Any]
@@ -104,6 +111,8 @@ class ScriptedModelPort:
             "human_results": "; ".join(f"{item.outcome} - {item.summary}" for item in human) or "không có",
             "child_summaries": "; ".join(result.summary for result in context.child_results.values()
                                          if result.summary) or "không có",
+            "debate_question": context.debate.question if context.debate else "không có",
+            "debate_judgment": _judgment_text(context),
         }
 
     def _skills(self, agent_id: str) -> list[tuple[str, str]]:
@@ -119,6 +128,8 @@ def _matches(rule: ScriptRule, context: ModelContext) -> bool:
         return False
     if rule.objective_contains is not None and rule.objective_contains not in context.objective:
         return False
+    if rule.debate_round is not None and (context.debate is None or context.debate.rounds_completed != rule.debate_round):
+        return False
     return (all(getattr(context, name) for name in rule.when)
             and not any(getattr(context, name) for name in rule.unless))
 
@@ -133,6 +144,20 @@ def _tool_source_ids(context: ModelContext) -> list[str]:
     results = [*context.tool_results,
                *(item for child in context.child_results.values() for item in child.tool_results)]
     return sorted({item.source_ref.source_id for result in results if result.status == "ok" for item in result.evidence})
+
+
+def _judgment_text(context: ModelContext) -> str:
+    if context.debate is None or not context.debate.judgments:
+        return "không có"
+    judgment = context.debate.judgments[-1]
+    return " ".join(part for part in (judgment.choice, judgment.participant_id or "", judgment.text) if part)
+
+
+def _debate_source_ids(context: ModelContext) -> list[str]:
+    if context.debate is None:
+        return []
+    return sorted({citation.source_id for item in context.debate.rounds for argument in item.arguments
+                   for citation in argument.citations})
 
 
 def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
@@ -151,6 +176,8 @@ def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
         return _metric_source_ids(context)
     if value == "$tool_source_ids":
         return _tool_source_ids(context)
+    if value == "$debate_source_ids":
+        return _debate_source_ids(context)
     return _TOKEN.sub(lambda match: values[match.group(1)], value)
 
 

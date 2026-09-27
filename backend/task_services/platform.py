@@ -43,6 +43,7 @@ from persistence.schema import (
     receipts,
     runs,
     run_config_snapshots,
+    run_debates,
     tasks,
     turn_requests,
 )
@@ -81,6 +82,15 @@ class NotFound(LookupError):
 
 class Conflict(Exception):
     pass
+
+
+def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Nội dung canonical của reply để bind digest (Spec 005 §3); phân xử tranh luận (Spec 019) chỉ có mặt
+    khi được gửi, nên digest của reply thường không đổi."""
+    payload: dict[str, Any] = {"wait_id": wait_id, "wait_revision": wait_revision, "text": text}
+    if judgment is not None:
+        payload["judgment"] = judgment
+    return payload
 
 
 @dataclass(frozen=True)
@@ -476,6 +486,8 @@ class PlatformServices:
                 run_config_snapshots.c.run_id == run_id)).scalar_one_or_none()
             run["agent_config_revision"] = next((a.get("config_revision", 0) for a in
                 (bundle or {}).get("agents", []) if a["agent_id"] == run["agent_id"]), None)
+            run["has_debate"] = conn.execute(select(run_debates.c.run_id).where(
+                run_debates.c.org_id == context.org_id, run_debates.c.run_id == run_id)).first() is not None
         return run
 
     def reply_to_run(
@@ -487,11 +499,15 @@ class PlatformServices:
         wait_revision: int,
         text: str,
         idempotency_key: str,
+        judgment: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Ghi human reply cho đúng input wait đang mở; không resume run.
 
         Resume là việc của worker (Spec 003 §5: lưu reply trước wakeup), giống cách
         `decide` chỉ ghi decision. API không chạy execution.
+
+        `judgment` (Spec 019): phân xử có cấu trúc, chỉ nhận cho wait phân xử tranh luận; kiểm lựa chọn
+        theo tranh luận đã lưu (bên hợp lệ; thêm vòng chỉ khi chưa chạm `max_rounds`, không thì 409).
         """
         context = self.viewer(verified_user_id)
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
@@ -502,7 +518,7 @@ class PlatformServices:
         digest = proposal_content_digest(
             action="run.reply",
             recipient_ref=run_id,
-            canonical_payload={"wait_id": wait_id, "wait_revision": wait_revision, "text": text},
+            canonical_payload=reply_payload(wait_id, wait_revision, text, judgment),
         )
         self.authorize(
             context,
@@ -527,6 +543,8 @@ class PlatformServices:
             raise Conflict("wait_id/wait_revision không khớp wait hiện tại của run")
         if run["conversation_id"] is None:
             raise Conflict("run không thuộc conversation nào nên chưa nhận được reply")
+        from task_services.debates import check_judgment
+        check_judgment(self._engine, context.org_id, run, judgment)
         correlation_id = uuid.uuid4().hex
         try:
             result = self.replies.record(
@@ -540,6 +558,7 @@ class PlatformServices:
                 idempotency_key=idempotency_key,
                 payload_digest=digest,
                 correlation_id=correlation_id,
+                judgment=judgment,
             )
         except WaitAlreadyAnswered as exc:
             raise Conflict("wait này đã có reply") from exc

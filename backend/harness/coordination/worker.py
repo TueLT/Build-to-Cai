@@ -50,7 +50,7 @@ from persistence.schema import (
     routine_occurrences, routines, tasks, turn_requests,
 )
 from domain.canonical import proposal_content_digest
-from task_services.platform import Denied, PlatformServices
+from task_services.platform import Denied, PlatformServices, reply_payload
 
 CoordinatorFactory = Callable[[str], Coordinator]
 logger = logging.getLogger("cai.worker")
@@ -557,13 +557,14 @@ class Worker:
             run = self._services.get_run(reply.actor_id, run_id=reply.run_id)
             context = self._services.viewer(reply.actor_id)
             self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
+            judgment = getattr(reply, "judgment", None)
             digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
-                canonical_payload={"wait_id": reply.wait_id, "wait_revision": reply.wait_revision, "text": reply.text})
+                canonical_payload=reply_payload(reply.wait_id, reply.wait_revision, reply.text, judgment))
             self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
                 reply.actor_id, payload_digest=digest)
             coordinator = self._owner_for_run(reply.run_id)
             resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
-                wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text)
+                wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text, judgment=judgment)
         except MissingRunConfiguration as exc:
             self._fail_missing_config(reply.run_id, exc)
             return Processed(request_id=(run or {}).get("request_id") or reply.run_id, run_id=reply.run_id,

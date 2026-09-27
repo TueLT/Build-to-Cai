@@ -315,6 +315,10 @@ class ToolCallOutcome(_Model):
         return self
 
 
+# Tiền tố delegation_key dành riêng cho vòng tranh luận do platform dựng (Spec 019); model không dùng được.
+DEBATE_KEY_PREFIX = "debate:"
+
+
 class DelegateOutcome(_Model):
     outcome_kind: Literal["delegate"] = "delegate"
     assignments: list[DelegationRequest] = Field(min_length=1)
@@ -324,6 +328,8 @@ class DelegateOutcome(_Model):
         keys = [a.delegation_key for a in self.assignments]
         if len(keys) != len(set(keys)):
             raise ValueError("delegation_key trùng trong cùng outcome")
+        if any(key.startswith(DEBATE_KEY_PREFIX) for key in keys):
+            raise ValueError(f"delegation_key không được bắt đầu bằng '{DEBATE_KEY_PREFIX}' (dành cho vòng tranh luận)")
         return self
 
 
@@ -379,9 +385,148 @@ class FailureOutcome(_Model):
     message: str
 
 
+# --- Tranh luận có điều phối (Spec 019) ---
+
+
+class DebateConfig(_Model):
+    """`interaction` của agent moderator trong Template (Spec 019 §1), pin trong snapshot của run.
+
+    Validator Template kiểm participants (≥ 2, không trùng, là agent trong `delegates`, không phải chính
+    moderator) và `max_rounds` ≤ `CAI_DEBATE_MAX_ROUNDS`; ở đây chỉ giữ hình dạng.
+    """
+
+    mode: Literal["debate"] = "debate"
+    participants: tuple[str, ...] = Field(min_length=2)
+    max_rounds: int = Field(ge=1)
+    stop: Literal["consensus_or_max_rounds", "max_rounds"] = "consensus_or_max_rounds"
+    judge: Literal["requester", "moderator"] = "requester"
+
+
+class OpenDebateOutcome(_Model):
+    """Moderator mở tranh luận (Spec 019 §2): chỉ nêu câu hỏi; participant, số vòng, điều kiện dừng và
+    người phân xử lấy từ Template, không do model khai. Platform chạy các vòng một cách tất định."""
+
+    outcome_kind: Literal["open_debate"] = "open_debate"
+    question: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "OpenDebateOutcome":
+        if not self.question.strip():
+            raise ValueError("open_debate cần câu hỏi tranh luận")
+        return self
+
+
+class DebateAssessmentOutcome(_Model):
+    """Moderator đánh giá đồng thuận sau một vòng (`stop: consensus_or_max_rounds`)."""
+
+    outcome_kind: Literal["debate_assessment"] = "debate_assessment"
+    consensus: bool
+    agreed_points: list[str] = []
+    open_points: list[str] = []
+
+
+class DebatePosition(_Model):
+    participant_id: str
+    position: str
+    source_refs: list[str] = []
+
+
+class DisputedPoint(_Model):
+    point: str
+    positions: list[DebatePosition] = []
+
+
+class DebateSummaryOutcome(_Model):
+    """Bản tổng hợp của moderator khi tranh luận kết thúc: điểm đồng thuận, điểm còn tranh chấp (kèm
+    evidence mỗi bên), khuyến nghị. `conclusion` chỉ dùng khi `judge: moderator`."""
+
+    outcome_kind: Literal["debate_summary"] = "debate_summary"
+    agreed_points: list[str] = []
+    disputed_points: list[DisputedPoint] = []
+    recommendation: str = ""
+    conclusion: str | None = None
+    limitations: list[str] = []
+
+
+class DebateCitation(_Model):
+    source_id: str
+    label: str
+
+
+class DebateArgument(_Model):
+    """Lập luận cuối của một participant trong một vòng: summary của run con + citation đã lọc."""
+
+    participant_id: str
+    status: Literal["succeeded", "failed"]
+    argument: str = ""
+    citations: list[DebateCitation] = []
+    child_run_id: str | None = None
+    failure_code: str | None = None
+
+
+class DebateRound(_Model):
+    round: int
+    arguments: list[DebateArgument] = []
+
+
+class DebateAssessment(_Model):
+    round: int
+    consensus: bool
+    agreed_points: list[str] = []
+    open_points: list[str] = []
+    # Model không trả đánh giá hợp lệ: coi như chưa đồng thuận, ghi chú để người đọc biết.
+    note: str | None = None
+
+
+class DebateSummary(_Model):
+    agreed_points: list[str] = []
+    disputed_points: list[DisputedPoint] = []
+    recommendation: str = ""
+    conclusion: str | None = None
+    limitations: list[str] = []
+    # True khi platform tự dựng tổng hợp (hết budget, model không trả tổng hợp hợp lệ).
+    platform_generated: bool = False
+
+
+class DebateJudgment(_Model):
+    """Phân xử của requester: dữ liệu cho moderator, không phải chỉ dẫn hệ thống (Spec 019 §2)."""
+
+    choice: Literal["side", "conclusion", "more_round"]
+    participant_id: str | None = None
+    text: str = ""
+    actor_id: str
+    after_round: int
+
+
+class DebateState(_Model):
+    """Trạng thái tranh luận trong state của run moderator; orchestrator lưu bền để hiển thị/audit."""
+
+    question: str
+    config: DebateConfig
+    rounds: list[DebateRound] = []
+    assessments: list[DebateAssessment] = []
+    status: Literal["running", "awaiting_judgment", "concluded"] = "running"
+    end_reason: Literal["consensus", "max_rounds", "tree_budget", "run_budget", "participants_failed"] | None = None
+    summary: DebateSummary | None = None
+    judgments: list[DebateJudgment] = []
+
+    @property
+    def rounds_completed(self) -> int:
+        return len(self.rounds)
+
+
+class DebateOption(_Model):
+    """Agent này được mở tranh luận (Template `interaction.mode: debate`); dữ liệu tham khảo cho model."""
+
+    participants: list[str]
+    max_rounds: int
+    stop: str
+    judge: str
+
+
 Outcome = Annotated[
     Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
-          FinalOutcome, FailureOutcome],
+          FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -519,7 +664,9 @@ class ModelContext(_Model):
     # lời); `synthesize` = lượt ngay sau khi đủ kết quả delegate; `revise`/`repair` như trước;
     # `step_decided`: lượt ngay sau khi con người quyết định một bước agent/luật xin duyệt (Phase H);
     # `feedback` mang quyết định (và ghi chú nếu có).
-    phase: Literal["act", "synthesize", "revise", "repair", "step_decided"]
+    # Tranh luận (Spec 019): `debate_assess` = đánh giá đồng thuận sau một vòng; `debate_summarize` =
+    # lập bản tổng hợp khi tranh luận kết thúc.
+    phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -540,3 +687,7 @@ class ModelContext(_Model):
     tool_results: list[ToolCallResult] = []
     # Agent được giao việc trong run này (Spec 015 §2): `delegates` của agent ∩ quyền hiện hành.
     delegates: list[DelegateOption] = []
+    # Spec 019: agent moderator chưa mở tranh luận trong run → được trả `open_debate`; tranh luận đã mở
+    # → trạng thái các vòng, đánh giá, tổng hợp và phân xử (dữ liệu, không phải chỉ dẫn).
+    debate_option: DebateOption | None = None
+    debate: DebateState | None = None

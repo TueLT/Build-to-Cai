@@ -1,0 +1,12 @@
+effects:
+  - effect_type: record_decision
+    recipient_role: follow-up-owner
+    requires_approval: true
+    description: Ghi nhận quyết định sau tranh luận và giao theo dõi
+    payload_schema:
+      type: object
+      required: [title, summary]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1}
+        summary: {type: string, minLength: 1}

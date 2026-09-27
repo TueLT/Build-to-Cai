@@ -5,6 +5,10 @@ Không còn phân biệt coordinator/specialist: trong cùng vòng lặp, agent 
 effect (`human_request` approval kèm proposal), xin duyệt một bước (`step_approval`) và trả kết quả
 (`final`). Tool/nguồn khả dụng chỉ là port được inject theo binding của agent.
 
+Tranh luận có điều phối (Spec 019): agent khai `interaction.mode: debate` có thêm outcome `open_debate`;
+platform chạy các vòng tất định (`prepare_debate_round` → `await_debate_round` → `assess_debate`), lập
+tổng hợp (`summarize_debate`) rồi chờ requester phân xử (`await_judgment`) hoặc để moderator tự kết luận.
+
 Node chứa interrupt không có side effect trước interrupt, vì LangGraph chạy lại node từ đầu khi
 resume. Model call và effect nằm ở node riêng. State chỉ giữ dict JSON để checkpoint không phụ
 thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải tăng `GRAPH_VERSION`
@@ -19,6 +23,10 @@ from langgraph.types import interrupt
 
 from agents.snapshot import GRAPH_VERSION
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
+from harness.runtime.debate import (
+    DEBATE_JUDGMENT_WAIT, DebateSourceAccessPort, argument_from_result, filter_summary_sources, judge_question, limitation_for,
+    parse_judgment, parse_round_key, platform_summary, render_summary, round_delegations,
+)
 from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
@@ -32,6 +40,14 @@ from harness.runtime.step_approval import (
 from harness.runtime.types import (
     OUTCOME_ADAPTER,
     ChildResult,
+    DebateAssessment,
+    DebateAssessmentOutcome,
+    DebateConfig,
+    DebateOption,
+    DebateRound,
+    DebateState,
+    DebateSummary,
+    DebateSummaryOutcome,
     DecisionInput,
     DelegateOutcome,
     EffectReceipt,
@@ -40,6 +56,7 @@ from harness.runtime.types import (
     FinalOutcome,
     HumanRequestOutcome,
     ModelContext,
+    OpenDebateOutcome,
     Proposal,
     Report,
     StepApprovalOutcome,
@@ -248,6 +265,14 @@ class AgentState(TypedDict, total=False):
     # Corpus cần duyệt (Template `requires_approval`) đã được duyệt / bị từ chối truy xuất trong run.
     approved_corpora: list[str]
     rejected_corpora: list[str]
+    # Spec 019: tranh luận do run này điều phối (DebateState JSON), delegation của vòng đang chạy, lượt
+    # hỏi phân xử và thông báo khi phân xử không hợp lệ. `debate_participant`: run con là một bên tranh
+    # luận (evidence rule áp cho lập luận của nó như ở run gốc).
+    debate: dict[str, Any] | None
+    debate_pending: list[dict[str, Any]] | None
+    judgment_revision: int
+    judgment_notice: str | None
+    debate_participant: bool
 
 
 def _child_results(state: dict[str, Any]) -> dict[str, ChildResult]:
@@ -294,9 +319,15 @@ def _unique(items: Sequence[Any]) -> list[Any]:
     return list(seen.values())
 
 
-def _context(state: dict[str, Any], phase: Literal["act", "synthesize", "revise", "repair", "step_decided"],
-             feedback: str | None = None) -> ModelContext:
+def _base_context(state: dict[str, Any],
+             phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize"],
+             feedback: str | None = None, debate_config: DebateConfig | None = None) -> ModelContext:
     proposal = state.get("proposal")
+    debate = state.get("debate")
+    option = None
+    if debate_config is not None and not debate:
+        option = DebateOption(participants=list(debate_config.participants), max_rounds=debate_config.max_rounds,
+                              stop=debate_config.stop, judge=debate_config.judge)
     return ModelContext(
         run_id=state["run_id"],
         agent_id=state["agent_id"],
@@ -311,6 +342,8 @@ def _context(state: dict[str, Any], phase: Literal["act", "synthesize", "revise"
         tool_results=state.get("tool_results", []),
         proposal=Proposal.model_validate(proposal) if proposal else None,
         feedback=feedback,
+        debate_option=option,
+        debate=DebateState.model_validate(debate) if debate else None,
     )
 
 
@@ -328,6 +361,8 @@ def build_agent_graph(
     retrieval_approvals: RetrievalApprovalPort | None = None,
     tools: ConnectorToolPort | None = None,
     tree_budget: TreeBudgetPort | None = None,
+    debate: DebateConfig | None = None,
+    debate_access: DebateSourceAccessPort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -345,10 +380,16 @@ def build_agent_graph(
     - `context_loader` nạp corpus full_context của agent trước lượt model đầu tiên.
     - Delegate: graph chỉ trả outcome và chờ (`WAIT_CHILDREN`); orchestrator ghi assignment, dispatch
       song song và resume run bằng kết quả khi đủ (Q15.2).
+    - `debate` (Spec 019): `interaction` của agent moderator; None = agent không mở tranh luận được
+      (`open_debate` → run `failed` với `debate_not_enabled`). `debate_access`: participant có được đọc
+      nội dung nguồn của bên khác không; None = chỉ nhãn citation (fail closed).
     """
 
     def step(state: AgentState, context: ModelContext) -> dict[str, Any]:
         return _model_step(model, state, context, max_model_steps, tree_budget)
+
+    def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
+        return _base_context(state, phase, feedback, debate_config=debate)
 
     # --- Lượt model ---
 
@@ -690,14 +731,180 @@ def build_agent_graph(
         rejected = _rejected_update(state) if decision["choice"] != "approve" else {}
         return {**rejected, "step_feedback": decision_feedback(proposal, decision)}
 
+    # --- Tranh luận có điều phối (Spec 019) ---
+
+    def _debate(state: AgentState) -> DebateState:
+        return DebateState.model_validate(state["debate"])
+
+    def _round_results(state: AgentState, round_number: int) -> dict[str, ChildResult]:
+        results: dict[str, ChildResult] = {}
+        for result in _child_results(state).values():
+            parsed = parse_round_key(result.delegation_key)
+            if parsed is not None and parsed[0] == round_number:
+                results[parsed[1]] = result
+        return results
+
+    def start_debate(state: AgentState) -> dict[str, Any]:
+        """Moderator mở tranh luận: chỉ câu hỏi lấy từ model; cấu hình lấy từ Template (snapshot đã pin)."""
+        outcome = OpenDebateOutcome.model_validate(state["last_outcome"])
+        if debate is None:
+            return _failed("debate_not_enabled", platform_message("debate.not_enabled"))
+        if state.get("debate"):
+            return _failed("debate_already_opened", platform_message("debate.already_opened"))
+        return {"debate": DebateState(question=outcome.question.strip(), config=debate).model_dump(mode="json")}
+
+    def prepare_debate_round(state: AgentState) -> dict[str, Any]:
+        """Dựng delegation của vòng kế tiếp (tất định, không gọi model). Vòng n > 1 mang lập luận + citation
+        của vòng n−1; nội dung nguồn chỉ kèm khi participant đọc được nguồn (D2)."""
+        current = _debate(state)
+        number = current.rounds_completed + 1
+        previous = _round_results(state, number - 1) if number > 1 else {}
+        delegations = round_delegations(current, number, previous, state["run_id"], debate_access)
+        reopened = current.model_copy(update={"status": "running", "end_reason": None, "summary": None})
+        return {"debate": reopened.model_dump(mode="json"),
+                "debate_pending": [item.model_dump(mode="json") for item in delegations]}
+
+    def await_debate_round(state: AgentState) -> dict[str, Any]:
+        """Chờ mọi participant của vòng (child run song song, cơ chế delegate bền của Spec 015)."""
+        delegations = state["debate_pending"]
+        current = _debate(state)
+        number = current.rounds_completed + 1
+        resumed = interrupt({"wait": WAIT_CHILDREN, "delegations": delegations, "debate_round": number})
+        results = {key: ChildResult.model_validate(value) for key, value in resumed.items()}
+        if any(key != result.assignment_id for key, result in results.items()):
+            raise ValueError("kết quả con phải keyed theo assignment_id")
+        expected = {item["delegation_key"] for item in delegations}
+        by_key = {result.delegation_key: result for result in results.values() if result.delegation_key in expected}
+        if set(by_key) != expected:
+            raise ValueError(f"thiếu kết quả cho vòng tranh luận {sorted(expected - set(by_key))}")
+        merged = dict(state.get("child_results", {}))
+        merged.update({key: value.model_dump(mode="json") for key, value in results.items()})
+        arguments = [argument_from_result(item["target_agent_id"], by_key[item["delegation_key"]])
+                     for item in delegations]
+        end_reason = None
+        if any(argument.failure_code == TREE_BUDGET_EXCEEDED for argument in arguments):
+            end_reason = "tree_budget"
+        elif all(argument.status == "failed" for argument in arguments):
+            end_reason = "participants_failed"
+        elif number >= current.config.max_rounds:
+            end_reason = "max_rounds"
+        updated = current.model_copy(update={
+            "rounds": [*current.rounds, DebateRound(round=number, arguments=arguments)], "end_reason": end_reason})
+        return {"child_results": merged, "debate": updated.model_dump(mode="json"), "debate_pending": None}
+
+    def assess_debate(state: AgentState) -> dict[str, Any]:
+        """Moderator đánh giá đồng thuận sau vòng (`stop: consensus_or_max_rounds`)."""
+        update = step(state, _context(state, "debate_assess"))
+        outcome = update["last_outcome"]
+        current = _debate(state)
+        number = current.rounds_completed
+        changes: dict[str, Any] = {}
+        if outcome["outcome_kind"] == "failure" and outcome["code"] in {TREE_BUDGET_EXCEEDED, LOOP_BUDGET_EXCEEDED}:
+            changes["end_reason"] = "tree_budget" if outcome["code"] == TREE_BUDGET_EXCEEDED else "run_budget"
+        elif outcome["outcome_kind"] == "debate_assessment":
+            assessment = DebateAssessmentOutcome.model_validate(outcome)
+            changes["assessments"] = [*current.assessments, DebateAssessment(
+                round=number, consensus=assessment.consensus, agreed_points=assessment.agreed_points,
+                open_points=assessment.open_points)]
+            if assessment.consensus:
+                changes["end_reason"] = "consensus"
+        else:
+            changes["assessments"] = [*current.assessments, DebateAssessment(
+                round=number, consensus=False, note=platform_message("debate.assessment_invalid"))]
+        return {**update, "debate": current.model_copy(update=changes).model_dump(mode="json")}
+
+    def summarize_debate(state: AgentState) -> dict[str, Any]:
+        """Bản tổng hợp khi tranh luận kết thúc. Hết budget → platform tự dựng từ phần đã có (không gọi model)."""
+        current = _debate(state)
+        update: dict[str, Any] = {}
+        if current.end_reason in {"tree_budget", "run_budget", "participants_failed"}:
+            summary = platform_summary(current, limitation_for(current))
+        else:
+            update = step(state, _context(state, "debate_summarize"))
+            outcome = update["last_outcome"]
+            if outcome["outcome_kind"] == "debate_summary":
+                drafted = DebateSummaryOutcome.model_validate(outcome)
+                summary = filter_summary_sources(DebateSummary(
+                    agreed_points=drafted.agreed_points, disputed_points=drafted.disputed_points,
+                    recommendation=drafted.recommendation,
+                    conclusion=drafted.conclusion if current.config.judge == "moderator" else None,
+                    limitations=drafted.limitations), known_source_ids(state))
+            elif outcome["outcome_kind"] == "failure" and outcome["code"] in {TREE_BUDGET_EXCEEDED, LOOP_BUDGET_EXCEEDED}:
+                current = current.model_copy(update={
+                    "end_reason": "tree_budget" if outcome["code"] == TREE_BUDGET_EXCEEDED else "run_budget"})
+                summary = platform_summary(current, limitation_for(current))
+            else:
+                summary = platform_summary(current, platform_message("debate.limit.no_summary"))
+        stopped = current.end_reason in {"tree_budget", "run_budget"}
+        status = "awaiting_judgment" if current.config.judge == "requester" and not stopped else "concluded"
+        concluded = current.model_copy(update={"summary": summary, "status": status})
+        return {**update, "debate": concluded.model_dump(mode="json")}
+
+    def close_debate(state: AgentState) -> dict[str, Any]:
+        """Hết budget giữa tranh luận: kết thúc run với tổng hợp có ghi hạn chế, không treo (Spec 019 §2)."""
+        current = _debate(state)
+        result: dict[str, Any] = {"summary": render_summary(current), "report": None, "source_refs": [],
+                                  "debate": {"end_reason": current.end_reason}}
+        if not state.get("is_root"):
+            known = known_source_ids(state)
+            cited = [citation.source_id for argument in (current.rounds[-1].arguments if current.rounds else [])
+                     for citation in argument.citations]
+            result["citations"] = [item for item in dict.fromkeys(cited) if item in known]
+        return {"status": "succeeded", "report": None, "result": result}
+
+    def prepare_judgment(state: AgentState) -> dict[str, Any]:
+        revision = state.get("judgment_revision", 0) + 1
+        return {"judgment_revision": revision, "judgment_notice": None,
+                "input_question": judge_question(_debate(state), state.get("judgment_notice"))}
+
+    def await_judgment(state: AgentState) -> dict[str, Any]:
+        """Requester phân xử (`judge: requester`): chọn một bên, kết luận khác hoặc thêm một vòng.
+
+        Câu trả lời là dữ liệu cho moderator (vào `debate.judgments` và history), không phải chỉ dẫn hệ thống.
+        """
+        revision = state["judgment_revision"]
+        reply = interrupt({"wait": WAIT_HUMAN, "wait_reason": "input",
+                           "wait_id": f"{state['run_id']}{DEBATE_JUDGMENT_WAIT}{revision}",
+                           "wait_revision": revision, "question": state["input_question"]})
+        current = _debate(state)
+        history = [*state.get("history", []), {"author_ref": state["agent_id"], "text": state["input_question"]},
+                   {"author_ref": reply["actor_id"], "text": reply["text"]}]
+        judgment, notice = parse_judgment(current, reply)
+        if judgment is None:
+            return {"judgment_notice": notice, "history": history}
+        status = "running" if judgment.choice == "more_round" else "concluded"
+        updated = current.model_copy(update={"judgments": [*current.judgments, judgment], "status": status})
+        return {"debate": updated.model_dump(mode="json"), "history": history}
+
+    def route_after_round(state: AgentState) -> str:
+        current = _debate(state)
+        if current.end_reason is not None:
+            return "summarize_debate"
+        if current.config.stop == "consensus_or_max_rounds":
+            return "assess_debate"
+        return "prepare_debate_round"
+
+    def route_after_summary(state: AgentState) -> str:
+        current = _debate(state)
+        if current.end_reason in {"tree_budget", "run_budget"}:
+            return "close_debate"
+        return "prepare_judgment" if current.status == "awaiting_judgment" else "act"
+
+    def route_after_judgment(state: AgentState) -> str:
+        current = _debate(state)
+        if current.status == "awaiting_judgment":
+            return "prepare_judgment"  # phân xử không hợp lệ: hỏi lại kèm thông báo
+        return "prepare_debate_round" if current.status == "running" else "act"
+
     # --- Kết thúc ---
 
     def complete(state: AgentState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
         report = outcome.report
         known = known_source_ids(state)
-        if report is not None and state.get("is_root"):
-            # Report cuối chỉ kiểm ở run gốc; mọi run gốc đều bị kiểm (Q15.11).
+        if report is not None and (state.get("is_root") or state.get("debate_participant")):
+            # Report cuối chỉ kiểm ở run gốc; mọi run gốc đều bị kiểm (Q15.11). Lập luận của một bên tranh
+            # luận cũng bị kiểm như vậy (Spec 019 §2).
             violations = report_violations(report, known)
             if violations:
                 return repair_or_fail(state, violations)
@@ -725,12 +932,13 @@ def build_agent_graph(
         kind = outcome["outcome_kind"]
         if kind == "human_request":
             return {"input": "prepare_input", "access": "prepare_access"}.get(outcome["wait_reason"], "record_proposal")
-        if kind == "delegate" and state.get("investigate_gate") and not state.get("investigate_confirmed"):
+        if kind in {"delegate", "open_debate"} and state.get("investigate_gate") and not state.get("investigate_confirmed"):
             return "await_investigate"
         return {
             "tool_request": "run_tool",
             "tool_call": "run_tool",
             "delegate": "await_children",
+            "open_debate": "start_debate",
             "step_approval": "prepare_step_approval",
             "final": "complete",
         }.get(kind, "fail")
@@ -782,6 +990,10 @@ def build_agent_graph(
         ("prepare_step_approval", prepare_step_approval), ("await_step_decision", await_step_decision),
         ("apply_step", apply_step), ("note_step_decision", note_step_decision),
         ("complete", complete), ("fail", fail),
+        ("start_debate", start_debate), ("prepare_debate_round", prepare_debate_round),
+        ("await_debate_round", await_debate_round), ("assess_debate", assess_debate),
+        ("summarize_debate", summarize_debate), ("close_debate", close_debate),
+        ("prepare_judgment", prepare_judgment), ("await_judgment", await_judgment),
     ]
     if context_loader is not None:
         nodes.insert(0, ("load_context", load_context))
@@ -794,7 +1006,7 @@ def build_agent_graph(
         builder.add_edge(START, "act")
 
     model_routes = ["run_tool", "prepare_input", "prepare_access", "record_proposal", "await_investigate",
-                    "await_children", "prepare_step_approval", "complete", "fail"]
+                    "await_children", "prepare_step_approval", "complete", "fail", "start_debate"]
     for name in ("act", "synthesize", "revise", "repair", "apply_step"):
         builder.add_conditional_edges(name, route_outcome, model_routes)
     builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
@@ -804,8 +1016,24 @@ def build_agent_graph(
     builder.add_conditional_edges("await_access", route_after_access,
                                   ["act", "synthesize", "revise", "repair", "run_tool", "apply_effect"])
     builder.add_edge("await_children", "synthesize")
-    builder.add_conditional_edges("await_investigate", lambda state: "await_children" if state.get("investigate_confirmed")
-                                  else "close_not_investigated", ["await_children", "close_not_investigated"])
+    builder.add_conditional_edges(
+        "await_investigate",
+        lambda state: ("close_not_investigated" if not state.get("investigate_confirmed")
+                       else "start_debate" if state["last_outcome"]["outcome_kind"] == "open_debate" else "await_children"),
+        ["await_children", "start_debate", "close_not_investigated"])
+    builder.add_conditional_edges("start_debate", lambda state: END if state.get("status") == "failed"
+                                  else "prepare_debate_round", ["prepare_debate_round", END])
+    builder.add_edge("prepare_debate_round", "await_debate_round")
+    builder.add_conditional_edges("await_debate_round", route_after_round,
+                                  ["summarize_debate", "assess_debate", "prepare_debate_round"])
+    builder.add_conditional_edges("assess_debate", lambda state: "summarize_debate"
+                                  if _debate(state).end_reason is not None else "prepare_debate_round",
+                                  ["summarize_debate", "prepare_debate_round"])
+    builder.add_conditional_edges("summarize_debate", route_after_summary, ["close_debate", "prepare_judgment", "act"])
+    builder.add_edge("close_debate", END)
+    builder.add_edge("prepare_judgment", "await_judgment")
+    builder.add_conditional_edges("await_judgment", route_after_judgment,
+                                  ["prepare_judgment", "prepare_debate_round", "act"])
     builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", "prepare_input", END])
     builder.add_conditional_edges("await_decision", route_decision,
                                   ["await_decision", "apply_effect", "close_rejected", "revise"])

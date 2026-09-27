@@ -53,8 +53,12 @@ class RunReplyStore:
         idempotency_key: str,
         payload_digest: str,
         correlation_id: str,
+        judgment: dict | None = None,
     ) -> ReplyResult:
-        """Ghi message + reply + outbox trong một transaction."""
+        """Ghi message + reply + outbox trong một transaction.
+
+        `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; NULL với reply thường.
+        """
         try:
             with self._engine.begin() as conn:
                 # Cùng lock order với RunStore: run → conversation. Chặn reply trễ trong transaction.
@@ -92,6 +96,7 @@ class RunReplyStore:
                         wait_revision=wait_revision,
                         actor_id=actor_id,
                         message_id=message_id,
+                        judgment=judgment,
                     )
                 )
                 conn.execute(

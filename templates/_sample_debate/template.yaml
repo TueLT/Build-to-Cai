@@ -1,0 +1,11 @@
+# Template test cho tranh luận có điều phối (Spec 019): chỉ dùng cho dev/test/E2E, không trình diễn.
+# Dữ liệu hoàn toàn tổng hợp; không gắn use case nghiệp vụ nào. Tách khỏi _sample/_sample_b để không đổi
+# hai mẫu đó.
+format_version: 2
+template_id: _sample_debate
+org_id: org-sample-debate
+name: Mẫu tranh luận có điều phối (test)
+description: >-
+  Moderator mở tranh luận giữa hai agent, mỗi bên dựa trên một bản tóm tắt phương án tổng hợp riêng;
+  platform chạy các vòng, moderator tổng hợp, requester phân xử. Sau phân xử moderator có thể đề xuất
+  effect ghi nhận quyết định (vẫn cần requester duyệt).

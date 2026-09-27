@@ -356,6 +356,13 @@ export function postRunReply(runId: string, body: Schemas['RunReplyCommand'], op
   return request(`/runs/${encodeURIComponent(runId)}/replies`, { ...options, method: 'POST', body });
 }
 
+// --- Tranh luận có điều phối (Spec 019): đọc theo quyền đọc run; phân xử đi qua reply của wait ---
+export type DebateView = Schemas['DebateView'];
+export type DebateJudgmentCommand = Schemas['DebateJudgmentCommand'];
+export function getRunDebate(runId: string, options: CallOptions): Promise<DebateView> {
+  return request(`/runs/${encodeURIComponent(runId)}/debate`, options);
+}
+
 // --- Routine: cấu hình và chạy thủ công ---
 export type RoutineView = Schemas['RoutineView'];
 export type CreateRoutineCommand = Schemas['CreateRoutineCommand'];

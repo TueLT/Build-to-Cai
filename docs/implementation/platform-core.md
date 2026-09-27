@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17) và Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18) và tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -39,6 +39,8 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Evidence rule | số liệu phải từ `read_metrics` status ok | giả thuyết phải cite corpus |
 | Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
 | Approval rule (§12) | `assign_to_role` cho `reviewer` | corpus `service-handbook` `requires_approval: true` |
+
+Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-samples`, E2E seed riêng (`tools/e2e/prepare_db.py`).
 
 ### Skill
 
@@ -115,8 +117,9 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 ```shell
 npm run db:up
-npm run db:migrate              # head 0021
+npm run db:migrate              # head 0022
 npm run template:seed-samples   # org-sample + org-sample-b
+npm run template:seed -- templates/_sample_debate --org org-sample-debate   # tùy chọn: tranh luận (§20)
 npm run mcp:google -- --fake    # tùy chọn: MCP server Google dữ liệu tổng hợp (§18), cổng 8766
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
@@ -145,6 +148,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (duyệt 25/09/2026; trần 16) | Dispatch song song mỗi run cha |
 | `CAI_RUN_MAX_MODEL_STEPS` | 16 (duyệt 25/09/2026) | Loop budget mỗi run |
 | `CAI_RUN_TREE_MAX_MODEL_STEPS` | 48 (Spec 015, Q15.13) | Budget lượt model của cả cây run (run gốc + mọi run được giao việc); không nhỏ hơn `CAI_RUN_MAX_MODEL_STEPS`, sai thì worker không khởi động |
+| `CAI_DEBATE_MAX_ROUNDS` | 5 (Spec 019, D3) | Trần số vòng tranh luận: `interaction.max_rounds` của Template phải trong 1..giá trị này (validate khi seed/config editor); lúc chạy số vòng không vượt trần hiện hành; sai thì worker không khởi động |
 | `CAI_DELEGATION_MAX_DEPTH` | 3 (Spec 015, Q15.4) | Độ sâu tối đa của chuỗi delegate (số cạnh) khi validate Template (seed, config editor); giá trị không phải số nguyên dương → lỗi cấu hình |
 | `CAI_WORKER_LEASE_SECONDS` | 600 (duyệt 25/09/2026; phải lớn hơn nhịp poll) | Lease của một lượt xử lý request (B3); heartbeat gia hạn mỗi 1/3 lease |
 | `CAI_WORKER_MAX_ATTEMPTS` | 3 (duyệt 25/09/2026; trần 10) | Số lượt xử lý liên tiếp tối đa trước dead letter (B5) |
@@ -403,7 +407,7 @@ Tên outcome giữ nguyên wire format hiện có (`human_request` là `propose_
 
 ### Pin phiên bản graph (Q15.7, Q15.14)
 
-`RuntimeSnapshot.graph_version` (hằng `GRAPH_VERSION` = 2 trong `backend/agents/snapshot.py`; snapshot thiếu field coi như 1). Checkpoint resume theo tên node nên run pin phiên bản khác không chạy tiếp: `load_snapshot`/`family` raise `GraphVersionRetired`, worker kết thúc run với `graph_version_retired` khi có decision/reply/kết quả human task; mỗi vòng worker còn quét run gốc chưa kết thúc pin phiên bản cũ (`Worker.retire_graph_versions`, bước "retire graph versions" của `runner.py`): đóng cả cây, request `failed` cùng mã, audit `worker.graph_version_retired`, notification `request.failed` cho requester. Đổi cấu trúc graph (tên node, cạnh) sau này phải tăng `GRAPH_VERSION`.
+`RuntimeSnapshot.graph_version` (hằng `GRAPH_VERSION` trong `backend/agents/snapshot.py`: 2 = graph hợp nhất, 3 = thêm node tranh luận của Spec 019 §20; snapshot thiếu field coi như 1). Checkpoint resume theo tên node nên run pin phiên bản khác không chạy tiếp: `load_snapshot`/`family` raise `GraphVersionRetired`, worker kết thúc run với `graph_version_retired` khi có decision/reply/kết quả human task; mỗi vòng worker còn quét run gốc chưa kết thúc pin phiên bản cũ (`Worker.retire_graph_versions`, bước "retire graph versions" của `runner.py`): đóng cả cây, request `failed` cùng mã, audit `worker.graph_version_retired`, notification `request.failed` cho requester. Đổi cấu trúc graph (tên node, cạnh) sau này phải tăng `GRAPH_VERSION`.
 
 ### API và FE
 
@@ -417,7 +421,7 @@ API/SSE không thêm route hay event. Trường `delegation_role` bị bỏ kh�
 
 - Budget cây đếm cả lượt bị cắt giữa chừng (crash): đếm dư, không đếm thiếu.
 - Run con kết thúc sau khi cây đã bị dừng vẫn có thể ghi trạng thái cuối của chính nó (không ghi đè run cha đã `failed`).
-- Delegate hai chiều/vòng và debate nhiều vòng ngoài phạm vi (spec riêng).
+- Delegate hai chiều/vòng ngoài phạm vi. Debate nhiều vòng có moderator: Spec 019 (§20).
 
 ## 17. Tạo và tắt/bật agent qua platform (Spec 014)
 
@@ -564,3 +568,46 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 - Race của mục 5 rất hẹp, không tái hiện chắc chắn bằng thread; test khóa dạng SQL (`ON CONFLICT DO NOTHING`) và chạy insert đồng thời nhiều vòng.
 - Receipt `effect_outcome_unconfirmed` chưa có luồng đối soát tự động; `PgEffectPort` hiện không trả `pending` (một transaction), nên mục 2 chủ yếu bảo vệ adapter effect khác.
 - Kết quả con xung đột chỉ được audit khi phát sinh trong lượt worker; gọi `Coordinator` trực tiếp (test, tool nội bộ) chỉ có log.
+
+## 20. Tranh luận có điều phối (Spec 019)
+
+[Spec 019](../specs/019-moderated-debate.md), Project Lead chốt D1–D6 ngày 27/09/2026. Năng lực nền, không gắn use case: nhiều agent tranh luận về cùng một câu hỏi qua nhiều vòng, moderator điều phối và tổng hợp, con người phân xử mặc định. Không có con người làm bên tranh luận, không có tranh luận ngang hàng không moderator.
+
+### Template
+
+Agent moderator khai `interaction` (`backend/template/model.py` `Interaction`; hướng dẫn: [template guide §4.3a](../guides/template-guide.md)): `mode: debate`, `participants` (≥ 2 agent, không trùng, nằm trong `delegates`, không phải chính moderator), `max_rounds` (1..`CAI_DEBATE_MAX_ROUNDS`, mặc định 5, validate từ env), `stop` (`consensus_or_max_rounds` mặc định | `max_rounds`), `judge` (`requester` mặc định | `moderator`). Lỗi báo dạng `agents/<id>.yaml: interaction.<trường>: …` (`template/validate.py` `_interaction_issues`). Agent không khai `interaction` không đổi hành vi và không đổi nội dung/digest Template (field không được ghi khi trống). `interaction` vào `AgentConfig.interaction` và pin trong snapshot của run; lúc chạy `max_rounds` không vượt trần hiện hành (`runner.debate_config_for`). Template test riêng `templates/_sample_debate` (org `org-sample-debate`, người tổng hợp `user-debate-owner`, `user-debate-follow-up` trong people file local): moderator + hai bên, mỗi bên chỉ bind bản tóm tắt phương án của mình (corpus `full_context`), effect `record_decision`. `_sample`/`_sample_b` không đổi.
+
+### Runtime (graph hợp nhất, `GRAPH_VERSION` 3)
+
+| Bước | Node | Ghi chú |
+| --- | --- | --- |
+| Moderator trả `open_debate` (chỉ câu hỏi) | `start_debate` | Chỉ agent có `interaction` (không có → run `failed` `debate_not_enabled`); mỗi run mở một lần (`debate_already_opened`). Context có `debate_option` khi được mở. Cổng điều tra (§6) áp như delegate |
+| Dựng vòng n | `prepare_debate_round` | Tất định, không gọi model (`harness/runtime/debate.py`). Delegation `debate:r<n>:<agent>` (tiền tố `debate:` dành riêng, model không dùng được). Vòng 1: câu hỏi; vòng n > 1: câu hỏi, số vòng, lập luận của chính bên đó + lập luận và citation của các bên khác ở vòng n−1, đánh dấu là dữ liệu. Nội dung nguồn của bên khác chỉ kèm khi participant đọc được nguồn (`DebateSourceAccess`: scope của run moderator ∩ grant của agent participant như `narrow_child_scope`, rồi `authorize` quyền hiện hành của requester); không → chỉ nhãn citation |
+| Chờ vòng | `await_debate_round` | `WAIT_CHILDREN` như delegate: assignment + child run bền, dispatch song song, CAS resume, quét lost wake-up (§19) áp cho từng vòng. Participant chỉ nhận objective, `history` rỗng, không bao giờ nhận history của moderator; run con đánh dấu `debate_participant` nên report cuối (lập luận) bị kiểm evidence như run gốc |
+| Đánh giá đồng thuận | `assess_debate` (phase `debate_assess`) | Chỉ khi `stop: consensus_or_max_rounds` và chưa chạm `max_rounds`; outcome `debate_assessment`. Output sai loại → coi như còn bất đồng, ghi chú |
+| Tổng hợp | `summarize_debate` (phase `debate_summarize`) | Outcome `debate_summary`: điểm đồng thuận, điểm tranh chấp kèm vị trí + source_refs mỗi bên, khuyến nghị; `conclusion` chỉ giữ khi `judge: moderator`. Source ID không có trong cây bị bỏ. Output sai → platform tự liệt kê lập luận cuối kèm hạn chế |
+| Phân xử | `prepare_judgment` → `await_judgment` | `judge: requester`: wait `input` với `wait_id` `<run>:debate-judgment:<rev>`, câu hỏi gồm bản tổng hợp (message trong chat). Chọn một bên / kết luận khác / thêm một vòng (chỉ khi chưa chạm `max_rounds`, không thì hỏi lại kèm thông báo). Phân xử vào `debate.judgments` + history: dữ liệu, không phải chỉ dẫn. `judge: moderator`: không chờ |
+| Sau phân xử | `act` | Moderator làm tiếp vòng lặp bình thường; effect vẫn qua proposal + người duyệt |
+| Hết budget cây | `close_debate` | Participant hết budget → `_stop_tree` chỉ dừng vòng đang chạy (moderator đánh dấu `output.debate_round` khi chờ vòng): participant đang chờ bị `failed` và giao kết quả lỗi cho moderator, participant đang chạy tự dừng ở lượt kế. Moderator kết thúc tranh luận với tổng hợp platform tự dựng + hạn chế, run `succeeded`, không phân xử (không còn budget để làm tiếp). Moderator hết budget khi đánh giá/tổng hợp: như trên |
+
+Model port: `open_debate`, `debate_assessment`, `debate_summary` trong envelope `_Decision` (field `debate_question`, `consensus`, `agreed_points`, `open_points`, `disputed_points`, `recommendation`, `conclusion`, `debate_limitations`); hướng dẫn tranh luận chỉ vào prompt khi context có `debate_option`/`debate`. Model scripted: `debate_round` (số vòng đã xong), field context `debate`/`debate_option`, token `{debate_question}`, `{debate_judgment}`, placeholder `$debate_source_ids`.
+
+### Lưu bền, API, FE
+
+- Migration **0022**: `run_debates` (một dòng theo run moderator: câu hỏi, cấu hình, trạng thái, lý do kết thúc, đánh giá, tổng hợp, phân xử), `run_debate_arguments` (lập luận + citation theo (vòng, participant), ghi một lần, không ghi đè), `run_replies.judgment`. Orchestrator ghi qua `PgDebateStore` sau mỗi lượt graph; mỗi vòng mới có audit `debate.round_recorded` (chỉ ID). Checkpoint vẫn là nguồn sự thật của vòng chạy.
+- `GET /api/v1/runs/{run_id}/debate` (`DebateView`: vòng → participant → lập luận + citation, đánh giá, tổng hợp, phân xử, `pending_judgment`): cùng quyền đọc như `GET /runs/{run_id}` (qua `PlatformServices.get_run` → `authorize`), dòng trong `route_authorization.py`; lập luận/tổng hợp cite nguồn viewer không còn `source.read` thì bị ẩn. `RunView.has_debate`.
+- Phân xử: `POST /runs/{run_id}/replies` thêm `judgment` `{choice: side|conclusion|more_round, participant_id}` (bind vào digest của reply). Chỉ nhận cho wait phân xử đang mở (khác → 409); bên không thuộc tranh luận → 422 `invalid_judgment`; thêm vòng khi đã chạm `max_rounds` → 409 `debate_max_rounds_reached`. Reply không kèm `judgment` cho wait phân xử là "kết luận khác". Worker kiểm lại digest có `judgment`.
+- FE (`DebatePanel`): dưới khối hoạt động của run có tranh luận; tổng hợp hiện mặc định, "Xem tranh luận" mở theo vòng (lập luận, citation, đánh giá); khi chờ phân xử và viewer là requester: chọn một bên, thêm một vòng (tắt khi đã đủ vòng), kết luận khác. i18n vi/en.
+
+### Test
+
+`tests/unit/test_debate.py` (2 bên × 3 vòng, vòng 1 song song, input vòng n, không history moderator, nội dung nguồn theo quyền, đồng thuận dừng sớm, `stop: max_rounds`, phân xử chọn bên/kết luận khác/thêm vòng/từ chối khi đủ vòng, `judge: moderator`, hết budget cây ở participant và ở moderator, participant đang chờ bị dừng, evidence rule participant, effect sau tranh luận cần duyệt, lost wake-up giữa hai vòng), `test_debate_template.py` (validator, snapshot, model port, model scripted), `tests/integration/test_debate_flow.py` (PostgreSQL + HTTP + runner thật với `_sample_debate`: API, 409/422 phân xử, effect cần duyệt, budget cây giải phóng request, crash giữa hai vòng), FE `DebatePanel.test.tsx`, `useConversation.test.ts`, E2E `tests/e2e/debate.spec.ts` (model scripted `tests/e2e/model-scripts/debate.json`).
+
+### Giới hạn
+
+- Model scripted/giả lập không chứng minh chất lượng tranh luận; cần eval riêng của team AI.
+- Participant muốn cite nguồn của bên khác phải tự truy xuất nguồn đó (citation chỉ nhận source ID trả về trong cây của chính bên đó).
+- Lập luận = `summary` của run con; report (observation/giả thuyết) của participant chỉ dùng để kiểm evidence, không hiển thị trong vòng.
+- Hết budget cây: tranh luận kết thúc không có phân xử; moderator không tổng hợp bằng model (không còn lượt). Hết budget đúng lúc participant đang chạy tool dài thì vòng kết thúc khi participant đó tự dừng.
+- Participant bị tắt (Spec 014) giữa chừng → ghi assignment vòng sau bị từ chối, run moderator `failed` (`delegation_not_allowed`) như delegate thường.
+- `GRAPH_VERSION` tăng lên 3: run đang mở pin phiên bản 2 bị kết thúc với `graph_version_retired` (§16).

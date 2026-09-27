@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from domain.canonical import canonical_json
+from harness.runtime.types import DebateConfig
 
 
 class ModelBinding(BaseModel):
@@ -46,13 +47,15 @@ class AgentConfig(BaseModel):
     corpus_ids: tuple[str, ...] = ()
     # Spec 014: agent bị tắt vẫn nằm trong snapshot (cha còn khai trong delegates) nhưng không nhận việc mới.
     disabled: bool = False
+    # Spec 019: `interaction` (tranh luận) của agent moderator, pin trong snapshot của run.
+    interaction: DebateConfig | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         # Field không khai thì không ghi (snapshot gọn, digest ổn định).
         for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids",
-                      "disabled"):
+                      "disabled", "interaction"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

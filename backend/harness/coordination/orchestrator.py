@@ -16,6 +16,11 @@ Assignment (Spec 009 §3) là một cơ chế cho hai loại người nhận:
 
 Assignment `pending_dispatch` của cùng run cha được dispatch song song, giới hạn bởi
 `dispatch_concurrency` (Spec 009 §6).
+
+Tranh luận có điều phối (Spec 019) dùng lại đúng cơ chế này: mỗi vòng là một lượt delegate tới mọi
+participant (delegation_key `debate:r<n>:<agent>`); run moderator chờ vòng được đánh dấu
+`output.debate_round` để hết budget cây chỉ dừng vòng đang chạy (moderator kết thúc với phần đã có) thay
+vì dừng cả cây; trạng thái tranh luận được lưu bền qua `DebateRecorder` sau mỗi lượt.
 """
 
 import logging
@@ -33,8 +38,8 @@ from harness.coordination.graphs import (
 )
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult,
-    Proposal,
+    DEBATE_KEY_PREFIX, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo,
+    HumanTaskResult, Proposal,
 )
 
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
@@ -175,6 +180,16 @@ class InvestigationTaskSink(Protocol):
     def ensure_for_run(self, run_id: str) -> str | None: ...
 
 
+class DebateRecorder(Protocol):
+    """Lưu bền trạng thái tranh luận của run moderator (Spec 019 §2) để hiển thị và audit.
+
+    Gọi sau mỗi lượt graph của run có tranh luận; idempotent: lập luận của một vòng đã ghi không bị ghi
+    đè, phần trạng thái (đánh giá, tổng hợp, phân xử) cập nhật theo bản mới nhất.
+    """
+
+    def save(self, run: "RunRecord", debate: dict[str, Any]) -> None: ...
+
+
 class InvalidRunState(Exception):
     pass
 
@@ -228,6 +243,7 @@ class Coordinator:
         recursion_limit: int | None = None,
         investigate_gate: bool = False,
         disabled_agent_ids: frozenset[str] = frozenset(),
+        debates: DebateRecorder | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -244,6 +260,7 @@ class Coordinator:
         # Cổng điều tra chỉ áp cho run gốc (start_run), không cho run con được dispatch.
         self._investigate_gate = investigate_gate
         self._disabled = frozenset(disabled_agent_ids)
+        self._debates = debates
 
     @property
     def agent_id(self) -> str:
@@ -325,8 +342,13 @@ class Coordinator:
             raise InvalidRunState(f"run {run_id} đã được resume bởi decision khác")
         return self._advance(run_id, Command(resume=payload))
 
-    def reply(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str, text: str) -> RunRecord:
-        """Worker gọi sau khi reply đã commit và kiểm lại quyền hiện hành."""
+    def reply(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str, text: str,
+              judgment: dict[str, Any] | None = None) -> RunRecord:
+        """Worker gọi sau khi reply đã commit và kiểm lại quyền hiện hành.
+
+        `judgment` (Spec 019): phân xử có cấu trúc của requester cho wait phân xử tranh luận; là dữ liệu
+        cho moderator, graph kiểm lại lựa chọn (bên hợp lệ, còn được thêm vòng).
+        """
         run = self._runs.get(run_id)
         if run.status != "waiting_human" or run.wait_reason not in {"input", "access"} or (
             run.wait_id, run.wait_revision
@@ -341,8 +363,10 @@ class Coordinator:
         if retry_delegation:
             # Checkpoint đang ở await_children; retry admission, không giả child result.
             return self._advance(run_id, None, fail_on_error=True)
-        graph_input = Command(resume={"actor_id": actor_id, "text": text})
-        return self._advance(run_id, graph_input, fail_on_error=True)
+        resume: dict[str, Any] = {"actor_id": actor_id, "text": text}
+        if judgment is not None:
+            resume["judgment"] = judgment
+        return self._advance(run_id, Command(resume=resume), fail_on_error=True)
 
     def retry_from_checkpoint(self, run_id: str) -> RunRecord:
         """Chạy tiếp run đang dở từ checkpoint cuối (ví dụ sau crash giữa node)."""
@@ -406,11 +430,15 @@ class Coordinator:
             )
         )
         # Con chỉ nhận task do cha viết + requester + scope thu hẹp; không nhận history của cha (Q15.3).
-        self._advance(child.run_id, {
+        # Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác.
+        state = {
             "run_id": child.run_id, "agent_id": child.agent_id, "task_id": child.task_id,
             "objective": child.objective, "input_refs": assignment.input_refs,
             "scope_ref": child.scope_ref, "history": [], "is_root": False,
-        })
+        }
+        if assignment.delegation_key.startswith(DEBATE_KEY_PREFIX):
+            state["debate_participant"] = True
+        self._advance(child.run_id, state)
         self.dispatch_pending(child.run_id)
 
     def deliver_child_result(self, result: ChildResult) -> bool:
@@ -547,6 +575,9 @@ class Coordinator:
             if run.parent_run_id:
                 self._deliver_to_parent(run, {})
             return run
+        if self._debates is not None and snapshot.values.get("debate"):
+            # Lưu vòng/đánh giá/tổng hợp/phân xử trước khi đổi trạng thái run (API đọc bản bền).
+            self._debates.save(self._runs.get(run_id), snapshot.values["debate"])
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
             if wait["wait"] == WAIT_CHILDREN:
@@ -570,7 +601,9 @@ class Coordinator:
                 # chat thường và run bị deny vẫn là run không task.
                 if self._task_sink is not None:
                     self._task_sink.ensure_for_run(run_id)
-                run = self._runs.update(run_id, status="waiting_children", output=None)
+                # Vòng tranh luận (Spec 019): đánh dấu để hết budget cây chỉ dừng vòng này (`_stop_tree`).
+                marker = {"debate_round": wait["debate_round"]} if wait.get("debate_round") else None
+                run = self._runs.update(run_id, status="waiting_children", output=marker)
                 # Giao việc cho người cần duyệt trước (S5/interaction rule): chưa dispatch gì.
                 return self._open_assignment_approval(run_id) or run
             if wait["wait"] == WAIT_HUMAN:
@@ -637,14 +670,61 @@ class Coordinator:
             failure=FailureInfo.model_validate(run.failure) if run.failure else None,
         ))
 
+    def _debate_moderator_above(self, run: RunRecord) -> RunRecord | None:
+        """Run moderator gần nhất phía trên `run` đang chờ một vòng tranh luận (Spec 019), nếu có."""
+        seen = {run.run_id}
+        current = run
+        while current.parent_run_id and current.parent_run_id not in seen:
+            seen.add(current.parent_run_id)
+            current = self._runs.get(current.parent_run_id)
+            if current.status == "waiting_children" and (current.output or {}).get("debate_round"):
+                return current
+        return None
+
+    def _stop_debate_round(self, moderator: RunRecord, run: RunRecord, failure: dict[str, Any]) -> None:
+        """Hết budget cây trong một vòng tranh luận: dừng các nhánh của vòng, giữ moderator để nó kết thúc
+        tranh luận với phần đã có và ghi hạn chế (Spec 019 §2), không treo.
+
+        Participant đang chờ (human/children) bị đánh dấu `failed` và kết quả lỗi được giao cho moderator
+        ngay; participant đang chạy tự dừng ở lượt model kế tiếp (budget đã hết) và tự giao kết quả, nên
+        mỗi assignment chỉ nhận đúng một kết quả. Run sâu hơn bị đánh dấu `failed` như `_stop_tree`.
+        """
+        pending = [item.child_run_id for item in self._assignments.list_for_parent(moderator.run_id) if item.child_run_id]
+        visited: set[str] = set()
+        while pending:
+            current_id = pending.pop()
+            if current_id in visited:
+                continue
+            visited.add(current_id)
+            try:
+                current = self._runs.get(current_id)
+            except KeyError:
+                continue  # assignment đã ghi nhưng child run chưa được tạo
+            pending.extend(item.child_run_id for item in self._assignments.list_for_parent(current_id)
+                           if item.child_run_id)
+            if current_id == run.run_id or current.status in TERMINAL:
+                continue
+            direct = current.parent_run_id == moderator.run_id
+            if direct and current.status == "running":
+                continue
+            stopped = self._runs.update(current_id, expected_status={"running", "waiting_children", "waiting_human"},
+                                        status="failed", wait_reason=None, wait_id=None, wait_revision=None,
+                                        failure=failure)
+            if stopped is not None and direct:
+                self._deliver_to_parent(stopped, {})
+
     def _stop_tree(self, run: RunRecord, failure: dict[str, Any]) -> None:
         """Đánh dấu `failed` mọi run chưa kết thúc trong cây chứa `run` (từ run gốc xuống).
 
         Duyệt bằng store hiện có: lên run gốc theo `parent_run_id`, xuống con theo assignment. CAS
         theo status nên run vừa kết thúc ở luồng khác không bị ghi đè; human task do các run đó giao
         bị hủy khi run đổi sang `failed` (store). Run cha dừng trước nên kết quả con giao sau đó không
-        resume ai.
+        resume ai. Run nằm trong một vòng tranh luận: chỉ dừng vòng đó (`_stop_debate_round`).
         """
+        moderator = self._debate_moderator_above(run)
+        if moderator is not None:
+            self._stop_debate_round(moderator, run, failure)
+            return
         root = run
         seen = {root.run_id}
         while root.parent_run_id and root.parent_run_id not in seen:

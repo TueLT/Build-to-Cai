@@ -12,6 +12,7 @@ Agent member của Template được ánh xạ sang `AgentConfig` để graph/sn
 | tools / corpora     | tool_ids / corpus_ids                |
 | skills              | skill_ids                            |
 | reports_to (agent)  | reports_to_agent_id                  |
+| interaction         | interaction (Spec 019, tranh luận)   |
 
 Mọi agent chạy cùng một graph (Spec 015), không còn vai coordinator/specialist. Người giám sát
 (con người) nằm ở `member_profiles`, không nằm trong AgentConfig.
@@ -27,6 +28,7 @@ from typing import Any
 from agents.registry import AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
+from harness.runtime.types import DebateConfig
 from template.model import AgentMember, Template
 
 
@@ -68,6 +70,9 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
         reports_to_agent_id=member.reports_to,
         corpus_ids=member.corpora,
         **({"disabled": True} if member.disabled else {}),
+        **({"interaction": DebateConfig(participants=member.interaction.participants,
+                                        max_rounds=member.interaction.max_rounds, stop=member.interaction.stop,
+                                        judge=member.interaction.judge)} if member.interaction else {}),
     )
 
 

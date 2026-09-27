@@ -1,0 +1,20 @@
+roles:
+  - role_id: decision-owner
+    title: Người ra quyết định
+    responsibilities: Đặt câu hỏi cần cân nhắc, phân xử tranh luận, duyệt đề xuất ghi nhận quyết định
+    reports_to: null
+    # Quyền đọc corpus sinh từ `readers` trong corpora.yaml; quyền dùng tool sinh từ agent.execute (Spec 016).
+    permissions:
+      - {action: agent.execute, resource: agent:debate-moderator}
+      - {action: agent.execute, resource: agent:option-a-advocate}
+      - {action: agent.execute, resource: agent:option-b-advocate}
+      - {action: agent.read, resource: agent:debate-moderator}
+      - {action: task.read, resource: agent:debate-moderator}
+      - {action: task.create, resource: role:follow-up-owner}
+      - {action: notification.create, resource: role:follow-up-owner}
+
+  - role_id: follow-up-owner
+    title: Người theo dõi quyết định
+    responsibilities: Nhận việc ghi nhận và theo dõi quyết định sau tranh luận
+    reports_to: decision-owner
+    permissions: []

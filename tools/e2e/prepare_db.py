@@ -1,4 +1,4 @@
-"""Dựng database riêng cho E2E (Spec 011 §5): tạo DB nếu chưa có, xóa sạch schema, migrate, seed hai Template mẫu.
+"""Dựng database riêng cho E2E (Spec 011 §5): tạo DB nếu chưa có, xóa sạch schema, migrate, seed Template mẫu.
 
 Gọi từ `tools/e2e/start-backend.mjs` (qua `npm run test:e2e`), không chạy tay trên DB dev:
 `uv run --directory backend python ../tools/e2e/prepare_db.py`. URL lấy từ `CAI_DATABASE_URL`; tên
@@ -21,7 +21,8 @@ from persistence.db import normalize_url  # noqa: E402
 from template import cli  # noqa: E402
 
 PEOPLE_FILE = REPO_ROOT / "configs" / "environments" / "local" / "people.yaml"
-SAMPLES = (("_sample", "org-sample"), ("_sample_b", "org-sample-b"))
+# `_sample_debate` (Spec 019): Template test riêng cho tranh luận có điều phối; không đổi hai mẫu kia.
+SAMPLES = (("_sample", "org-sample"), ("_sample_b", "org-sample-b"), ("_sample_debate", "org-sample-debate"))
 
 
 def main() -> int:
