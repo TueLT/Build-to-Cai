@@ -1,8 +1,9 @@
 """MCP server Google Drive/Sheets (Spec 016 §1, acceptance 1): chế độ fake qua MCP thật + backend thật với HTTP giả.
 
 Fake: dữ liệu tổng hợp `tools/mcp_google/fixtures/drive.json`, gọi qua client/egress guard của cAI
-(`server_ref: directory:google-workspace` của danh mục phiên test). Backend Google thật chỉ được kiểm với
-opener giả: không có lời gọi mạng nào tới Google trong test.
+(`server_ref: directory:google-workspace` của danh mục phiên test, bearer `auth_ref` + header org; org của test đã
+đi luồng OAuth giả — Spec 018). Backend Google thật chỉ được kiểm với opener giả: không có lời gọi mạng nào tới
+Google trong test. Luồng OAuth, bearer, cách ly org: `test_mcp_google_oauth.py`.
 """
 
 import json
@@ -16,16 +17,24 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from integrations.mcp_client import McpSettings, call_tool, list_tools, resolve_server, result_text, tool_annotations
 from template.connectors import McpParams
-from tests.mcp_support import load_google_server
+from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account, load_google_server
 
 server = load_google_server()
 backend_module = server.sys.modules["google_backend"]
 SETTINGS = McpSettings(timeout_seconds=10, max_response_bytes=1_000_000, max_output_chars=8000)
-PARAMS = McpParams(server_ref="directory:google-workspace", remote_tool="drive_search", risk_tier="RX")
+PARAMS = McpParams(server_ref="directory:google-workspace", remote_tool="drive_search", risk_tier="RX",
+                   auth_ref=f"env:{GOOGLE_TOKEN_ENV}")
+ORG = "org-google-unit"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def linked(google_fake_server):
+    """Org của test đã kết nối tài khoản giả (luồng OAuth giả của server)."""
+    assert link_fake_account(google_fake_server, ORG).status_code == 303
 
 
 def target():
-    return resolve_server(PARAMS, environment="test")
+    return resolve_server(PARAMS, environment="test", org_id=ORG)
 
 
 def call(tool, args):
@@ -184,6 +193,7 @@ def test_google_backend_builds_read_only_requests_and_maps_errors():
 def test_backend_from_env_requires_key_or_fake(monkeypatch, tmp_path):
     monkeypatch.delenv(server.KEY_FILE_ENV, raising=False)
     monkeypatch.delenv(server.FAKE_ENV, raising=False)
+    monkeypatch.delenv(server.AUTH_ENV, raising=False)
     with pytest.raises(SystemExit, match=server.KEY_FILE_ENV):
         server.backend_from_env()
     assert isinstance(server.backend_from_env(fake=True), backend_module.FakeBackend)

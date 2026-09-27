@@ -17,7 +17,12 @@ connectors:
     url: http://127.0.0.1:8766/mcp        # endpoint Streamable HTTP; không userinfo/query/fragment
     auth_ref: env:MCP_GOOGLE_TOKEN        # tùy chọn: bearer token, giá trị đọc từ env lúc gọi
     risk_tier: RX                         # tier ghi vào binding khi bật (R | RX, mặc định RX)
+    org_oauth: true                       # tùy chọn (Spec 018): server có luồng kết nối tài khoản theo org
 ```
+
+`org_oauth: true` (Spec 018) khai server hỗ trợ kết nối tài khoản của org qua OAuth, theo giao thức quản trị
+`integrations.mcp_account` (`/admin/oauth/start|status|disconnect` cùng origin với `url`, bearer `auth_ref` + header
+`X-Cai-Org-Id`). Bắt buộc có `auth_ref`: endpoint quản trị không được mở cho client không xác thực.
 
 URL không phải secret (credential chỉ qua `auth_ref`). Template tham chiếu một mục bằng
 `server_ref: directory:<connector_id>` (binding do trang "Kết nối" ghi); binding `env:NAME` cũ vẫn chạy
@@ -31,7 +36,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
 from template.connectors import CONNECTOR_ID_PATTERN, ENV_REF_PATTERN
 
@@ -54,6 +59,13 @@ class DirectoryEntry(BaseModel):
     url: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     auth_ref: Annotated[str, StringConstraints(pattern=ENV_REF_PATTERN)] | None = None
     risk_tier: Literal["R", "RX"] = "RX"
+    org_oauth: bool = False
+
+    @model_validator(mode="after")
+    def _oauth_needs_auth(self) -> "DirectoryEntry":
+        if self.org_oauth and self.auth_ref is None:
+            raise ValueError("org_oauth: true cần auth_ref (bearer token tới endpoint quản trị của server)")
+        return self
 
     @field_validator("url")
     @classmethod

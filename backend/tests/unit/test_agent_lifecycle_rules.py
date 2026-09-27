@@ -26,13 +26,15 @@ def test_agent_create_is_an_effect_action_on_agent_resource():
 
 
 @pytest.mark.parametrize(("name", "org", "creator", "others"), [
-    ("_sample", ORG, "user-sample-manager", ["user-sample-admin", "user-sample-director", "user-sample-no-role"]),
-    ("_sample_b", ORG_B, "user-b-desk-head", ["user-b-admin", "user-b-ops-lead", "user-b-no-role"]),
+    ("_sample", ORG, "user-sample-manager", ["user-sample-director", "user-sample-no-role"]),
+    ("_sample_b", ORG_B, "user-b-desk-head", ["user-b-ops-lead", "user-b-no-role"]),
 ])
 def test_only_manager_roles_get_agent_create_on_own_org(name, org, creator, others):
     evaluator = _evaluator(name)
     assert _create(evaluator, creator, org) is Authorization.ALLOW
-    for user in others:  # org-admin không có agent.create (Q9)
+    # org-admin mẫu có toàn quyền để kiểm thử, kể cả agent.create.
+    assert _create(evaluator, "user-sample-admin" if name == "_sample" else "user-b-admin", org) is Authorization.ALLOW
+    for user in others:
         assert _create(evaluator, user, org) is Authorization.DENY
     assert _create(evaluator, creator, org, resource_org="org-khac") is Authorization.DENY
 

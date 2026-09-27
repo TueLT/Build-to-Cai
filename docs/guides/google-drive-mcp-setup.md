@@ -1,77 +1,132 @@
-# Hướng dẫn — service account cho MCP server Google Drive/Sheets (Spec 016)
+# Hướng dẫn — kết nối Google Drive/Sheets cho agent qua MCP server Google (Spec 016, Spec 018)
 
-> **CHƯA CHẠY THỬ VỚI GOOGLE THẬT.** Test tự động chỉ chạy chế độ fake (dữ liệu tổng hợp). Các bước dưới đây suy ra từ tài liệu chính thức của Google Cloud (service account, Drive API v3, Sheets API v4), chưa được kiểm trên một project thật. Người chạy đầu tiên sửa lại chỗ khác biệt (tên menu, thứ tự bước, thông báo lỗi) và ghi lại kết quả thử thủ công theo acceptance 10 của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md).
+> **CHƯA CHẠY THỬ VỚI GOOGLE THẬT.** Test tự động chỉ chạy chế độ fake (dữ liệu tổng hợp, OAuth giả). Các bước dưới đây suy ra từ tài liệu chính thức của Google (OAuth 2.0 cho web server app, Google Auth Platform, Drive API v3, Sheets API v4), chưa được kiểm trên một project thật. Tên menu của Google Cloud Console thay đổi theo thời gian. Người chạy đầu tiên sửa lại chỗ khác biệt và ghi kết quả thử thủ công theo acceptance 10 của [Spec 018](../specs/018-google-connector-org-oauth.md) (OAuth) hoặc [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (service account).
 
-Ngữ cảnh: [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md), [platform core §18](../implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). Khác với [runbook Google cho corpus](google-workspace-setup.md) (OAuth refresh token của tài khoản ingestion, ingest vào corpus `indexed`): ở đây agent đọc Drive/Sheets **lúc chạy** qua MCP server `tools/mcp_google`, bằng **một service account cho cả org**.
+Ngữ cảnh: [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md), [Spec 018](../specs/018-google-connector-org-oauth.md), [platform core §18](../implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). Khác với [runbook Google cho corpus](google-workspace-setup.md) (refresh token của tài khoản ingestion trong `.env` của cAI, ingest vào corpus `indexed`): ở đây agent đọc Drive/Sheets **lúc chạy** qua MCP server `tools/mcp_google`, bằng **một tài khoản Google cho cả org**, và token nằm phía MCP server, không ở cAI.
+
+Hai cách xác thực với Google:
+
+| Cách | Khi dùng | Admin làm gì |
+| --- | --- | --- |
+| **OAuth của org** (mặc định, Spec 018) | Không có Google Workspace, muốn kết nối kiểu "Đăng nhập Google → Cho phép" | Người vận hành tạo OAuth client một lần; admin org bấm **Kết nối** trên trang Kết nối |
+| Service account (Spec 016) | Cần kết nối không hết hạn, chấp nhận tạo và giữ file key | Người vận hành tạo service account + key, share folder cho email service account |
 
 ## Điều cần hiểu trước
 
-- **Service account thấy gì thì mọi người dùng agent có tool đó thấy nấy.** ACL Drive không được kiểm theo từng người; quyền cAI (ai chạy được agent nào, agent nào được gắn tool nào) là cổng duy nhất (Q1).
-- Chỉ share cho service account các folder/sheet **dành cho agent**, tách theo audience. Không share Drive cá nhân, không share dữ liệu mà không phải ai chạy agent cũng được xem.
-- Chỉ đọc: scope `drive.readonly` và `spreadsheets.readonly`; server không có tool ghi.
-- Key service account là secret: nằm **ngoài repo**, chỉ server `mcp:google` đọc (qua env của server), không bao giờ đi qua API/worker của cAI, không commit, không gửi qua chat.
+- **Một tài khoản Google cho cả org.** Agent thấy mọi thứ tài khoản đó thấy, và mọi người dùng được agent có tool Google cũng thấy như vậy. ACL Drive không được kiểm theo từng người; quyền cAI (ai chạy được agent nào, agent nào được gắn tool nào) là cổng duy nhất.
+- **Dùng tài khoản Google riêng cho agent** (Q3), ví dụ một tài khoản Gmail mới chỉ để chạy agent. Không kết nối tài khoản cá nhân. Chỉ share cho tài khoản đó các folder/sheet **dành cho agent**, tách theo audience. Trong thử nghiệm chỉ dùng tài liệu **tổng hợp**.
+- Chỉ đọc: scope `drive.readonly`, `spreadsheets.readonly` (kèm `openid`, `email` để hiện email đã kết nối); server không có tool ghi.
+- Secret nằm **phía MCP server**: OAuth client secret, khóa mã hóa file token, refresh token (trong file mã hóa `.local/mcp_google/tokens.enc`, gitignored), hoặc key service account. Không commit, không gửi qua chat, không đặt vào `.env` của cAI. cAI chỉ biết trạng thái và email.
+- **App ở chế độ Testing** (Q4): refresh token **hết hạn sau 7 ngày** và chỉ tài khoản có trong danh sách test user đăng nhập được. Hết hạn → tool trả `google_reauth_required`, run không chết, trang Kết nối hiện **Cần kết nối lại**; admin bấm **Kết nối lại**.
 
-## 1. Tạo project và bật API
+## A. OAuth của org (cách chính)
 
-1. Mở Google Cloud Console bằng tài khoản dùng làm chủ project (app ở chế độ Testing là đủ cho local/demo; service account không bị hạn token 7 ngày như OAuth người dùng — Q7).
-2. Tạo project (hoặc dùng project sẵn có cho demo). Không đưa Project ID thật vào repo.
+### A1. Tạo project và bật API
+
+1. Mở Google Cloud Console bằng tài khoản làm chủ project (có thể khác tài khoản agent).
+2. Tạo project cho demo. Không đưa Project ID thật vào repo.
 3. **APIs & Services → Library**: bật **Google Drive API** và **Google Sheets API**.
 
-## 2. Tạo service account và key
+### A2. Màn đồng ý OAuth (External, Testing)
 
-1. **IAM & Admin → Service Accounts → Create service account**. Tên gợi ý: `cai-agent-reader`. Không cần gán role IAM nào cho project (service account chỉ đọc file được share trực tiếp).
-2. Mở service account vừa tạo → **Keys → Add key → Create new key → JSON**. Trình duyệt tải về một file JSON.
-3. Chuyển file key vào thư mục ngoài repo, ví dụ `C:\keys\cai-agent-reader.json` hoặc `~/.config/cai/cai-agent-reader.json`; giới hạn quyền đọc cho chính người vận hành.
-4. Ghi lại email của service account (dạng `cai-agent-reader@<project-id>.iam.gserviceaccount.com`); server in email này khi khởi động.
+Trong **Google Auth Platform** (tên cũ: *OAuth consent screen*):
 
-Nếu tổ chức chặn tạo key (policy `iam.disableServiceAccountKeyCreation`), cần người quản trị Google Cloud cho phép với project demo; spec này không hỗ trợ cách xác thực khác.
+1. **Branding**: tên app (ví dụ `cAI agent (demo)`), email hỗ trợ, email liên hệ developer. Không cần logo hay domain khi ở Testing.
+2. **Audience**: User type **External**; Publishing status để **Testing** (không bấm *Publish app*).
+3. **Audience → Test users → Add users**: thêm email **tài khoản Google của agent**. Chỉ test user mới đăng nhập được.
+4. **Data Access → Add or remove scopes**: thêm `openid`, `.../auth/userinfo.email`, `.../auth/drive.readonly`, `.../auth/spreadsheets.readonly`. `drive.readonly` là scope hạn chế: ở Testing với test user thì không cần Google xác minh app, nhưng màn đăng nhập sẽ báo *Google hasn't verified this app* — bấm **Continue** (tiếp tục) là bình thường cho app thử nghiệm.
 
-## 3. Share folder/sheet cho service account
+### A3. OAuth client (Web application)
 
-1. Tạo (hoặc chọn) folder dành cho agent, chứa tài liệu **tổng hợp** khi thử nghiệm.
-2. **Share** folder/sheet đó cho email service account, quyền **Viewer**.
-3. Chỉ Google Docs, Google Sheets và file văn bản (`text/*`: txt, markdown, csv) đọc được; PDF, ảnh, file Office nhị phân trả lỗi `unsupported_file_type`.
+1. **Google Auth Platform → Clients → Create client**, Application type **Web application**, tên ví dụ `cai-mcp-google-local`.
+2. **Authorized redirect URIs**: thêm đúng `http://127.0.0.1:8766/oauth/callback` (callback của MCP server local; Google cho phép `http` với địa chỉ loopback). Không cần *Authorized JavaScript origins*.
+3. Tạo xong, lấy **Client ID** và **Client secret**. Client secret là secret: chỉ đặt ở env của MCP server.
 
-## 4. Chạy MCP server
+### A4. Cấu hình và chạy MCP server
 
-Biến môi trường của **server** (đặt trong shell chạy server; `npm run mcp:google` không đọc `.env` của cAI):
-
-| Biến | Ý nghĩa |
-| --- | --- |
-| `CAI_GOOGLE_SA_KEY_FILE` | Đường dẫn file key JSON của service account (ngoài repo) |
-| `CAI_GOOGLE_MCP_FAKE` | `1` = dữ liệu tổng hợp `tools/mcp_google/fixtures/drive.json`, không gọi Google (test, E2E, dev không có key) |
-
-PowerShell:
-
-```powershell
-$env:CAI_GOOGLE_SA_KEY_FILE = "C:\keys\cai-agent-reader.json"
-npm run mcp:google          # http://127.0.0.1:8766/mcp, chỉ lắng nghe loopback
-```
-
-bash:
+Tạo khóa mã hóa file token (một lần) và token chia sẻ cAI ↔ server:
 
 ```shell
-CAI_GOOGLE_SA_KEY_FILE=~/.config/cai/cai-agent-reader.json npm run mcp:google
+uv run --directory backend python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+uv run --directory backend python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Không có key: `npm run mcp:google -- --fake`. `npm run dev:all` tự chạy server khi shell có một trong hai biến trên, thiếu cả hai thì bỏ qua kèm cảnh báo; `npm run dev:all -- --no-google` để bỏ hẳn.
+Tạo file env riêng của server `.local/mcp_google/server.env` (thư mục `.local/` đã gitignore; server tự đọc file này, biến trong shell được ưu tiên):
 
-Tool của server (chỉ đọc): `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets_read(spreadsheet_id, range)`. Kết quả là JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`), cắt ở 6000 ký tự / 500 ô / 25 file và báo `truncated: true`.
+```dotenv
+CAI_GOOGLE_MCP_AUTH=oauth
+CAI_GOOGLE_MCP_CLIENT_ID=<client id>
+CAI_GOOGLE_MCP_CLIENT_SECRET=<client secret>
+CAI_GOOGLE_MCP_STORE_KEY=<khóa Fernet vừa tạo>
+CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia sẻ vừa tạo>
+# Tùy chọn (giá trị mặc định):
+# CAI_GOOGLE_MCP_REDIRECT_URI=http://127.0.0.1:8766/oauth/callback
+# CAI_GOOGLE_MCP_RETURN_URL=http://localhost:5173/connections
+# CAI_GOOGLE_MCP_STORE_FILE=.local/mcp_google/tokens.enc
+```
 
-## 5. Khai danh mục và bật connector
+Trong `.env` của cAI đặt **cùng** `CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia sẻ>` (API/worker gửi bearer này tới server; danh mục local khai `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN`).
 
-1. Deployment khai server trong danh mục connector (`CAI_MCP_DIRECTORY_FILE`). Local đã có sẵn mục `google-workspace` trỏ `http://127.0.0.1:8766/mcp` trong `configs/environments/local/mcp-directory.yaml`. Môi trường ngoài local/test phải dùng HTTPS (egress guard của Spec 012).
-2. Chạy API + worker như thường (`npm run dev:all` hoặc từng lệnh).
-3. Đăng nhập bằng người giữ role có `connector.manage` (Template mẫu: `org-admin`, ví dụ `user-b-admin`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → xem danh sách tool server trả về → **Xác nhận kết nối**. Template có version mới chứa binding + manifest đã pin; audit `connector.enabled`.
-4. Người giám sát agent mở **Tác tử** → chọn agent → tick `drive_search` / `drive_read` / `sheets_read` → **Lưu và áp dụng**. Từ đây ai chạy được agent đó (hoặc agent giao việc cho nó) dùng được tool.
-5. Ngắt: **Kết nối** → **Ngắt kết nối**. Version mới gỡ binding và gỡ tool khỏi mọi agent; run đang chạy xong bình thường.
+| Biến (server) | Ý nghĩa |
+| --- | --- |
+| `CAI_GOOGLE_MCP_AUTH` | `oauth` (mặc định) \| `service_account` \| `fake` |
+| `CAI_GOOGLE_MCP_SHARED_TOKEN` | Bearer bắt buộc cho mọi request tới server (trừ callback OAuth); cùng giá trị với `.env` của cAI |
+| `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET` | OAuth client loại Web application |
+| `CAI_GOOGLE_MCP_STORE_KEY` | Khóa Fernet mã hóa file token; mất khóa = phải kết nối lại mọi org |
+| `CAI_GOOGLE_MCP_STORE_FILE` | File token mã hóa (mặc định `.local/mcp_google/tokens.enc`) |
+| `CAI_GOOGLE_MCP_REDIRECT_URI` | Phải trùng redirect URI đã khai ở A3 |
+| `CAI_GOOGLE_MCP_RETURN_URL` | Trang Kết nối của cAI mà server đưa trình duyệt về sau khi đăng nhập. Mặc định `http://localhost:5173/connections`; phải cùng origin với địa chỉ bạn mở web (localhost khác 127.0.0.1: persona đăng nhập tạm lưu theo origin) |
+| `CAI_GOOGLE_MCP_ENV_FILE` | Đổi đường dẫn file env riêng của server (hoặc `--env-file`) |
 
-## 6. Kiểm tra nhanh khi lỗi
+Chạy:
+
+```shell
+npm run mcp:google     # http://127.0.0.1:8766/mcp, chỉ lắng nghe loopback
+npm run dev:all        # hoặc chạy cả platform; tự chạy mcp:google khi có token chia sẻ + CAI_GOOGLE_MCP_CLIENT_ID
+```
+
+### A5. Kết nối trên trang Kết nối
+
+1. Đăng nhập cAI bằng người có `connector.manage` (Template mẫu: `org-admin`, ví dụ `user-b-admin`) → **Kết nối** → thẻ **Google Drive và Sheets** hiện *Chưa kết nối tài khoản*.
+2. **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập**. Trình duyệt sang màn đăng nhập Google: chọn **tài khoản agent** (test user) → *Continue* qua cảnh báo app chưa xác minh → tick đủ các quyền (Drive, Sheets chỉ đọc) → **Allow**. Bỏ tick quyền Drive/Sheets thì server từ chối lưu (`insufficient_scope`).
+3. Google chuyển về callback của server; server lưu refresh token (mã hóa) cho org rồi đưa trình duyệt về trang Kết nối: thông báo *Đã kết nối tài khoản*, thẻ hiện *Đã kết nối với <email>*, hộp thoại chọn tool mở sẵn → **Xác nhận kết nối**. Template có version mới chứa binding; audit `connector.enabled` và `connector.account_linked` (email, không token).
+4. Người giám sát agent mở **Tác tử** → chọn agent → tick `drive_search` / `drive_read` / `sheets_read` → **Lưu và áp dụng**.
+5. Share folder/sheet dành cho agent cho **email tài khoản agent** (quyền Viewer), hoặc tạo tài liệu tổng hợp bằng chính tài khoản đó.
+
+Ngắt: **Kết nối** → **Ngắt kết nối** → xác nhận. Version mới gỡ binding và tool khỏi mọi agent; server thu hồi token với Google và xóa token của org. Server không truy cập được lúc ngắt: binding vẫn được gỡ, trang báo chưa thu hồi được tài khoản — bấm **Ngắt kết nối** lần nữa khi server chạy lại.
+
+Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.google.com/permissions>: thẻ hiện **Cần kết nối lại** → **Kết nối lại** (binding giữ nguyên).
+
+## B. Service account (cách phụ, Spec 016)
+
+1. Bật API như A1.
+2. **IAM & Admin → Service Accounts → Create service account** (ví dụ `cai-agent-reader`), không cần role IAM. **Keys → Add key → JSON**; chuyển file key ra **ngoài repo**, giới hạn quyền đọc. Tổ chức chặn tạo key (`iam.disableServiceAccountKeyCreation`) thì dùng cách A.
+3. Share folder/sheet dành cho agent cho email service account (Viewer).
+4. Env của server: `CAI_GOOGLE_SA_KEY_FILE=<đường dẫn key>` (chỉ đặt biến này mà không đặt `CAI_GOOGLE_MCP_AUTH` thì server tự chọn service account, như Spec 016; hoặc `CAI_GOOGLE_MCP_AUTH=service_account`) và `CAI_GOOGLE_MCP_SHARED_TOKEN`. Server in email service account khi khởi động.
+5. Trang Kết nối hiện *Đã kết nối với <email service account>* ngay (không có bước đăng nhập); **Kết nối** mở thẳng hộp thoại chọn tool. Ngắt kết nối chỉ gỡ binding (không có token để thu hồi).
+
+## C. Chế độ fake (test, E2E, dev không có Google)
+
+`npm run mcp:google -- --fake` (hoặc `CAI_GOOGLE_MCP_FAKE=1`), vẫn cần `CAI_GOOGLE_MCP_SHARED_TOKEN`. Dữ liệu tổng hợp `tools/mcp_google/fixtures/drive.json`; luồng OAuth giả: **Kết nối** đưa trình duyệt tới trang "Google (giả lập)" của chính server với nút **Cho phép** / **Từ chối**, tài khoản giả `tac-tu-demo@example.test`. Không gọi Google, token giả chỉ nằm trong bộ nhớ server.
+
+## Tool
+
+Chỉ đọc: `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets_read(spreadsheet_id, range)`. Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`), cắt ở 6000 ký tự / 500 ô / 25 file và báo `truncated: true`.
+
+## Kiểm tra nhanh khi lỗi
 
 | Triệu chứng | Kiểm |
 | --- | --- |
 | Trang Kết nối báo "Không truy cập được" | Server có chạy ở cổng 8766 không; URL trong danh mục đúng không (kết quả kiểm tra cache 30 giây) |
+| "Cấu hình thiếu" | `.env` của cAI thiếu `CAI_GOOGLE_MCP_SHARED_TOKEN`, hoặc khác giá trị của server (server trả 401) |
 | "Bị chặn" | Origin không nằm trong danh mục, hoặc `http://` ngoài `CAI_ENV=local|test` |
-| Tool trả `not_found` | File chưa được share cho email service account, hoặc `file_id` sai |
-| Tool trả `google_error` (HTTP 403 khi lấy token) | Key sai/bị thu hồi, hoặc API chưa bật trong project |
+| Google báo `redirect_uri_mismatch` | Redirect URI ở A3 khác `CAI_GOOGLE_MCP_REDIRECT_URI` (kể cả `localhost` so với `127.0.0.1`, cổng, dấu `/` cuối) |
+| Google báo `access_denied` / "app is being tested" | Tài khoản đăng nhập chưa có trong Test users (A2 bước 3) |
+| Quay về trang Kết nối với lỗi `insufficient_scope` | Đã bỏ tick quyền Drive/Sheets ở màn đồng ý; kết nối lại và tick đủ |
+| Quay về đúng trang nhưng mất phiên đăng nhập cAI | `CAI_GOOGLE_MCP_RETURN_URL` khác origin đang mở web (localhost ↔ 127.0.0.1) |
+| "Phiên kết nối không hợp lệ" ở callback | State dùng một lần, hết hạn sau 10 phút; bấm Kết nối lại từ trang Kết nối |
+| Tool trả `google_reauth_required`, thẻ "Cần kết nối lại" | Refresh token hết hạn (7 ngày ở Testing) hoặc bị thu hồi: **Kết nối lại** |
+| Tool trả `google_not_connected` | Org chưa kết nối tài khoản (hoặc đã ngắt) |
+| Tool trả `not_found` | File chưa được share cho tài khoản agent / service account, hoặc `file_id` sai |
+| Server không khởi động: "không giải mã được tokens.enc" | `CAI_GOOGLE_MCP_STORE_KEY` đổi so với lúc ghi file; khôi phục khóa cũ, hoặc xóa file token rồi kết nối lại |
 | Tool trả `unsupported_file_type` | File không phải Docs/Sheets/text |

@@ -2,11 +2,14 @@ import { expect, test } from '@playwright/test';
 import { apiAs, loginAs, startConversation, switchPersona } from './support/workspace';
 
 /**
- * Spec 016 acceptance 8 (`_sample_b`): org-admin bật connector Google (MCP server chế độ fake, dữ liệu tổng hợp,
- * không gọi Google) ở trang Kết nối → người giám sát gắn `drive_search` cho kb-researcher ở trang Tác tử →
- * desk-head chat với triage-lead → kb-researcher gọi tool qua gate → kết luận cite kết quả tool → admin ngắt kết nối.
- * Model scripted: tests/e2e/model-scripts/google-sample-b.json.
+ * Spec 016 acceptance 8 + Spec 018 acceptance 1 (`_sample_b`): org-admin bấm Kết nối Google ở trang Kết nối → cảnh
+ * báo tài khoản dùng chung → màn đồng ý giả của MCP server Google (chế độ fake: OAuth giả, dữ liệu tổng hợp, không gọi
+ * Google) → quay về trang Kết nối, "đã kết nối với <email>" → chọn tool, xác nhận → người giám sát gắn `drive_search`
+ * cho kb-researcher ở trang Tác tử → desk-head chat với triage-lead → kb-researcher gọi tool qua gate → kết luận cite
+ * kết quả tool → admin ngắt kết nối (gỡ binding + thu hồi tài khoản). Model scripted:
+ * tests/e2e/model-scripts/google-sample-b.json.
  */
+const FAKE_EMAIL = 'tac-tu-demo@example.test';
 const ADMIN = 'user-b-admin';
 const SUPERVISOR = 'user-b-desk-deputy'; // người giám sát kb-researcher
 const REQUESTER = 'user-b-desk-head';
@@ -23,7 +26,17 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   const google = page.getByRole('region', { name: 'Google Drive và Sheets' });
   await expect(google).toContainText('Chưa kết nối');
   await expect(google).toContainText('Truy cập được');
+  await expect(google).toContainText('Chưa kết nối tài khoản');
   await google.getByRole('button', { name: 'Kết nối', exact: true }).click();
+  // Cảnh báo tài khoản dùng chung (Q3) → màn đồng ý giả của server → quay về trang Kết nối.
+  const warning = page.getByRole('dialog');
+  await expect(warning.getByRole('note')).toContainText('tài khoản Google riêng cho agent');
+  await warning.getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
+  await expect(page.getByText(FAKE_EMAIL)).toBeVisible();
+  await page.getByRole('link', { name: 'Cho phép' }).click();
+  await page.waitForURL(/127\.0\.0\.1:\d+\/connections/);
+  await expect(page.getByRole('status').filter({ hasText: 'Đã kết nối tài khoản.' })).toBeVisible();
+  await expect(google).toContainText(`Đã kết nối với ${FAKE_EMAIL}`);
   const dialog = page.getByRole('dialog');
   for (const tool of ['drive_search', 'drive_read', 'sheets_read']) {
     await expect(dialog.getByRole('checkbox', { name: tool })).toBeChecked();
@@ -61,8 +74,9 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await switchPersona(page, ADMIN, 'Quản trị org mẫu B (mẫu B)');
   await page.getByRole('button', { name: 'Kết nối', exact: true }).click();
   await google.getByRole('button', { name: 'Ngắt kết nối', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText(`Tài khoản ${FAKE_EMAIL} sẽ bị thu hồi quyền truy cập`);
   await page.getByRole('dialog').getByRole('button', { name: 'Ngắt kết nối', exact: true }).click();
-  await expect(google).toContainText('Chưa kết nối');
+  await expect(google).toContainText('Chưa kết nối tài khoản');
   const api = await apiAs(SUPERVISOR);
   const config = await (await api.get('agents/kb-researcher/configuration')).json();
   expect(config.tool_ids).not.toContain('drive_search');

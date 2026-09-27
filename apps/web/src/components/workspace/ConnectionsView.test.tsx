@@ -105,6 +105,100 @@ describe('ConnectionsView', () => {
   });
 });
 
+/** Spec 018: connector có luồng kết nối tài khoản của org (`account`); email tổng hợp, không phải tài khoản thật. */
+const EMAIL = 'tac-tu-demo@example.test';
+const googleWith = (account: Record<string, unknown>, enabled = false) => ({
+  ...LISTING.items[1], reachability: 'reachable', error_code: null, enabled, account,
+  tools: enabled ? [{ tool_id: 'drive_search', remote_tool: 'drive_search', bound_agents: [] }] : [],
+});
+const listingWith = (google: Record<string, unknown>) => ({ ...LISTING, items: [LISTING.items[0], google] });
+
+describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
+  it('trạng thái tài khoản: chưa kết nối / đã kết nối với email / cần kết nối lại / máy chủ không truy cập được', async () => {
+    const cases: [Record<string, unknown>, boolean, string][] = [
+      [{ status: 'not_connected', email: null }, false, 'Chưa kết nối tài khoản'],
+      [{ status: 'connected', email: EMAIL }, false, `Đã kết nối với ${EMAIL}`],
+      [{ status: 'reauth_required', email: EMAIL }, true, 'Cần kết nối lại'],
+      [{ status: 'unavailable', email: null, error_code: 'unavailable' }, false, 'Máy chủ không truy cập được'],
+    ];
+    for (const [account, enabled, text] of cases) {
+      stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(googleWith(account, enabled)))
+        : handler(url, init));
+      const { unmount } = render(<ConnectionsView devUser={ADMIN} />);
+      const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+      expect(google).toHaveTextContent(text);
+      if (account.status === 'reauth_required') {
+        expect(within(google).getByRole('button', { name: 'Kết nối lại' })).toBeInTheDocument();
+        expect(within(google).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+      }
+      unmount();
+    }
+  });
+
+  it('Kết nối khi chưa có tài khoản: cảnh báo tài khoản dùng chung rồi chuyển trình duyệt tới màn đăng nhập', async () => {
+    const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s1';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(googleWith({ status: 'not_connected', email: null })));
+      if (requested.includes('/connectors/google-workspace/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    render(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(google).toHaveTextContent('tài khoản Google riêng cho agent');
+    fireEvent.click(within(google).getByRole('button', { name: 'Kết nối' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('note')).toHaveTextContent('mọi người dùng được agent có tool này');
+    expect(stub.callsTo('/tools')).toHaveLength(0); // chưa xem trước tool trước khi có tài khoản
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/account-link')[0].headers['X-Dev-User']).toBe(ADMIN);
+  });
+
+  it('quay về từ màn đăng nhập: báo đã kết nối, tự mở hộp thoại chọn tool, xóa tham số khỏi URL', async () => {
+    window.history.replaceState(null, '', '/connections?connector=google-workspace&oauth=connected');
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse(listingWith(googleWith({ status: 'connected', email: EMAIL }))) : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã kết nối tài khoản.');
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(`Đã kết nối với ${EMAIL}`);
+    expect(await within(dialog).findByRole('checkbox', { name: 'drive_search' })).toBeChecked();
+    expect(window.location.search).toBe('');
+  });
+
+  it('quay về khi bị từ chối: báo lỗi, không mở hộp thoại', async () => {
+    window.history.replaceState(null, '', '/connections?connector=google-workspace&oauth=denied');
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse(listingWith(googleWith({ status: 'not_connected', email: null }))) : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    expect(await screen.findByRole('status')).toHaveTextContent('quyền truy cập bị từ chối');
+    await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('Ngắt kết nối: nói rõ thu hồi tài khoản; server chưa thu hồi được thì cảnh báo', async () => {
+    stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(googleWith({ status: 'connected', email: EMAIL }, true)));
+      if (url.includes('/connectors/google-workspace/disable') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', template_version: 5, enabled: false, tool_ids: ['drive_search'],
+          removed_from_agents: [], account_unlinked: false });
+      }
+      return handler(url, init);
+    });
+    render(<ConnectionsView devUser={ADMIN} />);
+    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    fireEvent.click(within(google).getByRole('button', { name: 'Ngắt kết nối' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(`Tài khoản ${EMAIL} sẽ bị thu hồi quyền truy cập`);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ngắt kết nối' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('chưa thu hồi được tài khoản'));
+  });
+});
+
 function AccessProbe({ devUser }: { devUser: string }) {
   return <p>{useConnectionsAccess(devUser) ? 'có quyền' : 'không quyền'}</p>;
 }

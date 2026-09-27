@@ -6,11 +6,16 @@ của test trỏ tới server đó và fixture service desk của phiên. Model 
 
 Luồng dùng tool: triage-lead (gốc) giao kb-researcher; kb-researcher gọi `drive_search`; triage-lead cite kết quả
 (citation đi theo lineage kết quả con như Spec 012).
+
+Spec 018: mục Google của danh mục có `org_oauth` + bearer; admin kết nối tài khoản của org qua luồng OAuth giả của
+server (account-link → trang đồng ý giả → callback) trước khi bật; token chỉ nằm phía server.
 """
 
 import json
+import urllib.parse
 import uuid
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -68,9 +73,20 @@ class DriveModel:
 
 @pytest.fixture
 def google_server():
-    server = load_google_server().start_in_thread()
+    server = load_google_server().start_in_thread(return_url="http://127.0.0.1:5999/connections")
     yield server
     server.stop()
+
+
+def connect_account(client, headers, user=ADMIN_B):
+    """Admin bấm Kết nối: cAI xin authorization URL, trình duyệt qua trang đồng ý giả → callback của server."""
+    started = client.post(f"/api/v1/connectors/{GOOGLE}/account-link", headers=headers(user))
+    if started.status_code != 200:
+        return started
+    url = started.json()["authorization_url"]
+    consent = httpx2.get(url)
+    allow = urllib.parse.urljoin(url, consent.text.split('href="')[1].split('"')[0].replace("&amp;", "&"))
+    return httpx2.get(allow)
 
 
 @pytest.fixture
@@ -175,6 +191,7 @@ def test_directory_listing_and_preview_are_admin_only(connectors, google_server)
 
 def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, engine, google_server):
     client, headers, _ = connectors
+    assert connect_account(client, headers).status_code == 303
     before = version(client, headers)
     denied = client.post(f"/api/v1/connectors/{GOOGLE}/enable", headers=headers(DESK_HEAD), json={
         "expected_template_version": before, "manifest_digest": "x", "tools": ["drive_search"]})
@@ -188,7 +205,7 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
     assert enabled.status_code == 200, enabled.text
     receipt = enabled.json()
     assert receipt == {"connector_id": GOOGLE, "template_version": before + 1, "enabled": True,
-                       "tool_ids": GOOGLE_TOOLS, "removed_from_agents": []}
+                       "tool_ids": GOOGLE_TOOLS, "removed_from_agents": [], "account_unlinked": None}
     replay = client.post(f"/api/v1/connectors/{GOOGLE}/enable", json=payload,
                          headers=headers(ADMIN_B) | {"Idempotency-Key": key})
     assert (replay.status_code, replay.json()) == (200, receipt)  # cùng key + payload
@@ -206,7 +223,9 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
     with engine.connect() as conn:
         stored = load_template(conn, ORG_B, before + 1)
     binding = next(t for t in stored.tools if t.tool_id == "drive_search")
-    assert binding.params == {"server_ref": f"directory:{GOOGLE}", "remote_tool": "drive_search", "risk_tier": "RX"}
+    # auth_ref của mục danh mục (bearer tới server, Spec 018) đi vào binding: chỉ tên biến, không giá trị.
+    assert binding.params == {"server_ref": f"directory:{GOOGLE}", "remote_tool": "drive_search", "risk_tier": "RX",
+                              "auth_ref": "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
     manifest = next(m for m in stored.tool_manifests if m.tool_id == "drive_search")
     assert manifest.server_origin == google_server.origin and len(manifest.input_schema_digest) == 64
     event = audits(engine, "connector.enabled")[-1]
@@ -222,6 +241,7 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
 
 def test_enable_rejects_changed_manifest_stale_version_and_unbindable(connectors):
     client, headers, _ = connectors
+    assert connect_account(client, headers).status_code == 303
     current = version(client, headers)
     stale = enable(client, headers, manifest_digest="sha256:" + "0" * 64)
     assert stale.status_code == 409 and "đã đổi" in stale.json()["message"]
@@ -249,6 +269,7 @@ def test_production_refuses_connector_routes(connectors, monkeypatch):
 
 def test_enable_attach_chat_cite_then_server_down(connectors, engine, google_server):
     client, headers, worker = connectors
+    assert connect_account(client, headers).status_code == 303
     assert enable(client, headers).status_code == 200
     # Chỉ connector.manage đưa tool vào org; người giám sát gắn tool cho agent qua editor hiện có.
     attached = attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=DESK_DEPUTY)
@@ -290,6 +311,7 @@ def test_enable_attach_chat_cite_then_server_down(connectors, engine, google_ser
 
 def test_disable_removes_bindings_and_tools_while_pinned_run_finishes(connectors, engine):
     client, headers, worker = connectors
+    assert connect_account(client, headers).status_code == 303
     assert enable(client, headers).status_code == 200
     assert attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=DESK_DEPUTY).status_code == 201
     chat(client, headers)  # request pin Template version còn drive_search
@@ -302,7 +324,8 @@ def test_disable_removes_bindings_and_tools_while_pinned_run_finishes(connectors
                            json={"expected_template_version": before})
     assert disabled.status_code == 200, disabled.text
     assert disabled.json() == {"connector_id": GOOGLE, "template_version": before + 1, "enabled": False,
-                               "tool_ids": GOOGLE_TOOLS, "removed_from_agents": [KB_RESEARCHER]}
+                               "tool_ids": GOOGLE_TOOLS, "removed_from_agents": [KB_RESEARCHER],
+                               "account_unlinked": True}
     assert audits(engine, "connector.disabled")[-1]["reason_code"] == f"template_version_{before + 1}"
     template = client.get("/api/v1/templates/current", headers=headers(DESK_HEAD)).json()
     assert not {t["tool_id"] for t in template["tools"]} & set(GOOGLE_TOOLS)
@@ -322,3 +345,125 @@ def test_disable_removes_bindings_and_tools_while_pinned_run_finishes(connectors
     desk = client.post("/api/v1/connectors/servicedesk/disable", headers=headers(ADMIN_B),
                        json={"expected_template_version": before + 1})
     assert desk.status_code == 200 and desk.json()["removed_from_agents"] == [KB_RESEARCHER]
+
+
+# --- Kết nối tài khoản của org bằng OAuth (Spec 018) ---
+
+
+def _all_audit_text(engine) -> str:
+    with engine.connect() as conn:
+        rows = conn.execute(select(audit_events).where(audit_events.c.org_id == ORG_B)).mappings().all()
+    return json.dumps([dict(row) for row in rows], default=str)
+
+
+def test_account_link_is_admin_only_and_enable_needs_connected_account(connectors, engine, google_server):
+    client, headers, _ = connectors
+    for user in (DESK_HEAD, OPS_LEAD, NO_ROLE_B):
+        assert client.post(f"/api/v1/connectors/{GOOGLE}/account-link", headers=headers(user)).status_code == 403
+    # Connector không khai org_oauth: không có luồng kết nối tài khoản.
+    desk = client.post("/api/v1/connectors/servicedesk/account-link", headers=headers(ADMIN_B))
+    assert desk.status_code == 422 and desk.json()["code"] == "connector_oauth_unsupported"
+    listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
+    assert item(listing, "servicedesk")["account"] is None
+    assert item(listing, GOOGLE)["account"] == {"status": "not_connected", "email": None, "error_code": None}
+    # Chưa kết nối tài khoản: xem trước được (chỉ tools/list), bật bị từ chối.
+    not_linked = enable(client, headers)
+    assert not_linked.status_code == 409 and not_linked.json()["code"] == "connector_account_not_connected"
+
+    # Kết nối: URL của server (state một lần) → đồng ý giả → server chuyển về trang Kết nối của cAI.
+    link = client.post(f"/api/v1/connectors/{GOOGLE}/account-link", headers=headers(ADMIN_B))
+    assert link.status_code == 200 and link.json()["authorization_url"].startswith(f"{google_server.origin}/oauth/")
+    back = connect_account(client, headers)
+    assert back.status_code == 303
+    assert back.headers["location"] == "http://127.0.0.1:5999/connections?connector=google-workspace&oauth=connected"
+    email = google_server.workspace.fake_client.email
+    listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
+    assert item(listing, GOOGLE)["account"] == {"status": "connected", "email": email, "error_code": None}
+    assert item(listing, GOOGLE)["enabled"] is False
+
+    enabled = enable(client, headers)
+    assert enabled.status_code == 200, enabled.text
+    (linked,) = audits(engine, "connector.account_linked")[-1:]
+    assert (linked["actor_id"], linked["resource_type"], linked["resource_id"], linked["reason_code"]) == (
+        ADMIN_B, "connector_account", email, GOOGLE)
+    # Token chỉ nằm phía server: không ở audit, không ở Template (DB cAI), không ở response.
+    refresh = google_server.accounts.store.get(ORG_B)["refresh_token"]
+    assert refresh not in _all_audit_text(engine)
+    assert refresh not in client.get("/api/v1/templates/current", headers=headers(DESK_HEAD)).text
+    assert refresh not in json.dumps(listing) and refresh not in enabled.text
+    with engine.connect() as conn:
+        stored = load_template(conn, ORG_B, enabled.json()["template_version"])
+    assert refresh not in stored.model_dump_json()
+
+
+def test_reauth_required_keeps_run_alive_and_page_asks_to_reconnect(connectors, engine, google_server):
+    client, headers, worker = connectors
+    assert connect_account(client, headers).status_code == 303
+    assert enable(client, headers).status_code == 200
+    assert attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=DESK_DEPUTY).status_code == 201
+    google_server.workspace.fake_client.expire_all()  # Google trả invalid_grant (hết 7 ngày / bị thu hồi)
+    chat(client, headers)
+    processed = run(client, headers, worker)
+    assert processed.status == "succeeded", processed
+    (row,) = [r for r in audits(engine, "tool_call") if r["run_id"] == child_of(client, headers, processed.run_id)]
+    assert (row["decision"], row["reason_code"]) == ("allow", "tool_error")
+    child_context = [c for c in DriveModel.contexts if c.agent_id == KB_RESEARCHER][-1]
+    (error,) = [result.error for result in child_context.tool_results if result.error]
+    assert error.code == "tool_error" and "google_reauth_required" in error.message
+    listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
+    account = item(listing, GOOGLE)["account"]
+    assert (account["status"], account["email"]) == ("reauth_required", google_server.workspace.fake_client.email)
+    assert item(listing, GOOGLE)["enabled"] is True
+    # Kết nối lại: cùng binding, tài khoản trở lại "đã kết nối".
+    google_server.workspace.fake_client.reset()
+    assert connect_account(client, headers).status_code == 303
+    assert item(client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json(), GOOGLE)["account"]["status"] == \
+        "connected"
+
+
+def test_disconnect_revokes_token_and_account_only_disconnect(connectors, engine, google_server):
+    client, headers, _ = connectors
+    assert connect_account(client, headers).status_code == 303
+    refresh = google_server.accounts.store.get(ORG_B)["refresh_token"]
+    before = version(client, headers)
+    # Tài khoản đã kết nối nhưng chưa bật tool: Ngắt kết nối chỉ ngắt tài khoản, không tạo version mới.
+    only_account = client.post(f"/api/v1/connectors/{GOOGLE}/disable", headers=headers(ADMIN_B),
+                               json={"expected_template_version": before})
+    assert only_account.status_code == 200, only_account.text
+    assert only_account.json() == {"connector_id": GOOGLE, "template_version": before, "enabled": False,
+                                   "tool_ids": [], "removed_from_agents": [], "account_unlinked": True}
+    assert google_server.workspace.fake_client.revoked == [refresh]
+    assert google_server.accounts.store.get(ORG_B) is None
+    assert version(client, headers) == before
+    (event,) = audits(engine, "connector.account_unlinked")[-1:]
+    assert (event["resource_id"], event["reason_code"]) == (google_server.workspace.fake_client.email, "revoked")
+
+    # Bật rồi ngắt: sai version → 409 và KHÔNG thu hồi; đúng version → gỡ binding + thu hồi + xóa token.
+    assert connect_account(client, headers).status_code == 303
+    assert enable(client, headers).status_code == 200
+    second = google_server.accounts.store.get(ORG_B)["refresh_token"]
+    stale = client.post(f"/api/v1/connectors/{GOOGLE}/disable", headers=headers(ADMIN_B),
+                        json={"expected_template_version": before})
+    assert stale.status_code == 409 and google_server.workspace.fake_client.revoked == [refresh]
+    done = client.post(f"/api/v1/connectors/{GOOGLE}/disable", headers=headers(ADMIN_B),
+                       json={"expected_template_version": before + 1})
+    assert done.status_code == 200 and done.json()["account_unlinked"] is True
+    assert google_server.workspace.fake_client.revoked == [refresh, second]
+    assert google_server.accounts.store.get(ORG_B) is None
+    listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
+    assert item(listing, GOOGLE)["enabled"] is False and item(listing, GOOGLE)["account"]["status"] == "not_connected"
+    assert refresh not in _all_audit_text(engine) and second not in _all_audit_text(engine)
+
+
+def test_disable_still_removes_bindings_when_server_is_down(connectors, google_server):
+    client, headers, _ = connectors
+    assert connect_account(client, headers).status_code == 303
+    assert enable(client, headers).status_code == 200
+    current = version(client, headers)
+    google_server.stop()
+    done = client.post(f"/api/v1/connectors/{GOOGLE}/disable", headers=headers(ADMIN_B),
+                       json={"expected_template_version": current})
+    assert done.status_code == 200, done.text
+    assert done.json()["account_unlinked"] is False and done.json()["tool_ids"] == GOOGLE_TOOLS
+    listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
+    assert item(listing, GOOGLE)["account"]["status"] == "unavailable"

@@ -1,22 +1,35 @@
-"""Trợ giúp test cho danh mục connector MCP (Spec 016 §2): ghi file danh mục tạm và trỏ env vào đó."""
+"""Trợ giúp test cho danh mục connector MCP (Spec 016 §2): ghi file danh mục tạm và trỏ env vào đó.
+
+MCP server Google (Spec 018) bắt buộc bearer token chia sẻ: test đặt `CAI_GOOGLE_MCP_SHARED_TOKEN` một giá trị tổng hợp
+(conftest) và mục `google-workspace` của danh mục khai `auth_ref` tới biến đó + `org_oauth: true` (`GOOGLE_ENTRY`).
+`link_fake_account` đi hết luồng OAuth giả qua HTTP (start → callback với state một lần) cho một org.
+"""
 
 import importlib.util
 import sys
+import urllib.parse
 from pathlib import Path
 
+import httpx2
 import yaml
 
 from integrations.mcp_directory import DIRECTORY_FILE_ENV
 
 GOOGLE_SERVER = Path(__file__).resolve().parents[2] / "tools" / "mcp_google" / "server.py"
 NAMES = {"servicedesk": "Bàn dịch vụ (fixture)", "google-workspace": "Google Drive và Sheets"}
+GOOGLE_TOKEN_ENV = "CAI_GOOGLE_MCP_SHARED_TOKEN"
+GOOGLE_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "org_oauth": True}
 
 
 def directory_yaml(urls: dict[str, str], **extra: dict) -> str:
-    """YAML danh mục: mỗi connector_id → URL; `extra[connector_id]` thêm field (auth_ref, risk_tier...)."""
+    """YAML danh mục: mỗi connector_id → URL; `extra[connector_id]` thêm field (auth_ref, risk_tier...).
+
+    Mục `google-workspace` mặc định có `GOOGLE_ENTRY` (bearer + org_oauth, Spec 018).
+    """
+    defaults = {"google-workspace": GOOGLE_ENTRY}
     return yaml.safe_dump({"connectors": [
         {"connector_id": key, "name": NAMES.get(key, key), "description": f"{key} (test)", "url": url,
-         **extra.get(key, {})}
+         **extra.get(key, defaults.get(key, {}))}
         for key, url in urls.items()]}, allow_unicode=True, sort_keys=False)
 
 
@@ -40,4 +53,14 @@ def load_google_server():
     return module
 
 
-__all__ = ["DIRECTORY_FILE_ENV", "directory_yaml", "load_google_server", "use_directory"]
+def link_fake_account(server, org_id: str, *, hint: str = "google-workspace") -> httpx2.Response:
+    """Luồng OAuth giả của server Google chế độ fake cho `org_id`: start (bearer) → callback. Trả response callback."""
+    headers = {"Authorization": f"Bearer {server.token}", "X-Cai-Org-Id": org_id}
+    started = httpx2.post(f"{server.origin}/admin/oauth/start", json={"return_hint": hint}, headers=headers)
+    assert started.status_code == 200, started.text
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(started.json()["authorization_url"]).query)["state"][0]
+    return httpx2.get(f"{server.origin}/oauth/callback", params={"state": state, "code": "fake-code-test"})
+
+
+__all__ = ["DIRECTORY_FILE_ENV", "GOOGLE_ENTRY", "GOOGLE_TOKEN_ENV", "directory_yaml", "link_fake_account",
+           "load_google_server", "use_directory"]

@@ -79,7 +79,9 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]
     assert {p["agent_id"] for p in data["parent_options"]} == {ORCH, ANALYST, READER}
-    for user in (DIRECTOR, REVIEWER, NO_ROLE, ADMIN):  # org-admin không có agent.create (Q9)
+    # org-admin mẫu có toàn quyền để kiểm thử, kể cả agent.create.
+    assert client.get("/api/v1/agents/creation-options", headers=headers(ADMIN)).status_code == 200
+    for user in (DIRECTOR, REVIEWER, NO_ROLE):
         denied = client.get("/api/v1/agents/creation-options", headers=headers(user))
         assert denied.status_code == 403, (user, denied.text)
         assert client.post("/api/v1/agents", json=body(data["template_version"]),

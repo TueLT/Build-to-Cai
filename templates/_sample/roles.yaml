@@ -36,10 +36,30 @@ roles:
 
   - role_id: org-admin
     title: Quản trị org
-    responsibilities: Theo dõi sức khỏe và hoạt động của platform trong org qua dashboard chỉ đọc
+    responsibilities: Quản trị platform trong org; tài khoản mẫu có toàn quyền để kiểm thử mọi màn hình và flow
     reports_to: null
-    # Chỉ xem metadata (Spec 013); không tự có quyền đọc nội dung hội thoại, output hay evidence.
-    # Bật/tắt connector trong danh mục của deployment (Spec 016); không tự được dùng tool.
+    # Tài khoản mẫu cho dev/test: cấp đủ quyền để xem và thử mọi màn hình. Template thật nên cấp hẹp hơn.
+    # Quyền đọc corpus sinh từ `readers` trong corpora.yaml; quyền dùng tool sinh từ agent.execute (Spec 016).
     permissions:
       - {action: admin.view, resource: org:org-sample}
       - {action: connector.manage, resource: org:org-sample}
+      - {action: agent.create, resource: org:org-sample}
+      - {action: agent.execute, resource: agent:sample-orchestrator}
+      - {action: agent.read, resource: agent:sample-orchestrator}
+      - {action: agent.configure, resource: agent:sample-orchestrator}
+      - {action: task.read, resource: agent:sample-orchestrator}
+      - {action: agent.execute, resource: agent:stock-analyst}
+      - {action: agent.read, resource: agent:stock-analyst}
+      - {action: agent.configure, resource: agent:stock-analyst}
+      - {action: task.read, resource: agent:stock-analyst}
+      - {action: agent.execute, resource: agent:policy-reader}
+      - {action: agent.read, resource: agent:policy-reader}
+      - {action: agent.configure, resource: agent:policy-reader}
+      - {action: task.read, resource: agent:policy-reader}
+      - {action: task.create, resource: role:area-director}
+      - {action: notification.create, resource: role:area-director}
+      - {action: task.create, resource: role:ops-manager}
+      - {action: notification.create, resource: role:ops-manager}
+      - {action: task.create, resource: role:reviewer}
+      - {action: notification.create, resource: role:reviewer}
+      - {action: source.read, resource: tool:read_metrics}

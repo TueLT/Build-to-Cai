@@ -77,12 +77,12 @@ class ConnectorProbe:
             hit = self._cache.get(key)
         if hit is not None and now - hit[0] < self._ttl:
             return replace(hit[1], cached=True)
-        result = self._probe(params)
+        result = self._probe(org_id, params)
         with self._lock:
             self._cache[key] = (now, result)
         return result
 
-    def _probe(self, params: McpParams) -> ProbeResult:
+    def _probe(self, org_id: str, params: McpParams) -> ProbeResult:
         started = time.monotonic()
         checked_at = datetime.now(UTC)
         origin: str | None = None
@@ -92,7 +92,7 @@ class ConnectorProbe:
                                latency_ms=int((time.monotonic() - started) * 1000), checked_at=checked_at)
 
         try:
-            target = resolve_server(params, environment=self._environment)
+            target = resolve_server(params, environment=self._environment, org_id=org_id)
         except McpCallError as error:
             return failed(error)
         origin = target.origin

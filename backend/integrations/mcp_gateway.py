@@ -12,7 +12,8 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
    `ToolDrift` (run dừng, không gọi).
 4. **Egress.** URL chỉ từ env hoặc danh mục connector của binding; allowlist (danh mục, Spec 016), HTTPS, chặn địa chỉ nội bộ, cùng origin, timeout,
    trần byte (`integrations.mcp_client`).
-5. **Credential.** `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header HTTP.
+5. **Credential.** `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header HTTP; org của Template đi trong header
+   `X-Cai-Org-Id` (Spec 018) để server dùng chung chọn tài khoản của org.
 6. **Kết quả.** Output là dữ liệu không tin cậy, cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`, thành evidence
    `source_id = mcp:<tool_id>:<call_id>` (provider `mcp`) để cite và xem qua source viewer.
 7. **Lỗi.** Timeout/không khả dụng/lỗi giao thức → `status="error"` có cấu trúc; run không chết.
@@ -36,7 +37,8 @@ from harness.runtime.types import (
     Evidence, SourceRef, ToolCallError, ToolCallOutcome, ToolCallResult, ToolOption,
 )
 from integrations.mcp_client import (
-    McpCallError, McpSettings, call_tool, check_egress, resolve_server, result_text, tool_annotations,
+    McpCallError, McpSettings, call_tool, check_egress, remote_error_code, resolve_server, result_text,
+    tool_annotations,
 )
 from template.connectors import McpParams
 from template.model import Template, ToolManifest
@@ -140,7 +142,7 @@ class McpToolGateway:
         # 4–5. Egress và credential (resolve trước drift vì drift cần kết nối server).
         params = McpParams.model_validate(self._bindings[tool_id].params)
         try:
-            target = resolve_server(params, environment=self._environment)
+            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id)
             if target.origin != manifest.server_origin:
                 audit("deny", "tool_drift")
                 raise ToolDrift(f"tool_drift: server của '{tool_id}' đổi origin so với manifest đã pin")
@@ -172,7 +174,9 @@ class McpToolGateway:
             return failed(error.code, error.message, decision="allow")
         # 6. Kết quả: dữ liệu không tin cậy, cắt theo trần, thành evidence cite được.
         if result.is_error:
-            return failed("tool_error", f"MCP server báo lỗi khi chạy '{manifest.remote_tool}'", decision="allow")
+            remote = remote_error_code(result)
+            detail = f" (mã {remote})" if remote else ""
+            return failed("tool_error", f"MCP server báo lỗi khi chạy '{manifest.remote_tool}'{detail}", decision="allow")
         return self._ok(tool_id, call_id, manifest, result, audit)
 
     def _ok(self, tool_id: str, call_id: str, manifest: ToolManifest, result: Any,

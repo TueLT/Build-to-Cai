@@ -2099,6 +2099,70 @@
         "title": "ConfigurationApplyReceipt",
         "type": "object"
       },
+      "ConnectorAccountLinkView": {
+        "additionalProperties": false,
+        "description": "Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).\n\nURL chứa `state` dùng một lần, hết hạn ngắn; server (không phải cAI) nhận token ở callback.",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "authorization_url"
+        ],
+        "title": "ConnectorAccountLinkView",
+        "type": "object"
+      },
+      "ConnectorAccountView": {
+        "additionalProperties": false,
+        "description": "Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "status": {
+            "enum": [
+              "not_connected",
+              "connected",
+              "reauth_required",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ConnectorAccountView",
+        "type": "object"
+      },
       "ConnectorDirectoryView": {
         "additionalProperties": false,
         "properties": {
@@ -2229,6 +2293,17 @@
         "additionalProperties": false,
         "description": "Kết quả bật/tắt: Template version mới đã đặt hiện hành.",
         "properties": {
+          "account_unlinked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Unlinked"
+          },
           "connector_id": {
             "minLength": 1,
             "title": "Connector Id",
@@ -2309,6 +2384,16 @@
         "additionalProperties": false,
         "description": "Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorAccountView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checked_at": {
             "anyOf": [
               {
@@ -7793,9 +7878,121 @@
         ]
       }
     },
+    "/api/v1/connectors/{connector_id}/account-link": {
+      "post": {
+        "description": "Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và\ntrả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.",
+        "operationId": "start_connector_account_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorAccountLinkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start Connector Account Link",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/api/v1/connectors/{connector_id}/disable": {
       "post": {
-        "description": "Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`.",
+        "description": "Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`; connector `org_oauth`\ncòn thu hồi + xóa token của org ở server (Spec 018 Q5).",
         "operationId": "disable_connector",
         "parameters": [
           {

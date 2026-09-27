@@ -21,7 +21,7 @@ from template.loader import load_template_dir, template_digest
 from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy
 from tests.mcp_support import use_directory
-from tests.unit.test_admin_dashboard import ORG, ORG_B, _evaluator
+from tests.unit.test_admin_dashboard import ORG, ORG_B, _evaluator, _only_admin_permissions
 from tests.unit.test_template_loader import PEOPLE, TEMPLATES, copy_sample, edit, errors
 
 # --- Danh mục ---
@@ -77,6 +77,19 @@ def test_local_directory_lists_fixture_and_google(monkeypatch):
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
         ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766")]
+    # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
+    google = directory.get("google-workspace")
+    assert (google.org_oauth, google.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
+    assert directory.get("servicedesk").org_oauth is False
+
+
+def test_org_oauth_entry_requires_auth_ref_and_org_header_is_sent(monkeypatch, tmp_path):
+    with pytest.raises(DirectoryError, match="org_oauth"):
+        parse_directory("connectors:\n  - {connector_id: g, name: G, url: 'http://127.0.0.1:1/mcp', org_oauth: true}\n")
+    use_directory(monkeypatch, tmp_path, {"google-workspace": "http://127.0.0.1:8766/mcp"})
+    params = McpParams(server_ref="directory:google-workspace", remote_tool="drive_search", risk_tier="RX")
+    assert resolve_server(params, environment="test", org_id="org-sample-b").headers == {"X-Cai-Org-Id": "org-sample-b"}
+    assert resolve_server(params, environment="test").headers == {}
 
 
 def test_tool_id_for_remote_names():
@@ -96,8 +109,9 @@ def test_connector_manage_is_effect_on_connector_resource():
     ("_sample", ORG, "user-sample-admin", ["user-sample-manager", "user-sample-director", "user-sample-no-role"]),
     ("_sample_b", ORG_B, "user-b-admin", ["user-b-desk-head", "user-b-ops-lead", "user-b-no-role"]),
 ])
-def test_only_org_admin_gets_connector_manage(name, org, admin, others):
-    evaluator = _evaluator(name)
+def test_only_org_admin_gets_connector_manage(tmp_path, name, org, admin, others):
+    # org-admin chỉ giữ connector.manage: kiểm quyền này không kéo theo quyền dùng tool.
+    evaluator = _evaluator(name, _only_admin_permissions(tmp_path, name, {"connector.manage"}))
 
     def manage(user, resource_org=org):
         context = ExecutionContext(context_id="ctx", org_id=org, initiator_user_id=user)
@@ -117,9 +131,14 @@ def test_only_org_admin_gets_connector_manage(name, org, admin, others):
 
 def test_connector_manage_only_on_own_org(tmp_path):
     directory = copy_sample(tmp_path, "_sample")
-    edit(directory / "roles.yaml", lambda d: d["roles"][3]["permissions"].append(
-        {"action": "connector.manage", "resource": "agent:sample-orchestrator"}))
-    assert "roles.yaml: roles[3].permissions[2].resource: action connector.manage không áp dụng cho resource agent:" in errors(directory)
+    added = []
+
+    def append(data):
+        added.append(len(data["roles"][3]["permissions"]))
+        data["roles"][3]["permissions"].append({"action": "connector.manage", "resource": "agent:sample-orchestrator"})
+    edit(directory / "roles.yaml", append)
+    assert (f"roles.yaml: roles[3].permissions[{added[0]}].resource: action connector.manage không áp dụng cho resource agent:"
+            in errors(directory))
 
 
 # --- Quyền dùng tool theo agent (Spec 016 §4) ---
@@ -170,8 +189,12 @@ def test_requester_tool_use_follows_agent_execute():
                if g.principal_id == "user-b-desk-head" and g.resource_id == "ticket_lookup"}
     assert {"agent_tool:kb-researcher", "agent_tool:desk-orchestrator", "agent_tool:triage-lead"} <= origins
     assert ("user-b-desk-head", Action.SOURCE_READ, "ticket_lookup") in grants
-    # Không có agent.execute trên agent nào có tool → không dùng được (người không role, ops-lead, admin).
-    for user in ("user-b-ops-lead", "user-b-no-role", "user-b-admin"):
+    # org-admin mẫu có agent.execute trên mọi agent → dùng được tool.
+    admin = _tool_decision(policy, ORG_B, "user-b-admin", "kb-researcher", Action.TOOL_EXECUTE, ResourceType.TOOL,
+                           "ticket_lookup")
+    assert admin.authorization is Authorization.ALLOW
+    # Không có agent.execute trên agent nào có tool → không dùng được (người không role, ops-lead).
+    for user in ("user-b-ops-lead", "user-b-no-role"):
         denied = _tool_decision(policy, ORG_B, user, "kb-researcher", Action.TOOL_EXECUTE, ResourceType.TOOL,
                                 "ticket_lookup")
         assert (denied.authorization, denied.reason_code) == (Authorization.DENY, ReasonCode.REQUESTER_DENIED)
