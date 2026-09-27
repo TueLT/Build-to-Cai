@@ -10,9 +10,12 @@ này bind tool MCP nên load/seed cần server truy cập được). MCP server 
 (`tools/mcp_google`, Spec 016, dữ liệu tổng hợp, không gọi Google) chạy cùng cách. URL đặt qua env như
 môi trường thật (`MCP_SERVICEDESK_URL`); allowlist là danh mục connector (`CAI_MCP_DIRECTORY_FILE`) ghi ra
 thư mục tạm của phiên với hai mục `servicedesk` và `google-workspace`. Server dừng khi phiên pytest kết thúc.
+Server Google bắt buộc bearer token chia sẻ (Spec 018): phiên test đặt `CAI_GOOGLE_MCP_SHARED_TOKEN` một giá trị
+ngẫu nhiên tổng hợp, mục danh mục khai `auth_ref` tới biến đó.
 """
 
 import os
+import secrets
 import shutil
 import sys
 import tempfile
@@ -27,7 +30,9 @@ sys.path.insert(0, str(REPO / "tools" / "mcp_fixture"))
 
 import servicedesk_server  # noqa: E402 — cần sys.path ở trên
 
-from tests.mcp_support import DIRECTORY_FILE_ENV, directory_yaml, load_google_server  # noqa: E402
+from tests.mcp_support import DIRECTORY_FILE_ENV, GOOGLE_TOKEN_ENV, directory_yaml, load_google_server  # noqa: E402
+
+os.environ[GOOGLE_TOKEN_ENV] = f"test-shared-{secrets.token_hex(8)}"
 
 mcp_google_server = load_google_server()
 start_google_server = mcp_google_server.start_in_thread

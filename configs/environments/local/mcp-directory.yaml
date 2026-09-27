@@ -1,6 +1,7 @@
 # Danh mục connector MCP của môi trường local (Spec 016 §2). Đường dẫn qua CAI_MCP_DIRECTORY_FILE.
 # Đây là allowlist MCP server của deployment và là danh sách trang "Kết nối" cho admin org bật/tắt.
 # URL không phải secret; credential (nếu server cần) chỉ khai bằng `auth_ref: env:NAME`.
+# `org_oauth: true` (Spec 018): server có luồng kết nối tài khoản của org (OAuth), bắt buộc có `auth_ref`.
 # Môi trường thật dùng file riêng ngoài git, chỉ HTTPS.
 connectors:
   - connector_id: servicedesk
@@ -12,7 +13,10 @@ connectors:
   - connector_id: google-workspace
     name: Google Drive và Sheets
     description: >-
-      Đọc Google Docs, Sheets và file văn bản được share cho service account của org (chỉ đọc; tools/mcp_google,
-      `npm run mcp:google`). Service account thấy gì thì mọi người dùng agent có tool này thấy nấy.
+      Đọc Google Docs, Sheets và file văn bản mà tài khoản Google của org xem được (chỉ đọc; tools/mcp_google,
+      `npm run mcp:google`). Tài khoản đó thấy gì thì mọi người dùng agent có tool này thấy nấy.
     url: http://127.0.0.1:8766/mcp
+    # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    org_oauth: true
     risk_tier: RX

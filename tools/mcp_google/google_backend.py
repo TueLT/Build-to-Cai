@@ -1,9 +1,10 @@
-"""Nguồn dữ liệu của MCP server Google (Spec 016 §1): Google API thật (service account) hoặc fake tổng hợp.
+"""Nguồn dữ liệu của MCP server Google (Spec 016 §1, Spec 018): Google API thật hoặc fake tổng hợp.
 
 Hai backend cùng giao diện, trả dict thuần để `server.py` đóng gói thành kết quả tool:
 
-- `GoogleApiBackend`: service account (JWT RS256 → access token, scope chỉ đọc `drive.readonly` +
-  `spreadsheets.readonly`), gọi Drive v3 / Sheets v4 bằng `urllib` (stdlib, như `backend/integrations/google_*`).
+- `GoogleApiBackend`: gọi Drive v3 / Sheets v4 bằng `urllib` (stdlib, như `backend/integrations/google_*`) với
+  access token từ một nguồn có `.get()`: OAuth của org (`oauth.OrgAccessToken`, Spec 018, mặc định) hoặc service
+  account (`ServiceAccountToken`: JWT RS256 → access token). Scope chỉ đọc `drive.readonly` + `spreadsheets.readonly`.
   Ký JWT dùng `pyjwt[crypto]` có sẵn trong môi trường backend qua dependency của MCP SDK (không thêm
   dependency mới). Key đọc từ file ngoài repo (`CAI_GOOGLE_SA_KEY_FILE`); token chỉ nằm trong bộ nhớ process,
   không log, không vào kết quả hay lỗi.
@@ -59,14 +60,14 @@ def check_file_id(value: str) -> str:
     return value
 
 
-def _default_opener(request: urllib.request.Request, timeout: float) -> Any:
+def default_opener(request: urllib.request.Request, timeout: float) -> Any:
     return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 — URL cố định của Google
 
 
 class ServiceAccountToken:
     """Access token của service account; làm mới trước khi hết hạn."""
 
-    def __init__(self, key: dict[str, Any], *, opener: Opener = _default_opener,
+    def __init__(self, key: dict[str, Any], *, opener: Opener = default_opener,
                  clock: Callable[[], float] = time.time) -> None:
         missing = [name for name in ("client_email", "private_key", "token_uri") if not key.get(name)]
         if missing or key.get("type") != "service_account":
@@ -123,9 +124,9 @@ class ServiceAccountToken:
 
 
 class GoogleApiBackend:
-    """Drive v3 + Sheets v4 chỉ đọc qua service account."""
+    """Drive v3 + Sheets v4 chỉ đọc; `token.get()` trả access token (service account hoặc OAuth của org)."""
 
-    def __init__(self, token: ServiceAccountToken, *, opener: Opener = _default_opener) -> None:
+    def __init__(self, token: Any, *, opener: Opener = default_opener) -> None:
         self._token = token
         self._opener = opener
 
@@ -136,7 +137,7 @@ class GoogleApiBackend:
                 return response.read(max_bytes + 1) if max_bytes is not None else response.read()
         except urllib.error.HTTPError as error:
             if error.code in (403, 404):
-                raise BackendError("not_found", "không tìm thấy file, hoặc file chưa được share cho service account") from None
+                raise BackendError("not_found", "không tìm thấy file, hoặc tài khoản Google đã kết nối không có quyền xem file") from None
             raise BackendError("google_error", f"Google API trả HTTP {error.code}") from None
         except (urllib.error.URLError, OSError):
             raise BackendError("google_error", "không gọi được Google API") from None
@@ -233,7 +234,7 @@ class FakeBackend:
     def _item(self, file_id: str) -> dict[str, Any]:
         item = self._files.get(file_id)
         if item is None:
-            raise BackendError("not_found", "không tìm thấy file, hoặc file chưa được share cho service account")
+            raise BackendError("not_found", "không tìm thấy file, hoặc tài khoản Google đã kết nối không có quyền xem file")
         return item
 
     @staticmethod

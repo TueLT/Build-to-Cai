@@ -4,6 +4,9 @@
 //    CAI_E2E_MCP_PORT (mặc định 8765): `_sample_b` bind tool MCP nên seed và run cần server này. Chạy MCP
 //    server Google ở chế độ fake (tools/mcp_google, Spec 016, dữ liệu tổng hợp, không gọi Google) ở cổng
 //    CAI_E2E_GOOGLE_PORT (mặc định 8766). Danh mục connector của E2E ghi ra .local/e2e/mcp-directory.yaml.
+//    Server Google bắt buộc bearer token chia sẻ (Spec 018): mỗi lần chạy sinh một token ngẫu nhiên đặt vào
+//    CAI_GOOGLE_MCP_SHARED_TOKEN của server và API/worker; luồng OAuth giả đưa trình duyệt về trang Kết nối
+//    của web E2E (CAI_GOOGLE_MCP_RETURN_URL theo CAI_E2E_WEB_PORT).
 // 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed `_sample`,
 //    `_sample_b` (tools/e2e/prepare_db.py).
 // 2. Chạy API (uvicorn, cổng CAI_E2E_API_PORT, mặc định 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
@@ -14,6 +17,7 @@
 //
 // Thông số vận hành lấy giá trị khởi điểm từ .env.example (T08), rồi ghi đè phần riêng của E2E.
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -28,6 +32,7 @@ const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
 const googlePort = process.env.CAI_E2E_GOOGLE_PORT ?? '8766';
 const googleOrigin = `http://127.0.0.1:${googlePort}`;
+const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 
 function envExample() {
   const values = {};
@@ -54,6 +59,9 @@ const env = {
   // connector của E2E (Spec 016, ghi bên dưới).
   MCP_SERVICEDESK_URL: `${mcpOrigin}/mcp`,
   CAI_GOOGLE_MCP_FAKE: '1',
+  CAI_GOOGLE_MCP_AUTH: 'fake',
+  CAI_GOOGLE_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
+  CAI_GOOGLE_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
@@ -61,6 +69,9 @@ delete env.OPENAI_API_KEY;
 delete env.VIRTUAL_ENV;
 delete env.CAI_MCP_ALLOWED_SERVERS;
 delete env.CAI_GOOGLE_SA_KEY_FILE;
+delete env.CAI_GOOGLE_MCP_CLIENT_ID;
+delete env.CAI_GOOGLE_MCP_CLIENT_SECRET;
+delete env.CAI_GOOGLE_MCP_STORE_KEY;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
@@ -78,9 +89,11 @@ writeFileSync(directoryPath, [
   '    risk_tier: R',
   '  - connector_id: google-workspace',
   '    name: Google Drive và Sheets',
-  '    description: MCP server Google chế độ fake (E2E, dữ liệu tổng hợp, không gọi Google).',
+  '    description: MCP server Google chế độ fake (E2E, dữ liệu tổng hợp, OAuth giả, không gọi Google).',
   `    url: ${googleOrigin}/mcp`,
   '    risk_tier: RX',
+  '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;

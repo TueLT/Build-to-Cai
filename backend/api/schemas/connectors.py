@@ -11,6 +11,8 @@ from api.schemas.common import CommandModel, ContractModel, OpaqueId, UtcDatetim
 
 Reachability = Literal["reachable", "unreachable", "blocked", "misconfigured"]
 RiskTier = Literal["R", "RX"]
+# Trạng thái tài khoản của org ở server có luồng OAuth (Spec 018); `unavailable` = không hỏi được server.
+AccountState = Literal["not_connected", "connected", "reauth_required", "unavailable"]
 # Lý do một tool của server không bind được (mã ổn định để FE dịch).
 UnbindableReason = Literal["destructive_hint", "unsupported_schema", "tool_id_invalid", "tool_id_conflict"]
 
@@ -19,6 +21,14 @@ class ConnectorToolView(ContractModel):
     tool_id: OpaqueId
     remote_tool: str | None = None
     bound_agents: list[OpaqueId]
+
+
+class ConnectorAccountView(ContractModel):
+    """Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token."""
+
+    status: AccountState
+    email: str | None = None
+    error_code: str | None = None
 
 
 class ConnectorView(ContractModel):
@@ -35,6 +45,8 @@ class ConnectorView(ContractModel):
     error_code: str | None = None
     latency_ms: int | None = None
     checked_at: UtcDatetime | None = None
+    # Chỉ có với mục danh mục `org_oauth: true` (Spec 018); None = connector không có luồng kết nối tài khoản.
+    account: ConnectorAccountView | None = None
 
 
 class ConnectorDirectoryView(ContractModel):
@@ -84,3 +96,15 @@ class ConnectorReceipt(ContractModel):
     tool_ids: list[OpaqueId]
     # Tắt: agent bị gỡ tool của connector trong cùng version.
     removed_from_agents: list[OpaqueId]
+    # Tắt connector `org_oauth` (Spec 018): server đã thu hồi + xóa token của org chưa; None = không áp dụng.
+    account_unlinked: bool | None = None
+
+
+class ConnectorAccountLinkView(ContractModel):
+    """Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).
+
+    URL chứa `state` dùng một lần, hết hạn ngắn; server (không phải cAI) nhận token ở callback.
+    """
+
+    connector_id: OpaqueId
+    authorization_url: str

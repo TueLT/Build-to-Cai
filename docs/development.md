@@ -46,7 +46,7 @@ Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước kh
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 
 ```shell
-npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi shell có CAI_GOOGLE_SA_KEY_FILE hoặc CAI_GOOGLE_MCP_FAKE=1) + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ)
+npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ)
 # hoặc chạy từng tiến trình trong terminal riêng:
 npm run dev:api      # FastAPI, http://127.0.0.1:8000 (Swagger /docs)
 npm run dev:worker   # worker: queue, run, routine scheduler, outbox dispatcher
@@ -76,18 +76,18 @@ npm run mcp:fixture    # = uv run --directory backend python ../tools/mcp_fixtur
 
 Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước). Biến liên quan trong `.env.example`: `CAI_MCP_DIRECTORY_FILE` (danh mục connector = allowlist origin; không đặt = không server nào; thay `CAI_MCP_ALLOWED_SERVERS` cũ), `MCP_SERVICEDESK_URL` (URL mà `_sample_b` tham chiếu bằng `env:`), `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS`. `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
 
-## MCP server Google Drive/Sheets và trang Kết nối (Spec 016)
+## MCP server Google Drive/Sheets và trang Kết nối (Spec 016, Spec 018)
 
-`tools/mcp_google/server.py`: MCP server chỉ đọc (`drive_search`, `drive_read`, `sheets_read`), Streamable HTTP, chỉ loopback, cổng 8766.
+`tools/mcp_google/server.py`: MCP server chỉ đọc (`drive_search`, `drive_read`, `sheets_read`), Streamable HTTP, chỉ loopback, cổng 8766. Mọi request phải có bearer token chia sẻ `CAI_GOOGLE_MCP_SHARED_TOKEN` (cùng giá trị ở `.env` của cAI, danh mục local khai `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN`); cAI gửi org trong header `X-Cai-Org-Id`.
 
 ```shell
-npm run mcp:google -- --fake   # dữ liệu tổng hợp tools/mcp_google/fixtures/drive.json, không gọi Google
-npm run mcp:google             # Google thật: cần CAI_GOOGLE_SA_KEY_FILE (key service account ngoài repo) trong shell
+npm run mcp:google -- --fake   # dữ liệu tổng hợp + OAuth giả (trang "đồng ý" của chính server), không gọi Google
+npm run mcp:google             # mặc định OAuth của org: cần OAuth client + khóa mã hóa (xem guide); hoặc service account nếu chỉ đặt CAI_GOOGLE_SA_KEY_FILE
 ```
 
-Biến của server (`CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE`) đặt trong shell chạy server; script không đọc `.env` để key không đi qua cAI. Tạo service account, bật API, share folder: [google-drive-mcp-setup](guides/google-drive-mcp-setup.md).
+Biến của server (`CAI_GOOGLE_MCP_AUTH`, `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`, `CAI_GOOGLE_MCP_STORE_KEY`, `CAI_GOOGLE_MCP_REDIRECT_URI`, `CAI_GOOGLE_MCP_RETURN_URL`, `CAI_GOOGLE_MCP_STORE_FILE`, `CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE`) đặt trong shell hoặc file env riêng của server `.local/mcp_google/server.env` (gitignored, server tự đọc); server không đọc `.env` của cAI để client secret/khóa không đi qua cAI. `npm run dev:all` lấy token chia sẻ từ shell, file đó hoặc `.env`. Tạo OAuth client (External, Testing): [google-drive-mcp-setup](guides/google-drive-mcp-setup.md).
 
-Bật connector: đăng nhập `user-b-admin` hoặc `user-sample-admin` (`org-admin`, có `connector.manage`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Tác tử**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống; E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766).
+Kết nối: đăng nhập `user-b-admin` hoặc `user-sample-admin` (`org-admin`, có `connector.manage`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập** → màn đăng nhập Google (chế độ fake: trang "Cho phép" của server) → quay về trang Kết nối, "Đã kết nối với <email>" → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Tác tử**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống (token chia sẻ ngẫu nhiên của phiên test); E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766), token ngẫu nhiên mỗi lần chạy, trang trả về theo `CAI_E2E_WEB_PORT`.
 
 ## API và nhận diện tạm
 
@@ -137,12 +137,12 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `CAI_MODEL_PROVIDER` / `CAI_MODEL_SCRIPT` | `scripted` / `tests/e2e/model-scripts` |
 | `CAI_WORKER_POLL_SECONDS` | `0.2` (`CAI_E2E_WORKER_POLL_SECONDS` để đổi) |
 | `MCP_SERVICEDESK_URL` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` |
-| `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_FAKE=1`) |
+| `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_AUTH=fake` với OAuth giả, `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN` + `org_oauth: true`; token ngẫu nhiên mỗi lần chạy) |
 | Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
 **Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 
-Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `agent-lifecycle.spec.ts` (Spec 014: ops-manager tạo agent → chat → tắt → chat bị từ chối `agent_disabled`), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier), `connections.spec.ts` (Spec 016: org-admin bật connector Google (fake) ở trang Kết nối → người giám sát gắn `drive_search` cho kb-researcher → chat → kết luận cite kết quả tool → ngắt kết nối). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
+Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `agent-lifecycle.spec.ts` (Spec 014: ops-manager tạo agent → chat → tắt → chat bị từ chối `agent_disabled`), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier), `connections.spec.ts` (Spec 016 + 018: org-admin kết nối Google qua OAuth giả của server fake → quay về trang Kết nối "đã kết nối với <email>" → bật tool → người giám sát gắn `drive_search` cho kb-researcher → chat → kết luận cite kết quả tool → ngắt kết nối, thu hồi tài khoản). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'

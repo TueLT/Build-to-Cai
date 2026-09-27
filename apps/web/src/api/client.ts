@@ -450,6 +450,11 @@ export type ConnectorReceipt = Schemas['ConnectorReceipt'];
 export const listConnectors = (options: CallOptions) => request<ConnectorDirectoryView>('/connectors', options);
 export const previewConnectorTools = (id: string, options: CallOptions) =>
   request<ConnectorPreviewView>(`/connectors/${encodeURIComponent(id)}/tools`, options);
+export type ConnectorAccountView = Schemas['ConnectorAccountView'];
+export type ConnectorAccountLinkView = Schemas['ConnectorAccountLinkView'];
+/** Spec 018: server tạo phiên đăng nhập tài khoản của org, trả authorization URL (state một lần, PKCE). */
+export const startConnectorAccountLink = (id: string, options: CallOptions) =>
+  request<ConnectorAccountLinkView>(`/connectors/${encodeURIComponent(id)}/account-link`, { ...options, method: 'POST' });
 export const enableConnector = (id: string, body: Schemas['EnableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>

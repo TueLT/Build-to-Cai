@@ -1,7 +1,8 @@
 """Route trang "Kết nối" `/api/v1/connectors` (Spec 016 §3).
 
 Mọi route cần `connector.manage` trên org của người gọi (qua `PlatformServices.authorize`, có audit) và chỉ
-chạy ở `local`/`test`/`demo`. Chỉ bật được server có trong danh mục connector của deployment.
+chạy ở `local`/`test`/`demo`. Chỉ bật được server có trong danh mục connector của deployment. Mục `org_oauth` có
+thêm bước kết nối tài khoản của org (Spec 018).
 """
 
 from typing import Annotated, Any
@@ -12,6 +13,7 @@ from api.deps import get_services
 from api.dev_identity import verified_user_id
 from api.schemas.common import ErrorBody
 from api.schemas.connectors import (
+    ConnectorAccountLinkView,
     ConnectorDirectoryView,
     ConnectorPreviewView,
     ConnectorReceipt,
@@ -43,6 +45,13 @@ def preview_connector_tools(connector_id: ConnectorId, caller: Caller, services:
     return ConnectorPreviewView.model_validate(ConnectorServices(services).preview(caller, connector_id))
 
 
+@router.post("/{connector_id}/account-link", response_model=ConnectorAccountLinkView, responses=ERRORS)
+def start_connector_account_link(connector_id: ConnectorId, caller: Caller, services: Services) -> ConnectorAccountLinkView:
+    """Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
+    trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối."""
+    return ConnectorAccountLinkView.model_validate(ConnectorServices(services).link(caller, connector_id))
+
+
 @router.post("/{connector_id}/enable", response_model=ConnectorReceipt, responses=ERRORS)
 def enable_connector(connector_id: ConnectorId, body: EnableConnectorCommand, idempotency_key: IdempotencyKey,
                      caller: Caller, services: Services) -> ConnectorReceipt:
@@ -54,6 +63,7 @@ def enable_connector(connector_id: ConnectorId, body: EnableConnectorCommand, id
 @router.post("/{connector_id}/disable", response_model=ConnectorReceipt, responses=ERRORS)
 def disable_connector(connector_id: ConnectorId, body: DisableConnectorCommand, idempotency_key: IdempotencyKey,
                       caller: Caller, services: Services) -> ConnectorReceipt:
-    """Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`."""
+    """Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`; connector `org_oauth`
+    còn thu hồi + xóa token của org ở server (Spec 018 Q5)."""
     return ConnectorReceipt.model_validate(
         ConnectorServices(services).disable(caller, connector_id, body, idempotency_key))

@@ -1,0 +1,429 @@
+"""Kết nối Google bằng OAuth của org (Spec 018): phiên đăng nhập, lưu refresh token, làm mới, thu hồi.
+
+Mỗi org (`org_id` do cAI gửi trong header) kết nối **một** tài khoản Google; refresh token chỉ nằm phía server
+này (file mã hóa ngoài git, `EncryptedFileTokenStore`), không bao giờ đi qua cAI, không vào log hay lỗi.
+
+- `LoginSessions`: `state` ngẫu nhiên dùng một lần, hết hạn sau `STATE_TTL_SECONDS`, kèm PKCE verifier.
+- `GoogleOAuthClient`: authorization URL, đổi code lấy token (PKCE), làm mới access token, thu hồi token. Gọi
+  endpoint Google bằng `urllib` qua `opener` (test truyền HTTP giả).
+- `FakeOAuthClient`: luồng OAuth giả cho test/E2E, không gọi Google; "màn đồng ý" là trang của chính server.
+- `OrgAccounts`: ghép ba phần trên; `access_token(org_id)` làm mới từ refresh token, Google trả `invalid_grant`
+  (hết 7 ngày ở chế độ Testing, bị thu hồi) → xóa refresh token của org, đánh dấu `reauth_required`, lỗi có cấu
+  trúc `google_reauth_required`. Org chưa kết nối → `google_not_connected`.
+"""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol
+
+from google_backend import HTTP_TIMEOUT_SECONDS, SCOPES, BackendError, Opener, default_opener
+
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+OAUTH_SCOPES = ("openid", "email", *SCOPES)
+# `org_id` của cAI (Slug của Template) và gợi ý trang trả về (connector_id của danh mục).
+ORG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+RETURN_HINT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+# Hằng số (đề xuất khởi điểm): phiên đăng nhập ngắn, số phiên chờ tối đa để không phình bộ nhớ.
+STATE_TTL_SECONDS = 600
+MAX_PENDING_STATES = 200
+TOKEN_SKEW_SECONDS = 120
+FAKE_ACCOUNT_EMAIL = "tac-tu-demo@example.test"
+
+STATUS_CONNECTED = "connected"
+STATUS_REAUTH = "reauth_required"
+STATUS_NOT_CONNECTED = "not_connected"
+
+
+class InvalidGrant(Exception):
+    """Google từ chối refresh token (hết hạn, bị thu hồi); không mang giá trị token."""
+
+
+class OAuthError(Exception):
+    """Lỗi luồng đăng nhập; `code` ổn định để trả về trang Kết nối (không chứa token)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def check_org_id(value: str | None) -> str:
+    if value is None or not ORG_ID_RE.match(value):
+        raise BackendError("google_not_connected", "thiếu hoặc sai org_id trong header của cAI")
+    return value
+
+
+# --- Lưu token ---
+
+
+class TokenStore(Protocol):
+    def get(self, org_id: str) -> dict[str, Any] | None: ...
+
+    def put(self, org_id: str, record: dict[str, Any]) -> None: ...
+
+    def delete(self, org_id: str) -> None: ...
+
+
+class MemoryTokenStore:
+    """Token trong bộ nhớ process (chế độ fake, test)."""
+
+    def __init__(self) -> None:
+        self._data: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, org_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            record = self._data.get(org_id)
+            return dict(record) if record is not None else None
+
+    def put(self, org_id: str, record: dict[str, Any]) -> None:
+        with self._lock:
+            self._data[org_id] = dict(record)
+
+    def delete(self, org_id: str) -> None:
+        with self._lock:
+            self._data.pop(org_id, None)
+
+
+class EncryptedFileTokenStore:
+    """Token theo org trong một file mã hóa Fernet (AES-128-CBC + HMAC-SHA256, `cryptography`).
+
+    Khóa (`Fernet.generate_key()`) đọc từ env của server; sai khóa hoặc file hỏng → lỗi khi khởi động, không in
+    nội dung. Ghi nguyên tử (file tạm rồi `os.replace`).
+    """
+
+    def __init__(self, path: Path, key: str) -> None:
+        from cryptography.fernet import Fernet, InvalidToken
+
+        try:
+            self._fernet = Fernet(key.encode("ascii"))
+        except (ValueError, UnicodeEncodeError):
+            raise OAuthError("store_key_invalid") from None
+        self._invalid = InvalidToken
+        self._path = path
+        self._lock = threading.Lock()
+        self._data = self._load()
+
+    def _load(self) -> dict[str, dict[str, Any]]:
+        if not self._path.exists():
+            return {}
+        try:
+            return json.loads(self._fernet.decrypt(self._path.read_bytes()).decode("utf-8"))
+        except (self._invalid, ValueError, OSError):
+            raise OAuthError("store_unreadable") from None
+
+    def _save(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._path.with_suffix(self._path.suffix + ".tmp")
+        temporary.write_bytes(self._fernet.encrypt(json.dumps(self._data, sort_keys=True).encode("utf-8")))
+        os.replace(temporary, self._path)
+
+    def get(self, org_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            record = self._data.get(org_id)
+            return dict(record) if record is not None else None
+
+    def put(self, org_id: str, record: dict[str, Any]) -> None:
+        with self._lock:
+            self._data[org_id] = dict(record)
+            self._save()
+
+    def delete(self, org_id: str) -> None:
+        with self._lock:
+            if self._data.pop(org_id, None) is not None:
+                self._save()
+
+
+# --- Phiên đăng nhập (state + PKCE) ---
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def pkce_challenge(verifier: str) -> str:
+    return _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+
+
+class LoginSessions:
+    """`state` → (org, PKCE verifier, gợi ý trang trả về); dùng một lần, hết hạn ngắn."""
+
+    def __init__(self, *, ttl_seconds: float = STATE_TTL_SECONDS, clock: Callable[[], float] = time.monotonic) -> None:
+        self._ttl = ttl_seconds
+        self._clock = clock
+        self._pending: dict[str, tuple[float, str, str, str | None]] = {}
+        self._lock = threading.Lock()
+
+    def create(self, org_id: str, return_hint: str | None) -> tuple[str, str]:
+        state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+        now = self._clock()
+        with self._lock:
+            self._pending = {key: value for key, value in self._pending.items() if value[0] > now}
+            if len(self._pending) >= MAX_PENDING_STATES:
+                raise OAuthError("too_many_pending_logins")
+            self._pending[state] = (now + self._ttl, org_id, verifier, return_hint)
+        return state, verifier
+
+    def peek(self, state: str) -> tuple[str, str | None] | None:
+        """(org, gợi ý) của state còn hiệu lực, không tiêu thụ (trang đồng ý giả)."""
+        with self._lock:
+            entry = self._pending.get(state)
+        if entry is None or entry[0] <= self._clock():
+            return None
+        return entry[1], entry[3]
+
+    def consume(self, state: str) -> tuple[str, str, str | None] | None:
+        """(org, verifier, gợi ý) và xóa state; None nếu không có, đã dùng hoặc hết hạn."""
+        with self._lock:
+            entry = self._pending.pop(state, None)
+        if entry is None or entry[0] <= self._clock():
+            return None
+        return entry[1], entry[2], entry[3]
+
+
+# --- Client OAuth ---
+
+
+class OAuthClient(Protocol):
+    def authorization_url(self, state: str, challenge: str) -> str: ...
+
+    def exchange(self, code: str, verifier: str) -> tuple[str, str]: ...
+
+    def refresh(self, refresh_token: str) -> tuple[str, float]: ...
+
+    def revoke(self, token: str) -> bool: ...
+
+
+def _post_form(opener: Opener, url: str, fields: dict[str, str]) -> dict[str, Any]:
+    body = urllib.parse.urlencode(fields).encode("utf-8")
+    request = urllib.request.Request(url, data=body, method="POST",
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+    with opener(request, HTTP_TIMEOUT_SECONDS) as response:
+        raw = response.read()
+    return json.loads(raw.decode("utf-8")) if raw else {}
+
+
+def _error_code(error: urllib.error.HTTPError) -> str:
+    try:
+        return str(json.loads(error.read().decode("utf-8")).get("error", ""))
+    except (ValueError, OSError, AttributeError):
+        return ""
+
+
+def id_token_email(id_token: str) -> str | None:
+    """Email trong payload của id_token nhận **trực tiếp** từ token endpoint của Google qua TLS (OIDC Core §3.1.3.7
+    cho phép dựa vào TLS thay vì kiểm chữ ký trong trường hợp này)."""
+    try:
+        payload = id_token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError):
+        return None
+    email = claims.get("email")
+    return str(email) if isinstance(email, str) and "@" in email else None
+
+
+class GoogleOAuthClient:
+    """OAuth 2.0 cho web server app của Google (authorization code + PKCE, `access_type=offline`)."""
+
+    def __init__(self, client_id: str, client_secret: str, redirect_uri: str, *, opener: Opener = default_opener) -> None:
+        self._client_id = client_id
+        self._client_secret = client_secret
+        self._redirect_uri = redirect_uri
+        self._opener = opener
+
+    def authorization_url(self, state: str, challenge: str) -> str:
+        params = {"client_id": self._client_id, "redirect_uri": self._redirect_uri, "response_type": "code",
+                  "scope": " ".join(OAUTH_SCOPES), "state": state, "code_challenge": challenge,
+                  "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"}
+        return f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
+
+    def exchange(self, code: str, verifier: str) -> tuple[str, str]:
+        try:
+            payload = _post_form(self._opener, TOKEN_URL, {
+                "grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+                "client_id": self._client_id, "client_secret": self._client_secret, "redirect_uri": self._redirect_uri})
+        except urllib.error.HTTPError:
+            raise OAuthError("token_exchange_failed") from None
+        except (urllib.error.URLError, OSError, ValueError):
+            raise OAuthError("google_unreachable") from None
+        granted = set(str(payload.get("scope", "")).split())
+        if not set(SCOPES) <= granted:
+            # Màn đồng ý của Google cho bỏ chọn từng quyền: thiếu quyền đọc Drive/Sheets thì không lưu gì.
+            refresh = payload.get("refresh_token") or payload.get("access_token")
+            if refresh:
+                self.revoke(str(refresh))
+            raise OAuthError("insufficient_scope")
+        refresh_token = payload.get("refresh_token")
+        email = id_token_email(str(payload.get("id_token", "")))
+        if not refresh_token:
+            raise OAuthError("no_refresh_token")
+        if email is None:
+            self.revoke(str(refresh_token))
+            raise OAuthError("no_email")
+        return str(refresh_token), email
+
+    def refresh(self, refresh_token: str) -> tuple[str, float]:
+        try:
+            payload = _post_form(self._opener, TOKEN_URL, {
+                "grant_type": "refresh_token", "refresh_token": refresh_token,
+                "client_id": self._client_id, "client_secret": self._client_secret})
+        except urllib.error.HTTPError as error:
+            if _error_code(error) == "invalid_grant":
+                raise InvalidGrant() from None
+            raise BackendError("google_error", f"Google từ chối làm mới token (HTTP {error.code})") from None
+        except (urllib.error.URLError, OSError, ValueError):
+            raise BackendError("google_error", "không gọi được Google token endpoint") from None
+        token = payload.get("access_token")
+        if not token:
+            raise BackendError("google_error", "Google không trả access_token")
+        return str(token), float(payload.get("expires_in", 3600))
+
+    def revoke(self, token: str) -> bool:
+        try:
+            _post_form(self._opener, REVOKE_URL, {"token": token})
+        except (urllib.error.URLError, OSError, ValueError):
+            return False
+        return True
+
+
+class FakeOAuthClient:
+    """Luồng OAuth giả (không gọi Google): màn đồng ý là `/oauth/fake-consent` của chính server.
+
+    `expire(...)`/`expire_all()` giả lập Google trả `invalid_grant`; `revoked` ghi các lần thu hồi để test kiểm.
+    """
+
+    def __init__(self, public_origin: str, *, email: str = FAKE_ACCOUNT_EMAIL) -> None:
+        self.public_origin = public_origin.rstrip("/")
+        self.email = email
+        self.revoked: list[str] = []
+        self._expired: set[str] = set()
+        self._expire_all = False
+        self._lock = threading.Lock()
+
+    def authorization_url(self, state: str, challenge: str) -> str:
+        return f"{self.public_origin}/oauth/fake-consent?{urllib.parse.urlencode({'state': state})}"
+
+    def exchange(self, code: str, verifier: str) -> tuple[str, str]:
+        if not code.startswith("fake-code-"):
+            raise OAuthError("token_exchange_failed")
+        return f"fake-refresh-{secrets.token_hex(8)}", self.email
+
+    def refresh(self, refresh_token: str) -> tuple[str, float]:
+        with self._lock:
+            if self._expire_all or refresh_token in self._expired or refresh_token in self.revoked:
+                raise InvalidGrant()
+        return f"fake-access-{secrets.token_hex(4)}", 3600.0
+
+    def revoke(self, token: str) -> bool:
+        with self._lock:
+            self.revoked.append(token)
+        return True
+
+    def expire_all(self) -> None:
+        with self._lock:
+            self._expire_all = True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._expire_all = False
+            self._expired.clear()
+            self.revoked.clear()
+
+
+# --- Tài khoản theo org ---
+
+
+class OrgAccounts:
+    """Tài khoản Google của từng org: đăng nhập, trạng thái, access token, ngắt kết nối."""
+
+    def __init__(self, client: OAuthClient, store: TokenStore, *, sessions: LoginSessions | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.client = client
+        self.store = store
+        self.sessions = sessions or LoginSessions()
+        self._clock = clock
+        self._access: dict[str, tuple[str, str, float]] = {}  # org → (refresh token, access token, hết hạn)
+        self._lock = threading.Lock()
+
+    def start(self, org_id: str, return_hint: str | None) -> str:
+        state, verifier = self.sessions.create(org_id, return_hint)
+        return self.client.authorization_url(state, pkce_challenge(verifier))
+
+    def complete(self, org_id: str, code: str, verifier: str) -> str:
+        """Đổi code lấy token, lưu theo org (thay tài khoản cũ nếu có, thu hồi token cũ); trả email."""
+        refresh_token, email = self.client.exchange(code, verifier)
+        previous = self.store.get(org_id)
+        self.store.put(org_id, {"status": STATUS_CONNECTED, "email": email, "refresh_token": refresh_token,
+                                "updated_at": int(time.time())})
+        with self._lock:
+            self._access.pop(org_id, None)
+        if previous and previous.get("refresh_token") and previous["refresh_token"] != refresh_token:
+            self.client.revoke(str(previous["refresh_token"]))
+        return email
+
+    def status(self, org_id: str) -> dict[str, Any]:
+        record = self.store.get(org_id)
+        if record is None:
+            return {"status": STATUS_NOT_CONNECTED, "email": None}
+        return {"status": record.get("status", STATUS_NOT_CONNECTED), "email": record.get("email")}
+
+    def disconnect(self, org_id: str) -> dict[str, Any]:
+        """Thu hồi token với Google (nếu còn) rồi xóa bản ghi của org; `revoked` = Google nhận lệnh thu hồi."""
+        record = self.store.get(org_id)
+        revoked = False
+        if record and record.get("refresh_token"):
+            revoked = self.client.revoke(str(record["refresh_token"]))
+        self.store.delete(org_id)
+        with self._lock:
+            self._access.pop(org_id, None)
+        return {"status": STATUS_NOT_CONNECTED, "email": None, "had_account": record is not None, "revoked": revoked}
+
+    def access_token(self, org_id: str) -> str:
+        record = self.store.get(org_id)
+        if record is None:
+            raise BackendError("google_not_connected", "org chưa kết nối tài khoản Google (trang Kết nối của cAI)")
+        refresh_token = record.get("refresh_token")
+        if record.get("status") != STATUS_CONNECTED or not refresh_token:
+            raise BackendError("google_reauth_required", "kết nối Google của org đã hết hạn hoặc bị thu hồi; "
+                                                         "admin cần kết nối lại ở trang Kết nối của cAI")
+        now = self._clock()
+        with self._lock:
+            cached = self._access.get(org_id)
+        if cached is not None and cached[0] == refresh_token and now < cached[2]:
+            return cached[1]
+        try:
+            token, expires_in = self.client.refresh(str(refresh_token))
+        except InvalidGrant:
+            # Hết hạn 7 ngày (app Testing) hoặc bị thu hồi: bỏ refresh token, giữ email để trang báo "cần kết nối lại".
+            self.store.put(org_id, {"status": STATUS_REAUTH, "email": record.get("email"),
+                                    "updated_at": int(time.time())})
+            with self._lock:
+                self._access.pop(org_id, None)
+            raise BackendError("google_reauth_required", "kết nối Google của org đã hết hạn hoặc bị thu hồi; "
+                                                         "admin cần kết nối lại ở trang Kết nối của cAI") from None
+        with self._lock:
+            self._access[org_id] = (str(refresh_token), token, now + expires_in - TOKEN_SKEW_SECONDS)
+        return token
+
+
+class OrgAccessToken:
+    """Nguồn access token của một org cho `GoogleApiBackend` (cùng giao diện `ServiceAccountToken.get`)."""
+
+    def __init__(self, accounts: OrgAccounts, org_id: str) -> None:
+        self._accounts = accounts
+        self._org_id = org_id
+
+    def get(self) -> str:
+        return self._accounts.access_token(self._org_id)

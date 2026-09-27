@@ -14,6 +14,8 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
 - Timeout tổng (`CAI_MCP_TIMEOUT_SECONDS`) và trần byte response (`CAI_MCP_MAX_RESPONSE_BYTES`).
 - Bearer token (`auth_ref`) đọc từ môi trường lúc gọi, chỉ nằm trong header HTTP; không vào lỗi,
   log hay kết quả.
+- Org của lời gọi đi trong header `X-Cai-Org-Id` (Spec 018 §2) khi caller biết org: server dùng chung cho nhiều org
+  (ví dụ MCP server Google giữ token OAuth theo org) chọn credential theo org. Org ID không phải secret.
 
 Giới hạn đã biết: kiểm IP là resolve-rồi-kiểm, không ghim kết nối vào IP đã kiểm (còn khe DNS rebinding
 giữa hai lần resolve); cần egress proxy nếu triển khai ngoài mạng tin cậy.
@@ -23,6 +25,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import re
 import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -54,6 +57,8 @@ LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # Trần số trang `tools/list` khi discover/kiểm drift.
 MAX_LIST_PAGES = 20
 CLIENT_NAME = "cai-platform"
+# Header mang org của lời gọi (Spec 018 §2).
+ORG_HEADER = "X-Cai-Org-Id"
 
 T = TypeVar("T")
 
@@ -141,8 +146,12 @@ def _env_name(ref: str) -> str:
     return ref[len("env:"):]
 
 
-def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True) -> McpTarget:
-    """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì."""
+def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True,
+                   org_id: str | None = None) -> McpTarget:
+    """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì.
+
+    `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên.
+    """
     environment = environment or deployment_environment()
     url, name = _server_url(params.server_ref)
     parts = urlsplit(url)
@@ -166,6 +175,8 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
             raise McpCallError("credential_missing", f"chưa đặt biến môi trường {token_name} (credential MCP)",
                                field="auth_ref")
         headers["Authorization"] = f"Bearer {token}"
+    if org_id:
+        headers[ORG_HEADER] = org_id
     port = parts.port or (443 if scheme == "https" else 80)
     return McpTarget(url=url, origin=origin, host=host, port=port, headers=headers)
 
@@ -345,6 +356,26 @@ def tool_annotations(tool: Tool) -> dict[str, Any]:
     if tool.annotations is None:
         return {}
     return tool.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+_REMOTE_CODE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+
+
+def remote_error_code(result: CallToolResult) -> str | None:
+    """Mã lỗi server tự khai trong kết quả `isError` dạng `{"error": {"code": ...}}` (ví dụ
+    `google_reauth_required`, Spec 018); chỉ nhận mã dạng slug, không lấy nội dung khác của server."""
+    for block in result.content:
+        if getattr(block, "type", None) != "text":
+            continue
+        try:
+            body = json.loads(block.text)
+        except ValueError:
+            continue
+        error = body.get("error") if isinstance(body, dict) else None
+        code = error.get("code") if isinstance(error, dict) else None
+        if isinstance(code, str) and _REMOTE_CODE.match(code):
+            return code
+    return None
 
 
 def result_text(result: CallToolResult) -> tuple[str, list[str]]:

@@ -3,10 +3,12 @@
 // Khởi động theo thứ tự các script có sẵn trong package.json:
 //   1. `mcp:fixture` (cổng 8765): fixture MCP server; `_sample_b` bind tool MCP nên API/worker cần nó.
 //      Bỏ qua bằng `--no-mcp` khi không dùng Template có tool MCP.
-//   2. `mcp:google` (cổng 8766): MCP server Google Drive/Sheets (Spec 016). Cần `CAI_GOOGLE_SA_KEY_FILE`
-//      (key service account) hoặc `CAI_GOOGLE_MCP_FAKE=1` (dữ liệu tổng hợp) trong môi trường của shell; thiếu
-//      cả hai thì tự bỏ qua kèm cảnh báo. Bỏ qua hẳn bằng `--no-google`. Hai biến này không đọc từ `.env`
-//      để key service account không đi qua cAI.
+//   2. `mcp:google` (cổng 8766): MCP server Google Drive/Sheets (Spec 016, Spec 018). Cần token chia sẻ
+//      `CAI_GOOGLE_MCP_SHARED_TOKEN` (shell, file env của server, hoặc `.env` của cAI — cùng giá trị API dùng qua
+//      `auth_ref` của danh mục) và một chế độ: OAuth (`CAI_GOOGLE_MCP_CLIENT_ID`), service account
+//      (`CAI_GOOGLE_SA_KEY_FILE`) hoặc fake (`CAI_GOOGLE_MCP_FAKE=1`). Biến của server lấy từ shell hoặc file env
+//      riêng của server `.local/mcp_google/server.env` (gitignored; server tự đọc); từ `.env` của cAI chỉ lấy token
+//      chia sẻ. Thiếu thì tự bỏ qua kèm cảnh báo; bỏ hẳn bằng `--no-google`.
 //   3. `dev:api` (cổng 8000), chờ cổng mở.
 //   4. `dev:worker`.
 //   5. `dev:web` (cổng 5173).
@@ -14,6 +16,7 @@
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,18 +24,38 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWindows = process.platform === 'win32';
 const withMcp = !process.argv.includes('--no-mcp');
-const googleFake = ['1', 'true'].includes((process.env.CAI_GOOGLE_MCP_FAKE ?? '').trim().toLowerCase());
-const googleKey = (process.env.CAI_GOOGLE_SA_KEY_FILE ?? '').trim() !== '';
-const withGoogle = !process.argv.includes('--no-google') && (googleFake || googleKey);
+
+/** `KEY=VALUE` của một file env (không in giá trị ra log). */
+function readEnvFile(path) {
+  const values = {};
+  if (!existsSync(path)) return values;
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (match && match[2] !== '') values[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return values;
+}
+
+// Biến của server Google: shell > file env riêng của server; token chia sẻ có thể lấy thêm từ `.env` của cAI.
+const googleFile = readEnvFile(resolve(repoRoot, process.env.CAI_GOOGLE_MCP_ENV_FILE || '.local/mcp_google/server.env'));
+const googleVar = (name) => (process.env[name] ?? '').trim() || (googleFile[name] ?? '').trim();
+const sharedToken = googleVar('CAI_GOOGLE_MCP_SHARED_TOKEN') || (readEnvFile(resolve(repoRoot, '.env')).CAI_GOOGLE_MCP_SHARED_TOKEN ?? '');
+const googleMode = googleVar('CAI_GOOGLE_MCP_AUTH')
+  || (['1', 'true'].includes(googleVar('CAI_GOOGLE_MCP_FAKE').toLowerCase()) ? 'fake' : '')
+  || (googleVar('CAI_GOOGLE_SA_KEY_FILE') ? 'service_account' : '')
+  || (googleVar('CAI_GOOGLE_MCP_CLIENT_ID') ? 'oauth' : '');
+const withGoogle = !process.argv.includes('--no-google') && sharedToken !== '' && googleMode !== '';
 if (!process.argv.includes('--no-google') && !withGoogle) {
-  console.warn('[dev] bỏ qua mcp:google: chưa đặt CAI_GOOGLE_SA_KEY_FILE hoặc CAI_GOOGLE_MCP_FAKE=1 trong shell '
-    + '(xem docs/guides/google-drive-mcp-setup.md); trang Kết nối sẽ báo Google không truy cập được.');
+  console.warn('[dev] bỏ qua mcp:google: cần CAI_GOOGLE_MCP_SHARED_TOKEN và một trong CAI_GOOGLE_MCP_CLIENT_ID (OAuth), '
+    + 'CAI_GOOGLE_SA_KEY_FILE hoặc CAI_GOOGLE_MCP_FAKE=1 (xem docs/guides/google-drive-mcp-setup.md); '
+    + 'trang Kết nối sẽ báo Google không truy cập được.');
 }
 
 const COLORS = { mcp: 35, google: 34, api: 36, worker: 33, web: 32 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
-  ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766 }] : []),
+  ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
+    env: { CAI_GOOGLE_MCP_SHARED_TOKEN: sharedToken } }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   { name: 'worker', script: 'dev:worker' },
   { name: 'web', script: 'dev:web', port: 5173 },
@@ -84,8 +107,8 @@ async function waitForPort(name, port, timeoutMs = 60_000) {
   stopAll(1);
 }
 
-function start({ name, script }) {
-  const env = { ...process.env };
+function start({ name, script, env: extra = {} }) {
+  const env = { ...process.env, ...extra };
   delete env.VIRTUAL_ENV;
   const child = spawn('npm', ['run', script], {
     cwd: repoRoot,

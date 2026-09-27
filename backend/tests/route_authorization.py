@@ -129,6 +129,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),
+    ("POST", f"{V1}/connectors/{{connector_id}}/account-link"): Expectation(
+        403, f"{V1}/connectors/google-workspace/account-link"),
     ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
         403, f"{V1}/connectors/servicedesk/enable",
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),

@@ -17,6 +17,18 @@
 
 Binding thuộc một connector khi `server_ref` là `directory:<id>` hoặc manifest đã pin có origin trùng
 origin của mục danh mục (binding `env:` viết tay trong Template, ví dụ `_sample_b`).
+
+Kết nối tài khoản của org (Spec 018, mục danh mục `org_oauth: true`, giao thức `integrations.mcp_account`):
+
+- **Danh mục** kèm `account` (`not_connected` / `connected` + email / `reauth_required` / `unavailable`), hỏi server
+  mỗi lần (không cache) để trạng thái đúng ngay sau khi admin quay về từ màn đăng nhập.
+- **Đăng nhập:** `link` xin server authorization URL cho org (state một lần, PKCE); trình duyệt tự đi tiếp. cAI
+  không nhận token; server lưu token theo org.
+- **Bật** cần tài khoản đang `connected` (409 `connector_account_not_connected`); audit thêm
+  `connector.account_linked` (email tài khoản, không token).
+- **Tắt** = gỡ binding (như trên) + server thu hồi token với nhà cung cấp và xóa token (Q5). Thu hồi chạy trước khi
+  ghi version mới (lỗi version → token đã bị thu hồi: hỏng theo hướng an toàn); server không truy cập được thì vẫn gỡ
+  binding và báo `account_unlinked: false`. Connector chưa có binding nhưng còn tài khoản thì chỉ ngắt tài khoản.
 """
 
 import hashlib
@@ -30,6 +42,7 @@ from api.errors import ApiError
 from domain.canonical import canonical_json, content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import Action, ResourceType
+from integrations.mcp_account import account_status, start_link, unlink
 from integrations.mcp_client import (
     McpCallError, McpSettings, check_egress, list_tools, resolve_server, tool_annotations,
 )
@@ -121,31 +134,42 @@ class ConnectorServices:
                            "bound_agents": sorted(a.member_id for a in template.agents if tool_id in a.tools)}
                           for tool_id in bound],
                 "reachability": probe.reachability, "error_code": probe.error_code, "latency_ms": probe.latency_ms,
-                "checked_at": probe.checked_at,
+                "checked_at": probe.checked_at, "account": _account_view(entry, context.org_id),
             })
         return {"template_version": version, "items": items}
 
     # --- Xem trước ---
 
-    def _discover(self, entry: DirectoryEntry) -> tuple[str, list[Any]]:
+    def _discover(self, entry: DirectoryEntry, org_id: str) -> tuple[str, list[Any]]:
         params = McpParams(server_ref=f"{DIRECTORY_REF_PREFIX}{entry.connector_id}", remote_tool="discover",
                            auth_ref=entry.auth_ref, risk_tier=entry.risk_tier)
         try:
-            target = resolve_server(params)
+            target = resolve_server(params, org_id=org_id)
             check_egress(target)
             return target.origin, list_tools(target, McpSettings.from_env())
         except McpCallError as error:
-            if error.code in _BLOCKED:
-                raise ApiError(422, "connector_not_allowed", error.message) from None
-            if error.code in _MISCONFIGURED:
-                raise ApiError(422, "connector_misconfigured", error.message) from None
-            raise ApiError(503, "connector_unreachable", error.message) from None
+            raise _api_error(error) from None
+
+    # --- Kết nối tài khoản của org (Spec 018) ---
+
+    def link(self, caller: str, connector_id: str) -> dict[str, Any]:
+        """Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (server giữ token)."""
+        context = self._manage(caller, _read_digest("connector.link", connector_id))
+        entry = self._entry(connector_id)
+        if not entry.org_oauth:
+            raise ApiError(422, "connector_oauth_unsupported",
+                           f"Connector '{connector_id}' không có luồng kết nối tài khoản (org_oauth) trong danh mục.")
+        try:
+            url = start_link(entry, context.org_id, return_hint=connector_id)
+        except McpCallError as error:
+            raise _api_error(error) from None
+        return {"connector_id": connector_id, "authorization_url": url}
 
     def preview(self, caller: str, connector_id: str) -> dict[str, Any]:
         context = self._manage(caller, _read_digest("connector.preview", connector_id))
         entry = self._entry(connector_id)
         version, template = self._current(context.org_id)
-        origin, tools = self._discover(entry)
+        origin, tools = self._discover(entry, context.org_id)
         return {"connector_id": connector_id, "origin": origin, "template_version": version,
                 "manifest_digest": manifest_digest(tools), "enabled": bool(owned_tool_ids(template, entry)),
                 "tools": [_preview_item(tool, template) for tool in sorted(tools, key=lambda t: t.name)]}
@@ -160,7 +184,14 @@ class ConnectorServices:
         if replay is not None:
             return replay
         entry = self._entry(connector_id)
-        origin, tools = self._discover(entry)
+        account = None
+        if entry.org_oauth:
+            account = account_status(entry, org)
+            if account.status != "connected":
+                raise ApiError(409, "connector_account_not_connected",
+                               f"Connector '{connector_id}' chưa kết nối tài khoản cho org "
+                               f"({account.status}). Bấm Kết nối để đăng nhập trước khi bật tool.")
+        origin, tools = self._discover(entry, org)
         if manifest_digest(tools) != body.manifest_digest:
             raise Conflict("Danh sách tool của server đã đổi sau khi xem trước. Xem lại trước khi bật.")
         chosen = list(dict.fromkeys(body.tools))
@@ -201,6 +232,11 @@ class ConnectorServices:
             append_audit(conn, org_id=org, actor_id=caller, event="connector.enabled", resource_type="connector",
                          resource_id=connector_id, decision="allow", reason_code=f"template_version_{new_pin.version}",
                          payload_digest=digest, connector="mcp", target_origin=origin)
+            if account is not None and account.email:
+                # Email tài khoản đã kết nối (không token) cho dấu vết "agent đọc bằng tài khoản nào".
+                append_audit(conn, org_id=org, actor_id=caller, event="connector.account_linked",
+                             resource_type="connector_account", resource_id=account.email, decision="allow",
+                             reason_code=connector_id, payload_digest=digest, connector="mcp", target_origin=origin)
         return response
 
     # --- Tắt ---
@@ -214,6 +250,13 @@ class ConnectorServices:
         if replay is not None:
             return replay
         entry = self._entry(connector_id)
+        unlinked: bool | None = None
+        account_email: str | None = None
+        if entry.org_oauth:
+            outcome = self._unlink_account(org, caller, entry, body, idempotency_key, digest)
+            if isinstance(outcome, dict):
+                return outcome  # chỉ có tài khoản, không có binding: đã ngắt tài khoản
+            unlinked, account_email = outcome
         with self.engine.begin() as conn:
             lock_org(conn, org)
             replay = self._replay(org, caller, "connector.disable", idempotency_key, digest, conn=conn)
@@ -237,11 +280,50 @@ class ConnectorServices:
             }))
             new_pin = TemplateStore.append_edited_version(conn, updated, base_version=version, created_by=caller)
             response = _receipt(connector_id, new_pin.version, enabled=False, tool_ids=sorted(removed),
-                                removed_from_agents=sorted(touched))
+                                removed_from_agents=sorted(touched), account_unlinked=unlinked)
             self._remember(conn, org, caller, "connector.disable", idempotency_key, digest, response)
             append_audit(conn, org_id=org, actor_id=caller, event="connector.disabled", resource_type="connector",
                          resource_id=connector_id, decision="allow", reason_code=f"template_version_{new_pin.version}",
                          payload_digest=digest, connector="mcp", target_origin=entry.origin)
+            if unlinked is not None:
+                _audit_unlinked(conn, org, caller, entry, digest, unlinked, account_email)
+        return response
+
+    def _unlink_account(self, org, caller, entry: DirectoryEntry, body, idempotency_key, digest):
+        """Thu hồi + xóa token của org ở server (Q5) trước khi ghi version mới.
+
+        Trả `(account_unlinked, email)`; connector không có binding mà còn tài khoản → ngắt tài khoản rồi trả receipt
+        (dict). Kiểm version trước để request sẽ bị 409 không thu hồi token.
+        """
+        with self.engine.connect() as conn:
+            version = self._check_version(conn, org, body.expected_template_version)
+            owned = owned_tool_ids(load_template(conn, org, version), entry)
+        account = account_status(entry, org)
+        if not owned:
+            if account.status == "unavailable":
+                raise ApiError(503, "connector_unreachable",
+                               f"Không kiểm tra được tài khoản của connector '{entry.connector_id}'.")
+            if account.status == "not_connected":
+                raise Conflict(f"Connector '{entry.connector_id}' chưa được bật.")
+        try:
+            result = unlink(entry, org)
+        except McpCallError as error:
+            if not owned:
+                raise _api_error(error) from None
+            return False, account.email  # vẫn gỡ binding; FE báo tài khoản chưa ngắt được
+        unlinked = True if result.applicable else None
+        if owned:
+            return unlinked, account.email
+        with self.engine.begin() as conn:
+            lock_org(conn, org)
+            replay = self._replay(org, caller, "connector.disable", idempotency_key, digest, conn=conn)
+            if replay is not None:
+                return replay
+            response = _receipt(entry.connector_id, version, enabled=False, tool_ids=[], removed_from_agents=[],
+                                account_unlinked=unlinked)
+            self._remember(conn, org, caller, "connector.disable", idempotency_key, digest, response)
+            if unlinked is not None:
+                _audit_unlinked(conn, org, caller, entry, digest, unlinked, account.email)
         return response
 
     # --- Nội bộ ---
@@ -336,6 +418,29 @@ def _read_digest(operation: str, connector_id: str) -> str:
     return _digest({"operation": operation, "connector_id": connector_id})
 
 
-def _receipt(connector_id, version, *, enabled, tool_ids, removed_from_agents):
+def _receipt(connector_id, version, *, enabled, tool_ids, removed_from_agents, account_unlinked=None):
     return {"connector_id": connector_id, "template_version": version, "enabled": enabled,
-            "tool_ids": list(tool_ids), "removed_from_agents": list(removed_from_agents)}
+            "tool_ids": list(tool_ids), "removed_from_agents": list(removed_from_agents),
+            "account_unlinked": account_unlinked}
+
+
+def _api_error(error: McpCallError) -> ApiError:
+    if error.code in _BLOCKED:
+        return ApiError(422, "connector_not_allowed", error.message)
+    if error.code in _MISCONFIGURED:
+        return ApiError(422, "connector_misconfigured", error.message)
+    return ApiError(503, "connector_unreachable", error.message)
+
+
+def _account_view(entry: DirectoryEntry, org_id: str) -> dict[str, Any] | None:
+    if not entry.org_oauth:
+        return None
+    status = account_status(entry, org_id)
+    return {"status": status.status, "email": status.email, "error_code": status.error_code}
+
+
+def _audit_unlinked(conn, org, caller, entry: DirectoryEntry, digest, unlinked: bool, email: str | None) -> None:
+    append_audit(conn, org_id=org, actor_id=caller, event="connector.account_unlinked",
+                 resource_type="connector_account", resource_id=email or entry.connector_id,
+                 decision="allow", reason_code="revoked" if unlinked else "unlink_failed", payload_digest=digest,
+                 connector="mcp", target_origin=entry.origin)

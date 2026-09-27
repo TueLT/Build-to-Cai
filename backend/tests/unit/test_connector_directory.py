@@ -77,6 +77,19 @@ def test_local_directory_lists_fixture_and_google(monkeypatch):
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
         ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766")]
+    # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
+    google = directory.get("google-workspace")
+    assert (google.org_oauth, google.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
+    assert directory.get("servicedesk").org_oauth is False
+
+
+def test_org_oauth_entry_requires_auth_ref_and_org_header_is_sent(monkeypatch, tmp_path):
+    with pytest.raises(DirectoryError, match="org_oauth"):
+        parse_directory("connectors:\n  - {connector_id: g, name: G, url: 'http://127.0.0.1:1/mcp', org_oauth: true}\n")
+    use_directory(monkeypatch, tmp_path, {"google-workspace": "http://127.0.0.1:8766/mcp"})
+    params = McpParams(server_ref="directory:google-workspace", remote_tool="drive_search", risk_tier="RX")
+    assert resolve_server(params, environment="test", org_id="org-sample-b").headers == {"X-Cai-Org-Id": "org-sample-b"}
+    assert resolve_server(params, environment="test").headers == {}
 
 
 def test_tool_id_for_remote_names():

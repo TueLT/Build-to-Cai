@@ -137,10 +137,19 @@ export interface paths {
      */
     get: operations["list_connectors"];
   };
+  "/api/v1/connectors/{connector_id}/account-link": {
+    /**
+     * Start Connector Account Link
+     * @description Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
+     * trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
+     */
+    post: operations["start_connector_account_link"];
+  };
   "/api/v1/connectors/{connector_id}/disable": {
     /**
      * Disable Connector
-     * @description Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`.
+     * @description Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`; connector `org_oauth`
+     * còn thu hồi + xóa token của org ở server (Spec 018 Q5).
      */
     post: operations["disable_connector"];
   };
@@ -1034,6 +1043,33 @@ export interface components {
       /** Revision */
       revision: number;
     };
+    /**
+     * ConnectorAccountLinkView
+     * @description Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).
+     *
+     * URL chứa `state` dùng một lần, hết hạn ngắn; server (không phải cAI) nhận token ở callback.
+     */
+    ConnectorAccountLinkView: {
+      /** Authorization Url */
+      authorization_url: string;
+      /** Connector Id */
+      connector_id: string;
+    };
+    /**
+     * ConnectorAccountView
+     * @description Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token.
+     */
+    ConnectorAccountView: {
+      /** Email */
+      email?: string | null;
+      /** Error Code */
+      error_code?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+    };
     /** ConnectorDirectoryView */
     ConnectorDirectoryView: {
       /** Items */
@@ -1079,6 +1115,8 @@ export interface components {
      * @description Kết quả bật/tắt: Template version mới đã đặt hiện hành.
      */
     ConnectorReceipt: {
+      /** Account Unlinked */
+      account_unlinked?: boolean | null;
       /** Connector Id */
       connector_id: string;
       /** Enabled */
@@ -1104,6 +1142,7 @@ export interface components {
      * @description Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.
      */
     ConnectorView: {
+      account?: components["schemas"]["ConnectorAccountView"] | null;
       /** Checked At */
       checked_at?: string | null;
       /** Connector Id */
@@ -3236,8 +3275,68 @@ export interface operations {
     };
   };
   /**
+   * Start Connector Account Link
+   * @description Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
+   * trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
+   */
+  start_connector_account_link: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAccountLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Disable Connector
-   * @description Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`.
+   * @description Tắt: gỡ binding và tool khỏi agent ở Template version mới, audit `connector.disabled`; connector `org_oauth`
+   * còn thu hồi + xóa token của org ở server (Spec 018 Q5).
    */
   disable_connector: {
     parameters: {
