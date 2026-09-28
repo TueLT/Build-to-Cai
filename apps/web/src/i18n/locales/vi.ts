@@ -15,6 +15,7 @@ export const vi = {
     switchToLight: 'Chuyển sang giao diện Sáng',
     collapseInspector: 'Thu gọn thanh chi tiết',
     expandInspector: 'Mở rộng thanh chi tiết',
+    resizeInspector: 'Kéo để đổi độ rộng thanh chi tiết (phím mũi tên để chỉnh, nhấp đúp để về mặc định)',
     toggleInspector: 'Bật/tắt thanh chi tiết',
     language: 'Ngôn ngữ',
     switchLanguage: 'Chuyển sang tiếng Anh',

@@ -14,6 +14,7 @@ export const en: Translations = {
     switchToLight: 'Switch to Light Mode',
     collapseInspector: 'Collapse Inspector',
     expandInspector: 'Expand Inspector',
+    resizeInspector: 'Drag to resize the Inspector (arrow keys to adjust, double-click to reset)',
     toggleInspector: 'Toggle Inspector',
     language: 'Language',
     switchLanguage: 'Switch to Vietnamese',

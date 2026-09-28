@@ -32,6 +32,7 @@ import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
 import { Inspector } from './components/workspace/Inspector';
+import { InspectorResizeHandle, useInspectorWidth } from './components/workspace/InspectorResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 
@@ -139,6 +140,7 @@ function WorkspaceApp({
   const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
+  const inspectorWidth = useInspectorWidth();
   const rafRef = useRef<number>(0);
   useEffect(() => {
     if (wantInspectorOpen) {
@@ -535,7 +537,17 @@ function WorkspaceApp({
           )}
 
           {isInspectorMounted && (
-            <div className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}>
+            <div
+              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}${inspectorWidth.resizing ? ' resizing' : ''}`}
+              style={{ '--inspector-width': `${inspectorWidth.width}px` } as React.CSSProperties}
+            >
+              {isInspectorSlidIn && (
+                <InspectorResizeHandle
+                  width={inspectorWidth.width}
+                  setWidth={inspectorWidth.setWidth}
+                  setResizing={inspectorWidth.setResizing}
+                />
+              )}
               <Inspector
                 devUser={devUser}
                 onOpenConversation={goToConversation}
