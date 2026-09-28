@@ -103,7 +103,7 @@ def apply_tracing_policy() -> None:
         os.environ[name] = "false"
 
 
-# --- Stream câu trả lời thật (Spec 020) ---
+# --- Stream câu trả lời thật (Spec 021) ---
 
 ANSWER_STREAMING_ENV = "CAI_ANSWER_STREAMING"
 

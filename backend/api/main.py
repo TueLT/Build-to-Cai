@@ -45,6 +45,6 @@ def create_app() -> FastAPI:
     assert_dev_identity_is_safe()
     # Spec 013 §4: tracing tắt mặc định, không gửi gì ra ngoài (kể cả tracing tự động của LangSmith).
     apply_tracing_policy()
-    # Spec 020: giá trị CAI_ANSWER_STREAMING sai thì từ chối khởi động (ADR 007).
+    # Spec 021: giá trị CAI_ANSWER_STREAMING sai thì từ chối khởi động (ADR 007).
     answer_streaming_enabled()
     return build_app()

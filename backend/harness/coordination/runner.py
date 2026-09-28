@@ -200,7 +200,7 @@ class RunnerSettings:
     # Spec 011 §5: `scripted` = model giả lập đọc kịch bản `model_script` (chỉ CAI_ENV=test).
     model_provider: str = "openai"
     model_script: Path | None = None
-    # Spec 020: stream chữ câu trả lời cuối của run gốc (CAI_ANSWER_STREAMING).
+    # Spec 021: stream chữ câu trả lời cuối của run gốc (CAI_ANSWER_STREAMING).
     answer_streaming: bool = False
 
     @classmethod

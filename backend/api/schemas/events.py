@@ -167,7 +167,7 @@ class StreamResetRequiredFrame(ContractModel):
 
 
 class MessageDeltaFrame(ContractModel):
-    """Frame tạm (Spec 020): đoạn chữ câu trả lời cuối đang sinh của run gốc trong conversation.
+    """Frame tạm (Spec 021): đoạn chữ câu trả lời cuối đang sinh của run gốc trong conversation.
 
     Không có `id`/cursor, không lưu outbox, không replay theo `Last-Event-ID`. `stream_id` đổi theo từng
     lượt model (lượt sửa mở stream mới); `seq` tăng dần trong một stream. `done=true` kết thúc stream:
@@ -205,7 +205,7 @@ CONTROL_FRAME_MODELS: dict[str, type[ContractModel]] = {
     "reset_required": StreamResetRequiredFrame,
 }
 
-# Frame tạm, không qua outbox (Spec 020).
+# Frame tạm, không qua outbox (Spec 021).
 EPHEMERAL_FRAME_MODELS: dict[str, type[ContractModel]] = {
     "message.delta": MessageDeltaFrame,
 }

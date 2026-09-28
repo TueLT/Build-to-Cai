@@ -34,6 +34,8 @@ interface SidebarProps {
   showAdmin?: boolean;
   /** Hiện mục "Kết nối" (Spec 016): chỉ khi `GET /connectors` trả 200 (connector.manage). */
   showConnections?: boolean;
+  /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
+  resizeHandle?: React.ReactNode;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -47,7 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showConnections = false,
+  isMobileOpen, onCloseMobile, showAdmin = false, showConnections = false, resizeHandle,
 }) => {
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
@@ -149,8 +151,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isAgentsSectionOpen && [...agents.map((agent) => ({ id: agent.agent_id, name: agent.name, isAgent: true })),
             ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false }] : [])].map((agent) => {
             const isOpen = expandedAgentIds.has(agent.id);
-            const agentConversations = agent.isAgent
-              ? conversations.filter((c) => c.target_agent_id === agent.id) : otherConversations;
+            // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
+            const agentConversations = (agent.isAgent
+              ? conversations.filter((c) => c.target_agent_id === agent.id) : otherConversations)
+              .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
             return (
               <div key={agent.id}>
                 <button
@@ -163,25 +167,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
                   <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
-                  {agentConversations.length > 0 && <span className="text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
+                  {agentConversations.length > 0 && <span className="agent-count text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>
 
                 {isOpen && (
                   <div className="agent-threads">
                     {agentConversations.length > 0 ? (
-                      agentConversations.map((c) => (
+                      agentConversations.map((c, index) => (
                         <button
                           type="button"
                           key={c.conversation_id}
-                          title={c.conversation_id}
                           aria-current={activeConversationId === c.conversation_id ? 'page' : undefined}
                           onClick={() => onSelectConversation(c)}
                           className={`conversation ${activeConversationId === c.conversation_id ? 'active' : ''}`}
                         >
-                          <MorphIcon icon={MessageSquare} size={15} className="text-[var(--muted-foreground)]" />
-                          <span className="min-w-0">
-                            <span className="title">{new Date(c.created_at).toLocaleString()}</span>
-                            <span className="sub mono">{c.conversation_id}</span>
+                          <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
+                          <span className="title" title={c.title ?? undefined}>
+                            {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
                           </span>
                         </button>
                       ))
@@ -252,6 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>{t('auth.logout', 'Đăng xuất')}</span>
         </button>
       </div>
+        {resizeHandle}
       </aside>
     </>
   );

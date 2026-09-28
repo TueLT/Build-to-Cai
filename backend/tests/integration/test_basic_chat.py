@@ -190,7 +190,7 @@ def test_thu_hoi_quyen_sau_reply_khong_goi_model(chat):
 
 
 class StreamingModel(ScriptedModel):
-    """Như ScriptedModel nhưng phát chữ vào sink hiện hành (Spec 020) trước khi trả outcome."""
+    """Như ScriptedModel nhưng phát chữ vào sink hiện hành (Spec 021) trước khi trả outcome."""
 
     def decide(self, context):
         from harness.runtime.answer_stream import current_answer_sink

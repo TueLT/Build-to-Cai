@@ -1,6 +1,6 @@
 /**
  * Một stream theo identity; event bền chỉ invalidates GET, không phải dữ liệu để render.
- * Ngoại lệ (Spec 020): frame tạm `message.delta` (không có id, không replay) mang chữ câu trả lời đang
+ * Ngoại lệ (Spec 021): frame tạm `message.delta` (không có id, không replay) mang chữ câu trả lời đang
  * sinh; hook chuyển cho listener (`subscribeAnswerDeltas`), tin nhắn hoàn chỉnh vẫn đọc lại bằng GET.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';

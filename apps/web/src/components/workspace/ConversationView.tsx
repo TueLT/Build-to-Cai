@@ -259,7 +259,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history, outbox, runs]);
-  // Chữ đang stream (Spec 020): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
+  // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
   const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
   useEffect(() => {
     if (draftLength) feedEndRef.current?.scrollIntoView?.({ block: 'end' });

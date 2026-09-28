@@ -222,7 +222,7 @@ class StreamService:
         )
 
     def delta_visible(self, verified_user_id: str, delta: Mapping[str, Any]) -> bool:
-        """Delta câu trả lời tạm (Spec 020, `message.delta`): cùng luật như event audience conversation —
+        """Delta câu trả lời tạm (Spec 021, `message.delta`): cùng luật như event audience conversation —
         viewer hiện tại phải là member của conversation. Danh tính không còn resolve → `Denied` (reset)."""
         context = self._services.viewer(verified_user_id)
         if delta.get("org_id") != context.org_id:

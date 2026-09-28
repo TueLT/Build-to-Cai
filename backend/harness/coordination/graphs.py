@@ -164,7 +164,7 @@ def _open_sink(streams: Callable[[], AnswerSink | None] | None) -> AnswerSink | 
 
 def _call_model(model: ModelPort, context: ModelContext,
                 streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
-    """Một lượt model. `streams` (Spec 020, chỉ run gốc): mỗi lượt một sink riêng; lượt không ra outcome
+    """Một lượt model. `streams` (Spec 021, chỉ run gốc): mỗi lượt một sink riêng; lượt không ra outcome
     `final` hợp lệ thì báo sink bỏ phần đã stream."""
     sink = _open_sink(streams)
     outcome: Any = None
@@ -437,7 +437,7 @@ def build_agent_graph(
     - `debate` (Spec 019): `interaction` của agent moderator; None = agent không mở tranh luận được
       (`open_debate` → run `failed` với `debate_not_enabled`). `debate_access`: participant có được đọc
       nội dung nguồn của bên khác không; None = chỉ nhãn citation (fail closed).
-    - `answer_stream` (Spec 020): chỉ run gốc mở sink cho mỗi lượt model để stream chữ `summary` của outcome
+    - `answer_stream` (Spec 021): chỉ run gốc mở sink cho mỗi lượt model để stream chữ `summary` của outcome
       final; run con không stream. None = tắt.
     """
 

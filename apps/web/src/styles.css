@@ -250,6 +250,7 @@ a:focus-visible,
 }
 
 .inspector-wrap {
+  position: relative;
   flex: none;
   width: 0;
   overflow-x: hidden;
@@ -277,6 +278,42 @@ a:focus-visible,
   transform: translateX(0);
 }
 
+/* Tay kéo đổi độ rộng sidebar trái / Inspector phải (min = độ rộng mặc định, max ~1/3 màn hình —
+   xem PanelResizeHandle.tsx). Khi đang kéo tắt transition để panel bám theo con trỏ. */
+.panel-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panel-resize-handle.left {
+  right: -3px;
+}
+
+.panel-resize-handle.right {
+  left: 0;
+}
+
+.panel-resize-handle:hover,
+.panel-resize-handle:focus-visible,
+.panel-resize-handle:active {
+  background: var(--blue);
+  opacity: 0.5;
+  outline: none;
+}
+
+.panel-resizing,
+.panel-resizing .inspector-wrap,
+.panel-resizing .inspector {
+  transition: none;
+  user-select: none;
+  cursor: col-resize;
+}
+
 /* Dưới 768px, Inspector nổi đè (fixed) lên nội dung thay vì đẩy layout — cùng lý do với sidebar
    ở trên. .inspector-wrap không cần giữ chỗ 320px khi .open nữa vì .inspector đã tự định vị; đặt
    SAU rule gốc của .inspector phía trên để thắng cascade (cùng specificity .inspector, rule đứng
@@ -284,6 +321,9 @@ a:focus-visible,
 @media (max-width: 767px) {
   .inspector-wrap.open {
     width: 0;
+  }
+  .panel-resize-handle {
+    display: none;
   }
   .inspector {
     position: fixed;
@@ -462,7 +502,7 @@ a:focus-visible,
   gap: var(--s2);
   text-align: left;
   width: 100%;
-  padding: var(--s2) var(--s3);
+  padding: 6px var(--s3);
   border-radius: var(--radius-md);
   color: var(--foreground);
   background: transparent;
@@ -474,15 +514,20 @@ a:focus-visible,
 }
 .conversation .title {
   display: block;
+  flex: 1;
+  min-width: 0;
   font-size: var(--text-sm);
-  max-width: 150px;
+  color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.conversation .sub {
-  font-size: var(--text-xs);
-  color: var(--muted-foreground);
+.conversation:hover .title,
+.conversation.active .title {
+  color: var(--foreground);
+}
+.conversation.active .title {
+  font-weight: 600;
 }
 
 /* Hàng agent expand/collapse trong "Agents & conversations" */
@@ -492,7 +537,7 @@ a:focus-visible,
 .agent-toggle > .avatar {
   flex: 0 0 24px;
 }
-.agent-toggle > span:not(.avatar):not(.status) {
+.agent-toggle > span:not(.avatar):not(.status):not(.agent-count) {
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -500,7 +545,8 @@ a:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-toggle > .status {
+.agent-toggle > .status,
+.agent-toggle > .agent-count {
   flex: none;
 }
 .agent-threads {

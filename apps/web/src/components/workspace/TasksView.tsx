@@ -105,8 +105,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">{t('tasks.title')}</h1>
+      <div className="flex items-start justify-end gap-3">
         <button type="button" onClick={onOpenNewTask} className="btn primary flex-none">
           <MorphIcon icon={Plus} size={16} />
           <span>{t('tasks.newTask')}</span>

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { loginAs, startConversation } from './support/workspace';
 
 /**
- * Spec 020: câu trả lời cuối của run gốc hiện dần theo delta thật (SSE `message.delta`), có con trỏ đang
+ * Spec 021: câu trả lời cuối của run gốc hiện dần theo delta thật (SSE `message.delta`), có con trỏ đang
  * viết, rồi được thay bằng tin nhắn hoàn chỉnh. Model scripted phát từng từ cách nhau 250 ms
  * (tests/e2e/model-scripts/answer-streaming.json); backend E2E bật CAI_ANSWER_STREAMING qua .env.example.
  */

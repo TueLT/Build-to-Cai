@@ -33,6 +33,7 @@ import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
 import { Inspector } from './components/workspace/Inspector';
+import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 
@@ -144,6 +145,9 @@ function WorkspaceApp({
   const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
+  // Độ rộng kéo được: min là mặc định trong styles.css (--sidebar-width, --inspector-width).
+  const sidebarWidth = usePanelWidth('cai.sidebar.width', 232);
+  const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
   const rafRef = useRef<number>(0);
   useEffect(() => {
     if (wantInspectorOpen) {
@@ -372,7 +376,10 @@ function WorkspaceApp({
   return (
     <DirectoryContext.Provider value={directory}>
     <WorkspaceStreamContext.Provider value={stream}>
-    <div className="app-shell">
+    <div
+      className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
+      style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
+    >
       {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
       {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
       <Sidebar
@@ -399,6 +406,7 @@ function WorkspaceApp({
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
         showConnections={canManageConnections}
+        resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
 
       <div className="app-body">
@@ -443,21 +451,27 @@ function WorkspaceApp({
                 element={
                   <WorkspaceView
                     devUser={devUser}
+                    userName={currentPersona.full}
                     tasks={tasks}
                     tasksLoading={tasksResource.loading}
                     tasksError={tasksResource.error}
                     onReloadTasks={tasksResource.reload}
                     notifications={notifications}
+                    notificationsLoading={notificationsResource.loading}
+                    notificationsError={notificationsResource.error}
+                    onReloadNotifications={notificationsResource.reload}
+                    onOpenNotificationTarget={handleOpenNotificationTarget}
+                    onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
                     conversations={conversationsResource.data?.items ?? []}
-                    conversationsLoading={conversationsResource.loading}
-                    sending={sending}
+                    onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
                     onViewAllTasks={() => changePage('tasks')}
-                    onOpenApproval={setActiveProposalId}
-                    onOpenConversation={openConversation}
+                    targetAgentId={targetAgentId}
+                    onChangeTargetAgent={setTargetAgentId}
                     onAssignWork={handleAssignWork}
-                    agentOptions={directory.agents}
-                    defaultAgentId={defaultAgentId}
+                    sending={sending}
+                    loadSkills={loadAgentSkills}
+                    theme={theme}
                     selectedAgentId={selectedRegistryAgentId}
                     onSelectAgent={handleSelectRegistryAgent}
                   />
@@ -549,7 +563,13 @@ function WorkspaceApp({
           )}
 
           {isInspectorMounted && (
-            <div className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}>
+            <div
+              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}
+              style={{ '--inspector-width': `${inspectorWidth.width}px` } as React.CSSProperties}
+            >
+              {isInspectorSlidIn && (
+                <PanelResizeHandle side="right" panel={inspectorWidth} label={t('common.resizeInspector')} />
+              )}
               <Inspector
                 devUser={devUser}
                 onOpenConversation={goToConversation}

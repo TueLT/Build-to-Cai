@@ -1,4 +1,4 @@
-"""Chữ câu trả lời đang sinh đi từ worker sang API qua Postgres `LISTEN/NOTIFY` (Spec 020).
+"""Chữ câu trả lời đang sinh đi từ worker sang API qua Postgres `LISTEN/NOTIFY` (Spec 021).
 
 Delta là dữ liệu tạm: không ghi outbox hay bảng nào, không replay. Worker (`PgAnswerStream`) gom chữ theo
 nhịp ~100 ms rồi `pg_notify` trên kênh riêng; payload nhỏ (org, conversation, run, stream, số thứ tự, đoạn

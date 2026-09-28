@@ -38,7 +38,7 @@ type Props = React.ComponentProps<typeof ConversationView>;
 
 function props(overrides: Partial<Props> = {}): Props {
   return {
-    conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z', version: 1 },
+    conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z', title: null, version: 1 },
     targetAgentId: AGENT, onChangeTargetAgent: vi.fn(), history: [], outbox: [], requests: [], runs: {},
     sending: false, replyPending: false, error: null, polling: false, pollExhausted: false,
     onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
@@ -101,7 +101,7 @@ describe('ConversationView — không còn chạy chữ giả', () => {
   });
 });
 
-describe('ConversationView — stream câu trả lời thật (Spec 020)', () => {
+describe('ConversationView — stream câu trả lời thật (Spec 021)', () => {
   it('delta hiện dần kèm con trỏ, rồi tin nhắn thật thay phần tạm', () => {
     const { push, update } = streamingView(RUNNING);
     push({ seq: 0, delta: 'Ket qua ' });

@@ -1,4 +1,4 @@
-# SPEC 020 — Stream câu trả lời thật của agent
+# SPEC 021 — Stream câu trả lời thật của agent
 
 - Trạng thái: **Approved (thiết kế)** — 28/09/2026. Project Lead yêu cầu bỏ hiệu ứng chạy chữ giả và stream thật câu trả lời cuối; văn bản chờ Project Lead review khi mở PR.
 - Nhánh: chưa tạo (làm cùng đợt sửa lỗi giao diện trong worktree `bugfix-ui`)

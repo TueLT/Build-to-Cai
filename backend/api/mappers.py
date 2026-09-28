@@ -16,12 +16,27 @@ from api.schemas.views import (
 )
 
 
+CONVERSATION_TITLE_MAX = 80
+
+
+def conversation_title(text: str | None) -> str | None:
+    """Spec 020: gộp khoảng trắng/xuống dòng, cắt tối đa 80 ký tự (thêm `…` khi bị cắt)."""
+    normalized = " ".join((text or "").split())
+    if not normalized:
+        return None
+    if len(normalized) <= CONVERSATION_TITLE_MAX:
+        return normalized
+    return normalized[: CONVERSATION_TITLE_MAX - 1].rstrip() + "…"
+
+
 def conversation_view(row: dict[str, Any]) -> ConversationView:
+    """`first_message_text` chỉ có khi đọc qua `list_conversations`; hội thoại vừa tạo chưa có tin nhắn."""
     return ConversationView(
         conversation_id=row["conversation_id"],
         target_agent_id=row["target_agent_id"],
         created_at=row["created_at"],
         version=row["version"],
+        title=conversation_title(row.get("first_message_text")),
     )
 
 

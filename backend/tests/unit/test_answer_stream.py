@@ -1,4 +1,4 @@
-"""Stream câu trả lời thật (Spec 020): extractor JSON dở, model port stream, scripted model, graph chỉ
+"""Stream câu trả lời thật (Spec 021): extractor JSON dở, model port stream, scripted model, graph chỉ
 stream run gốc, tách payload NOTIFY, cấu hình env. Không gọi mạng/DB; dữ liệu FIXTURE tổng hợp."""
 
 import json

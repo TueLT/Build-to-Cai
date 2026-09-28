@@ -99,10 +99,10 @@ describe('App — giao việc từ Workspace', () => {
   it('composer Workspace hiện agent nhận việc (đỉnh tuyến báo cáo) và gửi đúng agent đó', async () => {
     const stub = stubApi();
     render(<App />);
-    const picker = await screen.findByRole('button', { name: 'Giao cho agent' });
+    const picker = await screen.findByRole('button', { name: 'Agent nhận việc' });
     await waitFor(() => expect(picker).toHaveTextContent('Dieu phoi mau'));
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Nội dung giao việc' }), { target: { value: 'Ra soat kho A' } });
+    fireEvent.change(screen.getByPlaceholderText('Mô tả công việc cần giao'), { target: { value: 'Ra soat kho A' } });
     fireEvent.click(screen.getByRole('button', { name: 'Giao việc' }));
 
     await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));

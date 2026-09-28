@@ -23,7 +23,7 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 
-Stream câu trả lời (Spec 020): khi graph mở sink cho lượt model (run gốc, streaming bật) và outcome là
+Stream câu trả lời (Spec 021): khi graph mở sink cho lượt model (run gốc, streaming bật) và outcome là
 `final`, `summary` được phát thành từng từ vào sink TRƯỚC khi validate (như model thật: chữ stream là bản
 tạm). `stream_delay_ms` (tùy chọn, 0–2000) là khoảng nghỉ giữa các từ để E2E thấy chữ hiện dần.
 """

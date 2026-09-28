@@ -7,7 +7,7 @@ server trong chính kết nối này.
 
 Thông số vận hành đọc từ environment theo .env.example; thiếu/sai config trả 503.
 
-Spec 020: khi `CAI_ANSWER_STREAMING` bật, trong lúc chờ nhịp poll kế tiếp stream còn đẩy frame tạm
+Spec 021: khi `CAI_ANSWER_STREAMING` bật, trong lúc chờ nhịp poll kế tiếp stream còn đẩy frame tạm
 `message.delta` (chữ câu trả lời đang sinh, nhận qua Postgres LISTEN) cho viewer là member của conversation.
 Frame này không có `id`, nên không vào cursor và không replay khi reconnect.
 """
@@ -210,7 +210,7 @@ async def _frame_loop(
         if subscription is None:
             await asyncio.sleep(settings.poll_seconds)
             continue
-        # Chờ tới nhịp poll kế tiếp; delta tới trong lúc chờ được đẩy ngay (Spec 020).
+        # Chờ tới nhịp poll kế tiếp; delta tới trong lúc chờ được đẩy ngay (Spec 021).
         wake_at = min(monotonic() + settings.poll_seconds, deadline)
         while (remaining := wake_at - monotonic()) > 0:
             try:
@@ -253,7 +253,7 @@ def open_stream(
     start = service.start(viewer_id, last_event_id)  # Denied → 403 ở tầng API
     hub = None
     if streaming:
-        # Spec 020: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu delta.
+        # Spec 021: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu delta.
         hub = answer_delta_hub(services.engine)
         hub.ensure_started()
     return StreamingResponse(

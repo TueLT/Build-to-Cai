@@ -156,7 +156,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_WORKER_RETRY_BACKOFF_SECONDS` | `30,120,480` (duyệt 25/09/2026) | Backoff trước lượt thử kế tiếp của request (§12); giá trị dương, không giảm, mỗi giá trị ≤ 3600, tối đa 10 phần tử |
 | `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
-| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 020, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
+| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
 | `CAI_TRACING_ENABLED` | `false` | Chỗ nối LangSmith (Spec 013, §15): `false` không gửi gì ra ngoài và ép tắt tracing tự động của LangSmith; `true` chưa hỗ trợ (API/worker từ chối khởi động) |
 | `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `run_id`); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15) |
@@ -614,9 +614,9 @@ Model port: `open_debate`, `debate_assessment`, `debate_summary` trong envelope 
 - Participant bị tắt (Spec 014) giữa chừng → ghi assignment vòng sau bị từ chối, run moderator `failed` (`delegation_not_allowed`) như delegate thường.
 - `GRAPH_VERSION` tăng lên 3: run đang mở pin phiên bản 2 bị kết thúc với `graph_version_retired` (§16).
 
-## 21. Stream câu trả lời thật (Spec 020)
+## 21. Stream câu trả lời thật (Spec 021)
 
-[Spec 020](../specs/020-real-answer-streaming.md). Câu trả lời cuối (`final`) của **run gốc có conversation** hiện dần theo token thật của model; hiệu ứng chạy chữ giả của FE (`TypedText`/timer) đã bỏ. Tin nhắn lưu DB (`message.created`) vẫn là nguồn sự thật và luôn thay phần đang stream.
+[Spec 021](../specs/021-real-answer-streaming.md). Câu trả lời cuối (`final`) của **run gốc có conversation** hiện dần theo token thật của model; hiệu ứng chạy chữ giả của FE (`TypedText`/timer) đã bỏ. Tin nhắn lưu DB (`message.created`) vẫn là nguồn sự thật và luôn thay phần đang stream.
 
 ### Luồng
 

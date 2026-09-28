@@ -1,4 +1,4 @@
-"""Stream câu trả lời cuối của run gốc (Spec 020): phần harness, không phụ thuộc DB hay provider.
+"""Stream câu trả lời cuối của run gốc (Spec 021): phần harness, không phụ thuộc DB hay provider.
 
 - `AnswerSink`: nơi nhận đoạn chữ tạm của một lượt model; adapter (Postgres NOTIFY) nằm ngoài harness.
 - `AnswerStreamPort`: graph mở một sink cho mỗi lượt model của run gốc; None = không stream lượt đó.

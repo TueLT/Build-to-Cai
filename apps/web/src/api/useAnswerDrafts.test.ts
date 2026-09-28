@@ -3,7 +3,7 @@ import type { Message, RunView } from './client';
 import { DRAFT_DONE_TTL_MS, applyAnswerDelta, visibleAnswerDrafts, type AnswerDrafts } from './useAnswerDrafts';
 import { parseAnswerDelta, type AnswerDelta } from './useWorkspaceStream';
 
-/** Dữ liệu tổng hợp cho test phần tạm của câu trả lời (Spec 020). */
+/** Dữ liệu tổng hợp cho test phần tạm của câu trả lời (Spec 021). */
 const VIEWER = 'user-mau';
 const delta = (overrides: Partial<AnswerDelta>): AnswerDelta => ({
   conversation_id: 'conv-1', run_id: 'run-1', stream_id: 's1', seq: 0, delta: '', done: false, final: null, ...overrides,

@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "Frame tạm (Spec 020): đoạn chữ câu trả lời cuối đang sinh của run gốc trong conversation.\n\nKhông có `id`/cursor, không lưu outbox, không replay theo `Last-Event-ID`. `stream_id` đổi theo từng\nlượt model (lượt sửa mở stream mới); `seq` tăng dần trong một stream. `done=true` kết thúc stream:\n`final=false` nghĩa là bỏ phần tạm. Tin nhắn hoàn chỉnh (`message.created`) luôn thay thế phần tạm.",
+  "description": "Frame tạm (Spec 021): đoạn chữ câu trả lời cuối đang sinh của run gốc trong conversation.\n\nKhông có `id`/cursor, không lưu outbox, không replay theo `Last-Event-ID`. `stream_id` đổi theo từng\nlượt model (lượt sửa mở stream mới); `seq` tăng dần trong một stream. `done=true` kết thúc stream:\n`final=false` nghĩa là bỏ phần tạm. Tin nhắn hoàn chỉnh (`message.created`) luôn thay thế phần tạm.",
   "properties": {
     "conversation_id": {
       "minLength": 1,

@@ -458,7 +458,7 @@ def test_danh_tinh_khong_hop_le_khong_mo_duoc_stream(client):
     assert client.get("/api/v1/stream", headers={"X-Dev-User": "user-khong-ton-tai"}).status_code == 403
 
 
-# --- Spec 020: delta câu trả lời tạm qua LISTEN/NOTIFY ---
+# --- Spec 021: delta câu trả lời tạm qua LISTEN/NOTIFY ---
 
 
 def insert_run(engine, services, run_id, *, conversation_id, parent_run_id=None):

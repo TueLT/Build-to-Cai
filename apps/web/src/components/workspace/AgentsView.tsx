@@ -80,8 +80,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     setPendingAgentId(null);
   };
   return <section className="space-y-5" aria-label={t('agents.title')}>
-    <div className="flex items-center justify-between gap-3 flex-wrap">
-      <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">{t('agents.title')}</h1>
+    <div className="flex items-center justify-end gap-3 flex-wrap">
       {creationOptions && !creating && <button type="button" className="btn primary"
         onClick={() => { setCreating(true); setListNotice(''); }}>{t('agents.create')}</button>}
     </div>

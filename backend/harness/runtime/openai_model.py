@@ -261,7 +261,7 @@ class OpenAIModelPort:
             return FailureOutcome(code=MODEL_OUTPUT_INVALID, message=summary)
 
     def _stream(self, request: dict[str, Any], sink: AnswerSink) -> Any:
-        """Spec 020: cùng request/schema `_Decision` qua Responses streaming; chữ `summary` của outcome
+        """Spec 021: cùng request/schema `_Decision` qua Responses streaming; chữ `summary` của outcome
         final đi ra sink theo từng delta. Kết quả trả về là response đã parse như `responses.parse`."""
         extractor = FinalAnswerExtractor()
         with self._client.responses.stream(**request) as stream:

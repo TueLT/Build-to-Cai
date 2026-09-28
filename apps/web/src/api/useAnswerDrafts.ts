@@ -1,5 +1,5 @@
 /**
- * Câu trả lời đang stream của run gốc (Spec 020). Phần này là TẠM: tin nhắn hoàn chỉnh (GET history) luôn
+ * Câu trả lời đang stream của run gốc (Spec 021). Phần này là TẠM: tin nhắn hoàn chỉnh (GET history) luôn
  * thay thế nó, và nó bị bỏ khi stream hụt/lỗi, outcome không phải final, run dừng không có câu trả lời,
  * hoặc kết nối SSE mất. Không có SSE (polling fallback) thì không có phần tạm nào.
  */
