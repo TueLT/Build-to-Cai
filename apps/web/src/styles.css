@@ -532,7 +532,7 @@ a:focus-visible,
 .agent-toggle > .avatar {
   flex: 0 0 24px;
 }
-.agent-toggle > span:not(.avatar):not(.status) {
+.agent-toggle > span:not(.avatar):not(.status):not(.agent-count) {
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -540,7 +540,8 @@ a:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-toggle > .status {
+.agent-toggle > .status,
+.agent-toggle > .agent-count {
   flex: none;
 }
 .agent-threads {

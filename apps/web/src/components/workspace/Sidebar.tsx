@@ -165,7 +165,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
                   <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
-                  {agentConversations.length > 0 && <span className="text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
+                  {agentConversations.length > 0 && <span className="agent-count text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>
 
                 {isOpen && (
