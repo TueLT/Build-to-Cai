@@ -39,6 +39,7 @@ export const vi = {
     members: 'Thành viên',
     conversations: 'Tác tử & hội thoại',
     newConversation: 'Hội thoại mới',
+    conversationN: 'Hội thoại {{n}}',
     noAgents: 'Chưa tải được danh sách agent.',
     otherConversations: 'Hội thoại khác',
     admin: 'Quản trị',
