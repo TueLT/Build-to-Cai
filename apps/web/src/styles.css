@@ -526,9 +526,6 @@ a:focus-visible,
 .conversation.active .title {
   color: var(--foreground);
 }
-.conversation.active {
-  box-shadow: inset 2px 0 0 var(--blue);
-}
 .conversation.active .title {
   font-weight: 600;
 }
