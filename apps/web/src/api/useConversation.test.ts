@@ -98,4 +98,20 @@ describe('useConversation', () => {
     hook.rerender({ agent: 'sample-orchestrator' });
     await waitFor(() => expect(hook.result.current.targetAgentId).toBe('sample-orchestrator'));
   });
+
+  it('mặc định tính lại khi danh bạ tải xong (agent về trước member); agent người dùng chọn thì giữ', () => {
+    stubConversation();
+    const hook = renderHook(({ agent }) => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }, agent),
+      { initialProps: { agent: 'policy-reader' } });
+    expect(hook.result.current.targetAgentId).toBe('policy-reader');
+    // Member tải xong: mặc định chuyển sang đỉnh tuyến báo cáo, không dính giá trị tạm.
+    hook.rerender({ agent: 'sample-orchestrator' });
+    expect(hook.result.current.targetAgentId).toBe('sample-orchestrator');
+    act(() => hook.result.current.setTargetAgentId('stock-analyst'));
+    hook.rerender({ agent: 'policy-reader' });
+    expect(hook.result.current.targetAgentId).toBe('stock-analyst');
+    // Mở hội thoại mới (rỗng) thì quay về mặc định.
+    act(() => hook.result.current.openConversation(null));
+    expect(hook.result.current.targetAgentId).toBe('policy-reader');
+  });
 });

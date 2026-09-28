@@ -1,11 +1,51 @@
-/** Một stream theo identity; event chỉ invalidates GET, không phải dữ liệu để render. */
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+/**
+ * Một stream theo identity; event bền chỉ invalidates GET, không phải dữ liệu để render.
+ * Ngoại lệ (Spec 020): frame tạm `message.delta` (không có id, không replay) mang chữ câu trả lời đang
+ * sinh; hook chuyển cho listener (`subscribeAnswerDeltas`), tin nhắn hoàn chỉnh vẫn đọc lại bằng GET.
+ */
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { API_V1_PREFIX, DEV_USER_HEADER } from './client';
 import { runtimeConfig } from './runtimeConfig';
 
 export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'fallback' | 'denied';
-export interface WorkspaceStream { revision: number; status: StreamStatus; retry: () => void }
-export const WorkspaceStreamContext = createContext<WorkspaceStream>({ revision: 0, status: 'fallback', retry: () => {} });
+
+/** Frame `message.delta` (contracts/events/message.delta.schema.json). */
+export interface AnswerDelta {
+  conversation_id: string;
+  run_id: string;
+  stream_id: string;
+  seq: number;
+  delta: string;
+  done: boolean;
+  final: boolean | null;
+}
+/** `reset`: kết nối SSE mất/đổi; phần tạm đang giữ không còn tin được, chờ tin nhắn hoàn chỉnh. */
+export type AnswerDeltaEvent = { kind: 'delta'; delta: AnswerDelta } | { kind: 'reset' };
+export type AnswerDeltaListener = (event: AnswerDeltaEvent) => void;
+
+export interface WorkspaceStream {
+  revision: number;
+  status: StreamStatus;
+  retry: () => void;
+  subscribeAnswerDeltas: (listener: AnswerDeltaListener) => () => void;
+}
+export const WorkspaceStreamContext = createContext<WorkspaceStream>({
+  revision: 0, status: 'fallback', retry: () => {}, subscribeAnswerDeltas: () => () => {},
+});
+
+/** Kiểm hình dạng frame delta; sai thì bỏ (không đoán). */
+export function parseAnswerDelta(data: Record<string, unknown>): AnswerDelta | null {
+  const text = (key: string) => typeof data[key] === 'string' && (data[key] as string).length > 0;
+  if (!text('conversation_id') || !text('run_id') || !text('stream_id')) return null;
+  if (!Number.isSafeInteger(data.seq) || (data.seq as number) < 0 || typeof data.delta !== 'string') return null;
+  const done = data.done ?? false;
+  const final = data.final ?? null;
+  if (typeof done !== 'boolean' || (final !== null && typeof final !== 'boolean')) return null;
+  return {
+    conversation_id: data.conversation_id as string, run_id: data.run_id as string, stream_id: data.stream_id as string,
+    seq: data.seq as number, delta: data.delta, done, final,
+  };
+}
 export const useStreamUpdates = () => useContext(WorkspaceStreamContext);
 
 export interface StreamFrame { event: string; id?: string; data: string }
@@ -46,7 +86,17 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   const [status, setStatus] = useState<StreamStatus>('connecting');
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const deltaListeners = useRef(new Set<AnswerDeltaListener>());
+  const subscribeAnswerDeltas = useCallback((listener: AnswerDeltaListener) => {
+    deltaListeners.current.add(listener);
+    return () => { deltaListeners.current.delete(listener); };
+  }, []);
   useEffect(() => {
+    const publish = (event: AnswerDeltaEvent) => {
+      for (const listener of [...deltaListeners.current]) {
+        try { listener(event); } catch { /* listener lỗi không được làm hỏng stream */ }
+      }
+    };
     let active = true;
     let cursor: string | undefined;
     let failures = 0;
@@ -81,6 +131,10 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
           if (frame.event === 'ready') {
             if (typeof data.cursor !== 'string') throw new Error('Missing stream cursor');
             cursor = data.cursor; setStatus('live'); invalidate(); // GET sau ready khép gap với bootstrap.
+          } else if (frame.event === 'message.delta') {
+            // Frame tạm: không có id, không đụng cursor/invalidate.
+            const delta = parseAnswerDelta(data);
+            if (delta) publish({ kind: 'delta', delta });
           } else if (frame.event === 'reset_required') {
             cursor = undefined; seen.clear(); invalidate();
           } else if (frame.id) {
@@ -92,7 +146,7 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
           }
         }, controller.signal);
       } catch { /* Sau lỗi transport, reconnect cùng cursor; quá hạn mới fallback. */ }
-      finally { clearTimeout(watchdog); controller.abort(); }
+      finally { clearTimeout(watchdog); controller.abort(); publish({ kind: 'reset' }); }
       if (!active) return;
       if (Date.now() - started >= runtimeConfig.streamReconnectMaxMs) failures = 0;
       failures += 1;
@@ -103,5 +157,5 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
     void connect();
     return () => { active = false; controller?.abort(); clearTimeout(timer); clearTimeout(invalidateTimer); };
   }, [devUser, attempt]);
-  return { revision, status, retry };
+  return { revision, status, retry, subscribeAnswerDeltas };
 }

@@ -96,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
       <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-1 no-scrollbar">
-        <nav className="space-y-0.5" aria-label="Điều hướng chính">
+        <nav className="space-y-0.5" aria-label={t('nav.mainNav')}>
           {navItems.map((item) => {
             const isActive = currentPage === item.id;
             return (
@@ -141,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {isAgentsSectionOpen && conversationsLoading && <ApiLoading label="Đang tải hội thoại…" />}
+          {isAgentsSectionOpen && conversationsLoading && <ApiLoading label={t('nav.loadingConversations')} />}
           {isAgentsSectionOpen && conversationsError && (
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}

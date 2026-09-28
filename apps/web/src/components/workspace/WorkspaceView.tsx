@@ -6,6 +6,8 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
+import { Dropdown } from '../common/Dropdown';
+import type { AgentOption } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 import { ArrowRight, ChevronDown, Send, MessageSquare, ShieldCheck } from 'lucide';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
@@ -54,7 +56,11 @@ interface WorkspaceViewProps {
   onViewAllTasks: () => void;
   onOpenApproval: (proposalId: string) => void;
   onOpenConversation: (conversation: ConversationView) => void;
-  onAssignWork: (prompt: string) => void;
+  /** Giao việc cho agent đã chọn ở composer (mở hội thoại mới). */
+  onAssignWork: (prompt: string, agentId: string) => void;
+  /** Agent đích chọn được (GET /agents) và agent mặc định (đỉnh tuyến báo cáo). */
+  agentOptions?: AgentOption[];
+  defaultAgentId?: string;
   /** Agent đang mở hồ sơ ở Inspector (chọn trên sơ đồ phân cấp). */
   selectedAgentId: string | null;
   onSelectAgent: (agentId: string) => void;
@@ -76,10 +82,14 @@ function SectionHeader({ title, action }: { title: string; action?: React.ReactN
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   devUser, tasks, tasksLoading, tasksError, onReloadTasks, notifications, conversations, conversationsLoading,
   sending, onSelectTask, onViewAllTasks, onOpenApproval, onOpenConversation, onAssignWork, selectedAgentId, onSelectAgent,
+  agentOptions = [], defaultAgentId = '',
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const [promptText, setPromptText] = useState('');
+  // Agent nhận việc: người dùng chọn, chưa chọn (hoặc agent đã chọn không còn) thì dùng mặc định.
+  const [chosenAgentId, setChosenAgentId] = useState('');
+  const targetAgentId = agentOptions.some((agent) => agent.agent_id === chosenAgentId) ? chosenAgentId : defaultAgentId;
   const openTasks = myOpenTasks(tasks, devUser);
   const approvalKey = notifications.filter((item) => item.kind === 'approval.requested')
     .map((item) => `${item.notification_id}:${item.read_at ?? ''}`).join('|');
@@ -88,14 +98,28 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!promptText.trim() || sending) return;
-    onAssignWork(promptText.trim());
+    if (!promptText.trim() || sending || !targetAgentId) return;
+    onAssignWork(promptText.trim(), targetAgentId);
     setPromptText('');
   };
 
   return (
     <div className="w-full h-full overflow-y-auto bg-[var(--background)] flex flex-col items-center p-3 sm:p-6 space-y-6 pb-28">
-      <div className="w-full max-w-5xl">
+      <div className="w-full max-w-5xl space-y-2">
+        {agentOptions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-[var(--muted-foreground)]">
+            <span>{t('workspace.targetAgent')}</span>
+            <Dropdown
+              aria-label={t('workspace.targetAgent')}
+              size="sm"
+              showCheckmark
+              value={targetAgentId}
+              onChange={setChosenAgentId}
+              placeholder={t('workspace.chooseAgent')}
+              options={agentOptions.map((agent) => ({ value: agent.agent_id, label: agent.name, sublabel: agent.agent_id }))}
+            />
+          </div>
+        )}
         <ChatComposer
           id="workspace-chat-prompt"
           value={promptText}
@@ -111,7 +135,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           trailing={
             <button
               type="submit"
-              disabled={!promptText.trim() || sending}
+              disabled={!promptText.trim() || sending || !targetAgentId}
               aria-label={t('workspace.send')}
               title={t('workspace.send')}
               className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"

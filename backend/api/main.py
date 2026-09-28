@@ -15,7 +15,7 @@ from api.admin import router as admin_router
 from api.connectors import router as connectors_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
-from runtime_config import apply_tracing_policy, deployment_environment
+from runtime_config import answer_streaming_enabled, apply_tracing_policy, deployment_environment
 
 
 class HealthResponse(BaseModel):
@@ -45,4 +45,6 @@ def create_app() -> FastAPI:
     assert_dev_identity_is_safe()
     # Spec 013 §4: tracing tắt mặc định, không gửi gì ra ngoài (kể cả tracing tự động của LangSmith).
     apply_tracing_policy()
+    # Spec 020: giá trị CAI_ANSWER_STREAMING sai thì từ chối khởi động (ADR 007).
+    answer_streaming_enabled()
     return build_app()

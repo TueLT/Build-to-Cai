@@ -1,0 +1,113 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import App from './App';
+import { SESSION_STORAGE_KEY } from './auth/session';
+import { jsonResponse, stubFetch } from './test/apiStub';
+import { MANAGER, member } from './test/fixtures';
+
+/**
+ * Điều hướng hội thoại ở mức App (React Router 7: điều hướng chạy trong transition, state commit trước
+ * URL). Dữ liệu tổng hợp theo Template `_sample`; fetch được stub, không gọi API thật.
+ */
+const ROOT = 'sample-orchestrator';
+const AGENTS = [
+  // Thứ tự theo agent_id như GET /agents: agent đầu tiên KHÔNG phải đỉnh tuyến báo cáo.
+  { agent_id: 'policy-reader', name: 'Doc quy dinh mau', description: '', role: 'r', applied_revision: 1, disabled: false },
+  { agent_id: ROOT, name: 'Dieu phoi mau', description: '', role: 'r', applied_revision: 1, disabled: false },
+];
+const MEMBERS = [
+  member({ member_id: MANAGER, display_name: 'Nguoi mau' }),
+  member({ member_id: 'policy-reader', kind: 'agent', display_name: 'Doc quy dinh mau', reports_to: ROOT }),
+  member({ member_id: ROOT, kind: 'agent', display_name: 'Dieu phoi mau', reports_to: null }),
+];
+const CONVERSATION = { conversation_id: 'conv-a', target_agent_id: ROOT, created_at: '2026-09-25T00:00:00Z', version: 1 };
+const MESSAGE = {
+  message_id: 'msg-a', conversation_id: 'conv-a', author_ref: MANAGER, text: 'Tin nhan cu cua hoi thoai A',
+  created_at: '2026-09-25T00:00:00Z', sequence: 1, source_refs: [], request_id: null, run_id: null,
+};
+
+function stubApi(options: { membersDelayMs?: number } = {}) {
+  return stubFetch((url, init) => {
+    const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
+    if (path === '/conversations' && init?.method === 'POST') {
+      return jsonResponse({ ...CONVERSATION, conversation_id: 'conv-new' }, 201);
+    }
+    if (path === '/conversations') return jsonResponse({ items: [CONVERSATION], next_cursor: null });
+    if (path === '/conversations/conv-a/messages') return jsonResponse({ items: [MESSAGE], next_cursor: null });
+    if (path.endsWith('/requests')) return jsonResponse({ items: [], next_cursor: null });
+    if (path.endsWith('/messages') && init?.method === 'POST') {
+      return jsonResponse({ request_id: 'req-new', message_id: 'msg-new', correlation_id: 'c' }, 202);
+    }
+    if (path.endsWith('/messages')) return jsonResponse({ items: [], next_cursor: null });
+    if (path === '/agents') return jsonResponse({ items: AGENTS, next_cursor: null });
+    if (path === '/members') return jsonResponse({ items: MEMBERS, next_cursor: null });
+    if (path === '/tasks' || path === '/notifications') return jsonResponse({ items: [], next_cursor: null });
+    return undefined;
+  });
+}
+
+beforeEach(() => {
+  window.localStorage.setItem(SESSION_STORAGE_KEY, MANAGER);
+});
+
+afterEach(() => {
+  window.localStorage.removeItem(SESSION_STORAGE_KEY);
+});
+
+async function openConversationA() {
+  window.history.pushState({}, '', '/conversations/conv-a');
+  render(<App />);
+  await screen.findByText('Tin nhan cu cua hoi thoai A');
+}
+
+/** Chờ thêm vài vòng fetch/render: URL không được bị kéo về hội thoại cũ. */
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
+describe('App — hội thoại mới từ sidebar khi đang mở một hội thoại', () => {
+  it('nút "+" mở hội thoại mới trống với agent đích mặc định là đỉnh tuyến báo cáo', async () => {
+    stubApi();
+    await openConversationA();
+    const section = screen.getByRole('region', { name: 'Agents & conversations' });
+    fireEvent.click(within(section).getAllByRole('button', { name: 'Hội thoại mới' })[0]);
+
+    await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
+    await settle();
+    expect(window.location.pathname).toBe('/conversations/new');
+    expect(screen.getByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
+    expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Dieu phoi mau');
+  });
+
+  it('mục "Hội thoại mới" dưới một agent mở hội thoại mới với đúng agent đó', async () => {
+    stubApi();
+    await openConversationA();
+    const section = screen.getByRole('region', { name: 'Agents & conversations' });
+    fireEvent.click(within(section).getByTitle('policy-reader'));
+    const newButtons = within(section).getAllByRole('button', { name: 'Hội thoại mới' });
+    fireEvent.click(newButtons[newButtons.length - 1]);
+
+    await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
+    await settle();
+    expect(window.location.pathname).toBe('/conversations/new');
+    expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Doc quy dinh mau');
+  });
+});
+
+describe('App — giao việc từ Workspace', () => {
+  it('composer Workspace hiện agent nhận việc (đỉnh tuyến báo cáo) và gửi đúng agent đó', async () => {
+    const stub = stubApi();
+    render(<App />);
+    const picker = await screen.findByRole('button', { name: 'Giao cho agent' });
+    await waitFor(() => expect(picker).toHaveTextContent('Dieu phoi mau'));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nội dung giao việc' }), { target: { value: 'Ra soat kho A' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Giao việc' }));
+
+    await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
+    const created = stub.callsTo('/conversations').find((call) => call.method === 'POST');
+    expect(created?.body).toMatchObject({ target_agent_id: ROOT });
+    await waitFor(() => expect(window.location.pathname).toBe('/conversations/conv-new'));
+  });
+});

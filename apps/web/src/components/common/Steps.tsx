@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide';
 import { MorphIcon } from './MorphIcon';
 
@@ -22,11 +23,7 @@ export function stepState(index: number, activeStep: number): StepState {
   return 'upcoming';
 }
 
-const STATE_TEXT: Record<StepState, string> = {
-  completed: 'Đã xong',
-  current: 'Đang thực hiện',
-  upcoming: 'Chưa bắt đầu',
-};
+// Nhãn trạng thái bước cho screen reader/tooltip: i18n `steps.completed|current|upcoming`.
 
 /** Vòng tròn đánh số (tương ứng StepIcon); bước đã xong thay số bằng dấu check. */
 function Indicator({ index, state }: { index: number; state: StepState }) {
@@ -66,6 +63,7 @@ function StepsRoot({ steps, activeStep, ariaLabel, hideLabels = false }: {
   ariaLabel: string;
   hideLabels?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <ol aria-label={ariaLabel} className="flex items-start">
       {steps.map((step, index) => {
@@ -83,7 +81,7 @@ function StepsRoot({ steps, activeStep, ariaLabel, hideLabels = false }: {
             {!last && <Separator completed={state === 'completed'} />}
             {hideLabels ? (
               <span className="sr-only">
-                {step.label}{step.description ? `: ${step.description}` : ''} — {STATE_TEXT[state]}
+                {step.label}{step.description ? `: ${step.description}` : ''} — {t(`steps.${state}`)}
               </span>
             ) : (<>
             <div
@@ -96,7 +94,7 @@ function StepsRoot({ steps, activeStep, ariaLabel, hideLabels = false }: {
               }`}
             >
               {step.label}
-              <span className="sr-only"> — {STATE_TEXT[state]}</span>
+              <span className="sr-only"> — {t(`steps.${state}`)}</span>
             </div>
             {step.description && (
               <p

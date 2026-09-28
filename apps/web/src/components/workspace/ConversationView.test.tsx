@@ -1,0 +1,203 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Message, RequestView, RunView } from '../../api/client';
+import { DEV_PERSONAS } from '../../api/identities';
+import { WithDirectory, MANAGER } from '../../test/fixtures';
+import { ConversationView } from './ConversationView';
+import {
+  WorkspaceStreamContext, type AnswerDelta, type AnswerDeltaListener, type WorkspaceStream,
+} from '../../api/useWorkspaceStream';
+
+/** Dữ liệu tổng hợp cho test hiển thị hội thoại; không phải dữ liệu thật. */
+const AGENT = 'sample-orchestrator';
+const REPLY_TEXT = 'Ket qua tong hop cho kho mau: so lieu da doc xong, khong co bat thuong nao can xu ly them.';
+
+function message(overrides: Partial<Message> & Pick<Message, 'message_id'>): Message {
+  return {
+    conversation_id: 'conv-1', author_ref: MANAGER, text: 'Xin chao', created_at: '2026-09-25T00:00:00Z',
+    sequence: 1, source_refs: [], request_id: 'req-1', run_id: null, ...overrides,
+  } as Message;
+}
+
+const USER_MESSAGE = message({ message_id: 'msg-user' });
+const AGENT_MESSAGE = message({ message_id: 'msg-agent', author_ref: AGENT, text: REPLY_TEXT, sequence: 2, run_id: null });
+
+function run(overrides: Partial<RunView> = {}): RunView {
+  return {
+    run_id: 'run-1', status: 'running', wait_reason: null, wait_id: null, wait_revision: null, proposal_id: null,
+    agent_ref: AGENT, child_refs: [], output_refs: [], version: 1, has_debate: false, ...overrides,
+  } as RunView;
+}
+
+const REQUEST = {
+  request_id: 'req-1', conversation_id: 'conv-1', requester_id: MANAGER, status: 'active', target_agent_id: AGENT,
+  enqueue_sequence: 1, version: 1, run_id: 'run-1',
+} as RequestView;
+
+type Props = React.ComponentProps<typeof ConversationView>;
+
+function props(overrides: Partial<Props> = {}): Props {
+  return {
+    conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z', version: 1 },
+    targetAgentId: AGENT, onChangeTargetAgent: vi.fn(), history: [], outbox: [], requests: [], runs: {},
+    sending: false, replyPending: false, error: null, polling: false, pollExhausted: false,
+    onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
+    currentPersona: DEV_PERSONAS[MANAGER], ...overrides,
+  };
+}
+
+function view(initial: Partial<Props>) {
+  const utils = render(<WithDirectory><ConversationView {...props(initial)} /></WithDirectory>);
+  const update = (next: Partial<Props>) =>
+    utils.rerender(<WithDirectory><ConversationView {...props(next)} /></WithDirectory>);
+  return { ...utils, update };
+}
+
+/** Chữ đang hiện của tin nhắn agent (khối nội dung ngay dưới tên agent). */
+function agentText(): string {
+  const article = screen.getAllByRole('article').find((item) => item.querySelector('[title="sample-orchestrator"]'));
+  return article?.querySelector('.whitespace-pre-wrap')?.textContent ?? '';
+}
+
+afterEach(() => vi.useRealTimers());
+
+/** SSE giả: giữ listener delta mà ConversationView đăng ký qua context. */
+function fakeStream() {
+  const listeners = new Set<AnswerDeltaListener>();
+  const value: WorkspaceStream = {
+    revision: 0, status: 'live', retry: vi.fn(),
+    subscribeAnswerDeltas: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  const push = (delta: Partial<AnswerDelta> & Pick<AnswerDelta, 'seq' | 'delta'>) => act(() => {
+    for (const listener of listeners) listener({ kind: 'delta', delta: {
+      conversation_id: 'conv-1', run_id: 'run-1', stream_id: 'stream-1', done: false, final: null, ...delta,
+    } });
+  });
+  const reset = () => act(() => { for (const listener of listeners) listener({ kind: 'reset' }); });
+  return { value, push, reset };
+}
+
+function streamingView(initial: Partial<Props>) {
+  const stream = fakeStream();
+  const tree = (next: Partial<Props>) => (
+    <WorkspaceStreamContext.Provider value={stream.value}>
+      <WithDirectory><ConversationView {...props(next)} /></WithDirectory>
+    </WorkspaceStreamContext.Provider>
+  );
+  const utils = render(tree(initial));
+  return { ...utils, ...stream, update: (next: Partial<Props>) => utils.rerender(tree(next)) };
+}
+
+const draft = () => screen.queryByTestId('answer-draft');
+const RUNNING = { history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } };
+const FINAL_MESSAGE = { ...AGENT_MESSAGE, run_id: 'run-1' };
+
+describe('ConversationView — không còn chạy chữ giả', () => {
+  it('tin nhắn agent mới hiện đủ chữ ngay, không cần timer', () => {
+    vi.useFakeTimers();
+    const { update } = view({ history: [USER_MESSAGE] });
+    update({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+    expect(agentText()).toBe(REPLY_TEXT);
+  });
+});
+
+describe('ConversationView — stream câu trả lời thật (Spec 020)', () => {
+  it('delta hiện dần kèm con trỏ, rồi tin nhắn thật thay phần tạm', () => {
+    const { push, update } = streamingView(RUNNING);
+    push({ seq: 0, delta: 'Ket qua ' });
+    expect(draft()).toHaveTextContent('Ket qua');
+    expect(screen.getByTestId('answer-cursor')).toBeInTheDocument();
+    push({ seq: 1, delta: 'tong hop' });
+    expect(draft()?.textContent).toBe('Ket qua tong hop');
+    const streaming = screen.getByRole('article', { name: /^Câu trả lời đang viết từ / });
+    expect(streaming).toHaveAttribute('aria-busy', 'true');
+    push({ seq: 2, delta: '', done: true, final: true });
+    expect(draft()?.textContent).toBe('Ket qua tong hop');
+
+    update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 2 }) } });
+    expect(draft()).toBeNull();
+    expect(agentText()).toBe(REPLY_TEXT);
+  });
+
+  it('outcome không phải final (done, final=false): bỏ phần tạm', () => {
+    const { push } = streamingView(RUNNING);
+    push({ seq: 0, delta: 'chu tam' });
+    push({ seq: 1, delta: '', done: true, final: false });
+    expect(draft()).toBeNull();
+  });
+
+  it('run dừng không có tin nhắn (output không hợp lệ/bị evidence rule chặn): bỏ phần tạm, hiện kết quả thật', () => {
+    const { push, update } = streamingView(RUNNING);
+    push({ seq: 0, delta: 'chu tam' });
+    push({ seq: 1, delta: '', done: true, final: true });
+    update({ ...RUNNING, runs: { 'run-1': run({ status: 'failed', version: 2 }) } });
+    expect(draft()).toBeNull();
+  });
+
+  it('lượt sửa mở stream mới: thay phần tạm cũ', () => {
+    const { push } = streamingView(RUNNING);
+    push({ seq: 0, delta: 'ban dau' });
+    push({ seq: 1, delta: '', done: true, final: true });
+    push({ stream_id: 'stream-2', seq: 0, delta: 'ban sua' });
+    expect(draft()?.textContent).toBe('ban sua');
+  });
+
+  it('hụt seq, vào giữa stream, mất kết nối hoặc conversation khác: không hiện phần tạm', () => {
+    const { push, reset } = streamingView(RUNNING);
+    push({ seq: 1, delta: 'giua chung' });
+    expect(draft()).toBeNull();
+    push({ stream_id: 'stream-2', seq: 0, delta: 'a' });
+    push({ stream_id: 'stream-2', seq: 2, delta: 'c' });
+    expect(draft()).toBeNull();
+    push({ stream_id: 'stream-3', seq: 0, delta: 'moi' });
+    expect(draft()).not.toBeNull();
+    reset();
+    expect(draft()).toBeNull();
+    push({ conversation_id: 'conv-khac', stream_id: 'stream-4', seq: 0, delta: 'khac' });
+    expect(draft()).toBeNull();
+  });
+
+  it('không có SSE (polling fallback): không có phần tạm, tin nhắn hoàn chỉnh hiện đủ', () => {
+    const { update } = view(RUNNING);
+    expect(draft()).toBeNull();
+    update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 2 }) } });
+    expect(agentText()).toBe(REPLY_TEXT);
+  });
+});
+
+describe('ConversationView — trả lời agent đang chờ', () => {
+  it('run waiting_human/input: nút "Trả lời agent" gửi reply cho đúng run, không gửi tin nhắn mới', () => {
+    const waiting = run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'run-1:input:1', wait_revision: 1 });
+    const onReply = vi.fn();
+    const onSendMessage = vi.fn();
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': waiting }, onReply, onSendMessage });
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'kho-a' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Trả lời agent' }));
+    expect(onReply).toHaveBeenCalledWith(waiting, 'kho-a');
+    expect(onSendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
+  it('màn hẹp: bảng đóng mặc định; mở thì nằm trong vùng tin nhắn, khung soạn tin vẫn dùng được', () => {
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
+    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
+    const panel = screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
+    const composerForm = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }).closest('form')!;
+    // Lớp phủ và khung soạn tin là hai nhánh tách biệt: lớp phủ không chứa và không nằm sau khung soạn tin.
+    expect(panel.contains(composerForm)).toBe(false);
+    expect(panel.compareDocumentPosition(composerForm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(panel).getByText('Tiến độ')).toBeInTheDocument();
+  });
+
+  it('màn rộng: bảng mở sẵn cạnh khung chat', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
+    expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
+  });
+});

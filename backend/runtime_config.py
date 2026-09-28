@@ -101,3 +101,24 @@ def apply_tracing_policy() -> None:
     trace_url_template()
     for name in EXTERNAL_TRACING_ENVS:
         os.environ[name] = "false"
+
+
+# --- Stream câu trả lời thật (Spec 020) ---
+
+ANSWER_STREAMING_ENV = "CAI_ANSWER_STREAMING"
+
+
+def answer_streaming_enabled() -> bool:
+    """`CAI_ANSWER_STREAMING` (`true`/`false`): stream chữ câu trả lời cuối của run gốc qua SSE `message.delta`.
+
+    Không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác (bật tường minh khi cần). Giá trị lạ thì API và
+    worker từ chối khởi động. API và worker phải cùng giá trị: worker phát, API nghe và đẩy cho FE.
+    """
+    raw = os.environ.get(ANSWER_STREAMING_ENV, "").strip().lower()
+    if raw in {"true", "1"}:
+        return True
+    if raw in {"false", "0"}:
+        return False
+    if raw:
+        raise ConfigurationError(f"{ANSWER_STREAMING_ENV} phải là true hoặc false")
+    return deployment_environment() == "local"

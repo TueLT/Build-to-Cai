@@ -8,7 +8,6 @@ import type {
   ProposalStatus,
   RunStatus,
   TaskStatus,
-  WaitReason,
 } from '../../api/client';
 
 /** Class màu có sẵn: running/progress, review, waiting, done, blocked. */
@@ -52,15 +51,7 @@ export const STATUS_TONE_BADGE_CLASS: Record<StatusTone, string> = {
   review: 'purple',
 };
 
-export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  queued: 'Đã xếp hàng',
-  running: 'Đang chạy',
-  waiting_children: 'Chờ agent con',
-  waiting_human: 'Chờ người xử lý',
-  succeeded: 'Thành công',
-  failed: 'Thất bại',
-  cancelled: 'Đã hủy',
-};
+// Nhãn trạng thái run và lý do chờ: i18n `labels.runStatus.*`, `labels.waitReason.*`.
 
 export const RUN_STATUS_TONE: Record<RunStatus, StatusTone> = {
   queued: 'planned',
@@ -70,12 +61,6 @@ export const RUN_STATUS_TONE: Record<RunStatus, StatusTone> = {
   succeeded: 'done',
   failed: 'blocked',
   cancelled: 'blocked',
-};
-
-export const WAIT_REASON_LABEL: Record<WaitReason, string> = {
-  approval: 'chờ duyệt',
-  access: 'chờ cấp quyền truy cập',
-  input: 'chờ bổ sung thông tin',
 };
 
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {

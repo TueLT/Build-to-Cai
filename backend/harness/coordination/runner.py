@@ -22,7 +22,9 @@ from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs, principals
 
-from runtime_config import ConfigurationError, apply_tracing_policy, deployment_environment, positive_number
+from runtime_config import (
+    ConfigurationError, answer_streaming_enabled, apply_tracing_policy, deployment_environment, positive_number,
+)
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
@@ -44,6 +46,7 @@ from integrations.google_drive import drive_loader_from_env
 from integrations.mcp_gateway import McpToolGateway
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
+from persistence.answer_stream import PgAnswerStream
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
@@ -197,6 +200,8 @@ class RunnerSettings:
     # Spec 011 §5: `scripted` = model giả lập đọc kịch bản `model_script` (chỉ CAI_ENV=test).
     model_provider: str = "openai"
     model_script: Path | None = None
+    # Spec 020: stream chữ câu trả lời cuối của run gốc (CAI_ANSWER_STREAMING).
+    answer_streaming: bool = False
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -225,6 +230,7 @@ class RunnerSettings:
             retry_backoff_seconds=worker_retry_backoff_from_env(),
             model_provider=model_provider,
             model_script=model_script,
+            answer_streaming=answer_streaming_enabled(),
         )
 
 
@@ -362,6 +368,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     tree_budget = PgTreeBudget(engine, settings.tree_max_model_steps)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
+    answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
 
     def delegate_permits(run_id: str, target_agent_id: str) -> bool:
         """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
@@ -422,7 +429,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 metrics=sources.metrics_port() if "read_metrics" in bound else None,
                 knowledge=knowledge, retrieval_approvals=knowledge,
                 tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
-                debate=debate_config_for(config, debate_ceiling), debate_access=debate_access)
+                debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
+                answer_stream=answer_stream)
 
         debate_ceiling = debate_max_rounds()
 

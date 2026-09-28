@@ -61,10 +61,11 @@ def chat(engine, database_url, tmp_path, monkeypatch):
         conv = client.post("/api/v1/conversations", json={"target_agent_id": agent},
                            headers=headers | {"Idempotency-Key": uuid.uuid4().hex}).json()["conversation_id"]
         @contextmanager
-        def worker(model):
+        def worker(model, answer_stream=None):
             with postgres_checkpointer(database_url) as saver:
                 coordinator = Coordinator(coordinator_agent_id=agent,
-                    graphs={agent: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver)},
+                    graphs={agent: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver,
+                                                     answer_stream=answer_stream)},
                     runs=PgRunStore(engine), assignments=PgAssignmentStore(engine))
                 yield Worker(engine, services=services, policies=policies,
                              coordinator_for_agent=lambda _: coordinator, org_id=org)
@@ -186,3 +187,48 @@ def test_thu_hoi_quyen_sau_reply_khong_goi_model(chat):
         chat.policies._cache[chat.org] = load_policy(chat.document)
         assert worker.resume_replied_runs() == []
     assert len(model.contexts) == 1
+
+
+class StreamingModel(ScriptedModel):
+    """Như ScriptedModel nhưng phát chữ vào sink hiện hành (Spec 020) trước khi trả outcome."""
+
+    def decide(self, context):
+        from harness.runtime.answer_stream import current_answer_sink
+
+        outcome = super().decide(context)
+        sink = current_answer_sink()
+        text = getattr(outcome, "summary", None) or getattr(outcome, "question", None) or ""
+        if sink is not None and outcome.outcome_kind == "final":
+            for word in text.split(" "):
+                sink.emit(word + " ")
+        return outcome
+
+
+def test_stream_cau_tra_loi_final_cua_run_goc_qua_notify(chat, database_url):
+    import psycopg
+
+    from persistence.answer_stream import ANSWER_DELTA_CHANNEL, PgAnswerStream
+    from persistence.db import libpq_url
+
+    chat.send("Lập báo cáo có stream")
+    model = StreamingModel([HumanRequestOutcome(wait_reason="input", question="Khu vực nào?"),
+                            FinalOutcome(summary="Báo cáo FIXTURE khu vực Hà Nội")])
+    with psycopg.connect(libpq_url(database_url), autocommit=True) as listener:
+        listener.execute(f"LISTEN {ANSWER_DELTA_CHANNEL}")
+        with chat.worker(model, answer_stream=PgAnswerStream(chat.engine, flush_seconds=0)) as worker:
+            processed = worker.poll_once()
+            # Lượt hỏi requester (không phải final): không có delta nào.
+            assert [n for n in listener.notifies(timeout=0.3)] == []
+            run = chat.client.get(f"/api/v1/runs/{processed.run_id}", headers=chat.headers).json()
+            body = {"wait_id": run["wait_id"], "wait_revision": run["wait_revision"], "text": "Hà Nội"}
+            assert chat.client.post(f"/api/v1/runs/{processed.run_id}/replies", json=body,
+                                    headers=chat.headers | {"Idempotency-Key": uuid.uuid4().hex}).status_code == 202
+            assert worker.resume_replied_runs()[0].status == "succeeded"
+        payloads = [json.loads(n.payload) for n in listener.notifies(timeout=0.5)]
+    mine = [p for p in payloads if p["run_id"] == processed.run_id]
+    assert mine and {p["conversation_id"] for p in mine} == {chat.conv}
+    assert [p["seq"] for p in mine] == list(range(len(mine)))
+    assert "".join(p["delta"] for p in mine).strip() == "Báo cáo FIXTURE khu vực Hà Nội"
+    assert mine[-1]["done"] is True and mine[-1]["final"] is True
+    # Tin nhắn hoàn chỉnh vẫn là nguồn sự thật.
+    assert chat.history()[-1]["text"] == "Báo cáo FIXTURE khu vực Hà Nội"

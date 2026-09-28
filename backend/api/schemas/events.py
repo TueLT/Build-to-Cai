@@ -166,6 +166,23 @@ class StreamResetRequiredFrame(ContractModel):
     frame_type: Literal["reset_required"]
 
 
+class MessageDeltaFrame(ContractModel):
+    """Frame tạm (Spec 020): đoạn chữ câu trả lời cuối đang sinh của run gốc trong conversation.
+
+    Không có `id`/cursor, không lưu outbox, không replay theo `Last-Event-ID`. `stream_id` đổi theo từng
+    lượt model (lượt sửa mở stream mới); `seq` tăng dần trong một stream. `done=true` kết thúc stream:
+    `final=false` nghĩa là bỏ phần tạm. Tin nhắn hoàn chỉnh (`message.created`) luôn thay thế phần tạm.
+    """
+
+    conversation_id: OpaqueId
+    run_id: OpaqueId
+    stream_id: OpaqueId
+    seq: Sequence
+    delta: str
+    done: bool = False
+    final: bool | None = None
+
+
 EVENT_MODELS: dict[str, type[WireEventBase]] = {
     get_args(model.model_fields["event_type"].annotation)[0]: model
     for model in (
@@ -186,6 +203,11 @@ EVENT_MODELS: dict[str, type[WireEventBase]] = {
 CONTROL_FRAME_MODELS: dict[str, type[ContractModel]] = {
     "ready": StreamReadyFrame,
     "reset_required": StreamResetRequiredFrame,
+}
+
+# Frame tạm, không qua outbox (Spec 020).
+EPHEMERAL_FRAME_MODELS: dict[str, type[ContractModel]] = {
+    "message.delta": MessageDeltaFrame,
 }
 
 WireEvent = Annotated[
