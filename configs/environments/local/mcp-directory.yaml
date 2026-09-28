@@ -2,6 +2,9 @@
 # Đây là allowlist MCP server của deployment và là danh sách trang "Kết nối" cho admin org bật/tắt.
 # URL không phải secret; credential (nếu server cần) chỉ khai bằng `auth_ref: env:NAME`.
 # `org_oauth: true` (Spec 018): server có luồng kết nối tài khoản của org (OAuth), bắt buộc có `auth_ref`.
+# `allow_write: true` (Spec 022): Template được bind tool ghi (tier W/X) của mục này; không khai = không ghi được.
+# `max_output_chars` / `max_response_bytes` / `timeout_seconds` (Spec 022 §3): giới hạn riêng của mục, không khai thì
+# dùng env chung (CAI_MCP_*); không được vượt trần CAI_MCP_*_CEILING.
 # Môi trường thật dùng file riêng ngoài git, chỉ HTTPS.
 connectors:
   - connector_id: servicedesk
@@ -9,6 +12,8 @@ connectors:
     description: Fixture MCP server tất định trong repo (tools/mcp_fixture), dữ liệu ticket tổng hợp; `npm run mcp:fixture`.
     url: http://127.0.0.1:8765/mcp
     risk_tier: R
+    # `_sample_b` bind tool ghi `update_ticket_status` (effect cần con người duyệt) của fixture này.
+    allow_write: true
 
   - connector_id: google-workspace
     name: Google Drive và Sheets

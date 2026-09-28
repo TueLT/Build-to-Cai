@@ -11,6 +11,9 @@ from api.schemas.common import CommandModel, ContractModel, OpaqueId, UtcDatetim
 
 Reachability = Literal["reachable", "unreachable", "blocked", "misconfigured"]
 RiskTier = Literal["R", "RX"]
+# Tier của binding (Spec 022): W/X là tool ghi, chỉ chạy qua effect `kind: tool` đã duyệt.
+BindingRiskTier = Literal["R", "RX", "W", "X"]
+LimitName = Literal["max_output_chars", "max_response_bytes", "timeout_seconds"]
 # Trạng thái tài khoản của org ở server có luồng OAuth (Spec 018); `unavailable` = không hỏi được server.
 AccountState = Literal["not_connected", "connected", "reauth_required", "unavailable"]
 # Lý do một tool của server không bind được (mã ổn định để FE dịch).
@@ -21,6 +24,19 @@ class ConnectorToolView(ContractModel):
     tool_id: OpaqueId
     remote_tool: str | None = None
     bound_agents: list[OpaqueId]
+    risk_tier: BindingRiskTier | None = None
+    # Tool ghi (Spec 022): effect `kind: tool` trỏ tới tool này (agent dùng qua effect, không gọi trực tiếp).
+    bound_effects: list[OpaqueId] = []
+
+
+class ConnectorLimitsView(ContractModel):
+    """Giới hạn đang áp cho lời gọi tới connector (Spec 022 §3). `custom`: giới hạn do mục danh mục khai riêng;
+    giới hạn khác lấy env chung (`CAI_MCP_MAX_OUTPUT_CHARS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_TIMEOUT_SECONDS`)."""
+
+    max_output_chars: int
+    max_response_bytes: int
+    timeout_seconds: float
+    custom: list[LimitName] = []
 
 
 class ConnectorAccountView(ContractModel):
@@ -47,6 +63,9 @@ class ConnectorView(ContractModel):
     checked_at: UtcDatetime | None = None
     # Chỉ có với mục danh mục `org_oauth: true` (Spec 018); None = connector không có luồng kết nối tài khoản.
     account: ConnectorAccountView | None = None
+    # Spec 022: deployment cho Template bind tool ghi (W/X) của mục này; giới hạn đang áp.
+    allow_write: bool = False
+    limits: ConnectorLimitsView | None = None
 
 
 class ConnectorDirectoryView(ContractModel):
@@ -94,8 +113,10 @@ class ConnectorReceipt(ContractModel):
     template_version: Version
     enabled: bool
     tool_ids: list[OpaqueId]
-    # Tắt: agent bị gỡ tool của connector trong cùng version.
+    # Tắt: agent bị gỡ tool của connector (hoặc effect tool trỏ tới tool đó) trong cùng version.
     removed_from_agents: list[OpaqueId]
+    # Tắt: effect `kind: tool` trỏ tới tool của connector bị gỡ khỏi Template (Spec 022).
+    removed_effects: list[OpaqueId] = []
     # Tắt connector `org_oauth` (Spec 018): server đã thu hồi + xóa token của org chưa; None = không áp dụng.
     account_unlinked: bool | None = None
 

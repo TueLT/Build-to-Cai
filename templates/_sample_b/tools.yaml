@@ -11,3 +11,14 @@ tools:
       server_ref: env:MCP_SERVICEDESK_URL
       remote_tool: lookup_ticket
       risk_tier: R
+
+  # Tool ghi MCP (Spec 022): đổi trạng thái ticket trên fixture. Tier W nên không gọi trực tiếp được; agent chỉ dùng
+  # qua effect `update_ticket_status` (effects.yaml) sau khi con người duyệt đúng payload. Binding trỏ mục danh mục
+  # `servicedesk` (danh mục phải khai `allow_write: true`, nếu không seed/validate bị từ chối).
+  - tool_id: ticket_update_status
+    description: Đổi trạng thái một ticket bàn dịch vụ (tool ghi; chỉ chạy qua effect đã được duyệt)
+    connector: mcp
+    params:
+      server_ref: directory:servicedesk
+      remote_tool: update_ticket_status
+      risk_tier: W

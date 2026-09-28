@@ -96,7 +96,7 @@ def test_post_message_has_no_client_message_id_or_intent():
         ),
         (WaitReason, ["approval", "access", "input"]),
         (TaskStatus, ["open", "in_progress", "waiting", "completed", "failed", "cancelled"]),
-        (EffectStatus, ["pending", "waiting_access", "succeeded", "failed"]),
+        (EffectStatus, ["pending", "waiting_access", "succeeded", "failed", "executing", "unconfirmed"]),
         (DecisionChoice, ["approve", "reject", "revise"]),
         (ProposalStatus, ["pending", "approved", "rejected", "superseded"]),
         (OutcomeKind, ["tool_request", "delegate", "human_request", "final", "failure"]),

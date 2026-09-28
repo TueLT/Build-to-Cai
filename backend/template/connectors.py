@@ -77,19 +77,35 @@ class GoogleSheetsParams(_Params):
 REMOTE_TOOL_PATTERN = r"^[A-Za-z0-9_.-]{1,128}$"
 
 
+# Tier ghi (Spec 022 §1): W = ghi có thể hoàn tác, X = ghi không hoàn tác / tác động lớn.
+WRITE_TIERS = frozenset({"W", "X"})
+
+
 class McpParams(_Params):
-    """Tool của một MCP server qua Streamable HTTP (Spec 012 §1), chỉ đọc trong M1.
+    """Tool của một MCP server qua Streamable HTTP (Spec 012 §1).
 
     URL server là tham chiếu `env:NAME` hoặc một mục của danh mục connector deployment
     (`directory:<connector_id>`, Spec 016); bearer token chỉ là `env:NAME`. Giá trị đọc lúc discover/gọi,
     không nằm trong Template, prompt, log hay audit. `risk_tier` do Template khai (R: đọc nội bộ, RX: đọc từ
-    ngoài); M1 không nhận W/X. Annotation của server không cấp hay hạ tier.
+    ngoài, W/X: ghi — Spec 022). Tool W/X chỉ chạy qua effect `kind: tool` sau khi con người duyệt, và chỉ trên
+    mục danh mục khai `allow_write: true`. Annotation của server không cấp hay hạ tier.
     """
 
     server_ref: ServerRef
     remote_tool: Annotated[str, StringConstraints(pattern=REMOTE_TOOL_PATTERN)]
     auth_ref: EnvRef | None = None
-    risk_tier: Literal["R", "RX"]
+    risk_tier: Literal["R", "RX", "W", "X"]
+
+    @property
+    def writes(self) -> bool:
+        return self.risk_tier in WRITE_TIERS
+
+    @property
+    def directory_id(self) -> str | None:
+        """`connector_id` khi `server_ref` là mục danh mục; None với `env:NAME`."""
+        if self.server_ref.startswith(DIRECTORY_REF_PREFIX):
+            return self.server_ref[len(DIRECTORY_REF_PREFIX):]
+        return None
 
 
 @dataclass(frozen=True)

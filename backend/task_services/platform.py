@@ -724,7 +724,26 @@ class PlatformServices:
             self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         effect = self._effect_for(context.org_id, proposal_id, proposal["revision"])
         proposal["effect_ref"] = effect["effect_key"] if effect else None
+        proposal["tool_effect"] = self._tool_effect(proposal["run_id"], proposal["action"])
         return proposal
+
+    def _tool_effect(self, run_id: str, action: str) -> dict[str, Any] | None:
+        """Effect `kind: tool` (Spec 022): connector, tool, tier theo Template version run đã pin để người duyệt
+        thấy đúng tool sẽ được gọi (không URL, không credential). None với effect khác."""
+        from template.effects import pinned_effect, tool_of
+
+        with self._engine.connect() as conn:
+            pinned = pinned_effect(conn, run_id, action)
+        if pinned is None or pinned[1].kind != "tool":
+            return None
+        template, definition = pinned
+        tool = tool_of(template, definition)
+        if tool is None:
+            return None
+        params, manifest = tool
+        return {"tool_id": definition.tool, "connector": "mcp", "connector_id": params.directory_id,
+                "remote_tool": params.remote_tool, "risk_tier": params.risk_tier,
+                "server_origin": manifest.server_origin, "input_schema": manifest.input_schema}
 
     def decide(
         self,
@@ -800,6 +819,12 @@ class PlatformServices:
             "reason": row.failure_code,
             "task_ref": receipt.task_id if receipt else None,
             "receipt_ref": row.effect_key if receipt else None,
+            # Receipt của effect tool (Spec 022): tool, lần gọi, status + digest kết quả, thời điểm.
+            "tool_ref": receipt.tool_id if receipt else None,
+            "call_id": receipt.call_id if receipt else None,
+            "result_status": receipt.result_status if receipt else None,
+            "result_digest": receipt.result_digest if receipt else None,
+            "committed_at": receipt.committed_at if receipt else None,
         }
 
     # --- Notification ---

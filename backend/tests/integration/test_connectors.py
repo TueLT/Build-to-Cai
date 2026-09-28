@@ -168,8 +168,13 @@ def test_directory_listing_and_preview_are_admin_only(connectors, google_server)
     assert [entry["connector_id"] for entry in body["items"]] == ["servicedesk", GOOGLE]
     # servicedesk đã bind trong Template mẫu (binding env: cùng origin với mục danh mục) → đang bật.
     desk = item(body, "servicedesk")
-    assert desk["enabled"] is True and [t["tool_id"] for t in desk["tools"]] == ["ticket_lookup"]
-    assert desk["tools"][0]["bound_agents"] == [KB_RESEARCHER]
+    # `_sample_b` còn bind tool ghi `ticket_update_status` (Spec 022) của mục này qua effect của kb-researcher.
+    assert desk["enabled"] is True and [t["tool_id"] for t in desk["tools"]] == ["ticket_lookup", "ticket_update_status"]
+    assert [(t["risk_tier"], t["bound_agents"], t["bound_effects"]) for t in desk["tools"]] == [
+        ("R", [KB_RESEARCHER], []), ("W", [KB_RESEARCHER], ["update_ticket_status"])]
+    assert desk["allow_write"] is True and item(body, GOOGLE)["allow_write"] is False
+    assert desk["limits"] == {"max_output_chars": 8000, "max_response_bytes": 1000000, "timeout_seconds": 20.0,
+                              "custom": []}
     google = item(body, GOOGLE)
     assert (google["enabled"], google["reachability"], google["origin"]) == (False, "reachable", google_server.origin)
     assert google_server.url not in json.dumps(body)  # chỉ origin, không URL đầy đủ
@@ -205,7 +210,7 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
     assert enabled.status_code == 200, enabled.text
     receipt = enabled.json()
     assert receipt == {"connector_id": GOOGLE, "template_version": before + 1, "enabled": True,
-                       "tool_ids": GOOGLE_TOOLS, "removed_from_agents": [], "account_unlinked": None}
+                       "tool_ids": GOOGLE_TOOLS, "removed_from_agents": [], "account_unlinked": None, "removed_effects": []}
     replay = client.post(f"/api/v1/connectors/{GOOGLE}/enable", json=payload,
                          headers=headers(ADMIN_B) | {"Idempotency-Key": key})
     assert (replay.status_code, replay.json()) == (200, receipt)  # cùng key + payload
@@ -325,7 +330,7 @@ def test_disable_removes_bindings_and_tools_while_pinned_run_finishes(connectors
     assert disabled.status_code == 200, disabled.text
     assert disabled.json() == {"connector_id": GOOGLE, "template_version": before + 1, "enabled": False,
                                "tool_ids": GOOGLE_TOOLS, "removed_from_agents": [KB_RESEARCHER],
-                               "account_unlinked": True}
+                               "account_unlinked": True, "removed_effects": []}
     assert audits(engine, "connector.disabled")[-1]["reason_code"] == f"template_version_{before + 1}"
     template = client.get("/api/v1/templates/current", headers=headers(DESK_HEAD)).json()
     assert not {t["tool_id"] for t in template["tools"]} & set(GOOGLE_TOOLS)
@@ -345,6 +350,10 @@ def test_disable_removes_bindings_and_tools_while_pinned_run_finishes(connectors
     desk = client.post("/api/v1/connectors/servicedesk/disable", headers=headers(ADMIN_B),
                        json={"expected_template_version": before + 1})
     assert desk.status_code == 200 and desk.json()["removed_from_agents"] == [KB_RESEARCHER]
+    # Effect gọi tool ghi của connector bị gỡ cùng version (Spec 022): không còn tool để gọi.
+    assert desk.json()["removed_effects"] == ["update_ticket_status"]
+    template = client.get("/api/v1/templates/current", headers=headers(DESK_HEAD)).json()
+    assert "update_ticket_status" not in [e["effect_type"] for e in template["effects"]]
 
 
 # --- Kết nối tài khoản của org bằng OAuth (Spec 018) ---
@@ -431,7 +440,7 @@ def test_disconnect_revokes_token_and_account_only_disconnect(connectors, engine
                                json={"expected_template_version": before})
     assert only_account.status_code == 200, only_account.text
     assert only_account.json() == {"connector_id": GOOGLE, "template_version": before, "enabled": False,
-                                   "tool_ids": [], "removed_from_agents": [], "account_unlinked": True}
+                                   "tool_ids": [], "removed_from_agents": [], "account_unlinked": True, "removed_effects": []}
     assert google_server.workspace.fake_client.revoked == [refresh]
     assert google_server.accounts.store.get(ORG_B) is None
     assert version(client, headers) == before

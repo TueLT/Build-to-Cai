@@ -84,6 +84,10 @@ Project Lead cân nhắc thêm ngày 25/09/2026:
 
 - **D12 sửa:** bỏ giới hạn tool chỉ ở leaf specialist. Theo [Spec 015](../specs/015-unified-agent-graph.md), mọi agent chạy trên một graph và được bind tool connector (kể cả MCP); quyền vẫn là requester ∩ agent ∩ task, gate `tool.execute` giữ nguyên.
 
+### Ghi chú thực hiện — D5 (Spec 022)
+
+- D5 đã thực hiện theo [Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md): tool MCP ghi (tier W/X) chỉ chạy qua effect `kind: tool` sau khi con người duyệt đúng payload; platform ghi `executing` trước khi gọi, gọi đúng một lần qua gate `tool.execute`, lưu receipt (tool, `call_id`, status, digest kết quả). Receipt được tổng quát hóa: `receipts` nhận receipt của tool (migration 0023). Kết quả không rõ sau khi đã gửi → `effect_outcome_unconfirmed`, không gọi lại. Mục danh mục connector khai `allow_write` (trần của deployment) và giới hạn riêng (output, byte, timeout) trong trần của platform. Chi tiết: [platform core §22](../implementation/platform-core.md#22-tool-mcp-ghi-qua-effect-và-giới-hạn-theo-connector-spec-022).
+
 **Không được quyết định bởi ADR này:** spec và allowed paths của M1; family MCP cụ thể; hình dạng file manifest trong Template; tên biến allowlist; tổng quát hóa receipt; lịch.
 
 ## Lý do và hệ quả

@@ -141,6 +141,7 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
         approver_ref=row["approver_ref"],
         effect_ref=row.get("effect_ref"),
         candidates=row.get("recipient_candidates") or [],
+        tool_effect=row.get("tool_effect"),
     )
 
 

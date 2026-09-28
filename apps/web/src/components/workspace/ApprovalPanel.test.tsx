@@ -79,6 +79,43 @@ describe('ApprovalPanel', () => {
     expect(stub.callsTo('/decisions')).toHaveLength(0);
   });
 
+  it('effect gọi tool ghi: connector, tool, mức rủi ro, đúng đối số; sau khi duyệt hiện receipt hoặc "chưa xác nhận"', async () => {
+    const view = approval({
+      proposal_id: 'run-9:proposal', action: 'update_ticket_status', recipient_ref: 'tool:ticket_update_status',
+      canonical_payload: { title: 'Đóng ticket TCK-1002', summary: 'Ticket đã xử lý xong',
+        fields: { ticket_id: 'TCK-1002', status: 'closed' } },
+      tool_effect: { tool_id: 'ticket_update_status', connector: 'mcp', connector_id: 'servicedesk',
+        remote_tool: 'update_ticket_status', risk_tier: 'W', server_origin: 'http://127.0.0.1:8765',
+        input_schema: { type: 'object' } },
+    });
+    const effect = { effect_id: 'effect_1', effect_type: 'update_ticket_status', proposal_id: view.proposal_id,
+      proposal_revision: 1, status: 'unconfirmed', version: 3, reason: 'effect_outcome_unconfirmed',
+      task_ref: null, receipt_ref: null, tool_ref: null, call_id: null, result_status: null, result_digest: null };
+    const stub = renderPanel(view, (url) => {
+      if (url.includes('/decisions')) {
+        return jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'approve',
+          processing_status: 'accepted' }, 202);
+      }
+      return url.includes('/effect') ? jsonResponse(effect) : undefined;
+    });
+    const section = await screen.findByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+    expect(within(section).getByTestId('tool-effect-tier')).toHaveTextContent('W');
+    expect(within(section).getByText('servicedesk')).toBeInTheDocument();
+    expect(within(section).getByText('update_ticket_status')).toBeInTheDocument();
+    const args = within(section).getByRole('table', { name: 'Đối số sẽ gửi' });
+    expect(within(args).getByText('ticket_id')).toBeInTheDocument();
+    expect(within(args).getByText('"TCK-1002"')).toBeInTheDocument();
+    expect(within(args).getByText('"closed"')).toBeInTheDocument();
+    // Không có người nhận: không hiện "Đề xuất chuyển cho".
+    expect(screen.queryByText('Đề xuất chuyển cho')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
+    expect(await screen.findByText('Trạng thái gọi tool')).toBeInTheDocument();
+    expect(await screen.findByText('Chưa xác nhận kết quả')).toBeInTheDocument();
+    expect(screen.getByText(/Platform không tự gọi lại/)).toBeInTheDocument();
+    expect(stub.callsTo('/effect')).toHaveLength(1);  // trạng thái cuối: dừng theo dõi
+  });
+
   it('phiếu quá hạn không cho gửi quyết định', async () => {
     renderPanel(approval({ expires_at: new Date(Date.now() - 1000).toISOString() }));
     expect(await screen.findByText(/đã quá hạn/)).toBeInTheDocument();

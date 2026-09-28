@@ -10,10 +10,13 @@
   ghi binding `mcp` (`server_ref: directory:<id>`) + manifest đã pin vào Template version mới, audit
   `connector.enabled`. Gắn tool vào agent là việc của editor agent / form tạo agent.
 - **Tắt:** gỡ binding + manifest của connector và gỡ tool đó khỏi mọi agent trong cùng Template version
-  mới, audit `connector.disabled`. Run đang chạy giữ version đã pin. Validator Template vẫn áp (skill
+  mới (kể cả effect `kind: tool` trỏ tới tool ghi của connector và effect đó khỏi `effects` của agent, Spec 022),
+  audit `connector.disabled`. Run đang chạy giữ version đã pin. Validator Template vẫn áp (skill
   hoặc evidence rule còn cần tool → 422, không tự sửa).
 - Idempotency-Key bắt buộc (bảng `idempotency_keys`), `expected_template_version` khác version hiện hành
   → 409, như config editor.
+- **Bật** chỉ bind tool đọc (tier của mục, R/RX); tool ghi W/X chỉ khai trong Template (`tools.yaml` +
+  `effects.yaml`) trên mục `allow_write: true`. Danh mục hiển thị `allow_write` và giới hạn đang áp (Spec 022 §3).
 
 Binding thuộc một connector khi `server_ref` là `directory:<id>` hoặc manifest đã pin có origin trùng
 origin của mục danh mục (binding `env:` viết tay trong Template, ví dụ `_sample_b`).
@@ -44,7 +47,7 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import Action, ResourceType
 from integrations.mcp_account import account_status, start_link, unlink
 from integrations.mcp_client import (
-    McpCallError, McpSettings, check_egress, list_tools, resolve_server, tool_annotations,
+    McpCallError, check_egress, connector_settings, entry_limits, list_tools, resolve_server, tool_annotations,
 )
 from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_directory
 from integrations.mcp_probe import ConnectorProbe
@@ -131,10 +134,14 @@ class ConnectorServices:
                 "origin": entry.origin, "risk_tier": entry.risk_tier, "enabled": bool(bound),
                 "tools": [{"tool_id": tool_id,
                            "remote_tool": _remote_tool(template, tool_id),
-                           "bound_agents": sorted(a.member_id for a in template.agents if tool_id in a.tools)}
+                           "risk_tier": _binding_tier(template, tool_id),
+                           "bound_agents": tool_users(template, tool_id),
+                           "bound_effects": sorted(e.effect_type for e in template.effects
+                                                   if e.kind == "tool" and e.tool == tool_id)}
                           for tool_id in bound],
                 "reachability": probe.reachability, "error_code": probe.error_code, "latency_ms": probe.latency_ms,
                 "checked_at": probe.checked_at, "account": _account_view(entry, context.org_id),
+                "allow_write": entry.allow_write, "limits": entry_limits(entry),
             })
         return {"template_version": version, "items": items}
 
@@ -146,7 +153,7 @@ class ConnectorServices:
         try:
             target = resolve_server(params, org_id=org_id)
             check_egress(target)
-            return target.origin, list_tools(target, McpSettings.from_env())
+            return target.origin, list_tools(target, connector_settings(params))
         except McpCallError as error:
             raise _api_error(error) from None
 
@@ -267,20 +274,25 @@ class ConnectorServices:
             removed = set(owned_tool_ids(template, entry))
             if not removed:
                 raise Conflict(f"Connector '{connector_id}' chưa được bật.")
+            # Effect tool trỏ tới tool bị gỡ (Spec 022) không còn tool để gọi: gỡ cùng version.
+            dropped = {e.effect_type for e in template.effects if e.kind == "tool" and e.tool in removed}
             agents, touched = [], []
             for agent in template.agents:
-                if removed & set(agent.tools):
+                if removed & set(agent.tools) or dropped & set(agent.effects):
                     touched.append(agent.member_id)
-                    agent = agent.model_copy(update={"tools": tuple(t for t in agent.tools if t not in removed)})
+                    agent = agent.model_copy(update={"tools": tuple(t for t in agent.tools if t not in removed),
+                                                     "effects": tuple(e for e in agent.effects if e not in dropped)})
                 agents.append(agent.model_dump())
             updated = _validated(Template.model_validate(template.model_dump() | {
                 "tools": [t.model_dump() for t in template.tools if t.tool_id not in removed],
                 "tool_manifests": [m.model_dump() for m in template.tool_manifests if m.tool_id not in removed],
+                "effects": [e.model_dump() for e in template.effects if e.effect_type not in dropped],
                 "agents": agents,
             }))
             new_pin = TemplateStore.append_edited_version(conn, updated, base_version=version, created_by=caller)
             response = _receipt(connector_id, new_pin.version, enabled=False, tool_ids=sorted(removed),
-                                removed_from_agents=sorted(touched), account_unlinked=unlinked)
+                                removed_from_agents=sorted(touched), account_unlinked=unlinked,
+                                removed_effects=sorted(dropped))
             self._remember(conn, org, caller, "connector.disable", idempotency_key, digest, response)
             append_audit(conn, org_id=org, actor_id=caller, event="connector.disabled", resource_type="connector",
                          resource_id=connector_id, decision="allow", reason_code=f"template_version_{new_pin.version}",
@@ -374,6 +386,18 @@ def owned_tool_ids(template: Template, entry: DirectoryEntry) -> list[str]:
     return owned
 
 
+def tool_users(template: Template, tool_id: str) -> list[str]:
+    """Agent dùng tool: bind trực tiếp trong `tools` hoặc qua effect `kind: tool` trong `effects` (Spec 022)."""
+    via_effect = {e.effect_type for e in template.effects if e.kind == "tool" and e.tool == tool_id}
+    return sorted(a.member_id for a in template.agents if tool_id in a.tools or via_effect & set(a.effects))
+
+
+def _binding_tier(template: Template, tool_id: str) -> str | None:
+    binding = next((t for t in template.tools if t.tool_id == tool_id), None)
+    tier = binding.params.get("risk_tier") if binding is not None else None
+    return str(tier) if tier in {"R", "RX", "W", "X"} else None
+
+
 def _remote_tool(template: Template, tool_id: str) -> str | None:
     binding = next((t for t in template.tools if t.tool_id == tool_id), None)
     return str(binding.params.get("remote_tool")) if binding is not None else None
@@ -418,10 +442,11 @@ def _read_digest(operation: str, connector_id: str) -> str:
     return _digest({"operation": operation, "connector_id": connector_id})
 
 
-def _receipt(connector_id, version, *, enabled, tool_ids, removed_from_agents, account_unlinked=None):
+def _receipt(connector_id, version, *, enabled, tool_ids, removed_from_agents, account_unlinked=None,
+             removed_effects=()):
     return {"connector_id": connector_id, "template_version": version, "enabled": enabled,
             "tool_ids": list(tool_ids), "removed_from_agents": list(removed_from_agents),
-            "account_unlinked": account_unlinked}
+            "account_unlinked": account_unlinked, "removed_effects": list(removed_effects)}
 
 
 def _api_error(error: McpCallError) -> ApiError:

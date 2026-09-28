@@ -8,7 +8,13 @@
 
 Run không pin Template (snapshot thiếu hoặc tạo trước khi có Template) fail closed: catalog rỗng,
 gate recipient từ chối.
+
+Effect `kind: tool` (Spec 022): spec lấy `input_schema` của manifest đã pin làm `payload_schema`, tier từ binding;
+không có ứng viên người nhận. `tool_permits(run_id, tool_id)` (nếu có) là quyền dùng tool hiện hành của run
+(`tool.execute` + `source.read`); không được thì effect nằm trong `denied` (model không thấy, không đề xuất được).
 """
+
+from collections.abc import Callable
 
 from sqlalchemy import Connection, Engine, select
 
@@ -16,6 +22,7 @@ from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
 from persistence.run_configs import MissingRunConfiguration, load_snapshot
 from persistence.schema import member_profiles, principals, role_memberships, runs
+from template.connectors import McpParams
 from template.model import Effect, Template
 from template.repository import current_pin, load_template
 
@@ -62,12 +69,47 @@ def resolve_candidates(conn: Connection, org_id: str, role_id: str) -> list[Cand
     return [Candidate(principal_id=row.principal_id, display_name=row.display_name) for row in rows]
 
 
-def effect_spec(effect: Effect) -> EffectSpec:
-    return EffectSpec(effect_type=effect.effect_type, recipient_role=effect.recipient_role,
-                      payload_schema=effect.payload_schema, description=effect.description)
+def effect_spec(effect: Effect, template: Template | None = None) -> EffectSpec | None:
+    """Spec harness của effect; effect tool cần Template (manifest đã pin), thiếu manifest/binding → None."""
+    if effect.kind == "task":
+        return EffectSpec(effect_type=effect.effect_type, recipient_role=effect.recipient_role or "",
+                          payload_schema=effect.payload_schema or {}, description=effect.description)
+    tool = tool_of(template, effect) if template is not None else None
+    if tool is None:
+        return None
+    params, manifest = tool
+    return EffectSpec(effect_type=effect.effect_type, recipient_role="", payload_schema=manifest.input_schema,
+                      description=effect.description, kind="tool", tool_id=effect.tool, risk_tier=params.risk_tier)
 
 
-def catalog_view(conn: Connection, run_id: str, agent_id: str) -> EffectCatalogView:
+def tool_of(template: Template, effect: Effect):
+    """(tham số binding, manifest đã pin) của tool ghi mà effect `kind: tool` trỏ tới; None nếu thiếu/không hợp lệ."""
+    binding = next((tool for tool in template.tools if tool.tool_id == effect.tool and tool.connector == "mcp"), None)
+    manifest = next((item for item in template.tool_manifests if item.tool_id == effect.tool), None)
+    if binding is None or manifest is None:
+        return None
+    try:
+        params = McpParams.model_validate(binding.params)
+    except ValueError:
+        return None
+    return (params, manifest) if params.writes else None
+
+
+def pinned_effect(conn: Connection, run_id: str, effect_type: str) -> tuple[Template, Effect] | None:
+    """(Template đã pin, định nghĩa effect) của run; None khi run không pin Template hoặc effect không có."""
+    try:
+        template = pinned_template(conn, run_id)
+    except MissingRunConfiguration:
+        return None
+    effect = next((item for item in template.effects if item.effect_type == effect_type), None)
+    return (template, effect) if effect is not None else None
+
+
+ToolPermits = Callable[[str, str], bool]
+
+
+def catalog_view(conn: Connection, run_id: str, agent_id: str,
+                 tool_permits: ToolPermits | None = None) -> EffectCatalogView:
     try:
         template = pinned_template(conn, run_id)
     except MissingRunConfiguration:
@@ -76,27 +118,35 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str) -> EffectCatalogV
     requester_id = conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar_one()
     agent = next((member for member in template.agents if member.member_id == agent_id), None)
     bound = set(agent.effects) if agent is not None else set()
-    effects = {effect.effect_type: effect_spec(effect) for effect in template.effects if effect.effect_type in bound}
+    effects = {effect.effect_type: spec for effect in template.effects
+               if effect.effect_type in bound and (spec := effect_spec(effect, template)) is not None}
+    # Effect tool: quyền dùng tool hiện hành của run (requester ∩ agent ∩ scope); không có port → fail closed.
+    denied = frozenset(
+        effect_type for effect_type, spec in effects.items()
+        if spec.kind == "tool" and not (tool_permits is not None and tool_permits(run_id, spec.tool_id or ""))
+    )
     return EffectCatalogView(
         requester_id=requester_id,
         known_effect_types=frozenset(effect.effect_type for effect in template.effects),
         effects=effects,
         candidates={
             effect_type: tuple(resolve_candidates(conn, template.org_id, spec.recipient_role))
-            for effect_type, spec in effects.items()
+            for effect_type, spec in effects.items() if spec.kind == "task"
         },
+        denied=denied,
     )
 
 
 class PgEffectCatalog:
     """EffectCatalogPort đọc Template đã pin của run + member hiện hành."""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, *, tool_permits: ToolPermits | None = None) -> None:
         self._engine = engine
+        self._tool_permits = tool_permits
 
     def view(self, run_id: str, agent_id: str) -> EffectCatalogView:
         with self._engine.connect() as conn:
-            return catalog_view(conn, run_id, agent_id)
+            return catalog_view(conn, run_id, agent_id, self._tool_permits)
 
 
 def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipient_ref: str) -> bool:
@@ -110,7 +160,7 @@ def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipien
     except MissingRunConfiguration:
         return False
     effect = next((item for item in template.effects if item.effect_type == effect_type), None)
-    if effect is None:
+    if effect is None or effect.kind != "task":
         return False
     return any(c.principal_id == recipient_ref for c in resolve_candidates(conn, template.org_id, effect.recipient_role))
 

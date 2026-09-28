@@ -17,7 +17,8 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from integrations.mcp_client import (
-    McpCallError, McpSettings, McpTarget, check_egress, list_tools, resolve_server, tool_annotations,
+    McpCallError, McpSettings, McpTarget, check_egress, connector_settings, list_tools, resolve_server,
+    tool_annotations,
 )
 from template.connectors import McpParams
 
@@ -98,7 +99,7 @@ class ConnectorProbe:
         origin = target.origin
         try:
             check_egress(target, environment=self._environment)
-            base = McpSettings.from_env()
+            base = connector_settings(params)  # giới hạn byte/timeout của mục danh mục (Spec 022 §3)
             settings = replace(base, timeout_seconds=min(base.timeout_seconds, PROBE_TIMEOUT_SECONDS))
             tools = self._lister(target, settings)
         except McpCallError as error:

@@ -25,6 +25,9 @@ Grant không viết tay mà được mở rộng lúc load:
     giao việc gọi tool của delegate: gate `tool.execute` kiểm binding của chính agent trước quyền;
   - effect agent khai trong `effects` → `task.create` + `notification.create` tới member của
     `recipient_role` của effect đó (chỉ agent được bind, Spec 009 §5);
+  - effect `kind: tool` (Spec 022) → `tool.execute` + `source.read` trên tool ghi của effect, như tool bind trực
+    tiếp (và requester có `agent.execute` trên agent được quyền dùng tool đó); tool ghi vẫn chỉ chạy qua effect
+    đã được con người duyệt;
   - interaction rule `agent:X → role:R|agent:Y` → X có `task.create` + `notification.create`;
     agent có `delegates` nhận thêm quyền này của mọi delegate (bắc cầu) như quyền đọc, vì scope của agent
     con chỉ hẹp hơn scope cha (delegation không mở rộng quyền): thiếu ở cha thì con cũng không có.
@@ -54,7 +57,7 @@ from typing import Any
 from governance.auth.actions import ACTION_REGISTRY, Action, registry_snapshot
 from governance.auth.owner import OWNER_ACTIONS, owner_grants
 from governance.auth.policy import ApprovalRule, Grant, PolicyDocument, PrincipalType
-from template.model import BUILTIN_TOOLS, AgentMember, Template
+from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 
 # Tăng khi đổi quy tắc sinh grant; nằm trong policy_version để decision cũ không bị hiểu nhầm.
 # 2: grant effect theo binding `effects` của agent thay cho mọi coordinator (Spec 009 phase C).
@@ -66,7 +69,9 @@ from template.model import BUILTIN_TOOLS, AgentMember, Template
 #    cầu), không còn điều kiện `delegation.role == coordinator`.
 # 8: quyền dùng tool của requester sinh từ `agent.execute` trên agent bind tool (Spec 016 §4); resource
 #    `org:<org_id>` nhận `connector.manage`.
-DERIVATION_VERSION = 8
+# 9: effect `kind: tool` → `tool.execute` + `source.read` trên tool ghi của effect (Spec 022); effect tool không
+#    sinh `task.create`/`notification.create`.
+DERIVATION_VERSION = 9
 
 
 @dataclass(frozen=True)
@@ -138,25 +143,33 @@ def _resource_ids(spec: str, principal_id: str, role_members: dict[str, list[str
     return [key]
 
 
-def agent_tool_resources(agent: AgentMember) -> set[tuple[Action, str]]:
+def effect_tools(agent: AgentMember, effects: Iterable[Effect] = ()) -> list[str]:
+    """Tool ghi agent dùng qua effect `kind: tool` khai trong `effects` của agent (Spec 022)."""
+    by_type = {effect.effect_type: effect for effect in effects}
+    return [by_type[effect_type].tool for effect_type in agent.effects
+            if effect_type in by_type and by_type[effect_type].kind == "tool" and by_type[effect_type].tool]
+
+
+def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> set[tuple[Action, str]]:
     """Quyền dùng tool mà binding của chính agent cần (không gồm corpus, không gồm delegate).
 
     `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
-    `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus.
+    `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `effects` (effect của Template): tool ghi
+    của effect `kind: tool` agent khai cũng cần `tool.execute` + `source.read` (Spec 022).
     """
     uses: set[tuple[Action, str]] = set()
     if "read_metrics" in agent.tools:
         uses.add((Action.SOURCE_READ, "read_metrics"))
-    for tool_id in agent.tools:
+    for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))
             uses.add((Action.SOURCE_READ, tool_id))
     return uses
 
 
-def agent_read_resources(agent: AgentMember) -> set[tuple[Action, str]]:
+def agent_read_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> set[tuple[Action, str]]:
     """Resource mà binding của chính agent dùng: đọc nguồn và gọi tool connector (chưa gồm delegate)."""
-    reads = agent_tool_resources(agent)
+    reads = agent_tool_resources(agent, effects)
     for corpus_id in agent.corpora:
         reads.add((Action.KNOWLEDGE_RETRIEVE, corpus_id))
         reads.add((Action.SOURCE_READ, corpus_id))
@@ -201,7 +214,8 @@ def build_template_policy(
                     if permission.action is Action.AGENT_EXECUTE and resource_id in agents:
                         # Spec 016 §4: chạy được agent thì dùng được tool bind cho agent và delegate của nó.
                         for agent_id in [resource_id, *_transitive_delegates(resource_id, agents)]:
-                            for action, tool_resource in sorted(agent_tool_resources(agents[agent_id])):
+                            for action, tool_resource in sorted(agent_tool_resources(agents[agent_id],
+                                                                                       template.effects)):
                                 grants.add(f"agent_tool:{resource_id}", principal_type, member.principal_id,
                                            action, tool_resource)
         if member.kind == "user":
@@ -210,13 +224,15 @@ def build_template_policy(
     # Agent → grant suy ra từ binding.
     effects = {effect.effect_type: effect for effect in template.effects}
     for agent in template.agents:
-        reads = set(agent_read_resources(agent))
+        reads = set(agent_read_resources(agent, template.effects))
         # Agent có delegate kế thừa quyền đọc của mọi delegate (bắc cầu) để scope con không bị chặn.
         for target in _transitive_delegates(agent.member_id, agents):
-            reads |= agent_read_resources(agents[target])
+            reads |= agent_read_resources(agents[target], template.effects)
         for effect_type in agent.effects:
             effect = effects.get(effect_type)
-            for recipient in role_members.get(effect.recipient_role, []) if effect else []:
+            if effect is None or effect.kind != "task":
+                continue  # effect tool: quyền là tool.execute ở trên, không giao việc cho ai
+            for recipient in role_members.get(effect.recipient_role, []):
                 grants.add(f"effect:{effect_type}", PrincipalType.AGENT, agent.member_id, Action.TASK_CREATE, recipient)
                 grants.add(f"effect:{effect_type}", PrincipalType.AGENT, agent.member_id, Action.NOTIFICATION_CREATE, recipient)
         for action, resource_id in sorted(reads):

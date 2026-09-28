@@ -130,17 +130,30 @@ class AdminConnectorServerView(ContractModel):
     tool_ids: list[OpaqueId]
 
 
+class AdminConnectorLimitsView(ContractModel):
+    """Giới hạn đang áp cho lời gọi tool (Spec 022 §3); `custom` = giới hạn do mục danh mục khai riêng."""
+
+    max_output_chars: int
+    max_response_bytes: int
+    timeout_seconds: float
+    custom: list[Literal["max_output_chars", "max_response_bytes", "timeout_seconds"]] = []
+
+
 class AdminConnectorToolView(ContractModel):
     tool_id: OpaqueId
     connector: Literal["mcp"]
     remote_tool: str
-    risk_tier: Literal["R", "RX"]
+    # W/X (Spec 022): tool ghi, chỉ chạy qua effect `kind: tool` đã được con người duyệt.
+    risk_tier: Literal["R", "RX", "W", "X"]
     server_ref: str
     server_origin: str | None = None
     input_schema_digest: str | None = None
     drift: DriftState
     drift_reason: Literal["not_pinned", "origin_changed", "tool_missing", "schema_changed", "destructive_hint"] | None = None
+    # Agent dùng tool: bind trực tiếp hoặc qua effect `kind: tool` (Spec 022).
     bound_agents: list[OpaqueId]
+    allow_write: bool = False
+    limits: AdminConnectorLimitsView | None = None
 
 
 class AdminToolCallView(ContractModel):

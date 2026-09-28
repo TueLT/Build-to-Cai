@@ -5,7 +5,12 @@ Dữ liệu hoàn toàn tổng hợp, không gọi ra ngoài. Tool:
 - `lookup_ticket(ticket_id)`, `search_tickets(keyword)`: chỉ đọc (`readOnlyHint: true`);
 - `close_ticket(ticket_id)`: khai `destructiveHint: true` để test việc bind tier R/RX bị từ chối
   (không đổi dữ liệu nào, vẫn trả kết quả tổng hợp);
-- `slow_lookup(seconds)`, `bulk_export(size)`: chỉ để test timeout và trần kích thước response.
+- `slow_lookup(seconds)`, `bulk_export(size)`: chỉ để test timeout và trần kích thước response;
+- Tool ghi (Spec 022, dữ liệu trong bộ nhớ của từng server): `update_ticket_status(ticket_id, status)` đổi trạng
+  thái ticket; ticket không có → lỗi của server (`isError`). Khóa `cai/idempotency_key` trong `_meta` của request
+  (effect_key của cAI) được dùng để chống trùng: cùng khóa → trả kết quả cũ, không áp dụng lần hai.
+  `slow_update_ticket(ticket_id, seconds)` ghi nhận lời gọi rồi mới chờ (test timeout sau khi đã gửi).
+  `FixtureServer.state` cho test đọc nhật ký lời gọi ghi và trạng thái ticket.
 
 Route phụ `/redirect-mcp` trả 307 sang host khác (`localhost` thay cho `127.0.0.1`) để test việc
 client không theo redirect sang origin khác.
@@ -15,12 +20,15 @@ Chạy: `uv run --directory backend python ../tools/mcp_fixture/servicedesk_serv
 """
 
 import argparse
+import copy
 import threading
 import time
+from dataclasses import dataclass, field
+from typing import Literal
 
 import anyio
 import uvicorn
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import RedirectResponse
@@ -44,32 +52,101 @@ TICKETS = {
 }
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+# Khóa `_meta` mang effect_key của cAI (backend/integrations/mcp_client.py `IDEMPOTENCY_META_KEY`).
+IDEMPOTENCY_META_KEY = "cai/idempotency_key"
+TicketStatus = Literal["open", "in_progress", "closed"]
+
+
+@dataclass
+class FixtureState:
+    """Ticket trong bộ nhớ (bản sao của TICKETS) + nhật ký lời gọi ghi `(ticket_id, status, idempotency_key)`."""
+
+    tickets: dict[str, dict[str, str]] = field(default_factory=lambda: copy.deepcopy(TICKETS))
+    writes: list[tuple[str, str, str | None]] = field(default_factory=list)
+    applied: dict[str, str] = field(default_factory=dict)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def write_count(self, ticket_id: str | None = None) -> int:
+        with self.lock:
+            return sum(1 for item in self.writes if ticket_id is None or item[0] == ticket_id)
+
+    def reset(self) -> None:
+        """Về dữ liệu ban đầu (test dùng chung một server)."""
+        with self.lock:
+            self.tickets.clear()
+            self.tickets.update(copy.deepcopy(TICKETS))
+            self.writes.clear()
+            self.applied.clear()
+
+    def status_of(self, ticket_id: str) -> str | None:
+        with self.lock:
+            ticket = self.tickets.get(ticket_id)
+            return ticket["status"] if ticket else None
 
 
 def _format(ticket: dict[str, str]) -> str:
     return "\n".join(f"{key}: {value}" for key, value in ticket.items())
 
 
-def build_server() -> MCPServer:
+def _idempotency_key(ctx: Context | None) -> str | None:
+    meta = getattr(ctx.request_context, "meta", None) if ctx is not None else None
+    value = meta.get(IDEMPOTENCY_META_KEY) if isinstance(meta, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def build_server(state: FixtureState | None = None) -> MCPServer:
+    state = state or FixtureState()
     server = MCPServer(name="cai-fixture-servicedesk", version="1.0.0", log_level="WARNING")
+
+    def apply_status(ticket_id: str, status: str, key: str | None) -> str:
+        normalized = ticket_id.strip().upper()
+        with state.lock:
+            state.writes.append((normalized, status, key))
+            if key is not None and key in state.applied:
+                return state.applied[key] + " (đã áp dụng trước đó với cùng idempotency key)"
+            ticket = state.tickets.get(normalized)
+            if ticket is None:
+                raise ValueError(f"Không có ticket {ticket_id}.")
+            previous = ticket["status"]
+            ticket["status"] = status
+            message = f"Ticket {normalized}: trạng thái {previous} -> {status} (fixture, dữ liệu tổng hợp)."
+            if key is not None:
+                state.applied[key] = message
+            return message
 
     @server.tool(description="Tra một ticket bàn dịch vụ theo mã (ví dụ TCK-1001); trả tiêu đề, trạng thái, ghi chú.",
                  annotations=READ_ONLY)
     def lookup_ticket(ticket_id: str) -> str:
-        ticket = TICKETS.get(ticket_id.strip().upper())
+        with state.lock:
+            ticket = dict(state.tickets.get(ticket_id.strip().upper()) or {})
         return _format(ticket) if ticket else f"Không có ticket {ticket_id}."
 
     @server.tool(description="Tìm ticket có từ khóa trong tiêu đề; trả danh sách mã, tiêu đề và trạng thái.",
                  annotations=READ_ONLY)
     def search_tickets(keyword: str) -> str:
         word = keyword.strip().casefold()
-        found = [ticket for ticket in TICKETS.values() if word and word in ticket["title"].casefold()]
+        with state.lock:
+            tickets = [dict(ticket) for ticket in state.tickets.values()]
+        found = [ticket for ticket in tickets if word and word in ticket["title"].casefold()]
         return "\n".join(f"{t['ticket_id']} | {t['title']} | {t['status']}" for t in found) or "Không có ticket khớp."
 
     @server.tool(description="Đóng ticket (chỉ để test: server tự khai destructiveHint).",
                  annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True))
     def close_ticket(ticket_id: str) -> str:
         return f"Ticket {ticket_id} đã được đánh dấu đóng (fixture, không đổi dữ liệu)."
+
+    @server.tool(description="Đổi trạng thái một ticket (open, in_progress, closed). Tool ghi: dữ liệu tổng hợp trong bộ nhớ.",
+                 annotations=WRITE)
+    def update_ticket_status(ticket_id: str, status: TicketStatus, ctx: Context) -> str:
+        return apply_status(ticket_id, status, _idempotency_key(ctx))
+
+    @server.tool(description="Đổi trạng thái ticket chậm (chỉ để test timeout của tool ghi).", annotations=WRITE)
+    async def slow_update_ticket(ticket_id: str, seconds: float, ctx: Context) -> str:
+        with state.lock:
+            state.writes.append((ticket_id.strip().upper(), "slow", _idempotency_key(ctx)))
+        await anyio.sleep(min(max(seconds, 0.0), MAX_SLOW_SECONDS))
+        return f"Ticket {ticket_id}: đã cập nhật chậm (fixture)."
 
     @server.tool(description="Tra ticket chậm (chỉ để test timeout).", annotations=READ_ONLY)
     async def slow_lookup(seconds: float) -> str:
@@ -88,10 +165,10 @@ def build_server() -> MCPServer:
     return server
 
 
-def build_app():
+def build_app(state: FixtureState | None = None):
     # Stateless + JSON response: mỗi request độc lập, kết quả tất định, không giữ session.
-    return build_server().streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True,
-                                              json_response=True, host="127.0.0.1")
+    return build_server(state).streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True,
+                                                   json_response=True, host="127.0.0.1")
 
 
 class _RecordRequests:
@@ -113,11 +190,13 @@ class _RecordRequests:
 
 
 class FixtureServer:
-    """Chạy fixture trong thread (test); `url` là endpoint MCP, `requests` là các request đã nhận."""
+    """Chạy fixture trong thread (test); `url` là endpoint MCP, `requests` là các request đã nhận, `state` là dữ
+    liệu ticket + nhật ký lời gọi ghi của server này."""
 
     def __init__(self, port: int = 0) -> None:
         self.requests: list[tuple[str, str, str | None]] = []
-        app = _RecordRequests(build_app(), self.requests)
+        self.state = FixtureState()
+        app = _RecordRequests(build_app(self.state), self.requests)
         self._config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on")
         self._server = uvicorn.Server(self._config)
         self._thread: threading.Thread | None = None

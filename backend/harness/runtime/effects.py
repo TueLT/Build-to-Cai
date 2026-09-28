@@ -11,6 +11,10 @@ version run đã pin và member hiện hành. Kết quả là một trong ba:
 
 "Requester đã xác nhận" nghĩa là một lượt trả lời của requester trong history nêu đúng ID hoặc
 tên hiển thị của ứng viên được chọn. Người duyệt vẫn xác nhận lần cuối trong phê duyệt.
+
+Effect `kind: tool` (Spec 022 §2): không có người nhận. `payload.fields` là đối số tool, validate theo
+`input_schema` đã pin (`payload_schema` của spec); `recipient_ref` luôn là `tool:<tool_id>` (harness đặt, không
+tin model). Requester không còn quyền dùng tool (`denied`) → trả model sửa, không tạo proposal.
 """
 
 from collections.abc import Iterable, Mapping
@@ -34,6 +38,15 @@ class EffectSpec:
     recipient_role: str
     payload_schema: dict[str, Any]
     description: str = ""
+    # Spec 022: `tool` = gọi tool ghi `tool_id` (tier `risk_tier`) sau khi duyệt; `payload_schema` = input_schema.
+    kind: Literal["task", "tool"] = "task"
+    tool_id: str | None = None
+    risk_tier: str | None = None
+
+
+def tool_recipient(tool_id: str) -> str:
+    """`recipient_ref` của proposal effect tool: tool đích, không phải người."""
+    return f"tool:{tool_id}"
 
 
 @dataclass(frozen=True)
@@ -44,6 +57,8 @@ class EffectCatalogView:
     known_effect_types: frozenset[str]
     effects: Mapping[str, EffectSpec]
     candidates: Mapping[str, tuple[Candidate, ...]] = field(default_factory=dict)
+    # Effect tool mà requester hiện không có quyền dùng tool (`tool.execute`): không đề xuất được (Spec 022).
+    denied: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -51,6 +66,8 @@ class EffectCheck:
     kind: Literal["ok", "repair", "ask"]
     message: str = ""
     candidates: tuple[str, ...] = ()
+    # Effect tool: `recipient_ref` harness đặt cho proposal (`tool:<tool_id>`); None = giữ của model.
+    recipient_ref: str | None = None
 
 
 class EffectCatalogPort(Protocol):
@@ -86,6 +103,8 @@ def check_effect_proposal(
     spec = view.effects.get(draft.action)
     if spec is None:
         return EffectCheck("repair", f"agent không được bind effect '{draft.action}'")
+    if spec.kind == "tool":
+        return _check_tool_effect(draft, spec, view)
     issues = validate_instance(spec.payload_schema, task_content(draft.payload))
     if issues:
         return EffectCheck("repair", "payload không hợp lệ theo payload_schema: " + "; ".join(issues))
@@ -103,3 +122,14 @@ def check_effect_proposal(
     if len(candidates) > 1 and not _confirmed(chosen, view.requester_id, history):
         return EffectCheck("ask", platform_message("effect.choose_recipient", role=spec.recipient_role, candidates=listed))
     return EffectCheck("ok", candidates=ids)
+
+
+def _check_tool_effect(draft: ProposalDraft, spec: EffectSpec, view: EffectCatalogView) -> EffectCheck:
+    """Effect gọi tool ghi: quyền dùng tool hiện hành + đối số (`payload.fields`) đúng input_schema đã pin."""
+    if spec.effect_type in view.denied:
+        return EffectCheck("repair", f"requester không có quyền dùng tool '{spec.tool_id}' của effect "
+                                     f"'{spec.effect_type}'; không đề xuất effect này")
+    issues = validate_instance(spec.payload_schema, dict(draft.payload.fields))
+    if issues:
+        return EffectCheck("repair", "payload.fields (đối số tool) không hợp lệ theo input_schema: " + "; ".join(issues))
+    return EffectCheck("ok", recipient_ref=tool_recipient(spec.tool_id or ""))

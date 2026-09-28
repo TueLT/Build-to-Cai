@@ -180,7 +180,7 @@ interaction:
 
 ### 4.4. `tools.yaml` — tool
 
-Tool là cách agent **lấy dữ liệu chính xác** (số liệu, bản ghi, dữ liệu live). Có 3 loại:
+Tool là cách agent **lấy dữ liệu chính xác** (số liệu, bản ghi, dữ liệu live) hoặc **ghi** ra hệ thống ngoài qua effect đã duyệt. Có 4 loại:
 
 **a) Số liệu từ file/Sheets — `read_metrics`:**
 
@@ -212,12 +212,28 @@ Cần khi agent có corpus `indexed` (§4.5).
     params:
       server_ref: directory:servicedesk     # connector trong danh mục (hoặc env:TEN_BIEN chứa URL)
       remote_tool: lookup_ticket            # tên tool trên MCP server
-      risk_tier: R                          # hiện chỉ hỗ trợ tool đọc
+      risk_tier: R                          # R/RX: đọc; W/X: ghi (chỉ qua effect, xem §4.8)
 ```
 
 Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở trang Tác tử. Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`).
 
 **Quyền dùng tool:** tool gắn với agent. Ai có `agent.execute` trên agent thì dùng được mọi tool của agent đó (kể cả qua delegate). Vì vậy hãy thiết kế **agent theo đối tượng người dùng**: dữ liệu chỉ một nhóm được xem thì để ở agent chỉ nhóm đó được chạy.
+
+**d) Tool ghi qua MCP (Spec 022):** `risk_tier: W` (ghi có thể hoàn tác) hoặc `X` (ghi không hoàn tác / tác động lớn).
+
+```yaml
+  - tool_id: ticket_update_status
+    description: Đổi trạng thái một ticket (tool ghi; chỉ chạy qua effect đã được duyệt)
+    connector: mcp
+    params:
+      server_ref: directory:servicedesk     # bắt buộc là mục danh mục có allow_write: true
+      remote_tool: update_ticket_status
+      risk_tier: W
+```
+
+- Mục danh mục phải khai `allow_write: true` (trần của deployment; Template không vượt được). `server_ref: env:...` không ghi được.
+- Tool W/X **không** gắn vào `tools` của agent: agent chỉ dùng qua effect `kind: tool` (§4.8), nên mỗi lần ghi đều cần con người duyệt đúng đối số.
+- Annotation của server không cấp hay hạ tier; tool ghi được phép tự khai `destructiveHint`.
 
 **Không bao giờ** ghi secret vào Template. Giá trị nhạy cảm dùng `env:TEN_BIEN`.
 
@@ -318,6 +334,21 @@ effects:
 - Luồng: agent đề xuất → con người duyệt → việc được gửi tới người trong `recipient_role`.
 - Role của requester cần `task.create` / `notification.create` trên `role:<recipient_role>`.
 
+**Effect gọi tool ghi (`kind: tool`, Spec 022):**
+
+```yaml
+  - effect_type: update_ticket_status
+    kind: tool
+    tool: ticket_update_status        # tool_id trong tools.yaml, tier W hoặc X
+    requires_approval: true           # bắt buộc true
+    description: Đổi trạng thái ticket sau khi người duyệt đồng ý
+```
+
+- Không khai `recipient_role` hay `payload_schema`: đối số tool (`payload.fields` của đề xuất) được kiểm theo `inputSchema` của manifest đã pin lúc seed.
+- Luồng: agent đề xuất (tiêu đề, tóm tắt + đối số) → người duyệt thấy connector, tool, mức rủi ro và đúng đối số → platform gọi tool **đúng một lần**, lưu receipt → agent nhận kết quả và làm tiếp. Sửa đối số = revision mới, phải duyệt lại. Từ chối/hết hạn = không gọi.
+- Quyền: requester có `agent.execute` trên agent khai effect (như tool thường); không cần grant `task.create`.
+- Server lỗi → effect thất bại, agent được báo. Timeout/mất kết nối sau khi đã gửi → `effect_outcome_unconfirmed`: platform **không** tự gọi lại; người vận hành kiểm tra trên hệ thống đích. `effect_key` được gửi kèm trong `_meta` (`cai/idempotency_key`) để server tự chống trùng nếu muốn.
+
 ### 4.9. `triggers.yaml` — routine theo lịch
 
 ```yaml
@@ -406,6 +437,9 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | giá trị giống secret | Chuyển sang `env:TEN_BIEN` |
 | `tool.execute` trong `roles.yaml` bị từ chối | Xóa grant đó; quyền dùng tool đi theo `agent.execute` trên agent có tool |
 | server MCP không có trong danh mục | Thêm vào file danh mục của môi trường hoặc dùng connector có sẵn |
+| `risk_tier`: connector không cho ghi / tool tier W cần `directory:` | Dùng mục danh mục có `allow_write: true` (hỏi người vận hành) hoặc hạ về tool đọc |
+| tool là tool ghi, không gọi trực tiếp được | Bỏ khỏi `tools` của agent; khai effect `kind: tool` và gắn effect đó cho agent |
+| effect `kind: tool` trỏ tool không phải tool ghi / không tồn tại | Trỏ tới tool W/X có trong `tools.yaml` |
 | connector không có trong thư viện / sai tham số | Chỉ dùng `fixture_file`, `google_drive`, `google_sheets`, `mcp` với đúng params |
 
 ---
@@ -423,7 +457,7 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 ## 10. Template không làm được (cần sửa platform)
 
 - Loại connector mới (nguồn dữ liệu chưa có trong thư viện): cần team platform thêm; hoặc dựng MCP server rồi dùng `connector: mcp`.
-- Tool **ghi** ra hệ thống ngoài: chưa hỗ trợ (hiện chỉ đọc); việc có tác động thật đi qua effect.
+- Tool **ghi** ra hệ thống ngoài chỉ qua effect `kind: tool` đã được duyệt (§4.8); agent không gọi tool ghi trực tiếp, không tự thử lại khi kết quả không rõ.
 - Logic riêng của một kịch bản trong code core: không được phép.
 
 Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md), [Spec 019](../specs/019-moderated-debate.md).

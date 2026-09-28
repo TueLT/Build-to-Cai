@@ -29,6 +29,7 @@ from agents.registry import AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 from harness.runtime.types import DebateConfig
+from template.connectors import WRITE_TIERS
 from template.model import AgentMember, Template
 
 
@@ -113,11 +114,13 @@ class TemplateAgentRegistry(AgentRegistry):
 
     @property
     def tool_catalog(self) -> list[str]:
-        """Tool đã binding trong tools.yaml; editor chỉ cho chọn trong tập này."""
-        return [tool.tool_id for tool in self.template.tools]
+        """Tool đã binding trong tools.yaml mà agent gọi trực tiếp được; editor chỉ cho chọn trong tập này.
+
+        Tool ghi (W/X, Spec 022) không gắn vào `tools` của agent được (chỉ qua effect `kind: tool`)."""
+        return [view["tool_id"] for view in tool_views(self.template) if view["risk_tier"] not in WRITE_TIERS]
 
     @property
     def tool_options(self) -> list[dict[str, Any]]:
         """Chi tiết của `tool_catalog` (cùng thứ tự) cho editor: mô tả, connector, risk tier."""
         return [{key: view[key] for key in ("tool_id", "description", "connector", "risk_tier")}
-                for view in tool_views(self.template)]
+                for view in tool_views(self.template) if view["risk_tier"] not in WRITE_TIERS]

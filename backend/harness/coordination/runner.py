@@ -52,7 +52,7 @@ from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
 from persistence.debates import PgDebateStore
 from persistence.db import create_engine_from_env, database_url
-from persistence.effect import PgEffectPort
+from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
@@ -342,6 +342,28 @@ def tool_gateway(engine, template, guard) -> McpToolGateway:
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine))
 
 
+def tool_effect_caller(engine, guard):
+    """Gọi tool ghi cho effect `kind: tool` đã duyệt (Spec 022) qua cùng gate `tool.execute` của Template đã pin."""
+
+    def call(request: ToolEffectCall):
+        return tool_gateway(engine, request.template, guard).call_write_tool(
+            request.tool_id, request.args, run_id=request.run_id, agent_id=request.agent_id,
+            scope_ref=request.scope_ref, effect_key=request.effect_key)
+
+    return call
+
+
+def tool_effect_permits(engine, guard):
+    """Quyền dùng tool của effect tool trong run (requester ∩ agent ∩ scope hiện hành), cho catalog effect."""
+
+    def permits(run_id: str, tool_id: str) -> bool:
+        with engine.connect() as conn:
+            scope_ref = conn.execute(select(runs.c.execution_scope_ref).where(runs.c.run_id == run_id)).scalar()
+        return scope_ref is not None and guard.permits(scope_ref, "tool.execute", "tool", tool_id)             and guard.permits(scope_ref, "source.read", "source", tool_id)
+
+    return permits
+
+
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
@@ -358,8 +380,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         script = None
         client = OpenAI(api_key=_required("OPENAI_API_KEY"))
         embedder = make_embedder(settings, client)
-    effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies))
-    effect_catalog = PgEffectCatalog(engine)
+    effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
+                          tool_calls=tool_effect_caller(engine, guard))
+    effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     human_tasks = PgHumanAssignmentPort(services)
     steps = settings.max_model_steps

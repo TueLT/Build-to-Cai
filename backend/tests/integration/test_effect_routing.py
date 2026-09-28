@@ -213,8 +213,9 @@ def test_sample_b_end_to_end_effect_with_role_routing(api, engine, database_url,
         assert processed.status == "waiting_human", processed
         answer_investigate_gate(client, headers, worker, DESK_HEAD, processed.run_id, "Có")
         assert {c.agent_id for c in SampleBModel.contexts} == {DESK_ORCH, TRIAGE, KB_RESEARCHER}
-        # Chỉ orchestrator có effect; ứng viên là ops-lead (một người, khả dụng).
-        assert all(not c.effects for c in SampleBModel.contexts if c.agent_id != DESK_ORCH)
+        # Chỉ orchestrator có effect task; ứng viên là ops-lead (một người, khả dụng). kb-researcher chỉ có effect
+        # gọi tool ghi (Spec 022), không có người nhận.
+        assert all({e.kind for e in c.effects} <= {"tool"} for c in SampleBModel.contexts if c.agent_id != DESK_ORCH)
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(DESK_HEAD)).json()
         view = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(DESK_HEAD)).json()
         assert (view["action"], view["recipient_ref"], view["candidates"]) == ("request_follow_up", OPS_LEAD, [OPS_LEAD])

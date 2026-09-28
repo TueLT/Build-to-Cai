@@ -13,7 +13,7 @@ from domain.canonical import content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
 from runtime_config import positive_number
-from template.connectors import CONNECTORS, McpParams
+from template.connectors import CONNECTORS, McpParams, WRITE_TIERS
 from template.errors import Issue, field_path, pydantic_issues
 from template.model import BUILTIN_TOOLS, Template
 from template.secret_scan import scan_data, scan_file_text
@@ -198,6 +198,7 @@ def validate_template(
     tool_ids = {tool.tool_id for tool in template.tools}
     effect_types = {effect.effect_type for effect in template.effects}
     skills = {skill.skill_id: skill for skill in template.skills}
+    write_tools = write_tool_tiers(template)
 
     # ID duy nhất; role và agent chung một không gian tên member.
     issues += _duplicates(
@@ -281,6 +282,10 @@ def validate_template(
         for j, tool in enumerate(agent.tools):
             if tool not in tool_ids:
                 issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' chưa được binding trong tools.yaml"))
+            elif tool in write_tools:
+                # Spec 022 §2: tool ghi không vào danh sách tool gọi trực tiếp; chỉ dùng qua effect `kind: tool`.
+                issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' là tool ghi (tier {write_tools[tool]}): "
+                                                         "không gọi trực tiếp được, bind qua effect kind: tool trong effects"))
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
@@ -353,7 +358,15 @@ def validate_template(
             issues.append(Issue(TRIGGERS_FILE, field_path(("triggers", i, "target")), f"agent '{trigger.target}' không tồn tại"))
 
     for i, effect in enumerate(template.effects):
-        if effect.recipient_role not in role_ids:
+        if effect.kind == "tool":
+            # Spec 022 §2: effect gọi tool ghi; tool phải tồn tại, là tool connector tier W/X.
+            loc = field_path(("effects", i, "tool"))
+            if effect.tool not in tool_ids:
+                issues.append(Issue(EFFECTS_FILE, loc, f"tool '{effect.tool}' chưa được binding trong tools.yaml"))
+            elif effect.tool not in write_tools:
+                issues.append(Issue(EFFECTS_FILE, loc, f"tool '{effect.tool}' không phải tool ghi (tier W/X); "
+                                                       "effect kind: tool chỉ trỏ tới tool W/X"))
+        elif effect.recipient_role not in role_ids:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "recipient_role")), f"role '{effect.recipient_role}' không tồn tại"))
         if not effect.requires_approval:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "requires_approval")),
@@ -419,10 +432,20 @@ def _manifest_issues(template: Template) -> list[Issue]:
                                 "inputSchema không hợp lệ hoặc ngoài tập con JSON Schema được hỗ trợ: " + "; ".join(problems)))
         elif manifest.input_schema_digest != content_digest(manifest.input_schema):
             issues.append(Issue(TOOLS_FILE, field_path((*loc, "remote_tool")), "digest inputSchema của manifest không khớp"))
-        if destructive_hint(manifest.annotations):
+        if destructive_hint(manifest.annotations) and not params.writes:
             issues.append(Issue(TOOLS_FILE, field_path((*loc, "risk_tier")),
                                 f"server khai destructiveHint: true cho '{params.remote_tool}'; không bind được tier {params.risk_tier}"))
     return issues
+
+
+def write_tool_tiers(template: Template) -> dict[str, str]:
+    """`tool_id` → tier của các binding `mcp` khai tier ghi (W/X, Spec 022); tham số sai thì bỏ qua (báo ở chỗ khác)."""
+    tiers: dict[str, str] = {}
+    for binding in template.tools:
+        tier = binding.params.get("risk_tier") if binding.connector == "mcp" else None
+        if tier in WRITE_TIERS:
+            tiers[binding.tool_id] = str(tier)
+    return tiers
 
 
 def destructive_hint(annotations: dict) -> bool:

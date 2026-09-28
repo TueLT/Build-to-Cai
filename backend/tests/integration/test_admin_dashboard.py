@@ -323,15 +323,18 @@ def test_connectors_unreachable_server_does_not_break_page(dashboard, monkeypatc
     reachable_probe(monkeypatch)
     closed = "http://127.0.0.1:9"  # cổng discard: không có server lắng nghe
     monkeypatch.setenv("MCP_SERVICEDESK_URL", f"{closed}/mcp")
-    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, "closed": f"{closed}/mcp"})
+    spare = "http://127.0.0.1:10"  # mục danh mục không binding nào dùng
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, "closed": f"{closed}/mcp",
+                                          "spare": f"{spare}/mcp"})
     response = get(client, "connectors", ADMIN_B)
     assert response.status_code == 200, response.text
     server = next(item for item in response.json()["servers"] if item["server_ref"] == "env:MCP_SERVICEDESK_URL")
     assert server["reachability"] == "unreachable" and server["error_code"] in {"unavailable", "timeout"}
     tool = next(item for item in response.json()["tools"] if item["tool_id"] == "ticket_lookup")
     assert tool["drift"] == "unknown"
-    # Origin còn trong allowlist mà không binding nào dùng: liệt kê, không kiểm tra.
-    unused = next(item for item in response.json()["servers"] if item["origin"] == mcp_fixture_server.origin)
+    # Origin còn trong allowlist mà không binding nào dùng: liệt kê, không kiểm tra. (Origin của fixture nay có
+    # binding `directory:servicedesk` của tool ghi, Spec 022, nên được kiểm tra.)
+    unused = next(item for item in response.json()["servers"] if item["origin"] == spare)
     assert (unused["allowlisted"], unused["reachability"]) == (True, "not_checked")
 
 

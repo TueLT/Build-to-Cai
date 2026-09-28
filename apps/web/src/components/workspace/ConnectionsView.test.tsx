@@ -14,8 +14,12 @@ const LISTING = {
   template_version: 4,
   items: [
     { connector_id: 'servicedesk', name: 'Bàn dịch vụ (fixture)', description: 'Fixture tổng hợp', origin: 'http://127.0.0.1:8765',
-      risk_tier: 'R', enabled: true, tools: [{ tool_id: 'ticket_lookup', remote_tool: 'lookup_ticket', bound_agents: ['kb-researcher'] }],
-      reachability: 'reachable', error_code: null, latency_ms: 5, checked_at: T0 },
+      risk_tier: 'R', enabled: true, tools: [
+        { tool_id: 'ticket_lookup', remote_tool: 'lookup_ticket', bound_agents: ['kb-researcher'], risk_tier: 'R', bound_effects: [] },
+        { tool_id: 'ticket_update_status', remote_tool: 'update_ticket_status', bound_agents: ['kb-researcher'], risk_tier: 'W',
+          bound_effects: ['update_ticket_status'] }],
+      reachability: 'reachable', error_code: null, latency_ms: 5, checked_at: T0, allow_write: true,
+      limits: { max_output_chars: 20000, max_response_bytes: 1000000, timeout_seconds: 20, custom: ['max_output_chars'] } },
     { connector_id: 'google-workspace', name: 'Google Drive và Sheets', description: 'Chỉ đọc', origin: 'http://127.0.0.1:8766',
       risk_tier: 'RX', enabled: false, tools: [], reachability: 'unreachable', error_code: 'unavailable', latency_ms: 3, checked_at: T0 },
   ],
@@ -55,6 +59,12 @@ describe('ConnectionsView', () => {
     expect(desk).toHaveTextContent('Truy cập được');
     expect(desk).toHaveTextContent('ticket_lookup');
     expect(desk).toHaveTextContent('kb-researcher');
+    // Spec 022: mục cho ghi, tool ghi đi qua effect, giới hạn đang áp (giá trị khai riêng của connector).
+    expect(desk).toHaveTextContent('Cho phép tool ghi');
+    expect(desk).toHaveTextContent('mức W');
+    expect(desk).toHaveTextContent('qua effect update_ticket_status (cần duyệt trước mỗi lần ghi)');
+    expect(within(desk).getByTestId('connector-limits')).toHaveTextContent(
+      'Giới hạn: 20000 ký tự kết quả · 1000000 byte response · timeout 20 giây (khai riêng: max_output_chars)');
     const google = within(list).getByRole('region', { name: 'Google Drive và Sheets' });
     expect(google).toHaveTextContent('Chưa kết nối');
     expect(google).toHaveTextContent('Không truy cập được');

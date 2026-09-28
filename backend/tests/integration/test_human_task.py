@@ -356,7 +356,9 @@ def test_template_summary_is_filtered_by_permission(api, engine):
 
     head = client.get("/api/v1/templates/current", headers=headers(DESK_HEAD)).json()
     assert {c["corpus_id"] for c in head["corpora"]} == {"service-handbook", "service-glossary"}
-    assert [e["effect_type"] for e in head["effects"]] == ["request_follow_up"]
+    # Effect task + effect gọi tool ghi của kb-researcher (Spec 022; desk-manager chạy được kb-researcher).
+    assert [(e["effect_type"], e["kind"]) for e in head["effects"]] == [
+        ("request_follow_up", "task"), ("update_ticket_status", "tool")]
     details = {agent["member_id"]: agent["details"] for agent in head["agents"]}
     assert details[DESK_ORCH] is not None and details[KB_RESEARCHER] is None
     # Tool (Spec 012 §7): tool bind cho agent requester thấy, kèm risk tier; không URL/credential.

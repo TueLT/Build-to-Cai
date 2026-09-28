@@ -114,6 +114,8 @@ class AgentLifecycleServices:
         effects = set()
         with self.engine.connect() as conn:
             for effect in template.effects:
+                if effect.kind != "task":
+                    continue  # effect tool (Spec 022) không gắn qua form tạo agent
                 holders = self._role_holders(conn, template.org_id, version, effect.recipient_role)
                 if holders and all(allowed(Action.TASK_CREATE, ResourceType.TASK, h)
                                    and allowed(Action.NOTIFICATION_CREATE, ResourceType.NOTIFICATION, h)
@@ -149,7 +151,7 @@ class AgentLifecycleServices:
             "delegate_options": ref(grant["delegates"]),
             "effect_options": [{"effect_type": e.effect_type, "description": e.description,
                                 "recipient_role": e.recipient_role}
-                               for e in template.effects if e.effect_type in grant["effects"]],
+                               for e in template.effects if e.effect_type in grant["effects"] and e.kind == "task"],
             "parent_options": ref(grant["parents"]),
         }
 

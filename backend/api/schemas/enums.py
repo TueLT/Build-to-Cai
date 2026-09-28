@@ -43,6 +43,9 @@ class EffectStatus(StrEnum):
     WAITING_ACCESS = "waiting_access"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    # Effect tool (Spec 022): đang gọi tool; đã gửi lời gọi mà không rõ kết quả (cần con người đối soát).
+    EXECUTING = "executing"
+    UNCONFIRMED = "unconfirmed"
 
 
 class DecisionChoice(StrEnum):
