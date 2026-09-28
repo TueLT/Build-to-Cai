@@ -38,6 +38,7 @@ export const en: Translations = {
     members: 'Members',
     conversations: 'Agents & conversations',
     newConversation: 'New conversation',
+    conversationN: 'Conversation {{n}}',
     noAgents: 'Could not load the agent list.',
     otherConversations: 'Other conversations',
     admin: 'Administration',

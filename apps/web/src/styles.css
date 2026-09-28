@@ -502,7 +502,7 @@ a:focus-visible,
   gap: var(--s2);
   text-align: left;
   width: 100%;
-  padding: var(--s2) var(--s3);
+  padding: 6px var(--s3);
   border-radius: var(--radius-md);
   color: var(--foreground);
   background: transparent;
@@ -514,15 +514,20 @@ a:focus-visible,
 }
 .conversation .title {
   display: block;
+  flex: 1;
+  min-width: 0;
   font-size: var(--text-sm);
-  max-width: 150px;
+  color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.conversation .sub {
-  font-size: var(--text-xs);
-  color: var(--muted-foreground);
+.conversation:hover .title,
+.conversation.active .title {
+  color: var(--foreground);
+}
+.conversation.active .title {
+  font-weight: 600;
 }
 
 /* Hàng agent expand/collapse trong "Agents & conversations" */
@@ -532,7 +537,7 @@ a:focus-visible,
 .agent-toggle > .avatar {
   flex: 0 0 24px;
 }
-.agent-toggle > span:not(.avatar):not(.status) {
+.agent-toggle > span:not(.avatar):not(.status):not(.agent-count) {
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -540,7 +545,8 @@ a:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-toggle > .status {
+.agent-toggle > .status,
+.agent-toggle > .agent-count {
   flex: none;
 }
 .agent-threads {

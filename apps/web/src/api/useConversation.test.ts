@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useConversation } from './useConversation';
 import { errorResponse, jsonResponse, stubFetch } from '../test/apiStub';
 
-const CONVERSATION = { conversation_id: 'conv-1', target_agent_id: 'sample-orchestrator', created_at: '2026-09-25T00:00:00Z', version: 1 };
+const CONVERSATION = { conversation_id: 'conv-1', target_agent_id: 'sample-orchestrator', created_at: '2026-09-25T00:00:00Z', version: 1, title: null };
 const MESSAGE = { message_id: 'msg-1', conversation_id: 'conv-1', author_ref: 'user-sample-manager', text: 'Xin chào',
   created_at: '2026-09-25T00:00:00Z', sequence: 1, source_refs: [], request_id: 'req-1', run_id: null };
 const REQUEST = { request_id: 'req-1', conversation_id: 'conv-1', requester_id: 'user-sample-manager', status: 'finished',

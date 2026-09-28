@@ -1200,6 +1200,8 @@ export interface components {
       created_at: string;
       /** Target Agent Id */
       target_agent_id: string;
+      /** Title */
+      title: string | null;
       /** Version */
       version: number;
     };

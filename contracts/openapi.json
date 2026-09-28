@@ -2535,6 +2535,18 @@
             "title": "Target Agent Id",
             "type": "string"
           },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
@@ -2545,7 +2557,8 @@
           "conversation_id",
           "target_agent_id",
           "created_at",
-          "version"
+          "version",
+          "title"
         ],
         "title": "ConversationView",
         "type": "object"
