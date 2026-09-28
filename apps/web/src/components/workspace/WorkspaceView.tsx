@@ -278,12 +278,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       <button
                         type="button"
                         onClick={() => onOpenConversation(item.conversation_id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-[var(--secondary)]"
+                        className="flex w-full min-w-0 flex-col rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-[var(--secondary)]"
                       >
-                        <span className="truncate text-[var(--foreground)]">{refDisplay(item.target_agent_id).label}</span>
-                        <span className="flex-none text-[11px] text-[var(--muted-foreground)]">
-                          {new Date(item.created_at).toLocaleDateString(locale)}
+                        {/* Spec 020: tiêu đề từ tin nhắn đầu; chưa có thì chỉ hiện agent. */}
+                        <span className="w-full truncate text-[var(--foreground)]" title={item.title ?? undefined}>
+                          {item.title ?? refDisplay(item.target_agent_id).label}
                         </span>
+                        {item.title && (
+                          <span className="w-full truncate text-[11px] text-[var(--muted-foreground)]">
+                            {refDisplay(item.target_agent_id).label}
+                          </span>
+                        )}
                       </button>
                     </li>
                   ))}

@@ -51,6 +51,8 @@ class ConversationView(ContractModel):
     target_agent_id: OpaqueId
     created_at: UtcDatetime
     version: Version
+    # Spec 020: tin nhắn văn bản đầu tiên của người tạo, gộp khoảng trắng, cắt ≤ 80 ký tự; None khi chưa có.
+    title: str | None = Field(max_length=80)
 
 
 class ConversationPage(ContractModel):

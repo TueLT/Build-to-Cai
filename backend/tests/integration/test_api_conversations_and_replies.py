@@ -162,6 +162,64 @@ def test_list_conversations_only_returns_conversations_of_the_viewer(client, eng
     assert client.get(f"/api/v1/conversations/{second}/messages", headers=as_user(OUTSIDER)).status_code == 403
 
 
+def insert_message(engine, conversation_id, sequence, author_ref, *, text=None, content_ref=None):
+    """Tin nhắn dựng thẳng trong DB (agent trả lời, tin chỉ có content_ref) — không qua queue."""
+    with engine.begin() as conn:
+        conn.execute(
+            insert(messages).values(
+                message_id=f"msg_{uuid.uuid4().hex}",
+                org_id=ORG,
+                conversation_id=conversation_id,
+                sequence=sequence,
+                author_ref=author_ref,
+                text=text,
+                content_ref=content_ref,
+            )
+        )
+
+
+def titles(client):
+    items = client.get("/api/v1/conversations", headers=as_user(OWNER)).json()["items"]
+    return {item["conversation_id"]: item["title"] for item in items}
+
+
+def test_conversation_title_is_first_text_message_of_the_creator(client, engine):
+    """Spec 020: bỏ qua tin của agent và tin chỉ có content_ref; tin sau không đổi tiêu đề."""
+    conversation_id = new_conversation(client)
+    insert_message(engine, conversation_id, 1, AGENT, text="lời chào của agent")
+    insert_message(engine, conversation_id, 2, OWNER, content_ref="blob://tep-dinh-kem")
+    insert_message(engine, conversation_id, 3, OWNER, text="  Tồn kho\n  kho-a   tuần này?  ")
+    insert_message(engine, conversation_id, 4, OWNER, text="câu hỏi thứ hai")
+
+    assert titles(client)[conversation_id] == "Tồn kho kho-a tuần này?"
+
+
+def test_conversation_title_is_null_without_creator_text(client):
+    conversation_id = new_conversation(client)
+
+    created = client.get("/api/v1/conversations", headers=as_user(OWNER)).json()["items"][0]
+    assert created["conversation_id"] == conversation_id
+    assert created["title"] is None
+
+
+def test_conversation_title_is_cut_at_80_characters(client):
+    conversation_id = new_conversation(client)
+    post_message(client, conversation_id, "rà soát " * 30)
+
+    title = titles(client)[conversation_id]
+    assert len(title) == 80
+    assert title.endswith("…")
+    assert title.startswith("rà soát rà soát")
+
+
+def test_create_conversation_returns_null_title(client):
+    response = client.post(
+        "/api/v1/conversations", json={"target_agent_id": AGENT}, headers=idempotent(OWNER)
+    )
+    assert response.status_code == 201
+    assert response.json()["title"] is None
+
+
 def test_list_conversations_pages_with_cursor(client):
     first = new_conversation(client)
     second = new_conversation(client)

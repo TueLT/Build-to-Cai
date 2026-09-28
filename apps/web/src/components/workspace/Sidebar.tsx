@@ -151,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isAgentsSectionOpen && [...agents.map((agent) => ({ id: agent.agent_id, name: agent.name, isAgent: true })),
             ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false }] : [])].map((agent) => {
             const isOpen = expandedAgentIds.has(agent.id);
-            // Hội thoại chưa có tiêu đề: đánh số theo thời điểm tạo (cũ nhất = 1), mới nhất lên đầu.
+            // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
             const agentConversations = (agent.isAgent
               ? conversations.filter((c) => c.target_agent_id === agent.id) : otherConversations)
               .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -182,7 +182,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           className={`conversation ${activeConversationId === c.conversation_id ? 'active' : ''}`}
                         >
                           <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
-                          <span className="title">{t('nav.conversationN', { n: agentConversations.length - index })}</span>
+                          <span className="title" title={c.title ?? undefined}>
+                            {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
+                          </span>
                         </button>
                       ))
                     ) : null}

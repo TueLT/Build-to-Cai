@@ -239,7 +239,22 @@ class PlatformServices:
         """
         context = self.viewer(verified_user_id)
         self.authorize(context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, verified_user_id)
-        statement = select(conversations).where(
+        # Spec 020: tiêu đề = tin nhắn văn bản đầu tiên của người tạo; subquery theo unique index
+        # (org_id, conversation_id, sequence), không cần cột riêng nên hội thoại cũ cũng có tiêu đề.
+        first_message_text = (
+            select(messages.c.text)
+            .where(
+                messages.c.org_id == conversations.c.org_id,
+                messages.c.conversation_id == conversations.c.conversation_id,
+                messages.c.author_ref == conversations.c.created_by,
+                messages.c.text.is_not(None),
+            )
+            .order_by(messages.c.sequence)
+            .limit(1)
+            .scalar_subquery()
+            .label("first_message_text")
+        )
+        statement = select(conversations, first_message_text).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
         limit = resolve_limit(limit)
