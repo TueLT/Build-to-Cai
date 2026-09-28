@@ -12,6 +12,7 @@ import type {
 } from '../../api/client';
 import type { AgentOption } from '../../api/useDirectory';
 import { useRefDisplay } from './identityDisplay';
+import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageSources } from './MessageSources';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
@@ -112,53 +113,29 @@ function RequestNotices({ requests }: { requests: RequestView[] }) {
   );
 }
 
+/** Thẻ gợi ý khi hội thoại trống; tiêu đề/mô tả/prompt lấy theo ngôn ngữ (conversation.starters.<key>). */
 const starterCards = [
-  {
-    title: 'Đặt câu hỏi',
-    description: 'Nhận thông tin, giải thích và phân tích chuyên sâu',
-    icon: FileText,
-    prompt: 'Giải thích tình hình hiện tại và đề xuất các bước tiếp theo.',
-  },
-  {
-    title: 'Lập kế hoạch',
-    description: 'Phân rã nhiệm vụ và tạo kế hoạch hành động',
-    icon: ListTodo,
-    prompt: 'Lập kế hoạch hành động cho nhiệm vụ này với các bước rõ ràng.',
-  },
-  {
-    title: 'Phân tích dữ liệu',
-    description: 'Yêu cầu phân tích, tạo báo cáo và trực quan hóa',
-    icon: BarChart3,
-    prompt: 'Phân tích dữ liệu gần đây và tạo báo cáo tóm tắt các điểm quan trọng.',
-  },
-  {
-    title: 'Sử dụng công cụ',
-    description: 'Kết nối các công cụ để thực hiện tác vụ phức tạp',
-    icon: Zap,
-    prompt: 'Sử dụng các công cụ phù hợp để xử lý yêu cầu này.',
-  },
+  { key: 'ask', icon: FileText },
+  { key: 'plan', icon: ListTodo },
+  { key: 'analyze', icon: BarChart3 },
+  { key: 'tools', icon: Zap },
 ] as const;
 
-function nextTypingChunkSize(text: string, cursor: number): number {
-  const char = text[cursor] ?? '';
-  const next = text[cursor + 1] ?? '';
-  if (!char) return 1;
-  if (char === '\n' || /[.!?]/.test(char)) return 1;
-  if (/[,;:)]/.test(char)) return 2;
-  if (char === ' ') return Math.min(2, text.length - cursor);
-  const nextBreak = text.slice(cursor).search(/[\s.,!?;:\n]/);
-  const wordRemaining = nextBreak === -1 ? text.length - cursor : nextBreak;
-  if (wordRemaining <= 2) return wordRemaining;
-  if (next && next !== ' ' && cursor % 4 !== 0) return Math.min(3, wordRemaining);
-  return Math.min(2, wordRemaining);
-}
+/** Bảng tiến độ đặt cạnh khung chat từ độ rộng này; hẹp hơn thì thành lớp phủ trong vùng tin nhắn. */
+const SIDE_PANEL_WIDE_QUERY = '(min-width: 1280px)';
 
-function nextTypingDelay(char: string, previousChar: string, cursor: number): number {
-  if (/[.!?]/.test(previousChar)) return 260;
-  if (/[,;:]/.test(previousChar)) return 150;
-  if (previousChar === '\n') return 190;
-  if (char === ' ') return 36;
-  return 42 + ((cursor % 4) * 14);
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [query]);
+  return matches;
 }
 
 export const ConversationView: React.FC<ConversationViewProps> = ({
@@ -209,10 +186,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [composerMenuOpen]);
-  const [typedMessages, setTypedMessages] = useState<Record<string, string>>({});
-  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const wideLayout = useMediaQuery(SIDE_PANEL_WIDE_QUERY);
+  // null = theo bố cục (rộng: mở cạnh chat; hẹp: đóng, không che khung soạn tin); bấm nút thì theo người dùng.
+  const [sidePanelPreference, setSidePanelPreference] = useState<boolean | null>(null);
+  const sidePanelOpen = sidePanelPreference ?? wideLayout;
   const feedEndRef = useRef<HTMLDivElement>(null);
-  const typingTimerRef = useRef<number | null>(null);
+  const answerDrafts = useAnswerDrafts(conversation?.conversation_id ?? null, history, runs, currentPersona.id);
 
   const messageByRunId = React.useMemo(() => {
     const map = new Map<string, Message>();
@@ -279,66 +258,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [history, outbox, runs, typedMessages]);
-
+  }, [history, outbox, runs]);
+  // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
+  const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
   useEffect(() => {
-    const latestAgentMessage = [...visibleHistory]
-      .reverse()
-      .find((message) => message.author_ref !== currentPersona.id && typeof message.text === 'string');
-
-    setTypedMessages((current) => {
-      const next = { ...current };
-      for (const message of history) {
-        if (message.author_ref === currentPersona.id || typeof message.text !== 'string') {
-          next[message.message_id] = message.text ?? 'Nội dung đính kèm';
-          continue;
-        }
-        if (next[message.message_id] === undefined) {
-          next[message.message_id] = message.message_id === latestAgentMessage?.message_id ? '' : message.text;
-        }
-      }
-      return next;
-    });
-
-    if (!latestAgentMessage?.text) return;
-    const messageId = latestAgentMessage.message_id;
-    const fullText = latestAgentMessage.text;
-
-    if (typingTimerRef.current !== null) {
-      window.clearTimeout(typingTimerRef.current);
-      typingTimerRef.current = null;
-    }
-
-    let cursor = typedMessages[messageId]?.length ?? 0;
-    if (cursor >= fullText.length) return;
-
-    const typeNextChunk = () => {
-      const currentChar = fullText[cursor] ?? '';
-      const previousChar = fullText[Math.max(0, cursor - 1)] ?? '';
-      const chunkSize = nextTypingChunkSize(fullText, cursor);
-      cursor = Math.min(cursor + chunkSize, fullText.length);
-      setTypedMessages((current) => ({ ...current, [messageId]: fullText.slice(0, cursor) }));
-
-      if (cursor >= fullText.length) {
-        typingTimerRef.current = null;
-        return;
-      }
-
-      typingTimerRef.current = window.setTimeout(
-        typeNextChunk,
-        nextTypingDelay(currentChar || previousChar, previousChar, cursor)
-      );
-    };
-
-    typingTimerRef.current = window.setTimeout(typeNextChunk, 180);
-
-    return () => {
-      if (typingTimerRef.current !== null) {
-        window.clearTimeout(typingTimerRef.current);
-        typingTimerRef.current = null;
-      }
-    };
-  }, [history, visibleHistory, currentPersona.id]);
+    if (draftLength) feedEndRef.current?.scrollIntoView?.({ block: 'end' });
+  }, [draftLength]);
 
   const inputWait = Object.values(runs).find(
     run => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
@@ -374,17 +299,28 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
 
+  const sidePanel = showSidePanel && latestRootRun ? (
+    <aside
+      aria-label={t('conversation.sidePanel.region')}
+      className={wideLayout
+        ? 'no-scrollbar max-h-full w-[300px] flex-none self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)]'
+        : 'no-scrollbar absolute bottom-2 right-2 top-12 z-20 w-[min(300px,calc(100%-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg'}
+    >
+      <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId} />
+    </aside>
+  ) : null;
+
   return (
-    <div className={`relative mx-auto flex h-[calc(100vh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
+    <div className={`relative mx-auto flex h-[calc(100vh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {latestRootRun && (
         <button
           type="button"
-          onClick={() => setSidePanelOpen((value) => !value)}
+          onClick={() => setSidePanelPreference(!sidePanelOpen)}
           aria-pressed={sidePanelOpen}
-          aria-label={sidePanelOpen ? 'Ẩn bảng tiến độ' : 'Hiện bảng tiến độ'}
-          title={sidePanelOpen ? 'Ẩn bảng tiến độ' : 'Hiện bảng tiến độ'}
-          className={`absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg transition ${
+          aria-label={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+          title={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+          className={`absolute right-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-lg transition ${
             sidePanelOpen
               ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
               : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
@@ -394,22 +330,25 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </button>
       )}
 
+      {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {isEmpty && (
           <div className="flex min-h-full flex-col items-center justify-center pt-2 text-center">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--secondary)] shadow-inner">
               <CaiMascot color="blue" anim="wave" scale={3} />
             </div>
-            <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">Chưa có hội thoại</h3>
+            <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
             {!conversation && agentOptions.length > 0 && (
               <div className="mt-4 w-full max-w-xs text-left">
-                <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Agent đích</span>
+                <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">{t('conversation.targetAgent')}</span>
                 <Dropdown
-                  aria-label="Agent đích"
+                  aria-label={t('conversation.targetAgent')}
                   width="full"
                   showCheckmark
                   value={targetAgentId}
                   onChange={onChangeTargetAgent}
+                  placeholder={t('conversation.chooseAgent')}
                   options={agentOptions.map((agent) => ({ value: agent.agent_id, label: agent.name, sublabel: agent.agent_id }))}
                 />
               </div>
@@ -418,20 +357,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             <div className="mt-6 grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {starterCards.map((card) => (
                 <button
-                  key={card.title}
+                  key={card.key}
                   type="button"
                   disabled={sending || replyPending}
-                  onClick={() => sendText(card.prompt)}
+                  onClick={() => sendText(t(`conversation.starters.${card.key}.prompt`))}
                   className="group min-h-[124px] rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-[var(--blue)] hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--blue-soft)] text-[var(--blue)]">
                     <MorphIcon icon={card.icon} size={18} />
                   </span>
                   <strong className="block text-sm font-bold leading-snug text-[var(--foreground)]">
-                    {card.title}
+                    {t(`conversation.starters.${card.key}.title`)}
                   </strong>
                   <span className="mt-2 block text-xs leading-5 text-[var(--muted-foreground)]">
-                    {card.description}
+                    {t(`conversation.starters.${card.key}.description`)}
                   </span>
                 </button>
               ))}
@@ -443,9 +382,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-7">
             {visibleHistory.map(message => {
               const isOwnMessage = message.author_ref === currentPersona.id;
-              const typedText = typedMessages[message.message_id] ?? '';
-              const messageText = message.text ?? 'Nội dung đính kèm';
-              const sourcesReady = typedText.length >= messageText.length;
+              const messageText = message.text ?? t('conversation.attachment');
               const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
@@ -454,7 +391,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 <React.Fragment key={message.message_id}>
                 <article
                   className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
-                  aria-label={`Tin nhắn từ ${refDisplay(message.author_ref).label}`}
+                  aria-label={t('conversation.messageFrom', { name: refDisplay(message.author_ref).label })}
                 >
                   {isOwnMessage ? (
                     <div className="max-w-[76%] py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
@@ -472,20 +409,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                         {isConclusion ? (
                           <div>
                             <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
-                              Kết luận
+                              {t('conversation.conclusion')}
                             </div>
                             <div className="mt-1 whitespace-pre-wrap break-words text-sm font-medium leading-7 text-[var(--foreground)]">
-                              {typedText}
+                              {messageText}
                             </div>
                           </div>
                         ) : (
                           <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
-                            {typedText}
+                            {messageText}
                           </div>
                         )}
-                        {sourcesReady && (
-                          <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
-                        )}
+                        <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
                       </div>
                     </>
                   )}
@@ -496,12 +431,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             })}
 
             {outbox.map((message) => (
-              <article key={message.localId} className="flex justify-end" aria-label="Tin nhắn đang gửi">
+              <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>
                 <div className="flex max-w-[76%] flex-col items-end gap-1">
                   <div className="py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
                     {message.text}
                   </div>
-                  <span className="px-2 text-[10px] text-[var(--muted-foreground)]">Đang gửi...</span>
+                  <span className="px-2 text-[10px] text-[var(--muted-foreground)]">{t('conversation.sendingStatus')}</span>
                   {message.error && (
                     <div className="mt-1 w-full text-left">
                       <ApiErrorBanner error={message.error} />
@@ -517,6 +452,31 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               .filter((run): run is RunView => !!run)
               .map(renderActivity)}
 
+            {answerDrafts.map((draft) => {
+              const author = runs[draft.runId]?.agent_ref ?? conversation?.target_agent_id ?? '';
+              return (
+                <article
+                  key={`draft-${draft.runId}`}
+                  className="flex items-start gap-3"
+                  aria-label={t('conversation.streamingFrom', { name: refDisplay(author).label })}
+                  aria-busy="true"
+                >
+                  <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
+                    AI
+                  </div>
+                  <div className="min-w-0 flex-1 pt-1">
+                    <div className="mb-1 text-xs font-semibold text-[var(--foreground)]" title={author}>
+                      {refDisplay(author).label}
+                    </div>
+                    <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]" data-testid="answer-draft">
+                      {draft.text}
+                      <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
             <RequestNotices requests={requests} />
             {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
             {polling && !hasActiveRootRun && (
@@ -525,20 +485,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   AI
                 </div>
                 <div className="pt-2 text-sm text-[var(--muted-foreground)]">
-                  Agent đang suy nghĩ...
+                  {t('conversation.thinking')}
                 </div>
               </div>
             )}
             {pollExhausted && (
               <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[11px] text-[var(--amber)]">
-                <span>Đã dừng theo dõi vì chưa có trạng thái cuối sau nhiều lần đọc. Có thể worker chưa chạy.</span>
-                <button type="button" className="btn ghost text-xs" onClick={onResumePolling}>Tiếp tục theo dõi</button>
+                <span>{t('conversation.pollExhausted')}</span>
+                <button type="button" className="btn ghost text-xs" onClick={onResumePolling}>{t('conversation.resumePolling')}</button>
               </div>
             )}
           </div>
         )}
 
         <div ref={feedEndRef} />
+      </div>
+      {!wideLayout && sidePanel}
       </div>
 
       {inputWait && (
@@ -550,16 +512,16 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             <MorphIcon icon={AlertCircle} size={16} className="mt-0.5 flex-none text-[var(--amber)]" />
             <span>
               {replyPending
-                ? 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…'
+                ? t('conversation.wait.replyPending')
                 : inputWait.wait_reason === 'access'
-                  ? 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.'
+                  ? t('conversation.wait.access')
                   : debateJudgment
                     ? t('debate.waitBanner')
-                    : 'Agent đang cần thêm thông tin. Câu trả lời bên dưới sẽ tiếp tục công việc đang chờ.'}
+                    : t('conversation.wait.input')}
             </span>
           </div>
           {investigateGate && !replyPending && (
-            <div className="mx-auto mt-2 flex max-w-3xl gap-2" role="group" aria-label="Trả lời nhanh">
+            <div className="mx-auto mt-2 flex max-w-3xl gap-2" role="group" aria-label={t('conversation.quickReplies')}>
               <button type="button" className="btn primary !h-7 text-xs" disabled={sending}
                 onClick={() => onReply(inputWait!, t('conversation.investigateYes'))}>
                 {t('conversation.investigateYes')}
@@ -583,15 +545,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           value={inputValue}
           onChange={setInputValue}
           onSubmit={handleSubmit}
-          ariaLabel={t('conversation.placeholder', 'Nhập yêu cầu gửi cho đội tác tử...')}
-          placeholder="Nhập tin nhắn của bạn"
+          ariaLabel={t('conversation.placeholder')}
+          placeholder={t('conversation.composerPlaceholder')}
           leading={
             <div ref={composerMenuRef} className="relative flex-none">
               <button
                 ref={composerMenuButtonRef}
                 type="button"
                 className="flex h-7 w-7 items-center justify-center rounded-full text-base font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                aria-label="Mở công cụ soạn tin"
+                aria-label={t('conversation.composerTools')}
                 aria-expanded={composerMenuOpen}
                 onClick={() => setComposerMenuOpen((value) => !value)}
               >
@@ -605,7 +567,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     onClick={() => setComposerMenuOpen(false)}
                   >
                     <MorphIcon icon={Paperclip} size={16} />
-                    <span>Đính kèm</span>
+                    <span>{t('conversation.attach')}</span>
                   </button>
                   <button
                     type="button"
@@ -613,7 +575,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     onClick={() => setComposerMenuOpen(false)}
                   >
                     <MorphIcon icon={Grid2X2} size={16} />
-                    <span>Công cụ</span>
+                    <span>{t('conversation.tools')}</span>
                   </button>
                 </div>
               )}
@@ -623,7 +585,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             <button
               type="submit"
               disabled={!inputValue.trim() || sending || replyPending}
-              aria-label={sending ? 'Đang gửi...' : inputWait ? 'Trả lời agent' : t('conversation.send', 'Gửi')}
+              aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
               className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <MorphIcon icon={Send} size={13} />
@@ -632,14 +594,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         />
       </div>
     </div>
-    {showSidePanel && latestRootRun && (
-      <aside
-        aria-label="Tiến độ, đầu ra và ngữ cảnh"
-        className="no-scrollbar absolute right-0 top-0 z-20 max-h-full w-[300px] self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg md:static md:flex-none md:shadow-none"
-      >
-        <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId} />
-      </aside>
-    )}
+    {wideLayout && sidePanel}
     </div>
   );
 };

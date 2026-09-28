@@ -1,6 +1,7 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { NavPage, PersonaId } from './types/cai-workspace';
 import {
   ApiError,
@@ -33,7 +34,6 @@ import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
-import { useTranslation } from 'react-i18next';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 
@@ -111,6 +111,7 @@ function WorkspaceApp({
   onLogout: () => void;
 }) {
   // --- Điều hướng và giao diện ---
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const currentPage = navPageFromPath(location.pathname);
@@ -118,6 +119,9 @@ function WorkspaceApp({
   const conversationIdParam = location.pathname.startsWith('/conversations/')
     ? decodeURIComponent(location.pathname.slice('/conversations/'.length).split('/')[0] ?? '')
     : null;
+  // URL hiện hành cho callback async: kết quả tải về sau khi URL đã đổi thì bỏ, không mở lại hội thoại cũ.
+  const conversationIdParamRef = useRef(conversationIdParam);
+  conversationIdParamRef.current = conversationIdParam;
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<TaskView | null>(null);
   // Agent chọn trên sơ đồ phân cấp (Workspace): hồ sơ theo cấu hình agent ở Inspector.
@@ -142,7 +146,6 @@ function WorkspaceApp({
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
   // Độ rộng kéo được: min là mặc định trong styles.css (--sidebar-width, --inspector-width).
-  const { t } = useTranslation();
   const sidebarWidth = usePanelWidth('cai.sidebar.width', 232);
   const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
   const rafRef = useRef<number>(0);
@@ -200,9 +203,11 @@ function WorkspaceApp({
   );
 
   const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
+  // Agent đích mặc định: đỉnh tuyến báo cáo (agent không có reports_to), tính lại khi danh bạ tải xong.
+  const defaultAgentId = defaultTargetAgent(directory.agents, directory.members);
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
-  }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultTargetAgent(directory.agents, directory.members));
+  }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultAgentId);
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
 
@@ -229,13 +234,15 @@ function WorkspaceApp({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isMobileSidebarOpen]);
 
-  // "Giao việc mới" và composer workspace: luôn mở chat mới cho lượt giao việc.
+  // "Giao việc mới" và composer workspace: luôn mở chat mới cho lượt giao việc, gửi tới agent đã chọn
+  // (không truyền thì dùng agent đích hiện hành).
   const handleAssignWork = useCallback(
-    (prompt: string) => {
+    (prompt: string, agentId?: string) => {
+      chat.openConversation(null);
       changePage('conversation');
-      void sendMessage(prompt, { newConversation: true });
+      void sendMessage(prompt, { newConversation: true, targetAgentId: agentId });
     },
-    [sendMessage, changePage]
+    [sendMessage, changePage, chat.openConversation]
   );
 
   const [notificationActionError, setNotificationActionError] = useState<ApiError | null>(null);
@@ -260,23 +267,34 @@ function WorkspaceApp({
     setNotificationActionError(null);
     try {
       const page = await listConversations({ devUser });
+      if (conversationIdParamRef.current !== id) return; // URL đã sang hội thoại khác trong lúc tải
       const item = page.items.find(item => item.conversation_id === id);
-      if (!item) throw new ApiError(404, { message: 'Không tìm thấy hội thoại được phép truy cập.' });
+      if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
       chat.openConversation(item); conversationsResource.reload();
     } catch (cause) { setNotificationActionError(toApiError(cause)); }
-  }, [devUser, chat.openConversation, conversationsResource.reload]);
+  }, [devUser, chat.openConversation, conversationsResource.reload, t]);
 
   // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
   // thật lên URL sau khi sendMessage tạo conversation mới từ "/conversations/new".
+  // Chỉ phản ứng khi URL đổi: React Router 7 điều hướng trong transition nên state (hội thoại mới chọn,
+  // hội thoại rỗng) commit trước URL; nếu so state với URL cũ ở khung hình đó, effect sẽ mở lại hội thoại
+  // cũ và nút "Hội thoại mới"/mục sidebar như không có tác dụng, còn view bị remount qua lại.
+  const syncedParamRef = useRef<string | null>(null);
+  // Hội thoại đang mở lúc vào "/conversations/new": chỉ hội thoại tạo sau đó mới được đẩy lên URL.
+  const newEntryConversationRef = useRef<string | null>(null);
   useEffect(() => {
-    if (currentPage !== 'conversation') return;
-    if (!conversationIdParam || conversationIdParam === 'new') {
-      if (conversation) navigate(`/conversations/${conversation.conversation_id}`, { replace: true });
+    if (currentPage !== 'conversation') { syncedParamRef.current = null; return; }
+    const param = conversationIdParam || 'new';
+    const entered = syncedParamRef.current !== param;
+    syncedParamRef.current = param;
+    if (param === 'new') {
+      if (entered) newEntryConversationRef.current = conversation?.conversation_id ?? null;
+      if (conversation && conversation.conversation_id !== newEntryConversationRef.current) {
+        navigate(`/conversations/${conversation.conversation_id}`, { replace: true });
+      }
       return;
     }
-    if (conversation?.conversation_id !== conversationIdParam) {
-      void openConversationById(conversationIdParam);
-    }
+    if (entered && conversation?.conversation_id !== param) void openConversationById(param);
   }, [currentPage, conversationIdParam, conversation, navigate, openConversationById]);
 
   const handleSelectTask = useCallback((task: TaskView) => {
@@ -362,8 +380,8 @@ function WorkspaceApp({
       className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
       style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
     >
-      {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Cập nhật trực tiếp tạm ngắt; đang tải định kỳ. <button type="button" className="underline" onClick={stream.retry}>Kết nối lại</button></div>}
-      {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">Không được phép mở luồng cập nhật. <button type="button" className="underline" onClick={stream.retry}>Thử lại</button></div>}
+      {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
+      {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
       <Sidebar
         currentPage={currentPage}
         onSelectPage={changePage}

@@ -6,15 +6,17 @@ quyết định, không lấy theo lời model. Output đi qua structured output
 """
 
 import json
+import logging
 from datetime import date
 from typing import Any, Literal, Protocol
 
 from openai import OpenAI
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from agents.registry import AgentRegistry
 from agents.catalog import effective_tools
 from harness.runtime.types import (
+    MODEL_OUTPUT_INVALID,
     OUTCOME_ADAPTER,
     ClaimType,
     DelegationRequest,
@@ -24,9 +26,13 @@ from harness.runtime.types import (
     Hypothesis,
     ModelContext,
     Outcome,
+    validation_summary,
 )
+from harness.runtime.answer_stream import AnswerSink, FinalAnswerExtractor, current_answer_sink
 from harness.runtime.skills import skill_block
 from template.validate import agent_skills_max_tokens
+
+logger = logging.getLogger("cai.model")
 
 
 class UsageSink(Protocol):
@@ -144,18 +150,30 @@ class _Decision(BaseModel):
 
     outcome_kind: Literal["tool_request", "tool_call", "delegate", "human_request", "step_approval", "final",
                           "failure", "open_debate", "debate_assessment", "debate_summary"]
-    delegations: list[DelegationRequest] | None
-    tool: Literal["read_metrics", "retrieve_evidence"] | None
-    tool_id: str | None
-    tool_args_json: str | None
-    metric_query: _MetricQueryDecision | None
-    knowledge_query: KnowledgeQuery | None
-    wait_reason: Literal["approval", "access", "input"] | None
+    # Mô tả field đi vào JSON schema gửi model: nói rõ field nào bắt buộc với outcome_kind nào để khớp
+    # validator của outcome (types.py); field không dùng cho outcome_kind đang chọn thì để null.
+    delegations: list[DelegationRequest] | None = Field(
+        description="delegate (hoặc step_approval với step_action=delegate): ít nhất một assignment, "
+                    "delegation_key không trùng. Outcome khác: null.")
+    tool: Literal["read_metrics", "retrieve_evidence"] | None = Field(
+        description="tool_request: read_metrics (điền metric_query, knowledge_query=null) hoặc retrieve_evidence "
+                    "(điền knowledge_query, metric_query=null). Outcome khác: null.")
+    tool_id: str | None = Field(
+        description="tool_call: tool_id của tool connector trong tools (không dùng read_metrics/retrieve_evidence; "
+                    "hai tool đó đi qua tool_request). Outcome khác: null.")
+    tool_args_json: str | None = Field(description="tool_call: một JSON object đúng input_schema của tool. Outcome khác: null.")
+    metric_query: _MetricQueryDecision | None = Field(description="Chỉ khi tool=read_metrics; ngược lại null.")
+    knowledge_query: KnowledgeQuery | None = Field(description="Chỉ khi tool=retrieve_evidence; ngược lại null.")
+    wait_reason: Literal["approval", "access", "input"] | None = Field(
+        description="human_request: bắt buộc. input = hỏi requester (câu hỏi đặt trong summary, không được rỗng); "
+                    "approval = đề xuất effect (bắt buộc có proposal). Outcome khác: null.")
     report: _ReportDecision | None
-    proposal: _ProposalDecision | None
-    summary: str | None
-    step_description: str | None
-    approval_reason: str | None
+    proposal: _ProposalDecision | None = Field(description="human_request với wait_reason=approval: bắt buộc. Khác: null.")
+    summary: str | None = Field(
+        description="final: kết quả trả requester. human_request với wait_reason=input: câu hỏi cho requester "
+                    "(bắt buộc, không rỗng).")
+    step_description: str | None = Field(description="step_approval: bắt buộc, không rỗng. Khác: null.")
+    approval_reason: str | None = Field(description="step_approval: bắt buộc, không rỗng. Khác: null.")
     step_action: Literal["tool_request", "tool_call", "delegate"] | None
     failure_code: str | None
     failure_message: str | None
@@ -213,15 +231,20 @@ class OpenAIModelPort:
     def decide(self, context: ModelContext) -> Outcome:
         config = self._registry.get(context.agent_id)
         binding = self._registry.model_binding(config.model_ref)
+        request = dict(
+            model=binding.model,
+            instructions=self._instructions(config.instructions, context),
+            input=_context_payload(context),
+            text_format=_Decision,
+            max_output_tokens=self._max_output_tokens,
+            timeout=self._timeout,
+        )
+        sink = current_answer_sink()
         try:
-            response = self._client.responses.parse(
-                model=binding.model,
-                instructions=self._instructions(config.instructions, context),
-                input=_context_payload(context),
-                text_format=_Decision,
-                max_output_tokens=self._max_output_tokens,
-                timeout=self._timeout,
-            )
+            if sink is None:
+                response = self._client.responses.parse(**request)
+            else:
+                response = self._stream(request, sink)
         except Exception as exc:  # lỗi provider không được làm sập run
             return FailureOutcome(code="model_call_failed", message=type(exc).__name__)
         self._record_usage(context, binding.model, response)
@@ -231,7 +254,27 @@ class OpenAIModelPort:
         try:
             return OUTCOME_ADAPTER.validate_python(_to_outcome(decision))
         except Exception as exc:
-            return FailureOutcome(code="model_output_invalid", message=str(exc)[:200])
+            summary = validation_summary(exc)
+            # Log đủ lỗi (vị trí + lý do, không kèm nội dung model) để worker log đọc được nguyên nhân.
+            logger.warning("run %s agent %s: output model không hợp lệ (outcome_kind=%s): %s",
+                           context.run_id, context.agent_id, decision.outcome_kind, summary)
+            return FailureOutcome(code=MODEL_OUTPUT_INVALID, message=summary)
+
+    def _stream(self, request: dict[str, Any], sink: AnswerSink) -> Any:
+        """Spec 021: cùng request/schema `_Decision` qua Responses streaming; chữ `summary` của outcome
+        final đi ra sink theo từng delta. Kết quả trả về là response đã parse như `responses.parse`."""
+        extractor = FinalAnswerExtractor()
+        with self._client.responses.stream(**request) as stream:
+            for event in stream:
+                if getattr(event, "type", None) != "response.output_text.delta":
+                    continue
+                text = extractor.feed(event.delta)
+                if text:
+                    try:
+                        sink.emit(text)
+                    except Exception:  # chữ tạm không được làm hỏng lượt model
+                        logger.warning("sink stream câu trả lời lỗi; bỏ qua phần tạm", exc_info=True)
+            return stream.get_final_response()
 
     def _instructions(self, agent_instructions: str, context: ModelContext) -> str:
         guide = PHASE_GUIDE.get(context.phase, "")
@@ -344,17 +387,24 @@ def _metric_query(decision: _MetricQueryDecision | None) -> dict[str, Any] | Non
     return query
 
 
+def _tool_request(decision: _Decision) -> dict[str, Any]:
+    """Envelope phẳng bắt model điền cả hai query (nullable); chỉ giữ query của đúng tool đã chọn.
+
+    Validator `ToolRequestOutcome` từ chối query thừa, nên query của tool kia (thường là object rỗng
+    model điền cho đủ schema) bị bỏ ở đây thay vì làm hỏng cả lượt.
+    """
+    metric = _metric_query(decision.metric_query) if decision.tool == "read_metrics" else None
+    knowledge = decision.knowledge_query.model_dump() if decision.knowledge_query else None
+    return {"outcome_kind": "tool_request", "tool": decision.tool, "metric_query": metric,
+            "knowledge_query": knowledge if decision.tool == "retrieve_evidence" else None}
+
+
 def _to_outcome(decision: _Decision) -> dict[str, Any]:
     kind = decision.outcome_kind
     if kind == "delegate":
         return {"outcome_kind": kind, "assignments": [a.model_dump() for a in decision.delegations or []]}
     if kind == "tool_request":
-        return {
-            "outcome_kind": kind,
-            "tool": decision.tool,
-            "metric_query": _metric_query(decision.metric_query),
-            "knowledge_query": decision.knowledge_query.model_dump() if decision.knowledge_query else None,
-        }
+        return _tool_request(decision)
     if kind == "tool_call":
         return {"outcome_kind": kind, "tool_id": decision.tool_id, "args": _tool_args(decision)}
     if kind == "human_request":
@@ -384,9 +434,7 @@ def _to_outcome(decision: _Decision) -> dict[str, Any]:
     if kind == "step_approval":
         action = None
         if decision.step_action == "tool_request":
-            action = {"outcome_kind": "tool_request", "tool": decision.tool,
-                      "metric_query": _metric_query(decision.metric_query),
-                      "knowledge_query": decision.knowledge_query.model_dump() if decision.knowledge_query else None}
+            action = _tool_request(decision)
         elif decision.step_action == "tool_call":
             action = {"outcome_kind": "tool_call", "tool_id": decision.tool_id, "args": _tool_args(decision)}
         elif decision.step_action == "delegate":

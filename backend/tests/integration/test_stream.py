@@ -456,3 +456,126 @@ def test_thieu_tham_so_stream_tra_503(client, monkeypatch):
 def test_danh_tinh_khong_hop_le_khong_mo_duoc_stream(client):
     assert client.get("/api/v1/stream").status_code == 401
     assert client.get("/api/v1/stream", headers={"X-Dev-User": "user-khong-ton-tai"}).status_code == 403
+
+
+# --- Spec 021: delta câu trả lời tạm qua LISTEN/NOTIFY ---
+
+
+def insert_run(engine, services, run_id, *, conversation_id, parent_run_id=None):
+    from persistence.schema import runs
+
+    scope = services.prepare_execution_scope(org_id=ORG, requester_id=OPS, agent_id=AGENT)
+    with engine.begin() as conn:
+        conn.execute(runs.insert().values(
+            run_id=run_id, org_id=ORG, conversation_id=conversation_id, initiator_id=OPS, agent_id=AGENT,
+            execution_scope_ref=scope, parent_run_id=parent_run_id, objective="FIXTURE stream", status="running"))
+
+
+def stream_answer_later(engine, run_id, words, *, delay=0.35, final=True, then=None):
+    """Worker giả: sau `delay` giây phát từng từ (mỗi từ một NOTIFY), kết thúc stream rồi gọi `then`."""
+    from persistence.answer_stream import PgAnswerStream
+
+    def work():
+        time.sleep(delay)
+        sink = PgAnswerStream(engine, flush_seconds=0).open(run_id)
+        for word in words:
+            sink.emit(word)
+        sink.finish(final=final)
+        if then is not None:
+            then()
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    return thread
+
+
+def deltas(frames, run_id=None):
+    return [data for name, data, event_id in frames
+            if name == "message.delta" and event_id is None and (run_id is None or data["run_id"] == run_id)]
+
+
+@pytest.fixture
+def answer_streaming(monkeypatch):
+    monkeypatch.setenv("CAI_ANSWER_STREAMING", "true")
+    monkeypatch.setenv("CAI_STREAM_MAX_DURATION_SECONDS", "2")
+
+
+def test_delta_chi_run_goc_co_conversation(engine, services):
+    from persistence.answer_stream import PgAnswerStream
+
+    conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
+    root, child, loose = (f"run-delta-{name}-{uuid.uuid4().hex[:6]}" for name in ("root", "child", "loose"))
+    insert_run(engine, services, root, conversation_id=conversation)
+    insert_run(engine, services, child, conversation_id=conversation, parent_run_id=root)
+    insert_run(engine, services, loose, conversation_id=None)
+    port = PgAnswerStream(engine)
+    assert port.open(root) is not None
+    assert port.open(child) is None and port.open(loose) is None and port.open("run-khong-co") is None
+
+
+def test_delta_theo_thu_tu_roi_tin_nhan_hoan_chinh_chi_toi_thanh_vien(
+    client, services, engine, dispatcher, answer_streaming
+):
+    conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
+    run_id = f"run-delta-{uuid.uuid4().hex[:8]}"
+    insert_run(engine, services, run_id, conversation_id=conversation)
+    words = ["Kết ", "quả ", "FIXTURE ", "đã ", "tổng ", "hợp."]
+    message_id = f"msg-delta-{uuid.uuid4().hex[:6]}"
+
+    def publish_final_message():
+        emit(engine, event_type="message.created", aggregate_type="message", aggregate_id=message_id,
+             payload={"conversation_id": conversation, "message_id": message_id, "sequence": 1},
+             audience={"conversation_id": conversation})
+        dispatcher.drain(batch_size=BATCH)
+
+    results = {}
+
+    def read_hr():
+        results["hr"] = open_stream(client, HR, cursor=cursor_at_head(engine, HR))
+
+    hr_reader = threading.Thread(target=read_hr)
+    hr_reader.start()
+    worker = stream_answer_later(engine, run_id, words, then=publish_final_message)
+    ops_frames = open_stream(client, OPS, cursor=cursor_at_head(engine, OPS))
+    worker.join()
+    hr_reader.join()
+
+    received = deltas(ops_frames, run_id)
+    assert [item["seq"] for item in received] == list(range(len(received)))
+    assert "".join(item["delta"] for item in received) == "".join(words)
+    assert received[-1]["done"] is True and received[-1]["final"] is True
+    assert {item["conversation_id"] for item in received} == {conversation}
+    assert all("org_id" not in item for item in received)
+    # Tin nhắn hoàn chỉnh tới sau phần tạm và là event bền (có id); delta không có id.
+    names = [name for name, data, _ in ops_frames if name in {"message.delta", "message.created"}
+             and (name == "message.delta" or data["payload"]["message_id"] == message_id)]
+    assert names[-1] == "message.created" and names.index("message.created") > 0
+    # HR không đọc được conversation: không nhận delta nào.
+    assert deltas(results["hr"]) == []
+
+
+def test_delta_khong_replay_khi_ket_noi_lai(client, services, engine, dispatcher, answer_streaming):
+    conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
+    run_id = f"run-delta-{uuid.uuid4().hex[:8]}"
+    insert_run(engine, services, run_id, conversation_id=conversation)
+    cursor = cursor_at_head(engine, OPS)
+    worker = stream_answer_later(engine, run_id, ["tạm ", "thời"], final=False)
+    first = open_stream(client, OPS, cursor=cursor)
+    worker.join()
+    received = deltas(first, run_id)
+    assert received and received[-1]["done"] is True and received[-1]["final"] is False
+
+    # Reconnect bằng cursor cũ: chỉ event bền được replay, không có delta.
+    assert deltas(open_stream(client, OPS, cursor=cursor), run_id) == []
+
+
+def test_tat_streaming_khong_co_delta(client, services, engine, monkeypatch):
+    monkeypatch.setenv("CAI_ANSWER_STREAMING", "false")
+    monkeypatch.setenv("CAI_STREAM_MAX_DURATION_SECONDS", "1.2")
+    conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
+    run_id = f"run-delta-{uuid.uuid4().hex[:8]}"
+    insert_run(engine, services, run_id, conversation_id=conversation)
+    worker = stream_answer_later(engine, run_id, ["không ", "hiện"])
+    frames = open_stream(client, OPS, cursor=cursor_at_head(engine, OPS))
+    worker.join()
+    assert deltas(frames) == []

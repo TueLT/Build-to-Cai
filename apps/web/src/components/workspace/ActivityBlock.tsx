@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Message, RunView, TaskView } from '../../api/client';
-import { RUN_STATUS_LABEL, TASK_STATUS_LABEL, TERMINAL_RUN_STATUSES, WAIT_REASON_LABEL } from './apiLabels';
+import { TASK_STATUS_LABEL, TERMINAL_RUN_STATUSES } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { MessageSources } from './MessageSources';
 import { MorphIcon } from '../common/MorphIcon';
@@ -95,18 +95,18 @@ export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenAp
   }, [terminal]);
 
   const name = agentName(rootRun.agent_ref);
-  const progress = total ? ` · ${done}/${total} xong` : '';
+  const progress = total ? t('activity.progress', { done, total }) : '';
   const headerTone: Tone = humanWait ? 'waiting' : toneOf(rootRun);
   const title =
-    rootRun.status === 'queued' ? `${name} đang nhận yêu cầu…`
-      : rootRun.status === 'succeeded' ? (total ? `Đã điều phối ${total} việc` : `${name} đã xử lý xong`)
-      : rootRun.status === 'failed' ? `Công việc thất bại${progress}`
-      : rootRun.status === 'cancelled' ? `Đã hủy${progress}`
-      : humanWait?.wait_reason === 'approval' ? `Chờ bạn duyệt đề xuất${progress}`
-      : humanWait?.wait_reason === 'input' ? `${agentName(humanWait.agent_ref)} cần thêm thông tin${progress}`
-      : humanWait?.wait_reason === 'access' ? `${agentName(humanWait.agent_ref)} đang chờ cấp quyền${progress}`
-      : total ? `${name} đang điều phối ${total} việc${progress}`
-      : `${name} đang xử lý…`;
+    rootRun.status === 'queued' ? t('activity.queued', { name })
+      : rootRun.status === 'succeeded' ? (total ? t('activity.coordinated', { total }) : t('activity.done', { name }))
+      : rootRun.status === 'failed' ? t('activity.failed', { progress })
+      : rootRun.status === 'cancelled' ? t('activity.cancelled', { progress })
+      : humanWait?.wait_reason === 'approval' ? t('activity.waitApproval', { progress })
+      : humanWait?.wait_reason === 'input' ? t('activity.waitInput', { name: agentName(humanWait.agent_ref), progress })
+      : humanWait?.wait_reason === 'access' ? t('activity.waitAccess', { name: agentName(humanWait.agent_ref), progress })
+      : total ? t('activity.coordinating', { name, total, progress })
+      : t('activity.working', { name });
 
   const toggleRow = (runId: string) => setOpenRows((current) => {
     const next = new Set(current);
@@ -122,7 +122,7 @@ export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenAp
   );
 
   return (
-    <section aria-label={`Hoạt động của ${name}`} className="text-[13px]">
+    <section aria-label={t('activity.region', { name })} className="text-[13px]">
       <div className="flex items-center gap-2">
         {total ? (
           <button
@@ -147,7 +147,7 @@ export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenAp
             onClick={() => onOpenApproval(approvalRun.proposal_id!)}
             className="btn primary !h-7 flex-none !px-2.5 text-xs inline-flex items-center gap-1"
           >
-            <MorphIcon icon={ShieldCheck} size={12} /> Mở phiếu duyệt
+            <MorphIcon icon={ShieldCheck} size={12} /> {t('activity.openApproval')}
           </button>
         )}
       </div>
@@ -161,7 +161,7 @@ export function ActivityBlock({ rootRun, runs, messageByRunId, devUser, onOpenAp
                 const message = messageByRunId.get(run.run_id);
                 const detail = run.status === 'succeeded' ? message?.text ?? null : null;
                 const summary = detail
-                  ?? (run.status === 'waiting_human' && run.wait_reason ? WAIT_REASON_LABEL[run.wait_reason] : RUN_STATUS_LABEL[run.status]);
+                  ?? (run.status === 'waiting_human' && run.wait_reason ? t(`labels.waitReason.${run.wait_reason}`) : t(`labels.runStatus.${run.status}`));
                 const open = openRows.has(run.run_id);
                 const rowContent = (
                   <>

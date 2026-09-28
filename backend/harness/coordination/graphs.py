@@ -15,13 +15,16 @@ thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải 
 (`agents.snapshot`); run pin phiên bản cũ bị kết thúc với `graph_version_retired` (Spec 015 §3).
 """
 
-from collections.abc import Sequence
+import logging
+from functools import partial
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from agents.snapshot import GRAPH_VERSION
+from harness.runtime.answer_stream import AnswerSink, AnswerStreamPort, answer_sink
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
 from harness.runtime.debate import (
     DEBATE_JUDGMENT_WAIT, DebateSourceAccessPort, argument_from_result, filter_summary_sources, judge_question, limitation_for,
@@ -38,6 +41,7 @@ from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
 )
 from harness.runtime.types import (
+    MODEL_OUTPUT_INVALID,
     OUTCOME_ADAPTER,
     ChildResult,
     DebateAssessment,
@@ -62,9 +66,12 @@ from harness.runtime.types import (
     StepApprovalOutcome,
     ToolCallOutcome,
     ToolRequestOutcome,
+    validation_summary,
 )
 
 __all__ = ["GRAPH_VERSION", "build_agent_graph", "thread_config", "recursion_limit_for"]
+
+logger = logging.getLogger("cai.worker")
 
 RunStatus = Literal["running", "succeeded", "failed"]
 
@@ -145,9 +152,46 @@ def effect_key_for(proposal: Proposal) -> str:
     return f"{proposal.proposal_id}:r{proposal.revision}:{proposal.action}"
 
 
-def _call_model(model: ModelPort, context: ModelContext) -> dict[str, Any]:
-    outcome = OUTCOME_ADAPTER.validate_python(model.decide(context))
+def _open_sink(streams: Callable[[], AnswerSink | None] | None) -> AnswerSink | None:
+    if streams is None:
+        return None
+    try:
+        return streams()
+    except Exception:  # stream chỉ là bản tạm: lỗi mở sink không chặn lượt model
+        logger.warning("không mở được stream câu trả lời; lượt model chạy không stream", exc_info=True)
+        return None
+
+
+def _call_model(model: ModelPort, context: ModelContext,
+                streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
+    """Một lượt model. `streams` (Spec 021, chỉ run gốc): mỗi lượt một sink riêng; lượt không ra outcome
+    `final` hợp lệ thì báo sink bỏ phần đã stream."""
+    sink = _open_sink(streams)
+    outcome: Any = None
+    try:
+        with answer_sink(sink):
+            decided = model.decide(context)
+        outcome = OUTCOME_ADAPTER.validate_python(decided)
+    except ValueError as exc:  # ValidationError: port trả outcome sai contract
+        summary = validation_summary(exc)
+        logger.warning("run %s agent %s: output model không hợp lệ: %s", context.run_id, context.agent_id, summary)
+        outcome = FailureOutcome(code=MODEL_OUTPUT_INVALID, message=summary)
+    finally:
+        if sink is not None:
+            try:
+                sink.finish(final=isinstance(outcome, FinalOutcome))
+            except Exception:
+                logger.warning("không đóng được stream câu trả lời", exc_info=True)
     return outcome.model_dump(mode="json")
+
+
+def _is_invalid_output(outcome: dict[str, Any]) -> bool:
+    return outcome.get("outcome_kind") == "failure" and outcome.get("code") == MODEL_OUTPUT_INVALID
+
+
+def _with_feedback(context: ModelContext, notice: str) -> ModelContext:
+    feedback = f"{context.feedback}\n{notice}" if context.feedback else notice
+    return context.model_copy(update={"feedback": feedback})
 
 
 def _within_budget(state: dict[str, Any], used: int, max_model_steps: int | None,
@@ -164,7 +208,8 @@ def _within_budget(state: dict[str, Any], used: int, max_model_steps: int | None
 
 
 def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
-                max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None) -> dict[str, Any]:
+                max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
+                streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
     """Một lượt model trong budget của run (B4) và của cây (Spec 015), chặn làm lại hành động đã
     bị từ chối (Phase H).
 
@@ -176,15 +221,23 @@ def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
     stop = _within_budget(state, used, max_model_steps, tree_budget)
     if stop is not None:
         return {"last_outcome": stop}
-    outcome, used = _call_model(model, context), used + 1
+    outcome, used = _call_model(model, context, streams), used + 1
+    if _is_invalid_output(outcome):
+        # Output sai contract outcome: gửi lỗi validate cho model sửa đúng một lần, tính vào budget;
+        # vẫn sai thì run failed với lỗi của lần sửa.
+        stop = _within_budget(state, used, max_model_steps, tree_budget)
+        if stop is not None:
+            return {"last_outcome": outcome, "model_steps": used}
+        logger.warning("run %s: gửi lỗi validate cho model sửa output một lần", context.run_id)
+        notice = platform_message("model.output_invalid_retry", error=outcome["message"])
+        outcome, used = _call_model(model, _with_feedback(context, notice), streams), used + 1
     rejected = state.get("rejected_actions", [])
     if rejected and is_rejected(outcome, rejected):
         stop = _within_budget(state, used, max_model_steps, tree_budget)
         if stop is not None:
             return {"last_outcome": stop, "model_steps": used}
         notice = platform_message("step.rejected_retry")
-        feedback = f"{context.feedback}\n{notice}" if context.feedback else notice
-        outcome, used = _call_model(model, context.model_copy(update={"feedback": feedback})), used + 1
+        outcome, used = _call_model(model, _with_feedback(context, notice), streams), used + 1
         if is_rejected(outcome, rejected):
             outcome = FailureOutcome(code="step_rejected", message=notice).model_dump(mode="json")
     return {"last_outcome": outcome, "model_steps": used}
@@ -363,6 +416,7 @@ def build_agent_graph(
     tree_budget: TreeBudgetPort | None = None,
     debate: DebateConfig | None = None,
     debate_access: DebateSourceAccessPort | None = None,
+    answer_stream: AnswerStreamPort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -383,10 +437,15 @@ def build_agent_graph(
     - `debate` (Spec 019): `interaction` của agent moderator; None = agent không mở tranh luận được
       (`open_debate` → run `failed` với `debate_not_enabled`). `debate_access`: participant có được đọc
       nội dung nguồn của bên khác không; None = chỉ nhãn citation (fail closed).
+    - `answer_stream` (Spec 021): chỉ run gốc mở sink cho mỗi lượt model để stream chữ `summary` của outcome
+      final; run con không stream. None = tắt.
     """
 
     def step(state: AgentState, context: ModelContext) -> dict[str, Any]:
-        return _model_step(model, state, context, max_model_steps, tree_budget)
+        streams = None
+        if answer_stream is not None and state.get("is_root"):
+            streams = partial(answer_stream.open, state["run_id"])
+        return _model_step(model, state, context, max_model_steps, tree_budget, streams)
 
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
         return _base_context(state, phase, feedback, debate_config=debate)

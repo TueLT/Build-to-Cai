@@ -531,6 +531,30 @@ Outcome = Annotated[
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
 
+# Mã failure khi output model không đúng contract outcome; harness cho model sửa một lần (graphs.py).
+MODEL_OUTPUT_INVALID = "model_output_invalid"
+
+
+def validation_summary(exc: Exception, limit: int = 1000) -> str:
+    """Tóm tắt lỗi validate đọc được: `vị trí: lý do` cho từng lỗi, không kèm input của model.
+
+    `str(ValidationError)` của tagged union mở đầu bằng danh sách mọi nhánh union nên phần hữu ích
+    (field nào, validator nào) bị cắt mất khi rút gọn; ở đây chỉ giữ vị trí và thông điệp.
+    """
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        try:
+            items = errors(include_url=False, include_input=False, include_context=False)
+        except TypeError:  # không phải ValidationError của pydantic
+            items = None
+        if items:
+            parts = [f"{'.'.join(str(part) for part in item.get('loc', ())) or '(root)'}: {item.get('msg', '')}"
+                     for item in items]
+            text = f"{len(parts)} lỗi validate outcome: " + "; ".join(parts)
+            return text if len(text) <= limit else text[: limit - 1] + "…"
+    text = f"{type(exc).__name__}: {exc}"
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
 
 class FailureInfo(_Model):
     code: str

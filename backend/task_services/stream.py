@@ -151,6 +151,7 @@ class StreamStart:
     cursor: str
     delivery_seq: int
     reset_required: bool
+    org_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -185,6 +186,7 @@ class StreamService:
             ),
             delivery_seq=decision.delivery_seq,
             reset_required=decision.reset_required,
+            org_id=context.org_id,
         )
 
     def next_batch(self, verified_user_id: str, *, after_seq: int, limit: int) -> StreamBatch:
@@ -218,6 +220,15 @@ class StreamService:
             ),
             delivery_seq=cursor_seq,
         )
+
+    def delta_visible(self, verified_user_id: str, delta: Mapping[str, Any]) -> bool:
+        """Delta câu trả lời tạm (Spec 021, `message.delta`): cùng luật như event audience conversation —
+        viewer hiện tại phải là member của conversation. Danh tính không còn resolve → `Denied` (reset)."""
+        context = self._services.viewer(verified_user_id)
+        if delta.get("org_id") != context.org_id:
+            return False
+        return self._services.is_conversation_member(context.org_id, str(delta.get("conversation_id")),
+                                                     verified_user_id)
 
     def record_dropped(self, verified_user_id: str, row: Mapping[str, Any], reason: str | None) -> None:
         """Event bị bỏ vì thiếu wire model/luật quyền hoặc sai contract: log + audit, không lộ payload.

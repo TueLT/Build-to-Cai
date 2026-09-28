@@ -6,6 +6,10 @@ một cursor nên không hở ở ranh giới. Cursor lạ/quá hạn → `reset
 server trong chính kết nối này.
 
 Thông số vận hành đọc từ environment theo .env.example; thiếu/sai config trả 503.
+
+Spec 021: khi `CAI_ANSWER_STREAMING` bật, trong lúc chờ nhịp poll kế tiếp stream còn đẩy frame tạm
+`message.delta` (chữ câu trả lời đang sinh, nhận qua Postgres LISTEN) cho viewer là member của conversation.
+Frame này không có `id`, nên không vào cursor và không replay khi reconnect.
 """
 
 import asyncio
@@ -22,9 +26,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from runtime_config import ConfigurationError, positive_number
+from runtime_config import ConfigurationError, answer_streaming_enabled, positive_number
 from api.errors import unavailable
-from api.schemas.events import EVENT_MODELS
+from api.schemas.events import EVENT_MODELS, MessageDeltaFrame
+from persistence.answer_stream import AnswerDeltaHub, DeltaSubscription, answer_delta_hub
 from task_services.platform import Denied, PlatformServices
 from task_services.stream import StreamService, StreamStart
 
@@ -123,6 +128,26 @@ async def _frames(
     viewer_id: str,
     start: StreamStart,
     settings: StreamSettings,
+    hub: AnswerDeltaHub | None = None,
+) -> AsyncIterator[str]:
+    subscription = None
+    if hub is not None and start.org_id:
+        subscription = hub.subscribe(start.org_id, asyncio.get_running_loop())
+    try:
+        async for frame in _frame_loop(request, service, viewer_id, start, settings, subscription):
+            yield frame
+    finally:
+        if subscription is not None:
+            subscription.close()
+
+
+async def _frame_loop(
+    request: Request,
+    service: StreamService,
+    viewer_id: str,
+    start: StreamStart,
+    settings: StreamSettings,
+    subscription: DeltaSubscription | None,
 ) -> AsyncIterator[str]:
     if start.reset_required:
         yield sse_frame("reset_required", RESET_FRAME_DATA)
@@ -131,9 +156,32 @@ async def _frames(
     delivery_seq = start.delivery_seq
     deadline = monotonic() + settings.max_duration_seconds
     last_frame_at = monotonic()
+    # Quyết định quyền của delta theo conversation, sống một nhịp poll (như kiểm quyền mỗi lô event).
+    delta_access: dict[str, tuple[bool, float]] = {}
+
+    async def visible_delta(delta: Mapping[str, Any]) -> str | None:
+        """Frame của delta nếu viewer còn đọc được conversation; `Denied` lan ra để reset stream."""
+        conversation_id = delta["conversation_id"]
+        cached = delta_access.get(conversation_id)
+        if cached is None or cached[1] <= monotonic():
+            allowed = await run_in_threadpool(service.delta_visible, viewer_id, delta)
+            cached = (allowed, monotonic() + settings.poll_seconds)
+            delta_access[conversation_id] = cached
+        return delta_frame(delta) if cached[0] else None  # không lộ gì của conversation khác
+
     while monotonic() < deadline:
         if await request.is_disconnected():
             return
+        # Delta đã nhận trước lô event này đi trước, để tin nhắn hoàn chỉnh không vượt phần tạm của nó.
+        while subscription is not None and not subscription.queue.empty():
+            try:
+                frame = await visible_delta(subscription.queue.get_nowait())
+            except Denied:
+                yield sse_frame("reset_required", RESET_FRAME_DATA)
+                return
+            if frame is not None:
+                yield frame
+                last_frame_at = monotonic()
         try:
             # DB/policy là code đồng bộ: chạy ở threadpool để không chặn event loop.
             batch = await run_in_threadpool(
@@ -159,7 +207,34 @@ async def _frames(
         if monotonic() - last_frame_at >= settings.heartbeat_seconds:
             yield HEARTBEAT_FRAME
             last_frame_at = monotonic()
-        await asyncio.sleep(settings.poll_seconds)
+        if subscription is None:
+            await asyncio.sleep(settings.poll_seconds)
+            continue
+        # Chờ tới nhịp poll kế tiếp; delta tới trong lúc chờ được đẩy ngay (Spec 021).
+        wake_at = min(monotonic() + settings.poll_seconds, deadline)
+        while (remaining := wake_at - monotonic()) > 0:
+            try:
+                delta = await asyncio.wait_for(subscription.queue.get(), remaining)
+            except TimeoutError:
+                break
+            try:
+                frame = await visible_delta(delta)
+            except Denied:
+                yield sse_frame("reset_required", RESET_FRAME_DATA)
+                return
+            if frame is not None:
+                yield frame
+                last_frame_at = monotonic()
+
+
+def delta_frame(delta: Mapping[str, Any]) -> str | None:
+    """Delta nội bộ → frame `message.delta` không có `id` (không vào cursor/`Last-Event-ID`)."""
+    data = {key: delta[key] for key in MessageDeltaFrame.model_fields if key in delta}
+    try:
+        wire = MessageDeltaFrame.model_validate(data).model_dump(mode="json")
+    except ValidationError:
+        return None
+    return sse_frame("message.delta", wire)
 
 
 def open_stream(
@@ -170,10 +245,19 @@ def open_stream(
         settings = StreamSettings.from_env()
     except MissingStreamSetting as exc:
         raise unavailable("Chưa cấu hình thông số stream (T08).") from exc
+    try:
+        streaming = answer_streaming_enabled()
+    except ConfigurationError as exc:
+        raise unavailable("Cấu hình CAI_ANSWER_STREAMING không hợp lệ.") from exc
     service = StreamService(services, retention=settings.retention)
     start = service.start(viewer_id, last_event_id)  # Denied → 403 ở tầng API
+    hub = None
+    if streaming:
+        # Spec 021: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu delta.
+        hub = answer_delta_hub(services.engine)
+        hub.ensure_started()
     return StreamingResponse(
-        _frames(request, service, viewer_id, start, settings),
+        _frames(request, service, viewer_id, start, settings, hub),
         media_type=SSE_MEDIA_TYPE,
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

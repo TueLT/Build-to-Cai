@@ -1,0 +1,75 @@
+"""Output model sai contract outcome (`model_output_invalid`): model được sửa đúng một lần, tính vào budget.
+
+Model giả trả dict outcome thô giống output thật đã làm run con fail (tool_request read_metrics kèm
+knowledge_query thừa). Mọi ID/nội dung là FIXTURE; không gọi model/DB thật.
+"""
+
+import logging
+
+from langgraph.checkpoint.memory import InMemorySaver
+
+from harness.coordination.graphs import build_agent_graph, recursion_limit_for, thread_config
+from harness.runtime.types import FinalOutcome, MetricsResult, MetricWindow
+
+INVALID = {
+    "outcome_kind": "tool_request",
+    "tool": "read_metrics",
+    "metric_query": {"metric_id": "FIXTURE_metric", "window_start": "2026-09-01", "window_end": "2026-09-07"},
+    "knowledge_query": {"query": "", "corpus_refs": [], "filter_refs": []},
+}
+
+
+class Metrics:
+    def read_metrics(self, query, *, scope_ref):
+        return MetricsResult(status="no_data", metric_id=query.metric_id, unit="u", formula_ref="f",
+                             window=MetricWindow(start=query.window_start, end=query.window_end))
+
+
+class Scripted:
+    """Trả lần lượt các outcome trong kịch bản; ghi lại context mỗi lượt."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.contexts = []
+
+    def decide(self, context):
+        self.contexts.append(context)
+        return self.outcomes.pop(0)
+
+
+def _run(model, max_steps: int | None = 10):
+    graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), metrics=Metrics(), max_model_steps=max_steps)
+    config = thread_config("run-invalid", recursion_limit_for(max_steps or 10))
+    graph.invoke({"run_id": "run-invalid", "agent_id": "FIXTURE_analyst", "objective": "o", "scope_ref": "s"}, config)
+    return graph.get_state(config).values
+
+
+def test_invalid_output_gets_one_repair_with_validation_error(caplog):
+    model = Scripted(INVALID, FinalOutcome(summary="FIXTURE xong"))
+    with caplog.at_level(logging.WARNING, logger="cai.worker"):
+        values = _run(model)
+    assert values["status"] == "succeeded"
+    assert values["model_steps"] == 2  # lượt sửa tính vào budget
+    first, repair = model.contexts
+    assert first.feedback is None
+    assert "read_metrics cần đúng metric_query" in repair.feedback and repair.phase == first.phase
+    # Worker log có đủ lỗi validate (field + lý do), không chỉ tiêu đề tagged-union.
+    assert any("tool_request: Value error, read_metrics cần đúng metric_query" in r.getMessage() for r in caplog.records)
+
+
+def test_still_invalid_after_repair_fails_with_readable_message():
+    values = _run(Scripted(INVALID, {"outcome_kind": "human_request", "wait_reason": "input", "question": " "}))
+    assert values["status"] == "failed" and values["model_steps"] == 2
+    failure = values["failure"]
+    assert failure["code"] == "model_output_invalid"
+    # Phần hữu ích (nhánh + lý do) nằm đầu message, không bị cắt sau danh sách nhánh union.
+    assert failure["message"].startswith("1 lỗi validate outcome: human_request: ")
+    assert "wait_reason=input cần câu hỏi" in failure["message"]
+    assert "tagged-union" not in failure["message"]
+
+
+def test_repair_is_skipped_when_step_budget_is_used_up():
+    model = Scripted(INVALID, FinalOutcome(summary="không được gọi"))
+    values = _run(model, max_steps=1)
+    assert len(model.contexts) == 1
+    assert values["status"] == "failed" and values["failure"]["code"] == "model_output_invalid"

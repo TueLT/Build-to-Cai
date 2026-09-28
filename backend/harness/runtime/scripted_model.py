@@ -22,15 +22,21 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 - `$debate_source_ids` → mọi source_id mà các bên tranh luận đã cite (Spec 019).
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
+
+Stream câu trả lời (Spec 021): khi graph mở sink cho lượt model (run gốc, streaming bật) và outcome là
+`final`, `summary` được phát thành từng từ vào sink TRƯỚC khi validate (như model thật: chữ stream là bản
+tạm). `stream_delay_ms` (tùy chọn, 0–2000) là khoảng nghỉ giữa các từ để E2E thấy chữ hiện dần.
 """
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from harness.runtime.answer_stream import current_answer_sink
 from harness.runtime.skills import requested_skill
 from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
 
@@ -48,6 +54,7 @@ class ScriptRule(BaseModel):
     phase: str | list[str] | None = None
     objective_contains: str | None = Field(default=None, min_length=1)
     debate_round: int | None = Field(default=None, ge=0)
+    stream_delay_ms: int = Field(default=0, ge=0, le=2000)
     when: list[ContextField] = []
     unless: list[ContextField] = []
     outcome: dict[str, Any]
@@ -94,6 +101,7 @@ class ScriptedModelPort:
         try:
             outcome = _resolve(rule.outcome, context, self._values(context))
             outcome = _fill_defaults(outcome, context)
+            _stream_final(outcome, rule.stream_delay_ms)
             return OUTCOME_ADAPTER.validate_python(outcome)
         except Exception as exc:
             return FailureOutcome(code="script_invalid", message=str(exc)[:200])
@@ -118,6 +126,24 @@ class ScriptedModelPort:
     def _skills(self, agent_id: str) -> list[tuple[str, str]]:
         getter = getattr(self._registry, "skills_for_agent", None)
         return getter(agent_id) if getter is not None else []
+
+
+_WORDS = re.compile(r"\s*\S+\s*|\s+")
+
+
+def _stream_final(outcome: dict[str, Any], delay_ms: int) -> None:
+    """Phát `summary` của outcome final vào sink hiện hành (nếu có), từng từ một."""
+    sink = current_answer_sink()
+    summary = outcome.get("summary")
+    if sink is None or outcome.get("outcome_kind") != "final" or not isinstance(summary, str):
+        return
+    for index, word in enumerate(_WORDS.findall(summary)):
+        if index and delay_ms:
+            time.sleep(delay_ms / 1000)
+        try:
+            sink.emit(word)
+        except Exception:  # chữ tạm không được làm hỏng lượt model
+            return
 
 
 def _matches(rule: ScriptRule, context: ModelContext) -> bool:

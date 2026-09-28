@@ -20,11 +20,10 @@ export function useConversation(
   defaultTargetAgentId = '',
 ) {
   const [conversation, setConversation] = useState<ConversationView | null>(null);
-  const [targetAgentId, setTargetAgentId] = useState(defaultTargetAgentId);
-  // Danh sách agent (GET /agents) tải sau: chưa chọn agent nào thì dùng mặc định khi có.
-  useEffect(() => {
-    if (defaultTargetAgentId) setTargetAgentId(current => current || defaultTargetAgentId);
-  }, [defaultTargetAgentId]);
+  // Agent đích do người dùng/hội thoại chọn; rỗng thì theo mặc định hiện hành. Mặc định được tính lại
+  // khi danh bạ tải xong (agent và member tải song song), nên không "dính" giá trị tạm lúc member chưa về.
+  const [chosenTargetAgentId, setTargetAgentId] = useState('');
+  const targetAgentId = chosenTargetAgentId || defaultTargetAgentId;
   const [history, setHistory] = useState<Message[]>([]);
   const [outbox, setOutbox] = useState<SentMessage[]>([]);
   const [requests, setRequests] = useState<RequestView[]>([]);
@@ -59,7 +58,7 @@ export function useConversation(
     busy.current = false;
     setSending(false);
     setConversation(next);
-    if (next) setTargetAgentId(next.target_agent_id);
+    setTargetAgentId(next?.target_agent_id ?? '');
     setPendingWait(null);
     setHistory([]); setOutbox([]); setRequests([]); setRuns({}); setError(null);
     setPollAttempt(0); setPollExhausted(false); setPolling(Boolean(next));
@@ -119,9 +118,12 @@ export function useConversation(
     return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback]);
 
-  const sendMessage = useCallback(async (text: string, options?: { newConversation?: boolean }) => {
+  /** `targetAgentId`: agent đích chọn ở nơi gửi (composer Workspace); mặc định là agent đích hiện hành. */
+  const sendMessage = useCallback(async (text: string, options?: { newConversation?: boolean; targetAgentId?: string }) => {
     if (busy.current) return;
-    if (!(conversation?.target_agent_id || targetAgentId)) {
+    const agentId = options?.targetAgentId || targetAgentId;
+    const creating = options?.newConversation || conversation === null;
+    if (!(creating ? agentId : conversation?.target_agent_id)) {
       setError(new ApiError(422, { code: 'no_target_agent', message: 'Chưa có agent đích để gửi yêu cầu.' }));
       return;
     }
@@ -133,8 +135,8 @@ export function useConversation(
     setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString() }]);
     try {
       // "Giao việc mới" luôn mở chat riêng: tạo conversation mới thay vì gửi vào hội thoại đang mở.
-      const target = options?.newConversation || conversation === null
-        ? await createConversation(targetAgentId, { devUser })
+      const target = creating || conversation === null
+        ? await createConversation(agentId, { devUser })
         : conversation;
       if (!valid()) return;
       if (target.conversation_id !== conversation?.conversation_id) {

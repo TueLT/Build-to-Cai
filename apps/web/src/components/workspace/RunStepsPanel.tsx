@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import i18n from '../../i18n';
 import type { Message, RunView } from '../../api/client';
-import { RUN_STATUS_LABEL, WAIT_REASON_LABEL } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Bot, ChevronDown, FileJson, FileSpreadsheet, FileText, Link } from 'lucide';
 import { Steps, type StepItem } from '../common/Steps';
@@ -25,31 +27,34 @@ export function buildStages(
   runs: Record<string, RunView>,
   messageByRunId: Map<string, Message>,
   nameOf: (ref: string) => string = (ref) => ref,
+  t: TFunction = i18n.t,
 ) {
+  const runStatus = (status: RunView['status']) => t(`labels.runStatus.${status}`);
+  const waitReason = (reason: NonNullable<RunView['wait_reason']>) => t(`labels.waitReason.${reason}`);
   const children = collectRuns(rootRun, runs).filter((run) => run.run_id !== rootRun.run_id);
   const stages: (StepItem & { done: boolean })[] = [
     {
       key: 'accepted',
-      label: 'Nhận yêu cầu',
-      description: rootRun.status === 'queued' ? RUN_STATUS_LABEL.queued : nameOf(rootRun.agent_ref),
+      label: t('conversation.sidePanel.stageAccepted'),
+      description: rootRun.status === 'queued' ? runStatus('queued') : nameOf(rootRun.agent_ref),
       done: rootRun.status !== 'queued',
     },
     ...children.map((run) => ({
       key: run.run_id,
       label: nameOf(run.agent_ref),
       description: run.status === 'succeeded'
-        ? messageByRunId.get(run.run_id)?.text ?? RUN_STATUS_LABEL.succeeded
-        : run.status === 'waiting_human' && run.wait_reason ? WAIT_REASON_LABEL[run.wait_reason] : RUN_STATUS_LABEL[run.status],
+        ? messageByRunId.get(run.run_id)?.text ?? runStatus('succeeded')
+        : run.status === 'waiting_human' && run.wait_reason ? waitReason(run.wait_reason) : runStatus(run.status),
       done: run.status === 'succeeded',
     })),
     {
       key: 'conclusion',
-      label: 'Tổng hợp kết luận',
+      label: t('conversation.sidePanel.stageConclusion'),
       description: rootRun.status === 'succeeded'
-        ? 'Đã gửi kết luận'
+        ? t('conversation.sidePanel.conclusionSent')
         : rootRun.status === 'waiting_human' && rootRun.wait_reason
-          ? WAIT_REASON_LABEL[rootRun.wait_reason]
-          : ['failed', 'cancelled'].includes(rootRun.status) ? RUN_STATUS_LABEL[rootRun.status] : null,
+          ? waitReason(rootRun.wait_reason)
+          : ['failed', 'cancelled'].includes(rootRun.status) ? runStatus(rootRun.status) : null,
       done: rootRun.status === 'succeeded',
     },
   ];
@@ -78,17 +83,18 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
     steps.flatMap((run) => messageByRunId.get(run.run_id)?.source_refs ?? []).map((source) => [source.source_id, source])
   ).values()];
   const agents = [...new Set(steps.map((run) => run.agent_ref))];
+  const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const nameOf = (ref: string) => refDisplay(ref).label;
-  const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId, nameOf);
+  const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId, nameOf, t);
 
   return (
     <div>
-      <Section title="Tiến độ" meta={`${Math.min(activeStep, stages.length)}/${stages.length}`}>
-        <Steps steps={stages} activeStep={activeStep} ariaLabel="Các bước xử lý yêu cầu" hideLabels />
+      <Section title={t('conversation.sidePanel.progress')} meta={`${Math.min(activeStep, stages.length)}/${stages.length}`}>
+        <Steps steps={stages} activeStep={activeStep} ariaLabel={t('conversation.sidePanel.stepsLabel')} hideLabels />
       </Section>
 
-      <Section title="Đầu ra">
+      <Section title={t('conversation.sidePanel.outputs')}>
         {outputs.length ? (
           <ul className="space-y-1">
             {outputs.map(({ ref, run }) => (
@@ -104,14 +110,14 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
             ))}
           </ul>
         ) : (
-          <EmptyHint icon={FileSpreadsheet} text="Xem và mở các file được tạo trong task này." />
+          <EmptyHint icon={FileSpreadsheet} text={t('conversation.sidePanel.outputsEmpty')} />
         )}
       </Section>
 
-      <Section title="Ngữ cảnh" last>
+      <Section title={t('conversation.sidePanel.context')} last>
         <div className="space-y-3">
           <div>
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Agent tham gia</div>
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.participants')}</div>
             <div className="flex flex-wrap gap-1.5">
               {agents.map((agent) => (
                 <span key={agent} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-[11px] text-[var(--foreground)]">
@@ -122,7 +128,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
           </div>
           {sources.length ? (
             <div>
-              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Nguồn tham chiếu</div>
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.sources')}</div>
               <ul className="space-y-1">
                 {sources.map((source) => (
                   <li key={source.source_id} className="flex items-start gap-2 text-[11px]">
@@ -130,7 +136,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
                     <div className="min-w-0">
                       <div className="break-all text-[var(--foreground)]">{source.source_id}</div>
                       <div className="text-[10px] text-[var(--muted-foreground)]">
-                        {source.provider} · {source.source_version}{source.synthetic ? ' · Mô phỏng' : ''}
+                        {source.provider} · {source.source_version}{source.synthetic ? ` · ${t('conversation.sidePanel.synthetic')}` : ''}
                       </div>
                     </div>
                   </li>
@@ -138,7 +144,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
               </ul>
             </div>
           ) : (
-            <EmptyHint icon={Link} text="Theo dõi công cụ và file tham chiếu dùng trong task này." />
+            <EmptyHint icon={Link} text={t('conversation.sidePanel.sourcesEmpty')} />
           )}
         </div>
       </Section>

@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "phase": "act",
+      "objective_contains": "STREAM-E2E",
+      "stream_delay_ms": 250,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Câu trả lời stream E2E: đơn xuất trễ kho-a được tổng hợp từ dữ liệu mẫu, không có bước nào cần duyệt thêm."
+      }
+    }
+  ]
+}

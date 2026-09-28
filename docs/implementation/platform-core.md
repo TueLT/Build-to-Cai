@@ -111,6 +111,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 - **Dispatch song song:** worker dispatch mọi assignment `pending_dispatch` của cùng run cha trong một vòng, tối đa `CAI_DISPATCH_MAX_CONCURRENCY` (mặc định 4, trần 16).
 - **Cổng "có điều tra không?"** (`rules.yaml: investigate_gate: true`): trước lần delegate đầu tiên của run gốc, hỏi requester bằng wait `input`; chỉ câu mở đầu bằng từ đồng ý rõ ràng mới tiếp tục, còn lại kết thúc run không giao việc.
 - **Loop budget (B4):** tối đa `CAI_RUN_MAX_MODEL_STEPS` lượt model/tool mỗi run (mặc định 16); vượt thì run `failed` với `loop_budget_exceeded`. Recursion limit của LangGraph đặt theo budget. Budget cả cây `CAI_RUN_TREE_MAX_MODEL_STEPS` xem §16.
+- **Output model sai contract (`model_output_invalid`):** harness gửi lỗi validate (vị trí field + lý do, không kèm nội dung model) cho model sửa **một lần** ở cùng phase qua `feedback`; lượt sửa tính vào loop budget và budget cây, hết budget thì không sửa. Vẫn sai thì run `failed`, `failure.message` bắt đầu bằng `N lỗi validate outcome: <nhánh>.<field>: <lý do>` (không còn tiêu đề tagged-union của Pydantic). Worker log đủ lỗi ở mức WARNING (logger `cai.model`, `cai.worker`). Envelope structured output (`openai_model._Decision`) mô tả field nào bắt buộc với `outcome_kind` nào; `tool_request` bỏ query của tool không được chọn (model thường điền object rỗng cho đủ schema strict) thay vì làm hỏng lượt.
 - Trigger: routine sinh từ `triggers.yaml` chạy bằng quyền hiện hành của creator; nội dung lấy qua tool binding bình thường.
 
 ## 7. Chạy local
@@ -155,6 +156,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_WORKER_RETRY_BACKOFF_SECONDS` | `30,120,480` (duyệt 25/09/2026) | Backoff trước lượt thử kế tiếp của request (§12); giá trị dương, không giảm, mỗi giá trị ≤ 3600, tối đa 10 phần tử |
 | `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
+| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
 | `CAI_TRACING_ENABLED` | `false` | Chỗ nối LangSmith (Spec 013, §15): `false` không gửi gì ra ngoài và ép tắt tracing tự động của LangSmith; `true` chưa hỗ trợ (API/worker từ chối khởi động) |
 | `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `run_id`); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15) |
@@ -611,3 +613,28 @@ Model port: `open_debate`, `debate_assessment`, `debate_summary` trong envelope 
 - Hết budget cây: tranh luận kết thúc không có phân xử; moderator không tổng hợp bằng model (không còn lượt). Hết budget đúng lúc participant đang chạy tool dài thì vòng kết thúc khi participant đó tự dừng.
 - Participant bị tắt (Spec 014) giữa chừng → ghi assignment vòng sau bị từ chối, run moderator `failed` (`delegation_not_allowed`) như delegate thường.
 - `GRAPH_VERSION` tăng lên 3: run đang mở pin phiên bản 2 bị kết thúc với `graph_version_retired` (§16).
+
+## 21. Stream câu trả lời thật (Spec 021)
+
+[Spec 021](../specs/021-real-answer-streaming.md). Câu trả lời cuối (`final`) của **run gốc có conversation** hiện dần theo token thật của model; hiệu ứng chạy chữ giả của FE (`TypedText`/timer) đã bỏ. Tin nhắn lưu DB (`message.created`) vẫn là nguồn sự thật và luôn thay phần đang stream.
+
+### Luồng
+
+| Chặng | Nơi | Ghi chú |
+| --- | --- | --- |
+| Model | `harness/runtime/openai_model.py` | Có sink trong context thì gọi `client.responses.stream(...)` (openai 3.14.1) với cùng `text_format=_Decision`, cùng instructions/input/budget/timeout; không có sink thì vẫn `responses.parse`. `FinalAnswerExtractor` (`harness/runtime/answer_stream.py`) đọc JSON đang sinh dở, chỉ phát chữ của `summary` ở cấp gốc khi `outcome_kind` (đứng trước trong schema) là `final`; `summary` đứng trước `outcome_kind` thì không phát (fail closed). Kết quả cuối vẫn là `get_final_response().output_parsed` → `_to_outcome` → `OUTCOME_ADAPTER` như cũ, kể cả lượt sửa `model_output_invalid` một lần |
+| Graph | `graphs.py` `_call_model` | Tham số `answer_stream` (`AnswerStreamPort`) của `build_agent_graph`; chỉ state `is_root` mở sink, **mỗi lượt model một sink** (stream_id mới, nên lượt sửa/evidence repair mở stream mới). Sink đi qua `contextvars` nên các lớp bọc ModelPort không đổi. Hết lượt: `finish(final=True)` khi outcome hợp lệ là `final`, ngược lại `finish(final=False)` (bỏ phần tạm). Run con không stream. Node và `GRAPH_VERSION` không đổi |
+| Worker → API | `persistence/answer_stream.py` `PgAnswerStream`/`PgAnswerSink` | Chỉ run không có `parent_run_id` và có `conversation_id`. Gom chữ theo nhịp 100 ms rồi `pg_notify('cai_answer_delta', payload)`; payload `{org_id, conversation_id, run_id, stream_id, seq, delta, done, final?}`, JSON ≤ 7000 byte, đoạn dài bị tách (`split_payloads`). Không ghi outbox/bảng. Lỗi NOTIFY chỉ log và dừng stream lượt đó, run không bị ảnh hưởng. Scripted model (E2E) phát `summary` của outcome final từng từ, `stream_delay_ms` tùy chọn theo rule |
+| API → FE | `api/stream.py`, `task_services/stream.py` | `AnswerDeltaHub`: một kết nối LISTEN mỗi process API (thread daemon, tự nối lại), chuyển delta cho SSE stream cùng org. Trong lúc chờ nhịp poll, stream đẩy frame `message.delta` (contract `contracts/events/message.delta.schema.json`, bỏ `org_id`) **không có `id`**: không vào cursor, không replay theo `Last-Event-ID`. Quyền: `StreamService.delta_visible` = viewer hiện tại là member conversation (cùng luật với event audience conversation), cache theo conversation một nhịp poll; danh tính không resolve → `reset_required`. Delta đã nhận được đẩy trước lô event kế tiếp để tin nhắn hoàn chỉnh không vượt phần tạm |
+| FE | `useWorkspaceStream.ts`, `useAnswerDrafts.ts`, `ConversationView.tsx` | Frame `message.delta` không invalidate GET; listener `subscribeAnswerDeltas`. Phần tạm theo run: ghép theo `seq`, stream mới thay stream cũ, hụt seq hoặc vào giữa stream (seq đầu ≠ 0) thì ẩn, `done` + `final=false` thì bỏ, mất kết nối SSE thì bỏ hết. Ẩn khi history có tin nhắn mới của run (không phải của viewer), khi run đổi sang trạng thái khác `running` (version lớn hơn lúc bắt đầu), hoặc 20 s sau `done` mà chưa có bản thật. Hiện ở cuối luồng chat: `article` "Câu trả lời đang viết từ …" (`aria-busy`), con trỏ nhấp nháy. Polling fallback: không có delta, tin nhắn hiện đủ ngay |
+
+### Test
+
+`tests/unit/test_answer_stream.py` (extractor với mọi cách chia chunk/escape/emoji, outcome không phải final, OpenAI port stream + validate, scripted model, graph: chỉ run gốc, lượt delegate/không hợp lệ bị bỏ, lượt sửa mở stream mới, evidence repair; tách payload, gom nhịp, cấu hình env), `tests/integration/test_stream.py` (NOTIFY thật → SSE: thứ tự seq rồi `message.created`, người không phải member không nhận, reconnect không replay, tắt env không có delta, chỉ run gốc có conversation), `tests/integration/test_basic_chat.py` (worker + graph + PostgreSQL: lượt hỏi requester không phát, final phát đủ chữ, tin nhắn lưu đúng), FE `useAnswerDrafts.test.ts`, `ConversationView.test.tsx`, E2E `tests/e2e/answer-streaming.spec.ts` (model scripted `answer-streaming.json`).
+
+### Giới hạn
+
+- Chỉ `summary` của outcome `final` được stream; report (observation/giả thuyết/giới hạn) và nguồn chỉ hiện khi tin nhắn hoàn chỉnh tới. Tool, delegate, run con, effect, tổng hợp tranh luận không stream (ngoài phạm vi).
+- Delta là best-effort: queue mỗi stream 512 phần tử, đầy thì bỏ (FE thấy hụt seq và chờ bản thật); nhiều process API thì mỗi process một kết nối LISTEN.
+- Model thật chưa được kiểm bằng OpenAI thật trong spec này (test dùng client giả theo API `responses.stream` của SDK đã cài).
+- Worker và API phải cùng Postgres (NOTIFY không qua được database khác).

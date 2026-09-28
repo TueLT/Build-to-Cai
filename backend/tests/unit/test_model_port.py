@@ -177,3 +177,32 @@ def test_step_approval_outcome_is_mapped_with_concrete_action(registry):
     blank = port(registry, FakeResponses(decision(outcome_kind="step_approval", step_description=" ",
                                                   approval_reason=None, summary=None))).decide(CONTEXT)
     assert blank.outcome_kind == "failure" and blank.code == "model_output_invalid"
+
+
+def test_tool_request_drops_query_of_the_other_tool(registry):
+    """Envelope phẳng bắt model điền cả hai query; query thừa của tool kia không làm hỏng lượt."""
+    metric_query = {"metric_id": "ton-kho", "window_start": "2026-09-08", "window_end": "2026-09-10",
+                    "dimensions": [{"name": "kho", "values": ["HCM-01"]}], "baseline_ref": None}
+    result = port(registry, FakeResponses(decision(
+        outcome_kind="tool_request", tool="read_metrics", metric_query=metric_query, summary=None,
+        knowledge_query={"query": "", "corpus_refs": [], "filter_refs": []}))).decide(CONTEXT)
+    assert result.outcome_kind == "tool_request" and result.knowledge_query is None
+    assert result.metric_query.dimensions == {"kho": ["HCM-01"]}
+
+
+def test_invalid_output_message_names_field_and_is_logged(registry, caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="cai.model"):
+        result = port(registry, FakeResponses(decision(
+            outcome_kind="human_request", wait_reason="input", summary=" "))).decide(CONTEXT)
+    assert result.code == "model_output_invalid"
+    assert result.message.startswith("1 lỗi validate outcome: human_request: ")
+    assert "wait_reason=input cần câu hỏi" in result.message
+    assert any("wait_reason=input cần câu hỏi" in record.getMessage() for record in caplog.records)
+
+
+def test_decision_schema_documents_fields_per_outcome_kind():
+    properties = _Decision.model_json_schema()["properties"]
+    assert "retrieve_evidence" in properties["tool"]["description"]
+    assert "wait_reason=input" in properties["summary"]["description"]
