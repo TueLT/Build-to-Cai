@@ -36,7 +36,8 @@ const CONNECTORS = {
   tools: [
     { tool_id: 'ticket_lookup', connector: 'mcp', remote_tool: 'lookup_ticket', risk_tier: 'R', server_ref: 'env:MCP_SERVICEDESK_URL',
       server_origin: 'http://127.0.0.1:8765', input_schema_digest: 'sha256:abcdef0123456789abcdef', drift: 'in_sync',
-      drift_reason: null, bound_agents: ['kb-researcher'] },
+      drift_reason: null, bound_agents: ['kb-researcher'], allow_write: false,
+      limits: { max_output_chars: 20000, max_response_bytes: 1000000, timeout_seconds: 20, custom: ['max_output_chars'] } },
     { tool_id: 'other_lookup', connector: 'mcp', remote_tool: 'search', risk_tier: 'RX', server_ref: 'env:MCP_OTHER_URL',
       server_origin: 'https://mcp.example.test', input_schema_digest: 'sha256:1234', drift: 'drift',
       drift_reason: 'schema_changed', bound_agents: [] },
@@ -184,6 +185,8 @@ describe('AdminView', () => {
     expect(down).toHaveTextContent('kết quả cache');
     const tools = screen.getByRole('table', { name: 'Tool MCP' });
     expect(within(tools).getByText('ticket_lookup').closest('tr')).toHaveTextContent('Khớp manifest');
+    // Spec 022: giới hạn đang áp theo connector.
+    expect(within(tools).getByText('ticket_lookup').closest('tr')).toHaveTextContent('20000 · 1000000 B · 20s');
     const drifted = within(tools).getByText('other_lookup').closest('tr')!;
     expect(drifted).toHaveTextContent('Lệch (drift)');
     expect(drifted).toHaveTextContent('inputSchema khác bản đã pin');

@@ -368,6 +368,44 @@
         "title": "AdminAuditPage",
         "type": "object"
       },
+      "AdminConnectorLimitsView": {
+        "additionalProperties": false,
+        "description": "Giới hạn đang áp cho lời gọi tool (Spec 022 §3); `custom` = giới hạn do mục danh mục khai riêng.",
+        "properties": {
+          "custom": {
+            "default": [],
+            "items": {
+              "enum": [
+                "max_output_chars",
+                "max_response_bytes",
+                "timeout_seconds"
+              ],
+              "type": "string"
+            },
+            "title": "Custom",
+            "type": "array"
+          },
+          "max_output_chars": {
+            "title": "Max Output Chars",
+            "type": "integer"
+          },
+          "max_response_bytes": {
+            "title": "Max Response Bytes",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_output_chars",
+          "max_response_bytes",
+          "timeout_seconds"
+        ],
+        "title": "AdminConnectorLimitsView",
+        "type": "object"
+      },
       "AdminConnectorServerView": {
         "additionalProperties": false,
         "description": "Một MCP server: `origin` đã resolve (không path, không credential); `server_ref` là tên biến env.",
@@ -468,6 +506,11 @@
       "AdminConnectorToolView": {
         "additionalProperties": false,
         "properties": {
+          "allow_write": {
+            "default": false,
+            "title": "Allow Write",
+            "type": "boolean"
+          },
           "bound_agents": {
             "items": {
               "minLength": 1,
@@ -519,6 +562,16 @@
             ],
             "title": "Input Schema Digest"
           },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminConnectorLimitsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "remote_tool": {
             "title": "Remote Tool",
             "type": "string"
@@ -526,7 +579,9 @@
           "risk_tier": {
             "enum": [
               "R",
-              "RX"
+              "RX",
+              "W",
+              "X"
             ],
             "title": "Risk Tier",
             "type": "string"
@@ -1996,6 +2051,16 @@
               }
             ]
           },
+          "tool_effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolEffectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
@@ -2155,6 +2220,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "write_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Access"
           }
         },
         "required": [
@@ -2186,6 +2262,44 @@
         "title": "ConnectorDirectoryView",
         "type": "object"
       },
+      "ConnectorLimitsView": {
+        "additionalProperties": false,
+        "description": "Giới hạn đang áp cho lời gọi tới connector (Spec 022 §3). `custom`: giới hạn do mục danh mục khai riêng;\ngiới hạn khác lấy env chung (`CAI_MCP_MAX_OUTPUT_CHARS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_TIMEOUT_SECONDS`).",
+        "properties": {
+          "custom": {
+            "default": [],
+            "items": {
+              "enum": [
+                "max_output_chars",
+                "max_response_bytes",
+                "timeout_seconds"
+              ],
+              "type": "string"
+            },
+            "title": "Custom",
+            "type": "array"
+          },
+          "max_output_chars": {
+            "title": "Max Output Chars",
+            "type": "integer"
+          },
+          "max_response_bytes": {
+            "title": "Max Response Bytes",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_output_chars",
+          "max_response_bytes",
+          "timeout_seconds"
+        ],
+        "title": "ConnectorLimitsView",
+        "type": "object"
+      },
       "ConnectorPreviewTool": {
         "additionalProperties": false,
         "properties": {
@@ -2213,6 +2327,7 @@
               {
                 "enum": [
                   "destructive_hint",
+                  "write_tool",
                   "unsupported_schema",
                   "tool_id_invalid",
                   "tool_id_conflict"
@@ -2313,6 +2428,15 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "removed_effects": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Removed Effects",
+            "type": "array"
+          },
           "removed_from_agents": {
             "items": {
               "minLength": 1,
@@ -2356,6 +2480,15 @@
             "title": "Bound Agents",
             "type": "array"
           },
+          "bound_effects": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Bound Effects",
+            "type": "array"
+          },
           "remote_tool": {
             "anyOf": [
               {
@@ -2366,6 +2499,23 @@
               }
             ],
             "title": "Remote Tool"
+          },
+          "risk_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "R",
+                  "RX",
+                  "W",
+                  "X"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Tier"
           },
           "tool_id": {
             "minLength": 1,
@@ -2393,6 +2543,11 @@
                 "type": "null"
               }
             ]
+          },
+          "allow_write": {
+            "default": false,
+            "title": "Allow Write",
+            "type": "boolean"
           },
           "checked_at": {
             "anyOf": [
@@ -2440,6 +2595,16 @@
               }
             ],
             "title": "Latency Ms"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorLimitsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -3538,7 +3703,9 @@
           "pending",
           "waiting_access",
           "succeeded",
-          "failed"
+          "failed",
+          "executing",
+          "unconfirmed"
         ],
         "title": "EffectStatus",
         "type": "string"
@@ -3546,6 +3713,29 @@
       "EffectView": {
         "additionalProperties": false,
         "properties": {
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          },
           "effect_id": {
             "minLength": 1,
             "title": "Effect Id",
@@ -3595,6 +3785,28 @@
             ],
             "title": "Receipt Ref"
           },
+          "result_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Digest"
+          },
+          "result_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Status"
+          },
           "status": {
             "$ref": "#/components/schemas/EffectStatus"
           },
@@ -3609,6 +3821,18 @@
               }
             ],
             "title": "Task Ref"
+          },
+          "tool_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Ref"
           },
           "version": {
             "minimum": 0.0,
@@ -5433,19 +5657,45 @@
             "title": "Effect Type",
             "type": "string"
           },
-          "recipient_role": {
-            "title": "Recipient Role",
+          "kind": {
+            "default": "task",
+            "enum": [
+              "task",
+              "tool"
+            ],
+            "title": "Kind",
             "type": "string"
+          },
+          "recipient_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Role"
           },
           "requires_approval": {
             "title": "Requires Approval",
             "type": "boolean"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
           }
         },
         "required": [
           "effect_type",
           "description",
-          "recipient_role",
           "requires_approval"
         ],
         "title": "TemplateEffectView",
@@ -5629,6 +5879,64 @@
           "builtin"
         ],
         "title": "TemplateToolView",
+        "type": "object"
+      },
+      "ToolEffectView": {
+        "additionalProperties": false,
+        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
+        "properties": {
+          "connector": {
+            "const": "mcp",
+            "title": "Connector",
+            "type": "string"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "remote_tool": {
+            "title": "Remote Tool",
+            "type": "string"
+          },
+          "risk_tier": {
+            "enum": [
+              "W",
+              "X"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "server_origin": {
+            "title": "Server Origin",
+            "type": "string"
+          },
+          "tool_id": {
+            "minLength": 1,
+            "title": "Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_id",
+          "connector",
+          "remote_tool",
+          "risk_tier",
+          "server_origin",
+          "input_schema"
+        ],
+        "title": "ToolEffectView",
         "type": "object"
       },
       "ToolOptionView": {

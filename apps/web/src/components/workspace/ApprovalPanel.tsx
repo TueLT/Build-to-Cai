@@ -25,7 +25,10 @@ import {
   HANDOFF_STATUS_LABEL,
   HANDOFF_STATUS_TONE,
   PROPOSAL_STATUS_LABEL,
+  TOOL_EFFECT_STATUS_LABEL,
 } from './apiLabels';
+
+type ToolEffect = NonNullable<ApprovalView['tool_effect']>;
 
 /** Toggle gọn cho các khối thông tin phụ (phân tích chi tiết, chi tiết kỹ thuật). */
 function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
@@ -121,6 +124,52 @@ function StepDetails({ step }: { step: StepApprovalView }) {
         </>
       )}
     </dl>
+  );
+}
+
+/**
+ * Effect gọi tool ghi (Spec 022): connector, tool, mức rủi ro và **đúng đối số** sẽ gửi (payload.fields của
+ * canonical payload đã bind digest). Không có URL hay credential; máy chủ chỉ là origin đã pin.
+ */
+function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<string, unknown> }) {
+  const { t } = useTranslation();
+  const entries = Object.entries(args);
+  return (
+    <section aria-label={t('approval.toolEffect.title')}
+      className="rounded-lg border border-[var(--red)]/30 bg-[var(--sidebar)] p-3 space-y-2">
+      <h4 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--red)]">
+        {t('approval.toolEffect.title')}
+        <span className="badge red" data-testid="tool-effect-tier">{tool.risk_tier}</span>
+      </h4>
+      <p className="text-[11px] text-[var(--muted-foreground)]">{t('approval.toolEffect.intro')}</p>
+      <dl className="grid grid-cols-[130px,1fr] gap-x-3 gap-y-1.5">
+        <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.connector')}</dt>
+        <dd className="mono">{tool.connector_id ?? tool.connector}</dd>
+        <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.tool')}</dt>
+        <dd className="mono">{tool.tool_id}</dd>
+        <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.remoteTool')}</dt>
+        <dd className="mono">{tool.remote_tool}</dd>
+        <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.server')}</dt>
+        <dd className="mono break-all">{tool.server_origin}</dd>
+      </dl>
+      <div>
+        <h5 className="mb-1 text-[11px] font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.args')}</h5>
+        {entries.length === 0 ? (
+          <p className="text-[var(--muted-foreground)]">{t('approval.toolEffect.noArgs')}</p>
+        ) : (
+          <table className="w-full text-[11px]" aria-label={t('approval.toolEffect.args')}>
+            <tbody>
+              {entries.map(([name, value]) => (
+                <tr key={name} className="border-t border-[var(--border)]">
+                  <th scope="row" className="py-1 pr-3 text-left font-medium mono">{name}</th>
+                  <td className="py-1 mono break-all">{JSON.stringify(value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -243,7 +292,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         if (!active) return;
         setHandoff(result);
         setHandoffError(null);
-        if (result.status === 'succeeded' || result.status === 'failed') {
+        // `unconfirmed` (effect tool, Spec 022) là trạng thái cuối: platform không tự gọi lại.
+        if (result.status === 'succeeded' || result.status === 'failed' || result.status === 'unconfirmed') {
           setHandoffPolling(false);
           return;
         }
@@ -308,6 +358,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
             const hypotheses = payload.hypotheses ?? [];
             const limitations = payload.limitations ?? [];
             const recipient = refDisplay(view.recipient_ref);
+            const toolEffect = view.tool_effect ?? null;
+            const statusLabels = toolEffect ? TOOL_EFFECT_STATUS_LABEL : HANDOFF_STATUS_LABEL;
             return (
             <>
               <div className="flex items-center justify-between">
@@ -323,7 +375,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
               <div aria-label="Nội dung đề xuất">
                 <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{payload.title}</h3>
-                {kind !== 'step' && (
+                {kind !== 'step' && !toolEffect && (
                   <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
                     <span>{kind === 'assignment' ? 'Đề xuất giao việc cho' : 'Đề xuất chuyển cho'}</span>
                     <RefAvatar refId={view.recipient_ref} size="tiny" />
@@ -343,6 +395,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               ) : (
                 <p className="leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.summary}</p>
               )}
+
+              {toolEffect && <ToolEffectDetails tool={toolEffect} args={payload.fields ?? {}} />}
 
               {kind !== 'step' && payload.requested_followup && payload.requested_followup !== payload.summary && (
                 <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
@@ -522,14 +576,25 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   {receipt.choice === 'approve' && (view.kind ?? 'effect') === 'effect' && (
                     <div className="p-3 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] space-y-1.5">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-                        Trạng thái chuyển việc (handoff)
+                        {toolEffect ? t('approval.toolEffect.statusTitle') : 'Trạng thái chuyển việc (handoff)'}
                       </h3>
                       {handoff ? (
                         <>
                           <span className={`status ${HANDOFF_STATUS_TONE[handoff.status]}`}>
                             <span className="dot" />
-                            <span>{HANDOFF_STATUS_LABEL[handoff.status]}</span>
+                            <span>{statusLabels[handoff.status]}</span>
                           </span>
+                          {handoff.status === 'unconfirmed' && (
+                            <p role="alert" className="text-[11px] text-[var(--amber)]">{t('approval.toolEffect.unconfirmed')}</p>
+                          )}
+                          {handoff.call_id && (
+                            <p className="text-[11px] text-[var(--muted-foreground)]">
+                              {t('approval.toolEffect.callId')}: <span className="mono">{handoff.call_id}</span>
+                              {handoff.result_digest && (
+                                <> · {t('approval.toolEffect.resultDigest')}: <span className="mono break-all">{handoff.result_digest}</span></>
+                              )}
+                            </p>
+                          )}
                           {handoff.reason && (
                             <p className="text-[11px] text-[var(--muted-foreground)]">
                               Lý do: {handoff.reason}

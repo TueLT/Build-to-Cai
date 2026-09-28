@@ -1,6 +1,34 @@
 {
-  "_note": "Dữ liệu Drive/Sheets hoàn toàn tổng hợp cho chế độ fake của tools/mcp_google (test, E2E, dev). Không chứa dữ liệu hay người thật.",
+  "_note": "Dữ liệu Drive/Sheets hoàn toàn tổng hợp cho chế độ fake của tools/mcp_google (test, E2E, dev). Không chứa dữ liệu hay người thật. Ghi (Spec 023): \"access\": \"reader\" = tài khoản chỉ có quyền xem; \"app_access\": false = thư mục scope drive.file không thấy.",
   "files": [
+    {
+      "file_id": "fake-sheet-nhat-ky-xu-ly",
+      "name": "Nhật ký xử lý ticket (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.spreadsheet",
+      "modified_time": "2026-09-25T07:00:00.000Z",
+      "sheets": [
+        {
+          "title": "Nhật ký",
+          "values": [
+            ["ma_ticket", "hanh_dong", "ghi_chu"],
+            ["TCK-1001", "kiem_tra", "Đã kiểm tra IP tĩnh (tổng hợp)"]
+          ]
+        }
+      ]
+    },
+    {
+      "file_id": "fake-folder-bao-cao-agent",
+      "name": "Báo cáo của agent (thư mục tổng hợp)",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-25T07:00:00.000Z"
+    },
+    {
+      "file_id": "fake-folder-phong-ban",
+      "name": "Thư mục phòng ban (tổng hợp, app không được truy cập)",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-25T07:00:00.000Z",
+      "app_access": false
+    },
     {
       "file_id": "fake-doc-quy-trinh-may-in",
       "name": "Quy trình xử lý sự cố máy in mạng (tổng hợp)",
@@ -13,6 +41,7 @@
       "name": "Theo dõi ticket lặp lại theo tuần (tổng hợp)",
       "mime_type": "application/vnd.google-apps.spreadsheet",
       "modified_time": "2026-09-20T09:30:00.000Z",
+      "access": "reader",
       "sheets": [
         {
           "title": "Tuần 38",

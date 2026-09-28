@@ -75,6 +75,9 @@ export const HANDOFF_STATUS_LABEL: Record<EffectStatus, string> = {
   waiting_access: 'Chờ cấp quyền',
   succeeded: 'Đã chuyển việc',
   failed: 'Chuyển việc thất bại',
+  // Effect gọi tool ghi (Spec 022).
+  executing: 'Đang gọi tool',
+  unconfirmed: 'Chưa xác nhận kết quả',
 };
 
 export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
@@ -82,6 +85,18 @@ export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   waiting_access: 'waiting',
   succeeded: 'done',
   failed: 'blocked',
+  executing: 'progress',
+  unconfirmed: 'waiting',
+};
+
+/** Nhãn trạng thái của effect gọi tool ghi (Spec 022): không phải "chuyển việc". */
+export const TOOL_EFFECT_STATUS_LABEL: Record<EffectStatus, string> = {
+  pending: 'Chờ gọi tool',
+  waiting_access: 'Chờ cấp quyền dùng tool',
+  succeeded: 'Tool đã chạy xong',
+  failed: 'Gọi tool thất bại',
+  executing: 'Đang gọi tool',
+  unconfirmed: 'Chưa xác nhận kết quả',
 };
 
 /** Trạng thái request trong queue (backend: queued/active/finished/cancelled/failed). */

@@ -18,15 +18,17 @@ from integrations.mcp_directory import DIRECTORY_FILE_ENV
 GOOGLE_SERVER = Path(__file__).resolve().parents[2] / "tools" / "mcp_google" / "server.py"
 NAMES = {"servicedesk": "Bàn dịch vụ (fixture)", "google-workspace": "Google Drive và Sheets"}
 GOOGLE_TOKEN_ENV = "CAI_GOOGLE_MCP_SHARED_TOKEN"
-GOOGLE_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "org_oauth": True}
+GOOGLE_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "org_oauth": True, "allow_write": True}
+SERVICEDESK_ENTRY = {"allow_write": True}
 
 
 def directory_yaml(urls: dict[str, str], **extra: dict) -> str:
     """YAML danh mục: mỗi connector_id → URL; `extra[connector_id]` thêm field (auth_ref, risk_tier...).
 
-    Mục `google-workspace` mặc định có `GOOGLE_ENTRY` (bearer + org_oauth, Spec 018).
+    Mục `google-workspace` mặc định có `GOOGLE_ENTRY` (bearer + org_oauth, Spec 018; `allow_write`, Spec 023); mục
+    `servicedesk` mặc định `allow_write: true` (`_sample_b` bind tool ghi của fixture, Spec 022).
     """
-    defaults = {"google-workspace": GOOGLE_ENTRY}
+    defaults = {"google-workspace": GOOGLE_ENTRY, "servicedesk": SERVICEDESK_ENTRY}
     return yaml.safe_dump({"connectors": [
         {"connector_id": key, "name": NAMES.get(key, key), "description": f"{key} (test)", "url": url,
          **extra.get(key, defaults.get(key, {}))}
@@ -62,5 +64,5 @@ def link_fake_account(server, org_id: str, *, hint: str = "google-workspace") ->
     return httpx2.get(f"{server.origin}/oauth/callback", params={"state": state, "code": "fake-code-test"})
 
 
-__all__ = ["DIRECTORY_FILE_ENV", "GOOGLE_ENTRY", "GOOGLE_TOKEN_ENV", "directory_yaml", "link_fake_account",
+__all__ = ["DIRECTORY_FILE_ENV", "GOOGLE_ENTRY", "SERVICEDESK_ENTRY", "GOOGLE_TOKEN_ENV", "directory_yaml", "link_fake_account",
            "load_google_server", "use_directory"]

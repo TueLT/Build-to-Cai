@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+import { apiAs, approveFromConversation, loginAs, startConversation, switchPersona } from './support/workspace';
+
+/**
+ * Spec 022 (`_sample_b`): kb-researcher đề xuất effect `update_ticket_status` (tool MCP ghi, tier W) → phiếu duyệt
+ * hiện connector, tool, mức rủi ro và đúng đối số → duyệt → platform gọi tool một lần (fixture MCP server, dữ liệu
+ * tổng hợp) → agent nhận kết quả và trả lời. Trang Kết nối hiện mục cho ghi và giới hạn đang áp.
+ * Model scripted: tests/e2e/model-scripts/mcp-write-sample-b.json.
+ */
+test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', async ({ page }) => {
+  await loginAs(page, 'user-b-desk-head');
+  await startConversation(page, 'Đóng ticket TCK-1002 trên bàn dịch vụ (WRITE-E2E).', 'kb-researcher');
+
+  const dialog = await approveFromConversation(page);
+  await expect(dialog.getByTestId('approval-kind')).toHaveText('Effect của Template');
+  await expect(dialog).toContainText('Đóng ticket TCK-1002 (E2E)');
+  await expect(dialog).not.toContainText('Đề xuất chuyển cho');
+  const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+  await expect(tool.getByTestId('tool-effect-tier')).toHaveText('W');
+  await expect(tool).toContainText('servicedesk');
+  await expect(tool).toContainText('ticket_update_status');
+  await expect(tool).toContainText('update_ticket_status');
+  const args = tool.getByRole('table', { name: 'Đối số sẽ gửi' });
+  await expect(args).toContainText('"TCK-1002"');
+  await expect(args).toContainText('"closed"');
+
+  await expect(dialog.getByRole('radio', { name: /^Duyệt/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Gửi quyết định' }).click();
+  await expect(dialog.getByText('Trạng thái gọi tool')).toBeVisible();
+  await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible();
+  await expect(dialog).toContainText('Lần gọi:');
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await expect(dialog).toBeHidden();
+
+  // Agent nhận kết quả tool và trả lời trong hội thoại.
+  await expect(page.getByRole('article', { name: 'Tin nhắn từ Tra cứu sổ tay dịch vụ' })
+    .filter({ hasText: 'Đã đổi trạng thái ticket TCK-1002 sang closed qua tool ghi (E2E).' })).toBeVisible();
+
+  // Audit `tool_call` của lời gọi ghi (dashboard quản trị): một lần, allow/ok; tool W kèm giới hạn đang áp.
+  const admin = await apiAs('user-b-admin');
+  const connectors = await (await admin.get('admin/connectors')).json();
+  const writes = connectors.recent_calls.filter((call: { tool_id: string }) => call.tool_id === 'ticket_update_status');
+  expect(writes.map((call: { decision: string; result: string }) => [call.decision, call.result])).toEqual([['allow', 'ok']]);
+  const writeTool = connectors.tools.find((item: { tool_id: string }) => item.tool_id === 'ticket_update_status');
+  expect(writeTool).toMatchObject({ risk_tier: 'W', allow_write: true, bound_agents: ['kb-researcher'] });
+  expect(writeTool.limits).toMatchObject({ max_output_chars: 20000, custom: ['max_output_chars'] });
+
+  // Trang Kết nối: mục servicedesk cho ghi, tool ghi đi qua effect, giới hạn riêng của connector.
+  await switchPersona(page, 'user-b-admin', 'Quản trị org mẫu B (mẫu B)');
+  await page.getByRole('button', { name: 'Kết nối', exact: true }).click();
+  const desk = page.getByRole('region', { name: 'Bàn dịch vụ (fixture)' });
+  await expect(desk).toContainText('Cho phép tool ghi');
+  await expect(desk).toContainText('qua effect update_ticket_status');
+  await expect(desk.getByTestId('connector-limits')).toContainText('20000 ký tự kết quả');
+});

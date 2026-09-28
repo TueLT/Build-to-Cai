@@ -177,7 +177,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
-- Tool: hai built-in (`read_metrics`, `retrieve_evidence`) và tool connector `mcp` chỉ đọc (§14, Spec 012), gồm Google Drive/Sheets qua MCP server trong repo (§18, Spec 016); chưa có tool ghi, OpenAPI, OAuth/OBO. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
+- Tool: hai built-in (`read_metrics`, `retrieve_evidence`) và tool connector `mcp` chỉ đọc (§14, Spec 012), gồm Google Drive/Sheets qua MCP server trong repo (§18, Spec 016); tool MCP ghi chỉ qua effect `kind: tool` đã duyệt (§22, §23); chưa có OpenAPI, OAuth/OBO theo người dùng. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
 - Credential Google một bộ cho mỗi deployment (O2); chưa có sync incremental, hybrid search/rerank, kiểm ACL nguồn.
 - Human task không tự timeout; khi run cha dừng chỉ task do chính run đó giao bị hủy.
 - Contract còn giữ enum `SourceProvider.sharepoint` và `SharePointLocator` (không còn adapter); dọn khi FE nối lại contract.
@@ -281,7 +281,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 
 ### Binding và manifest
 
-- `tools.yaml` khai tool ID ngoài built-in với `connector: mcp` và `params`: `server_ref` (`env:NAME`, URL server), `remote_tool` (tên tool phía server), `auth_ref` (tùy chọn, `env:NAME`, bearer token), `risk_tier` (`R` hoặc `RX`; W/X bị từ chối). Tham số mô tả ở `McpParams` (`backend/template/connectors.py`, usage `tool`). Tool connector bind cho agent bất kỳ (D12 sửa theo Spec 015, kể cả agent có `delegates`); agent liệt kê trong `tools` như built-in. Không wildcard.
+- `tools.yaml` khai tool ID ngoài built-in với `connector: mcp` và `params`: `server_ref` (`env:NAME`, URL server), `remote_tool` (tên tool phía server), `auth_ref` (tùy chọn, `env:NAME`, bearer token), `risk_tier` (`R` hoặc `RX` cho tool gọi trực tiếp; `W`/`X` là tool ghi, chỉ qua effect — §22). Tham số mô tả ở `McpParams` (`backend/template/connectors.py`, usage `tool`). Tool connector bind cho agent bất kỳ (D12 sửa theo Spec 015, kể cả agent có `delegates`); agent liệt kê trong `tools` như built-in. Không wildcard.
 - **Discover lúc seed/validate** (`backend/template/discovery.py`, gọi từ `load_template_dir`): resolve URL từ env, kiểm allowlist/HTTPS/địa chỉ nội bộ, `initialize` + `tools/list`, lấy manifest của đúng `remote_tool`. Manifest (`ToolManifest`: `server_origin` đã resolve, tên, mô tả, `input_schema` + digest, annotations) nằm trong `Template.tool_manifests` của nội dung version, tính vào digest; không nằm trong file nào (khai tay trong `tools.yaml` bị từ chối, export không ghi, load lại discover lại). Template không có tool connector giữ nguyên digest như trước (không ghi `tool_manifests` rỗng).
 - Validate (`_manifest_issues` trong `backend/template/validate.py`, áp cả Template đọc từ DB hoặc sửa qua editor): mỗi binding `mcp` có đúng một manifest khớp `remote_tool`; `inputSchema` phải nằm trong tập con JSON Schema của `domain.payload_schema` (object phẳng, scalar; ngoài tập con là schema không hợp lệ) và khớp digest; server tự khai `destructiveHint: true` → từ chối bind (phòng thủ). `readOnlyHint` không cấp gì. Lỗi có đường dẫn trường, ví dụ `tools.yaml: tools[1].params.server_ref: origin … không nằm trong danh mục connector (CAI_MCP_DIRECTORY_FILE)`, `tools[1].params.remote_tool: MCP server không có tool 'x'`, `tools[1].params.risk_tier: server khai destructiveHint: true …`.
 - `npm run template:validate -- <dir>` validate (kể cả discover) mà không ghi DB. Seed cần server truy cập được.
@@ -321,7 +321,7 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 
 ### Giới hạn M1
 
-- Chỉ `tools` của MCP; không resources/prompts/sampling/elicitation, không stdio, không OAuth/OBO (credential một bộ mỗi deployment), không tool ghi.
+- Chỉ `tools` của MCP; không resources/prompts/sampling/elicitation, không stdio, không OAuth/OBO (credential một bộ mỗi deployment). Tool ghi: từ Spec 022, chỉ qua effect đã duyệt (§22).
 - Kiểm IP là resolve-rồi-kiểm, không ghim kết nối vào IP đã kiểm (còn khe DNS rebinding); cần egress proxy nếu triển khai ngoài mạng tin cậy.
 - `inputSchema` chỉ nhận tập con JSON Schema của `payload_schema` (object phẳng, scalar): tool có schema lồng, mảng hay `anyOf` bị từ chối lúc seed.
 - Drift kiểm một lần mỗi run (ở lần gọi đầu thành công); server đổi schema giữa hai lời gọi trong cùng run không bị phát hiện ở lời gọi sau.
@@ -476,7 +476,7 @@ Màn Tác tử: nút "Tạo agent" chỉ khi `creation-options` trả 200; form 
 
 - `server.py`: MCP SDK như fixture (Streamable HTTP stateless, JSON response), chỉ loopback, cổng mặc định 8766 (`npm run mcp:google`). Không import backend cAI; `google_backend.py` gọi Drive v3/Sheets v4 bằng `urllib`, ký JWT service account bằng `pyjwt[crypto]` (có sẵn qua dependency của MCP SDK, không thêm dependency).
 - Credential: từ Spec 018 mặc định là OAuth của org (mục dưới); service account `CAI_GOOGLE_SA_KEY_FILE` (file key ngoài repo) là cách phụ. Mọi credential là env của **server** (shell hoặc `.local/mcp_google/server.env`); server không đọc `.env` của cAI, credential không đi qua API/worker. Scope `drive.readonly` + `spreadsheets.readonly`.
-- Tool chỉ đọc (`readOnlyHint: true`), `inputSchema` phẳng không `default` (tập con `payload_schema`): `drive_search(query, max_results ≤ 25)`, `drive_read(file_id)` (Docs → text, Sheets → giá trị ≤ 10 sheet, `text/*` → nội dung; loại khác → `isError` `{"error": {"code": "unsupported_file_type"}}`), `sheets_read(spreadsheet_id, range)`. Lỗi khác: `not_found` (không thấy hoặc chưa share), `invalid_argument`, `google_error`.
+- Tool chỉ đọc (`readOnlyHint: true`), `inputSchema` phẳng không `default` (tập con `payload_schema`): `drive_search(query, max_results ≤ 25)`, `drive_read(file_id)` (Docs → text, Sheets → giá trị ≤ 10 sheet, `text/*` → nội dung; loại khác → `isError` `{"error": {"code": "unsupported_file_type"}}`), `sheets_read(spreadsheet_id, range)`. Lỗi khác: `not_found` (không thấy hoặc chưa share), `invalid_argument`, `google_error`. Tool ghi của Spec 023: §23.
 - Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets `gsheets:<id>@<modified_time>#<range>`); trần 6000 ký tự, 500 ô, 25 file (hằng số), vượt thì cắt và `truncated: true`. cAI vẫn coi kết quả là dữ liệu không tin cậy và cắt thêm theo `CAI_MCP_MAX_OUTPUT_CHARS` (§14).
 - Chế độ fake (`--fake` hoặc `CAI_GOOGLE_MCP_FAKE=1`): dữ liệu tổng hợp `tools/mcp_google/fixtures/drive.json` + OAuth giả (Spec 018), dùng cho pytest (thread cổng trống), E2E (`CAI_E2E_GOOGLE_PORT`, mặc định 8766) và dev không có Google. Test/E2E không gọi Google.
 - `npm run dev:all` chạy thêm `mcp:google` khi có `CAI_GOOGLE_MCP_SHARED_TOKEN` (shell, file env của server hoặc `.env`) và một chế độ (`CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_SA_KEY_FILE` hoặc `CAI_GOOGLE_MCP_FAKE=1`); thiếu thì bỏ qua kèm cảnh báo; `--no-google` bỏ hẳn.
@@ -568,7 +568,7 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 ### Giới hạn
 
 - Race của mục 5 rất hẹp, không tái hiện chắc chắn bằng thread; test khóa dạng SQL (`ON CONFLICT DO NOTHING`) và chạy insert đồng thời nhiều vòng.
-- Receipt `effect_outcome_unconfirmed` chưa có luồng đối soát tự động; `PgEffectPort` hiện không trả `pending` (một transaction), nên mục 2 chủ yếu bảo vệ adapter effect khác.
+- Receipt `effect_outcome_unconfirmed` chưa có luồng đối soát tự động. Effect task của `PgEffectPort` vẫn một transaction; effect gọi tool ghi (Spec 022, §22) trả `unconfirmed` khi lời gọi đã gửi mà không rõ kết quả hoặc crash giữa lúc gọi.
 - Kết quả con xung đột chỉ được audit khi phát sinh trong lượt worker; gọi `Coordinator` trực tiếp (test, tool nội bộ) chỉ có log.
 
 ## 20. Tranh luận có điều phối (Spec 019)
@@ -638,3 +638,92 @@ Model port: `open_debate`, `debate_assessment`, `debate_summary` trong envelope 
 - Delta là best-effort: queue mỗi stream 512 phần tử, đầy thì bỏ (FE thấy hụt seq và chờ bản thật); nhiều process API thì mỗi process một kết nối LISTEN.
 - Model thật chưa được kiểm bằng OpenAI thật trong spec này (test dùng client giả theo API `responses.stream` của SDK đã cài).
 - Worker và API phải cùng Postgres (NOTIFY không qua được database khác).
+
+## 22. Tool MCP ghi qua effect và giới hạn theo connector (Spec 022)
+
+[Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md), [ADR 011](../decisions/011-tool-platform-and-connector-framework.md) D5. Tool MCP **ghi** (tier `W`/`X`) chỉ chạy qua effect `kind: tool` sau khi con người duyệt đúng payload; platform gọi đúng một lần và lưu receipt. Mục danh mục connector đặt được giới hạn riêng.
+
+### Template và danh mục
+
+- `McpParams.risk_tier` nhận `W` (ghi có thể hoàn tác), `X` (ghi không hoàn tác / tác động lớn) (`backend/template/connectors.py`, `WRITE_TIERS`).
+- Danh mục (`backend/integrations/mcp_directory.py`) thêm `allow_write` (mặc định `false`) — trần của deployment. Discover lúc seed/validate (`template/discovery.py`, `mcp_client.check_write_allowed`) từ chối tool W/X trỏ `env:NAME` hoặc mục không `allow_write`: `tools.yaml: tools[i].params.risk_tier: connector '<id>' không cho ghi …`. Gate lúc gọi kiểm lại (danh mục hạ trần sau khi seed → `not_allowed`, không gọi). Trang Kết nối vẫn chỉ **bật** tool đọc (tier của mục, R/RX); tool ghi khai trong Template.
+- `effects.yaml`: `Effect.kind` (`task` mặc định | `tool`), `tool` (tool_id). Effect tool không khai `recipient_role`/`payload_schema`: schema đối số = `input_schema` của manifest đã pin. Effect task giữ nguyên hình dạng serialize (không ghi `kind`/`tool`) nên digest Template cũ không đổi.
+- Validator (`template/validate.py`): effect tool trỏ tool không tồn tại / không phải W/X → lỗi `effects[i].tool`; `requires_approval: false` → lỗi như mọi effect; tool W/X trong `tools` của agent → lỗi (không gọi trực tiếp). Manifest tool ghi được khai `destructiveHint` (chỉ R/RX bị từ chối vì annotation).
+- Policy (`template/policy.py`, `DERIVATION_VERSION` 9): effect tool agent khai → `tool.execute` + `source.read` trên tool đó cho agent, và cho requester có `agent.execute` trên agent (hoặc agent giao việc cho nó, bắc cầu) như tool thường; effect tool không sinh `task.create`/`notification.create`. Config editor/form tạo agent không liệt kê tool W/X và effect tool.
+
+### Luồng
+
+| Bước | Nơi | Ghi chú |
+| --- | --- | --- |
+| Model thấy effect | `member_context.py`, `openai_model.py` | `EffectOption` có `kind=tool`, `tool_id`, `risk_tier`, `payload_schema` = input_schema. Effect mà quyền hiện hành không cho dùng tool (`PgEffectCatalog(tool_permits=…)`, `runner.tool_effect_permits`) không hiện và bị từ chối nếu đề xuất (`denied`) |
+| Đề xuất | `graphs.record_proposal`, `harness/runtime/effects.check_effect_proposal` | Evidence rule + approval như effect khác. `payload.fields` = đối số tool, validate theo input_schema đã pin (sai → trả model sửa, quá lượt → `invalid_effect_proposal`). `recipient_ref` do harness đặt `tool:<tool_id>` (không tin model); không có ứng viên |
+| Duyệt | `GET /approvals/{id}` | `ApprovalView.tool_effect`: `tool_id`, `connector` (`mcp`), `connector_id` (mục danh mục), `remote_tool`, `risk_tier`, `server_origin` (origin đã pin, không URL/credential), `input_schema`; payload đầy đủ trong `canonical_payload`. Payload đã duyệt bất biến: sửa = revision mới, duyệt lại. Từ chối / hết hạn → không gọi |
+| Transaction 1 | `persistence/effect.py` `PgEffectPort._prepare_tool` | Gate binding (`persistence/effect_gates.py`: proposal approved, đúng revision/digest/`tool:<id>`, chưa hết hạn) + quyền nguồn được trích; audit `effect.intent`; status `executing` + event, **commit trước khi gọi** |
+| Gọi | `McpToolGateway.call_write_tool` (`integrations/mcp_gateway.py`) qua `runner.tool_effect_caller` | Binding qua effect `kind: tool` của chính agent (không qua `tools`), args theo schema pin, quyền `tool.execute` + `source.read` (requester ∩ agent ∩ scope hiện hành), trần `allow_write`, egress, **drift ở mọi lời gọi ghi**, audit `tool_call`. `effect_key` đi trong `_meta` của `tools/call` với khóa `cai/idempotency_key` (MCP SDK 2.2.0 `Client.call_tool(meta=…)`) để server tự chống trùng nếu muốn |
+| Transaction 2 | `PgEffectPort._call_tool` | `ok` → receipt (`receipts.tool_id`, `call_id`, `result_status`, `result_digest`, `committed_at`) + `succeeded`. Lỗi trước khi gửi hoặc server trả `isError` (`tool_error`) → `failed` + `failure_code`. Drift → `failed` `tool_drift`. Quyền bị từ chối (chưa gửi) → `waiting_access` (`tool_access_missing`), run chờ quyền rồi thử lại. Đã gửi mà không có kết quả (timeout, mất kết nối, response quá trần; `McpCallError.dispatched`) hoặc lỗi không rõ → `unconfirmed` (`effect_outcome_unconfirmed`). Audit `effect.result` |
+| Agent làm tiếp | `graphs.apply_effect`, `route_after_effect` | Receipt có `tool_result` (ok hoặc lỗi server) → vào `tool_results`, agent chạy lượt `act` và trả lời (kết quả là dữ liệu không tin cậy). `unconfirmed`/drift/gate thất bại → run `failed` với mã tương ứng. Node graph không đổi nên `GRAPH_VERSION` giữ 3 |
+| Chạy lại | `PgEffectPort.apply` | `succeeded` → receipt đã commit (không có lại nội dung, ghi chú giới hạn); `failed` → thất bại cũ; `executing` (crash giữa hai transaction) → đổi `unconfirmed`; `unconfirmed` → giữ. **Không bao giờ gọi tool lần hai** |
+
+Migration **0023**: `effects.status` thêm `executing`, `unconfirmed`; `receipts.task_id`/`notification_id` nullable + bốn cột tool + check `ck_receipts_target`. `EffectView` (`GET /approvals/{id}/effect`) thêm `tool_ref`, `call_id`, `result_status`, `result_digest`, `committed_at`; `EffectStatus` thêm hai trạng thái mới. Không có route mới.
+
+### Giới hạn theo connector
+
+- Mục danh mục khai tùy chọn `max_output_chars`, `max_response_bytes`, `timeout_seconds`; không khai thì dùng env chung (`CAI_MCP_MAX_OUTPUT_CHARS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_TIMEOUT_SECONDS`). Áp ở gate (đọc và ghi), discover, trang Kết nối, kiểm tra connector của dashboard (timeout kiểm tra vẫn tối đa 5 giây) — `mcp_client.connector_settings`.
+- Trần cứng: `CAI_MCP_MAX_OUTPUT_CHARS_CEILING` (50000), `CAI_MCP_MAX_RESPONSE_BYTES_CEILING` (5000000), `CAI_MCP_TIMEOUT_SECONDS_CEILING` (120) — số dương validate theo ADR 007, giá trị khởi điểm là đề xuất chưa chốt. Giá trị của mục vượt trần → `DirectoryError` lúc load danh mục.
+- Hiển thị: `GET /connectors` (`ConnectorView.allow_write`, `limits` = giá trị đang áp + `custom` là giới hạn khai riêng; tool kèm `risk_tier`, `bound_effects`), `GET /admin/connectors` (`AdminConnectorToolView.allow_write`, `limits`, tier W/X; agent dùng tool qua effect nằm trong `bound_agents`). Tắt connector gỡ luôn effect tool trỏ tới tool của connector (`ConnectorReceipt.removed_effects`).
+
+### FE
+
+Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ngoài" với connector, tool, tool phía máy chủ, máy chủ, mức rủi ro và bảng đối số sẽ gửi; không hiện "Đề xuất chuyển cho". Sau khi duyệt: "Trạng thái gọi tool" (đang gọi / xong / thất bại / chờ quyền / **chưa xác nhận kết quả** kèm cảnh báo platform không tự gọi lại), `call_id` + digest kết quả. Trang Kết nối: nhãn "Cho phép tool ghi", tier từng tool, effect dùng tool, dòng giới hạn đang áp. Dashboard: cột giới hạn, tier W/X màu đỏ. Thành viên → Template: effect tool hiện tool được gọi thay role nhận.
+
+### Fixture, mẫu và test
+
+- Fixture `tools/mcp_fixture/servicedesk_server.py`: `update_ticket_status(ticket_id, status)` (ghi trong bộ nhớ, ticket không có → `isError`, chống trùng theo `cai/idempotency_key`), `slow_update_ticket` (test timeout sau khi gửi); `FixtureServer.state` (nhật ký ghi, `reset()`).
+- `_sample_b`: tool `ticket_update_status` (W, `directory:servicedesk`), effect `update_ticket_status` (`kind: tool`) bind cho `kb-researcher`; danh mục local/test/E2E khai `allow_write: true` cho `servicedesk` (E2E thêm `max_output_chars: 20000`). Flow hiện có không đổi; vài assertion liệt kê effect/tool của `_sample_b` được cập nhật.
+- Test: `tests/unit/test_mcp_write_tools.py` (validator, serialize effect task, policy, gate ghi: không gọi trực tiếp, idempotency key, chặn trước khi gửi — args/quyền/`allow_write`/drift —, lỗi server, timeout sau khi gửi; giới hạn 20000 vs mặc định, trần; graph: duyệt → gọi một lần → agent làm tiếp, từ chối, revision, lỗi server, unconfirmed/drift, đề xuất sai/bị từ chối quyền), `tests/integration/test_mcp_write_effect.py` (PostgreSQL + HTTP + runner + fixture: luồng đầy đủ, receipt, audit, từ chối/hết hạn, revision, lỗi server, timeout sau khi gửi, crash giữa lúc gọi, drift, mất quyền), FE `ApprovalPanel.test.tsx`, `ConnectionsView.test.tsx`, `AdminView.test.tsx`, E2E `tests/e2e/mcp-write.spec.ts` (model scripted `mcp-write-sample-b.json`).
+
+### Giới hạn
+
+- Chưa có luồng đối soát cho effect `unconfirmed` (con người kiểm tra trên hệ thống đích); platform không tự thử lại.
+- Kết quả tool ghi chỉ lưu digest trong receipt; chạy lại sau khi đã `succeeded` không có lại nội dung kết quả (agent nhận ghi chú giới hạn).
+- Chống trùng phía server là tùy server (fixture có); cAI chỉ gửi `effect_key` trong `_meta`.
+- Không có OAuth theo người dùng, thông báo không cần duyệt (ngoài phạm vi Spec 022). Tool ghi của Google: §23 (Spec 023). Trang Kết nối không bật tool ghi (chỉ khai trong Template).
+- Hai worker cùng áp một effect tool (lease hết hạn khi lời gọi còn chạy) có thể khiến một bên đánh dấu `unconfirmed` trước khi bên kia ghi kết quả; bên có kết quả vẫn ghi kết quả thật vào effect.
+
+## 23. Tool ghi Google Workspace (Spec 023)
+
+[Spec 023](../specs/023-google-workspace-write-tools.md), xây trên §22. MCP server Google (`tools/mcp_google`) có ba tool ghi; Template dùng chúng như mọi tool W/X của Spec 022 (binding + effect `kind: tool`, con người duyệt đúng payload, platform gọi một lần, receipt). Không có migration, route hay node graph mới.
+
+### Server (`tools/mcp_google`)
+
+| Tool | Annotation | Ghi chú |
+| --- | --- | --- |
+| `sheets_append_values(spreadsheet_id, range, values)` | `readOnlyHint: false` | `values.append` `RAW` + `INSERT_ROWS`; ≤ 100 dòng, ≤ 1000 ô |
+| `sheets_update_values(spreadsheet_id, range, values)` | `readOnlyHint: false`, `destructiveHint: true` | Range có ô cụ thể hoặc ô neo (`bounded_range`), ≤ 200 ô; đọc range (`FORMULA`) ngay trước khi ghi → `previous_values` đủ kích thước + `restore_hint` |
+| `drive_create_file(name, folder_id, content, kind)` | `readOnlyHint: false` | Multipart `files.create`; `document` (text → Docs), `spreadsheet` (JSON → CSV → Sheets), `text`; `folder_id` rỗng = My Drive |
+
+- `values`/`content` của spreadsheet là chuỗi JSON mảng hai chiều (`parse_grid`: ô scalar/null, ≤ 1000 ký tự) vì `inputSchema` và payload effect chỉ nhận scalar; tham số tùy chọn không dùng được (sinh `default`).
+- `server.write()`: `Workspace.backend_for(org, write=True)` (OAuth/fake: `OrgAccounts.require_write` → `insufficient_scope` nếu tài khoản chưa cấp scope ghi) → `WriteLedger.run(org, cai/idempotency_key, sha256(tool+args), …)`: kết quả thành công nhớ theo (org, khóa) trong bộ nhớ (1000 mục, 24 giờ); cùng khóa → `replayed: true`, khác đối số → `idempotency_conflict`; lỗi không nhớ.
+- `GoogleApiBackend`: `append_values`, `update_values`, `values(formulas=True)`, `create_file`; `write_error` map 401 → `google_reauth_required`, 403 `ACCESS_TOKEN_SCOPE_INSUFFICIENT` → `insufficient_scope`, 403 khác → `permission_denied`, 404 khi có thư mục → `folder_not_accessible`, 404 → `not_found`, 400 → `invalid_argument`, 429/403 rate → `rate_limited`. Không trả nội dung lỗi của Google.
+- `FakeBackend`: bản sao trong bộ nhớ của `fixtures/drive.json` (`reset()`, `writes`, `write_count`); `access: reader` → `permission_denied`, thư mục `app_access: false` → `folder_not_accessible`.
+- Scope: OAuth `OAUTH_SCOPES` = `openid`, `email`, `drive.readonly`, `spreadsheets.readonly` (bắt buộc) + `WRITE_SCOPES` = `spreadsheets`, `drive.file` (tùy người dùng cho phép; `spreadsheets` thay được `spreadsheets.readonly` khi kiểm scope đọc). `exchange` trả thêm scope đã cấp; bản ghi token lưu `scopes`; bản ghi thiếu `scopes` (Spec 018) = chỉ đọc (`has_write_scopes`). Service account: `SERVICE_ACCOUNT_SCOPES` = `drive` + `spreadsheets` (phạm vi thực tế = những gì chia sẻ cho service account). Lý do chọn `drive.file` thay `drive` và giới hạn thư mục có sẵn: Spec 023 §3.
+- `GET /admin/oauth/status` thêm `write_access`; trang đồng ý giả liệt kê quyền ghi.
+
+### cAI
+
+- `integrations/mcp_account.AccountStatus.write_access` (tùy chọn, `None` nếu server không báo) → `ConnectorAccountView.write_access`.
+- `task_services/connectors._unbindable_reason`: server khai `readOnlyHint: false` → `write_tool` (sau `destructive_hint`); `UnbindableReason` thêm `write_tool`. Xem trước/bật của trang Kết nối không bao giờ bind tool ghi thành tool đọc.
+- Danh mục local/test/E2E: `google-workspace` `allow_write: true`.
+- FE `ConnectionsView.tsx`: `allow_write` + tài khoản `connected` + `write_access === false` → ghi chú "Tài khoản chưa cấp quyền ghi…" và nút **Kết nối lại để cấp quyền ghi** (mở luồng đăng nhập như Kết nối lại); lý do `write_tool` trong hộp thoại xem trước; câu mô tả luồng đăng nhập không còn "chỉ đọc".
+
+### Test
+
+`tests/unit/test_mcp_google_write.py` (fake qua MCP + egress guard: append/update/create, `previous_values` khôi phục, `RAW`, đối số sai/vượt trần, range không giới hạn, `permission_denied`, `folder_not_accessible`, idempotency theo org + conflict, kết nối chỉ đọc/bản ghi Spec 018 → `insufficient_scope` nhưng đọc được, kết nối lại; `WriteLedger` hết hạn/giới hạn; backend thật với HTTP giả: URL/method/body `RAW`, multipart `parents`, map lỗi; `exchange` giữ scope ghi tùy chọn), cập nhật `test_mcp_google.py` (6 tool, annotation; scope service account), `test_mcp_google_oauth.py` (scope URL, `write_access`), `tests/integration/test_google_write_effect.py` (PostgreSQL + HTTP + runner + fake: đề xuất → phiếu duyệt `google-workspace`/`sheets_append_values`/W → gọi một lần → receipt → agent nhận kết quả → gọi lại cùng effect_key `replayed`; kết nối chỉ đọc → effect `failed` `tool_error` (mã `insufficient_scope` trong thông điệp), không ghi, trang Kết nối `write_access: false`, đọc vẫn chạy), `test_connectors.py` (Google `allow_write`, xem trước có tool ghi không bind được, `write_access` trong account), `ConnectionsView.test.tsx` (nhắc kết nối lại để ghi, tool ghi bị khóa), E2E `connections.spec.ts` (tool ghi bị khóa trong hộp thoại xem trước).
+
+### Giới hạn
+
+- Chưa chạy với Google thật; hành vi `drive.file` với thư mục có sẵn suy từ tài liệu Google + báo lỗi cộng đồng, chưa kiểm.
+- Sổ khóa chống trùng trong bộ nhớ: mất khi server khởi động lại; nhiều process server không chia sẻ sổ.
+- Không có Picker nên `drive_create_file` ở chế độ OAuth chỉ tạo được ở My Drive hoặc thư mục app thấy được.
+- `previous_values` của `sheets_update_values` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
+- `_sample_b` không bind tool ghi Google; ví dụ nằm trong test tích hợp và hướng dẫn Template.

@@ -41,6 +41,11 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   for (const tool of ['drive_search', 'drive_read', 'sheets_read']) {
     await expect(dialog.getByRole('checkbox', { name: tool })).toBeChecked();
   }
+  // Spec 023: tool ghi của server không bật được thành tool gọi trực tiếp (chỉ dùng qua effect khai trong Template).
+  for (const tool of ['sheets_append_values', 'drive_create_file', 'sheets_update_values']) {
+    await expect(dialog.getByRole('checkbox', { name: tool })).toBeDisabled();
+  }
+  await expect(dialog).toContainText('tool ghi: chỉ dùng qua effect khai trong Template');
   await dialog.getByRole('button', { name: 'Xác nhận kết nối' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu Template version' })).toBeVisible();
   await expect(google).toContainText('Đã kết nối');

@@ -1,0 +1,29 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "WRITE-E2E",
+      "unless": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "update_ticket_status",
+          "recipient_ref": "tool:ticket_update_status",
+          "payload": {
+            "title": "Đóng ticket TCK-1002 (E2E)",
+            "summary": "Ticket Wi-Fi phòng họp đã xử lý xong; đổi trạng thái sang closed (dữ liệu tổng hợp).",
+            "fields": {"ticket_id": "TCK-1002", "status": "closed"}
+          }
+        }
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "WRITE-E2E",
+      "when": ["tool_results"],
+      "outcome": {"outcome_kind": "final", "summary": "Đã đổi trạng thái ticket TCK-1002 sang closed qua tool ghi (E2E)."}
+    }
+  ]
+}

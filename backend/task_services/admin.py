@@ -22,12 +22,13 @@ from sqlalchemy import Select, and_, func, or_, select
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext
-from integrations.mcp_client import McpCallError, allowed_origins
+from integrations.mcp_client import McpCallError, allowed_origins, directory_entry, entry_limits
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
 from persistence.audit import TOOL_CALL_EVENT
 from persistence.schema import audit_events, decisions, proposals, runs, template_current, template_versions, turn_requests
 from runtime_config import ConfigurationError, trace_url, trace_url_template, tracing_enabled
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, resolve_limit
+from task_services.connectors import tool_users
 from task_services.platform import NotFound, PlatformServices
 from template.connectors import McpParams
 from template.errors import TemplateNotConfigured
@@ -248,13 +249,19 @@ class AdminServices:
             result = probes[key]
             manifest = manifests.get(binding.tool_id)
             drift, reason = _drift(manifest, params, result)
+            try:
+                entry = directory_entry(params)
+            except McpCallError as error:
+                raise ConfigurationError(error.message) from None
             tools.append({
                 "tool_id": binding.tool_id, "connector": "mcp", "remote_tool": params.remote_tool,
                 "risk_tier": params.risk_tier, "server_ref": params.server_ref,
                 "server_origin": manifest.server_origin if manifest else None,
                 "input_schema_digest": manifest.input_schema_digest if manifest else None,
                 "drift": drift, "drift_reason": reason,
-                "bound_agents": sorted(agent.member_id for agent in template.agents if binding.tool_id in agent.tools),
+                "bound_agents": tool_users(template, binding.tool_id),
+                # Spec 022: trần ghi của mục danh mục và giới hạn đang áp (env chung nếu binding `env:`).
+                "allow_write": bool(entry and entry.allow_write), "limits": entry_limits(entry),
             })
 
         servers = []
@@ -411,8 +418,8 @@ def _drift(manifest, params: McpParams, result: ProbeResult) -> tuple[str, str |
     schema, annotations = live
     if not isinstance(schema, dict) or content_digest(schema) != manifest.input_schema_digest:
         return "drift", "schema_changed"
-    if destructive_hint(annotations):
-        return "drift", "destructive_hint"
+    if destructive_hint(annotations) and not params.writes:
+        return "drift", "destructive_hint"  # tool ghi (W/X, Spec 022) được phép khai destructiveHint
     return "in_sync", None
 
 

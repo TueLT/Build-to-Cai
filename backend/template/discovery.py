@@ -7,6 +7,9 @@ tool không tồn tại là lỗi validate có đường dẫn trường; không
 (tập con schema, `destructiveHint`) do `template.validate` kiểm cho mọi Template (kể cả đọc từ DB).
 
 Credential (`auth_ref`) chỉ dùng cho header HTTP của phiên discover, không vào manifest hay lỗi.
+
+Tool ghi (tier W/X, Spec 022 §1): binding phải trỏ `directory:<id>` của mục danh mục `allow_write: true`; không thì
+lỗi ở `tools[i].params.risk_tier` (trần của deployment, Template không vượt được) và không discover.
 """
 
 from typing import Any
@@ -15,7 +18,8 @@ from pydantic import ValidationError
 
 from domain.canonical import content_digest
 from integrations.mcp_client import (
-    McpCallError, McpSettings, check_egress, list_tools, resolve_server, tool_annotations,
+    McpCallError, McpSettings, check_egress, check_write_allowed, connector_settings, list_tools, resolve_server,
+    tool_annotations,
 )
 from template.connectors import McpParams
 from template.errors import Issue, field_path
@@ -26,9 +30,10 @@ from template.validate import TOOLS_FILE
 def discover_manifest(tool_id: str, params: McpParams, *, environment: str | None = None,
                       settings: McpSettings | None = None) -> ToolManifest:
     """Manifest của một binding; lỗi → `McpCallError` (field = tham số binding liên quan)."""
+    check_write_allowed(params)
     target = resolve_server(params, environment=environment)
     check_egress(target, environment=environment)
-    tools = list_tools(target, settings or McpSettings.from_env())
+    tools = list_tools(target, connector_settings(params, settings))
     remote = next((tool for tool in tools if tool.name == params.remote_tool), None)
     if remote is None:
         raise McpCallError("config_error", f"MCP server không có tool '{params.remote_tool}'", field="remote_tool")

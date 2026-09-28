@@ -203,7 +203,9 @@ function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUse
               {effect.requires_approval && <span className="badge amber">{t('members.template.requiresApproval')}</span>}
             </div>
             <p className="text-[var(--muted-foreground)]">{effect.description}</p>
-            <p>{t('members.template.recipientRole')}: <span className="mono">{effect.recipient_role}</span></p>
+            {effect.kind === 'tool'
+              ? <p>{t('members.template.effectTool')}: <span className="mono">{effect.tool_id}</span></p>
+              : <p>{t('members.template.recipientRole')}: <span className="mono">{effect.recipient_role}</span></p>}
           </li>
         )} />
       </div>

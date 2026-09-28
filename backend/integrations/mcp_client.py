@@ -11,7 +11,11 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
 - Host được resolve trước khi gọi; địa chỉ private, loopback, link-local (và reserved, multicast)
   bị chặn trừ local/test. Mọi HTTP request của phiên phải cùng origin đã bind (SDK chỉ theo redirect
   trong origin; transport ở đây chặn lần nữa).
-- Timeout tổng (`CAI_MCP_TIMEOUT_SECONDS`) và trần byte response (`CAI_MCP_MAX_RESPONSE_BYTES`).
+- Timeout tổng (`CAI_MCP_TIMEOUT_SECONDS`) và trần byte response (`CAI_MCP_MAX_RESPONSE_BYTES`); mục danh mục
+  khai được giới hạn riêng (Spec 022 §3, `connector_settings`).
+- Tool ghi (Spec 022): chỉ mục danh mục `allow_write: true` (`check_write_allowed`); lời gọi mang `effect_key`
+  làm idempotency key trong `_meta` của request `tools/call` (`IDEMPOTENCY_META_KEY`, SDK 2.2 hỗ trợ `meta`)
+  để server tự chống trùng nếu muốn. Lỗi sau khi đã gửi `tools/call` mang `dispatched = True`: kết quả không rõ.
 - Bearer token (`auth_ref`) đọc từ môi trường lúc gọi, chỉ nằm trong header HTTP; không vào lỗi,
   log hay kết quả.
 - Org của lời gọi đi trong header `X-Cai-Org-Id` (Spec 018 §2) khi caller biết org: server dùng chung cho nhiều org
@@ -59,6 +63,8 @@ MAX_LIST_PAGES = 20
 CLIENT_NAME = "cai-platform"
 # Header mang org của lời gọi (Spec 018 §2).
 ORG_HEADER = "X-Cai-Org-Id"
+# Khóa trong `_meta` của `tools/call` mang `effect_key` của effect tool ghi (Spec 022 §2).
+IDEMPOTENCY_META_KEY = "cai/idempotency_key"
 
 T = TypeVar("T")
 
@@ -74,6 +80,8 @@ class McpCallError(Exception):
         self.code = code
         self.message = message
         self.field = field
+        # True khi lỗi xảy ra sau khi request `tools/call` đã bắt đầu gửi (server có thể đã chạy tool).
+        self.dispatched = False
 
 
 @dataclass(frozen=True)
@@ -89,6 +97,59 @@ class McpSettings:
             max_response_bytes=positive_number(MAX_RESPONSE_BYTES_ENV, integer=True, default=DEFAULT_MAX_RESPONSE_BYTES),
             max_output_chars=positive_number(MAX_OUTPUT_CHARS_ENV, integer=True, default=DEFAULT_MAX_OUTPUT_CHARS),
         )
+
+
+def directory_entry(params: McpParams):
+    """Mục danh mục của binding `directory:<id>`; None với `env:NAME` hoặc mục không có."""
+    connector_id = params.directory_id
+    if connector_id is None:
+        return None
+    try:
+        return load_directory().get(connector_id)
+    except DirectoryError as error:
+        raise McpCallError("config_error", str(error)) from None
+
+
+def connector_settings(params: McpParams, base: McpSettings | None = None) -> McpSettings:
+    """Giới hạn áp cho binding (Spec 022 §3): giá trị riêng của mục danh mục, không khai thì `base` (env chung)."""
+    settings = base or McpSettings.from_env()
+    entry = directory_entry(params)
+    if entry is None:
+        return settings
+    return McpSettings(
+        timeout_seconds=entry.timeout_seconds or settings.timeout_seconds,
+        max_response_bytes=entry.max_response_bytes or settings.max_response_bytes,
+        max_output_chars=entry.max_output_chars or settings.max_output_chars,
+    )
+
+
+LIMIT_NAMES = ("max_output_chars", "max_response_bytes", "timeout_seconds")
+
+
+def entry_limits(entry) -> dict:
+    """Giới hạn đang áp cho một mục danh mục (Spec 022 §3) để hiển thị: giá trị + tên giới hạn khai riêng."""
+    base = McpSettings.from_env()
+    custom = [name for name in LIMIT_NAMES if entry is not None and getattr(entry, name) is not None]
+    return {name: (getattr(entry, name) if name in custom else getattr(base, name)) for name in LIMIT_NAMES} | {
+        "custom": custom}
+
+
+def check_write_allowed(params: McpParams) -> None:
+    """Trần ghi của deployment (Spec 022 §1): tool W/X chỉ trên mục danh mục `allow_write: true`."""
+    if not params.writes:
+        return
+    connector_id = params.directory_id
+    if connector_id is None:
+        raise McpCallError("not_allowed", f"tool tier {params.risk_tier} cần server_ref directory:<id> của mục danh "
+                                          "mục cho phép ghi (allow_write: true); env:NAME không ghi được",
+                           field="risk_tier")
+    entry = directory_entry(params)
+    if entry is None:
+        raise McpCallError("not_allowed", f"connector '{connector_id}' không có trong danh mục {DIRECTORY_FILE_ENV}")
+    if not entry.allow_write:
+        raise McpCallError("not_allowed", f"connector '{connector_id}' không cho ghi (allow_write: false trong "
+                                          f"danh mục); không bind/gọi được tool tier {params.risk_tier}",
+                           field="risk_tier")
 
 
 @dataclass(frozen=True)
@@ -340,15 +401,27 @@ def list_tools(target: McpTarget, settings: McpSettings) -> list[Tool]:
 
 
 def call_tool(target: McpTarget, settings: McpSettings, remote_tool: str, args: dict[str, Any], *,
-              verify: Callable[[list[Tool]], None] | None = None) -> CallToolResult:
-    """`initialize` [+ `tools/list` để `verify` kiểm drift] + `tools/call` trong cùng một phiên."""
+              verify: Callable[[list[Tool]], None] | None = None,
+              meta: dict[str, Any] | None = None) -> CallToolResult:
+    """`initialize` [+ `tools/list` để `verify` kiểm drift] + `tools/call` trong cùng một phiên.
+
+    `meta` đi trong `_meta` của request `tools/call`. Lỗi raise `McpCallError` có `dispatched = True` khi
+    `tools/call` đã bắt đầu gửi (timeout, mất kết nối, response quá trần… sau thời điểm đó: kết quả không rõ).
+    """
+    sent = [False]
 
     async def work(client: Client) -> CallToolResult:
         if verify is not None:
             verify(await _list_all(client))
-        return await client.call_tool(remote_tool, args, read_timeout_seconds=settings.timeout_seconds)
+        sent[0] = True
+        return await client.call_tool(remote_tool, args, read_timeout_seconds=settings.timeout_seconds,
+                                      meta=meta or None)
 
-    return run_sync(_with_client, target, settings, work)
+    try:
+        return run_sync(_with_client, target, settings, work)
+    except McpCallError as error:
+        error.dispatched = sent[0]
+        raise
 
 
 def tool_annotations(tool: Tool) -> dict[str, Any]:

@@ -440,6 +440,23 @@ export interface components {
       next_cursor?: string | null;
     };
     /**
+     * AdminConnectorLimitsView
+     * @description Giới hạn đang áp cho lời gọi tool (Spec 022 §3); `custom` = giới hạn do mục danh mục khai riêng.
+     */
+    AdminConnectorLimitsView: {
+      /**
+       * Custom
+       * @default []
+       */
+      custom?: ("max_output_chars" | "max_response_bytes" | "timeout_seconds")[];
+      /** Max Output Chars */
+      max_output_chars: number;
+      /** Max Response Bytes */
+      max_response_bytes: number;
+      /** Timeout Seconds */
+      timeout_seconds: number;
+    };
+    /**
      * AdminConnectorServerView
      * @description Một MCP server: `origin` đã resolve (không path, không credential); `server_ref` là tên biến env.
      */
@@ -468,6 +485,11 @@ export interface components {
     };
     /** AdminConnectorToolView */
     AdminConnectorToolView: {
+      /**
+       * Allow Write
+       * @default false
+       */
+      allow_write?: boolean;
       /** Bound Agents */
       bound_agents: string[];
       /**
@@ -484,13 +506,14 @@ export interface components {
       drift_reason?: ("not_pinned" | "origin_changed" | "tool_missing" | "schema_changed" | "destructive_hint") | null;
       /** Input Schema Digest */
       input_schema_digest?: string | null;
+      limits?: components["schemas"]["AdminConnectorLimitsView"] | null;
       /** Remote Tool */
       remote_tool: string;
       /**
        * Risk Tier
        * @enum {string}
        */
-      risk_tier: "R" | "RX";
+      risk_tier: "R" | "RX" | "W" | "X";
       /** Server Origin */
       server_origin?: string | null;
       /** Server Ref */
@@ -1021,6 +1044,7 @@ export interface components {
       source_refs: components["schemas"]["SourceRef"][];
       status: components["schemas"]["ProposalStatus"];
       step?: components["schemas"]["StepApprovalView"] | null;
+      tool_effect?: components["schemas"]["ToolEffectView"] | null;
       /** Version */
       version: number;
     };
@@ -1079,6 +1103,8 @@ export interface components {
        * @enum {string}
        */
       status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+      /** Write Access */
+      write_access?: boolean | null;
     };
     /** ConnectorDirectoryView */
     ConnectorDirectoryView: {
@@ -1086,6 +1112,24 @@ export interface components {
       items: components["schemas"]["ConnectorView"][];
       /** Template Version */
       template_version: number;
+    };
+    /**
+     * ConnectorLimitsView
+     * @description Giới hạn đang áp cho lời gọi tới connector (Spec 022 §3). `custom`: giới hạn do mục danh mục khai riêng;
+     * giới hạn khác lấy env chung (`CAI_MCP_MAX_OUTPUT_CHARS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_TIMEOUT_SECONDS`).
+     */
+    ConnectorLimitsView: {
+      /**
+       * Custom
+       * @default []
+       */
+      custom?: ("max_output_chars" | "max_response_bytes" | "timeout_seconds")[];
+      /** Max Output Chars */
+      max_output_chars: number;
+      /** Max Response Bytes */
+      max_response_bytes: number;
+      /** Timeout Seconds */
+      timeout_seconds: number;
     };
     /** ConnectorPreviewTool */
     ConnectorPreviewTool: {
@@ -1096,7 +1140,7 @@ export interface components {
       /** Read Only Hint */
       read_only_hint?: boolean | null;
       /** Reason */
-      reason?: ("destructive_hint" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
+      reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
       /** Remote Tool */
       remote_tool: string;
       /** Tool Id */
@@ -1131,6 +1175,11 @@ export interface components {
       connector_id: string;
       /** Enabled */
       enabled: boolean;
+      /**
+       * Removed Effects
+       * @default []
+       */
+      removed_effects?: string[];
       /** Removed From Agents */
       removed_from_agents: string[];
       /** Template Version */
@@ -1142,8 +1191,15 @@ export interface components {
     ConnectorToolView: {
       /** Bound Agents */
       bound_agents: string[];
+      /**
+       * Bound Effects
+       * @default []
+       */
+      bound_effects?: string[];
       /** Remote Tool */
       remote_tool?: string | null;
+      /** Risk Tier */
+      risk_tier?: ("R" | "RX" | "W" | "X") | null;
       /** Tool Id */
       tool_id: string;
     };
@@ -1153,6 +1209,11 @@ export interface components {
      */
     ConnectorView: {
       account?: components["schemas"]["ConnectorAccountView"] | null;
+      /**
+       * Allow Write
+       * @default false
+       */
+      allow_write?: boolean;
       /** Checked At */
       checked_at?: string | null;
       /** Connector Id */
@@ -1165,6 +1226,7 @@ export interface components {
       error_code?: string | null;
       /** Latency Ms */
       latency_ms?: number | null;
+      limits?: components["schemas"]["ConnectorLimitsView"] | null;
       /** Name */
       name: string;
       /** Origin */
@@ -1594,9 +1656,13 @@ export interface components {
      * @description Spec 004 §3, Spec 003 §5, ADR 004 D03; đổi tên từ HandoffStatus (Spec 009 §10), giá trị giữ nguyên.
      * @enum {string}
      */
-    EffectStatus: "pending" | "waiting_access" | "succeeded" | "failed";
+    EffectStatus: "pending" | "waiting_access" | "succeeded" | "failed" | "executing" | "unconfirmed";
     /** EffectView */
     EffectView: {
+      /** Call Id */
+      call_id?: string | null;
+      /** Committed At */
+      committed_at?: string | null;
       /** Effect Id */
       effect_id: string;
       /** Effect Type */
@@ -1609,9 +1675,15 @@ export interface components {
       reason?: string | null;
       /** Receipt Ref */
       receipt_ref?: string | null;
+      /** Result Digest */
+      result_digest?: string | null;
+      /** Result Status */
+      result_status?: string | null;
       status: components["schemas"]["EffectStatus"];
       /** Task Ref */
       task_ref?: string | null;
+      /** Tool Ref */
+      tool_ref?: string | null;
       /** Version */
       version: number;
     };
@@ -2234,10 +2306,18 @@ export interface components {
       description: string;
       /** Effect Type */
       effect_type: string;
+      /**
+       * Kind
+       * @default task
+       * @enum {string}
+       */
+      kind?: "task" | "tool";
       /** Recipient Role */
-      recipient_role: string;
+      recipient_role?: string | null;
       /** Requires Approval */
       requires_approval: boolean;
+      /** Tool Id */
+      tool_id?: string | null;
     };
     /** TemplateRoleView */
     TemplateRoleView: {
@@ -2300,6 +2380,37 @@ export interface components {
        * @enum {string}
        */
       risk_tier: "R" | "RX" | "W" | "X";
+      /** Tool Id */
+      tool_id: string;
+    };
+    /**
+     * ToolEffectView
+     * @description Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
+     *
+     * Không có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là
+     * `canonical_payload.fields` (đã validate theo `input_schema`).
+     */
+    ToolEffectView: {
+      /**
+       * Connector
+       * @constant
+       */
+      connector: "mcp";
+      /** Connector Id */
+      connector_id?: string | null;
+      /** Input Schema */
+      input_schema: {
+        [key: string]: unknown;
+      };
+      /** Remote Tool */
+      remote_tool: string;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "W" | "X";
+      /** Server Origin */
+      server_origin: string;
       /** Tool Id */
       tool_id: string;
     };

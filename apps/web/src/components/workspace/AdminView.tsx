@@ -373,11 +373,11 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
       <section className="space-y-2" aria-label={t('admin.connectors.tools')}>
         <h3 className="text-sm font-semibold">{t('admin.connectors.tools')}</h3>
         {tools.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noTools')}</p> : (
-          <Table label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents')]}>
+          <Table label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents'), c('limits')]}>
             {tools.map((tool) => (
               <Row key={tool.tool_id}>
                 <td className={TD}><Mono value={tool.tool_id} /></td>
-                <td className={TD}><span className="badge">{tool.risk_tier}</span></td>
+                <td className={TD}><span className={`badge ${tool.risk_tier === 'W' || tool.risk_tier === 'X' ? 'red' : ''}`}>{tool.risk_tier}</span></td>
                 <td className={TD}><Mono value={tool.remote_tool} /></td>
                 <td className={TD} title={tool.input_schema_digest ?? undefined}><Mono value={tool.input_schema_digest ? tool.input_schema_digest.slice(0, 16) : null} /></td>
                 <td className={TD}>
@@ -385,6 +385,13 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
                   {tool.drift_reason && <span className="block text-[10px] text-[var(--muted-foreground)]">{t(`admin.connectors.driftReason.${tool.drift_reason}`)}</span>}
                 </td>
                 <td className={TD}><span className="flex flex-wrap gap-1">{tool.bound_agents.map((agent) => <span key={agent} className="badge mono">{agent}</span>)}</span></td>
+                <td className={TD}>
+                  {tool.limits ? (
+                    <span className="mono text-[10px]" title={(tool.limits.custom ?? []).join(', ') || undefined}>
+                      {tool.limits.max_output_chars} · {tool.limits.max_response_bytes} B · {tool.limits.timeout_seconds}s
+                    </span>
+                  ) : <Mono value={null} />}
+                </td>
               </Row>
             ))}
           </Table>

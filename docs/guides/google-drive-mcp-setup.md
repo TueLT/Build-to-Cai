@@ -1,6 +1,6 @@
-# Hướng dẫn — kết nối Google Drive/Sheets cho agent qua MCP server Google (Spec 016, Spec 018)
+# Hướng dẫn — kết nối Google Drive/Sheets cho agent qua MCP server Google (Spec 016, Spec 018, Spec 023)
 
-> **CHƯA CHẠY THỬ VỚI GOOGLE THẬT.** Test tự động chỉ chạy chế độ fake (dữ liệu tổng hợp, OAuth giả). Các bước dưới đây suy ra từ tài liệu chính thức của Google (OAuth 2.0 cho web server app, Google Auth Platform, Drive API v3, Sheets API v4), chưa được kiểm trên một project thật. Tên menu của Google Cloud Console thay đổi theo thời gian. Người chạy đầu tiên sửa lại chỗ khác biệt và ghi kết quả thử thủ công theo acceptance 10 của [Spec 018](../specs/018-google-connector-org-oauth.md) (OAuth) hoặc [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (service account).
+> **CHƯA CHẠY THỬ VỚI GOOGLE THẬT.** Test tự động chỉ chạy chế độ fake (dữ liệu tổng hợp, OAuth giả). Các bước dưới đây suy ra từ tài liệu chính thức của Google (OAuth 2.0 cho web server app, Google Auth Platform, Drive API v3, Sheets API v4), chưa được kiểm trên một project thật. Tên menu của Google Cloud Console thay đổi theo thời gian. Người chạy đầu tiên sửa lại chỗ khác biệt và ghi kết quả thử thủ công theo acceptance 10 của [Spec 018](../specs/018-google-connector-org-oauth.md) (OAuth) hoặc [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (service account). Tool ghi ([Spec 023](../specs/023-google-workspace-write-tools.md)) cũng chỉ được kiểm với fake và HTTP giả.
 
 Ngữ cảnh: [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md), [Spec 018](../specs/018-google-connector-org-oauth.md), [platform core §18](../implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). Khác với [runbook Google cho corpus](google-workspace-setup.md) (refresh token của tài khoản ingestion trong `.env` của cAI, ingest vào corpus `indexed`): ở đây agent đọc Drive/Sheets **lúc chạy** qua MCP server `tools/mcp_google`, bằng **một tài khoản Google cho cả org**, và token nằm phía MCP server, không ở cAI.
 
@@ -15,7 +15,7 @@ Hai cách xác thực với Google:
 
 - **Một tài khoản Google cho cả org.** Agent thấy mọi thứ tài khoản đó thấy, và mọi người dùng được agent có tool Google cũng thấy như vậy. ACL Drive không được kiểm theo từng người; quyền cAI (ai chạy được agent nào, agent nào được gắn tool nào) là cổng duy nhất.
 - **Dùng tài khoản Google riêng cho agent** (Q3), ví dụ một tài khoản Gmail mới chỉ để chạy agent. Không kết nối tài khoản cá nhân. Chỉ share cho tài khoản đó các folder/sheet **dành cho agent**, tách theo audience. Trong thử nghiệm chỉ dùng tài liệu **tổng hợp**.
-- Chỉ đọc: scope `drive.readonly`, `spreadsheets.readonly` (kèm `openid`, `email` để hiện email đã kết nối); server không có tool ghi.
+- Scope (OAuth): đọc `drive.readonly`, `spreadsheets.readonly` (bắt buộc, kèm `openid`, `email` để hiện email đã kết nối); ghi `spreadsheets` (sửa Sheets mà tài khoản có quyền Editor) và `drive.file` (tạo file mới; chỉ thấy file/thư mục do app tạo hoặc được mở bằng app) — Spec 023. Tool ghi chỉ chạy qua effect đã được con người duyệt (xem [Tool ghi](#tool-ghi-spec-023)).
 - Secret nằm **phía MCP server**: OAuth client secret, khóa mã hóa file token, refresh token (trong file mã hóa `.local/mcp_google/tokens.enc`, gitignored), hoặc key service account. Không commit, không gửi qua chat, không đặt vào `.env` của cAI. cAI chỉ biết trạng thái và email.
 - **App ở chế độ Testing** (Q4): refresh token **hết hạn sau 7 ngày** và chỉ tài khoản có trong danh sách test user đăng nhập được. Hết hạn → tool trả `google_reauth_required`, run không chết, trang Kết nối hiện **Cần kết nối lại**; admin bấm **Kết nối lại**.
 
@@ -34,7 +34,7 @@ Trong **Google Auth Platform** (tên cũ: *OAuth consent screen*):
 1. **Branding**: tên app (ví dụ `cAI agent (demo)`), email hỗ trợ, email liên hệ developer. Không cần logo hay domain khi ở Testing.
 2. **Audience**: User type **External**; Publishing status để **Testing** (không bấm *Publish app*).
 3. **Audience → Test users → Add users**: thêm email **tài khoản Google của agent**. Chỉ test user mới đăng nhập được.
-4. **Data Access → Add or remove scopes**: thêm `openid`, `.../auth/userinfo.email`, `.../auth/drive.readonly`, `.../auth/spreadsheets.readonly`. `drive.readonly` là scope hạn chế: ở Testing với test user thì không cần Google xác minh app, nhưng màn đăng nhập sẽ báo *Google hasn't verified this app* — bấm **Continue** (tiếp tục) là bình thường cho app thử nghiệm.
+4. **Data Access → Add or remove scopes**: thêm `openid`, `.../auth/userinfo.email`, `.../auth/drive.readonly`, `.../auth/spreadsheets.readonly`, và cho tool ghi (Spec 023) `.../auth/spreadsheets`, `.../auth/drive.file`. Theo bảng scope của Google: `drive.readonly` là scope *restricted*, `spreadsheets`/`spreadsheets.readonly` là *sensitive*, `drive.file` là *non-sensitive*. Ở Testing với test user thì không cần Google xác minh app, nhưng màn đăng nhập sẽ báo *Google hasn't verified this app* — bấm **Continue** (tiếp tục) là bình thường cho app thử nghiệm.
 
 ### A3. OAuth client (Web application)
 
@@ -88,10 +88,10 @@ npm run dev:all        # hoặc chạy cả platform; tự chạy mcp:google khi
 ### A5. Kết nối trên trang Kết nối
 
 1. Đăng nhập cAI bằng người có `connector.manage` (Template mẫu: `org-admin`, ví dụ `user-b-admin`) → **Kết nối** → thẻ **Google Drive và Sheets** hiện *Chưa kết nối tài khoản*.
-2. **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập**. Trình duyệt sang màn đăng nhập Google: chọn **tài khoản agent** (test user) → *Continue* qua cảnh báo app chưa xác minh → tick đủ các quyền (Drive, Sheets chỉ đọc) → **Allow**. Bỏ tick quyền Drive/Sheets thì server từ chối lưu (`insufficient_scope`).
+2. **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập**. Trình duyệt sang màn đăng nhập Google: chọn **tài khoản agent** (test user) → *Continue* qua cảnh báo app chưa xác minh → tick đủ các quyền (xem Drive, xem/sửa Sheets, tạo file Drive) → **Allow**. Bỏ tick quyền **đọc** Drive/Sheets thì server từ chối lưu (`insufficient_scope`); bỏ tick quyền **ghi** thì vẫn kết nối (đọc được) nhưng tool ghi bị từ chối và thẻ báo cần kết nối lại để cấp quyền ghi.
 3. Google chuyển về callback của server; server lưu refresh token (mã hóa) cho org rồi đưa trình duyệt về trang Kết nối: thông báo *Đã kết nối tài khoản*, thẻ hiện *Đã kết nối với <email>*, hộp thoại chọn tool mở sẵn → **Xác nhận kết nối**. Template có version mới chứa binding; audit `connector.enabled` và `connector.account_linked` (email, không token).
 4. Người giám sát agent mở **Tác tử** → chọn agent → tick `drive_search` / `drive_read` / `sheets_read` → **Lưu và áp dụng**.
-5. Share folder/sheet dành cho agent cho **email tài khoản agent** (quyền Viewer), hoặc tạo tài liệu tổng hợp bằng chính tài khoản đó.
+5. Share folder/sheet dành cho agent cho **email tài khoản agent** (quyền Viewer; **Editor** cho sheet mà tool ghi được sửa), hoặc tạo tài liệu tổng hợp bằng chính tài khoản đó.
 
 Ngắt: **Kết nối** → **Ngắt kết nối** → xác nhận. Version mới gỡ binding và tool khỏi mọi agent; server thu hồi token với Google và xóa token của org. Server không truy cập được lúc ngắt: binding vẫn được gỡ, trang báo chưa thu hồi được tài khoản — bấm **Ngắt kết nối** lần nữa khi server chạy lại.
 
@@ -101,7 +101,7 @@ Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.googl
 
 1. Bật API như A1.
 2. **IAM & Admin → Service Accounts → Create service account** (ví dụ `cai-agent-reader`), không cần role IAM. **Keys → Add key → JSON**; chuyển file key ra **ngoài repo**, giới hạn quyền đọc. Tổ chức chặn tạo key (`iam.disableServiceAccountKeyCreation`) thì dùng cách A.
-3. Share folder/sheet dành cho agent cho email service account (Viewer).
+3. Share folder/sheet dành cho agent cho email service account (Viewer; **Editor** cho sheet/thư mục mà tool ghi được sửa hoặc tạo file vào). Token service account xin scope `drive` + `spreadsheets` (Spec 023): service account chỉ thấy những gì được share cho nó, nên phạm vi ghi thực tế = những gì share quyền Editor.
 4. Env của server: `CAI_GOOGLE_SA_KEY_FILE=<đường dẫn key>` (chỉ đặt biến này mà không đặt `CAI_GOOGLE_MCP_AUTH` thì server tự chọn service account, như Spec 016; hoặc `CAI_GOOGLE_MCP_AUTH=service_account`) và `CAI_GOOGLE_MCP_SHARED_TOKEN`. Server in email service account khi khởi động.
 5. Trang Kết nối hiện *Đã kết nối với <email service account>* ngay (không có bước đăng nhập); **Kết nối** mở thẳng hộp thoại chọn tool. Ngắt kết nối chỉ gỡ binding (không có token để thu hồi).
 
@@ -111,7 +111,21 @@ Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.googl
 
 ## Tool
 
-Chỉ đọc: `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets_read(spreadsheet_id, range)`. Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`), cắt ở 6000 ký tự / 500 ô / 25 file và báo `truncated: true`.
+Đọc: `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets_read(spreadsheet_id, range)`. Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`), cắt ở 6000 ký tự / 500 ô / 25 file và báo `truncated: true`. Trang Kết nối chỉ bật được ba tool đọc này.
+
+## Tool ghi (Spec 023)
+
+| Tool | Tier nên bind | Làm gì | Trần |
+| --- | --- | --- | --- |
+| `sheets_append_values(spreadsheet_id, range, values)` | `W` | Thêm dòng vào cuối bảng | 100 dòng, 1000 ô |
+| `sheets_update_values(spreadsheet_id, range, values)` | `X` (server khai `destructiveHint`) | Ghi đè ô trong range có ô cụ thể (`Sheet1!B2:D5` hoặc ô neo `Sheet1!B2`); kết quả có `previous_values` (giá trị/công thức cũ của cả range) để khôi phục | 200 ô |
+| `drive_create_file(name, folder_id, content, kind)` | `W` | Tạo Google Docs (`document`, content là text), Google Sheets (`spreadsheet`, content là JSON mảng hai chiều) hoặc file text (`text`); `folder_id` rỗng = My Drive | 20000 ký tự |
+
+- `values` là **chuỗi JSON** mảng hai chiều, ví dụ `[["TCK-1002", "dong_ticket"]]` (cAI chỉ nhận đối số scalar); ô là string/number/boolean/null, tối đa 1000 ký tự. Giá trị ghi `RAW`: chuỗi bắt đầu bằng `=` không thành công thức.
+- **Không bật trên trang Kết nối.** Template khai binding tier `W`/`X` + effect `kind: tool` ([hướng dẫn Template](template-guide.md)); danh mục phải `allow_write: true` (local đã bật). Agent đề xuất, con người duyệt đúng payload, platform gọi đúng một lần và lưu receipt (Spec 022).
+- **Chống trùng:** server nhớ `cai/idempotency_key` (effect_key) trong `_meta` theo org: cùng khóa + cùng đối số → trả lại kết quả cũ (`replayed: true`), cùng khóa khác đối số → `idempotency_conflict`. Sổ khóa trong bộ nhớ (24 giờ, 1000 mục), mất khi server khởi động lại.
+- **Org kết nối trước Spec 023** (chỉ scope đọc): đọc vẫn chạy; tool ghi trả `insufficient_scope`; thẻ Google trên trang Kết nối báo *Tài khoản chưa cấp quyền ghi* với nút **Kết nối lại để cấp quyền ghi** (binding giữ nguyên).
+- **`drive.file` và thư mục có sẵn:** theo tài liệu Google, `drive.file` chỉ cho truy cập file app tạo hoặc người dùng mở/chia sẻ với app qua Google Picker (cAI không có Picker). Thư mục người dùng tạo sẵn ngoài app vì vậy không dùng được làm `folder_id` ở chế độ OAuth (Google trả 404 → `folder_not_accessible`); để trống `folder_id` (My Drive) rồi di chuyển thủ công, hoặc dùng service account (share thư mục quyền Editor). Scope `drive` (đầy đủ, *restricted*) sẽ gỡ giới hạn này nhưng cho agent sửa/xóa mọi file của tài khoản — không chọn. Lý do chi tiết: [Spec 023](../specs/023-google-workspace-write-tools.md).
 
 ## Kiểm tra nhanh khi lỗi
 
@@ -130,3 +144,7 @@ Chỉ đọc: `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets
 | Tool trả `not_found` | File chưa được share cho tài khoản agent / service account, hoặc `file_id` sai |
 | Server không khởi động: "không giải mã được tokens.enc" | `CAI_GOOGLE_MCP_STORE_KEY` đổi so với lúc ghi file; khôi phục khóa cũ, hoặc xóa file token rồi kết nối lại |
 | Tool trả `unsupported_file_type` | File không phải Docs/Sheets/text |
+| Tool ghi trả `insufficient_scope`, thẻ báo chưa cấp quyền ghi | Org kết nối trước Spec 023 hoặc đã bỏ tick quyền ghi: **Kết nối lại để cấp quyền ghi**, tick đủ quyền |
+| Tool ghi trả `permission_denied` | Tài khoản agent / service account chỉ có quyền Viewer trên file: share quyền **Editor** |
+| `drive_create_file` trả `folder_not_accessible` | Thư mục không do app tạo (giới hạn `drive.file`) hoặc sai `folder_id`: để trống `folder_id`, hoặc dùng service account |
+| Tool ghi trả `idempotency_conflict` | Cùng effect_key đã dùng cho đối số khác (không nên xảy ra với cAI); kiểm effect trên phiếu duyệt |

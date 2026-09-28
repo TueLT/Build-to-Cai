@@ -18,7 +18,19 @@ connectors:
     auth_ref: env:MCP_GOOGLE_TOKEN        # tùy chọn: bearer token, giá trị đọc từ env lúc gọi
     risk_tier: RX                         # tier ghi vào binding khi bật (R | RX, mặc định RX)
     org_oauth: true                       # tùy chọn (Spec 018): server có luồng kết nối tài khoản theo org
+    allow_write: false                    # tùy chọn (Spec 022): cho Template bind tool ghi W/X (mặc định false)
+    max_output_chars: 20000               # tùy chọn (Spec 022 §3): giới hạn riêng của connector
+    max_response_bytes: 2000000           #   (không khai = env chung CAI_MCP_MAX_OUTPUT_CHARS,
+    timeout_seconds: 30                   #   CAI_MCP_MAX_RESPONSE_BYTES, CAI_MCP_TIMEOUT_SECONDS)
 ```
+
+`allow_write` (Spec 022 §1) là trần của deployment: mục không khai `allow_write: true` thì seed/validate Template
+bind tool tier W/X trỏ tới mục đó bị từ chối, và gate lúc gọi cũng từ chối (fail closed) nếu mục bị đổi về `false`.
+Binding `server_ref: env:NAME` không có mục danh mục nên không bao giờ ghi được.
+
+Giới hạn theo connector (Spec 022 §3) không được vượt trần cứng của platform: `CAI_MCP_MAX_OUTPUT_CHARS_CEILING`,
+`CAI_MCP_MAX_RESPONSE_BYTES_CEILING`, `CAI_MCP_TIMEOUT_SECONDS_CEILING` (số dương, validate như ADR 007); vượt trần
+→ lỗi lúc load danh mục.
 
 `org_oauth: true` (Spec 018) khai server hỗ trợ kết nối tài khoản của org qua OAuth, theo giao thức quản trị
 `integrations.mcp_account` (`/admin/oauth/start|status|disconnect` cùng origin với `url`, bearer `auth_ref` + header
@@ -38,9 +50,18 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
+from runtime_config import ConfigurationError, positive_number
 from template.connectors import CONNECTOR_ID_PATTERN, ENV_REF_PATTERN
 
 DIRECTORY_FILE_ENV = "CAI_MCP_DIRECTORY_FILE"
+# Trần cứng của platform cho giới hạn theo connector (Spec 022 §3). Đề xuất, chưa chốt: giá trị khởi điểm
+# (xem .env.example).
+OUTPUT_CHARS_CEILING_ENV = "CAI_MCP_MAX_OUTPUT_CHARS_CEILING"
+RESPONSE_BYTES_CEILING_ENV = "CAI_MCP_MAX_RESPONSE_BYTES_CEILING"
+TIMEOUT_CEILING_ENV = "CAI_MCP_TIMEOUT_SECONDS_CEILING"
+DEFAULT_OUTPUT_CHARS_CEILING = "50000"
+DEFAULT_RESPONSE_BYTES_CEILING = "5000000"
+DEFAULT_TIMEOUT_CEILING = "120"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Trần số mục: danh mục do người vận hành viết tay, không phải dữ liệu người dùng.
 MAX_ENTRIES = 50
@@ -60,6 +81,12 @@ class DirectoryEntry(BaseModel):
     auth_ref: Annotated[str, StringConstraints(pattern=ENV_REF_PATTERN)] | None = None
     risk_tier: Literal["R", "RX"] = "RX"
     org_oauth: bool = False
+    # Spec 022: trần ghi của deployment; Template không vượt được.
+    allow_write: bool = False
+    # Spec 022 §3: giới hạn riêng; None = env chung. Trần kiểm ở `parse_directory`.
+    max_output_chars: int | None = Field(default=None, gt=0)
+    max_response_bytes: int | None = Field(default=None, gt=0)
+    timeout_seconds: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _oauth_needs_auth(self) -> "DirectoryEntry":
@@ -107,7 +134,7 @@ class McpDirectory(BaseModel):
 
 
 EMPTY = McpDirectory()
-_cache: dict[tuple[str, int, int], McpDirectory] = {}
+_cache: dict[tuple, McpDirectory] = {}
 _lock = threading.Lock()
 
 
@@ -119,6 +146,34 @@ def directory_path() -> Path | None:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+def limit_ceilings() -> dict[str, float]:
+    """Trần cứng của platform cho `max_output_chars`, `max_response_bytes`, `timeout_seconds` (Spec 022 §3)."""
+    try:
+        return {
+            "max_output_chars": positive_number(OUTPUT_CHARS_CEILING_ENV, integer=True,
+                                                default=DEFAULT_OUTPUT_CHARS_CEILING),
+            "max_response_bytes": positive_number(RESPONSE_BYTES_CEILING_ENV, integer=True,
+                                                  default=DEFAULT_RESPONSE_BYTES_CEILING),
+            "timeout_seconds": positive_number(TIMEOUT_CEILING_ENV, default=DEFAULT_TIMEOUT_CEILING),
+        }
+    except ConfigurationError as error:
+        raise DirectoryError(str(error)) from None
+
+
+CEILING_ENVS = {"max_output_chars": OUTPUT_CHARS_CEILING_ENV, "max_response_bytes": RESPONSE_BYTES_CEILING_ENV,
+                "timeout_seconds": TIMEOUT_CEILING_ENV}
+
+
+def _ceiling_problems(directory: McpDirectory, ceilings: dict[str, float]) -> list[str]:
+    problems = []
+    for index, entry in enumerate(directory.connectors):
+        for name, ceiling in ceilings.items():
+            value = getattr(entry, name)
+            if value is not None and value > ceiling:
+                problems.append(f"connectors.{index}.{name}: {value} vượt trần {CEILING_ENVS[name]}={ceiling:g}")
+    return problems
+
+
 def parse_directory(text: str, *, label: str = "danh mục MCP") -> McpDirectory:
     try:
         data = yaml.safe_load(text)
@@ -127,10 +182,14 @@ def parse_directory(text: str, *, label: str = "danh mục MCP") -> McpDirectory
     if data is None:
         return EMPTY
     try:
-        return McpDirectory.model_validate(data)
+        directory = McpDirectory.model_validate(data)
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors())
         raise DirectoryError(f"{label} không hợp lệ: {problems}") from None
+    problems = _ceiling_problems(directory, limit_ceilings())
+    if problems:
+        raise DirectoryError(f"{label} không hợp lệ: {'; '.join(problems)}")
+    return directory
 
 
 def load_directory() -> McpDirectory:
@@ -142,7 +201,8 @@ def load_directory() -> McpDirectory:
         stat = path.stat()
     except OSError:
         raise DirectoryError(f"không đọc được file {DIRECTORY_FILE_ENV} ({path.name})") from None
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    # Trần nằm trong khóa cache: đổi env trần thì kiểm lại danh mục.
+    key = (str(path), stat.st_mtime_ns, stat.st_size, tuple(sorted(limit_ceilings().items())))
     with _lock:
         cached = _cache.get(key)
     if cached is not None:

@@ -307,22 +307,32 @@ TASK_CONTENT_FIELDS = ("title", "summary")
 
 
 class Effect(_Model):
-    """Effect 'gửi task/notification tới role'.
+    """Effect của Template (Spec 009 §5, Spec 022 §2).
 
-    `payload_schema` là JSON Schema (tập con, xem `domain.payload_schema`) của nội dung task
-    `{title, summary, **fields}`. `requires_approval` giữ cho tương thích về sau; hiện validate
-    từ chối `false` (ADR 009: phê duyệt trước mọi effect).
+    - `kind: task` (mặc định): "gửi task/notification tới role". `payload_schema` là JSON Schema (tập con,
+      xem `domain.payload_schema`) của nội dung task `{title, summary, **fields}`; bắt buộc `recipient_role`.
+    - `kind: tool`: gọi một tool MCP ghi (tier W/X) đúng một lần sau khi con người duyệt. `tool` là `tool_id`
+      trong `tools.yaml`; schema đối số lấy từ `input_schema` của manifest đã pin (không khai tay), nên
+      `recipient_role`/`payload_schema` không được khai.
+
+    `requires_approval` giữ cho tương thích về sau; hiện validate từ chối `false` (ADR 009: phê duyệt
+    trước mọi effect). Field của `kind: tool` không được ghi khi là effect task, nên Template cũ giữ nguyên
+    nội dung/digest.
     """
 
     effect_type: EffectType
-    recipient_role: Slug
+    kind: Literal["task", "tool"] = "task"
+    tool: ToolId | None = None
+    recipient_role: Slug | None = None
     requires_approval: bool
     description: str = ""
-    payload_schema: dict[str, Any]
+    payload_schema: dict[str, Any] | None = None
 
     @field_validator("payload_schema")
     @classmethod
-    def _object_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
+    def _object_schema(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return value
         issues = schema_issues(value)
         properties = value.get("properties", {}) if isinstance(value, dict) else {}
         required = value.get("required", []) if isinstance(value, dict) else []
@@ -332,6 +342,33 @@ class Effect(_Model):
                 issues.append(f"phải khai '{name}' kiểu string và nằm trong required (nội dung task)")
         if issues:
             raise ValueError("payload_schema: " + "; ".join(issues))
+        return value
+
+    @model_validator(mode="after")
+    def _fields_by_kind(self) -> "Effect":
+        if self.kind == "task":
+            if self.tool is not None:
+                raise ValueError("tool chỉ dùng với kind: tool")
+            if self.recipient_role is None or self.payload_schema is None:
+                raise ValueError("effect kind: task cần recipient_role và payload_schema")
+        else:
+            if self.tool is None:
+                raise ValueError("effect kind: tool cần tool (tool_id trong tools.yaml, tier W hoặc X)")
+            if self.recipient_role is not None or self.payload_schema is not None:
+                raise ValueError("effect kind: tool không khai recipient_role/payload_schema "
+                                 "(schema lấy từ input_schema của manifest đã pin)")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        # Effect task giữ đúng hình dạng cũ (nội dung/digest Template không đổi); effect tool không có field task.
+        if self.kind == "task":
+            value.pop("kind", None)
+            value.pop("tool", None)
+        else:
+            value.pop("recipient_role", None)
+            value.pop("payload_schema", None)
         return value
 
 

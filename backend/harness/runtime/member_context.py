@@ -63,8 +63,11 @@ class MemberContextModel:
                         recipient_role=spec.recipient_role, payload_schema=spec.payload_schema,
                         candidates=[_card(cards[c.principal_id], ["effect_candidate"])
                                     for c in view.candidates.get(spec.effect_type, ()) if c.principal_id in cards],
+                        kind=spec.kind, tool_id=spec.tool_id, risk_tier=spec.risk_tier,
                     )
                     for spec in view.effects.values()
+                    # Effect tool requester không còn quyền dùng: model không thấy (Spec 022).
+                    if spec.effect_type not in view.denied
                 ]
         members = [
             _card(entry, relations[entry.principal_id] + (["task_candidate"] if principal_id in task_cards else []))

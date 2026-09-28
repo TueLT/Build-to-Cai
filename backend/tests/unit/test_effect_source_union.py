@@ -34,7 +34,8 @@ def test_nested_citation_current_source_access_stops_effect(monkeypatch, kind, d
     monkeypatch.setattr('persistence.effect_gates.AuditedAuthorizer', lambda *args: SimpleNamespace(authorize=authorize))
     monkeypatch.setattr('persistence.effect_gates.PolicyEvaluator', lambda *args: None)
     gate = PolicyEffectGates(None, resolver=resolver, policies=SimpleNamespace(current_policy=lambda _: None),
-        approvals=SimpleNamespace(get_proposal=lambda *args: proposal, load_approved_payload=lambda *args: payload.model_dump(mode='json')))
+        approvals=SimpleNamespace(get_proposal=lambda *args: proposal, load_approved_payload=lambda *args: payload.model_dump(mode='json')),
+        effect_definition=lambda *args: None)  # effect task (không pin Template trong test thuần)
     request = EffectRequest(effect_key='effect', effect_type='assign_task', proposal_id='p', proposal_revision=1, run_id='run', recipient_ref='hr', source_task_id=None, payload=payload)
     verdict = gate(None, EffectContext('org', 'ops', request))
     assert not verdict.passed and verdict.status == 'waiting_access'

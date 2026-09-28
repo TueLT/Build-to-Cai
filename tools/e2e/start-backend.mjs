@@ -87,6 +87,9 @@ writeFileSync(directoryPath, [
   '    description: Fixture MCP server tất định (E2E, dữ liệu tổng hợp).',
   `    url: ${mcpOrigin}/mcp`,
   '    risk_tier: R',
+  // `_sample_b` bind tool ghi của fixture (Spec 022): mục phải cho ghi; giới hạn riêng để trang Kết nối hiển thị.
+  '    allow_write: true',
+  '    max_output_chars: 20000',
   '  - connector_id: google-workspace',
   '    name: Google Drive và Sheets',
   '    description: MCP server Google chế độ fake (E2E, dữ liệu tổng hợp, OAuth giả, không gọi Google).',
@@ -94,6 +97,8 @@ writeFileSync(directoryPath, [
   '    risk_tier: RX',
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    org_oauth: true',
+  // Spec 023: server có tool ghi (Sheets/Drive); Template chỉ dùng được qua effect đã duyệt.
+  '    allow_write: true',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;

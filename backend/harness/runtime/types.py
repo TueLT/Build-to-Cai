@@ -259,11 +259,17 @@ class EffectRequest(_Model):
 
 
 class EffectReceipt(_Model):
+    """Kết quả áp dụng effect. Effect tool (Spec 022): `tool_result` là kết quả tool (ok hoặc lỗi có cấu trúc do
+    server trả) để agent làm tiếp; `executing`/`unconfirmed` = đã gửi lời gọi mà chưa rõ kết quả (cần đối soát,
+    không gọi lại). `failure_code` là mã lỗi khi `failed` (ví dụ `tool_drift`)."""
+
     effect_key: str
     # DB giữ cột `effects.handoff_id` (S6); code/API gọi là effect_id.
     effect_id: str
-    status: Literal["pending", "waiting_access", "succeeded", "failed"]
+    status: Literal["pending", "waiting_access", "succeeded", "failed", "executing", "unconfirmed"]
     task_ref: str | None = None
+    failure_code: str | None = None
+    tool_result: ToolCallResult | None = None
 
 
 # --- Runtime outcome (Spec 004 §4: outcome_kind) ---
@@ -638,6 +644,11 @@ class EffectOption(_Model):
     recipient_role: str
     payload_schema: dict[str, Any]
     candidates: list[MemberCard] = []
+    # Spec 022: `tool` = gọi tool ghi sau khi con người duyệt; `payload.fields` là đối số tool đúng
+    # `payload_schema` (input_schema đã pin), `recipient_ref` = `tool:<tool_id>`, không có ứng viên.
+    kind: Literal["task", "tool"] = "task"
+    tool_id: str | None = None
+    risk_tier: Literal["W", "X"] | None = None
 
 
 class CorpusOption(_Model):

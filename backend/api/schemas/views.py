@@ -301,6 +301,23 @@ class StepApprovalView(ContractModel):
     corpus_refs: list[str] = []
 
 
+class ToolEffectView(ContractModel):
+    """Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
+
+    Không có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là
+    `canonical_payload.fields` (đã validate theo `input_schema`).
+    """
+
+    tool_id: OpaqueId
+    connector: Literal["mcp"]
+    # Mục danh mục connector (`directory:<id>`); None khi binding dùng `env:NAME`.
+    connector_id: str | None = None
+    remote_tool: str
+    risk_tier: Literal["W", "X"]
+    server_origin: str
+    input_schema: dict[str, Any]
+
+
 class ApprovalView(ContractModel):
     """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
 
@@ -326,6 +343,8 @@ class ApprovalView(ContractModel):
     candidates: list[OpaqueId] = []
     kind: Literal["effect", "assignment", "step"] = "effect"
     step: StepApprovalView | None = None
+    # Effect gọi tool ghi (Spec 022): connector, tool, tier; None với effect task/giao việc/một bước.
+    tool_effect: ToolEffectView | None = None
 
 
 class DecisionReceipt(ContractModel):
@@ -348,6 +367,12 @@ class EffectView(ContractModel):
     reason: str | None = None
     task_ref: OpaqueId | None = None
     receipt_ref: OpaqueId | None = None
+    # Receipt effect tool (Spec 022): tool đã gọi, ID lần gọi, status + digest kết quả (không nội dung), thời điểm.
+    tool_ref: OpaqueId | None = None
+    call_id: str | None = None
+    result_status: str | None = None
+    result_digest: str | None = None
+    committed_at: UtcDatetime | None = None
 
 
 class NotificationView(ContractModel):
@@ -425,8 +450,11 @@ class TemplateCorpusView(ContractModel):
 class TemplateEffectView(ContractModel):
     effect_type: str
     description: str
-    recipient_role: str
+    # Effect task: role nhận việc; effect tool (Spec 022): None.
+    recipient_role: str | None = None
     requires_approval: bool
+    kind: Literal["task", "tool"] = "task"
+    tool_id: str | None = None
 
 
 class TemplateToolView(ContractModel):

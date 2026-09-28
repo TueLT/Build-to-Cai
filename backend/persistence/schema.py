@@ -56,7 +56,8 @@ ASSIGNEE_KINDS = ("agent", "user")
 PROPOSAL_STATUSES = tuple(status.value for status in ProposalStatus)
 DECISION_CHOICES = ("approve", "reject", "revise")
 # Giá trị status giữ nguyên trong DB (S6); chỉ đổi tên hằng trong code.
-EFFECT_STATUSES = ("pending", "waiting_access", "succeeded", "failed")
+# `executing`: effect tool đã ghi trước khi gọi tool; `unconfirmed`: đã gửi lời gọi mà không rõ kết quả (Spec 022).
+EFFECT_STATUSES = ("pending", "waiting_access", "succeeded", "failed", "executing", "unconfirmed")
 OUTCOME_KINDS = ("tool_request", "delegate", "human_request", "final", "failure")
 
 
@@ -591,9 +592,17 @@ receipts = Table(
     Column("org_id", Text, nullable=False),
     Column("proposal_id", Text),
     Column("proposal_revision", Integer),
-    Column("task_id", Text, nullable=False),
-    Column("notification_id", Text, nullable=False),
+    # Effect task: task + notification; effect tool (Spec 022, 0023): tool, call_id, status + digest kết quả.
+    Column("task_id", Text),
+    Column("notification_id", Text),
+    Column("tool_id", Text),
+    Column("call_id", Text),
+    Column("result_status", Text),
+    Column("result_digest", Text),
     Column("committed_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "(task_id IS NOT NULL AND notification_id IS NOT NULL) OR (tool_id IS NOT NULL AND call_id IS NOT NULL"
+        " AND result_status IS NOT NULL AND result_digest IS NOT NULL)", name="target"),
     _same_org_fk(["effect_key"], "effects", ["effect_key"]),
     _same_org_fk(["task_id"], "tasks", ["task_id"]),
 )

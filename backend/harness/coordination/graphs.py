@@ -699,7 +699,8 @@ def build_agent_graph(
             run_id=state["run_id"],
             revision=(previous["revision"] + 1) if previous else 1,
             action=outcome.proposal.action,
-            recipient_ref=outcome.proposal.recipient_ref,
+            # Effect tool (Spec 022): tool đích do harness đặt, không lấy recipient_ref của model.
+            recipient_ref=check.recipient_ref or outcome.proposal.recipient_ref,
             candidates=list(check.candidates),
             payload=payload,
         )
@@ -730,12 +731,18 @@ def build_agent_graph(
             return _failed(EFFECT_OUTCOME_UNCONFIRMED, "Effect trả receipt không hợp lệ; cần đối soát, không tự thử lại.")
         if receipt.effect_key != request.effect_key:
             return _failed(EFFECT_OUTCOME_UNCONFIRMED, "Effect receipt không khớp request; cần đối soát, không tự thử lại.")
-        update: dict[str, Any] = {"receipt": receipt.model_dump(mode="json")}
+        update: dict[str, Any] = {"receipt": receipt.model_dump(mode="json", exclude={"tool_result"})}
+        if receipt.tool_result is not None and receipt.status in {"succeeded", "failed"}:
+            # Effect tool (Spec 022 §2): kết quả tool (ok hoặc lỗi có cấu trúc do server trả) vào context để agent
+            # làm tiếp; tool đã chạy đúng một lần, không gọi lại.
+            result = receipt.tool_result.model_dump(mode="json")
+            return update | {"tool_results": [*state.get("tool_results", []), result], "access_pending": False}
         if receipt.status != "succeeded":
             if receipt.status == "waiting_access":
                 return update | {"access_retry": "effect"}
             if receipt.status == "failed":
-                return update | _failed("effect_not_succeeded", f"effect status={receipt.status}")
+                return update | _failed(receipt.failure_code or "effect_not_succeeded",
+                                        f"effect status={receipt.status}")
             return update | _failed(EFFECT_OUTCOME_UNCONFIRMED,
                                     f"Kết quả effect chưa được xác minh (status={receipt.status}); "
                                     "cần đối soát, không tự thử lại.")
@@ -1023,6 +1030,13 @@ def build_agent_graph(
             return "prepare_input"  # routing cần requester chọn người nhận
         return "await_decision"
 
+    def route_after_effect(state: AgentState) -> str:
+        if (state.get("receipt") or {}).get("status") == "waiting_access":
+            return "prepare_access"
+        if state.get("status") in {"failed", "succeeded"}:
+            return END
+        return "act"  # effect tool đã có kết quả: agent làm tiếp với tool_results (Spec 022)
+
     def route_decision(state: AgentState) -> str:
         decision = state["decision"]
         if decision["proposal_revision"] != state["proposal"]["revision"]:
@@ -1096,9 +1110,7 @@ def build_agent_graph(
     builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", "prepare_input", END])
     builder.add_conditional_edges("await_decision", route_decision,
                                   ["await_decision", "apply_effect", "close_rejected", "revise"])
-    builder.add_conditional_edges("apply_effect", lambda state: "prepare_access"
-                                  if (state.get("receipt") or {}).get("status") == "waiting_access" else END,
-                                  ["prepare_access", END])
+    builder.add_conditional_edges("apply_effect", route_after_effect, ["prepare_access", "act", END])
     builder.add_edge("prepare_step_approval", "await_step_decision")
     builder.add_conditional_edges("await_step_decision", route_step_decision,
                                   ["await_step_decision", "apply_step", "note_step_decision"])

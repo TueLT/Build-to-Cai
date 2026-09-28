@@ -83,6 +83,16 @@ def mcp_tool(tool_id: str = TOOL, *, remote: str = "lookup_ticket", tier: str = 
             f"      server_ref: {server_ref}\n      remote_tool: {remote}\n      risk_tier: {tier}\n{extra}")
 
 
+def manifest_of(template: Template, tool_id: str = TOOL):
+    return next(manifest for manifest in template.tool_manifests if manifest.tool_id == tool_id)
+
+
+def with_manifest(template: Template, replacement) -> tuple:
+    """Manifest của Template, thay đúng manifest cùng `tool_id` (giữ manifest của tool khác, ví dụ tool ghi)."""
+    return tuple(replacement if manifest.tool_id == replacement.tool_id else manifest
+                 for manifest in template.tool_manifests)
+
+
 def issues_of(directory: Path) -> list[str]:
     with pytest.raises(TemplateError) as caught:
         load_template_dir(directory)
@@ -93,14 +103,14 @@ def issues_of(directory: Path) -> list[str]:
 
 
 def test_sample_b_discovers_and_pins_manifest_in_template_content(sample, mcp_fixture_server, tmp_path):
-    (manifest,) = sample.tool_manifests
+    manifest = manifest_of(sample)
     assert (manifest.tool_id, manifest.connector, manifest.remote_tool) == (TOOL, "mcp", "lookup_ticket")
     assert manifest.server_origin == mcp_fixture_server.origin
     assert manifest.input_schema["required"] == ["ticket_id"]
     assert manifest.input_schema_digest == content_digest(manifest.input_schema)
     # Annotation chỉ ghi nhận (tên MCP camelCase), không cấp gì.
     assert manifest.annotations["readOnlyHint"] is True
-    assert template_content(sample)["tool_manifests"][0]["tool_id"] == TOOL
+    assert TOOL in [item["tool_id"] for item in template_content(sample)["tool_manifests"]]
     # Manifest không nằm trong file nào: export không ghi, load lại discover lại → cùng digest.
     out = tmp_path / "export"
     export_template_dir(sample, out)
@@ -123,7 +133,9 @@ def test_template_without_connector_tools_keeps_digest_shape():
     (None, mcp_tool(server_ref="http://127.0.0.1:9/mcp"), "tools.yaml: tools[1].params.server_ref: String should match pattern"),
     ("demo_env", None, "tools.yaml: tools[1].params.server_ref: MCP server phải dùng HTTPS"),
     ("unset_url", None, "tools.yaml: tools[1].params.server_ref: chưa đặt biến môi trường MCP_SERVICEDESK_URL"),
-    (None, mcp_tool(tier="W"), "tools.yaml: tools[1].params.risk_tier: Input should be 'R' or 'RX'"),
+    # Spec 022: tier ghi cần mục danh mục cho ghi; `env:` không bao giờ ghi được.
+    (None, mcp_tool(tier="W"), "tools.yaml: tools[1].params.risk_tier: tool tier W cần server_ref directory:<id>"),
+    (None, mcp_tool(tier="Z"), "tools.yaml: tools[1].params.risk_tier: Input should be 'R', 'RX', 'W' or 'X'"),
     (None, mcp_tool() + "    manifest: {input_schema: {}}\n", "tools.yaml: tools[1].manifest: Extra inputs are not permitted"),
     (None, mcp_tool(extra="      auth_ref: env:MCP_TEST_TOKEN_UNSET\n"), "tools.yaml: tools[1].params.auth_ref: chưa đặt biến môi trường MCP_TEST_TOKEN_UNSET"),
     (None, mcp_tool() + "  - tool_id: read_metrics\n    connector: mcp\n    params: {server_ref: env:X, remote_tool: t, risk_tier: R}\n",
@@ -167,12 +179,13 @@ def test_evidence_rule_can_reference_connector_tool(tmp_path):
 def test_tampered_manifest_fails_validation(sample):
     from template.loader import check_template
 
-    (manifest,) = sample.tool_manifests
-    tampered = sample.model_copy(update={"tool_manifests": (manifest.model_copy(update={
-        "annotations": {"destructiveHint": True}}),)})
+    manifest = manifest_of(sample)
+    tampered = sample.model_copy(update={"tool_manifests": with_manifest(sample, manifest.model_copy(update={
+        "annotations": {"destructiveHint": True}}))})
     with pytest.raises(TemplateError, match="destructiveHint"):
         check_template(tampered)
-    bad_digest = sample.model_copy(update={"tool_manifests": (manifest.model_copy(update={"input_schema_digest": "x"}),)})
+    bad_digest = sample.model_copy(update={"tool_manifests": with_manifest(sample, manifest.model_copy(
+        update={"input_schema_digest": "x"}))})
     with pytest.raises(TemplateError, match="digest inputSchema"):
         check_template(bad_digest)
     with pytest.raises(TemplateError, match="chưa có manifest"):
@@ -248,7 +261,7 @@ def test_gate_calls_tool_and_returns_untrusted_citable_evidence(sample, mcp_fixt
                         tool_results=[result])
     assert ref.source_id in collect_source_ids([child])
     assert returned_sources([child])[(TOOL, "ok")] == {ref.source_id}
-    assert gw.tool_options(AGENT)[0].input_schema == sample.tool_manifests[0].input_schema
+    assert gw.tool_options(AGENT)[0].input_schema == manifest_of(sample).input_schema
     assert gw.tool_options("triage-lead") == []
 
 
@@ -288,10 +301,10 @@ def test_tool_not_bound_to_agent_is_refused(sample):
 
 
 def test_schema_drift_stops_before_call(sample, mcp_fixture_server):
-    (manifest,) = sample.tool_manifests
+    manifest = manifest_of(sample)
     schema = {**manifest.input_schema, "required": []}
-    drifted = sample.model_copy(update={"tool_manifests": (manifest.model_copy(update={
-        "input_schema": schema, "input_schema_digest": content_digest(schema)}),)})
+    drifted = sample.model_copy(update={"tool_manifests": with_manifest(sample, manifest.model_copy(update={
+        "input_schema": schema, "input_schema_digest": content_digest(schema)}))})
     gw, audit, _ = gateway(drifted)
     with pytest.raises(ToolDrift, match="tool_drift"):
         call(gw)
@@ -337,8 +350,9 @@ def test_timeout_and_response_caps(tmp_path, mcp_fixture_server):
 def test_private_addresses_are_blocked_outside_local(sample, monkeypatch, tmp_path):
     monkeypatch.setenv("MCP_SERVICEDESK_URL", "https://10.0.0.5/mcp")
     use_directory(monkeypatch, tmp_path, {"private": "https://10.0.0.5/mcp"})
-    (manifest,) = sample.tool_manifests
-    pinned = sample.model_copy(update={"tool_manifests": (manifest.model_copy(update={"server_origin": "https://10.0.0.5"}),)})
+    manifest = manifest_of(sample)
+    pinned = sample.model_copy(update={"tool_manifests": with_manifest(sample, manifest.model_copy(
+        update={"server_origin": "https://10.0.0.5"}))})
     gw, audit, _ = gateway(pinned, environment="production")
     result = call(gw)
     assert result.status == "error" and result.error.code == "egress_blocked"
