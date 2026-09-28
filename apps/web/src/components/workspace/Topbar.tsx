@@ -164,7 +164,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
       {/* Breadcrumb: cắt gọn một dòng để không phá chiều cao cố định của header khi tên trang dài */}
       <div className="breadcrumb">
-        <strong className="block truncate text-[var(--foreground)]">{pageTitle}</strong>
+        <h1 className="block truncate font-bold text-[var(--foreground)]">{pageTitle}</h1>
       </div>
 
       {/* Actions */}

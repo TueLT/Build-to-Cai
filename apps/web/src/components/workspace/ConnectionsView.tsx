@@ -105,7 +105,6 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   return (
     <div className="max-w-4xl space-y-4">
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold">{t('connections.title')}</h2>
         <p className="text-sm text-[var(--muted-foreground)]">{t('connections.intro')}</p>
         <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.warning')}</p>
         <p className="text-xs text-[var(--muted-foreground)]">{t('connections.templateVersion', { version })}</p>

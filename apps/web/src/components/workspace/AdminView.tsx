@@ -557,7 +557,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
       <div className="space-y-1">
-        <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">{t('admin.title')}</h1>
         <p className="text-xs text-[var(--muted-foreground)]">{t('admin.readOnly')}</p>
       </div>
       <div className="tabs" role="tablist" aria-label={t('admin.title')}>

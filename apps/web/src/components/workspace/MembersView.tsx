@@ -217,7 +217,6 @@ export const MembersView: React.FC<MembersViewProps> = (props) => {
   const [tab, setTab] = useState<Tab>('directory');
   return (
     <section className="space-y-4" aria-label={t('members.title')}>
-      <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">{t('members.title')}</h1>
       <div className="tabs" role="tablist" aria-label={t('members.title')}>
         {(['directory', 'chart', 'template'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={tab === item}
