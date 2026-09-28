@@ -301,6 +301,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
             <span>{t('workspace.assignTo')}</span>
             <Dropdown
               size="sm"
+              placement="top"
               aria-label={t('workspace.assignTarget')}
               value={targetAgentId}
               onChange={onChangeTargetAgent}
