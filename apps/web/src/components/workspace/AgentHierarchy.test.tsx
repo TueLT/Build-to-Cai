@@ -45,9 +45,11 @@ function renderWorkspace(onSelectAgent = vi.fn(), directory = directoryValue()) 
   render(
     <WithDirectory value={directory}>
       <WorkspaceView devUser={MANAGER} tasks={[task({ task_id: 'task-1', assignee_kind: 'agent', assignee_ref: SPECIALIST, status: 'in_progress' })]}
-        tasksLoading={false} tasksError={null} onReloadTasks={vi.fn()} notifications={[]} conversations={[]}
-        conversationsLoading={false} sending={false} onSelectTask={vi.fn()} onViewAllTasks={vi.fn()}
-        onOpenApproval={vi.fn()} onOpenConversation={vi.fn()} onAssignWork={vi.fn()}
+        userName="Manager" tasksLoading={false} tasksError={null} onReloadTasks={vi.fn()} notifications={[]}
+        notificationsLoading={false} notificationsError={null} onReloadNotifications={vi.fn()}
+        onOpenNotificationTarget={vi.fn()} onMarkNotificationRead={vi.fn()} conversations={[]}
+        onOpenConversation={vi.fn()} onSelectTask={vi.fn()} onViewAllTasks={vi.fn()}
+        targetAgentId={COORDINATOR} onChangeTargetAgent={vi.fn()} onAssignWork={vi.fn()} sending={false}
         selectedAgentId={null} onSelectAgent={onSelectAgent} />
     </WithDirectory>
   );

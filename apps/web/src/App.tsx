@@ -423,19 +423,27 @@ function WorkspaceApp({
                 element={
                   <WorkspaceView
                     devUser={devUser}
+                    userName={currentPersona.full}
                     tasks={tasks}
                     tasksLoading={tasksResource.loading}
                     tasksError={tasksResource.error}
                     onReloadTasks={tasksResource.reload}
                     notifications={notifications}
+                    notificationsLoading={notificationsResource.loading}
+                    notificationsError={notificationsResource.error}
+                    onReloadNotifications={notificationsResource.reload}
+                    onOpenNotificationTarget={handleOpenNotificationTarget}
+                    onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
                     conversations={conversationsResource.data?.items ?? []}
-                    conversationsLoading={conversationsResource.loading}
-                    sending={sending}
+                    onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
                     onViewAllTasks={() => changePage('tasks')}
-                    onOpenApproval={setActiveProposalId}
-                    onOpenConversation={openConversation}
+                    targetAgentId={targetAgentId}
+                    onChangeTargetAgent={setTargetAgentId}
                     onAssignWork={handleAssignWork}
+                    sending={sending}
+                    loadSkills={loadAgentSkills}
+                    theme={theme}
                     selectedAgentId={selectedRegistryAgentId}
                     onSelectAgent={handleSelectRegistryAgent}
                   />
