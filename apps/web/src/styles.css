@@ -278,34 +278,40 @@ a:focus-visible,
   transform: translateX(0);
 }
 
-/* Tay kéo đổi độ rộng Inspector (min 320px, max ~1/3 màn hình — xem InspectorResizeHandle.tsx).
-   Khi đang kéo tắt transition để panel bám theo con trỏ, không trễ 220ms. */
-.inspector-resize-handle {
+/* Tay kéo đổi độ rộng sidebar trái / Inspector phải (min = độ rộng mặc định, max ~1/3 màn hình —
+   xem PanelResizeHandle.tsx). Khi đang kéo tắt transition để panel bám theo con trỏ. */
+.panel-resize-handle {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
   z-index: 5;
   width: 6px;
   cursor: col-resize;
   touch-action: none;
 }
 
-.inspector-resize-handle:hover,
-.inspector-resize-handle:focus-visible,
-.inspector-wrap.resizing .inspector-resize-handle {
+.panel-resize-handle.left {
+  right: -3px;
+}
+
+.panel-resize-handle.right {
+  left: 0;
+}
+
+.panel-resize-handle:hover,
+.panel-resize-handle:focus-visible,
+.panel-resize-handle:active {
   background: var(--blue);
   opacity: 0.5;
   outline: none;
 }
 
-.inspector-wrap.resizing,
-.inspector-wrap.resizing .inspector {
+.panel-resizing,
+.panel-resizing .inspector-wrap,
+.panel-resizing .inspector {
   transition: none;
-}
-
-.inspector-wrap.resizing {
   user-select: none;
+  cursor: col-resize;
 }
 
 /* Dưới 768px, Inspector nổi đè (fixed) lên nội dung thay vì đẩy layout — cùng lý do với sidebar
@@ -316,7 +322,7 @@ a:focus-visible,
   .inspector-wrap.open {
     width: 0;
   }
-  .inspector-resize-handle {
+  .panel-resize-handle {
     display: none;
   }
   .inspector {

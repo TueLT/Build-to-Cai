@@ -34,6 +34,8 @@ interface SidebarProps {
   showAdmin?: boolean;
   /** Hiện mục "Kết nối" (Spec 016): chỉ khi `GET /connectors` trả 200 (connector.manage). */
   showConnections?: boolean;
+  /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
+  resizeHandle?: React.ReactNode;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -47,7 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showConnections = false,
+  isMobileOpen, onCloseMobile, showAdmin = false, showConnections = false, resizeHandle,
 }) => {
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
@@ -252,6 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>{t('auth.logout', 'Đăng xuất')}</span>
         </button>
       </div>
+        {resizeHandle}
       </aside>
     </>
   );

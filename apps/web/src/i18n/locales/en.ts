@@ -15,6 +15,7 @@ export const en: Translations = {
     collapseInspector: 'Collapse Inspector',
     expandInspector: 'Expand Inspector',
     resizeInspector: 'Drag to resize the Inspector (arrow keys to adjust, double-click to reset)',
+    resizeSidebar: 'Drag to resize the menu (arrow keys to adjust, double-click to reset)',
     toggleInspector: 'Toggle Inspector',
     language: 'Language',
     switchLanguage: 'Switch to Vietnamese',
