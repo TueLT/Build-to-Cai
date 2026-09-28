@@ -2220,6 +2220,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "write_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Access"
           }
         },
         "required": [
@@ -2316,6 +2327,7 @@
               {
                 "enum": [
                   "destructive_hint",
+                  "write_tool",
                   "unsupported_schema",
                   "tool_id_invalid",
                   "tool_id_conflict"

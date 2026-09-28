@@ -4,7 +4,9 @@ Hai backend cùng giao diện, trả dict thuần để `server.py` đóng gói 
 
 - `GoogleApiBackend`: gọi Drive v3 / Sheets v4 bằng `urllib` (stdlib, như `backend/integrations/google_*`) với
   access token từ một nguồn có `.get()`: OAuth của org (`oauth.OrgAccessToken`, Spec 018, mặc định) hoặc service
-  account (`ServiceAccountToken`: JWT RS256 → access token). Scope chỉ đọc `drive.readonly` + `spreadsheets.readonly`.
+  account (`ServiceAccountToken`: JWT RS256 → access token). Scope đọc `drive.readonly` + `spreadsheets.readonly`;
+  tool ghi (Spec 023) cần thêm `WRITE_SCOPES` (OAuth: `spreadsheets` + `drive.file`) hoặc `SERVICE_ACCOUNT_SCOPES`
+  (service account: `drive` + `spreadsheets`, bị giới hạn bởi file/thư mục được chia sẻ cho service account).
   Ký JWT dùng `pyjwt[crypto]` có sẵn trong môi trường backend qua dependency của MCP SDK (không thêm
   dependency mới). Key đọc từ file ngoài repo (`CAI_GOOGLE_SA_KEY_FILE`); token chỉ nằm trong bộ nhớ process,
   không log, không vào kết quả hay lỗi.
@@ -15,6 +17,8 @@ viết lại gọn ở đây vì `backend/integrations/google_*` dùng OAuth ref
 kéo theo kiểu dữ liệu của harness/knowledge.
 """
 
+import csv
+import io
 import json
 import re
 import threading
@@ -26,12 +30,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+# Scope đọc (Spec 016/018): bắt buộc khi org kết nối OAuth.
 SCOPES = ("https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly")
+# Scope ghi (Spec 023) của OAuth: `spreadsheets` (sửa Sheets có sẵn mà tài khoản có quyền Editor) + `drive.file` (chỉ
+# file app tạo/được mở bằng app: tạo Docs/Sheets/text mới). Org kết nối trước Spec 023 không có hai scope này.
+WRITE_SCOPES = ("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.file")
+# Service account không có màn đồng ý; nó chỉ thấy file/thư mục được chia sẻ cho chính nó, nên `drive` bị giới hạn bởi
+# việc chia sẻ (ghi được khi được chia sẻ quyền Editor, kể cả tạo file trong thư mục chia sẻ — `drive.file` không cho).
+SERVICE_ACCOUNT_SCOPES = ("https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/spreadsheets")
+FOLDER_MIME = "application/vnd.google-apps.folder"
 DOC_MIME = "application/vnd.google-apps.document"
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 # File văn bản đọc được nguyên văn (text/plain, text/markdown, text/csv...).
 TEXT_MIME_PREFIX = "text/"
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"
 HTTP_TIMEOUT_SECONDS = 20
 # Trần byte đọc một file text từ Drive trước khi cắt theo ký tự (tránh tải file lớn vào bộ nhớ).
@@ -95,7 +108,7 @@ class ServiceAccountToken:
         import jwt  # pyjwt[crypto], có trong môi trường backend qua MCP SDK
 
         now = int(self._clock())
-        claims = {"iss": self._key["client_email"], "scope": " ".join(SCOPES), "aud": self._key["token_uri"],
+        claims = {"iss": self._key["client_email"], "scope": " ".join(SERVICE_ACCOUNT_SCOPES), "aud": self._key["token_uri"],
                   "iat": now, "exp": now + 3600}
         headers = {"kid": self._key["private_key_id"]} if self._key.get("private_key_id") else None
         return jwt.encode(claims, self._key["private_key"], algorithm="RS256", headers=headers)
@@ -173,10 +186,105 @@ class GoogleApiBackend:
         payload = self._json(url)
         return [str(sheet["properties"]["title"]) for sheet in payload.get("sheets", [])]
 
-    def values(self, spreadsheet_id: str, a1_range: str) -> list[list[Any]]:
+    def values(self, spreadsheet_id: str, a1_range: str, *, formulas: bool = False) -> list[list[Any]]:
+        render = "FORMULA" if formulas else "FORMATTED_VALUE"
         url = (f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}/values/{urllib.parse.quote(a1_range, safe='')}"
-               "?valueRenderOption=FORMATTED_VALUE")
+               f"?valueRenderOption={render}")
         return self._json(url).get("values", [])
+
+    # --- Ghi (Spec 023) ---
+
+    def _send(self, method: str, url: str, body: bytes, content_type: str, *, folder_id: str | None = None) -> Any:
+        """Request ghi; lỗi HTTP → `BackendError` theo `write_error` (không lộ token hay nội dung Google)."""
+        request = urllib.request.Request(url, data=body, method=method, headers={
+            "Authorization": "Bearer " + self._token.get(), "Content-Type": content_type})
+        try:
+            with self._opener(request, HTTP_TIMEOUT_SECONDS) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as error:
+            raise write_error(error.code, _error_body(error), folder_id=folder_id) from None
+        except (urllib.error.URLError, OSError):
+            raise BackendError("google_error", "không gọi được Google API") from None
+        try:
+            return json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError:
+            raise BackendError("google_error", "Google API trả dữ liệu không phải JSON") from None
+
+    def _values_url(self, spreadsheet_id: str, a1_range: str, suffix: str = "") -> str:
+        return (f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}/values/"
+                f"{urllib.parse.quote(a1_range, safe='')}{suffix}")
+
+    def append_values(self, spreadsheet_id: str, a1_range: str, rows: list[list[Any]]) -> dict[str, Any]:
+        # RAW: giá trị ghi nguyên văn, chuỗi bắt đầu bằng "=" không thành công thức (chặn công thức do model sinh).
+        params = {"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"}
+        url = self._values_url(spreadsheet_id, a1_range, ":append?" + urllib.parse.urlencode(params))
+        payload = self._send("POST", url, json.dumps({"values": rows}).encode("utf-8"), "application/json")
+        updates = payload.get("updates", {}) if isinstance(payload, dict) else {}
+        return _update_view(updates)
+
+    def update_values(self, spreadsheet_id: str, a1_range: str, rows: list[list[Any]]) -> dict[str, Any]:
+        url = self._values_url(spreadsheet_id, a1_range, "?" + urllib.parse.urlencode({"valueInputOption": "RAW"}))
+        body = json.dumps({"range": a1_range, "majorDimension": "ROWS", "values": rows}).encode("utf-8")
+        return _update_view(self._send("PUT", url, body, "application/json"))
+
+    def create_file(self, name: str, mime_type: str, upload_mime: str, content: bytes,
+                    folder_id: str | None) -> dict[str, Any]:
+        """Tạo file mới (multipart upload); Docs/Sheets do Google chuyển đổi từ text/CSV."""
+        metadata: dict[str, Any] = {"name": name, "mimeType": mime_type}
+        if folder_id:
+            metadata["parents"] = [folder_id]
+        boundary = f"cai-{int(time.time() * 1000)}"
+        body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                f"{json.dumps(metadata, ensure_ascii=False)}\r\n--{boundary}\r\nContent-Type: {upload_mime}\r\n\r\n"
+                ).encode("utf-8") + content + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        params = {"uploadType": "multipart", "supportsAllDrives": "true",
+                  "fields": "id,name,mimeType,modifiedTime,webViewLink"}
+        payload = self._send("POST", f"{DRIVE_UPLOAD_URL}?{urllib.parse.urlencode(params)}", body,
+                             f"multipart/related; boundary={boundary}", folder_id=folder_id)
+        return _file_view(payload if isinstance(payload, dict) else {})
+
+
+def _error_body(error: urllib.error.HTTPError) -> str:
+    try:
+        return error.read(16_000).decode("utf-8", errors="replace")
+    except (OSError, AttributeError, TypeError):
+        return ""
+
+
+def write_error(status: int, body: str, *, folder_id: str | None = None) -> BackendError:
+    """Mã lỗi ổn định cho lời gọi ghi của Google (chỉ dùng mã/trạng thái, không trả nội dung lỗi của Google).
+
+    403 thiếu scope (`ACCESS_TOKEN_SCOPE_INSUFFICIENT`) → `insufficient_scope`; 403 khác (tài khoản chỉ có quyền xem)
+    → `permission_denied`; 404 khi tạo file trong thư mục → `folder_not_accessible` (với `drive.file` Google trả 404
+    cho thư mục app không được mở/tạo).
+    """
+    if status == 401:
+        return BackendError("google_reauth_required", "Google từ chối access token; admin cần kết nối lại ở trang Kết nối")
+    if status == 403 and ("ACCESS_TOKEN_SCOPE_INSUFFICIENT" in body or "insufficient authentication scopes" in body):
+        return BackendError("insufficient_scope", "kết nối Google của org chưa có quyền ghi; admin cần kết nối lại ở "
+                                                  "trang Kết nối của cAI để cấp quyền ghi")
+    if status == 403 and ("RATE_LIMIT" in body.upper() or "rateLimitExceeded" in body):
+        return BackendError("rate_limited", "Google giới hạn tần suất gọi; thử lại sau")
+    if status == 403:
+        return BackendError("permission_denied", "tài khoản Google đã kết nối không có quyền sửa file này (cần quyền "
+                                                 "Editor)")
+    if status == 404 and folder_id:
+        return BackendError("folder_not_accessible", "không tạo được file trong thư mục này: thư mục không tồn tại hoặc "
+                                                     "kết nối Google không được truy cập (scope drive.file chỉ thấy thư "
+                                                     "mục do app tạo); để trống folder_id để tạo ở My Drive")
+    if status == 404:
+        return BackendError("not_found", "không tìm thấy file, hoặc tài khoản Google đã kết nối không có quyền xem file")
+    if status == 400:
+        return BackendError("invalid_argument", "Google từ chối yêu cầu: range hoặc dữ liệu không hợp lệ")
+    if status == 429:
+        return BackendError("rate_limited", "Google giới hạn tần suất gọi; thử lại sau")
+    return BackendError("google_error", f"Google API trả HTTP {status}")
+
+
+def _update_view(updates: dict[str, Any]) -> dict[str, Any]:
+    return {"updated_range": str(updates.get("updatedRange", "")), "updated_rows": int(updates.get("updatedRows", 0)),
+            "updated_columns": int(updates.get("updatedColumns", 0)),
+            "updated_cells": int(updates.get("updatedCells", 0))}
 
 
 def _file_view(item: dict[str, Any]) -> dict[str, Any]:
@@ -191,7 +299,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "drive.json"
 _A1_CELL = re.compile(r"^([A-Za-z]{1,3})([0-9]{1,7})?$")
 
 
-def _column_index(letters: str) -> int:
+def column_index(letters: str) -> int:
     index = 0
     for char in letters.upper():
         index = index * 26 + (ord(char) - ord("A") + 1)
@@ -202,7 +310,7 @@ def _cell(ref: str) -> tuple[int, int | None]:
     match = _A1_CELL.match(ref.strip())
     if not match:
         raise BackendError("invalid_argument", "range không đúng dạng A1")
-    return _column_index(match.group(1)), (int(match.group(2)) - 1 if match.group(2) else None)
+    return column_index(match.group(1)), (int(match.group(2)) - 1 if match.group(2) else None)
 
 
 def slice_a1(grid: list[list[Any]], cells: str) -> list[list[Any]]:
@@ -225,11 +333,29 @@ def _sheet_grid(sheet: dict[str, Any]) -> list[list[Any]]:
 
 
 class FakeBackend:
-    """Drive/Sheets tổng hợp từ fixture; cùng giao diện `GoogleApiBackend`, không gọi mạng."""
+    """Drive/Sheets tổng hợp từ fixture; cùng giao diện `GoogleApiBackend`, không gọi mạng.
+
+    Ghi (Spec 023) chạy trên bản sao trong bộ nhớ của fixture: file khai `"access": "reader"` giả lập tài khoản chỉ có
+    quyền xem (`permission_denied`); thư mục khai `"app_access": false` giả lập thư mục mà scope `drive.file` không
+    thấy (`folder_not_accessible`). `writes` là nhật ký lời gọi ghi cho test; `reset()` về dữ liệu ban đầu.
+    """
 
     def __init__(self, fixtures: Path = FIXTURES) -> None:
-        data = json.loads(fixtures.read_text(encoding="utf-8"))
-        self._files = {item["file_id"]: item for item in data["files"]}
+        self._fixtures = fixtures
+        self._lock = threading.RLock()
+        self.writes: list[tuple[str, str]] = []  # (thao tác, file_id)
+        self.reset()
+
+    def reset(self) -> None:
+        data = json.loads(self._fixtures.read_text(encoding="utf-8"))
+        with self._lock:
+            self._files = {item["file_id"]: item for item in data["files"]}
+            self._created = 0
+            self.writes.clear()
+
+    def write_count(self, file_id: str | None = None) -> int:
+        with self._lock:
+            return sum(1 for _, target in self.writes if file_id is None or target == file_id)
 
     def _item(self, file_id: str) -> dict[str, Any]:
         item = self._files.get(file_id)
@@ -246,33 +372,123 @@ class FakeBackend:
 
     def search(self, query: str, limit: int) -> list[dict[str, Any]]:
         word = query.strip().casefold()
-        found = [item for item in self._files.values()
-                 if word and (word in item["name"].casefold() or word in self._text(item).casefold())]
+        with self._lock:
+            found = [item for item in self._files.values()
+                     if word and (word in item["name"].casefold() or word in self._text(item).casefold())]
         return [self.metadata(item["file_id"]) for item in sorted(found, key=lambda item: item["name"])[:limit]]
 
     def metadata(self, file_id: str) -> dict[str, Any]:
-        item = self._item(file_id)
-        return {"file_id": item["file_id"], "name": item["name"], "mime_type": item["mime_type"],
-                "modified_time": item["modified_time"],
-                "link": f"https://drive.example.invalid/file/{item['file_id']}"}
+        with self._lock:
+            item = self._item(file_id)
+            return {"file_id": item["file_id"], "name": item["name"], "mime_type": item["mime_type"],
+                    "modified_time": item["modified_time"],
+                    "link": f"https://drive.example.invalid/file/{item['file_id']}"}
 
     def document_text(self, file_id: str) -> str:
-        return self._text(self._item(file_id))
+        with self._lock:
+            return self._text(self._item(file_id))
 
     def file_text(self, file_id: str) -> str:
-        return self._text(self._item(file_id))
+        with self._lock:
+            return self._text(self._item(file_id))
 
     def sheet_titles(self, spreadsheet_id: str) -> list[str]:
-        return [sheet["title"] for sheet in self._item(spreadsheet_id).get("sheets", [])]
+        with self._lock:
+            return [sheet["title"] for sheet in self._item(spreadsheet_id).get("sheets", [])]
 
-    def values(self, spreadsheet_id: str, a1_range: str) -> list[list[Any]]:
+    def _sheet(self, spreadsheet_id: str, a1_range: str) -> tuple[dict[str, Any], str]:
+        """(sheet, phần ô của range); không có tên sheet → toàn bộ là ô của sheet đầu (như Sheets API)."""
         title, bang, cells = a1_range.partition("!")
-        sheets = {sheet["title"]: _sheet_grid(sheet) for sheet in self._item(spreadsheet_id).get("sheets", [])}
+        sheets = {sheet["title"]: sheet for sheet in self._item(spreadsheet_id).get("sheets", [])}
         title = title.strip().strip("'")
         if title not in sheets:
             if bang:
                 raise BackendError("invalid_argument", f"không có sheet '{title}'")
-            # Không có tên sheet: toàn bộ phần là ô của sheet đầu (như Sheets API).
             cells, title = a1_range, next(iter(sheets), "")
-        grid = sheets.get(title, [])
-        return slice_a1(grid, cells) if cells.strip() else grid
+        if title not in sheets:
+            raise BackendError("invalid_argument", "spreadsheet không có sheet nào")
+        return sheets[title], cells
+
+    def values(self, spreadsheet_id: str, a1_range: str, *, formulas: bool = False) -> list[list[Any]]:
+        with self._lock:
+            sheet, cells = self._sheet(spreadsheet_id, a1_range)
+            grid = _sheet_grid(sheet)
+            return slice_a1(grid, cells) if cells.strip() else [list(row) for row in grid]
+
+    # --- Ghi (Spec 023) ---
+
+    def _writable(self, file_id: str) -> dict[str, Any]:
+        item = self._item(file_id)
+        if item.get("access", "writer") != "writer":
+            raise BackendError("permission_denied", "tài khoản Google đã kết nối không có quyền sửa file này (cần quyền "
+                                                    "Editor)")
+        return item
+
+    def _touch(self, item: dict[str, Any], operation: str) -> None:
+        self.writes.append((operation, item["file_id"]))
+        item["modified_time"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+
+    def append_values(self, spreadsheet_id: str, a1_range: str, rows: list[list[Any]]) -> dict[str, Any]:
+        with self._lock:
+            item = self._writable(spreadsheet_id)
+            sheet, _ = self._sheet(spreadsheet_id, a1_range)
+            grid = sheet.setdefault("values", [])
+            first = len(grid) + 1
+            grid.extend([["" if cell is None else cell for cell in row] for row in rows])
+            self._touch(item, "append")
+            width = max((len(row) for row in rows), default=0)
+            return {"updated_range": f"{sheet['title']}!A{first}:{column_letters(width - 1)}{first + len(rows) - 1}",
+                    "updated_rows": len(rows), "updated_columns": width,
+                    "updated_cells": sum(len(row) for row in rows)}
+
+    def update_values(self, spreadsheet_id: str, a1_range: str, rows: list[list[Any]]) -> dict[str, Any]:
+        with self._lock:
+            item = self._writable(spreadsheet_id)
+            sheet, cells = self._sheet(spreadsheet_id, a1_range)
+            col0, row0 = _cell(cells.partition(":")[0])
+            row0 = row0 or 0
+            grid = sheet.setdefault("values", [])
+            for offset, row in enumerate(rows):
+                while len(grid) <= row0 + offset:
+                    grid.append([])
+                target = grid[row0 + offset]
+                while len(target) < col0 + len(row):
+                    target.append("")
+                target[col0:col0 + len(row)] = ["" if cell is None else cell for cell in row]
+            self._touch(item, "update")
+            width = max((len(row) for row in rows), default=0)
+            return {"updated_range": f"{sheet['title']}!{cells}", "updated_rows": len(rows),
+                    "updated_columns": width, "updated_cells": sum(len(row) for row in rows)}
+
+    def create_file(self, name: str, mime_type: str, upload_mime: str, content: bytes,
+                    folder_id: str | None) -> dict[str, Any]:
+        with self._lock:
+            if folder_id:
+                folder = self._files.get(folder_id)
+                if folder is None or folder.get("mime_type") != FOLDER_MIME or folder.get("app_access") is False:
+                    raise BackendError("folder_not_accessible", "không tạo được file trong thư mục này: thư mục không "
+                                                                "tồn tại hoặc kết nối Google không được truy cập")
+                if folder.get("access", "writer") != "writer":
+                    raise BackendError("permission_denied", "tài khoản Google đã kết nối không có quyền thêm file vào "
+                                                            "thư mục này (cần quyền Editor)")
+            self._created += 1
+            file_id = f"fake-new-{self._created}"
+            text = content.decode("utf-8")
+            item: dict[str, Any] = {"file_id": file_id, "name": name, "mime_type": mime_type, "parent": folder_id,
+                                    "modified_time": ""}
+            if mime_type == SHEET_MIME:
+                item["sheets"] = [{"title": "Sheet1", "values": [list(row) for row in csv.reader(io.StringIO(text))]}]
+            else:
+                item["content"] = text
+            self._files[file_id] = item
+            self._touch(item, "create")
+            return self.metadata(file_id)
+
+
+def column_letters(index: int) -> str:
+    letters = ""
+    index = max(index, 0) + 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        letters = chr(ord("A") + rest) + letters
+    return letters

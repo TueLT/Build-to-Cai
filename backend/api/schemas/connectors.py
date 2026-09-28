@@ -17,7 +17,8 @@ LimitName = Literal["max_output_chars", "max_response_bytes", "timeout_seconds"]
 # Trạng thái tài khoản của org ở server có luồng OAuth (Spec 018); `unavailable` = không hỏi được server.
 AccountState = Literal["not_connected", "connected", "reauth_required", "unavailable"]
 # Lý do một tool của server không bind được (mã ổn định để FE dịch).
-UnbindableReason = Literal["destructive_hint", "unsupported_schema", "tool_id_invalid", "tool_id_conflict"]
+# `write_tool` (Spec 023): server khai `readOnlyHint: false` — chỉ dùng qua effect `kind: tool` khai trong Template.
+UnbindableReason = Literal["destructive_hint", "write_tool", "unsupported_schema", "tool_id_invalid", "tool_id_conflict"]
 
 
 class ConnectorToolView(ContractModel):
@@ -45,6 +46,9 @@ class ConnectorAccountView(ContractModel):
     status: AccountState
     email: str | None = None
     error_code: str | None = None
+    # Spec 023: tài khoản đã cấp quyền ghi (server báo); False = kết nối lại để tool ghi chạy được; None = server không
+    # báo (server cũ / không hỏi được).
+    write_access: bool | None = None
 
 
 class ConnectorView(ContractModel):

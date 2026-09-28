@@ -18,10 +18,14 @@ connectors:
   - connector_id: google-workspace
     name: Google Drive và Sheets
     description: >-
-      Đọc Google Docs, Sheets và file văn bản mà tài khoản Google của org xem được (chỉ đọc; tools/mcp_google,
-      `npm run mcp:google`). Tài khoản đó thấy gì thì mọi người dùng agent có tool này thấy nấy.
+      Đọc Google Docs, Sheets và file văn bản mà tài khoản Google của org xem được (tools/mcp_google,
+      `npm run mcp:google`). Tài khoản đó thấy gì thì mọi người dùng agent có tool này thấy nấy. Tool ghi (thêm dòng,
+      ghi đè ô Sheets, tạo file) chỉ chạy qua effect đã được con người duyệt.
     url: http://127.0.0.1:8766/mcp
     # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
     auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
     org_oauth: true
     risk_tier: RX
+    # Spec 023: Template được bind tool ghi (sheets_append_values W, sheets_update_values X, drive_create_file W) qua
+    # effect `kind: tool`; trang Kết nối vẫn chỉ bật tool đọc.
+    allow_write: true

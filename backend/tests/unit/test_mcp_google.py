@@ -46,12 +46,15 @@ def call(tool, args):
 # --- Fake qua MCP ---
 
 
-def test_only_three_read_only_tools(google_fake_server):
+def test_three_read_only_tools_and_three_write_tools(google_fake_server):
     tools = {tool.name: tool for tool in list_tools(target(), SETTINGS)}
-    assert set(tools) == {"drive_search", "drive_read", "sheets_read"}
-    for tool in tools.values():
+    assert set(tools) == {"drive_search", "drive_read", "sheets_read",
+                          "sheets_append_values", "sheets_update_values", "drive_create_file"}
+    for name, tool in tools.items():
         annotations = tool_annotations(tool)
-        assert annotations["readOnlyHint"] is True and annotations["destructiveHint"] is False
+        # Tool ghi (Spec 023): readOnlyHint false; chỉ ghi đè ô khai destructiveHint.
+        assert annotations["readOnlyHint"] is (name in {"drive_search", "drive_read", "sheets_read"})
+        assert annotations["destructiveHint"] is (name == "sheets_update_values")
         # inputSchema nằm trong tập con cAI nhận được (không default, không lồng).
         assert tool.input_schema["type"] == "object" and "default" not in json.dumps(tool.input_schema)
 
@@ -147,7 +150,7 @@ class FakeHttp:
         raise AssertionError(f"URL không mong đợi: {request.full_url}")
 
 
-def test_service_account_token_uses_read_only_scopes_and_is_cached():
+def test_service_account_token_uses_drive_and_sheets_scopes_and_is_cached():
     key, public = _key()
     http = FakeHttp([("https://oauth2.googleapis.com/token", {"access_token": "tok-1", "expires_in": 3600})])
     token = backend_module.ServiceAccountToken(key, opener=http, clock=lambda: 1_800_000_000)
@@ -157,8 +160,10 @@ def test_service_account_token_uses_read_only_scopes_and_is_cached():
     assert body["grant_type"] == "urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer"
     claims = jwt.decode(body["assertion"], public, algorithms=["RS256"], audience=key["token_uri"],
                         options={"verify_exp": False, "verify_iat": False})
-    assert claims["scope"].split() == ["https://www.googleapis.com/auth/drive.readonly",
-                                       "https://www.googleapis.com/auth/spreadsheets.readonly"]
+    # Spec 023: service account chỉ thấy file được chia sẻ cho nó, nên `drive` bị giới hạn bởi việc chia sẻ (ghi khi
+    # được chia sẻ quyền Editor, kể cả tạo file trong thư mục chia sẻ).
+    assert claims["scope"].split() == ["https://www.googleapis.com/auth/drive",
+                                       "https://www.googleapis.com/auth/spreadsheets"]
     assert claims["iss"] == key["client_email"]
     with pytest.raises(backend_module.BackendError):
         backend_module.ServiceAccountToken({"type": "authorized_user"})

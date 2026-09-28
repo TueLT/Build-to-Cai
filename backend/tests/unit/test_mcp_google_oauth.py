@@ -68,7 +68,8 @@ def test_every_request_needs_the_shared_bearer_except_callback(google):
         assert httpx2.post(f"{google.origin}/admin/oauth/start", json={}, headers=headers).status_code == 401
         assert httpx2.post(f"{google.origin}/admin/oauth/disconnect", headers=headers).status_code == 401
     ok = httpx2.get(f"{google.origin}/admin/oauth/status", headers=auth(google, ORG_A))
-    assert ok.status_code == 200 and ok.json() == {"mode": "fake", "status": "not_connected", "email": None}
+    assert ok.status_code == 200 and ok.json() == {"mode": "fake", "status": "not_connected", "email": None,
+                                                      "write_access": False}
     # Header org sai dạng → 400; callback không cần bearer nhưng state phải hợp lệ.
     assert httpx2.get(f"{google.origin}/admin/oauth/status", headers=auth(google, "ORG/../x")).status_code == 400
     assert httpx2.get(f"{google.origin}/oauth/callback", params={"state": "khong-co", "code": "x"}).status_code == 400
@@ -93,7 +94,7 @@ def test_fake_oauth_flow_connects_org_and_redirects_back(google):
     assert back.status_code == 303
     assert back.headers["location"] == f"{RETURN_URL}?connector=google-workspace&oauth=connected"
     status = httpx2.get(f"{google.origin}/admin/oauth/status", headers=auth(google, ORG_A)).json()
-    assert status == {"mode": "fake", "status": "connected", "email": oauth.FAKE_ACCOUNT_EMAIL}
+    assert status == {"mode": "fake", "status": "connected", "email": oauth.FAKE_ACCOUNT_EMAIL, "write_access": True}
     # State dùng một lần: gọi lại callback bị từ chối, không đổi trạng thái.
     assert httpx2.get(allow).status_code == 400
     assert httpx2.get(f"{google.origin}/oauth/fake-consent", params={"state": state}).status_code == 400
@@ -156,7 +157,8 @@ def test_invalid_grant_drops_token_and_asks_to_reconnect(google):
     record = google.accounts.store.get(ORG_A)
     assert record["status"] == "reauth_required" and "refresh_token" not in record
     status = httpx2.get(f"{google.origin}/admin/oauth/status", headers=auth(google, ORG_A)).json()
-    assert status == {"mode": "fake", "status": "reauth_required", "email": oauth.FAKE_ACCOUNT_EMAIL}
+    assert status == {"mode": "fake", "status": "reauth_required", "email": oauth.FAKE_ACCOUNT_EMAIL,
+                      "write_access": False}
     google.workspace.fake_client.reset()
     assert call(ORG_A)[1]["error"]["code"] == "google_reauth_required"  # không tự kết nối lại
     assert link_fake_account(google, ORG_A).status_code == 303
@@ -181,12 +183,13 @@ def test_disconnect_revokes_and_deletes_token(google):
 def test_cai_account_client_uses_bearer_org_header_and_validates_urls(google):
     entry = load_directory().get("google-workspace")
     assert entry.org_oauth and entry.auth_ref == f"env:{GOOGLE_TOKEN_ENV}"
-    assert mcp_account.account_status(entry, ORG_A, environment="test") == mcp_account.AccountStatus("not_connected")
+    assert mcp_account.account_status(entry, ORG_A, environment="test") == mcp_account.AccountStatus(
+        "not_connected", write_access=False)
     url = mcp_account.start_link(entry, ORG_A, return_hint="google-workspace", environment="test")
     assert url.startswith(f"{google.origin}/oauth/fake-consent?state=")
     assert link_fake_account(google, ORG_A).status_code == 303
     assert mcp_account.account_status(entry, ORG_A, environment="test") == mcp_account.AccountStatus(
-        "connected", oauth.FAKE_ACCOUNT_EMAIL)
+        "connected", oauth.FAKE_ACCOUNT_EMAIL, write_access=True)
     assert mcp_account.account_status(entry, ORG_B, environment="test").status == "not_connected"
     assert mcp_account.unlink(entry, ORG_A, environment="test") == mcp_account.UnlinkResult(True, True, True)
     with pytest.MonkeyPatch.context() as patch:
@@ -215,7 +218,8 @@ def test_service_account_mode_has_no_oauth_flow(monkeypatch, tmp_path):
     try:
         use_directory(monkeypatch, tmp_path, {"google-workspace": running.url})
         status = httpx2.get(f"{running.origin}/admin/oauth/status", headers=auth(running, ORG_A)).json()
-        assert status == {"mode": "service_account", "status": "connected", "email": "reader@example.test"}
+        assert status == {"mode": "service_account", "status": "connected", "email": "reader@example.test",
+                          "write_access": True}
         started = httpx2.post(f"{running.origin}/admin/oauth/start", json={}, headers=auth(running, ORG_A))
         assert started.status_code == 409 and started.json()["error"]["code"] == "oauth_not_enabled"
         entry = load_directory().get("google-workspace")
@@ -264,7 +268,7 @@ def _id_token(email):
 SCOPE = "openid email https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets.readonly"
 
 
-def test_google_oauth_client_uses_pkce_offline_access_and_read_only_scopes():
+def test_google_oauth_client_uses_pkce_offline_access_and_read_write_scopes():
     http = FakeGoogle([(oauth.TOKEN_URL, {"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3599,
                                           "scope": SCOPE, "id_token": _id_token("agent@example.test")})])
     client = oauth.GoogleOAuthClient("client-1", "secret-1", "http://127.0.0.1:8766/oauth/callback", opener=http)
@@ -275,14 +279,17 @@ def test_google_oauth_client_uses_pkce_offline_access_and_read_only_scopes():
     assert (query["response_type"], query["access_type"], query["prompt"], query["code_challenge_method"]) == (
         "code", "offline", "consent", "S256")
     assert query["scope"].split() == ["openid", "email", "https://www.googleapis.com/auth/drive.readonly",
-                                      "https://www.googleapis.com/auth/spreadsheets.readonly"]
+                                      "https://www.googleapis.com/auth/spreadsheets.readonly",
+                                      "https://www.googleapis.com/auth/spreadsheets",
+                                      "https://www.googleapis.com/auth/drive.file"]
     assert "secret-1" not in url
     org, verifier, hint = accounts.sessions.consume(query["state"])
     assert oauth.pkce_challenge(verifier) == query["code_challenge"] and (org, hint) == (ORG_A, "google-workspace")
     assert accounts.complete(ORG_A, "code-1", verifier) == "agent@example.test"
     sent = http.form(0)
     assert (sent["grant_type"], sent["code"], sent["code_verifier"]) == ("authorization_code", "code-1", verifier)
-    assert accounts.status(ORG_A) == {"status": "connected", "email": "agent@example.test"}
+    # Google chỉ cấp scope đọc (SCOPE): vẫn kết nối, đọc được; chưa có quyền ghi (Spec 023).
+    assert accounts.status(ORG_A) == {"status": "connected", "email": "agent@example.test", "write_access": False}
 
 
 def test_google_oauth_client_refuses_missing_scope_and_revokes():

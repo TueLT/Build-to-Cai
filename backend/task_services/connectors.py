@@ -15,7 +15,8 @@
   hoặc evidence rule còn cần tool → 422, không tự sửa).
 - Idempotency-Key bắt buộc (bảng `idempotency_keys`), `expected_template_version` khác version hiện hành
   → 409, như config editor.
-- **Bật** chỉ bind tool đọc (tier của mục, R/RX); tool ghi W/X chỉ khai trong Template (`tools.yaml` +
+- **Bật** chỉ bind tool đọc (tier của mục, R/RX); tool server khai `readOnlyHint: false` / `destructiveHint: true`
+  không chọn được (`write_tool` / `destructive_hint`, Spec 023). Tool ghi W/X chỉ khai trong Template (`tools.yaml` +
   `effects.yaml`) trên mục `allow_write: true`. Danh mục hiển thị `allow_write` và giới hạn đang áp (Spec 022 §3).
 
 Binding thuộc một connector khi `server_ref` là `directory:<id>` hoặc manifest đã pin có origin trùng
@@ -404,10 +405,17 @@ def _remote_tool(template: Template, tool_id: str) -> str | None:
 
 
 def _unbindable_reason(tool: Any, template: Template) -> str | None:
-    """Lý do (mã ổn định) một tool của server không bind được; None = bind được."""
+    """Lý do (mã ổn định) một tool của server không bind được; None = bind được.
+
+    Tool server tự khai `readOnlyHint: false` (tool ghi, ví dụ `sheets_append_values` của Google, Spec 023) không bật
+    được thành tool đọc gọi trực tiếp: `write_tool` — khai trong Template qua effect `kind: tool` (Spec 022).
+    """
     tool_id = tool_id_for(tool.name)
-    if destructive_hint(tool_annotations(tool)):
+    annotations = tool_annotations(tool)
+    if destructive_hint(annotations):
         return "destructive_hint"
+    if annotations.get("readOnlyHint") is False:
+        return "write_tool"
     if not isinstance(tool.input_schema, dict) or schema_issues(tool.input_schema):
         return "unsupported_schema"
     if not TOOL_ID_RE.match(tool_id):
@@ -461,7 +469,8 @@ def _account_view(entry: DirectoryEntry, org_id: str) -> dict[str, Any] | None:
     if not entry.org_oauth:
         return None
     status = account_status(entry, org_id)
-    return {"status": status.status, "email": status.email, "error_code": status.error_code}
+    return {"status": status.status, "email": status.email, "error_code": status.error_code,
+            "write_access": status.write_access}
 
 
 def _audit_unlinked(conn, org, caller, entry: DirectoryEntry, digest, unlinked: bool, email: str | None) -> None:

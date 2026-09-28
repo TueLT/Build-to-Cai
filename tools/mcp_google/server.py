@@ -1,11 +1,26 @@
-"""MCP server Google Drive/Sheets chỉ đọc cho cAI (Spec 016 §1, Spec 018), Streamable HTTP trên loopback.
+"""MCP server Google Drive/Sheets cho cAI (Spec 016 §1, Spec 018, Spec 023), Streamable HTTP trên loopback.
 
-Tool (chỉ đọc, `readOnlyHint: true`; không có tool ghi):
+Tool đọc (`readOnlyHint: true`):
 
 - `drive_search(query, max_results)`: file khớp tên/nội dung → tên, mime type, `file_id`, `modified_time`, link.
 - `drive_read(file_id)`: Google Docs → text; Google Sheets → giá trị các sheet; file text/markdown/csv →
   nội dung; loại khác → lỗi có cấu trúc `unsupported_file_type`.
 - `sheets_read(spreadsheet_id, range)`: giá trị ô theo A1 (`Sheet1!A1:C10`).
+
+Tool ghi (Spec 023, `readOnlyHint: false`; cAI chỉ gọi qua effect `kind: tool` đã được con người duyệt, Spec 022):
+
+- `sheets_append_values(spreadsheet_id, range, values)`: thêm dòng vào cuối bảng (tier W).
+- `sheets_update_values(spreadsheet_id, range, values)`: ghi đè ô trong range có giới hạn (`destructiveHint: true`,
+  tier X); kết quả kèm `previous_values` (giá trị/công thức cũ của cả range) để con người khôi phục.
+- `drive_create_file(name, folder_id, content, kind)`: tạo Google Docs / Google Sheets / file text mới (tier W);
+  `folder_id` rỗng = My Drive.
+
+`values` (và `content` của spreadsheet) là **chuỗi JSON** mảng hai chiều (dòng × ô; ô là string/number/boolean/null)
+vì cAI chỉ nhận inputSchema phẳng gồm scalar. Giá trị ghi `RAW` (chuỗi "=..." không thành công thức). Vượt trần (dòng,
+ô, ký tự) → lỗi `invalid_argument`, không ghi. Chống trùng: khóa `cai/idempotency_key` trong `_meta` của request
+(effect_key của cAI) — cùng org + khóa + đối số → trả lại kết quả đã ghi (`replayed: true`), không ghi lần hai; cùng
+khóa khác đối số → `idempotency_conflict`. Sổ khóa nằm trong bộ nhớ process (mất khi server khởi động lại). Org kết
+nối OAuth chưa cấp scope ghi → `insufficient_scope` (admin kết nối lại); tài khoản chỉ có quyền xem → `permission_denied`.
 
 Mọi kết quả là JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm
 `#<range>`) để evidence/citation dùng được; vượt trần (ký tự, ô, số kết quả) thì cắt và báo
@@ -41,16 +56,21 @@ endpoint `http://127.0.0.1:8766/mcp`. Test gọi `start_in_thread()` / `stop()`.
 """
 
 import argparse
+import csv
+import hashlib
 import hmac
 import html
+import io
 import json
 import os
+import re
 import sys
 import threading
 import time
 import urllib.parse
+from collections import OrderedDict
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import anyio
 import uvicorn
@@ -64,7 +84,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from google_backend import (  # noqa: E402 — module cùng thư mục
     DOC_MIME, MAX_SHEETS_PER_FILE, SHEET_MIME, TEXT_MIME_PREFIX, BackendError, FakeBackend, GoogleApiBackend,
-    ServiceAccountToken, check_file_id,
+    ServiceAccountToken, check_file_id, column_index, column_letters,
 )
 from oauth import (  # noqa: E402
     ORG_ID_RE, RETURN_HINT_RE, EncryptedFileTokenStore, FakeOAuthClient, GoogleOAuthClient, MemoryTokenStore,
@@ -98,8 +118,29 @@ MAX_SEARCH_RESULTS = 25
 MAX_TEXT_CHARS = 6000
 MAX_CELLS = 500
 MAX_ADMIN_BODY_BYTES = 4096
+# Trần tool ghi (hằng số, đề xuất khởi điểm, Spec 023): giữ payload người duyệt đọc được và kết quả dưới trần output.
+MAX_VALUES_CHARS = 20_000
+MAX_APPEND_ROWS = 100
+MAX_WRITE_CELLS = 1000
+MAX_UPDATE_CELLS = 200
+MAX_CELL_CHARS = 1000
+MAX_CREATE_CHARS = 20_000
+MAX_NAME_CHARS = 200
+# Sổ khóa chống trùng: tối đa số mục, giữ trong bao lâu (giây).
+IDEMPOTENCY_MAX_ENTRIES = 1000
+IDEMPOTENCY_TTL_SECONDS = 24 * 3600
+IDEMPOTENCY_META_KEY = "cai/idempotency_key"
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+# Tool ghi: thêm dòng / tạo file (hoàn tác được bằng tay) và ghi đè ô (mất giá trị cũ nếu không khôi phục).
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+OVERWRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
+_BOUNDED_CELLS = re.compile(r"^([A-Za-z]{1,3}[1-9][0-9]{0,6})(?::([A-Za-z]{1,3}[1-9][0-9]{0,6}))?$")
+CREATE_KINDS = {  # kind → (mime type của file trên Drive, mime type nội dung upload)
+    "document": (DOC_MIME, "text/plain; charset=UTF-8"),
+    "spreadsheet": (SHEET_MIME, "text/csv; charset=UTF-8"),
+    "text": ("text/plain", "text/plain; charset=UTF-8"),
+}
 
 
 def source_id(file_id: str, modified_time: str, a1_range: str | None = None) -> str:
@@ -147,7 +188,8 @@ class Workspace:
     def __init__(self, accounts: OrgAccounts | None) -> None:
         self.accounts = accounts
 
-    def backend_for(self, org_id: str | None) -> Any:
+    def backend_for(self, org_id: str | None, *, write: bool = False) -> Any:
+        """Backend của org; `write=True` (tool ghi) còn kiểm tài khoản đã cấp scope ghi (Spec 023)."""
         raise NotImplementedError
 
     def status(self, org_id: str) -> dict[str, Any]:
@@ -158,9 +200,12 @@ class Workspace:
 class OAuthWorkspace(Workspace):
     mode = "oauth"
 
-    def backend_for(self, org_id: str | None) -> Any:
+    def backend_for(self, org_id: str | None, *, write: bool = False) -> Any:
         assert self.accounts is not None
-        return GoogleApiBackend(OrgAccessToken(self.accounts, check_org_id(org_id)))
+        org = check_org_id(org_id)
+        if write:
+            self.accounts.require_write(org)
+        return GoogleApiBackend(OrgAccessToken(self.accounts, org))
 
 
 class FakeWorkspace(Workspace):
@@ -173,9 +218,12 @@ class FakeWorkspace(Workspace):
         super().__init__(OrgAccounts(self.fake_client, MemoryTokenStore()))
         self.data = FakeBackend()
 
-    def backend_for(self, org_id: str | None) -> Any:
+    def backend_for(self, org_id: str | None, *, write: bool = False) -> Any:
         assert self.accounts is not None
-        self.accounts.access_token(check_org_id(org_id))  # chưa kết nối / hết hạn → lỗi có cấu trúc
+        org = check_org_id(org_id)
+        self.accounts.access_token(org)  # chưa kết nối / hết hạn → lỗi có cấu trúc
+        if write:
+            self.accounts.require_write(org)
         return self.data
 
 
@@ -189,22 +237,157 @@ class ServiceAccountWorkspace(Workspace):
         self._backend = backend
         self.email = email
 
-    def backend_for(self, org_id: str | None) -> Any:
+    def backend_for(self, org_id: str | None, *, write: bool = False) -> Any:
         return self._backend
 
     def status(self, org_id: str) -> dict[str, Any]:
-        return {"status": "connected", "email": self.email}
+        # Scope ghi luôn có trong token service account; ghi được hay không tùy file có chia sẻ quyền Editor.
+        return {"status": "connected", "email": self.email, "write_access": True}
+
+
+# --- Tool ghi: kiểm đối số, chống trùng (Spec 023) ---
+
+
+def parse_grid(text: str, *, max_rows: int, max_cells: int, name: str = "values") -> list[list[Any]]:
+    """Chuỗi JSON mảng hai chiều → lưới; ô là string/number/boolean/null. Vượt trần hoặc sai dạng → `invalid_argument`."""
+    try:
+        grid = json.loads(text)
+    except ValueError:
+        raise BackendError("invalid_argument", f"{name} phải là chuỗi JSON mảng hai chiều, ví dụ [[\"a\", 1]]") from None
+    if not isinstance(grid, list) or not grid or not all(isinstance(row, list) and row for row in grid):
+        raise BackendError("invalid_argument", f"{name} phải là mảng các dòng, mỗi dòng là mảng ô không rỗng")
+    if len(grid) > max_rows:
+        raise BackendError("invalid_argument", f"{name} có {len(grid)} dòng, tối đa {max_rows}")
+    cells = sum(len(row) for row in grid)
+    if cells > max_cells:
+        raise BackendError("invalid_argument", f"{name} có {cells} ô, tối đa {max_cells}")
+    for row in grid:
+        for cell in row:
+            if cell is not None and not isinstance(cell, (str, int, float, bool)):
+                raise BackendError("invalid_argument", f"ô của {name} chỉ nhận string, number, boolean hoặc null")
+            if isinstance(cell, str) and len(cell) > MAX_CELL_CHARS:
+                raise BackendError("invalid_argument", f"một ô của {name} dài hơn {MAX_CELL_CHARS} ký tự")
+    return grid
+
+
+def bounded_range(a1_range: str, rows: list[list[Any]]) -> tuple[str, int, int]:
+    """Range ghi đè phải có ô đầu/cuối cụ thể (`Sheet1!B2:D5`) hoặc một ô neo (`Sheet1!B2`, mở rộng theo `values`);
+    `values` phải nằm trong range. Trả (range gửi Google, số dòng, số cột) của range."""
+    title, bang, cells = a1_range.rpartition("!")
+    match = _BOUNDED_CELLS.match(cells.strip())
+    if match is None:
+        raise BackendError("invalid_argument", "range ghi đè phải có ô cụ thể, ví dụ Sheet1!B2:D5 hoặc Sheet1!B2")
+    start = match.group(1).upper()
+    col0, row0 = column_index(re.sub(r"[0-9]", "", start)), int(re.sub(r"[A-Z]", "", start))
+    width = max(len(row) for row in rows)
+    if match.group(2) is None:
+        end_col, end_row = col0 + width - 1, row0 + len(rows) - 1
+    else:
+        end = match.group(2).upper()
+        end_col, end_row = column_index(re.sub(r"[0-9]", "", end)), int(re.sub(r"[A-Z]", "", end))
+    n_rows, n_cols = end_row - row0 + 1, end_col - col0 + 1
+    if n_rows < 1 or n_cols < 1:
+        raise BackendError("invalid_argument", "range không đúng dạng A1 (ô cuối đứng trước ô đầu)")
+    if n_rows * n_cols > MAX_UPDATE_CELLS:
+        raise BackendError("invalid_argument", f"range ghi đè có {n_rows * n_cols} ô, tối đa {MAX_UPDATE_CELLS}")
+    if len(rows) > n_rows or width > n_cols:
+        raise BackendError("invalid_argument", f"values ({len(rows)} dòng × {width} cột) không nằm trong range "
+                                               f"({n_rows} dòng × {n_cols} cột)")
+    effective = f"{start}:{column_letters(end_col)}{end_row}"
+    return (f"{title}{bang}{effective}" if bang else effective), n_rows, n_cols
+
+
+def _padded(grid: list[list[Any]], rows: int, cols: int) -> list[list[Any]]:
+    """Lưới đúng kích thước range (Google bỏ ô trống cuối dòng/cuối bảng): khôi phục ghi cả ô trống."""
+    return [[(grid[r][c] if r < len(grid) and c < len(grid[r]) else "") for c in range(cols)] for r in range(rows)]
+
+
+def idempotency_key(ctx: Context | None) -> str | None:
+    """effect_key của cAI trong `_meta` của request `tools/call` (Spec 022); None nếu không có."""
+    meta = getattr(ctx.request_context, "meta", None) if ctx is not None else None
+    value = meta.get(IDEMPOTENCY_META_KEY) if isinstance(meta, dict) else None
+    return value if isinstance(value, str) and 0 < len(value) <= 200 else None
+
+
+class WriteLedger:
+    """Kết quả lời gọi ghi thành công theo (org, idempotency key), trong bộ nhớ, giới hạn số mục + thời gian.
+
+    Cùng khóa đang chạy thì lời gọi sau chờ lời gọi trước (khóa theo key), rồi nhận kết quả đã lưu.
+    """
+
+    def __init__(self, *, max_entries: int = IDEMPOTENCY_MAX_ENTRIES, ttl_seconds: float = IDEMPOTENCY_TTL_SECONDS,
+                 clock: Any = time.monotonic) -> None:
+        self._entries: OrderedDict[tuple[str, str], tuple[float, str, dict[str, Any]]] = OrderedDict()
+        self._locks: dict[tuple[str, str], threading.Lock] = {}
+        self._guard = threading.Lock()
+        self._max = max_entries
+        self._ttl = ttl_seconds
+        self._clock = clock
+
+    def run(self, org: str, key: str | None, fingerprint: str, write: Any) -> CallToolResult:
+        """`write()` trả payload (dict) hoặc raise `BackendError`; chỉ kết quả thành công được nhớ."""
+        if key is None:
+            return _ok(write())
+        slot = (org, key)
+        with self._guard:
+            lock = self._locks.setdefault(slot, threading.Lock())
+        with lock:
+            with self._guard:
+                self._expire()
+                cached = self._entries.get(slot)
+            if cached is not None:
+                if cached[1] != fingerprint:
+                    return _error("idempotency_conflict", "idempotency key đã dùng cho lời gọi ghi khác; không ghi")
+                return _ok(cached[2] | {"replayed": True})
+            payload = write()
+            with self._guard:
+                self._entries[slot] = (self._clock() + self._ttl, fingerprint, payload)
+                while len(self._entries) > self._max:
+                    old, _ = self._entries.popitem(last=False)
+                    self._locks.pop(old, None)
+        return _ok(payload)
+
+    def _expire(self) -> None:
+        now = self._clock()
+        for slot in [slot for slot, entry in self._entries.items() if entry[0] <= now]:
+            self._entries.pop(slot, None)
+            self._locks.pop(slot, None)
+
+
+def _fingerprint(tool: str, args: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps([tool, args], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _csv(grid: list[list[Any]]) -> bytes:
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\n").writerows(
+        [["" if cell is None else ("TRUE" if cell else "FALSE") if isinstance(cell, bool) else cell for cell in row]
+         for row in grid])
+    return buffer.getvalue().encode("utf-8")
 
 
 # --- MCP tools ---
 
 
-def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL) -> MCPServer:
-    server = MCPServer(name="cai-google-workspace", version="1.1.0", log_level="WARNING")
+def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
+                 ledger: WriteLedger | None = None) -> MCPServer:
+    server = MCPServer(name="cai-google-workspace", version="1.2.0", log_level="WARNING")
+    ledger = ledger or WriteLedger()
+
+    def org_of(ctx: Context) -> str | None:
+        return (ctx.headers or {}).get(ORG_HEADER)
 
     def backend(ctx: Context) -> Any:
-        headers = ctx.headers or {}
-        return workspace.backend_for(headers.get(ORG_HEADER))
+        return workspace.backend_for(org_of(ctx))
+
+    def write(ctx: Context, tool: str, args: dict[str, Any], action: Any) -> CallToolResult:
+        """Tool ghi: backend có scope ghi + chống trùng theo idempotency key; lỗi có cấu trúc, không ghi một phần."""
+        try:
+            source = workspace.backend_for(org_of(ctx), write=True)
+            return ledger.run(org_of(ctx) or "", idempotency_key(ctx), _fingerprint(tool, args),
+                              lambda: action(source))
+        except BackendError as error:
+            return _error(error.code, error.message)
 
     @server.tool(description="Tìm file trên Google Drive mà tài khoản Google của org xem được, theo tên hoặc nội dung. "
                              "Trả tên, mime type, file_id, modified_time, link và source_id.",
@@ -274,6 +457,86 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL) 
                     "modified_time": meta["modified_time"], "link": meta["link"],
                     "source_id": source_id(meta["file_id"], meta["modified_time"], range),
                     "values": grid, "truncated": truncated})
+
+    def spreadsheet(source: Any, spreadsheet_id: str) -> dict[str, Any]:
+        meta = source.metadata(check_file_id(spreadsheet_id))
+        if meta["mime_type"] != SHEET_MIME:
+            raise BackendError("unsupported_file_type", f"file {meta['file_id']} không phải Google Sheets")
+        return meta
+
+    @server.tool(description="Thêm dòng vào cuối bảng của một Google Sheets (tool ghi). values là chuỗi JSON mảng hai "
+                             f"chiều, ví dụ [[\"TCK-1002\", \"da_dong\"]]; tối đa {MAX_APPEND_ROWS} dòng, "
+                             f"{MAX_WRITE_CELLS} ô. Giá trị ghi nguyên văn (không thành công thức).",
+                 annotations=WRITE)
+    def sheets_append_values(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        range: Annotated[str, Field(min_length=1, max_length=200, description="Bảng cần thêm dòng, ví dụ Sheet1!A:D")],  # noqa: A002
+        values: Annotated[str, Field(min_length=2, max_length=MAX_VALUES_CHARS,
+                                     description="Chuỗi JSON mảng hai chiều: các dòng cần thêm")],
+        ctx: Context,
+    ) -> CallToolResult:
+        def action(source: Any) -> dict[str, Any]:
+            rows = parse_grid(values, max_rows=MAX_APPEND_ROWS, max_cells=MAX_WRITE_CELLS)
+            meta = spreadsheet(source, spreadsheet_id)
+            result = source.append_values(meta["file_id"], range, rows)
+            return {"spreadsheet_id": meta["file_id"], "name": meta["name"], "range": range, "link": meta["link"],
+                    **result}
+
+        return write(ctx, "sheets_append_values",
+                     {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}, action)
+
+    @server.tool(description="Ghi đè giá trị ô trong một range có giới hạn của Google Sheets (tool ghi, mất giá trị cũ). "
+                             "range có ô cụ thể (Sheet1!B2:D5, hoặc ô neo Sheet1!B2); values là chuỗi JSON mảng hai "
+                             f"chiều nằm trong range; tối đa {MAX_UPDATE_CELLS} ô. Kết quả có previous_values (giá "
+                             "trị/công thức cũ của cả range) để khôi phục.",
+                 annotations=OVERWRITE)
+    def sheets_update_values(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        range: Annotated[str, Field(min_length=1, max_length=200, description="Range A1 có ô cụ thể, ví dụ Sheet1!B2:D5")],  # noqa: A002
+        values: Annotated[str, Field(min_length=2, max_length=MAX_VALUES_CHARS,
+                                     description="Chuỗi JSON mảng hai chiều: giá trị mới của các ô")],
+        ctx: Context,
+    ) -> CallToolResult:
+        def action(source: Any) -> dict[str, Any]:
+            rows = parse_grid(values, max_rows=MAX_UPDATE_CELLS, max_cells=MAX_UPDATE_CELLS)
+            effective, n_rows, n_cols = bounded_range(range, rows)
+            meta = spreadsheet(source, spreadsheet_id)
+            # Đọc giá trị cũ (công thức giữ nguyên dạng công thức) ngay trước khi ghi đè.
+            previous = _padded(source.values(meta["file_id"], effective, formulas=True), n_rows, n_cols)
+            result = source.update_values(meta["file_id"], effective, rows)
+            return {"spreadsheet_id": meta["file_id"], "name": meta["name"], "range": effective, "link": meta["link"],
+                    **result, "previous_values": previous,
+                    "restore_hint": "gọi sheets_update_values với range này và values = previous_values để khôi phục"}
+
+        return write(ctx, "sheets_update_values",
+                     {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}, action)
+
+    @server.tool(description="Tạo file mới trên Google Drive (tool ghi): kind document = Google Docs từ content là "
+                             "text; spreadsheet = Google Sheets từ content là chuỗi JSON mảng hai chiều; text = file "
+                             "text. folder_id rỗng = My Drive; thư mục phải được kết nối Google truy cập và có quyền "
+                             "Editor.",
+                 annotations=WRITE)
+    def drive_create_file(
+        name: Annotated[str, Field(min_length=1, max_length=MAX_NAME_CHARS, description="Tên file mới")],
+        folder_id: Annotated[str, Field(max_length=200, description="file_id của thư mục đích; chuỗi rỗng = My Drive")],
+        content: Annotated[str, Field(max_length=MAX_CREATE_CHARS, description="Nội dung file")],
+        kind: Annotated[Literal["document", "spreadsheet", "text"], Field(description="Loại file cần tạo")],
+        ctx: Context,
+    ) -> CallToolResult:
+        def action(source: Any) -> dict[str, Any]:
+            if not name.strip() or any(ord(char) < 32 for char in name):
+                raise BackendError("invalid_argument", "tên file không hợp lệ")
+            folder = check_file_id(folder_id) if folder_id.strip() else None
+            mime_type, upload_mime = CREATE_KINDS[kind]
+            if kind == "spreadsheet":
+                body = _csv(parse_grid(content, max_rows=MAX_WRITE_CELLS, max_cells=MAX_WRITE_CELLS, name="content"))
+            else:
+                body = content.encode("utf-8")
+            created = source.create_file(name.strip(), mime_type, upload_mime, body, folder)
+            return created | {"kind": kind, "folder_id": folder}
+
+        return write(ctx, "drive_create_file",
+                     {"name": name, "folder_id": folder_id, "content": content, "kind": kind}, action)
 
     _admin_routes(server, workspace, return_url)
     return server
@@ -388,7 +651,8 @@ def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> N
         return _page("Google (giả lập) — cho phép cAI truy cập",
                      "<p><strong>Chế độ fake: không phải Google, không gọi Google.</strong></p>"
                      f"<p>Tài khoản: <code>{email}</code></p>"
-                     "<p>cAI xin quyền: xem email, <em>chỉ đọc</em> Google Drive và Google Sheets.</p>"
+                     "<p>cAI xin quyền: xem email, đọc Google Drive và Google Sheets; sửa Google Sheets và tạo file mới trên "
+                     "Drive (tool ghi chỉ chạy sau khi con người duyệt).</p>"
                      f'<p><a href="{html.escape(allow, quote=True)}">Cho phép</a> · '
                      f'<a href="{html.escape(deny, quote=True)}">Từ chối</a></p>')
 
@@ -559,7 +823,7 @@ def load_env_file(path: Path) -> list[str]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="MCP server Google Drive/Sheets chỉ đọc cho cAI")
+    parser = argparse.ArgumentParser(description="MCP server Google Drive/Sheets cho cAI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--auth", choices=MODES, help=f"chế độ xác thực với Google (mặc định {AUTH_ENV} hoặc oauth)")

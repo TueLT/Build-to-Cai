@@ -162,6 +162,8 @@ function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
   const { t } = useTranslation();
   const account = item.account ?? null;
   const accountOnly = !item.enabled && (account?.status === 'connected' || account?.status === 'reauth_required');
+  // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
+  const writeMissing = item.allow_write && account?.status === 'connected' && account.write_access === false;
   return (
     <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={item.name}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -196,6 +198,7 @@ function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
           </span>
         </p>
       )}
+      {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
       {account && !item.enabled && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
       {item.enabled && (
         <div className="text-xs space-y-1">
@@ -221,6 +224,9 @@ function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
       <div className="flex justify-end gap-2">
         {item.enabled && account?.status === 'reauth_required' && (
           <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.reconnect')}</button>
+        )}
+        {writeMissing && (
+          <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
         )}
         {(item.enabled || accountOnly) && (
           <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>

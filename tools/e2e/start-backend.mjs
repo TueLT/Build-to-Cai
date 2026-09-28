@@ -97,6 +97,8 @@ writeFileSync(directoryPath, [
   '    risk_tier: RX',
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    org_oauth: true',
+  // Spec 023: server có tool ghi (Sheets/Drive); Template chỉ dùng được qua effect đã duyệt.
+  '    allow_write: true',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;

@@ -16,7 +16,8 @@
 - Agent gọi tool ghi trực tiếp trong vòng lặp (không qua effect).
 - Tự động thử lại lời gọi ghi khi kết quả không rõ.
 - Thông báo không cần duyệt và trigger routine từ bên ngoài (chờ Project Lead quyết định riêng).
-- OAuth theo người dùng, tool ghi của Google.
+- OAuth theo người dùng.
+- Tool ghi của Google: tách sang [Spec 023](023-google-workspace-write-tools.md).
 
 ## 1. Tier và danh mục
 

@@ -1103,6 +1103,8 @@ export interface components {
        * @enum {string}
        */
       status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+      /** Write Access */
+      write_access?: boolean | null;
     };
     /** ConnectorDirectoryView */
     ConnectorDirectoryView: {
@@ -1138,7 +1140,7 @@ export interface components {
       /** Read Only Hint */
       read_only_hint?: boolean | null;
       /** Reason */
-      reason?: ("destructive_hint" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
+      reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
       /** Remote Tool */
       remote_tool: string;
       /** Tool Id */

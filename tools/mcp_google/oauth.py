@@ -10,6 +10,10 @@ này (file mã hóa ngoài git, `EncryptedFileTokenStore`), không bao giờ đi
 - `OrgAccounts`: ghép ba phần trên; `access_token(org_id)` làm mới từ refresh token, Google trả `invalid_grant`
   (hết 7 ngày ở chế độ Testing, bị thu hồi) → xóa refresh token của org, đánh dấu `reauth_required`, lỗi có cấu
   trúc `google_reauth_required`. Org chưa kết nối → `google_not_connected`.
+
+Scope (Spec 023): xin scope đọc (bắt buộc) + scope ghi `WRITE_SCOPES`; lưu tập scope Google đã cấp theo org. Người
+dùng bỏ chọn quyền ghi ở màn đồng ý, hoặc org kết nối trước Spec 023 (bản ghi không có `scopes`) → vẫn đọc được,
+`write_access: false` ở trạng thái, tool ghi trả `insufficient_scope` (admin kết nối lại để cấp quyền ghi).
 """
 
 import base64
@@ -27,12 +31,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
-from google_backend import HTTP_TIMEOUT_SECONDS, SCOPES, BackendError, Opener, default_opener
+from google_backend import HTTP_TIMEOUT_SECONDS, SCOPES, WRITE_SCOPES, BackendError, Opener, default_opener
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
-OAUTH_SCOPES = ("openid", "email", *SCOPES)
+OAUTH_SCOPES = ("openid", "email", *SCOPES, *WRITE_SCOPES)
 # `org_id` của cAI (Slug của Template) và gợi ý trang trả về (connector_id của danh mục).
 ORG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 RETURN_HINT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
@@ -199,7 +203,7 @@ class LoginSessions:
 class OAuthClient(Protocol):
     def authorization_url(self, state: str, challenge: str) -> str: ...
 
-    def exchange(self, code: str, verifier: str) -> tuple[str, str]: ...
+    def exchange(self, code: str, verifier: str) -> tuple[str, str, tuple[str, ...]]: ...
 
     def refresh(self, refresh_token: str) -> tuple[str, float]: ...
 
@@ -249,7 +253,8 @@ class GoogleOAuthClient:
                   "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"}
         return f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
 
-    def exchange(self, code: str, verifier: str) -> tuple[str, str]:
+    def exchange(self, code: str, verifier: str) -> tuple[str, str, tuple[str, ...]]:
+        """(refresh token, email, scope Google đã cấp). Thiếu scope đọc → thu hồi, lỗi; thiếu scope ghi vẫn nhận."""
         try:
             payload = _post_form(self._opener, TOKEN_URL, {
                 "grant_type": "authorization_code", "code": code, "code_verifier": verifier,
@@ -259,7 +264,9 @@ class GoogleOAuthClient:
         except (urllib.error.URLError, OSError, ValueError):
             raise OAuthError("google_unreachable") from None
         granted = set(str(payload.get("scope", "")).split())
-        if not set(SCOPES) <= granted:
+        # `spreadsheets` bao quyền của `spreadsheets.readonly` (Sheets API: scope ghi cũng đọc được).
+        readable = granted | ({SCOPES[1]} if WRITE_SCOPES[0] in granted else set())
+        if not set(SCOPES) <= readable:
             # Màn đồng ý của Google cho bỏ chọn từng quyền: thiếu quyền đọc Drive/Sheets thì không lưu gì.
             refresh = payload.get("refresh_token") or payload.get("access_token")
             if refresh:
@@ -272,7 +279,7 @@ class GoogleOAuthClient:
         if email is None:
             self.revoke(str(refresh_token))
             raise OAuthError("no_email")
-        return str(refresh_token), email
+        return str(refresh_token), email, tuple(sorted(granted & set(SCOPES + WRITE_SCOPES)))
 
     def refresh(self, refresh_token: str) -> tuple[str, float]:
         try:
@@ -307,6 +314,8 @@ class FakeOAuthClient:
     def __init__(self, public_origin: str, *, email: str = FAKE_ACCOUNT_EMAIL) -> None:
         self.public_origin = public_origin.rstrip("/")
         self.email = email
+        # Scope "Google" cấp ở lần đồng ý tiếp theo; test đặt `SCOPES` để giả lập người dùng bỏ chọn quyền ghi.
+        self.granted_scopes: tuple[str, ...] = (*SCOPES, *WRITE_SCOPES)
         self.revoked: list[str] = []
         self._expired: set[str] = set()
         self._expire_all = False
@@ -315,10 +324,10 @@ class FakeOAuthClient:
     def authorization_url(self, state: str, challenge: str) -> str:
         return f"{self.public_origin}/oauth/fake-consent?{urllib.parse.urlencode({'state': state})}"
 
-    def exchange(self, code: str, verifier: str) -> tuple[str, str]:
+    def exchange(self, code: str, verifier: str) -> tuple[str, str, tuple[str, ...]]:
         if not code.startswith("fake-code-"):
             raise OAuthError("token_exchange_failed")
-        return f"fake-refresh-{secrets.token_hex(8)}", self.email
+        return f"fake-refresh-{secrets.token_hex(8)}", self.email, tuple(sorted(self.granted_scopes))
 
     def refresh(self, refresh_token: str) -> tuple[str, float]:
         with self._lock:
@@ -340,6 +349,7 @@ class FakeOAuthClient:
             self._expire_all = False
             self._expired.clear()
             self.revoked.clear()
+            self.granted_scopes = (*SCOPES, *WRITE_SCOPES)
 
 
 # --- Tài khoản theo org ---
@@ -363,10 +373,10 @@ class OrgAccounts:
 
     def complete(self, org_id: str, code: str, verifier: str) -> str:
         """Đổi code lấy token, lưu theo org (thay tài khoản cũ nếu có, thu hồi token cũ); trả email."""
-        refresh_token, email = self.client.exchange(code, verifier)
+        refresh_token, email, scopes = self.client.exchange(code, verifier)
         previous = self.store.get(org_id)
         self.store.put(org_id, {"status": STATUS_CONNECTED, "email": email, "refresh_token": refresh_token,
-                                "updated_at": int(time.time())})
+                                "scopes": sorted(scopes), "updated_at": int(time.time())})
         with self._lock:
             self._access.pop(org_id, None)
         if previous and previous.get("refresh_token") and previous["refresh_token"] != refresh_token:
@@ -374,10 +384,20 @@ class OrgAccounts:
         return email
 
     def status(self, org_id: str) -> dict[str, Any]:
+        """Trạng thái + email; `write_access`: tài khoản đang kết nối đã cấp đủ scope ghi (Spec 023)."""
         record = self.store.get(org_id)
         if record is None:
-            return {"status": STATUS_NOT_CONNECTED, "email": None}
-        return {"status": record.get("status", STATUS_NOT_CONNECTED), "email": record.get("email")}
+            return {"status": STATUS_NOT_CONNECTED, "email": None, "write_access": False}
+        status = record.get("status", STATUS_NOT_CONNECTED)
+        return {"status": status, "email": record.get("email"),
+                "write_access": status == STATUS_CONNECTED and has_write_scopes(record)}
+
+    def require_write(self, org_id: str) -> None:
+        """Lỗi có cấu trúc nếu tài khoản của org chưa cấp scope ghi (kết nối trước Spec 023 hoặc bỏ chọn quyền ghi)."""
+        record = self.store.get(org_id)
+        if record is not None and record.get("status") == STATUS_CONNECTED and not has_write_scopes(record):
+            raise BackendError("insufficient_scope", "kết nối Google của org chỉ có quyền đọc; admin cần kết nối lại ở "
+                                                     "trang Kết nối của cAI và cho phép quyền ghi Google Sheets/Drive")
 
     def disconnect(self, org_id: str) -> dict[str, Any]:
         """Thu hồi token với Google (nếu còn) rồi xóa bản ghi của org; `revoked` = Google nhận lệnh thu hồi."""
@@ -408,7 +428,7 @@ class OrgAccounts:
         except InvalidGrant:
             # Hết hạn 7 ngày (app Testing) hoặc bị thu hồi: bỏ refresh token, giữ email để trang báo "cần kết nối lại".
             self.store.put(org_id, {"status": STATUS_REAUTH, "email": record.get("email"),
-                                    "updated_at": int(time.time())})
+                                    "scopes": record.get("scopes") or [], "updated_at": int(time.time())})
             with self._lock:
                 self._access.pop(org_id, None)
             raise BackendError("google_reauth_required", "kết nối Google của org đã hết hạn hoặc bị thu hồi; "
@@ -416,6 +436,11 @@ class OrgAccounts:
         with self._lock:
             self._access[org_id] = (str(refresh_token), token, now + expires_in - TOKEN_SKEW_SECONDS)
         return token
+
+
+def has_write_scopes(record: dict[str, Any]) -> bool:
+    """Bản ghi không có `scopes` (kết nối trước Spec 023) chỉ có scope đọc."""
+    return set(WRITE_SCOPES) <= set(record.get("scopes") or ())
 
 
 class OrgAccessToken:

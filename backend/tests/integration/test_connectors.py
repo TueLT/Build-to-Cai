@@ -41,6 +41,8 @@ ADMIN_B = "user-b-admin"
 NO_ROLE_B = "user-b-no-role"
 GOOGLE = "google-workspace"
 GOOGLE_TOOLS = ["drive_read", "drive_search", "sheets_read"]
+GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_values": "write_tool",
+                      "sheets_update_values": "destructive_hint"}
 
 
 class DriveModel:
@@ -172,7 +174,7 @@ def test_directory_listing_and_preview_are_admin_only(connectors, google_server)
     assert desk["enabled"] is True and [t["tool_id"] for t in desk["tools"]] == ["ticket_lookup", "ticket_update_status"]
     assert [(t["risk_tier"], t["bound_agents"], t["bound_effects"]) for t in desk["tools"]] == [
         ("R", [KB_RESEARCHER], []), ("W", [KB_RESEARCHER], ["update_ticket_status"])]
-    assert desk["allow_write"] is True and item(body, GOOGLE)["allow_write"] is False
+    assert desk["allow_write"] is True and item(body, GOOGLE)["allow_write"] is True  # Spec 023
     assert desk["limits"] == {"max_output_chars": 8000, "max_response_bytes": 1000000, "timeout_seconds": 20.0,
                               "custom": []}
     google = item(body, GOOGLE)
@@ -183,8 +185,10 @@ def test_directory_listing_and_preview_are_admin_only(connectors, google_server)
         assert client.get(f"/api/v1/connectors/{GOOGLE}/tools", headers=headers(user)).status_code == 403
 
     preview = client.get(f"/api/v1/connectors/{GOOGLE}/tools", headers=headers(ADMIN_B)).json()
-    assert [(t["remote_tool"], t["tool_id"], t["bindable"]) for t in preview["tools"]] == [
-        (name, name, True) for name in GOOGLE_TOOLS]
+    # Tool ghi của server (Spec 023) có trong xem trước nhưng không bật được thành tool đọc gọi trực tiếp.
+    assert [(t["remote_tool"], t["tool_id"], t["bindable"], t["reason"]) for t in preview["tools"]] == sorted(
+        [(name, name, True, None) for name in GOOGLE_TOOLS]
+        + [(name, name, False, reason) for name, reason in GOOGLE_WRITE_TOOLS.items()])
     desk_preview = client.get("/api/v1/connectors/servicedesk/tools", headers=headers(ADMIN_B)).json()
     reasons = {t["remote_tool"]: t["reason"] for t in desk_preview["tools"]}
     assert reasons["close_ticket"] == "destructive_hint" and reasons["lookup_ticket"] is None
@@ -374,7 +378,8 @@ def test_account_link_is_admin_only_and_enable_needs_connected_account(connector
     assert desk.status_code == 422 and desk.json()["code"] == "connector_oauth_unsupported"
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
     assert item(listing, "servicedesk")["account"] is None
-    assert item(listing, GOOGLE)["account"] == {"status": "not_connected", "email": None, "error_code": None}
+    assert item(listing, GOOGLE)["account"] == {"status": "not_connected", "email": None, "error_code": None,
+                                                "write_access": False}
     # Chưa kết nối tài khoản: xem trước được (chỉ tools/list), bật bị từ chối.
     not_linked = enable(client, headers)
     assert not_linked.status_code == 409 and not_linked.json()["code"] == "connector_account_not_connected"
@@ -387,7 +392,8 @@ def test_account_link_is_admin_only_and_enable_needs_connected_account(connector
     assert back.headers["location"] == "http://127.0.0.1:5999/connections?connector=google-workspace&oauth=connected"
     email = google_server.workspace.fake_client.email
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
-    assert item(listing, GOOGLE)["account"] == {"status": "connected", "email": email, "error_code": None}
+    assert item(listing, GOOGLE)["account"] == {"status": "connected", "email": email, "error_code": None,
+                                                "write_access": True}
     assert item(listing, GOOGLE)["enabled"] is False
 
     enabled = enable(client, headers)

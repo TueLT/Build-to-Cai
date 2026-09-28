@@ -215,7 +215,7 @@ Cần khi agent có corpus `indexed` (§4.5).
       risk_tier: R                          # R/RX: đọc; W/X: ghi (chỉ qua effect, xem §4.8)
 ```
 
-Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở trang Tác tử. Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`).
+Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở trang Tác tử. Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chỉ bật tool đọc; tool server khai `readOnlyHint: false` hiện "tool ghi" và không chọn được (khai theo mục d).
 
 **Quyền dùng tool:** tool gắn với agent. Ai có `agent.execute` trên agent thì dùng được mọi tool của agent đó (kể cả qua delegate). Vì vậy hãy thiết kế **agent theo đối tượng người dùng**: dữ liệu chỉ một nhóm được xem thì để ở agent chỉ nhóm đó được chạy.
 
@@ -348,6 +348,34 @@ effects:
 - Luồng: agent đề xuất (tiêu đề, tóm tắt + đối số) → người duyệt thấy connector, tool, mức rủi ro và đúng đối số → platform gọi tool **đúng một lần**, lưu receipt → agent nhận kết quả và làm tiếp. Sửa đối số = revision mới, phải duyệt lại. Từ chối/hết hạn = không gọi.
 - Quyền: requester có `agent.execute` trên agent khai effect (như tool thường); không cần grant `task.create`.
 - Server lỗi → effect thất bại, agent được báo. Timeout/mất kết nối sau khi đã gửi → `effect_outcome_unconfirmed`: platform **không** tự gọi lại; người vận hành kiểm tra trên hệ thống đích. `effect_key` được gửi kèm trong `_meta` (`cai/idempotency_key`) để server tự chống trùng nếu muốn.
+
+**Ví dụ: ghi Google Sheets / tạo file Drive (Spec 023).** Connector `google-workspace` có ba tool ghi: `sheets_append_values` (thêm dòng, nên bind `W`), `sheets_update_values` (ghi đè ô, server khai `destructiveHint`, bind `X`), `drive_create_file` (tạo Docs/Sheets/text, `W`). Trang Kết nối không bật được chúng; khai trong Template:
+
+```yaml
+# tools.yaml
+  - tool_id: sheet_log_append
+    description: Thêm dòng vào bảng nhật ký xử lý ticket trên Google Sheets (tool ghi; chỉ chạy qua effect đã duyệt)
+    connector: mcp
+    params:
+      server_ref: directory:google-workspace
+      auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN   # cùng auth_ref với mục danh mục
+      remote_tool: sheets_append_values
+      risk_tier: W
+
+# effects.yaml
+  - effect_type: log_ticket_action
+    kind: tool
+    tool: sheet_log_append
+    requires_approval: true
+    description: Ghi một dòng vào nhật ký xử lý ticket trên Google Sheets sau khi người duyệt đồng ý
+
+# agents/kb-researcher.yaml
+effects: [log_ticket_action]
+```
+
+- Đối số là đối số của tool: `spreadsheet_id`, `range` (ví dụ `Nhật ký!A:C`) và `values` là **chuỗi JSON** mảng hai chiều (`[["TCK-1002", "dong_ticket"]]`) vì payload effect chỉ nhận giá trị scalar. Hướng dẫn agent trong `instructions` nêu rõ spreadsheet/range được ghi.
+- Tài khoản Google của org phải đã cấp quyền ghi (kết nối lại nếu kết nối trước Spec 023) và có quyền **Editor** trên file; nếu không, effect thất bại có cấu trúc (`insufficient_scope` / `permission_denied`), agent được báo. Chi tiết và giới hạn `drive.file` với thư mục có sẵn: `docs/guides/google-drive-mcp-setup.md`.
+- Ví dụ này được test tích hợp dùng (`backend/tests/integration/test_google_write_effect.py`, ghép vào bản sao `_sample_b`); `_sample_b` trong repo không đổi.
 
 ### 4.9. `triggers.yaml` — routine theo lịch
 

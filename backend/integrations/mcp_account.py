@@ -7,7 +7,7 @@ Giao thức (cùng origin với `url` của mục, bearer `auth_ref` + header `X
 
 | Request | Kết quả |
 | --- | --- |
-| `GET /admin/oauth/status` | `{"status": "not_connected" \\| "connected" \\| "reauth_required", "email": str \\| null}` |
+| `GET /admin/oauth/status` | `{"status": "not_connected" \\| "connected" \\| "reauth_required", "email": str \\| null, "write_access"?: bool}` (Spec 023) |
 | `POST /admin/oauth/start` `{"return_hint": "<connector_id>"}` | `{"authorization_url": "..."}` (state dùng một lần, PKCE) |
 | `POST /admin/oauth/disconnect` | `{"revoked": bool, "had_account": bool}`: thu hồi với nhà cung cấp + xóa token |
 
@@ -46,6 +46,8 @@ class AccountStatus:
     status: AccountState
     email: str | None = None
     error_code: str | None = None
+    # Spec 023 (tùy chọn): tài khoản đã cấp quyền ghi cho tool ghi; None = server không báo.
+    write_access: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -124,7 +126,9 @@ def account_status(entry: DirectoryEntry, org_id: str, *, environment: str | Non
         return AccountStatus(status="unavailable", error_code="protocol_error")
     email = payload.get("email")
     email = email if isinstance(email, str) and "@" in email and len(email) <= MAX_EMAIL_CHARS else None
-    return AccountStatus(status=state, email=email)
+    write_access = payload.get("write_access")
+    return AccountStatus(status=state, email=email,
+                         write_access=write_access if isinstance(write_access, bool) else None)
 
 
 def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, environment: str | None = None,

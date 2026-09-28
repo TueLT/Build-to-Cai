@@ -238,3 +238,48 @@ describe('quyền trang Kết nối', () => {
     expect(props.onSelectPage).toHaveBeenCalledWith('connections');
   });
 });
+
+describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
+  it('tài khoản chưa cấp quyền ghi: cảnh báo + nút kết nối lại mở luồng đăng nhập; tool ghi không chọn được', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL, write_access: false }, true), allow_write: true };
+    const preview = { ...PREVIEW, tools: [
+      PREVIEW.tools[1],
+      { remote_tool: 'sheets_append_values', tool_id: 'sheets_append_values', description: 'Thêm dòng', read_only_hint: false,
+        bindable: false, reason: 'write_tool' },
+    ] };
+    stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(google));
+      if (url.includes('/connectors/google-workspace/tools')) return jsonResponse(preview);
+      return handler(url, init);
+    });
+    render(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(within(card).getByRole('note')).toHaveTextContent('Tài khoản chưa cấp quyền ghi');
+    fireEvent.click(within(card).getByRole('button', { name: 'Kết nối lại để cấp quyền ghi' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('tool ghi (nếu connector cho phép) chỉ chạy sau khi con người duyệt');
+  });
+
+  it('đã cấp quyền ghi thì không cảnh báo; tool ghi trong hộp thoại xem trước bị khóa với lý do', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL, write_access: true }), allow_write: true };
+    const preview = { ...PREVIEW, tools: [
+      PREVIEW.tools[1],
+      { remote_tool: 'sheets_append_values', tool_id: 'sheets_append_values', description: 'Thêm dòng', read_only_hint: false,
+        bindable: false, reason: 'write_tool' },
+    ] };
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(google));
+      if (url.includes('/connectors/google-workspace/tools')) return jsonResponse(preview);
+      return handler(url, init);
+    });
+    render(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(card).not.toHaveTextContent('Tài khoản chưa cấp quyền ghi');
+    fireEvent.click(within(card).getByRole('button', { name: 'Kết nối' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('checkbox', { name: 'sheets_append_values' })).toBeDisabled();
+    expect(dialog).toHaveTextContent('tool ghi: chỉ dùng qua effect khai trong Template');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận kết nối' }));
+    await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/enable')).toHaveLength(1));
+    expect(stub.callsTo('/connectors/google-workspace/enable')[0].body).toMatchObject({ tools: ['drive_search'] });
+  });
+});
