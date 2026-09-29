@@ -1,0 +1,7 @@
+kpi,pham_vi,muc_tieu,trong_so,loai_rang_buoc,ghi_chu
+so_xe_qua_han_bao_duong,toan_doi,0,,cung,Phương án vi phạm bị loại
+so_xe_het_han_phap_ly_dang_khai_thac,toan_doi,0,,cung,Phương án vi phạm bị loại
+ty_le_dap_ung_nhu_cau,diem,>=90,0.4,mem,Trọng số giả định (D06)
+ty_le_san_sang,khu_vuc,>=85,0.3,mem,Trọng số giả định (D06)
+phut_cho_sac_tb,khu_vuc,<=20,0.15,mem,Trọng số giả định (D06)
+so_xe_vuot_nang_luc_xuong,xuong,0,0.15,mem,Trọng số giả định (D06)

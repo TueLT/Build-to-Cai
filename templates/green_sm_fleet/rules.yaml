@@ -1,0 +1,8 @@
+# Không bật cổng "có điều tra không?": quản lý chủ động hỏi A01.
+investigate_gate: false
+interactions: []
+# Evidence rule: KHÔNG khai (xem eval/README.md, mục "Khoảng trống platform"). Requirement của evidence rule là AND và áp
+# cho cả Template, nên không diễn đạt được "số liệu phải đến từ MỘT trong các tool fleet" (A01 cite tool của A02–A04 hoặc
+# run_scenario, A05 cite evaluate_alert_rules). Bất biến platform vẫn áp cho mọi run: mỗi observation phải cite source do
+# tool trả về thật trong cây run (harness/runtime/checks.py).
+evidence: []

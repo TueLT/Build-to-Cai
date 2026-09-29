@@ -1,0 +1,38 @@
+# Việc có tác động tới người (spec v3 §3.2: effect → role thay cho send_alert/resolve_recipients). Mọi effect cần con
+# người duyệt trước (platform). Cảnh báo không cần duyệt là spec sau.
+effects:
+  - effect_type: canh_bao_doi_xe
+    recipient_role: quan-ly-doi-xe
+    requires_approval: true
+    description: A05 gửi cảnh báo KPI đầu ca (từ evaluate_alert_rules) tới quản lý phụ trách đội xe
+    payload_schema:
+      type: object
+      required: [title, summary, kpi_snapshot_ts, muc_do]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        summary: {type: string, minLength: 1, maxLength: 4000}
+        kpi_snapshot_ts: {type: string, minLength: 1, maxLength: 40}
+        muc_do: {type: string, enum: [thong_tin, canh_bao, khan]}
+        rule_ids: {type: string, maxLength: 200}
+        pham_vi: {type: string, maxLength: 400}
+
+  - effect_type: trinh_phuong_an
+    recipient_role: quan-ly-doi-xe
+    requires_approval: true
+    description: A01 trình phương án (FleetRecommendation) để quản lý phê duyệt; sau khi duyệt, quyết định thành task ghi nhận
+    payload_schema:
+      type: object
+      required: [title, summary, plan_id, version, recommended_option]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        summary: {type: string, minLength: 1, maxLength: 4000}
+        plan_id: {type: string, minLength: 1, maxLength: 60}
+        version: {type: integer, minimum: 1, maximum: 99}
+        recommended_option: {type: string, minLength: 1, maxLength: 2000}
+        rejected_options: {type: string, maxLength: 2000}
+        agent_constraints: {type: string, maxLength: 2000}
+        expected_impacts: {type: string, maxLength: 2000}
+        assumptions: {type: string, maxLength: 2000}
+        risks: {type: string, maxLength: 2000}

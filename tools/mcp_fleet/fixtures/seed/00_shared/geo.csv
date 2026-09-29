@@ -1,0 +1,7 @@
+diem_id,ten_diem,khu_vuc_id,ten_khu_vuc,vung_id,suc_chua_bai,lat,lon
+D01,Dịch Vọng,KV01,Cầu Giấy,HN,40,210.368,1.057.905
+D02,Mai Dịch,KV01,Cầu Giấy,HN,30,210.390,1.057.760
+D03,Văn Quán,KV02,Hà Đông,HN,35,209.780,1.057.890
+D04,Yên Nghĩa,KV02,Hà Đông,HN,50,209.505,1.057.430
+D05,Gia Lâm,KV03,Long Biên,HN,30,210.390,1.058.900
+D06,Việt Hưng,KV03,Long Biên,HN,35,210.560,1.059.010
