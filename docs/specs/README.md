@@ -1,5 +1,11 @@
 # Spec và contract tuần 1 — GSM
 
+## Spec đề xuất đang chờ lựa chọn
+
+| Spec | Nội dung | Trạng thái |
+| --- | --- | --- |
+| [024](024-web-search-options.md) | F21 — Các lựa chọn tích hợp tìm kiếm và đọc web; kiến trúc, provider, phạm vi thử nghiệm và quyết định cần duyệt | Draft; chưa chọn phương án hoặc cho phép triển khai |
+
 > **Cập nhật 24/09/2026** theo [ADR 009](../decisions/009-platform-first-scope-reset.md): Spec 002 và 006 (nội dung GSM v0) thành tài liệu tham khảo cho GSM Template v1. Spec 003/004/005/007 vẫn là contract nền tảng cho phần không đổi; spec bước 4 (Template, member, assignment) sẽ cập nhật phần handoff/approval.
 
 > Cập nhật 19/09/2026 · review demo 22/09/2026. Project Lead đã duyệt các hướng sửa qua yêu cầu cập nhật/approve PR #6. Approval thiết kế không chứng minh code đã chạy; field/parameter còn mở phải được owner chốt trước implementation phụ thuộc.
