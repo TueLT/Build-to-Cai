@@ -88,6 +88,11 @@ Project Lead cân nhắc thêm ngày 25/09/2026:
 
 - D5 đã thực hiện theo [Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md): tool MCP ghi (tier W/X) chỉ chạy qua effect `kind: tool` sau khi con người duyệt đúng payload; platform ghi `executing` trước khi gọi, gọi đúng một lần qua gate `tool.execute`, lưu receipt (tool, `call_id`, status, digest kết quả). Receipt được tổng quát hóa: `receipts` nhận receipt của tool (migration 0023). Kết quả không rõ sau khi đã gửi → `effect_outcome_unconfirmed`, không gọi lại. Mục danh mục connector khai `allow_write` (trần của deployment) và giới hạn riêng (output, byte, timeout) trong trần của platform. Chi tiết: [platform core §22](../implementation/platform-core.md#22-tool-mcp-ghi-qua-effect-và-giới-hạn-theo-connector-spec-022).
 
+### Ghi chú thực hiện — built-in `code_sandbox` và `result: file` (Spec 024)
+
+- [Spec 024](../specs/024-agent-code-sandbox.md) thêm tool built-in thứ ba `code_sandbox` vào `BUILTIN_TOOL_DEFINITIONS` (D9): model gọi qua tool hosted của OpenAI trong chính lượt model, không qua outcome; `required_actions` = `source.read` trên `code_sandbox` (grant sinh từ binding, `DERIVATION_VERSION` 10). Không có connector type mới; backend sandbox là code platform sau interface `SandboxBackend`.
+- Binding tool connector nhận `result: file` (chỉ tool đọc R/RX): kết quả qua cùng gate `tool.execute` (D13, D14) nhưng lưu thành file của run thay vì vào context. Chi tiết: [platform core §24](../implementation/platform-core.md#24-sandbox-chạy-code-cho-agent-spec-024).
+
 **Không được quyết định bởi ADR này:** spec và allowed paths của M1; family MCP cụ thể; hình dạng file manifest trong Template; tên biến allowlist; tổng quát hóa receipt; lịch.
 
 ## Lý do và hệ quả

@@ -27,6 +27,23 @@ describe('MessageSources', () => {
     expect(call.url).toContain('expected_hash=h1');
   });
 
+  it('lần chạy code trong sandbox (Spec 024): mở code + output đã audit qua source viewer', async () => {
+    const SANDBOX = {
+      source_id: 'sandbox:ci_mean', connection_ref: 'sandbox:code_sandbox', provider: 'sandbox' as const,
+      locator: `sandbox://ci_mean?inputs=mcp:ticket_export:${CALL}`, source_version: 'container:cntr_1',
+      content_hash: 'h2', citation_ref: 'sandbox:ci_mean', synthetic: false, access_ref: 'tool:code_sandbox',
+    };
+    stubFetch((url) => url.includes('/api/v1/sources/')
+      ? jsonResponse({ source_ref: SANDBOX, kind: 'tool', title: 'code_sandbox',
+        body: 'Code: df.groupby(category).mean() / Output: mang 12.5', rows: [], passage_locator: 'sandbox_execution' })
+      : undefined);
+    render(<MessageSources sources={[SANDBOX]} devUser={MANAGER} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: code_sandbox' }));
+    const region = await screen.findByRole('region', { name: 'Nội dung nguồn sandbox:ci_mean' });
+    expect(region).toHaveTextContent('phân tích thăm dò');
+    expect(await screen.findByText(/mang 12.5/)).toBeInTheDocument();
+  });
+
   it('nguồn MCP sai hình dạng không mở viewer', () => {
     render(<MessageSources sources={[{ ...MCP_SOURCE, source_id: 'mcp:ticket_lookup:khong-hop-le' }]} devUser={MANAGER} />);
     expect(screen.queryByRole('button')).toBeNull();

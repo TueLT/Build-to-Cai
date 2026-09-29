@@ -363,6 +363,13 @@ export function getRunDebate(runId: string, options: CallOptions): Promise<Debat
   return request(`/runs/${encodeURIComponent(runId)}/debate`, options);
 }
 
+// --- Sandbox chạy code (Spec 024): đọc theo quyền đọc run; code/output ẩn khi mất quyền nguồn ---
+export type SandboxExecutionsView = Schemas['SandboxExecutionsView'];
+export type SandboxExecutionView = Schemas['SandboxExecutionView'];
+export function getRunSandboxExecutions(runId: string, options: CallOptions): Promise<SandboxExecutionsView> {
+  return request(`/runs/${encodeURIComponent(runId)}/sandbox-executions`, options);
+}
+
 // --- Routine: cấu hình và chạy thủ công ---
 export type RoutineView = Schemas['RoutineView'];
 export type CreateRoutineCommand = Schemas['CreateRoutineCommand'];

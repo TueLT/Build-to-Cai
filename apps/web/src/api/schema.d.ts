@@ -263,6 +263,16 @@ export interface paths {
      */
     post: operations["post_run_reply"];
   };
+  "/api/v1/runs/{run_id}/sandbox-executions": {
+    /**
+     * List Run Sandbox Executions
+     * @description Các lần chạy code trong sandbox của run (Spec 024 §4): code, output, file đã gắn/sinh ra, thời lượng.
+     *
+     * Quyền đọc như `GET /runs/{run_id}`; code/output bị ẩn (`withheld`) khi viewer không còn `source.read` trên nguồn
+     * `sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.
+     */
+    get: operations["list_run_sandbox_executions"];
+  };
   "/api/v1/sources/{source_id}": {
     /** Get Source Content */
     get: operations["get_source_content"];
@@ -2057,6 +2067,11 @@ export interface components {
        * @default false
        */
       has_debate?: boolean;
+      /**
+       * Has Sandbox
+       * @default false
+       */
+      has_sandbox?: boolean;
       /** Output Refs */
       output_refs: string[];
       /** Proposal Id */
@@ -2071,6 +2086,78 @@ export interface components {
       wait_reason?: components["schemas"]["WaitReason"] | null;
       /** Wait Revision */
       wait_revision?: number | null;
+    };
+    /**
+     * SandboxExecutionView
+     * @description Một lần chạy code (Spec 024 §4). `withheld`: viewer không còn quyền đọc nguồn → code/output bị ẩn.
+     */
+    SandboxExecutionView: {
+      /** Agent Ref */
+      agent_ref: string;
+      /** Call Id */
+      call_id: string;
+      /** Code */
+      code?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Duration Ms */
+      duration_ms: number;
+      /**
+       * Files
+       * @default []
+       */
+      files?: components["schemas"]["SandboxFileView"][];
+      /**
+       * Outputs
+       * @default []
+       */
+      outputs?: components["schemas"]["SandboxOutputView"][];
+      /**
+       * Produced Files
+       * @default []
+       */
+      produced_files?: components["schemas"]["SandboxFileView"][];
+      /** Source Id */
+      source_id: string;
+      /** Status */
+      status: string;
+      /**
+       * Withheld
+       * @default false
+       */
+      withheld?: boolean;
+    };
+    /** SandboxExecutionsView */
+    SandboxExecutionsView: {
+      /** Items */
+      items: components["schemas"]["SandboxExecutionView"][];
+      /** Run Id */
+      run_id: string;
+    };
+    /**
+     * SandboxFileView
+     * @description File của run gắn vào (hoặc do code sinh ra trong) sandbox: id, tên, digest SHA-256 nội dung.
+     */
+    SandboxFileView: {
+      /** Digest */
+      digest: string;
+      /** File Id */
+      file_id: string;
+      /** Name */
+      name: string;
+    };
+    /** SandboxOutputView */
+    SandboxOutputView: {
+      /** Logs */
+      logs: string;
+      /**
+       * Type
+       * @constant
+       */
+      type: "logs";
     };
     /** SetAgentStatusCommand */
     SetAgentStatusCommand: {
@@ -2127,7 +2214,7 @@ export interface components {
      * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp";
+    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
@@ -4858,6 +4945,61 @@ export interface operations {
       };
       /** @description Conflict */
       409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Run Sandbox Executions
+   * @description Các lần chạy code trong sandbox của run (Spec 024 §4): code, output, file đã gắn/sinh ra, thời lượng.
+   *
+   * Quyền đọc như `GET /runs/{run_id}`; code/output bị ẩn (`withheld`) khi viewer không còn `source.read` trên nguồn
+   * `sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.
+   */
+  list_run_sandbox_executions: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SandboxExecutionsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -14,9 +14,14 @@ Tool (mỗi agent chỉ được bind tool của mình trong Template):
 - `inputSchema` phẳng, chỉ scalar, không `default` (tập con cAI nhận, `domain.payload_schema`): tham số tùy chọn chỉ
   không nằm trong `required`. Danh sách (phương án, plan_part) truyền dạng chuỗi JSON.
 - Kết quả là MỘT JSON contract ≤ 7.500 ký tự (dưới trần 8.000 của cAI). Lỗi nghiệp vụ trong payload (`status`,
-  `errors`); lỗi kỹ thuật (thiếu file dữ liệu) → `isError` với `{"error": {"code", "message"}}`.
-- Dữ liệu: `CAI_FLEET_DATA_DIR` (mặc định `.local/fleet_data`, do `npm run fleet:sync` tải), thiếu thì dùng bản seed
-  đóng băng `fixtures/seed` (in ra stderr nguồn đã dùng). Nạp lại khi file đổi.
+  `errors`); không đọc được dữ liệu → contract `status: FAILED`, `errors[0].code = data_unavailable`.
+- Nguồn dữ liệu `CAI_FLEET_DATA_SOURCE` (hoặc `--source`), mặc định `sync`:
+  - `sync`: thư mục `CAI_FLEET_DATA_DIR` (mặc định `.local/fleet_data`, do `npm run fleet:sync` tải), thiếu thì dùng
+    bản seed đóng băng `fixtures/seed` (in ra stderr nguồn đã dùng). Nạp lại khi file đổi.
+  - `seed`: luôn dùng bản seed đóng băng.
+  - `drive`: đọc thẳng thư mục Drive `CAI_FLEET_DRIVE_FOLDER_ID` (link-share, chỉ cho mock data), cache
+    `CAI_FLEET_DRIVE_CACHE_SECONDS` giây — xem `drive_source.py`.
+  `--data-dir` luôn chọn `sync` với thư mục đó.
 - Xác thực: mọi request phải có `Authorization: Bearer <CAI_FLEET_MCP_SHARED_TOKEN>` (cùng giá trị với `auth_ref` của
   mục `fleet` trong danh mục connector); thiếu/sai → 401. Chỉ lắng nghe loopback.
 - Nhật ký gọi tool cho quan sát (`observe.py`): JSONL ở `CAI_FLEET_CALL_LOG` (mặc định
@@ -48,13 +53,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fleet_scenario  # noqa: E402 — module cùng thư mục
 import fleet_tools  # noqa: E402
-from fleet_data import REPO_ROOT, DataError, DatasetProvider  # noqa: E402
+from drive_source import DriveDatasetProvider  # noqa: E402
+from fleet_contracts import envelope, finalize  # noqa: E402
+from fleet_data import FIXTURE_DIR, REPO_ROOT, DataError, DatasetProvider  # noqa: E402
+from fleet_rules import VEHICLE_RULE_VERSION  # noqa: E402
 
 MCP_PATH = "/mcp"
 DEFAULT_PORT = 8767
 SHARED_TOKEN_ENV = "CAI_FLEET_MCP_SHARED_TOKEN"
 CALL_LOG_ENV = "CAI_FLEET_CALL_LOG"
 DEFAULT_CALL_LOG = REPO_ROOT / ".local" / "observations" / "fleet_calls.jsonl"
+SOURCE_ENV = "CAI_FLEET_DATA_SOURCE"
+SOURCES = ("sync", "seed", "drive")
+DEFAULT_SOURCE = "sync"
+# Contract + rule_version của từng tool, dùng khi không đọc được dữ liệu (status FAILED).
+CONTRACTS = {
+    "evaluate_alert_rules": ("AlertEvaluation", fleet_tools.ALERT_RULE_VERSION),
+    "get_vehicle_snapshot": ("VehicleSnapshot", VEHICLE_RULE_VERSION),
+    "get_charging_snapshot": ("ChargingSnapshot", fleet_tools.CHARGING_RULE_VERSION),
+    "get_regional_demand": ("RegionalDemand", fleet_tools.DEMAND_RULE_VERSION),
+    "get_maintenance_snapshot": ("MaintenanceSnapshot", fleet_tools.MAINTENANCE_RULE_VERSION),
+    "run_scenario": ("ScenarioComparison", fleet_scenario.SCENARIO_RULE_VERSION),
+    "validate_plan_vehicle": ("PlanValidationResult", fleet_scenario.VEHICLE_VALIDATION_VERSION),
+    "validate_plan_charging": ("PlanValidationResult", fleet_scenario.CHARGING_VALIDATION_VERSION),
+    "validate_plan_demand": ("PlanValidationResult", fleet_scenario.DEMAND_VALIDATION_VERSION),
+}
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 Str = Annotated[str, Field(max_length=200)]
@@ -83,7 +106,31 @@ def call_log_from_env() -> CallLog:
     return CallLog(path if path.is_absolute() else REPO_ROOT / path)
 
 
-def build_server(provider: DatasetProvider, log: CallLog | None = None) -> MCPServer:
+def make_provider(data_dir: str | Path | None = None, source: str | None = None):
+    """Provider theo nguồn: `data_dir` tường minh → sync; không thì `source` > `CAI_FLEET_DATA_SOURCE` > sync."""
+    if data_dir:
+        return DatasetProvider(data_dir)
+    chosen = (source or os.environ.get(SOURCE_ENV, "").strip() or DEFAULT_SOURCE).lower()
+    if chosen == "sync":
+        return DatasetProvider()
+    if chosen == "seed":
+        return DatasetProvider(FIXTURE_DIR)
+    if chosen == "drive":
+        return DriveDatasetProvider()
+    raise ValueError(f"{SOURCE_ENV} phải là một trong {', '.join(SOURCES)}, nhận {chosen!r}")
+
+
+def data_unavailable(tool: str, message: str) -> str:
+    """Contract status FAILED khi không đọc được dữ liệu (lỗi dữ liệu, không phải lỗi input)."""
+    contract, rule_version = CONTRACTS[tool]
+    payload = envelope(contract, status="FAILED", data_as_of=None, quality_flag="partial_missing",
+                       rule_version=rule_version, dataset=None,
+                       errors=[{"code": "data_unavailable", "message": message}],
+                       limitations=["Không có dữ liệu để tính; không suy đoán số liệu"])
+    return finalize(payload)
+
+
+def build_server(provider, log: CallLog | None = None) -> MCPServer:
     server = MCPServer(name="cai-fleet-green-sm", version="1.0.0", log_level="WARNING")
     log = log or CallLog(None)
 
@@ -93,14 +140,11 @@ def build_server(provider: DatasetProvider, log: CallLog | None = None) -> MCPSe
         record: dict[str, Any] = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "tool": tool, "args": args,
                                   "org": headers.get("x-cai-org-id")}
         try:
-            dataset = provider.get()
+            dataset = provider.get()  # một Dataset cố định cho cả lượt gọi
             text = fn(dataset)
         except DataError as error:
-            record.update(status="error", error="data_unavailable", duration_ms=_ms(started))
-            log.write(record)
-            body = {"error": {"code": "data_unavailable", "message": str(error)}}
-            return CallToolResult(content=[TextContent(type="text", text=json.dumps(body, ensure_ascii=False))],
-                                  is_error=True)
+            text = data_unavailable(tool, str(error))
+            record["error"] = "data_unavailable"
         payload = json.loads(text)
         record.update(status=payload.get("status"), quality_flag=payload.get("quality_flag"), chars=len(text),
                       truncated=payload.get("truncated"), dataset=payload.get("dataset"), duration_ms=_ms(started))
@@ -287,7 +331,7 @@ class BearerGuard:
         await self.app(scope, receive, send)
 
 
-def build_app(provider: DatasetProvider, token: str, log: CallLog | None = None):
+def build_app(provider, token: str, log: CallLog | None = None):
     # Stateless + JSON response như các MCP server khác trong repo: mỗi request độc lập, kết quả tất định.
     app = build_server(provider, log).streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True,
                                                           json_response=True, host="127.0.0.1")
@@ -295,14 +339,14 @@ def build_app(provider: DatasetProvider, token: str, log: CallLog | None = None)
 
 
 class FleetServer:
-    """Chạy server trong thread (test); `url` là endpoint MCP. `data_dir=None` → theo env/mặc định."""
+    """Chạy server trong thread (test); `url` là endpoint MCP. `provider` > `data_dir` > nguồn theo env/mặc định."""
 
     def __init__(self, port: int = 0, *, token: str | None = None, data_dir: str | Path | None = None,
-                 call_log: Path | None = None) -> None:
+                 call_log: Path | None = None, provider: Any = None) -> None:
         self.token = token or os.environ.get(SHARED_TOKEN_ENV, "").strip()
         if not self.token:
             raise RuntimeError(f"cần token chia sẻ ({SHARED_TOKEN_ENV})")
-        self.provider = DatasetProvider(data_dir)
+        self.provider = provider or make_provider(data_dir)
         app = build_app(self.provider, self.token, CallLog(call_log))
         self._server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
                                                      lifespan="on"))
@@ -347,21 +391,37 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="MCP server fleet (Green SM, mock data, chỉ đọc) cho cAI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--data-dir", help="thư mục dữ liệu (mặc định CAI_FLEET_DATA_DIR hoặc .local/fleet_data)")
+    parser.add_argument("--data-dir", help="thư mục dữ liệu (mặc định CAI_FLEET_DATA_DIR hoặc .local/fleet_data); "
+                                           "chọn nguồn sync")
+    parser.add_argument("--source", choices=SOURCES, help=f"nguồn dữ liệu (mặc định {SOURCE_ENV} hoặc {DEFAULT_SOURCE})")
     args = parser.parse_args()
     if args.host not in {"127.0.0.1", "localhost"}:
         raise SystemExit("Server chỉ lắng nghe trên loopback")
     token = os.environ.get(SHARED_TOKEN_ENV, "").strip()
     if not token:
         raise SystemExit(f"Thiếu {SHARED_TOKEN_ENV} (token chia sẻ với cAI; đặt cùng giá trị trong .env)")
-    provider = DatasetProvider(args.data_dir)
+    try:
+        provider = make_provider(args.data_dir, args.source)
+    except ValueError as error:
+        raise SystemExit(f"[mcp-fleet] {error}") from None
+    drive = isinstance(provider, DriveDatasetProvider)
+    if drive:
+        print(f"[mcp-fleet] nguồn drive: thư mục {provider.folder_id} (link-share, CHỈ cho mock data), cache "
+              f"{provider.ttl:g} giây", file=sys.stderr)
     try:
         dataset = provider.get()
     except DataError as error:
-        raise SystemExit(f"[mcp-fleet] {error}") from None
-    for note in dataset.notes:
-        print(f"[mcp-fleet] {note}", file=sys.stderr)
-    print(f"[mcp-fleet] dữ liệu: {dataset.source} ({dataset.root}), version {dataset.version}", file=sys.stderr)
+        if not drive:
+            raise SystemExit(f"[mcp-fleet] {error}") from None
+        # Drive có thể tạm lỗi lúc khởi động: server vẫn chạy, tool trả FAILED tới khi đọc được.
+        print(f"[mcp-fleet] cảnh báo: {error}", file=sys.stderr)
+    else:
+        for note in dataset.notes:
+            print(f"[mcp-fleet] {note}", file=sys.stderr)
+        print(f"[mcp-fleet] dữ liệu: {dataset.source} ({dataset.root}), version {dataset.version}", file=sys.stderr)
+    if drive:
+        # Làm mới nền: lượt gọi tool không chờ Drive (tải đủ ~9–17 giây, sát timeout gọi MCP của cAI).
+        provider.start_background()
     log = call_log_from_env()
     if log.path:
         print(f"[mcp-fleet] nhật ký gọi tool: {log.path}", file=sys.stderr)

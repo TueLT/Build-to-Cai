@@ -33,6 +33,7 @@ from harness.runtime.debate import (
 from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
+from harness.runtime.sandbox import sandbox_results
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, KnowledgePort, MetricsPort, ModelPort,
     RetrievalApprovalPort, ToolDrift, TreeBudgetPort,
@@ -210,6 +211,19 @@ def _within_budget(state: dict[str, Any], used: int, max_model_steps: int | None
 def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
                 max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
                 streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
+    """Một lượt model; kết quả chạy code trong sandbox của các lượt (Spec 024) gộp vào `tool_results` cùng update
+    với outcome, để outcome cite được `sandbox:<call_id>` ngay (evidence của chính run)."""
+    with sandbox_results() as executed:
+        update = _guarded_model_step(model, state, context, max_model_steps, tree_budget, streams)
+    if executed:
+        update["tool_results"] = [*state.get("tool_results", []),
+                                  *(result.model_dump(mode="json") for result in executed)]
+    return update
+
+
+def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
+                        max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
+                        streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
     """Một lượt model trong budget của run (B4) và của cây (Spec 015), chặn làm lại hành động đã
     bị từ chối (Phase H).
 

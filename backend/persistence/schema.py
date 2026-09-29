@@ -15,6 +15,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Table,
     Text,
@@ -785,4 +786,97 @@ knowledge_index_current = Table(
     Column("embedding_config_version", Text, nullable=False),
     Column("dimension", Integer, nullable=False),
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+)
+
+
+# --- Sandbox chạy code (Spec 024, migration 0024) ---
+
+# Nguồn của file: kết quả tool `result: file`, file code sinh ra trong sandbox; `attachment` để dành cho attachment
+# của hội thoại (chưa có luồng tạo).
+RUN_FILE_ORIGINS = ("tool_call", "sandbox", "attachment")
+# `active`: container đang dùng của run; `retired`: bị thay (hết hạn, quyền đổi), chờ dọn; `deleted`: đã xóa trên
+# provider (hoặc không còn).
+SANDBOX_CONTAINER_STATUSES = ("active", "retired", "deleted")
+
+# File của cây run: thuộc run gốc (`root_run_id`), `run_id` là run tạo ra file. Nội dung nằm trong `content` (blob
+# store của platform), không vào context model. `remote_file_id`: bản đã upload lên provider sandbox; job dọn xóa
+# bản đó (`remote_deleted_at`) sau khi cây run kết thúc + `CAI_SANDBOX_FILE_RETENTION_HOURS`.
+run_files = Table(
+    "run_files", metadata,
+    Column("file_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("origin", Text, nullable=False),
+    # Nguồn cite được đã tạo ra file (`mcp:<tool_id>:<call_id>`, `sandbox:<call_id>`); quyền đọc file = `source.read`
+    # hiện hành trên nguồn này.
+    Column("origin_source_id", Text, nullable=False),
+    Column("tool_id", Text, nullable=False),
+    Column("call_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("mime_type", Text, nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("digest", Text, nullable=False),
+    Column("row_count", Integer),
+    Column("columns", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("content", LargeBinary, nullable=False),
+    Column("remote_file_id", Text),
+    # File do sandbox sinh ra: id của file trong container (không tải lại lần hai).
+    Column("container_file_id", Text),
+    Column("uploaded_at", TIMESTAMP(timezone=True)),
+    Column("remote_deleted_at", TIMESTAMP(timezone=True)),
+    _created(),
+    CheckConstraint(_in("origin", RUN_FILE_ORIGINS), name="origin"),
+    CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_run_files_root_run_id", "root_run_id"),
+    Index("ix_run_files_run_id", "run_id"),
+)
+
+# Container của provider cho một run dùng sandbox (một container mỗi run trong cây, xem Spec 024 §3 trong
+# docs/implementation/platform-core.md). `attached`: `file_id` của run → id file trên provider đã gắn.
+sandbox_containers = Table(
+    "sandbox_containers", metadata,
+    Column("container_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("backend", Text, nullable=False),
+    Column("attached", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("status", Text, nullable=False),
+    Column("deleted_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("status", SANDBOX_CONTAINER_STATUSES), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_sandbox_containers_run_id", "run_id"),
+    Index("ix_sandbox_containers_root_run_id", "root_run_id"),
+)
+
+# Một lần chạy code (`code_interpreter_call`): code đầy đủ, output, file đã gắn (id + digest), file sinh ra, thời
+# lượng lượt model. Ghi cùng transaction với audit `sandbox.exec`; nguồn `sandbox:<call_id>` đọc lại từ đây.
+sandbox_executions = Table(
+    "sandbox_executions", metadata,
+    Column("call_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("container_id", Text, nullable=False),
+    Column("backend", Text, nullable=False),
+    Column("code", Text, nullable=False),
+    Column("outputs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("files", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("produced_files", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("status", Text, nullable=False),
+    Column("duration_ms", Integer, nullable=False),
+    Column("content_hash", Text, nullable=False),
+    _created(),
+    _created_seq(),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_sandbox_executions_org_id_run_id", "org_id", "run_id"),
 )

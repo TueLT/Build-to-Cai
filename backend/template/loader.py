@@ -123,6 +123,12 @@ def load_model_refs(models_file: Path | None = None) -> set[str]:
     return set(raw["models"])
 
 
+def load_model_providers(models_file: Path | None = None) -> dict[str, str]:
+    """model_ref → provider trong catalog model (Spec 024: `code_sandbox` chỉ cho provider openai)."""
+    raw = json.loads((models_file or default_models_file()).read_text(encoding="utf-8"))
+    return {name: str(entry.get("provider", "")) for name, entry in raw["models"].items() if isinstance(entry, dict)}
+
+
 def read_yaml(path: Path, label: str) -> tuple[Any, list[Issue]]:
     try:
         return yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader), []
@@ -308,6 +314,7 @@ def check_template(template: Template, *, models_file: Path | None = None, full_
         template,
         model_refs=load_model_refs(models_file),
         full_context_max=full_context_max if full_context_max is not None else full_context_max_tokens(),
+        model_providers=load_model_providers(models_file),
     )
     if issues:
         raise TemplateError(issues)

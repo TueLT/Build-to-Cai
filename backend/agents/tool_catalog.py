@@ -68,10 +68,12 @@ class ToolDefinition(BaseModel):
         return self
 
 
-# Hai tool built-in, khai đúng một lần. JSON Schema sinh từ model đối số của runtime nên không
+# Tool built-in, khai đúng một lần. JSON Schema sinh từ model đối số của runtime nên không
 # lệch contract. `required_actions` khớp grant sinh từ binding (`template.policy`):
 # `read_metrics` → `source.read` trên source `read_metrics`; corpus → `knowledge.retrieve` +
-# `source.read` trên từng corpus được bind.
+# `source.read` trên từng corpus được bind; `code_sandbox` (Spec 024) → `source.read` trên `code_sandbox` (kết quả
+# chạy code là nguồn `sandbox:<call_id>`). Model không truyền đối số cho `code_sandbox`: provider chạy code ngay
+# trong lượt model trên file của run.
 BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "read_metrics": ToolDefinition(
         tool_id="read_metrics",
@@ -93,6 +95,18 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         required_actions=(
             ToolActionRequirement(action=Action.KNOWLEDGE_RETRIEVE, resource_type=ResourceType.KNOWLEDGE),
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE),
+        ),
+    ),
+    "code_sandbox": ToolDefinition(
+        tool_id="code_sandbox",
+        name="Sandbox chạy code",
+        description="Chạy Python (pandas…) trong sandbox không mạng, không credential trên file của run để phân tích "
+                    "thăm dò; mỗi lần chạy được audit và cite được như nguồn.",
+        parameters={"type": "object", "properties": {}, "additionalProperties": False},
+        risk_tier=ToolRiskTier.R,
+        required_actions=(
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                  resource_id="code_sandbox"),
         ),
     ),
 }

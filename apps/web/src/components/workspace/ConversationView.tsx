@@ -17,6 +17,7 @@ import { MessageSources } from './MessageSources';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { DebatePanel } from './DebatePanel';
+import { SandboxPanel } from './SandboxPanel';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
@@ -249,6 +250,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         .map((item) => (
           <DebatePanel key={`debate-${item.run_id}`} run={item} devUser={currentPersona.id}
             busy={sending || replyPending} onJudge={onReply} />
+        ))}
+      {/* Sandbox chạy code (Spec 024): code + output theo run, thu gọn mặc định. */}
+      {[run, ...descendantRuns(run, runs).map((item) => item.run)]
+        .filter((item) => item.has_sandbox)
+        .map((item) => (
+          <SandboxPanel key={`sandbox-${item.run_id}`} run={item} devUser={currentPersona.id} />
         ))}
     </React.Fragment>
   );

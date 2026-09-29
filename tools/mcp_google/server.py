@@ -6,6 +6,9 @@ Tool đọc (`readOnlyHint: true`):
 - `drive_read(file_id)`: Google Docs → text; Google Sheets → giá trị các sheet; file text/markdown/csv →
   nội dung; loại khác → lỗi có cấu trúc `unsupported_file_type`.
 - `sheets_read(spreadsheet_id, range)`: giá trị ô theo A1 (`Sheet1!A1:C10`).
+- `sheets_export(spreadsheet_id, sheet)`: toàn bộ một sheet thành CSV đầy đủ (không cắt 500 ô; trần riêng
+  `MAX_EXPORT_BYTES`), trả nguyên văn CSV (không bọc JSON) để cAI lưu thành file của run khi binding khai
+  `result: file` (Spec 024 §2); `sheet` rỗng = sheet đầu tiên.
 
 Tool ghi (Spec 023, `readOnlyHint: false`; cAI chỉ gọi qua effect `kind: tool` đã được con người duyệt, Spec 022):
 
@@ -118,6 +121,8 @@ MAX_SEARCH_RESULTS = 25
 MAX_TEXT_CHARS = 6000
 MAX_CELLS = 500
 MAX_ADMIN_BODY_BYTES = 4096
+# Trần CSV của `sheets_export` (hằng số, đề xuất khởi điểm, Spec 024): khớp trần mặc định CAI_SANDBOX_MAX_FILE_BYTES.
+MAX_EXPORT_BYTES = 5_000_000
 # Trần tool ghi (hằng số, đề xuất khởi điểm, Spec 023): giữ payload người duyệt đọc được và kết quả dưới trần output.
 MAX_VALUES_CHARS = 20_000
 MAX_APPEND_ROWS = 100
@@ -371,7 +376,7 @@ def _csv(grid: list[list[Any]]) -> bytes:
 
 def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
                  ledger: WriteLedger | None = None) -> MCPServer:
-    server = MCPServer(name="cai-google-workspace", version="1.2.0", log_level="WARNING")
+    server = MCPServer(name="cai-google-workspace", version="1.3.0", log_level="WARNING")
     ledger = ledger or WriteLedger()
 
     def org_of(ctx: Context) -> str | None:
@@ -457,6 +462,32 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
                     "modified_time": meta["modified_time"], "link": meta["link"],
                     "source_id": source_id(meta["file_id"], meta["modified_time"], range),
                     "values": grid, "truncated": truncated})
+
+    @server.tool(description="Xuất toàn bộ một sheet của Google Sheets thành CSV đầy đủ (không cắt theo số ô), trả "
+                             "nguyên văn CSV (dòng đầu là dòng đầu của sheet). sheet là tên sheet; chuỗi rỗng = sheet "
+                             f"đầu tiên. Tối đa {MAX_EXPORT_BYTES} byte. Dùng cho phân tích trong sandbox (cAI lưu "
+                             "kết quả thành file của run).",
+                 annotations=READ_ONLY)
+    def sheets_export(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        sheet: Annotated[str, Field(max_length=200, description="Tên sheet; chuỗi rỗng = sheet đầu tiên")],
+        ctx: Context,
+    ) -> CallToolResult:
+        try:
+            source = backend(ctx)
+            meta = spreadsheet(source, spreadsheet_id)
+            titles = source.sheet_titles(meta["file_id"])
+            if not titles:
+                return _error("invalid_argument", "spreadsheet không có sheet nào")
+            title = sheet.strip() or titles[0]
+            if title not in titles:
+                return _error("invalid_argument", f"không có sheet '{title}'")
+            data = _csv(source.values(meta["file_id"], _quoted(title)))
+        except BackendError as error:
+            return _error(error.code, error.message)
+        if len(data) > MAX_EXPORT_BYTES:
+            return _error("export_too_large", f"sheet '{title}' xuất ra {len(data)} byte, vượt trần {MAX_EXPORT_BYTES}")
+        return CallToolResult(content=[TextContent(type="text", text=data.decode("utf-8"))])
 
     def spreadsheet(source: Any, spreadsheet_id: str) -> dict[str, Any]:
         meta = source.metadata(check_file_id(spreadsheet_id))

@@ -1,0 +1,23 @@
+tools:
+  # Sandbox chạy code của platform (Spec 024): built-in, không connector. Agent nào có sandbox do `tools` của
+  # agent quyết định; chỉ agent dùng model provider openai.
+  - tool_id: code_sandbox
+    description: Chạy Python (pandas) không mạng trên file của run để lọc/tính (phân tích thăm dò)
+
+  # Tool xuất bảng: kết quả lưu thành file của run (result: file), không vào context model. URL server lấy từ env.
+  - tool_id: ticket_export
+    description: Xuất toàn bộ sổ ticket tổng hợp dạng CSV (lưu thành file của run cho sandbox)
+    connector: mcp
+    result: file
+    params:
+      server_ref: env:MCP_SERVICEDESK_URL
+      remote_tool: export_tickets
+      risk_tier: R
+
+  - tool_id: ticket_lookup
+    description: Tra một ticket theo mã; kết quả vào context như tool thường
+    connector: mcp
+    params:
+      server_ref: env:MCP_SERVICEDESK_URL
+      remote_tool: lookup_ticket
+      risk_tier: R

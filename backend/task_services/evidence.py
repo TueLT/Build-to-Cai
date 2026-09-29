@@ -4,6 +4,8 @@ Không nhận đường dẫn từ caller: source_id chỉ tra trong source regi
 Template version hiện hành (Spec 009 §6); org chưa có Template fail closed. Reference trên report
 được resolve từ tool result bền, không tin locator do model khai.
 
+Lần chạy code trong sandbox (Spec 024, `sandbox:<call_id>`) dựng lại từ `sandbox_executions` (code + output đã audit).
+
 Evidence tool connector (Spec 012, `mcp:<tool_id>:<call_id>`) không đọc lại server: viewer trả đúng
 đoạn kết quả đã lưu trong kết quả assignment của run (dữ liệu không tin cậy, đã cắt theo trần), khi
 tool vẫn được bind trong Template hiện hành và hash khớp citation. Quyền là `source.read` trên nguồn
@@ -16,7 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy import and_, select
 
 from domain.canonical import content_digest
-from domain.sources import parse_mcp_source_id
+from domain.sources import parse_mcp_source_id, parse_sandbox_source_id
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import EffectPayload, SourceRef
 from integrations.file_source import FileSourceError, SourceChanged
@@ -139,6 +141,12 @@ class EvidenceServices:
             mcp = parse_mcp_source_id(source_id)
             if mcp is not None:
                 return self._tool_result_source(conn, viewer.org_id, template, source_id, mcp, expected_hash)
+        sandbox_call = parse_sandbox_source_id(source_id)
+        if sandbox_call is not None:
+            # Lần chạy code trong sandbox (Spec 024 §4): dựng lại từ bản ghi đã audit, kiểm cả nguồn của file đầu vào.
+            from task_services.sandbox import SandboxServices
+
+            return SandboxServices(self.services).source(viewer, sandbox_call, expected_hash)
         try:
             return self.sources_for(template).read_source(source_id, expected_hash)
         except UnknownSource as exc:

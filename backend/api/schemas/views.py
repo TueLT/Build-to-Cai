@@ -188,6 +188,8 @@ class RunView(ContractModel):
     version: Version
     # Spec 019: run này điều phối một cuộc tranh luận (đọc chi tiết ở `GET /runs/{run_id}/debate`).
     has_debate: bool = False
+    # Spec 024: run này có lần chạy code trong sandbox (đọc ở `GET /runs/{run_id}/sandbox-executions`).
+    has_sandbox: bool = False
 
     @model_validator(mode="after")
     def _wait_reason_only_when_waiting_human(self) -> "RunView":
@@ -283,6 +285,41 @@ class DebateView(ContractModel):
     summary_withheld: bool = False
     judgments: list[DebateJudgmentView] = []
     pending_judgment: PendingJudgmentView | None = None
+
+
+class SandboxFileView(ContractModel):
+    """File của run gắn vào (hoặc do code sinh ra trong) sandbox: id, tên, digest SHA-256 nội dung."""
+
+    file_id: OpaqueId
+    name: str
+    digest: str
+
+
+class SandboxOutputView(ContractModel):
+    type: Literal["logs"]
+    logs: str
+
+
+class SandboxExecutionView(ContractModel):
+    """Một lần chạy code (Spec 024 §4). `withheld`: viewer không còn quyền đọc nguồn → code/output bị ẩn."""
+
+    call_id: OpaqueId
+    source_id: OpaqueId
+    agent_ref: OpaqueId
+    status: str
+    code: str | None = None
+    outputs: list[SandboxOutputView] = []
+    files: list[SandboxFileView] = []
+    produced_files: list[SandboxFileView] = []
+    # Thời lượng của cả lượt model chứa lần chạy (provider không báo thời lượng từng lần).
+    duration_ms: int
+    created_at: UtcDatetime
+    withheld: bool = False
+
+
+class SandboxExecutionsView(ContractModel):
+    run_id: OpaqueId
+    items: list[SandboxExecutionView]
 
 
 class StepApprovalView(ContractModel):

@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18) và tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -40,7 +40,7 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
 | Approval rule (§12) | `assign_to_role` cho `reviewer` | corpus `service-handbook` `requires_approval: true` |
 
-Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-samples`, E2E seed riêng (`tools/e2e/prepare_db.py`).
+Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-samples`, E2E seed riêng (`tools/e2e/prepare_db.py`). Template test `_sample_sandbox` (`org-sample-sandbox`) chỉ dùng cho sandbox chạy code (§24); không nằm trong `template:seed-samples` và E2E.
 
 ### Skill
 
@@ -727,3 +727,78 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 - Không có Picker nên `drive_create_file` ở chế độ OAuth chỉ tạo được ở My Drive hoặc thư mục app thấy được.
 - `previous_values` của `sheets_update_values` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
 - `_sample_b` không bind tool ghi Google; ví dụ nằm trong test tích hợp và hướng dẫn Template.
+
+## 24. Sandbox chạy code cho agent (Spec 024)
+
+[Spec 024](../specs/024-agent-code-sandbox.md). Agent được Template bind tool built-in `code_sandbox` chạy Python (pandas…) trong **OpenAI Code Interpreter** trên file của run mà run được phép thấy. Model gọi code ngay trong lượt model (tool hosted); platform không tự chạy code, nên không có metric chạy code của Template (`run_metric`). Sandbox không phải Shared VM/computer use (ghi chú ADR 009): không desktop, không phiên người dùng, không mạng, không credential, vòng đời theo cây run.
+
+### Template
+
+- `tools.yaml`: `- tool_id: code_sandbox` (built-in, không connector/params; `agents/tool_catalog.py`, risk tier R, `required_actions` = `source.read` trên `code_sandbox`). Agent nào có sandbox do `tools` của agent quyết định; không agent nào có mặc định.
+- Binding tool MCP nhận `result: file` (mặc định `context`; không ghi khi là `context` nên digest Template cũ không đổi, `template/model.py` `ToolBinding.result`): kết quả tool lưu thành file của run, model chỉ thấy tóm tắt.
+- Validator (`template/validate.py`, acceptance 1, 6): `code_sandbox` chỉ bind cho agent có `model_ref` provider `openai` (`template/loader.load_model_providers`); `CAI_SANDBOX_BACKEND=off` mà có agent bind `code_sandbox` → lỗi `agents/<id>.yaml: tools[j]: code_sandbox cần sandbox được bật ở deployment …` lúc seed/lưu Template (không lặng lẽ bỏ tool; binding trong `tools.yaml` mà không agent nào dùng vẫn hợp lệ); `result: file` chỉ cho tool connector `mcp` đọc (R/RX) → lỗi `tools.yaml: tools[i].result`.
+- Policy (`template/policy.py`): agent bind `code_sandbox` → `source.read` trên `code_sandbox` (cho agent, và cho requester có `agent.execute` trên agent hoặc agent giao việc cho nó, bắc cầu) như tool khác. Nguồn `sandbox:<call_id>` quy về resource `code_sandbox` (`domain/sources.source_resource_id`).
+- Template test `templates/_sample_sandbox` (`org-sample-sandbox`, người tổng hợp `user-sandbox-owner`, `user-sandbox-lead-only`): `data-lead` (giao việc `ticket-analyst`) và `ticket-analyst`, cả hai có `ticket_export` (`result: file`, tool `export_tickets` của fixture MCP: 48 dòng CSV tổng hợp) và `code_sandbox`. Tách khỏi `_sample`/`_sample_b` vì seed Template bind `code_sandbox` bị từ chối khi sandbox tắt (mặc định ở `CAI_ENV=test`), nên thêm vào `_sample_b` sẽ làm hỏng mọi test/E2E đang seed `_sample_b`. Không nằm trong `template:seed-samples` và E2E; seed tay (cần fixture MCP server và sandbox bật):
+
+```bash
+CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_sample_sandbox --org org-sample-sandbox --people configs/environments/local/people.yaml
+```
+
+### File của run (`run_files`, migration 0024)
+
+- Bảng `run_files`: thuộc run gốc (`root_run_id`), `run_id` là run tạo file; `origin` (`tool_call`, `sandbox`; `attachment` để dành), `origin_source_id` (nguồn cite được đã tạo file: `mcp:<tool_id>:<call_id>` hoặc `sandbox:<call_id>`), tên, mime, kích thước, digest SHA-256, số dòng/cột (CSV có header hoặc JSON mảng object, `harness/runtime/sandbox.describe_table`), nội dung (`content` BYTEA — blob store của platform, không vào context), id bản đã upload lên provider và thời điểm đã xóa bản đó.
+- `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của cây run → `not_allowed` (`persistence/sandbox.PgRunFiles`).
+- Attachment của hội thoại: platform chưa có upload (`attachment_refs` chỉ là chỗ giữ). Spec 024 không làm gì cho attachment, chờ spec riêng; `origin` và bảng `run_files` để dành cho luồng upload sau.
+- **File run thấy được** (`PgSandboxStore.visible_files`): file của chính run và của các run con/cháu đã kết thúc (kết quả giao việc đã trả về). Không có file của run cha hay run anh em. Mỗi lượt, từng file còn phải qua `source.read` hiện hành trên `origin_source_id` (requester ∩ agent ∩ task, `PlatformServices.authorize`, có audit; `runner.sandbox_runtime`); file không qua thì không vào container (acceptance 4).
+
+### Container và lượt model
+
+| Bước | Nơi | Ghi chú |
+| --- | --- | --- |
+| Chuẩn bị | `harness/runtime/sandbox/runtime.py` `SandboxRuntime.open` | Mỗi lượt model của agent có `code_sandbox`. File được phép → container của run: dùng lại container `active` nếu còn sống và chỉ gắn file vẫn được phép; file mới upload (Files API, `purpose=user_data`, hạn cứng 30 ngày) rồi gắn thêm. Container gắn file run không còn được phép thấy → container cũ `retired`, tạo container mới |
+| Container | `harness/runtime/sandbox/openai_backend.py` | `containers.create(file_ids, expires_after last_active_at 20 phút, network_policy disabled)`. Hết hạn (`retrieve` → `expired`/404) → tạo lại và gắn lại file đã upload, không upload lại (acceptance 5) |
+| Request | `harness/runtime/openai_model.py` | Thêm `tools=[{"type": "code_interpreter", "container": <id>}]` và `include=["code_interpreter_call.outputs"]`. Prompt thêm danh sách file (tên, file_id, mime, số dòng, cột; file nằm trong `/mnt/data` và provider thêm tiền tố vào tên, nên prompt hướng dẫn tìm bằng `glob('/mnt/data/*<tên>')`) và "số liệu tính trong sandbox là phân tích thăm dò; chỉ số chính thức lấy từ tool được chỉ định". Request lỗi vì container hết hạn giữa chừng (`container_gone`) → tạo lại, gọi lại đúng một lần. Nhiều lần chạy code trong một lượt vẫn là **một** bước model (budget Spec 015) |
+| Sau response | `SandboxRuntime.finish`, `persistence/sandbox.PgSandboxStore.record_execution` | Mỗi `code_interpreter_call` → dòng `sandbox_executions` (code đầy đủ, output log, file đã gắn: id, tên, digest, nguồn; file sinh ra; trạng thái; thời lượng của cả lượt model) + audit `sandbox.exec` (`resource_id=code_sandbox`, `call_id`, `connector=openai_code_interpreter`, `payload_digest` = sha256 code, `reason_code` = trạng thái) trong cùng transaction. Lỗi ghi → outcome `failure` `sandbox_record_failed` (không đi tiếp khi thiếu audit). File code sinh ra (file trong container có `source=assistant`) tải về thành `run_files` (`origin=sandbox`, gắn với lần chạy cuối của lượt), trong trần file/số file |
+| Kết quả | `publish_results` → `graphs._model_step` | Mỗi lần chạy thành `ToolCallResult` (`tool_id=code_sandbox`, `call_id` của provider, evidence `sandbox:<call_id>`, locator `sandbox://<call_id>?inputs=<nguồn file đầu vào>`, excerpt code + output ≤ 8000 ký tự, ghi chú "phân tích thăm dò"); lần chạy lỗi là `status=error`. Graph gộp vào `tool_results` cùng update với outcome nên outcome của chính lượt đó cite được; evidence rule `tool: code_sandbox` áp như tool khác; kết quả trả cha qua `ChildResult.tool_results`. Node graph không đổi nên `GRAPH_VERSION` giữ 3 |
+| Cite | `openai_model._resolve_turn_refs` | Model chưa biết `call_id` trong lượt đang chạy: cite lần chạy thứ n của lượt bằng `sandbox:turn-<n>`, port quy đổi sang `sandbox:<call_id>` trước khi validate outcome. Lượt sau cite ID thật trong `tool_results` |
+| Kiểm lại quyền | `harness/runtime/context_access.py` | Mỗi lượt model: `source.read` trên `sandbox:<call_id>` (→ `code_sandbox`) và trên từng nguồn đầu vào ghi trong locator |
+
+- Một container cho **mỗi run dùng sandbox** trong cây, không phải một container cho cả cây như Spec 024 §3 viết: container thấy mọi file đã gắn, nên dùng chung cho cả cây sẽ cho run con/anh em thấy file của nhau, trái §2 và acceptance 4. Vòng đời, retention và dọn vẫn tính theo cây run.
+- Không cần con người duyệt trước khi upload (Q3): quyền đã kiểm ở tool tạo file và kiểm lại mỗi lượt.
+
+### Dọn file trên provider
+
+`persistence/sandbox.SandboxCleaner`, chạy trong vòng worker mỗi 60 giây (`runner.SANDBOX_CLEANUP_INTERVAL_SECONDS`): container `retired` xóa ngay; cây run kết thúc (run gốc `succeeded`/`failed`/`cancelled`) quá `CAI_SANDBOX_FILE_RETENTION_HOURS` → xóa mọi container và file đã upload của cây (`containers.delete`, `files.delete`; 404 coi như đã xóa), ghi `remote_deleted_at` / `status=deleted`. Lỗi dọn → audit `sandbox.cleanup_failed` (`call_id` = id container/file, `reason_code` = loại lỗi), thử lại lượt sau. Nội dung file trong `run_files` giữ lại (blob của platform).
+
+### Cấu hình (ADR 007, `harness/runtime/sandbox/config.py`)
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `CAI_SANDBOX_BACKEND` | `openai_code_interpreter` ở `CAI_ENV=local`, `off` ở môi trường khác | `openai_code_interpreter` hoặc `off`. Model scripted (E2E) không có sandbox |
+| `CAI_SANDBOX_MAX_FILE_BYTES` | 5000000 | Trần một file của run; trần cứng 50000000 |
+| `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa của **cây run** (file tool + file sandbox sinh ra); trần cứng 100 |
+| `CAI_SANDBOX_FILE_RETENTION_HOURS` | 0 | 0 = xóa ở lượt dọn kế tiếp sau khi cây run kết thúc; tối đa 720 (hạn cứng 30 ngày phía Files API) |
+
+Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_sandbox` báo lỗi cấu hình. Giá trị khởi điểm là đề xuất, chưa chốt.
+
+### API, FE
+
+- `RunView.has_sandbox`; `GET /api/v1/runs/{run_id}/sandbox-executions` (quyền đọc như `GET /runs/{id}`; code/output ẩn — `withheld` — khi viewer mất `source.read` trên `sandbox:<call_id>` hoặc nguồn đầu vào; có dòng trong `tests/route_authorization.py`). `GET /sources/sandbox:<call_id>?expected_hash=` dựng lại evidence từ `sandbox_executions` (`task_services/sandbox.py`), kiểm hash và quyền nguồn đầu vào.
+- FE: `SandboxPanel.tsx` trong hội thoại cho run (và run con) có `has_sandbox`: số lần chạy + ghi chú thăm dò; "Xem code và output" mở code/output theo từng lần chạy, file đã gắn/sinh ra (chỉ tên; ảnh/biểu đồ không hiển thị). `MessageSources.tsx` mở nguồn `sandbox:` qua source viewer.
+
+### Google `sheets_export`
+
+`tools/mcp_google/server.py`: `sheets_export(spreadsheet_id, sheet)` (chỉ đọc) trả nguyên văn CSV của cả sheet (không cắt 500 ô như `sheets_read`), `sheet` rỗng = sheet đầu tiên, trần riêng `MAX_EXPORT_BYTES` (5000000) → `export_too_large`. Dùng với binding `result: file`. Tool mới cần bật trên trang Kết nối (hoặc khai binding trong Template) mới dùng được.
+
+### Test
+
+`tests/unit/test_code_sandbox.py` (cấu hình; validator: OpenAI-only, `off`, `result: file`; grant + nguồn; `describe_table`; backend với client giả: upload/tạo container không mạng, dùng lại + gắn thêm, hết hạn → tạo lại không upload lại, bỏ container khi quyền đổi, gom lần chạy + output, file sinh ra, dọn/404/lỗi, `container_gone`; runtime: file được phép, trần file sinh ra; model port: tool hosted + include + danh sách file, nội dung file không vào prompt, `sandbox:turn-<n>`, container hết hạn giữa request, lỗi ghi audit, agent không bind; graph: kết quả vào `tool_results` cùng lượt; gateway `result: file`), `test_mcp_google.py` (`sheets_export`), `tests/integration/test_code_sandbox_flow.py` (PostgreSQL + HTTP + runner + fixture MCP, client OpenAI giả: luồng đầy đủ export → file → sandbox → audit + citation + source viewer + API trace, cô lập cha/con, container hết hạn, dọn theo retention + lỗi dọn có audit, seed bị từ chối khi `off`), FE `SandboxPanel.test.tsx`, `ConversationView.test.tsx`, `MessageSources.test.tsx`. Client giả: `backend/tests/sandbox_support.py`. Smoke thật: mục kiểm chứng của Spec 024.
+
+### Giới hạn
+
+- Chỉ OpenAI Code Interpreter; không có backend khác. Model scripted của E2E không chạy sandbox (chưa có E2E cho sandbox).
+- Nguồn `sandbox:` do chính run gốc chạy (không qua run con) không nằm trong `source_refs` của message (message chỉ mang lineage từ kết quả con, giống tool MCP của run gốc); citation vẫn được kiểm và audit, xem được ở API trace.
+- Thời lượng ghi cho mỗi lần chạy là của cả lượt model (provider không báo thời lượng từng lần). File code sinh ra gắn với lần chạy cuối của lượt.
+- File của một cây run không dùng lại cho câu hỏi sau trong cùng hội thoại (cây run mới tạo file mới); retention chỉ giữ bản trên provider.
+- Ảnh/biểu đồ sandbox sinh ra chỉ lưu file, không hiển thị. Không có attachment/upload.
+- `CAI_SANDBOX_MAX_FILES_PER_RUN` tính theo cây run, không theo từng run.
