@@ -156,6 +156,12 @@ export const en: Translations = {
       kind: 'Type',
       status: 'Status',
     },
+    viewMode: {
+      label: 'View',
+      list: 'List',
+      board: 'Kanban board',
+    },
+    boardEmpty: 'No tasks',
     loading: 'Loading tasks…',
     empty: 'No task matches the filters for this identity.',
     loadMore: 'Load more tasks',
