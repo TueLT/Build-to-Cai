@@ -138,6 +138,23 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
+    # --- Telegram gateway (Spec 024, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
+    ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
+        "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "
+        "resource = principal của mình); code chỉ có giá trị với chủ code.")),
+    ("GET", f"{V1}/telegram/links"): Expectation(200, f"{V1}/telegram/links", reason=(
+        "200: owner rule S2 — chỉ trả liên kết của chính viewer; chưa liên kết → items rỗng.")),
+    ("POST", f"{V1}/telegram/links"): Expectation(
+        404, f"{V1}/telegram/links",
+        {"code": "KQ2M-7XPD", "channel": "telegram", "external_id": "000000000", "display_name": ""},
+        reason=("404: code sai/hết hạn/đã dùng → che tồn tại; code hợp lệ mới mở authorize identity.link "
+                "dưới context của chủ code (bằng chứng kiểm soát hai phía, ADR 012 D3).")),
+    ("DELETE", f"{V1}/telegram/links"): Expectation(
+        200, f"{V1}/telegram/links", params={"channel": "telegram"}, reason=(
+        "200: owner rule S2 — gỡ liên kết của chính mình; idempotent (chưa liên kết → items rỗng), "
+        "không đụng binding của người khác.")),
+    ("GET", f"{V1}/telegram/identities/{{external_id}}"): Expectation(
+        403, f"{V1}/telegram/identities/000000000", params={"channel": "telegram"}),
 }
 
 

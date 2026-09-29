@@ -22,6 +22,9 @@ class ResourceType(StrEnum):
     ADMIN = "admin"
     # Danh mục connector của org (Spec 016 §3): resource_id = org_id; Template khai `org:<org_id>`.
     CONNECTOR = "connector"
+    # Liên kết định danh ngoài của một principal (ADR 012 D4, Spec 024): resource_id = principal_id
+    # chủ sở hữu; owner rule S2 cấp cho chính mình, Template không khai action này.
+    IDENTITY = "identity"
 
 
 class ActionKind(StrEnum):
@@ -64,6 +67,10 @@ class Action(StrEnum):
     ADMIN_VIEW = "admin.view"
     # Bật/tắt connector trong danh mục của deployment cho org (Spec 016 §3): ghi Template version mới.
     CONNECTOR_MANAGE = "connector.manage"
+    # Xem liên kết định danh ngoài của chính mình (ADR 012 D4, Spec 024): resource_id = principal_id.
+    IDENTITY_READ = "identity.read"
+    # Tạo code liên kết / xác nhận / gỡ liên kết định danh ngoài (ADR 012 D3–D4, Spec 024).
+    IDENTITY_LINK = "identity.link"
 
 
 @dataclass(frozen=True)
@@ -109,6 +116,8 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.TOOL_EXECUTE: ActionSpec(ResourceType.TOOL, _EXECUTION),
     Action.ADMIN_VIEW: ActionSpec(ResourceType.ADMIN, _READ),
     Action.CONNECTOR_MANAGE: ActionSpec(ResourceType.CONNECTOR, _EFFECT),
+    Action.IDENTITY_READ: ActionSpec(ResourceType.IDENTITY, _READ),
+    Action.IDENTITY_LINK: ActionSpec(ResourceType.IDENTITY, _EFFECT),
 }
 
 

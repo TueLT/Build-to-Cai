@@ -308,6 +308,41 @@ export interface paths {
      */
     post: operations["submit_task_result"];
   };
+  "/api/v1/telegram/identities/{external_id}": {
+    /**
+     * Resolve Identity
+     * @description Gateway tra binding telegram id → principal trong org của mình; cần `admin.view` trên org.
+     */
+    get: operations["resolve_identity"];
+  };
+  "/api/v1/telegram/link-codes": {
+    /**
+     * Create Link Code
+     * @description Tạo code liên kết một lần cho chính mình (TTL ~10 phút); user gõ `/start <code>` trong DM bot.
+     *
+     * Key không dedupe: tạo hai code chỉ làm code cũ của cùng principal bị thay thế.
+     */
+    post: operations["create_link_code"];
+  };
+  "/api/v1/telegram/links": {
+    /**
+     * Link Status
+     * @description Trạng thái liên kết của chính viewer; chưa liên kết → danh sách rỗng.
+     */
+    get: operations["link_status"];
+    /**
+     * Confirm Link
+     * @description Xác nhận code một lần (gateway gọi sau `/start <code>`); sai/hết hạn/đã dùng → 404 che tồn tại.
+     *
+     * `external_id` đang liên kết account khác → 409; liên kết mới thay binding cũ của chính user.
+     */
+    post: operations["confirm_link"];
+    /**
+     * Unlink Channel
+     * @description Gỡ liên kết của chính viewer theo kênh; chưa liên kết → 404. Quyền qua kênh chấm dứt ngay.
+     */
+    delete: operations["unlink_channel"];
+  };
   "/api/v1/templates/current": {
     /**
      * Get Current Template
@@ -1078,6 +1113,43 @@ export interface components {
       revision: number;
     };
     /**
+     * ConfirmLinkCommand
+     * @description Gateway gửi sau khi user `/start <code>` trong DM bot; `display_name` là tên phía Telegram.
+     */
+    ConfirmLinkCommand: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** Code */
+      code: string;
+      /**
+       * Display Name
+       * @default
+       */
+      display_name?: string;
+      /** External Id */
+      external_id: string;
+    };
+    /**
+     * ConfirmLinkView
+     * @description Binding vừa ghi; gateway dùng để cache ánh xạ telegram id → principal.
+     */
+    ConfirmLinkView: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** External Id */
+      external_id: string;
+      /** Org Id */
+      org_id: string;
+      /** Principal Id */
+      principal_id: string;
+    };
+    /**
      * ConnectorAccountLinkView
      * @description Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).
      *
@@ -1770,6 +1842,44 @@ export interface components {
       /** Statement */
       statement: string;
     };
+    /**
+     * LinkCodeView
+     * @description Code một lần; hết hạn sau ~10 phút, chỉ hiện một lần duy nhất.
+     */
+    LinkCodeView: {
+      /** Code */
+      code: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+    };
+    /** LinkStatusView */
+    LinkStatusView: {
+      /** Items */
+      items: components["schemas"]["LinkedIdentityView"][];
+    };
+    /**
+     * LinkedIdentityView
+     * @description Một binding của viewer: kênh, id phía kênh và tên hiển thị phía kênh.
+     */
+    LinkedIdentityView: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** Display Name */
+      display_name: string;
+      /** External Id */
+      external_id: string;
+      /**
+       * Linked At
+       * Format: date-time
+       */
+      linked_at: string;
+    };
     /** MemberPage */
     MemberPage: {
       /** Items */
@@ -1966,6 +2076,25 @@ export interface components {
       target_agent_id: string;
       /** Version */
       version: number;
+    };
+    /**
+     * ResolvedIdentityView
+     * @description Kết quả tra binding của gateway; không thấy → 404 che tồn tại.
+     */
+    ResolvedIdentityView: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** Display Name */
+      display_name: string;
+      /** External Id */
+      external_id: string;
+      /** Org Id */
+      org_id: string;
+      /** Principal Id */
+      principal_id: string;
     };
     /** RoutinePage */
     RoutinePage: {
@@ -5267,6 +5396,302 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Resolve Identity
+   * @description Gateway tra binding telegram id → principal trong org của mình; cần `admin.view` trên org.
+   */
+  resolve_identity: {
+    parameters: {
+      query: {
+        channel: "telegram";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        external_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ResolvedIdentityView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Link Code
+   * @description Tạo code liên kết một lần cho chính mình (TTL ~10 phút); user gõ `/start <code>` trong DM bot.
+   *
+   * Key không dedupe: tạo hai code chỉ làm code cũ của cùng principal bị thay thế.
+   */
+  create_link_code: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LinkCodeView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Link Status
+   * @description Trạng thái liên kết của chính viewer; chưa liên kết → danh sách rỗng.
+   */
+  link_status: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LinkStatusView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Confirm Link
+   * @description Xác nhận code một lần (gateway gọi sau `/start <code>`); sai/hết hạn/đã dùng → 404 che tồn tại.
+   *
+   * `external_id` đang liên kết account khác → 409; liên kết mới thay binding cũ của chính user.
+   */
+  confirm_link: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmLinkCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConfirmLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink Channel
+   * @description Gỡ liên kết của chính viewer theo kênh; chưa liên kết → 404. Quyền qua kênh chấm dứt ngay.
+   */
+  unlink_channel: {
+    parameters: {
+      query: {
+        channel: "telegram";
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LinkStatusView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

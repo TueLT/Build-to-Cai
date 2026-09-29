@@ -32,6 +32,7 @@ import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
+import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -45,7 +46,7 @@ function toApiError(cause: unknown): ApiError {
 const INSPECTOR_SLIDE_MS = 220;
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'connections'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'connections', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
@@ -66,6 +67,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/members')) return 'members';
   if (pathname.startsWith('/admin')) return 'admin';
   if (pathname.startsWith('/connections')) return 'connections';
+  if (pathname.startsWith('/telegram')) return 'telegram';
   return 'workspace';
 }
 
@@ -549,6 +551,8 @@ function WorkspaceApp({
               <Route path="/admin" element={<AdminView devUser={devUser} />} />
 
               <Route path="/connections" element={<ConnectionsView devUser={devUser} />} />
+
+              <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

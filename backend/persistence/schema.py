@@ -786,3 +786,32 @@ knowledge_index_current = Table(
     Column("dimension", Integer, nullable=False),
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
+
+# Liên kết định danh ngoài của principal (ADR 012, Spec 024, migration 0024). Unique (channel,
+# external_id) toàn cục: một tài khoản Telegram chỉ liên kết được một account = một org (D9).
+CHANNELS = ("telegram",)
+channel_identities = Table(
+    "channel_identities", metadata,
+    Column("channel", Text, primary_key=True),
+    Column("external_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("display_name", Text, nullable=False, server_default=text("''")),
+    _created(),
+    CheckConstraint(_in("channel", CHANNELS), name="channel"),
+    UniqueConstraint("org_id", "principal_id", "channel"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+Index("ix_channel_identities_org_id_principal_id", channel_identities.c.org_id, channel_identities.c.principal_id)
+
+# Code liên kết một lần (ADR 012 D3, Spec 024): chỉ lưu hash, TTL ngắn, tiêu thụ đúng một lần.
+identity_link_codes = Table(
+    "identity_link_codes", metadata,
+    Column("code_hash", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("consumed_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)

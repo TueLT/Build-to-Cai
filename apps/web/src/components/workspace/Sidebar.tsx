@@ -7,7 +7,7 @@ import { Dropdown } from '../common/Dropdown';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Plug,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Plug, Send,
 } from 'lucide';
 
 interface SidebarProps {
@@ -69,6 +69,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
     ...(showConnections ? [{ id: 'connections' as NavPage, label: t('nav.connections', 'Kết nối'), icon: <MorphIcon icon={Plug} size={16} /> }] : []),
+    // Telegram (Spec 024): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
+    { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
