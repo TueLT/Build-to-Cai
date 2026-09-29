@@ -221,3 +221,24 @@ describe('ConversationView — sandbox chạy code (Spec 024)', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('ConversationView — file đính kèm (Spec 026)', () => {
+  it('nút ghim và kéo thả gọi onAttachFiles; chip đang tải chặn gửi; tin nhắn hiện file đính kèm', () => {
+    const onAttachFiles = vi.fn();
+    const withFile = message({ message_id: 'msg-file', attachments: [
+      { file_id: 'cf_1', name: 'ton-kho.csv', mime_type: 'text/csv', kind: 'table', size_bytes: 12, deleted: true },
+    ] });
+    view({ history: [withFile], onAttachFiles, onRemoveAttachment: vi.fn(), uploading: true,
+      attachments: [{ localId: 'a', name: 'ghi-chu.txt', size: 5, status: 'uploading', progress: 0.5 }] });
+    expect(screen.getByText('ton-kho.csv').closest('li')).toHaveTextContent('file đã xóa');
+    expect(screen.getByRole('progressbar', { name: 'Đang tải lên ghi-chu.txt' })).toBeInTheDocument();
+    const input = screen.getByLabelText('Chọn file đính kèm') as HTMLInputElement;
+    const file = new File(['x'], 'ton-kho.csv', { type: 'text/csv' });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(onAttachFiles).toHaveBeenLastCalledWith([file]);
+    fireEvent.drop(screen.getByTestId('composer-dropzone'), { dataTransfer: { files: [file], types: ['Files'] } });
+    expect(onAttachFiles).toHaveBeenCalledTimes(2);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'Tính tổng' } });
+    expect(screen.getByRole('button', { name: 'Gửi' })).toBeDisabled();
+  });
+});

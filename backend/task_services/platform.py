@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import Engine, func, or_, select, update
 
 from domain.canonical import proposal_content_digest
-from domain.sources import source_resource_id
+from domain.sources import parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
@@ -85,12 +85,24 @@ class Conflict(Exception):
     pass
 
 
-def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Nội dung canonical của reply để bind digest (Spec 005 §3); phân xử tranh luận (Spec 019) chỉ có mặt
-    khi được gửi, nên digest của reply thường không đổi."""
+def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[str, Any] | None = None,
+                  attachment_refs: list[str] | None = None) -> dict[str, Any]:
+    """Nội dung canonical của reply để bind digest (Spec 005 §3); phân xử tranh luận (Spec 019) và file đính kèm
+    (Spec 026) chỉ có mặt khi được gửi, nên digest của reply thường không đổi."""
     payload: dict[str, Any] = {"wait_id": wait_id, "wait_revision": wait_revision, "text": text}
     if judgment is not None:
         payload["judgment"] = judgment
+    if attachment_refs:
+        payload["attachment_refs"] = list(attachment_refs)
+    return payload
+
+
+def message_payload(text: str, target_agent_id: str, attachment_refs: list[str] | None = None) -> dict[str, Any]:
+    """Nội dung canonical của tin nhắn để bind digest; `attachment_refs` (Spec 026) chỉ có mặt khi có file, nên digest
+    của tin nhắn không đính kèm giữ nguyên."""
+    payload: dict[str, Any] = {"text": text, "target_agent_id": target_agent_id}
+    if attachment_refs:
+        payload["attachment_refs"] = list(attachment_refs)
     return payload
 
 
@@ -167,12 +179,47 @@ class PlatformServices:
         `approval_handled=True` (caller có luồng duyệt và tự đọc `decision.approval`).
         """
         if resource_type is ResourceType.SOURCE:
+            file_id = parse_file_source_id(resource_id)
+            if file_id is not None:
+                return self._authorize_file_source(context, action, resource_id, file_id)
             # Evidence tool connector có source_id theo lần gọi; quyền nằm trên nguồn của tool (Spec 012).
             resource_id = source_resource_id(resource_id)
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
         return self._enforce(decision, approval_handled=approval_handled)
+
+    def _authorize_file_source(self, context: ExecutionContext, action: Action, source_id: str,
+                               file_id: str) -> Decision:
+        """Nguồn `file:<file_id>` (Spec 026): không qua grant của Template. Requester phải còn đọc được hội thoại chứa
+        file (thành viên + `conversation.read`, có audit), file chưa bị xóa; với run, file phải được đưa cho run hoặc
+        một run con của nó (đính kèm tin nhắn/reply, `input_refs`). Deny nào cũng được audit."""
+        from persistence.conversation_files import PgConversationFiles, visible_in_tree
+
+        def deny(reason: str) -> Denied:
+            PgAuditSink(self._engine).record_denial(
+                org_id=context.org_id, actor_id=context.initiator_user_id, event=f"authorization:{action.value}",
+                resource_type=ResourceType.SOURCE.value, resource_id=source_id, reason_code=reason,
+                run_id=context.run_id, agent_id=context.actor_agent_id)
+            return Denied(reason)
+
+        if action is not Action.SOURCE_READ:
+            raise deny("action_unknown")
+        files = PgConversationFiles(self._engine)
+        row = files.get(context.org_id, file_id)
+        if row is None or row["deleted_at"] is not None:
+            raise deny("file_unavailable")
+        owner = files.conversation_owner(context.org_id, row["conversation_id"])
+        if owner is None or owner != context.initiator_user_id:
+            raise deny("conversation_not_member")
+        requester = self.viewer(context.initiator_user_id) if context.is_agent_execution else context
+        decision = self.authorize(requester, Action.CONVERSATION_READ, ResourceType.CONVERSATION, owner)
+        if context.run_id is not None:
+            with self._engine.connect() as conn:
+                offered = visible_in_tree(conn, context.run_id)
+            if file_id not in offered:
+                raise deny("file_not_offered")
+        return decision
 
     @staticmethod
     def _enforce(decision: Decision, *, approval_handled: bool) -> Decision:
@@ -323,6 +370,8 @@ class PlatformServices:
                 row["source_refs"] = []
                 if "attachment_refs" in row:
                     row["attachment_refs"] = []
+        from task_services.files import FileServices, attachment_views
+        attachment_views(FileServices(self).files, context.org_id, rows)
         return paginate(
             rows,
             limit=limit,
@@ -356,7 +405,8 @@ class PlatformServices:
         return self._row(conversations, conversations.c.conversation_id == conversation_id)
 
     def post_message(
-        self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str, idempotency_key: str
+        self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str, idempotency_key: str,
+        attachment_refs: list[str] | None = None,
     ) -> Enqueued:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
@@ -364,9 +414,13 @@ class PlatformServices:
                              resource_type="conversation", resource_id=conversation_id)
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         self.reject_disabled_agent(context.org_id, target_agent_id)
+        # Spec 026: file đính kèm phải thuộc chính hội thoại này và chưa xóa (kiểm sau quyền).
+        from task_services.files import FileServices
+        attachments = FileServices(self).validate_attachments(context.org_id, conversation_id, attachment_refs or [])
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
-            action="conversation.message.post", recipient_ref=conversation_id, canonical_payload={"text": text, "target_agent_id": target_agent_id}
+            action="conversation.message.post", recipient_ref=conversation_id,
+            canonical_payload=message_payload(text, target_agent_id, attachments),
         )
         self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
                        conversation["created_by"], payload_digest=digest)
@@ -380,6 +434,7 @@ class PlatformServices:
                 text_body=text,
                 target_agent_id=target_agent_id or conversation["target_agent_id"],
                 correlation_id=correlation_id,
+                attachment_refs=attachments,
             )
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
@@ -517,6 +572,7 @@ class PlatformServices:
         text: str,
         idempotency_key: str,
         judgment: dict[str, Any] | None = None,
+        attachment_refs: list[str] | None = None,
     ) -> dict[str, Any]:
         """Ghi human reply cho đúng input wait đang mở; không resume run.
 
@@ -525,17 +581,26 @@ class PlatformServices:
 
         `judgment` (Spec 019): phân xử có cấu trúc, chỉ nhận cho wait phân xử tranh luận; kiểm lựa chọn
         theo tranh luận đã lưu (bên hợp lệ; thêm vòng chỉ khi chưa chạm `max_rounds`, không thì 409).
+
+        `attachment_refs` (Spec 026): file của chính hội thoại của run; run được thấy file này từ lượt tiếp theo.
         """
         context = self.viewer(verified_user_id)
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
         # Người được hỏi là người khởi tạo run; quyền đọc conversation không kéo theo quyền trả lời.
         self._require_member(context, run["initiator_id"] == verified_user_id, "run_not_initiator",
                              resource_type="run", resource_id=run_id)
+        attachments: list[str] = []
+        if attachment_refs:
+            if run["conversation_id"] is None:
+                raise Conflict("run không thuộc conversation nào nên chưa nhận được reply")
+            from task_services.files import FileServices
+            attachments = FileServices(self).validate_attachments(context.org_id, run["conversation_id"],
+                                                                  attachment_refs)
         # Reply là effect nên phải bind với đúng nội dung được ghi (Spec 005 §3).
         digest = proposal_content_digest(
             action="run.reply",
             recipient_ref=run_id,
-            canonical_payload=reply_payload(wait_id, wait_revision, text, judgment),
+            canonical_payload=reply_payload(wait_id, wait_revision, text, judgment, attachments),
         )
         self.authorize(
             context,
@@ -576,6 +641,7 @@ class PlatformServices:
                 payload_digest=digest,
                 correlation_id=correlation_id,
                 judgment=judgment,
+                attachment_refs=attachments,
             )
         except WaitAlreadyAnswered as exc:
             raise Conflict("wait này đã có reply") from exc

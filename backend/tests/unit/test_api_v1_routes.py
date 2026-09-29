@@ -15,6 +15,9 @@ READ_ROUTES = [
     ("get", "/api/v1/runs/{run_id}/debate"),
     ("get", "/api/v1/runs/{run_id}/sandbox-executions"),
     ("get", "/api/v1/runs/{run_id}/activity"),
+    # File tải lên hội thoại (Spec 026).
+    ("get", "/api/v1/conversations/{conversation_id}/files"),
+    ("get", "/api/v1/files/{file_id}/content"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
@@ -119,6 +122,9 @@ MUTATIONS = [
     ("post", "/api/v1/routines/{routine_id}/trigger", "/api/v1/routines/rt1/trigger", None),
     ("post", "/api/v1/tasks/{task_id}/result", "/api/v1/tasks/t1/result", {"outcome": "done", "summary": "xong"}),
     ("post", "/api/v1/tasks/{task_id}/cancel", "/api/v1/tasks/t1/cancel", {}),
+    # Spec 026: tải lên là multipart (body JSON ở đây chỉ để kiểm header/danh tính), xóa mềm file.
+    ("post", "/api/v1/conversations/{conversation_id}/files", "/api/v1/conversations/c1/files", None),
+    ("delete", "/api/v1/files/{file_id}", "/api/v1/files/f1", None),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -163,6 +169,10 @@ IMPLEMENTED = {
     ("get", "/api/v1/templates/current"),
     ("post", "/api/v1/tasks/{task_id}/result"),
     ("post", "/api/v1/tasks/{task_id}/cancel"),
+    ("post", "/api/v1/conversations/{conversation_id}/files"),
+    ("get", "/api/v1/conversations/{conversation_id}/files"),
+    ("get", "/api/v1/files/{file_id}/content"),
+    ("delete", "/api/v1/files/{file_id}"),
 }
 
 # (template, request path)
@@ -187,6 +197,8 @@ READ_REQUESTS = [
     ("/api/v1/members", "/api/v1/members?kind=user&role=r1"),
     ("/api/v1/members/{member_id}", "/api/v1/members/m1"),
     ("/api/v1/templates/current", "/api/v1/templates/current"),
+    ("/api/v1/conversations/{conversation_id}/files", "/api/v1/conversations/c1/files"),
+    ("/api/v1/files/{file_id}/content", "/api/v1/files/f1/content"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

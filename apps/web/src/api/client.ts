@@ -156,7 +156,7 @@ export interface CallOptions {
 }
 
 interface RequestOptions extends CallOptions {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
 }
@@ -286,7 +286,7 @@ export function createConversation(targetAgentId: string, options: CallOptions):
 
 export function postMessage(
   conversationId: string,
-  body: { text: string; target_agent_id: string },
+  body: { text: string; target_agent_id: string; attachment_refs?: string[] },
   options: CallOptions
 ): Promise<AcceptedRequest> {
   // 202: backend mới nhận request, chưa có kết quả; FE phải đọc lại request/run để biết trạng thái.
@@ -375,6 +375,81 @@ export type RunActivityView = Schemas['RunActivityView'];
 export type RunActivityItem = Schemas['RunActivityItemView'];
 export function getRunActivity(runId: string, options: CallOptions): Promise<RunActivityView> {
   return request(`/runs/${encodeURIComponent(runId)}/activity`, options);
+}
+
+// --- File tải lên hội thoại (Spec 026) ---
+export type ConversationFileView = Schemas['ConversationFileView'];
+export type MessageAttachment = Schemas['MessageAttachment'];
+
+export function listConversationFiles(conversationId: string, options: CallOptions): Promise<Schemas['ConversationFilePage']> {
+  return request(`/conversations/${encodeURIComponent(conversationId)}/files`, options);
+}
+
+export function deleteConversationFile(fileId: string, options: CallOptions): Promise<ConversationFileView> {
+  return request(`/files/${encodeURIComponent(fileId)}`, { ...options, method: 'DELETE' });
+}
+
+/**
+ * Tải một file lên hội thoại (multipart) qua XMLHttpRequest để có tiến độ tải lên (`onProgress`: 0–1).
+ * Lỗi parse về `ApiError` như request JSON (415 sai loại, 413 quá lớn, 422 nội dung không khớp đuôi…).
+ */
+export function uploadConversationFile(
+  conversationId: string,
+  file: File,
+  options: CallOptions & { onProgress?: (fraction: number) => void }
+): Promise<ConversationFileView> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', buildUrl(`/conversations/${encodeURIComponent(conversationId)}/files`));
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader(DEV_USER_HEADER, options.devUser);
+    xhr.setRequestHeader(IDEMPOTENCY_KEY_HEADER, newIdempotencyKey());
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && options.onProgress) options.onProgress(event.loaded / event.total);
+    };
+    xhr.onerror = () => reject(new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true }));
+    xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'));
+    xhr.onload = () => {
+      let body: Partial<ErrorBody> & Record<string, unknown> = {};
+      try {
+        body = JSON.parse(xhr.responseText) as typeof body;
+      } catch {
+        // giữ body rỗng
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body as unknown as ConversationFileView);
+        return;
+      }
+      reject(new ApiError(xhr.status, {
+        ...body,
+        message: typeof body.message === 'string' && body.message ? body.message : `HTTP ${xhr.status}`,
+      }));
+    };
+    options.signal?.addEventListener('abort', () => xhr.abort());
+    const form = new FormData();
+    form.append('file', file, file.name);
+    xhr.send(form);
+  });
+}
+
+/** Nội dung file (Blob) theo quyền đọc hội thoại; `inline` chỉ có tác dụng với ảnh (thumbnail). */
+export async function fetchFileContent(
+  fileId: string,
+  options: CallOptions & { inline?: boolean }
+): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(`/files/${encodeURIComponent(fileId)}/content`,
+      options.inline ? { disposition: 'inline' } : undefined), {
+      headers: { [DEV_USER_HEADER]: options.devUser },
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await toApiError(response);
+  return response.blob();
 }
 
 // --- Routine: cấu hình và chạy thủ công ---

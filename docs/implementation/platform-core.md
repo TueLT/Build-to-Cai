@@ -746,9 +746,9 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_
 
 ### File của run (`run_files`, migration 0024)
 
-- Bảng `run_files`: thuộc run gốc (`root_run_id`), `run_id` là run tạo file; `origin` (`tool_call`, `sandbox`; `attachment` để dành), `origin_source_id` (nguồn cite được đã tạo file: `mcp:<tool_id>:<call_id>` hoặc `sandbox:<call_id>`), tên, mime, kích thước, digest SHA-256, số dòng/cột (CSV có header hoặc JSON mảng object, `harness/runtime/sandbox.describe_table`), nội dung (`content` BYTEA — blob store của platform, không vào context), id bản đã upload lên provider và thời điểm đã xóa bản đó.
+- Bảng `run_files`: thuộc run gốc (`root_run_id`), `run_id` là run tạo file; `origin` (`tool_call`, `sandbox`, `attachment` — bản chép file hội thoại, §26), `origin_source_id` (nguồn cite được đã tạo file: `mcp:<tool_id>:<call_id>` hoặc `sandbox:<call_id>`), tên, mime, kích thước, digest SHA-256, số dòng/cột (CSV có header hoặc JSON mảng object, `harness/runtime/sandbox.describe_table`), nội dung (`content` BYTEA — blob store của platform, không vào context), id bản đã upload lên provider và thời điểm đã xóa bản đó.
 - `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của cây run → `not_allowed` (`persistence/sandbox.PgRunFiles`).
-- Attachment của hội thoại: platform chưa có upload (`attachment_refs` chỉ là chỗ giữ). Spec 024 không làm gì cho attachment, chờ spec riêng; `origin` và bảng `run_files` để dành cho luồng upload sau.
+- Attachment của hội thoại: có từ Spec 026 (§26); file hội thoại được đưa cho run chép thành `run_files` `origin = attachment` khi agent có sandbox.
 - **File run thấy được** (`PgSandboxStore.visible_files`): file của chính run và của các run con/cháu đã kết thúc (kết quả giao việc đã trả về). Không có file của run cha hay run anh em. Mỗi lượt, từng file còn phải qua `source.read` hiện hành trên `origin_source_id` (requester ∩ agent ∩ task, `PlatformServices.authorize`, có audit; `runner.sandbox_runtime`); file không qua thì không vào container (acceptance 4).
 
 ### Container và lượt model
@@ -800,7 +800,7 @@ Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_s
 - Nguồn `sandbox:` do chính run gốc chạy (không qua run con) không nằm trong `source_refs` của message (message chỉ mang lineage từ kết quả con, giống tool MCP của run gốc); citation vẫn được kiểm và audit, xem được ở API trace.
 - Thời lượng ghi cho mỗi lần chạy là của cả lượt model (provider không báo thời lượng từng lần). File code sinh ra gắn với lần chạy cuối của lượt.
 - File của một cây run không dùng lại cho câu hỏi sau trong cùng hội thoại (cây run mới tạo file mới); retention chỉ giữ bản trên provider.
-- Ảnh/biểu đồ sandbox sinh ra chỉ lưu file, không hiển thị. Không có attachment/upload.
+- Ảnh/biểu đồ sandbox sinh ra chỉ lưu file, không hiển thị.
 - `CAI_SANDBOX_MAX_FILES_PER_RUN` tính theo cây run, không theo từng run.
 
 ## 25. Dòng hoạt động của run và "Đang suy nghĩ…" (Spec 025)
@@ -851,3 +851,71 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 - Effect tool sau duyệt (Spec 022) và truy xuất corpus full_context đầu run không thành dòng tool.
 - Không có "chờ người" riêng trong cây: trạng thái chờ lấy từ `RunView` (dòng thu gọn hiện "đang chờ người").
 - Tóm tắt suy nghĩ phụ thuộc model/tổ chức OpenAI; không có thì chỉ còn chữ "Đang suy nghĩ…".
+
+## 26. Tải file lên hội thoại (Spec 026)
+
+[Spec 026](../specs/026-file-upload.md). Người dùng đính kèm file (CSV, XLSX, TXT, MD, JSON, PNG, JPG) vào tin nhắn/reply; file thuộc hội thoại, giữ lâu dài, đính kèm lại được trong chính hội thoại đó; agent nhận tin dùng file theo loại: bảng → sandbox (Spec 024), văn bản → `read_file`, ảnh → input ảnh của model.
+
+### Lưu trữ (migration 0026, `persistence/conversation_files.py`)
+
+- Bảng `conversation_files`: `file_id` (`cf_<uuid hex>`), org, hội thoại, `uploader_ref`, `name` (đã làm sạch: bỏ đường dẫn, ký tự điều khiển, NFC, ≤ 200 ký tự), `mime_type`, `kind` (`table`/`text`/`image`), `size_bytes`, `sha256`, `content` (BYTEA), `table_meta` (số dòng không tính tiêu đề, số cột, tên cột, sheet, ≤ 20 dòng đầu), `created_at`, `deleted_at`/`deleted_by` (xóa mềm; nội dung giữ lại). `messages.attachment_refs` (JSONB, mặc định `[]`).
+- Nội dung đi qua interface `FileContentStore` (`write`/`read` trong transaction của metadata); hiện chỉ có `PgFileContentStore` (cột `content`). Đổi sang object storage chỉ thay lớp này.
+- Kiểm loại (`domain/uploads.py`): đuôi **và** nội dung thật — PNG/JPG theo magic bytes; XLSX là zip có `[Content_Types].xml` + `xl/workbook.xml`, trần giải nén 200 MB / 10000 mục, XML có DOCTYPE/ENTITY bị từ chối, đọc bằng `zipfile` + ElementTree (không thêm dependency); CSV/TXT/MD/JSON là UTF-8 hợp lệ (bỏ BOM, không có NUL), JSON parse được, CSV có ít nhất dòng tiêu đề. XLSX: metadata lấy sheet đầu (dòng đầu là tiêu đề), `sheets` liệt kê mọi sheet.
+
+### API (`api/v1.py`, `task_services/files.py`)
+
+| Route | Quyền | Ghi chú |
+| --- | --- | --- |
+| `POST /conversations/{id}/files` (multipart, phần `file`) | Thành viên + `conversation.read` **trước khi đọc body**; rồi `conversation.write` bind digest (tên + sha256) | 201 `ConversationFileView`. 415 `file_type_not_allowed`; 422 `file_content_mismatch`/`file_empty`/`file_missing`/`invalid_multipart`; 413 `file_too_large` (theo `Content-Length`, rồi theo byte đã đọc); 411 `length_required`. Idempotent theo Idempotency-Key (cùng key, khác file → 409). Audit `file.uploaded` |
+| `GET /conversations/{id}/files` | Như đọc hội thoại | File chưa xóa, mới nhất trước (không có dòng preview) |
+| `GET /files/{file_id}/content` | Như đọc hội thoại chứa file | `Content-Disposition: attachment` (`?disposition=inline` chỉ có tác dụng với ảnh), `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, CSP `sandbox`. File đã xóa → 410 `file_deleted` |
+| `DELETE /files/{file_id}` | Người tải lên (còn đọc được hội thoại) hoặc quản trị org (`admin.view` trên org) | Xóa mềm; gọi lại trả trạng thái hiện tại. Audit `file.deleted` |
+
+- Cả bốn route có dòng trong `tests/route_authorization.py` (member không role: 403).
+- `attachment_refs` của `POST /conversations/{id}/messages` và `POST /runs/{id}/replies`: bỏ trùng, ≤ `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` (422 `too_many_attachments`), mỗi file phải thuộc **chính** hội thoại đó và chưa xóa (422 `attachment_invalid`; không phân biệt "không có" với "của hội thoại khác"). Kiểm sau quyền gửi tin/reply. Digest idempotency của tin nhắn/reply chỉ thêm `attachment_refs` khi có file, nên digest cũ không đổi.
+- `Message.attachments`: metadata file đính kèm (tên, mime, loại, kích thước, `deleted`) cho web; tin bị ẩn vì mất quyền nguồn thì rỗng.
+- Audit: `resource_type = file`, `resource_id = file_id`, `payload_digest = sha256:<hex>`, `reason_code` = loại file; tên/kích thước nằm ở dòng `conversation_files` cùng `file_id` (bảng audit không chứa nội dung hay tên).
+
+### Nguồn `file:<file_id>` và quyền
+
+- `PlatformServices.authorize(..., SOURCE, "file:<file_id>")` không đi qua grant Template (`_authorize_file_source`): file chưa xóa, requester (người khởi tạo run, hoặc viewer) là thành viên hội thoại chứa file + `conversation.read` (có audit), và với context của run: file phải được đưa cho run đó hoặc một run con của nó (`visible_in_tree`). Deny nào cũng ghi audit `authorization:source.read` kèm lý do (`file_unavailable`, `conversation_not_member`, `file_not_offered`).
+- **File run thấy** (`visible_file_ids`): run gốc thấy file đính kèm tin nhắn tạo request của nó; mọi run thấy file đính kèm reply gửi cho chính nó; run con chỉ thấy file cha truyền trong `input_refs` của assignment (`file:<file_id>`, hoặc `cf_…` trần) **mà cha cũng thấy**. File đã xóa không còn được thấy. Tin nhắn sau không tự thấy file của tin trước: người dùng đính kèm lại (panel file).
+- Source viewer `GET /sources/file:<file_id>?expected_hash=<sha256>`: kind `file`, body = mô tả + ≤ 8000 ký tự đầu (văn bản), `rows` = dòng đầu (bảng).
+
+### Harness
+
+| Phần | Nơi | Ghi chú |
+| --- | --- | --- |
+| Context | `harness/runtime/attachments.AttachmentContextModel` (trong `AuthorizedContextModel`, sau `ToolContextModel`) | Mỗi lượt: `ModelContext.attachments` (tên, loại, mime, kích thước, số dòng/cột, cột, sheet; `preview_rows` = `CAI_UPLOAD_TABLE_PREVIEW_ROWS` dòng đầu chỉ khi agent không có sandbox bật; `in_sandbox`, `readable`, `image_attached`, `notes` hạn chế). Nội dung không vào context. Mỗi file còn là `ToolCallResult` `tool_id = attachment` (evidence `file:<file_id>` chỉ có mô tả) gộp vào `tool_results` qua `publish_results` (cùng bucket với sandbox, bỏ trùng theo tool_id + call_id) để cite được ngay lượt đó và trả cha qua `ChildResult.tool_results` |
+| `read_file` | `FileReader`, `graphs._run_tool` (outcome `tool_request` `tool=read_file`, `file_query {file_id, offset, limit}`) | Chỉ file văn bản được đưa cho run; đoạn theo ký tự, trần mỗi lượt = `CAI_MCP_MAX_OUTPUT_CHARS`; kết quả `tool_id = read_file`, evidence `file:<file_id>` (`passage_locator = chars:<a>-<b>`, `content_hash` = sha256 cả file), ghi chú offset tiếp theo khi còn nội dung. Không được đưa/đã xóa/không phải văn bản → `status=error`; requester mất quyền đọc hội thoại → `denied` (run chờ quyền). Dòng hoạt động (Spec 025) hiện như tool khác (args rút gọn) |
+| Ảnh | `OpenAIModelPort(attachment_content=…)` | Ảnh `image_attached` gửi kèm **mỗi lượt** của run được đưa file: `input` thành một message `user` gồm `input_text` (context JSON) + `input_image` (data URL). Tổng ≤ 20 MB ảnh mỗi lượt. `configs/models.json` khai `"image_input": false` cho model không nhận ảnh → chỉ metadata + ghi chú (không khai: nhận ảnh) |
+| Sandbox | `persistence/sandbox.PgSandboxStore.attach_conversation_files` (gọi trong `visible_files`) | File được đưa cho run chép một lần thành `run_files` `origin = attachment`, `origin_source_id = file:<file_id>`, `call_id = file_id`, tên ASCII (bỏ dấu); rồi vào container như file run khác (kiểm `source.read` trên `file:` mỗi lượt). Không áp `CAI_SANDBOX_MAX_FILE_BYTES`, không tính vào `CAI_SANDBOX_MAX_FILES_PER_RUN`. Mọi loại file vào sandbox nếu agent có `code_sandbox`. Lần chạy code dùng file này hiện tên file trong `sandbox-executions` và dòng hoạt động |
+| Validator | `template/model.ToolBinding`, `agents/tool_catalog` | `read_file` built-in (tier R, không grant Template), không connector/params; agent khai `read_file` cần binding trong `tools.yaml`; `attachment` là tool ID dành riêng |
+| Scripted (E2E) | `harness/runtime/scripted_model.py` | Field `attachments` cho `when`/`unless`; `{attachments}`; `$attachment_source_ids` |
+
+### Web
+
+- `useConversation`: chip file giữ ở hook (không mất khi hội thoại mới vừa được tạo): `attachFiles` (kiểm đuôi ở web, tạo hội thoại nếu chưa có, tải lên qua `XMLHttpRequest` để có tiến độ), `attachExisting`, `removeAttachment`; gửi tin/reply kèm `attachment_refs` của chip đã xong; đang tải lên thì chưa gửi được.
+- `FileAttachments.tsx`: `ComposerAttachmentChips` (tên, kích thước, thanh tiến độ, lỗi theo mã, nút bỏ), `MessageAttachments` (ảnh: thumbnail tải bằng API có danh tính rồi object URL; file khác: biểu tượng + tên, bấm tải về; đã xóa: "file đã xóa"), `ConversationFilesPanel` (menu "+" → "File của hội thoại": đính kèm lại, xóa file mình tải lên), kéo thả vào khung soạn tin (`useFileDrop`). Nút ghim cạnh nút "+". i18n vi/en (`files.*`).
+
+### Cấu hình (ADR 007, `runtime_config.py`)
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `CAI_UPLOAD_MAX_BYTES` | 20000000 | Trần byte một file (Project Lead chọn 20 MB); trần cứng 50000000 |
+| `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` | 5 | File đính kèm tối đa mỗi tin nhắn/reply; tối đa 20. Đề xuất, chưa chốt |
+| `CAI_UPLOAD_TABLE_PREVIEW_ROWS` | 5 | Dòng đầu của bảng vào context khi agent không có sandbox; tối đa 20. Đề xuất, chưa chốt |
+
+Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừng khởi động.
+
+### Test
+
+`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `read_file`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `read_file` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `read_file` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
+
+### Giới hạn
+
+- Tin nhắn vẫn cần chữ (không gửi file mà không kèm chữ). Mỗi request tải lên một file.
+- Agent chỉ thấy file của tin nhắn/reply đang xử lý (và file cha truyền); history của lượt trước không mang danh sách file.
+- File bị xóa trong lúc run đang chạy: evidence `file:` đã vào context bị kiểm lại mỗi lượt nên run chuyển sang chờ quyền (`access`), không tự bỏ file (theo thiết kế; chưa có test riêng).
+- Sandbox giữ bản chép file (`run_files`) theo cây run; xóa file hội thoại không xóa bản chép đó (không còn vào container vì kiểm quyền nguồn mỗi lượt).
+- Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).

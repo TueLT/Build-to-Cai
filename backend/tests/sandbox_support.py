@@ -191,4 +191,16 @@ def container_of(request: dict[str, Any]) -> str | None:
 
 
 def request_context(request: dict[str, Any]) -> dict[str, Any]:
-    return json.loads(request["input"])
+    """Context JSON của request; input dạng message (có ảnh đính kèm, Spec 026) thì lấy phần `input_text`."""
+    body = request["input"]
+    if isinstance(body, list):
+        body = next(part["text"] for part in body[0]["content"] if part["type"] == "input_text")
+    return json.loads(body)
+
+
+def request_images(request: dict[str, Any]) -> list[str]:
+    """Data URL của ảnh gửi kèm request (Spec 026); rỗng khi input chỉ là chuỗi context."""
+    body = request["input"]
+    if not isinstance(body, list):
+        return []
+    return [part["image_url"] for part in body[0]["content"] if part["type"] == "input_image"]

@@ -251,6 +251,8 @@ messages = Table(
     CheckConstraint("text IS NOT NULL OR content_ref IS NOT NULL", name="has_content"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
 )
+# File đính kèm của tin nhắn/reply (Spec 026, migration 0026): `file_id` trong `conversation_files` của chính hội thoại.
+messages.append_column(Column("attachment_refs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -791,8 +793,8 @@ knowledge_index_current = Table(
 
 # --- Sandbox chạy code (Spec 024, migration 0024) ---
 
-# Nguồn của file: kết quả tool `result: file`, file code sinh ra trong sandbox; `attachment` để dành cho attachment
-# của hội thoại (chưa có luồng tạo).
+# Nguồn của file: kết quả tool `result: file`, file code sinh ra trong sandbox, `attachment` = bản chép file người dùng
+# đính kèm hội thoại được đưa cho run (Spec 026; `origin_source_id = file:<file_id>`, `call_id = file_id`).
 RUN_FILE_ORIGINS = ("tool_call", "sandbox", "attachment")
 # `active`: container đang dùng của run; `retired`: bị thay (hết hạn, quyền đổi), chờ dọn; `deleted`: đã xóa trên
 # provider (hoặc không còn).
@@ -914,4 +916,37 @@ run_steps = Table(
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
     Index("ix_run_steps_root_run_id_created_seq", "root_run_id", "created_seq"),
+)
+
+
+# --- File tải lên hội thoại (Spec 026, migration 0026) ---
+
+CONVERSATION_FILE_KINDS = ("table", "text", "image")
+
+# File người dùng tải lên một hội thoại: thuộc hội thoại (dùng lại được trong chính hội thoại đó, không sang hội thoại
+# khác), giữ lâu dài; xóa mềm (`deleted_at`, `deleted_by`). `content` là nội dung khi lưu trong PostgreSQL
+# (`persistence.conversation_files.PgFileContentStore`); kho khác (object storage) sau này để NULL. `table_meta`: số
+# dòng/cột, tên cột, sheet và vài dòng đầu của bảng (CSV, XLSX).
+conversation_files = Table(
+    "conversation_files", metadata,
+    Column("file_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("conversation_id", Text, nullable=False),
+    Column("uploader_ref", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("mime_type", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("sha256", Text, nullable=False),
+    Column("content", LargeBinary),
+    Column("table_meta", JSONB()),
+    _created(),
+    Column("deleted_at", TIMESTAMP(timezone=True)),
+    Column("deleted_by", Text),
+    _created_seq(),
+    UniqueConstraint("org_id", "file_id"),
+    CheckConstraint(_in("kind", CONVERSATION_FILE_KINDS), name="kind"),
+    CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
 )

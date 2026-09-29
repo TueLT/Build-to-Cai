@@ -128,6 +128,28 @@ people:
     reports_to: user-sandbox-owner
     availability: available
 
+  # --- org-sample-files (templates/_sample_files, Spec 026) ---
+  - principal_id: user-files-owner
+    display_name: Người gửi file (mẫu file)
+    org_id: org-sample-files
+    role_ids: [file-owner]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-files-other
+    display_name: Người dùng khác (mẫu file)
+    org_id: org-sample-files
+    role_ids: [file-guest]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-files-admin
+    display_name: Quản trị org (mẫu file)
+    org_id: org-sample-files
+    role_ids: [file-admin]
+    reports_to: null
+    availability: available
+
   # --- org-green-sm (templates/green_sm_fleet, mock data Green SM) ---
   - principal_id: user-fleet-director
     display_name: Tổng giám đốc vận hành (mẫu Green SM)

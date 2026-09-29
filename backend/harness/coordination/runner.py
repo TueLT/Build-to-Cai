@@ -24,7 +24,7 @@ from persistence.schema import runs, principals
 
 from runtime_config import (
     ConfigurationError, answer_streaming_enabled, apply_tracing_policy, deployment_environment, positive_number,
-    reasoning_summary_max_chars, reasoning_summary_mode,
+    reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows,
 )
 
 from agents.effective import effective_registry
@@ -36,6 +36,7 @@ from persistence.run_configs import (
 from harness.coordination.graphs import build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
+from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
@@ -47,6 +48,7 @@ from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.tool_context import ToolContextModel
 from integrations.google_drive import drive_loader_from_env
+from integrations.mcp_client import McpSettings
 from integrations.mcp_gateway import McpToolGateway
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
@@ -54,6 +56,7 @@ from persistence.answer_stream import PgAnswerStream
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
+from persistence.conversation_files import PgRunAttachments
 from persistence.debates import PgDebateStore
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
@@ -389,6 +392,16 @@ def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner |
 SANDBOX_CLEANUP_INTERVAL_SECONDS = 60
 
 
+def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
+    """Built-in `read_file` (Spec 026): trần ký tự mỗi lượt như output tool (`CAI_MCP_MAX_OUTPUT_CHARS`); quyền đọc
+    nguồn `file:<file_id>` kiểm lại qua `PlatformServices.authorize` (requester còn đọc được hội thoại)."""
+
+    def permits(scope_ref: str, source_id: str) -> bool:
+        return guard.permits(scope_ref, "source.read", "source", source_id)
+
+    return FileReader(attachments, permits=permits, max_chars=McpSettings.from_env().max_output_chars)
+
+
 def tool_effect_caller(engine, guard):
     """Gọi tool ghi cho effect `kind: tool` đã duyệt (Spec 022) qua cùng gate `tool.execute` của Template đã pin."""
 
@@ -455,6 +468,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
     activity = run_activity(engine, settings)
     reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
+    # Spec 026: file người dùng đính kèm hội thoại (context, ảnh vào request model, read_file, sandbox).
+    attachments = PgRunAttachments(engine)
+    preview_rows = upload_table_preview_rows()
+    reader = file_reader(guard, attachments)
 
     def delegate_permits(run_id: str, target_agent_id: str) -> bool:
         """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
@@ -488,7 +505,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
                 request_timeout_seconds=snapshot.model_timeout_seconds,
                 **({"sandbox": sandbox} if sandbox is not None else {}),
-                **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}))
+                **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
+                attachment_content=attachments.content)
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
@@ -496,6 +514,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
         model = ToolContextModel(model, tools.tool_options)
+        model = AttachmentContextModel(model, attachments, registry, sandbox_enabled=sandbox is not None,
+                                       preview_rows=preview_rows)
         # Agent bị tắt (Spec 014): theo snapshot đã pin hoặc đang tắt ở Template hiện hành → ẩn khỏi danh
         # sách delegate và không nhận assignment mới (fail closed); run đang chạy của chính agent vẫn xong.
         with engine.connect() as conn:
@@ -520,7 +540,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 knowledge=knowledge, retrieval_approvals=knowledge,
                 tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
-                answer_stream=answer_stream, activity=activity)
+                answer_stream=answer_stream, activity=activity,
+                files=reader if "read_file" in bound else None)
 
         debate_ceiling = debate_max_rounds()
 

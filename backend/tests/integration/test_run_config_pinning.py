@@ -57,6 +57,8 @@ def test_restart_pins_original_config_and_model_settings(sample, engine, databas
 
     class Model:
         def __init__(self, client, registry, **settings):
+            # Spec 026: đọc ảnh đính kèm là adapter của worker, không pin theo run.
+            assert callable(settings.pop("attachment_content"))
             self.registry, self.settings = registry, settings
 
         def decide(self, context):

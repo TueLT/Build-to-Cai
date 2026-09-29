@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import KnowledgeQuery, MetricQuery
+from harness.runtime.types import FileQuery, KnowledgeQuery, MetricQuery
 
 
 class ToolRiskTier(StrEnum):
@@ -73,7 +73,8 @@ class ToolDefinition(BaseModel):
 # `read_metrics` → `source.read` trên source `read_metrics`; corpus → `knowledge.retrieve` +
 # `source.read` trên từng corpus được bind; `code_sandbox` (Spec 024) → `source.read` trên `code_sandbox` (kết quả
 # chạy code là nguồn `sandbox:<call_id>`). Model không truyền đối số cho `code_sandbox`: provider chạy code ngay
-# trong lượt model trên file của run.
+# trong lượt model trên file của run. `read_file` (Spec 026) không có grant Template: quyền đọc nguồn `file:<file_id>`
+# là quyền đọc hội thoại chứa file của requester + file được đưa cho run (kiểm ở `PlatformServices.authorize`).
 BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "read_metrics": ToolDefinition(
         tool_id="read_metrics",
@@ -96,6 +97,14 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
             ToolActionRequirement(action=Action.KNOWLEDGE_RETRIEVE, resource_type=ResourceType.KNOWLEDGE),
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE),
         ),
+    ),
+    "read_file": ToolDefinition(
+        tool_id="read_file",
+        name="Đọc file đính kèm",
+        description="Đọc theo đoạn (offset/limit ký tự) file văn bản (TXT, MD, JSON) người dùng đính kèm hội thoại và "
+                    "được đưa cho run; kết quả cite được bằng nguồn file:<file_id>.",
+        parameters=FileQuery.model_json_schema(),
+        risk_tier=ToolRiskTier.R,
     ),
     "code_sandbox": ToolDefinition(
         tool_id="code_sandbox",

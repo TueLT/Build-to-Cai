@@ -76,5 +76,7 @@ class SourceProvider(StrEnum):
     MCP = "mcp"
     # Một lần chạy code trong sandbox (Spec 024 §4): phân tích thăm dò trên file của run.
     SANDBOX = "sandbox"
+    # File người dùng tải lên hội thoại (Spec 026): `file:<file_id>`, dữ liệu do người dùng cung cấp.
+    FILE = "file"
 
 

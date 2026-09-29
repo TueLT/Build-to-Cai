@@ -96,6 +96,8 @@ def action_key(outcome: dict[str, Any]) -> str | None:
             knowledge["corpus_refs"] = sorted(set(knowledge.get("corpus_refs", [])))
         body: Any = {"tool": outcome.get("tool"), "metric_query": outcome.get("metric_query"),
                      "knowledge_query": knowledge or None}
+        if outcome.get("file_query"):  # Spec 026: chỉ có khi read_file, khóa hành động cũ không đổi
+            body["file_query"] = outcome["file_query"]
     elif kind == "tool_call":
         body = {"tool_id": outcome.get("tool_id"), "args": outcome.get("args") or {}}
     elif kind == "delegate":

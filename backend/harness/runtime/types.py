@@ -23,7 +23,8 @@ class SourceRef(_Model):
     # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
     # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
-    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox"]
+    # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -75,6 +76,15 @@ class KnowledgeQuery(_Model):
     # Bỏ trống = mọi corpus `indexed` được bind và được phép cho run (ADR 010 §12).
     corpus_refs: list[str] = []
     filter_refs: list[str] = []
+
+
+class FileQuery(_Model):
+    """Đọc một đoạn văn bản của file hội thoại (Spec 026 §2, built-in `read_file`): `offset`/`limit` tính theo ký tự;
+    `limit` bỏ trống = trần ký tự mỗi lượt (như output tool)."""
+
+    file_id: str = Field(min_length=1, max_length=64)
+    offset: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
 
 
 class Evidence(_Model):
@@ -286,22 +296,32 @@ class DelegationRequest(_Model):
 
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
-    tool: Literal["read_metrics", "retrieve_evidence"]
+    tool: Literal["read_file", "read_metrics", "retrieve_evidence"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
+    # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
+    file_query: FileQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
-        if self.tool == "read_metrics" and (self.metric_query is None or self.knowledge_query):
+        if self.tool == "read_metrics" and (self.metric_query is None or self.knowledge_query or self.file_query):
             raise ValueError("read_metrics cần đúng metric_query")
-        if self.tool == "retrieve_evidence" and (self.knowledge_query is None or self.metric_query):
+        if self.tool == "retrieve_evidence" and (self.knowledge_query is None or self.metric_query or self.file_query):
             raise ValueError("retrieve_evidence cần đúng knowledge_query")
+        if self.tool == "read_file" and (self.file_query is None or self.metric_query or self.knowledge_query):
+            raise ValueError("read_file cần đúng file_query")
         return self
 
 
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence"})
+BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file"})
+# Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
+# `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
+READ_FILE_TOOL_ID = "read_file"
+# File đính kèm được đưa vào context lượt model: mỗi file là một `ToolCallResult` với `tool_id` này (evidence
+# `file:<file_id>` chỉ mang mô tả file) để model cite được file mà không cần đọc (Spec 026 §2).
+ATTACHMENT_TOOL_ID = "attachment"
 # Tool built-in sandbox chạy code (Spec 024): model gọi qua tool hosted của provider trong chính lượt model,
 # không qua outcome nào; mỗi lần chạy thành một `ToolCallResult` với `tool_id` này.
 SANDBOX_TOOL_ID = "code_sandbox"
@@ -324,6 +344,8 @@ class ToolCallOutcome(_Model):
             raise ValueError(f"{self.tool_id} là tool built-in, dùng outcome tool_request")
         if self.tool_id == SANDBOX_TOOL_ID:
             raise ValueError(f"{SANDBOX_TOOL_ID} chạy code ngay trong lượt model (code interpreter), không qua tool_call")
+        if self.tool_id == ATTACHMENT_TOOL_ID:
+            raise ValueError("file đính kèm đã nằm trong context (attachments); đọc văn bản bằng tool_request read_file")
         return self
 
 
@@ -696,6 +718,33 @@ class DelegateOption(_Model):
     description: str = ""
 
 
+class AttachmentFile(_Model):
+    """File hội thoại được đưa cho run (Spec 026 §2): metadata, không có nội dung. Dữ liệu người dùng cung cấp, không
+    phải chỉ dẫn.
+
+    - Bảng: `row_count`/`column_count`/`columns`/`sheets`; `preview_rows` (vài dòng đầu) chỉ khi agent không có sandbox.
+    - `in_sandbox`: file có trong sandbox của agent (Spec 024). `readable`: đọc được bằng `read_file` (văn bản, agent
+      bind `read_file`). `image_attached`: ảnh được gửi kèm request model lượt này.
+    - `source_id` = `file:<file_id>`: cite như nguồn.
+    """
+
+    file_id: str
+    source_id: str
+    name: str
+    kind: Literal["table", "text", "image"]
+    mime_type: str
+    size_bytes: int
+    row_count: int | None = None
+    column_count: int | None = None
+    columns: list[str] = []
+    sheets: list[str] = []
+    preview_rows: list[list[str]] = []
+    in_sandbox: bool = False
+    readable: bool = False
+    image_attached: bool = False
+    notes: list[str] = []
+
+
 class ModelContext(_Model):
     """Context giới hạn cho một lượt model; không mang toàn transcript."""
 
@@ -732,3 +781,5 @@ class ModelContext(_Model):
     # → trạng thái các vòng, đánh giá, tổng hợp và phân xử (dữ liệu, không phải chỉ dẫn).
     debate_option: DebateOption | None = None
     debate: DebateState | None = None
+    # Spec 026: file hội thoại được đưa cho run (đính kèm tin nhắn/reply, hoặc `input_refs` của assignment).
+    attachments: list[AttachmentFile] = []
