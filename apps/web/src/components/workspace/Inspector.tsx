@@ -43,9 +43,9 @@ interface InspectorProps {
 function Header({ title, onClose }: { title: string; onClose: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="inspect-header flex items-center justify-between border-b border-[var(--border)] mb-4">
-      <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">{title}</span>
-      <button type="button" onClick={onClose} className="icon-button" title={t('common.close')} aria-label={t('common.close')}>
+    <div className="inspect-header flex items-center justify-between gap-2 border-b border-[var(--border)] mb-4">
+      <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]" title={title}>{title}</span>
+      <button type="button" onClick={onClose} className="icon-button flex-none" title={t('common.close')} aria-label={t('common.close')}>
         <MorphIcon icon={X} size={16} />
       </button>
     </div>
@@ -78,7 +78,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
 
           <dt className="text-[var(--muted-foreground)]">{t('tasks.columns.assignee')}</dt>
           <dd className="flex min-w-0 items-center gap-1.5">
-            <button type="button" className="min-w-0 hover:underline" onClick={() => onSelectMember(task.assignee_ref)}>
+            <button type="button" className="min-w-0 max-w-full flex-1 hover:underline" onClick={() => onSelectMember(task.assignee_ref)}>
               <RefName refId={task.assignee_ref} />
             </button>
             <AssigneeKindBadge kind={task.assignee_kind} />

@@ -59,7 +59,7 @@ function EmptyState({ label }: { label: string }) {
 export function AssigneeKindBadge({ kind }: { kind: TaskView['assignee_kind'] }) {
   const { t } = useTranslation();
   return (
-    <span className={`badge ${kind === 'user' ? 'blue' : 'purple'} inline-flex items-center gap-1`}>
+    <span className={`badge ${kind === 'user' ? 'blue' : 'purple'} inline-flex flex-none items-center gap-1`}>
       <MorphIcon icon={kind === 'user' ? User : Bot} size={11} />
       {t(kind === 'user' ? 'common.user' : 'common.agent')}
     </span>
