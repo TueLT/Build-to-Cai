@@ -1,0 +1,6 @@
+fault_id,vehicle_id,ts,ma_loi,he_thong,muc_do,da_xu_ly
+F-001,V010,2026-12-18 07:40,BRK-ABS-021,phanh,nghiem_trong,FALSE
+F-002,V011,2026-12-20 12:15,AC-CMP-004,dieu_hoa,canh_bao,FALSE
+F-003,V014,2026-12-22 06:50,BAT-BMS-117,pin,nghiem_trong,FALSE
+F-004,V017,2026-12-27 15:20,XM-CTRL-009,dien,nghiem_trong,FALSE
+F-005,V019,2026-12-26 10:05,BAT-SOH-LOW,pin,canh_bao,FALSE

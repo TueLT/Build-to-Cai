@@ -1,0 +1,49 @@
+# 9 tool tất định của MCP server fleet (spec v3 §3.1), connector `fleet` trong danh mục connector của môi trường
+# (local: configs/environments/local/mcp-directory.yaml, bearer `CAI_FLEET_MCP_SHARED_TOKEN`). Validate/seed discover
+# manifest nên server phải đang chạy (`npm run mcp:fleet`). Kết quả tool là dữ liệu không tin cậy (P-A4).
+# Mỗi agent chỉ bind tool của mình (agents/*.yaml); tool chỉ đọc (risk tier R).
+tools:
+  - tool_id: evaluate_alert_rules
+    description: A05 — đánh giá quy tắc cảnh báo trên kpi_snapshot tại một mốc đầu ca
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: evaluate_alert_rules, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: get_vehicle_snapshot
+    description: A02 — trạng thái xe tại một thời điểm, tỷ lệ sẵn sàng, phân rã nguyên nhân, pin, khóa pháp lý
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: get_vehicle_snapshot, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: get_maintenance_snapshot
+    description: A02 — xe đến hạn bảo dưỡng/đăng kiểm, xe trong xưởng, chờ phụ tùng, năng lực xưởng theo ngày, xe dời được
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: get_maintenance_snapshot, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: validate_plan_vehicle
+    description: A02 — xác nhận phần phương án về xe (OK, OK_WITH_NOTE, VETO)
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: validate_plan_vehicle, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: get_charging_snapshot
+    description: A03 — trạm và cổng sạc (phía cung), lấp đầy theo giờ, thời gian chờ, giờ nghẽn
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: get_charging_snapshot, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: validate_plan_charging
+    description: A03 — xác nhận tải sạc thêm của phương án theo trạm/khu vực × ngày × ca
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: validate_plan_charging, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: get_regional_demand
+    description: A04 — số xe cần sau hệ số, tài xế, yêu cầu thất bại, tỷ lệ đáp ứng theo điểm × ca
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: get_regional_demand, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: validate_plan_demand
+    description: A04 — xác nhận việc rút xe của phương án theo điểm × ngày × ca
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: validate_plan_demand, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: run_scenario
+    description: A01 — mô phỏng tất định và so sánh phương án (chỉ truyền phương án; tool tự đọc dữ liệu)
+    connector: mcp
+    params: {server_ref: "directory:fleet", remote_tool: run_scenario, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}

@@ -29,7 +29,7 @@ describe('api/identities', () => {
 
   it('có tài khoản không role của mỗi Template mẫu', () => {
     const noRole = peopleFromYaml().filter((person) => person.roles === '[]').map((person) => person.id);
-    expect(noRole).toEqual(['user-sample-no-role', 'user-b-no-role']);
+    expect(noRole).toEqual(['user-sample-no-role', 'user-b-no-role', 'user-fleet-no-role']);
     for (const id of noRole) expect(isKnownPersona(id)).toBe(true);
   });
 

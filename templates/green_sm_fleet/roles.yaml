@@ -1,0 +1,79 @@
+# Role mặc định cho D07 (ai hỏi A01, ai xem bằng chứng, ai phê duyệt) — ĐỀ XUẤT để quan sát, chờ team AI/Project Lead
+# chốt. Người thật không nằm ở đây; người tổng hợp gắn vào role qua people file (configs/environments/local/people.yaml).
+#
+# - Quyền đọc corpus sinh từ `readers` (corpora.yaml). Quyền dùng tool fleet sinh từ agent.execute trên agent bind tool
+#   (Spec 016): hỏi A01 được thì dùng được tool của A02–A04 qua giao việc, nên role nào chạy A01 cũng cần agent.execute
+#   trên A02–A04. Không khai tool.execute theo role.
+# - Phê duyệt: platform chỉ cho người khởi tạo run duyệt (không duyệt theo role). Quản lý duyệt phương án của A01 trong
+#   yêu cầu của chính mình; cảnh báo của A05 do routine chạy bằng quyền người giám sát A05 (quản lý) nên quản lý duyệt.
+roles:
+  - role_id: giam-doc-van-hanh
+    title: Tổng giám đốc vận hành
+    responsibilities: Theo dõi khối vận hành; xem cấu hình và kết quả của agent; có thể tự hỏi A01 và duyệt yêu cầu của mình
+    reports_to: null
+    permissions:
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.execute, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.read, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.read, resource: agent:gsm-noti-bot}
+      - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: task.read, resource: agent:gsm-noti-bot}
+      - {action: task.create, resource: role:quan-ly-doi-xe}
+      - {action: notification.create, resource: role:quan-ly-doi-xe}
+
+  - role_id: quan-ly-doi-xe
+    title: Quản lý phụ trách đội xe
+    responsibilities: >-
+      Nhận cảnh báo đầu ca, yêu cầu A01 phân tích nguyên nhân hoặc lập lịch bảo dưỡng, xem bằng chứng, phê duyệt phương án
+    reports_to: giam-doc-van-hanh
+    # Người giám sát mọi agent của Template (tự có agent.read + agent.configure trên agent mình giám sát).
+    permissions:
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.execute, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.execute, resource: agent:gsm-noti-bot}
+      - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: task.read, resource: agent:gsm-noti-bot}
+      # Effect của A01 (trinh_phuong_an) và A05 (canh_bao_doi_xe) gửi tới role này.
+      - {action: task.create, resource: role:quan-ly-doi-xe}
+      - {action: notification.create, resource: role:quan-ly-doi-xe}
+
+  - role_id: org-admin
+    title: Quản trị org
+    responsibilities: Quản trị platform trong org; tài khoản mẫu có toàn quyền để kiểm thử mọi màn hình và flow
+    reports_to: null
+    # Tài khoản mẫu cho dev/test như các Template mẫu. Template thật nên cấp hẹp hơn.
+    permissions:
+      - {action: admin.view, resource: org:org-green-sm}
+      - {action: connector.manage, resource: org:org-green-sm}
+      - {action: agent.create, resource: org:org-green-sm}
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.configure, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.configure, resource: agent:gsm-tinh-trang-xe}
+      - {action: task.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.read, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.configure, resource: agent:gsm-ha-tang-sac}
+      - {action: task.read, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.execute, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.configure, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: task.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.execute, resource: agent:gsm-noti-bot}
+      - {action: agent.read, resource: agent:gsm-noti-bot}
+      - {action: agent.configure, resource: agent:gsm-noti-bot}
+      - {action: task.read, resource: agent:gsm-noti-bot}
+      - {action: task.create, resource: role:quan-ly-doi-xe}
+      - {action: notification.create, resource: role:quan-ly-doi-xe}
+      - {action: task.create, resource: role:giam-doc-van-hanh}
+      - {action: notification.create, resource: role:giam-doc-van-hanh}

@@ -1,0 +1,16 @@
+handover_id,vehicle_id,driver_id_an_danh,diem_id,ca,loai,ts,odo_km,soc_pct,checklist_dat,loi_phat_hien,muc_do
+H-0001,V010,TX-7a3f,D03,dem,nhan,2026-12-18 06:10,244100,58,FALSE,Đèn cảnh báo ABS sáng; phanh kêu,cam_chay
+H-0002,V017,TX-19c2,D04,chieu,nhan,2026-12-27 14:30,44900,52,FALSE,Xe không lên nguồn ổn định,cam_chay
+H-0003,V001,TX-2b81,D01,sang,giao,2026-12-28 05:50,251050,92,TRUE,,khong
+H-0004,V002,TX-5d10,D01,sang,giao,2026-12-28 05:52,239700,88,TRUE,Đèn nhắc kiểm tra định kỳ,nhe
+H-0005,V004,TX-66e0,D01,sang,giao,2026-12-28 05:55,180200,95,TRUE,,khong
+H-0006,V006,TX-0c4a,D02,sang,giao,2026-12-28 05:48,251600,85,TRUE,Đèn nhắc bảo dưỡng theo km,nhe
+H-0007,V008,TX-8f21,D02,sang,giao,2026-12-28 05:58,16800,97,TRUE,,khong
+H-0008,V012,TX-3e77,D03,sang,giao,2026-12-28 05:45,212400,90,TRUE,,khong
+H-0009,V015,TX-a902,D04,sang,giao,2026-12-28 05:40,176300,80,FALSE,Hết hạn bảo hiểm TNDS - không giao xe,cam_chay
+H-0010,V016,TX-b3d4,D04,sang,giao,2026-12-28 05:50,40100,88,TRUE,,khong
+H-0011,V020,TX-c611,D05,sang,giao,2026-12-28 05:55,37800,75,TRUE,,khong
+H-0012,V022,TX-d0e8,D06,sang,giao,2026-12-28 05:50,15900,90,TRUE,,khong
+H-0013,V024,TX-e5a1,D06,sang,giao,2026-12-28 05:57,39700,,TRUE,Không đọc được SoC trên app giao nhận,nhe
+H-0014,V001,TX-2b81,D01,sang,nhan,2026-12-28 13:55,251180,55,TRUE,,khong
+H-0015,V003,TX-91bd,D01,dem,giao,2026-12-28 21:45,224740,52,TRUE,,khong
