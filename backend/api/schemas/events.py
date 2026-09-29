@@ -98,6 +98,75 @@ class RoutinePayload(ContractModel):
     version: Version
 
 
+# --- Dòng hoạt động của run (Spec 025) ---
+# Aggregate là một dòng `run_steps` (`aggregate_type = run_step`, `aggregate_id = step_id`, version tăng mỗi lần đổi).
+# Payload chỉ mang ref và dữ liệu rút gọn (args tool tối đa ~200 ký tự, không có kết quả tool, không có tóm tắt suy
+# nghĩ); web đọc lại `GET /runs/{run_id}/activity` theo quyền đọc run.
+
+StepOutcomeKind = Literal["tool_call", "delegate", "ask", "effect", "final", "failed"]
+ToolCallStatus = Literal["running", "ok", "warning", "error", "denied", "waiting"]
+
+
+class RunStepPayloadBase(ContractModel):
+    step_id: OpaqueId
+    # Run gốc của cây: client theo dõi một hội thoại nhận cả bước của run con.
+    root_run_id: OpaqueId
+
+
+class RunStepStartedPayload(RunStepPayloadBase):
+    run_id: OpaqueId
+    agent_id: OpaqueId
+    step_no: Annotated[int, Field(ge=1)]
+    # Lượt model đã dùng của cả cây (tính cả lượt này) / trần của cây (Spec 015).
+    tree_steps_used: Annotated[int, Field(ge=0)]
+    tree_budget: Annotated[int, Field(ge=1)] | None = None
+    # Bước này có xin tóm tắt suy nghĩ không (`CAI_REASONING_SUMMARY` khác `off`).
+    reasoning: bool = False
+
+
+class RunStepFinishedPayload(RunStepPayloadBase):
+    run_id: OpaqueId
+    agent_id: OpaqueId
+    step_no: Annotated[int, Field(ge=1)]
+    outcome_kind: StepOutcomeKind
+    duration_ms: Annotated[int, Field(ge=0)]
+    # `step_id` khi bước có tóm tắt suy nghĩ đã lưu (đọc qua GET activity), None khi không có.
+    reasoning_summary_ref: OpaqueId | None = None
+
+
+class ToolCallStartedPayload(RunStepPayloadBase):
+    run_id: OpaqueId
+    agent_id: OpaqueId
+    step_no: Annotated[int, Field(ge=0)]
+    tool_id: str
+    args_preview: str
+
+
+class ToolCallFinishedPayload(ToolCallStartedPayload):
+    status: ToolCallStatus
+    quality_flag: str | None = None
+    business_status: str | None = None
+    result_chars: Annotated[int, Field(ge=0)] | None = None
+    duration_ms: Annotated[int, Field(ge=0)]
+
+
+class SandboxExecPayload(RunStepPayloadBase):
+    run_id: OpaqueId
+    agent_id: OpaqueId
+    call_id: OpaqueId
+    code_line: str
+    status: Literal["ok", "error"]
+    duration_ms: Annotated[int, Field(ge=0)] | None = None
+
+
+class AssignmentDispatchedPayload(RunStepPayloadBase):
+    parent_run_id: OpaqueId
+    assignment_id: OpaqueId
+    child_run_id: OpaqueId
+    target_agent_id: OpaqueId
+    objective_preview: str
+
+
 class RequestStatusChangedEvent(WireEventBase):
     event_type: Literal["request.status_changed"]
     payload: RequestStatusChangedPayload
@@ -153,6 +222,36 @@ class RoutineChangedEvent(WireEventBase):
     payload: RoutinePayload
 
 
+class RunStepStartedEvent(WireEventBase):
+    event_type: Literal["run.step_started"]
+    payload: RunStepStartedPayload
+
+
+class RunStepFinishedEvent(WireEventBase):
+    event_type: Literal["run.step_finished"]
+    payload: RunStepFinishedPayload
+
+
+class ToolCallStartedEvent(WireEventBase):
+    event_type: Literal["tool.call_started"]
+    payload: ToolCallStartedPayload
+
+
+class ToolCallFinishedEvent(WireEventBase):
+    event_type: Literal["tool.call_finished"]
+    payload: ToolCallFinishedPayload
+
+
+class SandboxExecEvent(WireEventBase):
+    event_type: Literal["sandbox.exec"]
+    payload: SandboxExecPayload
+
+
+class AssignmentDispatchedEvent(WireEventBase):
+    event_type: Literal["assignment.dispatched"]
+    payload: AssignmentDispatchedPayload
+
+
 class StreamReadyFrame(ContractModel):
     """Control frame: server xác nhận subscription ready ở cursor hợp lệ."""
 
@@ -183,6 +282,25 @@ class MessageDeltaFrame(ContractModel):
     final: bool | None = None
 
 
+class RunReasoningDeltaFrame(ContractModel):
+    """Frame tạm (Spec 025): đoạn tóm tắt suy nghĩ đang sinh của bước `step_no` của `run_id` (run gốc hoặc con).
+
+    Như `message.delta`: không có `id`/cursor, không lưu outbox, không replay. `stream_id` đổi theo từng lượt model;
+    `seq` tăng dần trong một stream; `done=true` kết thúc stream. Bản đầy đủ lưu theo bước và đọc qua GET activity.
+    Tóm tắt suy nghĩ của agent có thể không khớp hoàn toàn hành động.
+    """
+
+    conversation_id: OpaqueId
+    run_id: OpaqueId
+    root_run_id: OpaqueId
+    step_no: Annotated[int, Field(ge=1)]
+    stream_id: OpaqueId
+    seq: Sequence
+    delta: str
+    done: bool = False
+    final: bool | None = None
+
+
 EVENT_MODELS: dict[str, type[WireEventBase]] = {
     get_args(model.model_fields["event_type"].annotation)[0]: model
     for model in (
@@ -197,6 +315,12 @@ EVENT_MODELS: dict[str, type[WireEventBase]] = {
         TaskStatusChangedEvent,
         NotificationCreatedEvent,
         RoutineChangedEvent,
+        RunStepStartedEvent,
+        RunStepFinishedEvent,
+        ToolCallStartedEvent,
+        ToolCallFinishedEvent,
+        SandboxExecEvent,
+        AssignmentDispatchedEvent,
     )
 }
 
@@ -208,6 +332,7 @@ CONTROL_FRAME_MODELS: dict[str, type[ContractModel]] = {
 # Frame tạm, không qua outbox (Spec 021).
 EPHEMERAL_FRAME_MODELS: dict[str, type[ContractModel]] = {
     "message.delta": MessageDeltaFrame,
+    "run.reasoning_delta": RunReasoningDeltaFrame,
 }
 
 WireEvent = Annotated[
@@ -221,6 +346,12 @@ WireEvent = Annotated[
     | TaskCreatedEvent
     | TaskStatusChangedEvent
     | NotificationCreatedEvent
-    | RoutineChangedEvent,
+    | RoutineChangedEvent
+    | RunStepStartedEvent
+    | RunStepFinishedEvent
+    | ToolCallStartedEvent
+    | ToolCallFinishedEvent
+    | SandboxExecEvent
+    | AssignmentDispatchedEvent,
     Field(discriminator="event_type"),
 ]

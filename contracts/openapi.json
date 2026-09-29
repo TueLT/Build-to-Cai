@@ -4840,6 +4840,310 @@
         "title": "RoutineView",
         "type": "object"
       },
+      "RunActivityItemView": {
+        "additionalProperties": false,
+        "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
+        "properties": {
+          "agent_ref": {
+            "minLength": 1,
+            "title": "Agent Ref",
+            "type": "string"
+          },
+          "args_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args Preview"
+          },
+          "assignment_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Id"
+          },
+          "business_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Status"
+          },
+          "call_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "child_run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Run Id"
+          },
+          "code_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Line"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "kind": {
+            "enum": [
+              "model_step",
+              "tool_call",
+              "sandbox_exec",
+              "delegation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "objective_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective Preview"
+          },
+          "outcome_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tool_call",
+                  "delegate",
+                  "ask",
+                  "effect",
+                  "final",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Kind"
+          },
+          "quality_flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Flag"
+          },
+          "reasoning_requested": {
+            "default": false,
+            "title": "Reasoning Requested",
+            "type": "boolean"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "result_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Chars"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "ok",
+              "warning",
+              "error",
+              "denied",
+              "waiting"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step_id": {
+            "minLength": 1,
+            "title": "Step Id",
+            "type": "string"
+          },
+          "step_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step No"
+          },
+          "target_agent_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Agent Ref"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
+          },
+          "tree_budget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Budget"
+          },
+          "tree_steps_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Steps Used"
+          }
+        },
+        "required": [
+          "step_id",
+          "run_id",
+          "agent_ref",
+          "kind",
+          "status",
+          "started_at"
+        ],
+        "title": "RunActivityItemView",
+        "type": "object"
+      },
+      "RunActivityView": {
+        "additionalProperties": false,
+        "description": "Dòng hoạt động của `run_id` và mọi run con của nó, theo thứ tự bắt đầu (Spec 025).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunActivityItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "root_run_id": {
+            "minLength": 1,
+            "title": "Root Run Id",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "root_run_id",
+          "items"
+        ],
+        "title": "RunActivityView",
+        "type": "object"
+      },
       "RunReplyCommand": {
         "additionalProperties": false,
         "properties": {
@@ -11335,6 +11639,106 @@
           }
         },
         "summary": "Get Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/activity": {
+      "get": {
+        "description": "Dòng hoạt động của run và mọi run con (Spec 025): bước model (kèm tóm tắt suy nghĩ đã lưu), lời gọi tool (args\nrút gọn, không có kết quả), lần chạy code (dòng đầu), việc giao cho agent con.\n\nQuyền đọc như `GET /runs/{run_id}` (Q1/Q2: mọi người đọc được run thấy tóm tắt suy nghĩ và args rút gọn). Web dựng\nlại dòng hoạt động từ đây khi tải lại trang/mất kết nối; event SSE chỉ báo có thay đổi.",
+        "operationId": "get_run_activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunActivityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Run Activity",
         "tags": [
           "runs"
         ]

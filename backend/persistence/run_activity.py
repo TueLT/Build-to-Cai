@@ -1,0 +1,277 @@
+"""Dòng hoạt động của run trên PostgreSQL (Spec 025): bảng `run_steps` + event outbox cùng transaction.
+
+`PgRunActivity` là `ActivityPort` của worker:
+
+- Mỗi bước (lượt model, lời gọi tool, lần chạy code, việc giao cho agent con) là một dòng `run_steps` với `step_id`
+  tất định (`<run_id>:step:<n>`, `<run_id>:tool:<n>`, `<run_id>:sandbox:<call_id>`, `<run_id>:delegation:<assignment>`),
+  ghi bằng upsert nên lượt worker chạy lại một node (sau crash, sau khi chờ quyền) ghi đè đúng dòng đó.
+- Cùng transaction ghi event outbox (`run.step_started`, `run.step_finished`, `tool.call_started`, `tool.call_finished`,
+  `sandbox.exec`, `assignment.dispatched`) cho audience là conversation của run gốc (run không thuộc conversation chỉ
+  lưu dòng, không phát event). Event chỉ mang ref + dữ liệu rút gọn; web đọc lại qua `GET /runs/{run_id}/activity`.
+- Event commit xong thì gán `delivery_seq` ngay (`after_commit`, thường là `OutboxDispatcher.dispatch_once`): vòng
+  worker chỉ phát outbox giữa các lượt xử lý, mà một run có thể chạy nhiều phút, nên không phát ngay thì người xem
+  phải đợi run xong mới thấy các bước.
+- Tóm tắt suy nghĩ: `open_reasoning` trả `ReasoningCapture` (None khi `CAI_REASONING_SUMMARY=off`); delta đi ra
+  NOTIFY (`run.reasoning_delta`, không lưu, không replay) qua kênh của Spec 021; bản đầy đủ (cắt theo
+  `CAI_REASONING_SUMMARY_MAX_CHARS`) lưu vào `run_steps.reasoning_summary` khi bước xong.
+
+Mọi lỗi ở đây do graph bắt (`safely`): dòng hoạt động không bao giờ làm hỏng run.
+"""
+
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import Connection, Engine, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from harness.runtime.activity import (
+    OBJECTIVE_PREVIEW_CHARS, ReasoningCapture, first_code_line, truncate,
+)
+from persistence.answer_stream import DEFAULT_FLUSH_SECONDS, REASONING_DELTA_FRAME, PgAnswerSink
+from persistence.outbox import append_event
+from persistence.schema import run_steps, run_tree_budgets, sandbox_executions
+
+logger = logging.getLogger("cai.activity")
+
+_RUN_META = text(
+    """
+    WITH RECURSIVE chain AS (
+        SELECT run_id, parent_run_id, org_id, conversation_id, 0 AS depth FROM runs WHERE run_id = :run_id
+        UNION ALL
+        SELECT r.run_id, r.parent_run_id, r.org_id, r.conversation_id, c.depth + 1
+        FROM runs r JOIN chain c ON r.run_id = c.parent_run_id AND r.org_id = c.org_id
+        WHERE c.depth < 64
+    )
+    SELECT run_id AS root_run_id, org_id, conversation_id FROM chain WHERE parent_run_id IS NULL
+    """
+)
+
+
+@dataclass(frozen=True)
+class RunMeta:
+    org_id: str
+    root_run_id: str
+    conversation_id: str | None
+
+
+def model_step_id(run_id: str, step_no: int) -> str:
+    return f"{run_id}:step:{step_no}"
+
+
+def tool_step_id(run_id: str, step_no: int) -> str:
+    return f"{run_id}:tool:{step_no}"
+
+
+class PgRunActivity:
+    """`ActivityPort` bền. `tree_budget`: trần lượt model của cả cây (hiển thị "6/48 bước").
+
+    `reasoning_max_chars` None = tắt tóm tắt suy nghĩ. `stream_reasoning`: phát delta tóm tắt qua NOTIFY (False thì
+    chỉ lưu bản đầy đủ khi bước xong).
+    """
+
+    def __init__(self, engine: Engine, *, tree_budget: int | None, reasoning_max_chars: int | None,
+                 stream_reasoning: bool = True, after_commit: Callable[[], Any] | None = None,
+                 flush_seconds: float = DEFAULT_FLUSH_SECONDS) -> None:
+        self._engine = engine
+        self._tree_budget = tree_budget
+        self._reasoning_max_chars = reasoning_max_chars
+        self._stream_reasoning = stream_reasoning
+        self._after_commit = after_commit
+        self._flush_seconds = flush_seconds
+        self._meta: dict[str, RunMeta] = {}
+        self._lock = threading.Lock()
+
+    # --- Tra cứu ---
+
+    def _run_meta(self, conn: Connection, run_id: str) -> RunMeta:
+        with self._lock:
+            cached = self._meta.get(run_id)
+        if cached is not None:
+            return cached
+        row = conn.execute(_RUN_META, {"run_id": run_id}).first()
+        if row is None:
+            raise KeyError(f"run {run_id} không nối được về run gốc")
+        meta = RunMeta(org_id=row.org_id, root_run_id=row.root_run_id, conversation_id=row.conversation_id)
+        with self._lock:
+            if len(self._meta) > 10_000:
+                self._meta.clear()
+            self._meta[run_id] = meta
+        return meta
+
+    # --- Ghi dòng + event ---
+
+    def _upsert(self, conn: Connection, meta: RunMeta, *, step_id: str, run_id: str, agent_id: str, kind: str,
+                step_no: int | None, status: str, detail: dict[str, Any], finished: bool = False,
+                duration_ms: int | None = None) -> int:
+        values = dict(step_id=step_id, org_id=meta.org_id, root_run_id=meta.root_run_id, run_id=run_id,
+                      agent_id=agent_id, kind=kind, step_no=step_no, status=status, detail=detail,
+                      duration_ms=duration_ms)
+        if finished:
+            values["finished_at"] = func.now()
+        statement = pg_insert(run_steps).values(**values)
+        # Chạy lại cùng bước: làm mới dòng (bắt đầu lại), giữ `created_seq` (thứ tự) và tăng version.
+        statement = statement.on_conflict_do_update(
+            index_elements=[run_steps.c.step_id],
+            set_={"status": status, "detail": detail, "outcome_kind": None, "reasoning_summary": None,
+                  "started_at": func.now(), "finished_at": func.now() if finished else None,
+                  "duration_ms": duration_ms, "version": run_steps.c.version + 1, "updated_at": func.now()},
+        ).returning(run_steps.c.version)
+        return int(conn.execute(statement).scalar_one())
+
+    def _finish(self, conn: Connection, step_id: str, **changes: Any) -> tuple[int, dict[str, Any]] | None:
+        row = conn.execute(
+            update(run_steps).where(run_steps.c.step_id == step_id)
+            .values(**changes, finished_at=func.now(), version=run_steps.c.version + 1, updated_at=func.now())
+            .returning(run_steps.c.version, run_steps.c.detail)).first()
+        return None if row is None else (int(row.version), dict(row.detail or {}))
+
+    def _event(self, conn: Connection, meta: RunMeta, *, step_id: str, version: int, event_type: str,
+               payload: dict[str, Any]) -> None:
+        if not meta.conversation_id:
+            return  # run không thuộc conversation: không có audience đọc được, chỉ lưu dòng
+        append_event(
+            conn, org_id=meta.org_id, aggregate_type="run_step", aggregate_id=step_id, aggregate_version=version,
+            event_type=event_type, payload={"step_id": step_id, "root_run_id": meta.root_run_id, **payload},
+            audience={"conversation_id": meta.conversation_id}, correlation_id=meta.root_run_id,
+        )
+
+    def _write(self, run_id: str, write: Callable[[Connection, RunMeta], None]) -> None:
+        with self._engine.begin() as conn:
+            write(conn, self._run_meta(conn, run_id))
+        if self._after_commit is not None:
+            try:
+                self._after_commit()
+            except Exception:  # vòng worker sẽ phát ở lượt kế
+                logger.warning("không phát ngay được event dòng hoạt động", exc_info=True)
+
+    # --- ActivityPort ---
+
+    def open_reasoning(self, *, run_id: str, step_no: int) -> ReasoningCapture | None:
+        if self._reasoning_max_chars is None:
+            return None
+        publish = None
+        if self._stream_reasoning:
+            with self._engine.connect() as conn:
+                meta = self._run_meta(conn, run_id)
+            if meta.conversation_id:
+                publish = PgAnswerSink(
+                    self._engine, org_id=meta.org_id, conversation_id=meta.conversation_id, run_id=run_id,
+                    flush_seconds=self._flush_seconds,
+                    extra={"frame": REASONING_DELTA_FRAME, "root_run_id": meta.root_run_id, "step_no": step_no})
+        return ReasoningCapture(max_chars=self._reasoning_max_chars, publish=publish)
+
+    def step_started(self, *, run_id: str, agent_id: str, step_no: int, reasoning: bool) -> None:
+        step_id = model_step_id(run_id, step_no)
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            used = conn.execute(select(run_tree_budgets.c.model_steps).where(
+                run_tree_budgets.c.root_run_id == meta.root_run_id)).scalar()
+            detail = {"tree_steps_used": int(used or 0), "tree_budget": self._tree_budget, "reasoning": reasoning}
+            version = self._upsert(conn, meta, step_id=step_id, run_id=run_id, agent_id=agent_id, kind="model_step",
+                                   step_no=step_no, status="running", detail=detail)
+            self._event(conn, meta, step_id=step_id, version=version, event_type="run.step_started",
+                        payload={"run_id": run_id, "agent_id": agent_id, "step_no": step_no, **detail})
+
+        self._write(run_id, write)
+
+    def step_finished(self, *, run_id: str, agent_id: str, step_no: int, outcome_kind: str, duration_ms: int,
+                      reasoning_summary: str | None) -> None:
+        step_id = model_step_id(run_id, step_no)
+        if reasoning_summary is not None and self._reasoning_max_chars is not None:
+            reasoning_summary = truncate(reasoning_summary, self._reasoning_max_chars)
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            finished = self._finish(conn, step_id, status="error" if outcome_kind == "failed" else "ok",
+                                    outcome_kind=outcome_kind, duration_ms=duration_ms,
+                                    reasoning_summary=reasoning_summary)
+            if finished is None:
+                return
+            self._event(conn, meta, step_id=step_id, version=finished[0], event_type="run.step_finished",
+                        payload={"run_id": run_id, "agent_id": agent_id, "step_no": step_no,
+                                 "outcome_kind": outcome_kind, "duration_ms": duration_ms,
+                                 "reasoning_summary_ref": step_id if reasoning_summary else None})
+
+        self._write(run_id, write)
+
+    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str) -> None:
+        step_id = tool_step_id(run_id, step_no)
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            detail = {"tool_id": tool_id, "args_preview": args_preview}
+            version = self._upsert(conn, meta, step_id=step_id, run_id=run_id, agent_id=agent_id, kind="tool_call",
+                                   step_no=step_no, status="running", detail=detail)
+            self._event(conn, meta, step_id=step_id, version=version, event_type="tool.call_started",
+                        payload={"run_id": run_id, "agent_id": agent_id, "step_no": step_no, **detail})
+
+        self._write(run_id, write)
+
+    def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: str,
+                      quality_flag: str | None, business_status: str | None, result_chars: int | None,
+                      duration_ms: int) -> None:
+        step_id = tool_step_id(run_id, step_no)
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            facts = {"quality_flag": quality_flag, "business_status": business_status, "result_chars": result_chars}
+            current = conn.execute(select(run_steps.c.detail).where(run_steps.c.step_id == step_id)).scalar()
+            finished = self._finish(conn, step_id, status=status, duration_ms=duration_ms,
+                                    detail={**(current or {}), **facts})
+            if finished is None:
+                return
+            self._event(conn, meta, step_id=step_id, version=finished[0], event_type="tool.call_finished",
+                        payload={"run_id": run_id, "agent_id": agent_id, "step_no": step_no, "tool_id": tool_id,
+                                 "args_preview": finished[1].get("args_preview"), "status": status,
+                                 "duration_ms": duration_ms, **facts})
+
+        self._write(run_id, write)
+
+    def sandbox_executed(self, *, run_id: str, agent_id: str, step_no: int, call_id: str, status: str) -> None:
+        step_id = f"{run_id}:sandbox:{call_id}"
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            row = conn.execute(select(sandbox_executions.c.code, sandbox_executions.c.status,
+                                      sandbox_executions.c.duration_ms).where(
+                sandbox_executions.c.org_id == meta.org_id, sandbox_executions.c.call_id == call_id)).first()
+            code_line = first_code_line(row.code) if row is not None else ""
+            duration = int(row.duration_ms) if row is not None else None
+            detail = {"call_id": call_id, "code_line": code_line, "provider_status": row.status if row else None}
+            version = self._upsert(conn, meta, step_id=step_id, run_id=run_id, agent_id=agent_id,
+                                   kind="sandbox_exec", step_no=step_no, status="ok" if status == "ok" else "error",
+                                   detail=detail, finished=True, duration_ms=duration)
+            self._event(conn, meta, step_id=step_id, version=version, event_type="sandbox.exec",
+                        payload={"run_id": run_id, "agent_id": agent_id, "call_id": call_id, "code_line": code_line,
+                                 "status": "ok" if status == "ok" else "error", "duration_ms": duration})
+
+        self._write(run_id, write)
+
+    def delegation_dispatched(self, *, parent_run_id: str, agent_id: str, assignment_id: str, child_run_id: str,
+                              target_agent_id: str, objective: str) -> None:
+        step_id = f"{parent_run_id}:delegation:{assignment_id}"
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            detail = {"assignment_id": assignment_id, "child_run_id": child_run_id,
+                      "target_agent_id": target_agent_id,
+                      "objective_preview": truncate(objective, OBJECTIVE_PREVIEW_CHARS)}
+            version = self._upsert(conn, meta, step_id=step_id, run_id=parent_run_id, agent_id=agent_id,
+                                   kind="delegation", step_no=None, status="ok", detail=detail, finished=True)
+            self._event(conn, meta, step_id=step_id, version=version, event_type="assignment.dispatched",
+                        payload={"parent_run_id": parent_run_id, **detail})
+
+        self._write(parent_run_id, write)
+
+
+# --- Đọc (API) ---
+
+
+def steps_for_tree(conn: Connection, org_id: str, root_run_id: str) -> list[dict[str, Any]]:
+    """Mọi dòng hoạt động của cây run gốc, theo thứ tự bắt đầu."""
+    rows = conn.execute(select(run_steps).where(run_steps.c.org_id == org_id, run_steps.c.root_run_id == root_run_id)
+                        .order_by(run_steps.c.created_seq)).all()
+    return [dict(row._mapping) for row in rows]
+
+
+def root_of(conn: Connection, run_id: str) -> str | None:
+    row = conn.execute(_RUN_META, {"run_id": run_id}).first()
+    return None if row is None else row.root_run_id

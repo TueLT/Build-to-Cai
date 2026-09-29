@@ -1,0 +1,68 @@
+{
+  "additionalProperties": false,
+  "description": "Frame tạm (Spec 025): đoạn tóm tắt suy nghĩ đang sinh của bước `step_no` của `run_id` (run gốc hoặc con).\n\nNhư `message.delta`: không có `id`/cursor, không lưu outbox, không replay. `stream_id` đổi theo từng lượt model;\n`seq` tăng dần trong một stream; `done=true` kết thúc stream. Bản đầy đủ lưu theo bước và đọc qua GET activity.\nTóm tắt suy nghĩ của agent có thể không khớp hoàn toàn hành động.",
+  "properties": {
+    "conversation_id": {
+      "minLength": 1,
+      "title": "Conversation Id",
+      "type": "string"
+    },
+    "delta": {
+      "title": "Delta",
+      "type": "string"
+    },
+    "done": {
+      "default": false,
+      "title": "Done",
+      "type": "boolean"
+    },
+    "final": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Final"
+    },
+    "root_run_id": {
+      "minLength": 1,
+      "title": "Root Run Id",
+      "type": "string"
+    },
+    "run_id": {
+      "minLength": 1,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "seq": {
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "step_no": {
+      "minimum": 1,
+      "title": "Step No",
+      "type": "integer"
+    },
+    "stream_id": {
+      "minLength": 1,
+      "title": "Stream Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "run_id",
+    "root_run_id",
+    "step_no",
+    "stream_id",
+    "seq",
+    "delta"
+  ],
+  "title": "RunReasoningDeltaFrame",
+  "type": "object"
+}

@@ -375,6 +375,7 @@ def make_harness(
     evidence_rules: Any = (),
     max_model_steps: int | None = None,
     answer_stream: Any = None,
+    activity: Any = None,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
@@ -391,7 +392,7 @@ def make_harness(
     effect = effect or FakeEffectPort()
     common = dict(model=model, effect=effect, checkpointer=checkpointer, effect_catalog=effect_catalog,
                   tree_budget=tree_budget, evidence_rules=evidence_rules, max_model_steps=max_model_steps,
-                  answer_stream=answer_stream)
+                  answer_stream=answer_stream, activity=activity)
     # Một builder cho mọi agent (Spec 015); port theo binding của từng agent.
     coordinator_graph = build_agent_graph(**common)
     specialists = {
@@ -411,6 +412,7 @@ def make_harness(
         child_scopes=child_scopes,
         new_id=new_id or (lambda prefix: f"{prefix}_{next(counter)}"),
         investigate_gate=investigate_gate,
+        activity=activity,
     )
     return Harness(coordinator, checkpointer, model, effect, runs, assignments, coordinator_graph, specialists, journal,
                    graphs)

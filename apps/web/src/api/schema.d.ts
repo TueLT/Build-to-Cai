@@ -244,6 +244,17 @@ export interface paths {
     /** Get Run */
     get: operations["get_run"];
   };
+  "/api/v1/runs/{run_id}/activity": {
+    /**
+     * Get Run Activity
+     * @description Dòng hoạt động của run và mọi run con (Spec 025): bước model (kèm tóm tắt suy nghĩ đã lưu), lời gọi tool (args
+     * rút gọn, không có kết quả), lần chạy code (dòng đầu), việc giao cho agent con.
+     *
+     * Quyền đọc như `GET /runs/{run_id}` (Q1/Q2: mọi người đọc được run thấy tóm tắt suy nghĩ và args rút gọn). Web dựng
+     * lại dòng hoạt động từ đây khi tải lại trang/mất kết nối; event SSE chỉ báo có thay đổi.
+     */
+    get: operations["get_run_activity"];
+  };
   "/api/v1/runs/{run_id}/debate": {
     /**
      * Get Run Debate
@@ -2030,6 +2041,95 @@ export interface components {
       timezone: string;
       /** Version */
       version: number;
+    };
+    /**
+     * RunActivityItemView
+     * @description Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
+     *
+     * - `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt
+     *   model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
+     *   (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
+     * - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
+     *   `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
+     *   liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.
+     * - `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.
+     * - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
+     */
+    RunActivityItemView: {
+      /** Agent Ref */
+      agent_ref: string;
+      /** Args Preview */
+      args_preview?: string | null;
+      /** Assignment Id */
+      assignment_id?: string | null;
+      /** Business Status */
+      business_status?: string | null;
+      /** Call Id */
+      call_id?: string | null;
+      /** Child Run Id */
+      child_run_id?: string | null;
+      /** Code Line */
+      code_line?: string | null;
+      /** Duration Ms */
+      duration_ms?: number | null;
+      /** Finished At */
+      finished_at?: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "model_step" | "tool_call" | "sandbox_exec" | "delegation";
+      /** Objective Preview */
+      objective_preview?: string | null;
+      /** Outcome Kind */
+      outcome_kind?: ("tool_call" | "delegate" | "ask" | "effect" | "final" | "failed") | null;
+      /** Quality Flag */
+      quality_flag?: string | null;
+      /**
+       * Reasoning Requested
+       * @default false
+       */
+      reasoning_requested?: boolean;
+      /** Reasoning Summary */
+      reasoning_summary?: string | null;
+      /** Result Chars */
+      result_chars?: number | null;
+      /** Run Id */
+      run_id: string;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "running" | "ok" | "warning" | "error" | "denied" | "waiting";
+      /** Step Id */
+      step_id: string;
+      /** Step No */
+      step_no?: number | null;
+      /** Target Agent Ref */
+      target_agent_ref?: string | null;
+      /** Tool Id */
+      tool_id?: string | null;
+      /** Tree Budget */
+      tree_budget?: number | null;
+      /** Tree Steps Used */
+      tree_steps_used?: number | null;
+    };
+    /**
+     * RunActivityView
+     * @description Dòng hoạt động của `run_id` và mọi run con của nó, theo thứ tự bắt đầu (Spec 025).
+     */
+    RunActivityView: {
+      /** Items */
+      items: components["schemas"]["RunActivityItemView"][];
+      /** Root Run Id */
+      root_run_id: string;
+      /** Run Id */
+      run_id: string;
     };
     /** RunReplyCommand */
     RunReplyCommand: {
@@ -4800,6 +4900,62 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["RunView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Run Activity
+   * @description Dòng hoạt động của run và mọi run con (Spec 025): bước model (kèm tóm tắt suy nghĩ đã lưu), lời gọi tool (args
+   * rút gọn, không có kết quả), lần chạy code (dòng đầu), việc giao cho agent con.
+   *
+   * Quyền đọc như `GET /runs/{run_id}` (Q1/Q2: mọi người đọc được run thấy tóm tắt suy nghĩ và args rút gọn). Web dựng
+   * lại dòng hoạt động từ đây khi tải lại trang/mất kết nối; event SSE chỉ báo có thay đổi.
+   */
+  get_run_activity: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RunActivityView"];
         };
       };
       /** @description Unauthorized */
