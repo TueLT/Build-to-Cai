@@ -38,6 +38,13 @@ Cần một kênh chat ngoài (Telegram) để truy cập platform: Bot cho DM v
 - **D8 — Outbound SSE per linked user + delta progressive edit**, `Last-Event-ID`, fallback polling khi stream lỗi (đúng quy tắc SSE hiện hành của FE). Idempotency: `Idempotency-Key` suy từ `update_id` → at-least-once không nhân bản.
 - **D9 — Một bot phục vụ một org** (hệ quả của binding unique toàn cục + `org_of_user` single-org). Chạy nhiều org cần nhiều bot process với token riêng.
 
+## Bổ sung 29/09 — gỡ liên kết chéo org (sau smoke Telegram thật)
+
+Smoke với bot Green SM (org khác bot ban đầu) lộ vòng lặp chết: binding unique **toàn cục** (D2/D9) nhưng resolve của gateway chỉ trong org của mình (D4) — telegram account còn giữ liên kết với org cũ thì `/start` trên bot mới báo 409 "đã liên kết account khác" còn `/unlink` báo "chưa liên kết", và không có cách nào gỡ qua bot. Bổ sung hai điểm, không đổi D9:
+
+- **D10 — `/unlink` đi qua route theo external id, authorize dưới context của principal đang giữ binding.** Route `DELETE /api/v1/telegram/identities/{external_id}` tra binding toàn cục và authorize `identity.link` như chủ binding — cùng nền tảng possession với D3: sở hữu tài khoản Telegram là bằng chứng kiểm soát tài khoản platform đang giữ binding, bất kể org; audit ghi đúng chủ binding. D9 vẫn nguyên tắc **phục vụ**: bot chỉ chạy conversation cho org của mình; route này chỉ là lối thoát của chủ tài khoản, không mở quyền đọc/serve chéo org. Chủ binding bị disable thì không dựng được context → 404 (giới hạn đã ghi trong Spec 024).
+- **Confirm không đốt code khi xung đột.** Tiêu thụ code và ghi binding nằm trong cùng một transaction; 409 (`external_id` đã có chủ) làm rollback nên code dùng lại được sau khi gỡ liên kết cũ.
+
 ## Hệ quả và rủi ro
 
 - Core thay đổi tối thiểu và nằm ở seam đã duyệt: action/resource mới + owner rule (không phải use-case logic); bảng mới qua migration; route mới có entry route-coverage. Không đụng conversation/run/effect.

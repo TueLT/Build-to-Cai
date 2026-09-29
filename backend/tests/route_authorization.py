@@ -155,6 +155,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         "không đụng binding của người khác.")),
     ("GET", f"{V1}/telegram/identities/{{external_id}}"): Expectation(
         403, f"{V1}/telegram/identities/000000000", params={"channel": "telegram"}),
+    ("DELETE", f"{V1}/telegram/identities/{{external_id}}"): Expectation(
+        404, f"{V1}/telegram/identities/000000000", params={"channel": "telegram"}, reason=(
+        "404: external_id không có binding (che tồn tại); có binding thì authorize identity.link "
+        "dưới context của principal đang giữ binding — sở hữu tài khoản kênh là bằng chứng kiểm "
+        "soát, kể cả binding thuộc org khác (ADR 012 D9, lối thoát khỏi một bot một org).")),
 }
 
 

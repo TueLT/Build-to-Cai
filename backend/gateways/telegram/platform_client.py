@@ -83,10 +83,11 @@ class PlatformClient:
     async def link_status(self, user: str) -> dict[str, Any]:
         return await self._request("GET", "/api/v1/telegram/links", user=user)
 
-    async def unlink_identity(self, user: str) -> dict[str, Any]:
-        return await self._request("DELETE", "/api/v1/telegram/links", user=user,
-                                   params={"channel": "telegram"},
-                                   key=self._idempotency_key("telegram-unlink", user))
+    async def unlink_external(self, service_principal: str, external_id: str) -> dict[str, Any]:
+        """Gỡ binding của external id (lệnh `/unlink`) — cả binding do org khác giữ (ADR 012 D9)."""
+        return await self._request("DELETE", f"/api/v1/telegram/identities/{external_id}",
+                                   user=service_principal, params={"channel": "telegram"},
+                                   key=self._idempotency_key("telegram-unlink", external_id))
 
     # --- Conversation / run (gateway mượn danh tính user) ---
 

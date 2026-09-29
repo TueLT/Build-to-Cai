@@ -4,7 +4,8 @@ Chạy bằng `npm run test:db` (cần `npm run db:up` + seed người mẫu). P
 
 - Link flow trọn vẹn qua API thật: tạo code (self, owner rule S2), xác nhận bởi gateway principal
   (authorize dưới context của chủ code), binding hiển thị, code dùng lại → 404, telegram id bị
-  account khác chiếm → 409, gỡ liên kết → resolve 404.
+  account khác chiếm → 409 mà code vẫn còn (không bị tiêu thụ khi vấp xung đột), gỡ liên kết →
+  resolve 404.
 - Resolve binding: gateway principal (org-admin) tra được; member thường → 403; chưa liên kết → 404.
 - DM message qua gateway (transport giả + PlatformClient qua ASGI) → conversation + message như
   chính user; worker xử lý run scripted → wait input relay → reply qua gateway → resume → câu trả
@@ -13,7 +14,8 @@ Chạy bằng `npm run test:db` (cần `npm run db:up` + seed người mẫu). P
   replay, không nhân bản request.
 - `/agent` agent user không có `agent.execute` → platform 403, gateway báo lỗi; không tạo gì.
 - org-green-sm (Template `green_sm_fleet`): gateway principal riêng của org (D9 một bot một org) —
-  link + DM + relay chạy như org-sample; bot của org khác không tra được binding; user không role bị chặn.
+  link + DM + relay chạy như org-sample; bot của org khác không tra được binding; user không role bị chặn;
+  `/unlink` qua bot org này vẫn gỡ được binding do org-sample giữ (sở hữu Telegram là bằng chứng).
 
 Approval notify-only và draft delta đã phủ ở unit test (cần graph có effect — quá nặng cho scripted
 chat); relay wait ở đây chạy đúng RunView/message thật của platform.
@@ -197,9 +199,14 @@ def _group(update_id, message_id, user_id, text, chat_id=CHAT_GROUP):
             "entities": [{"type": "mention", "offset": 0, "length": 13}]}}
 
 
+def _new_code(test, user):
+    """Tạo code liên kết cho chính `user` (self-service) mà chưa xác nhận."""
+    return test.test_client.post("/api/v1/telegram/link-codes", headers=test.api(user)).json()["code"]
+
+
 def _link(test, user, telegram_id, *, principal=GATEWAY_PRINCIPAL, expect_conflict=False):
     """Tạo code bằng tài khoản `user`, xác nhận bằng gateway principal; trả mã xác nhận."""
-    code = test.test_client.post("/api/v1/telegram/link-codes", headers=test.api(user)).json()["code"]
+    code = _new_code(test, user)
 
     def confirm(client):
         return client.confirm_link(principal, code=code, external_id=telegram_id,
@@ -439,6 +446,42 @@ def test_green_sm_no_role_user_is_surfaced(telegram_green_sm):
     conversations = test.test_client.get("/api/v1/conversations",
                                          headers=test.api(FLEET_NO_ROLE)).json()["items"]
     assert conversations == []
+
+
+def test_confirm_conflict_keeps_code_redeemable(telegram):
+    """Xác nhận vấp external_id đã có chủ → 409 mà code KHÔNG bị tiêu thụ (tiêu thụ và ghi binding
+    cùng một transaction, rollback khi xung đột): code vẫn dùng được cho liên kết hợp lệ."""
+    test = telegram
+    _link(test, MANAGER, TELEGRAM_ID_MANAGER)
+    code = _link(test, REVIEWER, TELEGRAM_ID_MANAGER, expect_conflict=True)
+    confirmed = _call_platform(test, lambda c: c.confirm_link(
+        GATEWAY_PRINCIPAL, code=code, external_id=700100, display_name="TG REVIEWER"))
+    assert confirmed["principal_id"] == REVIEWER, confirmed
+
+
+def test_gateway_unlink_frees_binding_held_by_another_org(telegram_green_sm):
+    """Binding unique toàn cục (D9): bot org-green-sm không resolve được binding do org-sample giữ
+    (→ /start 409, /unlink theo org thì báo "chưa liên kết" — vòng lặp chết). `/unlink` đi qua route
+    theo external id: sở hữu tài khoản Telegram là bằng chứng kiểm soát, gỡ được ở org khác; chưa
+    liên kết ở đâu thì nhận hướng dẫn; sau gỡ, id liên kết lại được với tài khoản org khác."""
+    test = telegram_green_sm
+    _link(test, MANAGER, 700106)  # binding do gateway của org-sample xác nhận: MANAGER @ org-sample
+    stale = _dm(70, 61, 700106, "/unlink", chat_id=900)
+    unknown = _dm(71, 62, 700107, "/unlink", chat_id=901)
+
+    async def steps(gateway, transport):
+        await gateway.handle_update(stale)
+        await gateway.handle_update(unknown)
+
+    transport, _ = _run_gateway(test, [steps])
+    assert any("Đã gỡ liên kết" in item["text"] and "org-sample" in item["text"]
+               for item in transport.sent), transport.sent
+    assert any("chưa liên kết" in item["text"] for item in transport.sent), transport.sent
+    assert _call_platform(test, lambda c: c.resolve_identity(GATEWAY_PRINCIPAL, "700106")) is None
+    confirmed = _call_platform(test, lambda c: c.confirm_link(
+        FLEET_GATEWAY_PRINCIPAL, code=_new_code(test, FLEET_MANAGER), external_id="700106",
+        display_name="TG fleet"))
+    assert (confirmed["principal_id"], confirmed["org_id"]) == (FLEET_MANAGER, GSM_ORG), confirmed
 
 
 def _conversation_of(test, user):

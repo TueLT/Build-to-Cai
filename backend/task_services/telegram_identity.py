@@ -7,6 +7,9 @@
   (audit ghi đúng chủ tài khoản), không phải của gateway.
 - Resolve binding cho gateway: yêu cầu `admin.view` trên org của caller (principal gateway riêng,
   khai trong people.yaml); chỉ tra trong org đó, không thấy → 404 che tồn tại.
+- Gỡ binding cho gateway (lệnh `/unlink`): tra binding toàn cục và authorize dưới context của
+  principal đang giữ binding — sở hữu tài khoản kênh là bằng chứng kiểm soát tài khoản đó, kể cả
+  khi binding thuộc org khác (một bot một org, ADR 012 D9).
 """
 
 from typing import Any
@@ -71,10 +74,10 @@ class TelegramIdentityServices:
     def confirm(self, caller: str, command: dict[str, Any]) -> dict[str, Any]:
         # Caller phải là principal tồn tại (401 đã chặn thiếu header); quyền quyết định nằm ở code.
         self.services.viewer(caller)
-        consumed = self.store.consume_link_code(code=command["code"])
-        if consumed is None:
+        owner_ref = self.store.peek_link_code(code=command["code"])
+        if owner_ref is None:
             raise NotFound(command["code"])  # sai/hết hạn/đã dùng: che tồn tại, không lộ lý do
-        org_id, principal_id = consumed
+        org_id, principal_id = owner_ref
         owner = self.services.resolver.resolve_viewer_context(org_id, principal_id)
         if owner is None:
             raise NotFound(command["code"])  # chủ code đã bị disable sau khi tạo code
@@ -86,17 +89,49 @@ class TelegramIdentityServices:
         self.services.authorize(owner, Action.IDENTITY_LINK, ResourceType.IDENTITY, principal_id,
                                 payload_digest=digest)
         try:
-            self.store.bind(channel=command["channel"], external_id=command["external_id"],
-                            org_id=org_id, principal_id=principal_id,
-                            display_name=command["display_name"])
+            redeemed = self.store.redeem_link_code(code=command["code"], channel=command["channel"],
+                                                   external_id=command["external_id"],
+                                                   display_name=command["display_name"])
         except IdentityTaken as exc:
+            # Code không bị tiêu thụ (rollback cùng transaction): gỡ liên kết cũ rồi dùng lại được.
             raise Conflict(
                 "Định danh này đã được liên kết với một tài khoản khác; gỡ liên kết ở tài khoản đó trước.") from exc
+        if redeemed is None:
+            raise NotFound(command["code"])  # code vừa bị tiêu thụ bởi một lần xác nhận song song
+        org_id, principal_id = redeemed
         with self.engine.begin() as conn:
             append_audit(conn, org_id=org_id, actor_id=principal_id, event="identity.linked",
                          resource_type="identity", resource_id=principal_id, decision="allow")
         return {"channel": command["channel"], "external_id": command["external_id"],
                 "principal_id": principal_id, "org_id": org_id}
+
+    def gateway_unlink(self, caller: str, channel: str, external_id: str) -> dict[str, Any]:
+        """Gateway gỡ binding của một external id (lệnh `/unlink`) — kể cả binding ở org khác.
+
+        Binding là unique toàn cục (một tài khoản kênh = một account = một org, ADR 012 D9) nên
+        bot của org này không nhìn thấy binding do org khác giữ; nếu chỉ tra trong org thì user
+        bị kẹt (`/start` báo 409, `/unlink` báo chưa liên kết). Sở hữu tài khoản kênh là bằng
+        chứng kiểm soát tài khoản platform đang giữ binding (cùng nền tảng với confirm D3), nên
+        authorize chạy dưới context của principal đang giữ binding; caller chỉ cần là principal
+        hệ thống của gateway. Chủ binding bị disable → không dựng được context → 404 che."""
+        self.services.viewer(caller)
+        row = self.store.resolve_global(channel=channel, external_id=external_id)
+        if row is None:
+            raise NotFound(external_id)
+        owner = self.services.resolver.resolve_viewer_context(row.org_id, row.principal_id)
+        if owner is None:
+            raise NotFound(external_id)
+        digest = content_digest({"operation": "identity.unlink", "channel": channel,
+                                 "external_id": external_id, "requester": row.principal_id})
+        self.services.authorize(owner, Action.IDENTITY_LINK, ResourceType.IDENTITY,
+                                row.principal_id, payload_digest=digest)
+        self.store.unbind(channel=channel, org_id=row.org_id, principal_id=row.principal_id)
+        with self.engine.begin() as conn:
+            append_audit(conn, org_id=row.org_id, actor_id=row.principal_id,
+                         event="identity.unlinked", resource_type="identity",
+                         resource_id=row.principal_id, decision="allow")
+        return {"channel": channel, "external_id": external_id,
+                "principal_id": row.principal_id, "org_id": row.org_id}
 
     def resolve(self, caller: str, channel: str, external_id: str) -> dict[str, Any]:
         context = self.services.viewer(caller)

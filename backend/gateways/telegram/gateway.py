@@ -117,7 +117,7 @@ class TelegramGateway:
                                           "rồi gõ lại `/start <code>`.")
             elif exc.status_code == 409:
                 await self._reply(parsed, "Telegram này đã được liên kết với một tài khoản khác. "
-                                          "Gỡ liên kết ở tài khoản đó trước (`/unlink` bằng tài khoản cũ).")
+                                          "Gõ `/unlink` để gỡ liên kết cũ, rồi `/start <code>` lại.")
             else:
                 await self._reply(parsed, f"Không xác nhận được code ({exc.code}).")
             return
@@ -150,17 +150,21 @@ class TelegramGateway:
                                   f"(org {identity['org_id']}).")
 
     async def _cmd_unlink(self, parsed: InboundText, args: str) -> None:
-        identity = await self._require_linked(parsed)
-        if identity is None:
-            return
+        # /unlink đi qua route theo external id (không qua resolve trong org): binding unique toàn
+        # cục nên liên kết cũ có thể do bot của org khác giữ — đó chính là case user cần thoát.
         try:
-            await self.client.unlink_identity(identity["principal_id"])
+            unlinked = await self.client.unlink_external(self.settings.service_principal,
+                                                         str(parsed.user_id))
         except PlatformError as exc:
-            await self._reply(parsed, f"Không gỡ được liên kết ({exc.code}).")
+            if exc.status_code == 404:
+                await self._reply(parsed, self._link_instructions())
+            else:
+                await self._reply(parsed, f"Không gỡ được liên kết ({exc.code}).")
             return
         self.directory.forget(parsed.user_id)
-        await self._reply(parsed, "Đã gỡ liên kết. Từ giờ tin nhắn của bạn sẽ không được xử lý cho tới khi "
-                                  "liên kết lại bằng `/start <code>`.")
+        await self._reply(parsed, f"Đã gỡ liên kết khỏi tài khoản `{unlinked['principal_id']}` "
+                                  f"(org {unlinked['org_id']}). Từ giờ tin nhắn của bạn sẽ không "
+                                  f"được xử lý cho tới khi liên kết lại bằng `/start <code>`.")
 
     async def _cmd_help(self, parsed: InboundText, args: str) -> None:
         await self._reply(parsed, HELP_TEXT)

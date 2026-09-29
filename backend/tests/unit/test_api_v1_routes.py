@@ -125,6 +125,8 @@ MUTATIONS = [
     ("post", "/api/v1/telegram/links", "/api/v1/telegram/links",
      {"code": "KQ2M-7XPD", "channel": "telegram", "external_id": "000000000", "display_name": ""}),
     ("delete", "/api/v1/telegram/links", "/api/v1/telegram/links?channel=telegram", None),
+    ("delete", "/api/v1/telegram/identities/{external_id}",
+     "/api/v1/telegram/identities/000000000?channel=telegram", None),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -173,6 +175,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/telegram/links"),
     ("delete", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
+    ("delete", "/api/v1/telegram/identities/{external_id}"),
 }
 
 # (template, request path)

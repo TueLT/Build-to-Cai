@@ -41,9 +41,10 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
 - Route mới (đều đi qua `PlatformServices.authorize`, có entry trong `backend/tests/route_authorization.py`):
   - `POST /api/v1/telegram/link-codes` — self, action `identity.link`, trả `{code, expires_at}` (200).
   - `GET /api/v1/telegram/links` — self, action `identity.read`, trả trạng thái liên kết của viewer.
-  - `POST /api/v1/telegram/links` — xác nhận code: body `{code, channel, external_id, display_name}`; resolve code → **context của chủ code** → authorize `identity.link` (audit đúng chủ tài khoản); sai/hết hạn/đã dùng → 404 che tồn tại; trùng `external_id` đang liên kết account khác → 409.
+  - `POST /api/v1/telegram/links` — xác nhận code: body `{code, channel, external_id, display_name}`; resolve code → **context của chủ code** → authorize `identity.link` (audit đúng chủ tài khoản); sai/hết hạn/đã dùng → 404 che tồn tại; trùng `external_id` đang liên kết account khác → 409 và **code không bị tiêu thụ** (tiêu thụ + ghi binding trong cùng một transaction — 29/09).
   - `DELETE /api/v1/telegram/links` — self, action `identity.link`, gỡ liên kết; **idempotent** (chưa liên kết → vẫn 200, không đổi gì) để expectation route-coverage không phụ thuộc dữ liệu.
-  - `GET /api/v1/telegram/identities/{external_id}` — resolve binding cho gateway; yêu cầu `admin.view` trên org của caller (caller là principal gateway); không thấy → 404.
+  - `GET /api/v1/telegram/identities/{external_id}` — resolve binding cho gateway; yêu cầu `admin.view` trên org của caller (caller là principal gateway); chỉ tra trong org; không thấy → 404.
+  - `DELETE /api/v1/telegram/identities/{external_id}` — gateway gỡ binding theo external id (lệnh `/unlink`); tra binding **toàn cục** và authorize `identity.link` dưới **context của principal đang giữ binding** (sở hữu tài khoản kênh = bằng chứng kiểm soát, cùng nền với confirm; bổ sung 29/09 — xem ADR 012). Binding unique toàn cục nên đây là lối thoát khi liên kết cũ do bot của org khác giữ; không có binding → 404.
 - Action mới: `identity.read` (READ) và `identity.link` (EFFECT, bắt buộc payload digest) trên `ResourceType.IDENTITY` (`resource_id = principal_id` chủ sở hữu); thêm cả hai vào `OWNER_ACTIONS` (owner rule S2 — mọi principal tự quản liên kết của mình).
 - Migration 0024: bảng `channel_identities` (`org_id`, `channel`, `external_id`, `principal_id`, `created_at`; unique `(channel, external_id)` toàn cục — **1 telegram user = 1 account = 1 org**; unique `(org_id, principal_id, channel)`) và `identity_link_codes` (`org_id`, `principal_id`, `code_hash`, `expires_at`, `consumed_at` nullable; code gốc không lưu DB).
 - Gateway chỉ là process bổ sung; API/worker không đổi hành vi khi gateway vắng mặt.
@@ -52,7 +53,7 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
 ## Acceptance criteria
 
 1. Unlinked user nhắn bot (DM hoặc mention group) → bot trả lời hướng dẫn liên kết; **không** có request/conversation nào được tạo, không có audit run.
-2. Flow linking: user tạo code trên web (TTL 10 phút) → `/start <code>` → bot xác nhận; `GET /api/v1/telegram/links` trả binding; dùng lại code → 404; telegram id đã liên kết account khác → 409; gỡ liên kết xong thì quyền qua telegram chấm dứt ngay.
+2. Flow linking: user tạo code trên web (TTL 10 phút) → `/start <code>` → bot xác nhận; `GET /api/v1/telegram/links` trả binding; dùng lại code → 404; telegram id đã liên kết account khác → 409 (code còn dùng lại được); `/unlink` gỡ được cả binding do bot org khác giữ; gỡ liên kết xong thì quyền qua telegram chấm dứt ngay.
 3. DM: mỗi tin nhắn thường tạo/tiếp tục conversation của chính user với `target_agent_id` mặc định từ env; run có thiếu `agent.execute` → platform từ chối, bot báo lỗi rõ cho user.
 4. Group: chỉ mention/reply-to-bot mới trigger; hai user khác nhau trong cùng group → hai conversation riêng; bot trả lời bằng reply vào tin nhắn trigger.
 5. Output: `message.created` → tin nhắn Telegram; bật `CAI_ANSWER_STREAMING` thì `message.delta` edit progressive (throttle chống rate-limit), chunk > 4096 ký tự được tách; stream lỗi → fallback polling, không mất tin (at-least-once, trùng `update_id` không nhân bản).
@@ -74,6 +75,14 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
 - Backend (đã chạy): nhóm test ảnh hưởng bởi thêm principal gateway — `test_green_sm_template.py` + `test_template_loader.py` + `test_export_contracts.py` 111 pass; `tests/integration/test_telegram_gateway.py` **7/7 pass** gồm 2 test mới: `test_green_sm_link_message_and_relay` (link qua `user-telegram-gateway-fleet`, DM → run trên `gsm-quan-ly-doi-xe` với fleet MCP thật, answer relayed; bot của org-sample không tra được binding) và `test_green_sm_no_role_user_is_surfaced` (tài khoản không role tạo code được theo owner rule, chat bị platform từ chối).
 - FE (đã chạy): `identities.test.ts` khớp people file sau khi thêm `user-telegram-gateway-fleet` (4/4).
 - Browser thủ công (đã chạy trên stack local thật — api + worker + web + mcp:fleet + bot token): đăng nhập `user-fleet-manager` → trang Telegram → tạo code (countdown 599 giây chạy đúng); audit DB ghi `authorization:identity.link` + `identity.read` allow cho đúng principal; `user-fleet-no-role` tự tạo code được (owner rule S2) — phần từ chối xảy ra ở bước chat, đã phủ bằng integration test. Smoke `/start <code>` với Telegram thật do người thực hiện demo tự chạy và ghi vào Kết quả review.
+
+### Bổ sung 29/09 (chiều): sửa vòng lặp unlink + code bị đốt khi 409
+
+Smoke Telegram thật với bot Green SM phát hiện hai lỗi ghép nhau: telegram account đã liên kết với org cũ (org-sample) thì `/start` báo 409 "đã liên kết account khác" còn `/unlink` của bot org mới báo "chưa liên kết" (resolve chỉ trong org, không thấy binding cũ) — vòng lặp không lối thoát; đồng thời xác nhận 409 đã **tiêu thụ code một lần** nên thử lại bằng chính code đó ra 404. Sửa (chi tiết quyết định trong [ADR 012 bổ sung](../decisions/012-telegram-gateway.md)):
+
+- `confirm`: tiêu thụ code + ghi binding trong **cùng một transaction** (`redeem_link_code`) — xung đột 409 làm rollback, code còn dùng lại được.
+- Route mới `DELETE /api/v1/telegram/identities/{external_id}`: gateway gỡ binding theo external id, tra toàn cục, authorize dưới context của principal đang giữ binding; `/unlink` của bot đi qua route này nên thoát được liên kết cũ ở org khác.
+- Kiểm chứng (đã chạy): unit `test_api_v1_routes` + `test_route_authorization_table` + `test_gateways_telegram` + `test_green_sm_template` xanh; integration `test_telegram_gateway.py` **9/9 pass** gồm 2 test mới (`test_confirm_conflict_keeps_code_redeemable`, `test_gateway_unlink_frees_binding_held_by_another_org`); `contracts/openapi.json` đã export lại. Smoke `/unlink` → `/start <code>` với Telegram thật do người demo tự chạy.
 
 ## Kết quả review
 
