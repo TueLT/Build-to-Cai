@@ -91,6 +91,10 @@ export const Modal: React.FC<ModalProps> = ({
     }
   };
 
+  const hasHeader = Boolean(title || showCloseButton);
+
+  // Lớp phủ chỉ làm tối nhẹ, không blur: nội dung phía sau vẫn rõ nhưng lùi xuống. Khung tách khỏi nền
+  // bằng viền + bóng; header/footer đứng yên, chỉ thân cuộn khi nội dung dài.
   const modalContent = (
     <div
       role="dialog"
@@ -98,24 +102,24 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby={title ? titleId : undefined}
       aria-describedby={description ? descId : undefined}
       onClick={handleBackdropClick}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-sm p-4 overflow-y-auto animate-overlayIn ${backdropClassName}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4 animate-overlayIn ${backdropClassName}`}
     >
       <div
         ref={contentRef}
         tabIndex={-1}
-        className={`bg-[var(--background)] text-[var(--foreground)] rounded-[var(--radius-xl)] shadow-[var(--shadow)] w-full ${sizeClasses} p-[var(--s6)] overflow-y-auto focus:outline-none max-h-[calc(100dvh-48px)] animate-fadeIn ${className}`}
+        className={`flex w-full ${sizeClasses} max-h-[calc(100dvh-32px)] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] shadow-[var(--shadow-dialog)] focus:outline-none animate-fadeIn ${className}`}
       >
         {/* Header */}
-        {(title || showCloseButton) && (
-          <div className="flex items-center justify-between gap-4 mb-[var(--s5)]">
+        {hasHeader && (
+          <div className="flex flex-none items-start justify-between gap-4 px-6 pb-4 pt-5">
             <div className="min-w-0 flex-1">
               {title && (
-                <h2 id={titleId} className="text-[length:var(--text-lg)] font-semibold text-[var(--foreground)] leading-tight">
+                <h2 id={titleId} className="text-base font-semibold leading-snug text-[var(--foreground)]">
                   {title}
                 </h2>
               )}
               {description && (
-                <p id={descId} className="text-[length:var(--text-sm)] text-[var(--muted-foreground)] mt-1 leading-normal">
+                <p id={descId} className="mt-1 text-sm leading-normal text-[var(--muted-foreground)]">
                   {description}
                 </p>
               )}
@@ -125,7 +129,7 @@ export const Modal: React.FC<ModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="icon-button flex-none -mr-1 -mt-1"
+                className="icon-button -mr-2 -mt-1 flex-none"
                 aria-label="Đóng"
                 title="Đóng (Esc)"
               >
@@ -136,13 +140,13 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Body */}
-        <div className="text-xs text-[var(--foreground)]">
+        <div className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 text-sm text-[var(--foreground)] ${hasHeader ? '' : 'pt-6'}`}>
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-2 mt-[var(--s6)]">
+          <div className="flex flex-none items-center justify-end gap-2 border-t border-[var(--border)] px-6 py-3.5">
             {footer}
           </div>
         )}

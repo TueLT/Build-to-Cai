@@ -45,7 +45,7 @@ describe('AgentsView', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
-  it('tool chọn trong tool đã bind của Template, kèm risk tier và connector', async () => {
+  it('tool chọn trong tool đã bind của Template, kèm connector', async () => {
     const config = { ...CONFIG, tool_ids: [], tool_catalog: ['read_metrics', 'ticket_lookup'], tool_options: [
       { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', risk_tier: 'R' },
       { tool_id: 'ticket_lookup', description: 'Tra ticket bàn dịch vụ', connector: 'mcp', risk_tier: 'RX' },
@@ -62,16 +62,15 @@ describe('AgentsView', () => {
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tools' }, { timeout: 3000 }));
     const tool = screen.getByRole('option', { name: /ticket_lookup/ });
-    expect(screen.getByText('Mức rủi ro RX · MCP — Tra ticket bàn dịch vụ')).toBeInTheDocument();
-    expect(screen.getByText('Mức rủi ro R — Đọc số liệu kho')).toBeInTheDocument();
+    expect(screen.getByText('MCP — Tra ticket bàn dịch vụ')).toBeInTheDocument();
+    expect(screen.getByText('Đọc số liệu kho')).toBeInTheDocument();
     fireEvent.click(tool);
     fireEvent.click(screen.getByRole('option', { name: /read_metrics/ }));
-    // Chip hiện risk tier; bỏ chip thì bỏ luôn tool khỏi cấu hình.
+    // Mục đã chọn hiện thành chip; bỏ chip thì bỏ luôn tool khỏi cấu hình.
     const chips = screen.getByRole('list', { name: 'Tools đã chọn' });
-    expect(within(chips).getByText('ticket_lookup · RX').closest('li')).toHaveClass('amber');
-    expect(within(chips).getByText('read_metrics · R').closest('li')).toHaveClass('blue');
-    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ read_metrics · R' }));
-    expect(within(chips).queryByText('read_metrics · R')).not.toBeInTheDocument();
+    expect(within(chips).getByText('ticket_lookup')).toBeInTheDocument();
+    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ read_metrics' }));
+    expect(within(chips).queryByText('read_metrics')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
     const [save] = stub.callsTo('/configuration-revisions');

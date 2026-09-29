@@ -198,10 +198,10 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   }
   // Tool/skill chọn bằng dropdown nhiều lựa chọn; mục đã chọn hiện thành chip bên dưới để luôn thấy và bỏ nhanh.
   // Id đã gán nhưng không còn trong catalog vẫn hiện chip (theo id) để người sửa thấy và bỏ được.
-  // Tool chọn trong tool đã bind của Template (tool_options: mô tả, connector, risk tier; Spec 012 §7).
+  // Tool chọn trong tool đã bind của Template (tool_options: mô tả, connector; Spec 012 §7).
   const toolOptions = view ? view.tool_catalog.map(id => {
     const option = view.tool_options?.find(item => item.tool_id === id);
-    return option ? toolChipOption(option, t('members.template.riskTier')) : { id, name: id };
+    return option ? toolChipOption(option) : { id, name: id };
   }) : [];
   // Skill chọn trong catalog của Template (skill_options: id, tên, khi nào dùng); thiếu options thì dùng id.
   const skillOptions = view ? (view.skill_options?.length

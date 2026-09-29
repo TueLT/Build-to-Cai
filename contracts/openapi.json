@@ -5824,7 +5824,7 @@
       },
       "TemplateToolView": {
         "additionalProperties": false,
-        "description": "Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.\n\nKhông có URL server hay credential; `remote_tool` là tên tool phía MCP server.",
+        "description": "Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.\n\nKhông có URL server hay credential; `remote_tool` là tên tool phía MCP server. `connector_id` là mục danh mục\nconnector của tool MCP (Spec 016); tên và mô tả lấy từ danh mục deployment để UI gộp tool theo connector,\nkhông kèm URL hay tài khoản.",
         "properties": {
           "builtin": {
             "title": "Builtin",
@@ -5840,6 +5840,39 @@
               }
             ],
             "title": "Connector"
+          },
+          "connector_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Description"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "connector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Name"
           },
           "description": {
             "title": "Description",

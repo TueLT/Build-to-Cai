@@ -10,26 +10,17 @@ export const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[v
 export const sectionClass = 'space-y-4';
 export const sectionHeadingClass = 'text-base font-semibold';
 
-// Chip tool theo mức rủi ro: R đọc nội bộ, RX đọc từ ngoài (dữ liệu không tin cậy), W/X ghi/thực thi.
-const RISK_TONE: Record<string, string> = { R: 'blue', RX: 'amber', W: 'red', X: 'red' };
-
 export interface ChipOption {
   id: string;
   name: string;
-  /** Chữ trên chip khi đã chọn; mặc định là `name`. */
-  chip?: string;
-  /** Class màu của `.badge`; mặc định `blue`. */
-  tone?: string;
   /** Dòng phụ trong dropdown. */
   description?: string;
 }
 
-/** Tool kèm risk tier: chip `id · tier` tô màu theo mức rủi ro, dropdown hiện mức rủi ro/MCP/mô tả. */
-export function toolChipOption(tool: { tool_id: string; risk_tier: string; connector?: string | null; description: string },
-  riskLabel: string): ChipOption {
-  const kind = tool.connector === 'mcp' ? ' · MCP' : '';
-  return { id: tool.tool_id, name: tool.tool_id, chip: `${tool.tool_id} · ${tool.risk_tier}`, tone: RISK_TONE[tool.risk_tier],
-    description: `${riskLabel} ${tool.risk_tier}${kind} — ${tool.description}` };
+/** Tool trong dropdown: dòng phụ ghi MCP (nếu là tool connector MCP) và mô tả. */
+export function toolChipOption(tool: { tool_id: string; connector?: string | null; description: string }): ChipOption {
+  return { id: tool.tool_id, name: tool.tool_id,
+    description: tool.connector === 'mcp' ? `MCP — ${tool.description}` : tool.description };
 }
 
 /**
@@ -51,9 +42,8 @@ export function ChipPicker({ label, placeholder, empty, options, values, onChang
       options={options.map(option => ({ value: option.id, label: option.name, sublabel: option.description }))} />
     {values.length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('agents.selected', { label })}>
       {values.map(id => {
-        const option = options.find(item => item.id === id);
-        const name = option?.chip ?? option?.name ?? id;
-        return <li key={id} className={`badge ${option?.tone ?? 'blue'}`}>
+        const name = options.find(item => item.id === id)?.name ?? id;
+        return <li key={id} className="badge blue">
           <span className="max-w-[16rem] truncate">{name}</span>
           <button type="button" className="-mr-1 rounded p-0.5 hover:bg-[var(--background)]"
             aria-label={t('agents.removeItem', { name })} onClick={() => onChange(values.filter(item => item !== id))}>

@@ -8,6 +8,7 @@ import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { TabPanel } from '../common/TabPanel';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
 import { RefName } from './identityDisplay';
+import { TemplateCatalog } from './TemplateCatalog';
 
 type Tab = 'directory' | 'chart' | 'template';
 type KindFilter = 'all' | MemberView['kind'];
@@ -130,17 +131,6 @@ function ChartTab({ selectedMemberId, onSelectMember }: Omit<MembersViewProps, '
   );
 }
 
-function List<T>({ title, items, render }: { title: string; items: T[]; render: (item: T) => React.ReactNode }) {
-  const { t } = useTranslation();
-  return (
-    <section className="space-y-2" aria-label={title}>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {items.length ? <ul className="space-y-2">{items.map(render)}</ul>
-        : <p className="text-xs text-[var(--muted-foreground)]">{t('members.template.nothingVisible')}</p>}
-    </section>
-  );
-}
-
 function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUser' | 'onSelectMember'>) {
   const { t } = useTranslation();
   const template = useApiResource((signal) => getCurrentTemplate({ devUser, signal }), [devUser]);
@@ -148,68 +138,10 @@ function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUse
   if (template.error) return <ApiErrorBanner error={template.error} onRetry={template.reload} />;
   const view: TemplateSummaryView | null = template.data;
   if (!view) return null;
-  const card = 'rounded-lg border border-[var(--border)] p-3 text-xs space-y-1';
   return (
-    <div className="space-y-5">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold">{view.name}</h2>
-        <p className="text-sm text-[var(--muted-foreground)]">{view.description}</p>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          <span className="mono">{view.template_id}</span> · {view.org_id} · {t('members.template.version')} {view.version} · {t('members.template.investigateGate')}: {t(view.investigate_gate ? 'members.template.on' : 'members.template.off')}
-        </p>
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <List title={t('members.template.roles')} items={view.roles} render={(role) => (
-          <li key={role.role_id} className={card}>
-            <div className="flex items-center gap-2"><strong>{role.title}</strong><span className="badge mono">{role.role_id}</span></div>
-            <p className="text-[var(--muted-foreground)]">{role.responsibilities}</p>
-            {role.reports_to && <p>{t('inspector.reportsTo')}: <span className="mono">{role.reports_to}</span></p>}
-          </li>
-        )} />
-        <List title={t('members.template.agents')} items={view.agents} render={(agent) => (
-          <li key={agent.member_id} className={card}>
-            <button type="button" className="font-semibold hover:text-[var(--blue)]" onClick={() => onSelectMember(agent.member_id)}>
-              {agent.display_name}
-            </button>
-            <p className="text-[var(--muted-foreground)]">{agent.position}</p>
-            <p>{t('members.template.supervisorRole')}: <span className="mono">{agent.supervisor_role}</span></p>
-            {agent.delegate_ids.length > 0 && <p>{t('members.template.delegates')}: <span className="mono">{agent.delegate_ids.join(', ')}</span></p>}
-          </li>
-        )} />
-        <List title={t('members.template.corpora')} items={view.corpora} render={(corpus) => (
-          <li key={corpus.corpus_id} className={card}>
-            <div className="flex flex-wrap items-center gap-2">
-              <strong className="mono">{corpus.corpus_id}</strong>
-              <span className="badge">{t(corpus.strategy === 'indexed' ? 'members.template.indexed' : 'members.template.fullContext')}</span>
-              {corpus.requires_approval && <span className="badge amber">{t('members.template.requiresApproval')}</span>}
-            </div>
-            <p className="text-[var(--muted-foreground)]">{corpus.description}</p>
-          </li>
-        )} />
-        <List title={t('members.template.tools')} items={view.tools ?? []} render={(tool) => (
-          <li key={tool.tool_id} className={card}>
-            <div className="flex flex-wrap items-center gap-2">
-              <strong className="mono">{tool.tool_id}</strong>
-              <span className="badge" title={t('members.template.riskTier')}>{t('members.template.riskTier')}: {tool.risk_tier}</span>
-              <span className="badge">{tool.builtin ? t('members.template.builtin') : tool.connector}</span>
-            </div>
-            <p className="text-[var(--muted-foreground)]">{tool.description}</p>
-            {tool.remote_tool && <p>{t('members.template.remoteTool')}: <span className="mono">{tool.remote_tool}</span></p>}
-          </li>
-        )} />
-        <List title={t('members.template.effects')} items={view.effects} render={(effect) => (
-          <li key={effect.effect_type} className={card}>
-            <div className="flex flex-wrap items-center gap-2">
-              <strong className="mono">{effect.effect_type}</strong>
-              {effect.requires_approval && <span className="badge amber">{t('members.template.requiresApproval')}</span>}
-            </div>
-            <p className="text-[var(--muted-foreground)]">{effect.description}</p>
-            {effect.kind === 'tool'
-              ? <p>{t('members.template.effectTool')}: <span className="mono">{effect.tool_id}</span></p>
-              : <p>{t('members.template.recipientRole')}: <span className="mono">{effect.recipient_role}</span></p>}
-          </li>
-        )} />
-      </div>
+    <div className="space-y-8">
+      <h2 className="text-xl font-semibold leading-tight">{view.name}</h2>
+      <TemplateCatalog devUser={devUser} view={view} onSelectMember={onSelectMember} />
     </div>
   );
 }

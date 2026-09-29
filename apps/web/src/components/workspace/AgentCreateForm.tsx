@@ -100,7 +100,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
         <div className="grid gap-4 md:grid-cols-2">
           <ChipField label={t('agents.tools')} placeholder={t('agents.pickTools')} empty={t('agents.none')}
             values={list('tools')} onChange={v => set('tools', v)}
-            options={options.tool_options.map(tool => toolChipOption(tool, t('members.template.riskTier')))} />
+            options={options.tool_options.map(tool => toolChipOption(tool))} />
           {chips('skills', t('agents.skills'), t('agents.pickSkills'), options.skill_options.map(skill => ({
             id: skill.skill_id, name: skill.name, description: skill.description })))}
           {chips('corpora', t('agents.corpora'), t('agents.pickCorpora'), options.corpus_options.map(corpus => ({
