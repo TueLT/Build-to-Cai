@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from domain.canonical import content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
-from runtime_config import positive_number
+from runtime_config import ConfigurationError, positive_number
 from template.connectors import CONNECTORS, McpParams, WRITE_TIERS
 from template.errors import Issue, field_path, pydantic_issues
 from template.model import BUILTIN_TOOLS, Template
@@ -182,11 +182,26 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
     return []
 
 
+SANDBOX_TOOL = "code_sandbox"
+# Provider model có sandbox chạy code (Spec 024: OpenAI Code Interpreter).
+SANDBOX_MODEL_PROVIDERS = frozenset({"openai"})
+
+
+def sandbox_enabled() -> bool:
+    """`CAI_SANDBOX_BACKEND` hiện hành khác `off` (đọc lúc seed/lưu Template)."""
+    from harness.runtime.sandbox.config import sandbox_backend
+
+    return sandbox_backend() != "off"
+
+
 def validate_template(
     template: Template, *, model_refs: set[str], full_context_max: int,
     skill_max: int | None = None, agent_skills_max: int | None = None, max_delegation_depth: int | None = None,
-    max_debate_rounds: int | None = None,
+    max_debate_rounds: int | None = None, model_providers: dict[str, str] | None = None,
+    sandbox_on: bool | None = None,
 ) -> list[Issue]:
+    """`model_providers` (model_ref → provider): có thì kiểm `code_sandbox` chỉ bind cho agent model OpenAI.
+    `sandbox_on`: None = đọc `CAI_SANDBOX_BACKEND` khi có agent bind `code_sandbox` (Spec 024: `off` → từ chối)."""
     max_delegation_depth = max_delegation_depth if max_delegation_depth is not None else delegation_max_depth()
     max_debate_rounds = max_debate_rounds if max_debate_rounds is not None else debate_max_rounds()
     skill_max = skill_max if skill_max is not None else skill_max_tokens()
@@ -286,6 +301,13 @@ def validate_template(
                 # Spec 022 §2: tool ghi không vào danh sách tool gọi trực tiếp; chỉ dùng qua effect `kind: tool`.
                 issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' là tool ghi (tier {write_tools[tool]}): "
                                                          "không gọi trực tiếp được, bind qua effect kind: tool trong effects"))
+            elif tool == SANDBOX_TOOL:
+                issues += _sandbox_issues(file, f"tools[{j}]", agent, model_providers, sandbox_on)
+                if sandbox_on is None:
+                    try:
+                        sandbox_on = sandbox_enabled()
+                    except ConfigurationError:
+                        sandbox_on = False  # cấu hình sai đã báo trong _sandbox_issues
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
@@ -331,6 +353,10 @@ def validate_template(
         if tool.connector is not None:
             usage = "metrics" if tool.tool_id in BUILTIN_TOOLS else "tool"
             issues += _connector_issues(TOOLS_FILE, ("tools", i), tool.connector, tool.params, usage, template)
+        if tool.result == "file" and (tool.connector != "mcp" or tool.tool_id in BUILTIN_TOOLS or tool.tool_id in write_tools):
+            # Spec 024 §2: chỉ kết quả tool connector đọc (R/RX) lưu thành file của run.
+            issues.append(Issue(TOOLS_FILE, field_path(("tools", i, "result")),
+                                "result: file chỉ dùng cho tool connector mcp đọc (tier R/RX)"))
     issues += _manifest_issues(template)
 
     # Rules.
@@ -451,6 +477,26 @@ def write_tool_tiers(template: Template) -> dict[str, str]:
 def destructive_hint(annotations: dict) -> bool:
     """Server tự khai tool có thể phá dữ liệu. Chỉ dùng để từ chối (phòng thủ), không bao giờ để cấp gì."""
     return annotations.get("destructiveHint") is True
+
+
+def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str] | None,
+                    sandbox_on: bool | None) -> list[Issue]:
+    """`code_sandbox` (Spec 024 §1, acceptance 1, 6): chỉ agent model OpenAI; deployment đang tắt sandbox thì từ chối
+    (không lặng lẽ bỏ tool)."""
+    issues = []
+    provider = (model_providers or {}).get(agent.model_ref)
+    if model_providers is not None and provider is not None and provider not in SANDBOX_MODEL_PROVIDERS:
+        issues.append(Issue(file, path, f"{SANDBOX_TOOL} chỉ bind được cho agent dùng model provider openai "
+                                        f"(model_ref '{agent.model_ref}' là {provider})"))
+    if sandbox_on is None:
+        try:
+            sandbox_on = sandbox_enabled()
+        except ConfigurationError as exc:
+            return [*issues, Issue(file, path, f"{SANDBOX_TOOL}: {exc}")]
+    if not sandbox_on:
+        issues.append(Issue(file, path, f"{SANDBOX_TOOL} cần sandbox được bật ở deployment "
+                                        "(CAI_SANDBOX_BACKEND=openai_code_interpreter); hiện là off"))
+    return issues
 
 
 def _interaction_issues(file: str, agent, agents: dict, max_rounds: int) -> list[Issue]:

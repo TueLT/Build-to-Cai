@@ -4944,6 +4944,11 @@
             "title": "Has Debate",
             "type": "boolean"
           },
+          "has_sandbox": {
+            "default": false,
+            "title": "Has Sandbox",
+            "type": "boolean"
+          },
           "output_refs": {
             "items": {
               "minLength": 1,
@@ -5021,6 +5026,159 @@
           "version"
         ],
         "title": "RunView",
+        "type": "object"
+      },
+      "SandboxExecutionView": {
+        "additionalProperties": false,
+        "description": "Một lần chạy code (Spec 024 §4). `withheld`: viewer không còn quyền đọc nguồn → code/output bị ẩn.",
+        "properties": {
+          "agent_ref": {
+            "minLength": 1,
+            "title": "Agent Ref",
+            "type": "string"
+          },
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SandboxFileView"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "outputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SandboxOutputView"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "produced_files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SandboxFileView"
+            },
+            "title": "Produced Files",
+            "type": "array"
+          },
+          "source_id": {
+            "minLength": 1,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "source_id",
+          "agent_ref",
+          "status",
+          "duration_ms",
+          "created_at"
+        ],
+        "title": "SandboxExecutionView",
+        "type": "object"
+      },
+      "SandboxExecutionsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxExecutionView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "items"
+        ],
+        "title": "SandboxExecutionsView",
+        "type": "object"
+      },
+      "SandboxFileView": {
+        "additionalProperties": false,
+        "description": "File của run gắn vào (hoặc do code sinh ra trong) sandbox: id, tên, digest SHA-256 nội dung.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "file_id": {
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "digest"
+        ],
+        "title": "SandboxFileView",
+        "type": "object"
+      },
+      "SandboxOutputView": {
+        "additionalProperties": false,
+        "properties": {
+          "logs": {
+            "title": "Logs",
+            "type": "string"
+          },
+          "type": {
+            "const": "logs",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "logs"
+        ],
+        "title": "SandboxOutputView",
         "type": "object"
       },
       "SetAgentStatusCommand": {
@@ -5157,7 +5315,8 @@
           "sharepoint",
           "google",
           "fixture",
-          "mcp"
+          "mcp",
+          "sandbox"
         ],
         "title": "SourceProvider",
         "type": "string"
@@ -11406,6 +11565,106 @@
           }
         },
         "summary": "Post Run Reply",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/sandbox-executions": {
+      "get": {
+        "description": "Các lần chạy code trong sandbox của run (Spec 024 §4): code, output, file đã gắn/sinh ra, thời lượng.\n\nQuyền đọc như `GET /runs/{run_id}`; code/output bị ẩn (`withheld`) khi viewer không còn `source.read` trên nguồn\n`sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.",
+        "operationId": "list_run_sandbox_executions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxExecutionsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Run Sandbox Executions",
         "tags": [
           "runs"
         ]

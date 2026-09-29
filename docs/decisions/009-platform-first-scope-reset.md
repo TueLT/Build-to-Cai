@@ -146,6 +146,12 @@ PR #51 đã xóa 11 file test FE (commit `01ba308`). Project Lead quyết địn
 - **LangSmith làm sau.** Spec 013 chỉ chuẩn bị chỗ nối: `trace_id` ổn định (= `run_id`), link trace theo `CAI_TRACE_URL_TEMPLATE`, `CAI_TRACING_ENABLED` mặc định tắt. Bật gửi trace ra ngoài và đo usage/cost cần spec và chính sách dữ liệu riêng.
 - Cài đặt: [platform core §15](../implementation/platform-core.md#15-dashboard-quản-trị-chỉ-đọc-spec-013).
 
+## Ghi chú 29/09/2026 — sandbox chạy code không phải Shared VM / computer use
+
+- Trạng thái: ghi chú kèm [Spec 024](../specs/024-agent-code-sandbox.md) (Project Lead duyệt thiết kế 29/09/2026); không đổi quyết định bỏ Shared VM, computer use, teach-by-demo.
+- Tool built-in `code_sandbox` chạy code của model trong OpenAI Code Interpreter: không desktop, không phiên người dùng, không mạng, không credential, vòng đời theo cây run, dữ liệu vào chỉ là file của run mà run được phép thấy. Không điều khiển ứng dụng hay máy của người dùng, không ghi ra hệ thống ngoài (ghi vẫn chỉ qua effect).
+- Agent nào có sandbox do Template quyết định (không mặc định); mọi lần chạy code được audit và cite như nguồn. Cài đặt: [platform core §24](../implementation/platform-core.md#24-sandbox-chạy-code-cho-agent-spec-024).
+
 ## Quan hệ với quyết định khác
 
 - **Thay thế:** [Scope v0.2](../scope.md) (được viết lại thành v1.0); [roadmap](../../roadmap.md) và [todo](../../todo.md) như kế hoạch hiện hành; phần "team template" và skill synthesis của [ADR 003](003-templates-and-skills.md).

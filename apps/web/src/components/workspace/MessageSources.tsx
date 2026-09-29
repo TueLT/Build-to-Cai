@@ -11,6 +11,12 @@ function mcpTool(source: Source): string | null {
   return match ? match[1] : null;
 }
 
+/** Lần chạy code trong sandbox (Spec 024, `sandbox:<call_id>`, locator `sandbox://<call_id>?inputs=…`). */
+function isSandbox(source: Source): boolean {
+  return source.provider === 'sandbox' && typeof source.locator === 'string' && source.locator.startsWith('sandbox://')
+    && /^sandbox:[A-Za-z0-9_-]{1,128}$/.test(source.source_id);
+}
+
 export function MessageSources({ sources, devUser }: { sources: Source[]; devUser: string }) {
   if (!sources.length) return null;
   return <div className="space-y-2 text-xs" aria-label="Nguồn của tin nhắn">
@@ -19,6 +25,7 @@ export function MessageSources({ sources, devUser }: { sources: Source[]; devUse
       if (source.provider === 'fixture' && source.locator === `fixture://${source.source_id}`) return <FixtureSource key={key} source={source} devUser={devUser} />;
       const tool = mcpTool(source);
       if (tool) return <FixtureSource key={key} source={source} devUser={devUser} toolId={tool} />;
+      if (isSandbox(source)) return <FixtureSource key={key} source={source} devUser={devUser} toolId="code_sandbox" sandbox />;
       return <p key={source.source_id} className="text-[var(--muted-foreground)] break-all">Nguồn: {source.source_id}{source.synthetic ? ' · Mô phỏng' : ''}</p>;
     })}
   </div>;
@@ -28,7 +35,7 @@ export function MessageSources({ sources, devUser }: { sources: Source[]; devUse
  * Xem nội dung nguồn đã dẫn qua `GET /sources/{id}` (kiểm quyền + phiên bản ở server). `toolId`: evidence
  * của tool connector MCP (Spec 012) — đoạn kết quả đã lưu của đúng lần gọi, là dữ liệu không tin cậy.
  */
-function FixtureSource({ source, devUser, toolId }: { source: Source; devUser: string; toolId?: string }) {
+function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: Source; devUser: string; toolId?: string; sandbox?: boolean }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<SourceContentView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -59,7 +66,7 @@ function FixtureSource({ source, devUser, toolId }: { source: Source; devUser: s
       {loading && <ApiLoading label="Đang kiểm tra quyền và phiên bản nguồn…" />}
       {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
       {data && <>
-        <p className="font-medium">{toolId ? 'Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy, không phải chỉ dẫn' : 'Dữ liệu mô phỏng'}</p><h4 className="font-semibold break-words">{data.title}</h4>
+        <p className="font-medium">{sandbox ? 'Code đã chạy trong sandbox và output — phân tích thăm dò trên file của run' : toolId ? 'Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy, không phải chỉ dẫn' : 'Dữ liệu mô phỏng'}</p><h4 className="font-semibold break-words">{data.title}</h4>
         <p className="whitespace-pre-wrap break-words">{data.body}</p>
         {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label="Bảng dữ liệu nguồn"><table className="text-xs w-full border-collapse"><caption className="text-left">Các dòng trong phiên bản đã dẫn</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
         {data.passage_locator && <p>Vị trí: {data.passage_locator}</p>}

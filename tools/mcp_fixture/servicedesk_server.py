@@ -6,6 +6,8 @@ Dữ liệu hoàn toàn tổng hợp, không gọi ra ngoài. Tool:
 - `close_ticket(ticket_id)`: khai `destructiveHint: true` để test việc bind tier R/RX bị từ chối
   (không đổi dữ liệu nào, vẫn trả kết quả tổng hợp);
 - `slow_lookup(seconds)`, `bulk_export(size)`: chỉ để test timeout và trần kích thước response;
+- `export_tickets()`: xuất sổ ticket tổng hợp (48 dòng) dạng CSV đầy đủ, chỉ đọc — ví dụ tool `result: file` cho
+  sandbox chạy code (Spec 024, Template test `_sample_sandbox`);
 - Tool ghi (Spec 022, dữ liệu trong bộ nhớ của từng server): `update_ticket_status(ticket_id, status)` đổi trạng
   thái ticket; ticket không có → lỗi của server (`isError`). Khóa `cai/idempotency_key` trong `_meta` của request
   (effect_key của cAI) được dùng để chống trùng: cùng khóa → trả kết quả cũ, không áp dụng lần hai.
@@ -21,6 +23,8 @@ Chạy: `uv run --directory backend python ../tools/mcp_fixture/servicedesk_serv
 
 import argparse
 import copy
+import csv
+import io
 import threading
 import time
 from dataclasses import dataclass, field
@@ -83,6 +87,23 @@ class FixtureState:
         with self.lock:
             ticket = self.tickets.get(ticket_id)
             return ticket["status"] if ticket else None
+
+
+EXPORT_CATEGORIES = ("mang", "may-in", "wifi", "tai-khoan")
+EXPORT_PRIORITIES = ("cao", "trung-binh", "thap")
+
+
+def ticket_log_csv() -> str:
+    """Sổ ticket tổng hợp, tất định: 48 dòng tháng 9/2026; ticket còn mở không có `resolution_hours`."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["ticket_id", "opened_on", "category", "priority", "status", "resolution_hours"])
+    for index in range(48):
+        status = "open" if index % 7 == 0 else ("in_progress" if index % 5 == 0 else "closed")
+        hours = "" if status != "closed" else f"{(index * 37) % 60 / 2 + 1.5:.1f}"
+        writer.writerow([f"TCK-{2001 + index}", f"2026-09-{index % 28 + 1:02d}", EXPORT_CATEGORIES[index % 4],
+                         EXPORT_PRIORITIES[(index * 5) % 3], status, hours])
+    return buffer.getvalue()
 
 
 def _format(ticket: dict[str, str]) -> str:
@@ -152,6 +173,11 @@ def build_server(state: FixtureState | None = None) -> MCPServer:
     async def slow_lookup(seconds: float) -> str:
         await anyio.sleep(min(max(seconds, 0.0), MAX_SLOW_SECONDS))
         return "Xong."
+
+    @server.tool(description="Xuất toàn bộ sổ ticket (dữ liệu tổng hợp) dạng CSV: ticket_id, opened_on, category, "
+                             "priority, status, resolution_hours.", annotations=READ_ONLY)
+    def export_tickets() -> str:
+        return ticket_log_csv()
 
     @server.tool(description="Xuất nhiều dòng (chỉ để test trần kích thước).", annotations=READ_ONLY)
     def bulk_export(size: int) -> str:

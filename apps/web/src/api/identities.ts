@@ -4,7 +4,7 @@
  * SSO chưa có nên backend nhận diện người gọi bằng header `X-Dev-User` (chỉ khi
  * CAI_DEV_IDENTITY=1 và CAI_ENV là local/test/demo). Danh sách dưới đây **chép tay** từ people file
  * local `configs/environments/local/people.yaml` (người tổng hợp của Template mẫu `_sample`, `_sample_b`,
- * Template test `_sample_debate` và Template `green_sm_fleet`), gồm cả tài khoản không có role để thử đường bị từ chối.
+ * Template test `_sample_debate`, `_sample_sandbox` và Template `green_sm_fleet`), gồm cả tài khoản không có role để thử đường bị từ chối.
  *
  * Chọn chép tay thay vì sinh lúc build: màn đăng nhập phải có danh sách trước khi có danh tính để
  * gọi `GET /members`, và bundle FE không đọc file ngoài `apps/web`. `identities.test.ts` đối chiếu
@@ -37,6 +37,9 @@ export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
   // Template test tranh luận có điều phối `_sample_debate` (Spec 019).
   { id: 'user-debate-owner', name: 'Người ra quyết định (mẫu tranh luận)', org: 'org-sample-debate' },
   { id: 'user-debate-follow-up', name: 'Người theo dõi quyết định (mẫu tranh luận)', org: 'org-sample-debate' },
+  // Template test sandbox chạy code `_sample_sandbox` (Spec 024).
+  { id: 'user-sandbox-owner', name: 'Người đặt câu hỏi phân tích (mẫu sandbox)', org: 'org-sample-sandbox' },
+  { id: 'user-sandbox-lead-only', name: 'Người chỉ dùng agent dẫn nhóm (mẫu sandbox)', org: 'org-sample-sandbox' },
   // Template Green SM Fleet Intelligence `green_sm_fleet` (mock data).
   { id: 'user-fleet-director', name: 'Tổng giám đốc vận hành (mẫu Green SM)', org: 'org-green-sm' },
   { id: 'user-fleet-manager', name: 'Quản lý phụ trách đội xe (mẫu Green SM)', org: 'org-green-sm' },

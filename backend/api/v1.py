@@ -36,6 +36,7 @@ from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
+from task_services.sandbox import SandboxServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -67,6 +68,7 @@ from api.schemas.views import (
     ConversationPage,
     DebateView,
     ConversationView,
+    SandboxExecutionsView,
     DecisionReceipt,
     EffectView,
     MemberPage,
@@ -311,6 +313,17 @@ def get_run_debate(run_id: OpaqueId, caller: Caller, services: Services) -> Deba
     run không có tranh luận.
     """
     return DebateView.model_validate(DebateServices(services).get(caller, run_id))
+
+
+@router.get("/runs/{run_id}/sandbox-executions", response_model=SandboxExecutionsView, responses=_READ_ERRORS,
+            tags=["runs"])
+def list_run_sandbox_executions(run_id: OpaqueId, caller: Caller, services: Services) -> SandboxExecutionsView:
+    """Các lần chạy code trong sandbox của run (Spec 024 §4): code, output, file đã gắn/sinh ra, thời lượng.
+
+    Quyền đọc như `GET /runs/{run_id}`; code/output bị ẩn (`withheld`) khi viewer không còn `source.read` trên nguồn
+    `sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.
+    """
+    return SandboxExecutionsView.model_validate(SandboxServices(services).list_for_run(caller, run_id))
 
 
 @router.get("/tasks", response_model=TaskPage, responses=_READ_ERRORS, tags=["tasks"])

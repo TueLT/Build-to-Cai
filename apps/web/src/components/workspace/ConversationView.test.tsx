@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Message, RequestView, RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
+import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { ConversationView } from './ConversationView';
 import {
   WorkspaceStreamContext, type AnswerDelta, type AnswerDeltaListener, type WorkspaceStream,
@@ -199,5 +200,23 @@ describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
     }));
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
     expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
+  });
+});
+
+describe('ConversationView — sandbox chạy code (Spec 024)', () => {
+  it('run có has_sandbox thì hiện khối code đã chạy (thu gọn); run không có thì không gọi API', async () => {
+    const stub = stubFetch((url) => (url.includes('/runs/run-1/sandbox-executions') ? jsonResponse({
+      run_id: 'run-1', items: [{ call_id: 'ci_1', source_id: 'sandbox:ci_1', agent_ref: AGENT, status: 'completed',
+        code: 'print(1)', outputs: [{ type: 'logs', logs: '1' }], files: [], produced_files: [], duration_ms: 900,
+        created_at: '2026-09-29T08:00:00Z', withheld: false }],
+    }) : undefined));
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded', has_sandbox: true }) } });
+    const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
+    expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
+    expect(within(region).queryByText('print(1)')).toBeNull();
+    stub.calls.length = 0;
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 });

@@ -40,7 +40,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 ADMIN_B = "user-b-admin"
 NO_ROLE_B = "user-b-no-role"
 GOOGLE = "google-workspace"
-GOOGLE_TOOLS = ["drive_read", "drive_search", "sheets_read"]
+GOOGLE_TOOLS = ["drive_read", "drive_search", "sheets_export", "sheets_read"]
 GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_values": "write_tool",
                       "sheets_update_values": "destructive_hint"}
 

@@ -1,6 +1,7 @@
 """Kiểm lại context bền trước mỗi model call; checkpoint không phải quyền truy cập."""
 from sqlalchemy import select
 
+from domain.sources import sandbox_locator_inputs
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import HumanRequestOutcome
 from persistence.schema import runs
@@ -63,6 +64,11 @@ class AuthorizedContextModel:
         for result in tools:
             for item in result.evidence:
                 self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, item.source_ref.source_id)
+                # Lần chạy code trong sandbox (Spec 024): kết quả suy ra từ file của run, nên nguồn tạo ra từng file
+                # đầu vào cũng phải còn quyền đọc.
+                if item.source_ref.provider == "sandbox":
+                    for source_id in sandbox_locator_inputs(item.source_ref.locator):
+                        self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         for result in metrics:
             for ref in result.source_refs:
                 self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, ref.source_id)

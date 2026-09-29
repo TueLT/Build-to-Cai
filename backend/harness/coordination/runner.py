@@ -40,6 +40,9 @@ from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
+from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
+from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
+from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.tool_context import ToolContextModel
 from integrations.google_drive import drive_loader_from_env
@@ -56,6 +59,7 @@ from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
+from persistence.sandbox import PgSandboxStore, SandboxCleaner
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
 from task_services.platform import PlatformServices, Denied
@@ -202,6 +206,8 @@ class RunnerSettings:
     model_script: Path | None = None
     # Spec 021: stream chữ câu trả lời cuối của run gốc (CAI_ANSWER_STREAMING).
     answer_streaming: bool = False
+    # Spec 024: sandbox chạy code (CAI_SANDBOX_*); None = đọc env lúc dựng worker.
+    sandbox: SandboxSettings | None = None
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -231,6 +237,7 @@ class RunnerSettings:
             model_provider=model_provider,
             model_script=model_script,
             answer_streaming=answer_streaming_enabled(),
+            sandbox=sandbox_settings(),
         )
 
 
@@ -337,9 +344,41 @@ def template_sources(engine, template, guard, embedder) -> TemplateSources:
                            drive_loader=drive_loader_from_env())
 
 
-def tool_gateway(engine, template, guard) -> McpToolGateway:
-    """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4)."""
-    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine))
+def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
+    """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
+
+    `files`: kho file của run cho binding `result: file` (Spec 024 §2)."""
+    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files)
+
+
+def sandbox_store(engine, config: SandboxSettings) -> PgSandboxStore:
+    return PgSandboxStore(engine, max_file_bytes=config.max_file_bytes, max_files=config.max_files_per_run)
+
+
+def sandbox_runtime(engine, guard, client, config: SandboxSettings, store: PgSandboxStore) -> SandboxRuntime | None:
+    """Sandbox của model OpenAI (Spec 024); None khi tắt (`off`) hoặc model scripted (không có client OpenAI).
+
+    File vào container phải còn `source.read` hiện hành trên nguồn tạo ra file (requester ∩ agent ∩ task, có audit).
+    """
+    if not config.enabled or client is None:
+        return None
+
+    def permits(scope_ref: str, source_id: str) -> bool:
+        return guard.permits(scope_ref, "source.read", "source", source_id)
+
+    return SandboxRuntime(OpenAICodeInterpreterBackend(client), store, permits=permits,
+                          max_file_bytes=config.max_file_bytes)
+
+
+def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner | None:
+    """Job dọn container/file trên provider (Spec 024 §3); None khi sandbox tắt hoặc không có client OpenAI."""
+    if not config.enabled or client is None:
+        return None
+    return SandboxCleaner(engine, OpenAICodeInterpreterBackend(client), retention_hours=config.retention_hours)
+
+
+# Nhịp chạy job dọn sandbox trong vòng worker (giây): retention tính theo giờ nên không cần dọn mỗi lượt poll.
+SANDBOX_CLEANUP_INTERVAL_SECONDS = 60
 
 
 def tool_effect_caller(engine, guard):
@@ -382,6 +421,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         embedder = make_embedder(settings, client)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
                           tool_calls=tool_effect_caller(engine, guard))
+    sandbox_config = settings.sandbox or sandbox_settings()
+    run_files = sandbox_store(engine, sandbox_config)
+    sandbox = sandbox_runtime(engine, guard, client, sandbox_config, run_files)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     human_tasks = PgHumanAssignmentPort(services)
@@ -420,14 +462,16 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         if script is not None:
             model = ScriptedModelPort(script, registry)
         else:
+            # Sandbox (Spec 024) chỉ truyền khi bật, để port không có sandbox giữ đúng chữ ký cũ.
             model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
-                request_timeout_seconds=snapshot.model_timeout_seconds)
+                request_timeout_seconds=snapshot.model_timeout_seconds,
+                **({"sandbox": sandbox} if sandbox is not None else {}))
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
         sources = template_sources(engine, template, guard, embedder)
         model = CorpusContextModel(model, sources.corpus_options)
-        tools = tool_gateway(engine, template, guard)
+        tools = tool_gateway(engine, template, guard, files=run_files)
         model = ToolContextModel(model, tools.tool_options)
         # Agent bị tắt (Spec 014): theo snapshot đã pin hoặc đang tắt ở Template hiện hành → ẩn khỏi danh
         # sách delegate và không nhận assignment mới (fail closed); run đang chạy của chính agent vẫn xong.
@@ -524,10 +568,19 @@ def main() -> None:
     engine = create_engine_from_env()
     dispatcher = OutboxDispatcher(engine)
     routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
+    cleaner = None
+    if settings.model_provider == "openai" and settings.sandbox is not None and settings.sandbox.enabled:
+        cleaner = sandbox_cleaner(engine, settings.sandbox, OpenAI(api_key=_required("OPENAI_API_KEY")))
+    last_cleanup = 0.0
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
+            if cleaner is not None and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
+                last_cleanup = time.monotonic()
+                removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
+                if removed:
+                    logger.info("dọn sandbox: đã xóa %s container/file trên provider", removed)
             # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
             # B5) không chặn routine tick, request khác hay việc phát outbox.
             run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))
