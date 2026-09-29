@@ -370,6 +370,13 @@ export function getRunSandboxExecutions(runId: string, options: CallOptions): Pr
   return request(`/runs/${encodeURIComponent(runId)}/sandbox-executions`, options);
 }
 
+// --- Dòng hoạt động của run (Spec 025): bước model, tool (args rút gọn), sandbox, giao việc; theo quyền đọc run ---
+export type RunActivityView = Schemas['RunActivityView'];
+export type RunActivityItem = Schemas['RunActivityItemView'];
+export function getRunActivity(runId: string, options: CallOptions): Promise<RunActivityView> {
+  return request(`/runs/${encodeURIComponent(runId)}/activity`, options);
+}
+
 // --- Routine: cấu hình và chạy thủ công ---
 export type RoutineView = Schemas['RoutineView'];
 export type CreateRoutineCommand = Schemas['CreateRoutineCommand'];

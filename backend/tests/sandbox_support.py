@@ -128,6 +128,25 @@ class _Responses:
         assert self.handler is not None, "test chưa đặt responses.handler"
         return self.handler(request)
 
+    def stream(self, **request):
+        """Responses streaming (lượt có tóm tắt suy nghĩ, Spec 025): cùng handler, không phát delta nào."""
+        response = self.parse(**request)
+
+        class _Stream:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def __iter__(self):
+                return iter(())
+
+            def get_final_response(self):
+                return response
+
+        return _Stream()
+
 
 class FakeOpenAI:
     def __init__(self) -> None:

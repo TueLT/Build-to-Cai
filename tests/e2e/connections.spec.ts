@@ -57,9 +57,12 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await page.getByRole('navigation', { name: 'Agent', exact: true }).getByRole('button', { name: /Tra cứu sổ tay dịch vụ/ }).click();
   const form = page.getByRole('form', { name: 'Sửa cấu hình agent' });
   await expect(form.getByRole('heading', { name: 'Tra cứu sổ tay dịch vụ' })).toBeVisible();
-  const tool = form.getByRole('checkbox', { name: /drive_search/ });
-  await expect(tool).not.toBeChecked();
-  await tool.check();
+  // Tool chọn bằng dropdown nhiều lựa chọn (tool đã bind của Template); mục đã chọn hiện thành chip.
+  await form.getByRole('button', { name: 'Tools', exact: true }).click();
+  const tool = form.getByRole('option', { name: /drive_search/ });
+  await expect(tool).toHaveAttribute('aria-selected', 'false');
+  await tool.click();
+  await expect(form.getByRole('list', { name: 'Tools đã chọn' })).toContainText('drive_search');
   await form.getByRole('button', { name: 'Lưu và áp dụng' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Run mới sẽ dùng cấu hình này.' })).toBeVisible();
 

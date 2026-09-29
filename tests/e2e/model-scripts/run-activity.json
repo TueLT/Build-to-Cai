@@ -1,0 +1,44 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "phase": "act",
+      "objective_contains": "TIMELINE-E2E",
+      "reasoning_summary": "Tóm tắt suy nghĩ E2E: cần số liệu đơn xuất trễ kho-a trước, nên giao cho chuyên viên phân tích số liệu rồi mới tổng hợp câu trả lời.",
+      "stream_delay_ms": 450,
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {"delegation_key": "metrics", "target_agent_id": "stock-analyst",
+           "objective": "TIMELINE-E2E: đọc số liệu đơn xuất trễ kho-a từ 08/09 đến 10/09 (dữ liệu tổng hợp)"}
+        ]
+      }
+    },
+    {
+      "agent": "stock-analyst",
+      "objective_contains": "TIMELINE-E2E",
+      "unless": ["metrics_results"],
+      "reasoning_summary": "Cần gọi read_metrics cho kho-a.",
+      "outcome": {
+        "outcome_kind": "tool_request",
+        "tool": "read_metrics",
+        "metric_query": {"metric_id": "don-xuat-tre", "window_start": "2026-09-08", "window_end": "2026-09-10",
+                         "dimensions": {"kho": ["kho-a"]}}
+      }
+    },
+    {
+      "agent": "stock-analyst",
+      "objective_contains": "TIMELINE-E2E",
+      "when": ["metrics_results"],
+      "outcome": {"outcome_kind": "final", "summary": "Đã đọc số liệu đơn xuất trễ kho-a bằng read_metrics (E2E)."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "TIMELINE-E2E",
+      "when": ["child_results"],
+      "outcome": {"outcome_kind": "final",
+                  "summary": "Kết luận TIMELINE-E2E: đã tổng hợp số liệu đơn xuất trễ kho-a từ chuyên viên phân tích (dữ liệu tổng hợp)."}
+    }
+  ]
+}

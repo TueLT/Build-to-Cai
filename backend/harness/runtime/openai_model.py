@@ -11,7 +11,7 @@ import time
 from datetime import date
 from typing import Any, Literal, Protocol
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
 from agents.registry import AgentRegistry
@@ -29,6 +29,7 @@ from harness.runtime.types import (
     Outcome,
     validation_summary,
 )
+from harness.runtime.activity import ReasoningCapture, current_reasoning_sink
 from harness.runtime.answer_stream import AnswerSink, FinalAnswerExtractor, current_answer_sink
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
@@ -225,6 +226,12 @@ class OpenAIModelPort:
     `sandbox` (Spec 024): agent bind `code_sandbox` thì request thêm tool hosted `code_interpreter` với container
     của run (file được phép thấy) và `include` output của lần chạy; mỗi lần chạy được audit và thành kết quả tool
     `code_sandbox` (`publish_results`). Nhiều lần chạy code trong một lượt vẫn là **một** bước model.
+
+    `reasoning_summary` (Spec 025, `CAI_REASONING_SUMMARY`): `auto`/`detailed` thì lượt có capture tóm tắt suy nghĩ
+    (`current_reasoning_sink`) gửi thêm `reasoning: {summary: <mode>}` và chạy qua Responses streaming để phát delta
+    `response.reasoning_summary_text.delta`; bản đầy đủ đọc từ output item `reasoning`. Model/tổ chức không hỗ trợ
+    (request bị từ chối vì tham số `reasoning`) → gọi lại không có tham số đó và nhớ theo model, không lỗi. Tóm tắt
+    không vào outcome.
     """
 
     def __init__(
@@ -236,6 +243,7 @@ class OpenAIModelPort:
         request_timeout_seconds: float,
         usage_sink: UsageSink | None = None,
         sandbox: SandboxRuntime | None = None,
+        reasoning_summary: Literal["auto", "detailed"] | None = None,
     ) -> None:
         self._client = client
         self._registry = registry
@@ -244,11 +252,27 @@ class OpenAIModelPort:
         self._timeout = request_timeout_seconds
         self._usage = usage_sink
         self._sandbox = sandbox
+        self._reasoning_summary = reasoning_summary
+        # Model đã từ chối tham số `reasoning` (không phải reasoning model / chưa được phép tóm tắt): không gửi lại.
+        self._no_reasoning: set[str] = set()
 
-    def _call(self, request: dict[str, Any], sink: AnswerSink | None) -> Any:
-        if sink is None:
+    def _call(self, request: dict[str, Any], sink: AnswerSink | None,
+              reasoning: ReasoningCapture | None = None) -> Any:
+        try:
+            return self._invoke(request, sink, reasoning)
+        except Exception as exc:
+            if "reasoning" not in request or not _reasoning_rejected(exc):
+                raise
+            # Spec 025: model không hỗ trợ tóm tắt suy nghĩ → bỏ qua, không lỗi (chỉ còn chữ "Đang suy nghĩ…").
+            self._no_reasoning.add(request["model"])
+            logger.info("model %s không nhận reasoning summary; gọi lại không có tham số reasoning", request["model"])
+            request.pop("reasoning")
+            return self._invoke(request, sink, reasoning)
+
+    def _invoke(self, request: dict[str, Any], sink: AnswerSink | None, reasoning: ReasoningCapture | None) -> Any:
+        if sink is None and (reasoning is None or "reasoning" not in request):
             return self._client.responses.parse(**request)
-        return self._stream(request, sink)
+        return self._stream(request, sink, reasoning if "reasoning" in request else None)
 
     def decide(self, context: ModelContext) -> Outcome:
         config = self._registry.get(context.agent_id)
@@ -273,9 +297,12 @@ class OpenAIModelPort:
         if turn is not None:
             request.update(tools=turn.tools, **turn.options)
         sink = current_answer_sink()
+        reasoning = current_reasoning_sink()
+        if reasoning is not None and self._reasoning_summary and binding.model not in self._no_reasoning:
+            request["reasoning"] = {"summary": self._reasoning_summary}
         started = time.monotonic()
         try:
-            response = self._call(request, sink)
+            response = self._call(request, sink, reasoning)
         except Exception as exc:  # lỗi provider không được làm sập run
             try:
                 recovered = turn is not None and turn.recover(exc)
@@ -287,10 +314,12 @@ class OpenAIModelPort:
             # Container hết hạn giữa chừng: đã tạo lại và gắn lại file; gọi lại đúng một lần.
             request["tools"] = turn.tools
             try:
-                response = self._call(request, sink)
+                response = self._call(request, sink, reasoning)
             except Exception as retry_exc:
                 return FailureOutcome(code="model_call_failed", message=type(retry_exc).__name__)
         self._record_usage(context, binding.model, response)
+        if reasoning is not None and "reasoning" in request:
+            reasoning.complete(reasoning_summary_text(response))
         turn_refs: dict[str, str] = {}
         if turn is not None:
             try:
@@ -314,13 +343,23 @@ class OpenAIModelPort:
                            context.run_id, context.agent_id, decision.outcome_kind, summary)
             return FailureOutcome(code=MODEL_OUTPUT_INVALID, message=summary)
 
-    def _stream(self, request: dict[str, Any], sink: AnswerSink) -> Any:
+    def _stream(self, request: dict[str, Any], sink: AnswerSink | None,
+                reasoning: ReasoningCapture | None = None) -> Any:
         """Spec 021: cùng request/schema `_Decision` qua Responses streaming; chữ `summary` của outcome
-        final đi ra sink theo từng delta. Kết quả trả về là response đã parse như `responses.parse`."""
+        final đi ra sink theo từng delta. Spec 025: delta tóm tắt suy nghĩ đi ra `reasoning` (capture tự bắt lỗi).
+        Kết quả trả về là response đã parse như `responses.parse`."""
         extractor = FinalAnswerExtractor()
         with self._client.responses.stream(**request) as stream:
             for event in stream:
-                if getattr(event, "type", None) != "response.output_text.delta":
+                kind = getattr(event, "type", None)
+                if kind == "response.reasoning_summary_text.delta" and reasoning is not None:
+                    reasoning.emit(event.delta)
+                    continue
+                if kind == "response.reasoning_summary_part.added" and reasoning is not None:
+                    if getattr(event, "summary_index", 0):
+                        reasoning.emit("\n\n")  # đoạn tóm tắt mới
+                    continue
+                if kind != "response.output_text.delta" or sink is None:
                     continue
                 text = extractor.feed(event.delta)
                 if text:
@@ -412,6 +451,24 @@ class OpenAIModelPort:
             )
         except Exception:  # observability không được chặn execution
             pass
+
+
+def _reasoning_rejected(exc: Exception) -> bool:
+    """Request bị từ chối vì tham số `reasoning` (model không phải reasoning model, tổ chức chưa được phép tóm tắt)."""
+    return isinstance(exc, BadRequestError) and "reasoning" in str(exc).lower()
+
+
+def reasoning_summary_text(response: Any) -> str:
+    """Tóm tắt suy nghĩ đầy đủ của response: chữ `summary_text` của mọi output item `reasoning`, cách nhau dòng trống."""
+    parts: list[str] = []
+    for item in getattr(response, "output", None) or []:
+        if getattr(item, "type", None) != "reasoning":
+            continue
+        for part in getattr(item, "summary", None) or []:
+            text = getattr(part, "text", None)
+            if isinstance(text, str) and text.strip():
+                parts.append(text.strip())
+    return "\n\n".join(parts)
 
 
 def _sandbox_block(turn: SandboxTurn | None, bound: bool) -> str:

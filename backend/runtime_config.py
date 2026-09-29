@@ -122,3 +122,34 @@ def answer_streaming_enabled() -> bool:
     if raw:
         raise ConfigurationError(f"{ANSWER_STREAMING_ENV} phải là true hoặc false")
     return deployment_environment() == "local"
+
+
+# --- Dòng hoạt động của run: tóm tắt suy nghĩ (Spec 025) ---
+
+REASONING_SUMMARY_ENV = "CAI_REASONING_SUMMARY"
+REASONING_SUMMARY_MAX_CHARS_ENV = "CAI_REASONING_SUMMARY_MAX_CHARS"
+REASONING_SUMMARY_MODES = ("off", "auto", "detailed")
+DEFAULT_REASONING_SUMMARY_MAX_CHARS = 8000
+# Trần cứng: tóm tắt chỉ để đọc trong dòng hoạt động, không cần dài hơn.
+REASONING_SUMMARY_MAX_CHARS_CEILING = 50000
+
+
+def reasoning_summary_mode() -> str:
+    """`CAI_REASONING_SUMMARY` (`off` | `auto` | `detailed`): xin tóm tắt suy nghĩ của model mỗi bước (Responses API
+    `reasoning.summary`). Không đặt: `off` ở `CAI_ENV=production`, `auto` ở môi trường khác. Giá trị lạ thì API và
+    worker từ chối khởi động. Worker xin/lưu tóm tắt; API mở kênh delta `run.reasoning_delta` khi khác `off`."""
+    raw = os.environ.get(REASONING_SUMMARY_ENV, "").strip().lower()
+    if not raw:
+        return "off" if deployment_environment() == "production" else "auto"
+    if raw not in REASONING_SUMMARY_MODES:
+        raise ConfigurationError(f"{REASONING_SUMMARY_ENV} phải là một trong: {', '.join(REASONING_SUMMARY_MODES)}")
+    return raw
+
+
+def reasoning_summary_max_chars() -> int:
+    """`CAI_REASONING_SUMMARY_MAX_CHARS` (mặc định 8000, tối đa 50000): độ dài tối đa của tóm tắt lưu theo bước."""
+    value = positive_number(REASONING_SUMMARY_MAX_CHARS_ENV, integer=True,
+                            default=str(DEFAULT_REASONING_SUMMARY_MAX_CHARS))
+    if value > REASONING_SUMMARY_MAX_CHARS_CEILING:
+        raise ConfigurationError(f"{REASONING_SUMMARY_MAX_CHARS_ENV} không được vượt {REASONING_SUMMARY_MAX_CHARS_CEILING}")
+    return value

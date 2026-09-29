@@ -322,6 +322,54 @@ class SandboxExecutionsView(ContractModel):
     items: list[SandboxExecutionView]
 
 
+class RunActivityItemView(ContractModel):
+    """Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
+
+    - `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt
+      model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
+      (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
+    - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
+      `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
+      liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.
+    - `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.
+    - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
+    """
+
+    step_id: OpaqueId
+    run_id: OpaqueId
+    agent_ref: OpaqueId
+    kind: Literal["model_step", "tool_call", "sandbox_exec", "delegation"]
+    step_no: int | None = None
+    status: Literal["running", "ok", "warning", "error", "denied", "waiting"]
+    outcome_kind: Literal["tool_call", "delegate", "ask", "effect", "final", "failed"] | None = None
+    tree_steps_used: int | None = None
+    tree_budget: int | None = None
+    reasoning_requested: bool = False
+    reasoning_summary: str | None = None
+    tool_id: str | None = None
+    args_preview: str | None = None
+    quality_flag: str | None = None
+    business_status: str | None = None
+    result_chars: int | None = None
+    call_id: OpaqueId | None = None
+    code_line: str | None = None
+    assignment_id: OpaqueId | None = None
+    child_run_id: OpaqueId | None = None
+    target_agent_ref: OpaqueId | None = None
+    objective_preview: str | None = None
+    started_at: UtcDatetime
+    finished_at: UtcDatetime | None = None
+    duration_ms: int | None = None
+
+
+class RunActivityView(ContractModel):
+    """Dòng hoạt động của `run_id` và mọi run con của nó, theo thứ tự bắt đầu (Spec 025)."""
+
+    run_id: OpaqueId
+    root_run_id: OpaqueId
+    items: list[RunActivityItemView]
+
+
 class StepApprovalView(ContractModel):
     """Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
 

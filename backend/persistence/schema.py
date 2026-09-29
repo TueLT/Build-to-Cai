@@ -880,3 +880,38 @@ sandbox_executions = Table(
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
     Index("ix_sandbox_executions_org_id_run_id", "org_id", "run_id"),
 )
+
+# Dòng hoạt động của run (Spec 025, migration 0025): mỗi dòng là một bước của một run trong cây — lượt model
+# (`model_step`, kèm tóm tắt suy nghĩ của lượt nếu có), lời gọi tool (`tool_call`, args rút gọn, không có kết quả),
+# lần chạy code (`sandbox_exec`), việc giao cho agent con (`delegation`). `step_id` tất định theo run + loại + khóa
+# bước nên lượt worker chạy lại một node ghi đè đúng dòng đó. `version` tăng mỗi lần đổi (event outbox mang version).
+# Tóm tắt suy nghĩ chỉ để người đọc run xem: không vào context model, không là nguồn/evidence.
+RUN_STEP_KINDS = ("model_step", "tool_call", "sandbox_exec", "delegation")
+RUN_STEP_STATUSES = ("running", "ok", "warning", "error", "denied", "waiting")
+run_steps = Table(
+    "run_steps", metadata,
+    Column("step_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("step_no", Integer),
+    Column("status", Text, nullable=False),
+    Column("outcome_kind", Text),
+    Column("detail", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("reasoning_summary", Text),
+    Column("started_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("finished_at", TIMESTAMP(timezone=True)),
+    Column("duration_ms", Integer),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    _created(),
+    _updated(),
+    _created_seq(),
+    CheckConstraint(_in("kind", RUN_STEP_KINDS), name="kind"),
+    CheckConstraint(_in("status", RUN_STEP_STATUSES), name="status"),
+    CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration_non_negative"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_run_steps_root_run_id_created_seq", "root_run_id", "created_seq"),
+)

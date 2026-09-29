@@ -758,6 +758,8 @@ class Worker:
             conversation_id=claimed.conversation_id,
             request_id=claimed.request_id,
             history=history,
+            # Spec 025: gắn run vào request ngay khi tạo (trước lượt model đầu) để web mở được dòng hoạt động sớm.
+            on_created=lambda created: self._queue.attach_run(claimed.request_id, created.run_id),
         )
         self._queue.attach_run(claimed.request_id, run.run_id)
         coordinator.dispatch_pending(run.run_id)

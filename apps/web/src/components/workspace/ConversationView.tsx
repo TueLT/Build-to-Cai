@@ -18,6 +18,7 @@ import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { DebatePanel } from './DebatePanel';
 import { SandboxPanel } from './SandboxPanel';
+import { RunTimeline } from './RunTimeline';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
@@ -233,6 +234,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const request = requestId ? requests.find((item) => item.request_id === requestId) : undefined;
     return request?.run_id ? runs[request.run_id] : undefined;
   };
+  /* Dòng hoạt động (Spec 025): trong lúc chạy nằm dưới khối hoạt động (chỗ câu trả lời sẽ tới); run xong và đã có câu
+     trả lời thì thu lại ngay dưới tin nhắn cuối của run gốc ("Xem các bước"). */
+  const timelineUnderAnswer = (run: RunView) =>
+    TERMINAL_RUN_STATUSES.includes(run.status) && messageByRunId.has(run.run_id);
+  const renderTimeline = (run: RunView) => (
+    <RunTimeline key={`timeline-${run.run_id}`} rootRun={run} runs={runs} devUser={currentPersona.id} />
+  );
   const renderActivity = (run: RunView) => (
     <React.Fragment key={`activity-${run.run_id}`}>
       <ActivityBlock
@@ -244,6 +252,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         tasks={tasks}
         onOpenTask={onOpenTask}
       />
+      {!timelineUnderAnswer(run) && renderTimeline(run)}
       {/* Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester. */}
       {[run, ...descendantRuns(run, runs).map((item) => item.run)]
         .filter((item) => item.has_debate)
@@ -433,6 +442,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   )}
                 </article>
                 {activityRun && renderActivity(activityRun)}
+                {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
+                  && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderTimeline(tiedRun)}
                 </React.Fragment>
               );
             })}

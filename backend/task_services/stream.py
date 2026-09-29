@@ -64,6 +64,14 @@ EVENT_ACCESS: dict[str, EventAccess] = {
     "notification.created": EventAccess("user"),
     # Routine chỉ creator đọc được (GET /routines lọc theo creator + `routine.read` trên chính mình).
     "routine.changed": EventAccess("user", (Action.ROUTINE_READ, ResourceType.ROUTINE)),
+    # Spec 025: dòng hoạt động của run theo conversation của run gốc — cùng quyền đọc run (GET /runs/{id} kế thừa
+    # quyền đọc conversation). Q1/Q2: mọi người đọc được run thấy bước, args tool rút gọn, "Đang suy nghĩ…".
+    "run.step_started": EventAccess("conversation"),
+    "run.step_finished": EventAccess("conversation"),
+    "tool.call_started": EventAccess("conversation"),
+    "tool.call_finished": EventAccess("conversation"),
+    "sandbox.exec": EventAccess("conversation"),
+    "assignment.dispatched": EventAccess("conversation"),
 }
 
 
@@ -222,8 +230,9 @@ class StreamService:
         )
 
     def delta_visible(self, verified_user_id: str, delta: Mapping[str, Any]) -> bool:
-        """Delta câu trả lời tạm (Spec 021, `message.delta`): cùng luật như event audience conversation —
-        viewer hiện tại phải là member của conversation. Danh tính không còn resolve → `Denied` (reset)."""
+        """Delta tạm (Spec 021 `message.delta`, Spec 025 `run.reasoning_delta`): cùng luật như event audience
+        conversation — viewer hiện tại phải là member của conversation (tức đọc được run của conversation). Danh
+        tính không còn resolve → `Denied` (reset)."""
         context = self._services.viewer(verified_user_id)
         if delta.get("org_id") != context.org_id:
             return False

@@ -802,3 +802,52 @@ Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_s
 - File của một cây run không dùng lại cho câu hỏi sau trong cùng hội thoại (cây run mới tạo file mới); retention chỉ giữ bản trên provider.
 - Ảnh/biểu đồ sandbox sinh ra chỉ lưu file, không hiển thị. Không có attachment/upload.
 - `CAI_SANDBOX_MAX_FILES_PER_RUN` tính theo cây run, không theo từng run.
+
+## 25. Dòng hoạt động của run và "Đang suy nghĩ…" (Spec 025)
+
+Người xem run thấy từng bước khi run đang chạy (bước model, giao việc, tool, sandbox), kèm thời lượng và budget cây; mỗi bước model có "Đang suy nghĩ…"/"Đã suy nghĩ x giây", bấm mở tóm tắt suy nghĩ (reasoning summary) của model.
+
+### Harness (`harness/runtime/activity.py`)
+
+- `ActivityPort` (inject vào `build_agent_graph(activity=…)` và `Coordinator(activity=…)`): `step_started`/`step_finished` quanh mỗi lần gọi model (`step_no` = lượt model thứ n của run, kể cả lượt sửa output/lượt gọi lại sau từ chối), `tool_started`/`tool_finished` quanh node `run_tool` (built-in `read_metrics`/`retrieve_evidence` và tool connector), `sandbox_executed` cho mỗi lần chạy code của lượt (Spec 024), `delegation_dispatched` khi orchestrator tạo child run. Mọi lời gọi qua `safely`: lỗi ghi chỉ log, không làm hỏng run.
+- `outcome_kind` gọn: `tool_call` (tool_request/tool_call), `delegate` (kể cả open_debate), `ask` (human_request input/access, step_approval), `effect` (human_request approval), `final` (kể cả debate_assessment/summary), `failed`.
+- Tool: args rút gọn tối đa 200 ký tự (`TOOL_ARGS_PREVIEW_CHARS`; knowledge chỉ `query` + `corpus_refs`), không mang kết quả; chỉ số ký tự kết quả, `quality_flag`/`status` nghiệp vụ đọc từ đầu payload tool nếu có (khác `ok`/`OK` → `warning`), `denied` (chờ quyền hoặc corpus đã bị từ chối), `waiting` (corpus cần duyệt).
+- `ReasoningCapture` (contextvar `reasoning_sink`, như sink câu trả lời Spec 021): model port đẩy delta (`emit`) và bản đầy đủ (`complete`); `summary()` ưu tiên bản đầy đủ, cắt theo `CAI_REASONING_SUMMARY_MAX_CHARS`. Tóm tắt chỉ đi ra port hoạt động: không vào outcome/state/checkpoint nên không vào context lượt sau, không phải nguồn/evidence.
+
+### Model
+
+- `OpenAIModelPort(reasoning_summary=…)`: lượt có capture gửi `reasoning: {summary: <mode>}` và chạy qua Responses streaming (cả run con), đọc `response.reasoning_summary_text.delta` (đoạn mới qua `reasoning_summary_part.added`) và bản đầy đủ từ output item `reasoning`. Request bị từ chối vì tham số `reasoning` (`BadRequestError` nhắc `reasoning`: model không phải reasoning model, tổ chức chưa được phép tóm tắt) → gọi lại không có tham số, nhớ theo model. Giữ nguyên tool hosted `code_interpreter` (Spec 024).
+- Model scripted (E2E): rule có `reasoning_summary` (tùy chọn) phát tóm tắt giả từng từ theo `stream_delay_ms` vào capture nếu graph mở.
+
+### Lưu và event (`persistence/run_activity.py`, migration 0025)
+
+- Bảng `run_steps`: một dòng mỗi bước (`kind`: `model_step`, `tool_call`, `sandbox_exec`, `delegation`), `step_id` tất định (`<run>:step:<n>`, `<run>:tool:<n>`, `<run>:sandbox:<call_id>`, `<parent>:delegation:<assignment>`) nên chạy lại node sau crash/chờ quyền ghi đè đúng dòng; `root_run_id`, `status`, `outcome_kind`, `detail` (tool_id, args rút gọn, cờ chất lượng, số ký tự kết quả, dòng code đầu, child run, objective rút gọn, `tree_steps_used`/`tree_budget`, `reasoning`), `reasoning_summary`, thời điểm, `duration_ms`, `version`.
+- Cùng transaction ghi event outbox (`aggregate_type = run_step`, version = version của dòng): `run.step_started`, `run.step_finished` (`reasoning_summary_ref` = `step_id` khi có tóm tắt; tóm tắt không nằm trong event), `tool.call_started`, `tool.call_finished`, `sandbox.exec`, `assignment.dispatched`. Audience = conversation của run gốc (run không thuộc conversation chỉ lưu dòng, không phát event). Luật quyền stream: member của conversation, như `run.status_changed` (= quyền đọc run, Q1/Q2).
+- Sau mỗi lần ghi, `PgRunActivity` gọi `OutboxDispatcher.dispatch_once` ngay: vòng worker chỉ phát outbox giữa các lượt xử lý, mà một lượt có thể kéo dài cả run (K1 ~60 giây), nên không phát ngay thì người xem phải đợi run xong.
+- Delta tóm tắt đang sinh: frame tạm `run.reasoning_delta` (`conversation_id`, `run_id`, `root_run_id`, `step_no`, `stream_id`, `seq`, `delta`, `done`) đi chung kênh NOTIFY của Spec 021 (`frame` trong payload), không id, không replay; API kiểm membership conversation như `message.delta`. API mở kênh LISTEN khi `CAI_ANSWER_STREAMING` bật hoặc `CAI_REASONING_SUMMARY` khác `off`.
+- Worker gắn run vào request ngay khi tạo run gốc (`start_run(on_created=…)`), trước lượt model đầu, để web mở dòng hoạt động từ bước đầu.
+
+### API, FE
+
+- `GET /api/v1/runs/{run_id}/activity` → `RunActivityView` (các bước của run và mọi run con theo thứ tự bắt đầu, kèm `reasoning_summary`); quyền đọc như `GET /runs/{id}` (`get_run` → `authorize`), có dòng trong `tests/route_authorization.py`.
+- `useWorkspaceStream`: event dòng hoạt động không tăng `revision` (có thể hàng trăm mỗi run; tránh đọc lại cả workspace), chỉ báo `subscribeActivity(rootRunId)`; riêng bước 1 của run gốc tăng `revision` một lần để hội thoại biết run của request. `run.reasoning_delta` qua `subscribeReasoningDeltas`. Cursor vẫn theo `id` (replay `Last-Event-ID`).
+- `useRunActivity`: đọc lại GET khi có signal (gom 200 ms), khi reconnect/reset, và theo `POLL_INTERVAL_MS` khi SSE không sống trong lúc run chạy; ghép delta tóm tắt theo `run_id + step_no` (hụt seq → bỏ phần tạm).
+- `RunTimeline.tsx`: dưới khối hoạt động khi đang chạy — một dòng thu gọn ("Agent · việc đang làm · mm:ss · 6/48 bước"), bấm mở cây (bước model, giao việc → nhánh run con, tool ✓/⚠/✗ + args rút gọn + thời lượng, sandbox dòng code đầu → bấm mở code/output qua `sandbox-executions`). Bước model "Đang suy nghĩ…" (mờ, nhấp nháy) / "Đã suy nghĩ x giây", bấm mở tóm tắt (stream khi đang chạy, bản lưu khi xong) kèm ghi chú "có thể không khớp hoàn toàn hành động"; không có tóm tắt (tắt, model không hỗ trợ) thì chỉ còn chữ. Run xong thu lại dưới câu trả lời ("Xem các bước"). i18n vi/en (`timeline.*`).
+
+### Cấu hình (ADR 007, `runtime_config.py`)
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `CAI_REASONING_SUMMARY` | `off` ở `CAI_ENV=production`, `auto` ở môi trường khác | `off` \| `auto` \| `detailed`; giá trị lạ → API/worker dừng khởi động |
+| `CAI_REASONING_SUMMARY_MAX_CHARS` | 8000 | Độ dài tối đa tóm tắt lưu theo bước; 1..50000 |
+
+### Test
+
+`tests/unit/test_run_activity.py` (event theo bước/tool/giao việc/sandbox trên harness in-memory, lỗi port không làm hỏng run, tóm tắt lưu theo bước và không vào context/checkpoint, tắt → không có capture, cắt độ dài, args rút gọn, facts kết quả tool, model port: tham số reasoning + stream delta + bản đầy đủ + model từ chối, scripted, cấu hình, wire event/frame); `tests/integration/test_run_activity_flow.py` (cây giống K1 trên PostgreSQL + runner: thứ tự dòng + budget + event đã phát ngay, replay theo cursor giữa chừng, người không đọc được run: GET 403 và không nhận event/delta, `off`, delta tới member); FE `RunTimeline.test.tsx`, `useRunActivity.test.ts`; E2E `tests/e2e/run-activity.spec.ts` (script `model-scripts/run-activity.json`).
+
+### Giới hạn
+
+- Run không thuộc conversation (routine/task) có dòng `run_steps` và GET, nhưng không phát event (audience conversation).
+- Effect tool sau duyệt (Spec 022) và truy xuất corpus full_context đầu run không thành dòng tool.
+- Không có "chờ người" riêng trong cây: trạng thái chờ lấy từ `RunView` (dòng thu gọn hiện "đang chờ người").
+- Tóm tắt suy nghĩ phụ thuộc model/tổ chức OpenAI; không có thì chỉ còn chữ "Đang suy nghĩ…".
