@@ -10,6 +10,9 @@ Thông số vận hành đọc từ environment theo .env.example; thiếu/sai c
 Spec 021: khi `CAI_ANSWER_STREAMING` bật, trong lúc chờ nhịp poll kế tiếp stream còn đẩy frame tạm
 `message.delta` (chữ câu trả lời đang sinh, nhận qua Postgres LISTEN) cho viewer là member của conversation.
 Frame này không có `id`, nên không vào cursor và không replay khi reconnect.
+
+Spec 025: cùng kênh đó mang delta tóm tắt suy nghĩ của từng bước model (`run.reasoning_delta`, cùng luật quyền
+conversation, không id/replay); kênh mở khi `CAI_ANSWER_STREAMING` bật hoặc `CAI_REASONING_SUMMARY` khác `off`.
 """
 
 import asyncio
@@ -26,10 +29,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from runtime_config import ConfigurationError, answer_streaming_enabled, positive_number
+from runtime_config import ConfigurationError, answer_streaming_enabled, positive_number, reasoning_summary_mode
 from api.errors import unavailable
-from api.schemas.events import EVENT_MODELS, MessageDeltaFrame
-from persistence.answer_stream import AnswerDeltaHub, DeltaSubscription, answer_delta_hub
+from api.schemas.events import EPHEMERAL_FRAME_MODELS, EVENT_MODELS
+from persistence.answer_stream import (
+    MESSAGE_DELTA_FRAME, REASONING_DELTA_FRAME, AnswerDeltaHub, DeltaSubscription, answer_delta_hub,
+)
 from task_services.platform import Denied, PlatformServices
 from task_services.stream import StreamService, StreamStart
 
@@ -129,12 +134,13 @@ async def _frames(
     start: StreamStart,
     settings: StreamSettings,
     hub: AnswerDeltaHub | None = None,
+    delta_kinds: frozenset[str] = frozenset(),
 ) -> AsyncIterator[str]:
     subscription = None
     if hub is not None and start.org_id:
         subscription = hub.subscribe(start.org_id, asyncio.get_running_loop())
     try:
-        async for frame in _frame_loop(request, service, viewer_id, start, settings, subscription):
+        async for frame in _frame_loop(request, service, viewer_id, start, settings, subscription, delta_kinds):
             yield frame
     finally:
         if subscription is not None:
@@ -148,6 +154,7 @@ async def _frame_loop(
     start: StreamStart,
     settings: StreamSettings,
     subscription: DeltaSubscription | None,
+    delta_kinds: frozenset[str] = frozenset({MESSAGE_DELTA_FRAME}),
 ) -> AsyncIterator[str]:
     if start.reset_required:
         yield sse_frame("reset_required", RESET_FRAME_DATA)
@@ -160,7 +167,10 @@ async def _frame_loop(
     delta_access: dict[str, tuple[bool, float]] = {}
 
     async def visible_delta(delta: Mapping[str, Any]) -> str | None:
-        """Frame của delta nếu viewer còn đọc được conversation; `Denied` lan ra để reset stream."""
+        """Frame của delta nếu viewer còn đọc được conversation; `Denied` lan ra để reset stream. Loại frame đang tắt
+        (`CAI_ANSWER_STREAMING=false` hoặc `CAI_REASONING_SUMMARY=off`) bị bỏ dù kênh NOTIFY dùng chung."""
+        if delta.get("frame", MESSAGE_DELTA_FRAME) not in delta_kinds:
+            return None
         conversation_id = delta["conversation_id"]
         cached = delta_access.get(conversation_id)
         if cached is None or cached[1] <= monotonic():
@@ -228,13 +238,18 @@ async def _frame_loop(
 
 
 def delta_frame(delta: Mapping[str, Any]) -> str | None:
-    """Delta nội bộ → frame `message.delta` không có `id` (không vào cursor/`Last-Event-ID`)."""
-    data = {key: delta[key] for key in MessageDeltaFrame.model_fields if key in delta}
+    """Delta nội bộ → frame tạm (`message.delta` hoặc `run.reasoning_delta`) không có `id` (không vào
+    cursor/`Last-Event-ID`); bỏ `org_id` và field ngoài contract."""
+    name = delta.get("frame", MESSAGE_DELTA_FRAME)
+    model = EPHEMERAL_FRAME_MODELS.get(name)
+    if model is None:
+        return None
+    data = {key: delta[key] for key in model.model_fields if key in delta}
     try:
-        wire = MessageDeltaFrame.model_validate(data).model_dump(mode="json")
+        wire = model.model_validate(data).model_dump(mode="json")
     except ValidationError:
         return None
-    return sse_frame("message.delta", wire)
+    return sse_frame(name, wire)
 
 
 def open_stream(
@@ -249,15 +264,21 @@ def open_stream(
         streaming = answer_streaming_enabled()
     except ConfigurationError as exc:
         raise unavailable("Cấu hình CAI_ANSWER_STREAMING không hợp lệ.") from exc
+    try:
+        reasoning = reasoning_summary_mode() != "off"
+    except ConfigurationError as exc:
+        raise unavailable("Cấu hình CAI_REASONING_SUMMARY không hợp lệ.") from exc
     service = StreamService(services, retention=settings.retention)
     start = service.start(viewer_id, last_event_id)  # Denied → 403 ở tầng API
     hub = None
-    if streaming:
-        # Spec 021: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu delta.
+    if streaming or reasoning:
+        # Spec 021/025: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu delta.
         hub = answer_delta_hub(services.engine)
         hub.ensure_started()
     return StreamingResponse(
-        _frames(request, service, viewer_id, start, settings, hub),
+        _frames(request, service, viewer_id, start, settings, hub,
+                frozenset({MESSAGE_DELTA_FRAME} if streaming else set()) | frozenset(
+                    {REASONING_DELTA_FRAME} if reasoning else set())),
         media_type=SSE_MEDIA_TYPE,
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

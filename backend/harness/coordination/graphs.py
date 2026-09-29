@@ -16,6 +16,7 @@ thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải 
 """
 
 import logging
+import time
 from functools import partial
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict
@@ -24,6 +25,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from agents.snapshot import GRAPH_VERSION
+from harness.runtime.activity import (
+    ActivityPort, ReasoningCapture, reasoning_sink, safely, step_outcome, tool_args_preview, tool_result_facts,
+)
 from harness.runtime.answer_stream import AnswerSink, AnswerStreamPort, answer_sink
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
 from harness.runtime.debate import (
@@ -163,14 +167,47 @@ def _open_sink(streams: Callable[[], AnswerSink | None] | None) -> AnswerSink | 
         return None
 
 
+def _elapsed_ms(started: float) -> int:
+    return max(0, int((time.monotonic() - started) * 1000))
+
+
+def _open_reasoning(activity: ActivityPort | None, context: ModelContext, step_no: int | None) -> ReasoningCapture | None:
+    """Spec 025: báo bước bắt đầu và mở capture tóm tắt suy nghĩ (None khi tắt); lỗi port không chặn lượt model."""
+    if activity is None or step_no is None:
+        return None
+    capture = safely(lambda: activity.open_reasoning(run_id=context.run_id, step_no=step_no), "open_reasoning")
+    safely(lambda: activity.step_started(run_id=context.run_id, agent_id=context.agent_id, step_no=step_no,
+                                         reasoning=capture is not None), "step_started")
+    return capture
+
+
+def _close_step(activity: ActivityPort | None, context: ModelContext, step_no: int | None, outcome: Any,
+                started: float, capture: ReasoningCapture | None) -> None:
+    if capture is not None:
+        capture.close()
+    if activity is None or step_no is None:
+        return
+    summary = capture.summary() if capture is not None else None
+    kind = step_outcome(outcome.model_dump(mode="json") if outcome is not None else None)
+    safely(lambda: activity.step_finished(run_id=context.run_id, agent_id=context.agent_id, step_no=step_no,
+                                          outcome_kind=kind, duration_ms=_elapsed_ms(started),
+                                          reasoning_summary=summary), "step_finished")
+
+
 def _call_model(model: ModelPort, context: ModelContext,
-                streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
+                streams: Callable[[], AnswerSink | None] | None = None,
+                activity: ActivityPort | None = None, step_no: int | None = None) -> dict[str, Any]:
     """Một lượt model. `streams` (Spec 021, chỉ run gốc): mỗi lượt một sink riêng; lượt không ra outcome
-    `final` hợp lệ thì báo sink bỏ phần đã stream."""
+    `final` hợp lệ thì báo sink bỏ phần đã stream.
+
+    `activity` (Spec 025): báo `run.step_started`/`run.step_finished` (bước thứ `step_no` của run) và gom tóm tắt
+    suy nghĩ của lượt. Tóm tắt chỉ đi ra port hoạt động, không vào outcome/state nên không vào context lượt sau."""
     sink = _open_sink(streams)
+    capture = _open_reasoning(activity, context, step_no)
+    started = time.monotonic()
     outcome: Any = None
     try:
-        with answer_sink(sink):
+        with answer_sink(sink), reasoning_sink(capture):
             decided = model.decide(context)
         outcome = OUTCOME_ADAPTER.validate_python(decided)
     except ValueError as exc:  # ValidationError: port trả outcome sai contract
@@ -183,6 +220,7 @@ def _call_model(model: ModelPort, context: ModelContext,
                 sink.finish(final=isinstance(outcome, FinalOutcome))
             except Exception:
                 logger.warning("không đóng được stream câu trả lời", exc_info=True)
+        _close_step(activity, context, step_no, outcome, started, capture)
     return outcome.model_dump(mode="json")
 
 
@@ -210,32 +248,45 @@ def _within_budget(state: dict[str, Any], used: int, max_model_steps: int | None
 
 def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
                 max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
-                streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
+                streams: Callable[[], AnswerSink | None] | None = None,
+                activity: ActivityPort | None = None) -> dict[str, Any]:
     """Một lượt model; kết quả chạy code trong sandbox của các lượt (Spec 024) gộp vào `tool_results` cùng update
     với outcome, để outcome cite được `sandbox:<call_id>` ngay (evidence của chính run)."""
     with sandbox_results() as executed:
-        update = _guarded_model_step(model, state, context, max_model_steps, tree_budget, streams)
+        update = _guarded_model_step(model, state, context, max_model_steps, tree_budget, streams, activity)
     if executed:
         update["tool_results"] = [*state.get("tool_results", []),
                                   *(result.model_dump(mode="json") for result in executed)]
+        if activity is not None:
+            # Spec 025: mỗi lần chạy code là một dòng `sandbox.exec` (ghi sau bước model chứa nó).
+            step_no = update.get("model_steps", state.get("model_steps", 0))
+            for result in executed:
+                safely(lambda result=result: activity.sandbox_executed(
+                    run_id=state["run_id"], agent_id=state["agent_id"], step_no=step_no, call_id=result.call_id,
+                    status=result.status), "sandbox_executed")
     return update
 
 
 def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
                         max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
-                        streams: Callable[[], AnswerSink | None] | None = None) -> dict[str, Any]:
+                        streams: Callable[[], AnswerSink | None] | None = None,
+                        activity: ActivityPort | None = None) -> dict[str, Any]:
     """Một lượt model trong budget của run (B4) và của cây (Spec 015), chặn làm lại hành động đã
     bị từ chối (Phase H).
 
     Model trả đúng tool/giao việc mà người duyệt đã từ chối (hoặc yêu cầu sửa) trong run → gọi lại
     một lần kèm feedback; vẫn lặp lại thì outcome thành failure `step_rejected`, hành động không
-    chạy. Xin duyệt lại (`step_approval`) không bị chặn.
+    chạy. Xin duyệt lại (`step_approval`) không bị chặn. Mỗi lần gọi model là một bước (`step_no` = số lượt model
+    đã dùng của run sau lượt đó) trong dòng hoạt động (Spec 025).
     """
+    def call(ctx: ModelContext, step_no: int) -> dict[str, Any]:
+        return _call_model(model, ctx, streams, activity, step_no)
+
     used = state.get("model_steps", 0)
     stop = _within_budget(state, used, max_model_steps, tree_budget)
     if stop is not None:
         return {"last_outcome": stop}
-    outcome, used = _call_model(model, context, streams), used + 1
+    outcome, used = call(context, used + 1), used + 1
     if _is_invalid_output(outcome):
         # Output sai contract outcome: gửi lỗi validate cho model sửa đúng một lần, tính vào budget;
         # vẫn sai thì run failed với lỗi của lần sửa.
@@ -244,14 +295,14 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
             return {"last_outcome": outcome, "model_steps": used}
         logger.warning("run %s: gửi lỗi validate cho model sửa output một lần", context.run_id)
         notice = platform_message("model.output_invalid_retry", error=outcome["message"])
-        outcome, used = _call_model(model, _with_feedback(context, notice), streams), used + 1
+        outcome, used = call(_with_feedback(context, notice), used + 1), used + 1
     rejected = state.get("rejected_actions", [])
     if rejected and is_rejected(outcome, rejected):
         stop = _within_budget(state, used, max_model_steps, tree_budget)
         if stop is not None:
             return {"last_outcome": stop, "model_steps": used}
         notice = platform_message("step.rejected_retry")
-        outcome, used = _call_model(model, _with_feedback(context, notice), streams), used + 1
+        outcome, used = call(_with_feedback(context, notice), used + 1), used + 1
         if is_rejected(outcome, rejected):
             outcome = FailureOutcome(code="step_rejected", message=notice).model_dump(mode="json")
     return {"last_outcome": outcome, "model_steps": used}
@@ -431,6 +482,7 @@ def build_agent_graph(
     debate: DebateConfig | None = None,
     debate_access: DebateSourceAccessPort | None = None,
     answer_stream: AnswerStreamPort | None = None,
+    activity: ActivityPort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -453,13 +505,15 @@ def build_agent_graph(
       nội dung nguồn của bên khác không; None = chỉ nhãn citation (fail closed).
     - `answer_stream` (Spec 021): chỉ run gốc mở sink cho mỗi lượt model để stream chữ `summary` của outcome
       final; run con không stream. None = tắt.
+    - `activity` (Spec 025): dòng hoạt động của run (bước model, lời gọi tool, lần chạy sandbox; tóm tắt suy nghĩ
+      của từng bước). None = không ghi. Lỗi ghi không chặn run.
     """
 
     def step(state: AgentState, context: ModelContext) -> dict[str, Any]:
         streams = None
         if answer_stream is not None and state.get("is_root"):
             streams = partial(answer_stream.open, state["run_id"])
-        return _model_step(model, state, context, max_model_steps, tree_budget, streams)
+        return _model_step(model, state, context, max_model_steps, tree_budget, streams, activity)
 
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
         return _base_context(state, phase, feedback, debate_config=debate)
@@ -531,6 +585,41 @@ def build_agent_graph(
         return update
 
     def run_tool(state: AgentState) -> dict[str, Any]:
+        """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
+        (args rút gọn, trạng thái, cờ chất lượng, số ký tự kết quả; không kèm nội dung kết quả)."""
+        if activity is None:
+            return _run_tool(state)
+        step_no = state.get("model_steps", 0)
+        tool_id, preview = tool_args_preview(state["last_outcome"])
+        base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
+        safely(lambda: activity.tool_started(**base, args_preview=preview), "tool_started")
+        started = time.monotonic()
+        update: dict[str, Any] = {}
+        try:
+            update = _run_tool(state)
+        finally:
+            facts = _tool_facts(state, update)
+            if facts is not None:
+                status, quality, business, chars = facts
+                safely(lambda: activity.tool_finished(
+                    **base, status=status, quality_flag=quality, business_status=business, result_chars=chars,
+                    duration_ms=_elapsed_ms(started)), "tool_finished")
+        return update
+
+    def _tool_facts(state: AgentState, update: dict[str, Any]):
+        """Kết quả mới của lượt gọi tool (so với state trước) → facts, không giữ nội dung kết quả."""
+        if update.get("step_pending"):
+            return "waiting", None, None, None  # corpus cần duyệt: tool chưa chạy, chờ người duyệt
+        if update.get("access_pending") or ("step_feedback" in update and len(update) <= 2):
+            return "denied", None, None, None  # thiếu quyền (chờ quyền) hoặc corpus đã bị từ chối trong run
+        if update.get("status") == "failed" or not update:
+            return "error", None, None, None
+        for field in ("tool_results", "metrics_results", "knowledge_results"):
+            if field in update and len(update[field]) > len(state.get(field, [])):
+                return tool_result_facts(update[field][-1])
+        return "error", None, None, None
+
+    def _run_tool(state: AgentState) -> dict[str, Any]:
         if state["last_outcome"]["outcome_kind"] == "tool_call":
             return run_connector_tool(state)
         request = ToolRequestOutcome.model_validate(state["last_outcome"])

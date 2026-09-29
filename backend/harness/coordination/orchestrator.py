@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict
 from harness.coordination.graphs import (
     ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, thread_config,
 )
+from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
     DEBATE_KEY_PREFIX, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo,
@@ -244,6 +245,7 @@ class Coordinator:
         investigate_gate: bool = False,
         disabled_agent_ids: frozenset[str] = frozenset(),
         debates: DebateRecorder | None = None,
+        activity: ActivityPort | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -261,6 +263,8 @@ class Coordinator:
         self._investigate_gate = investigate_gate
         self._disabled = frozenset(disabled_agent_ids)
         self._debates = debates
+        # Spec 025: dòng hoạt động (`assignment.dispatched` khi child run được tạo); None = không ghi.
+        self._activity = activity
 
     @property
     def agent_id(self) -> str:
@@ -289,7 +293,10 @@ class Coordinator:
         conversation_id: str | None = None,
         request_id: str | None = None,
         history: list[dict[str, str]] | None = None,
+        on_created: Callable[[RunRecord], None] | None = None,
     ) -> RunRecord:
+        """Tạo run gốc rồi chạy tới điểm chờ/kết thúc. `on_created` (Spec 025): gọi ngay sau khi run được tạo, trước
+        lượt model đầu, để request gắn run sớm và người xem thấy dòng hoạt động từ bước đầu."""
         run = self._runs.create(
             RunRecord(
                 run_id=self._new_id("run"),
@@ -303,6 +310,8 @@ class Coordinator:
                 request_id=request_id,
             )
         )
+        if on_created is not None:
+            on_created(run)
         state = {
             "run_id": run.run_id,
             "agent_id": run.agent_id,
@@ -429,6 +438,11 @@ class Coordinator:
                 conversation_id=parent.conversation_id,
             )
         )
+        if self._activity is not None:
+            safely(lambda: self._activity.delegation_dispatched(
+                parent_run_id=parent.run_id, agent_id=parent.agent_id, assignment_id=assignment.assignment_id,
+                child_run_id=child.run_id, target_agent_id=child.agent_id, objective=assignment.objective),
+                "delegation_dispatched")
         # Con chỉ nhận task do cha viết + requester + scope thu hẹp; không nhận history của cha (Q15.3).
         # Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác.
         state = {

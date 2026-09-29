@@ -24,6 +24,7 @@ from persistence.schema import runs, principals
 
 from runtime_config import (
     ConfigurationError, answer_streaming_enabled, apply_tracing_policy, deployment_environment, positive_number,
+    reasoning_summary_max_chars, reasoning_summary_mode,
 )
 
 from agents.effective import effective_registry
@@ -59,6 +60,7 @@ from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
+from persistence.run_activity import PgRunActivity
 from persistence.sandbox import PgSandboxStore, SandboxCleaner
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
@@ -208,6 +210,10 @@ class RunnerSettings:
     answer_streaming: bool = False
     # Spec 024: sandbox chạy code (CAI_SANDBOX_*); None = đọc env lúc dựng worker.
     sandbox: SandboxSettings | None = None
+    # Spec 025: tóm tắt suy nghĩ mỗi bước (CAI_REASONING_SUMMARY: off|auto|detailed) và độ dài tối đa lưu theo bước
+    # (CAI_REASONING_SUMMARY_MAX_CHARS); None = đọc env lúc dựng worker.
+    reasoning_summary: str | None = None
+    reasoning_summary_max_chars: int | None = None
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -238,6 +244,8 @@ class RunnerSettings:
             model_script=model_script,
             answer_streaming=answer_streaming_enabled(),
             sandbox=sandbox_settings(),
+            reasoning_summary=reasoning_summary_mode(),
+            reasoning_summary_max_chars=reasoning_summary_max_chars(),
         )
 
 
@@ -403,6 +411,17 @@ def tool_effect_permits(engine, guard):
     return permits
 
 
+def run_activity(engine, settings: RunnerSettings) -> PgRunActivity:
+    """Dòng hoạt động của run (Spec 025): ghi `run_steps` + event outbox và phát ngay (`dispatch_once`) để người xem
+    thấy từng bước trong lúc run còn chạy. Tóm tắt suy nghĩ chỉ bật khi `CAI_REASONING_SUMMARY` khác `off`."""
+    mode = settings.reasoning_summary or reasoning_summary_mode()
+    max_chars = settings.reasoning_summary_max_chars or reasoning_summary_max_chars()
+    dispatcher = OutboxDispatcher(engine)
+    return PgRunActivity(engine, tree_budget=settings.tree_max_model_steps,
+                         reasoning_max_chars=None if mode == "off" else max_chars,
+                         after_commit=lambda: dispatcher.dispatch_once(batch_size=settings.outbox_batch_size))
+
+
 def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
@@ -434,6 +453,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
     answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
+    activity = run_activity(engine, settings)
+    reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
 
     def delegate_permits(run_id: str, target_agent_id: str) -> bool:
         """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
@@ -463,9 +484,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             model = ScriptedModelPort(script, registry)
         else:
             # Sandbox (Spec 024) chỉ truyền khi bật, để port không có sandbox giữ đúng chữ ký cũ.
+            # Tóm tắt suy nghĩ (Spec 025) chỉ truyền khi bật, như sandbox.
             model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
                 request_timeout_seconds=snapshot.model_timeout_seconds,
-                **({"sandbox": sandbox} if sandbox is not None else {}))
+                **({"sandbox": sandbox} if sandbox is not None else {}),
+                **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}))
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
@@ -497,7 +520,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 knowledge=knowledge, retrieval_approvals=knowledge,
                 tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
-                answer_stream=answer_stream)
+                answer_stream=answer_stream, activity=activity)
 
         debate_ceiling = debate_max_rounds()
 
@@ -510,7 +533,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
-            investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates) for agent_id in agents}
+            investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
+            activity=activity) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.

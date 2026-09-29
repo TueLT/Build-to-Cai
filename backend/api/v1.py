@@ -37,6 +37,7 @@ from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
 from task_services.sandbox import SandboxServices
+from task_services.run_activity import RunActivityServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -69,6 +70,7 @@ from api.schemas.views import (
     DebateView,
     ConversationView,
     SandboxExecutionsView,
+    RunActivityView,
     DecisionReceipt,
     EffectView,
     MemberPage,
@@ -324,6 +326,17 @@ def list_run_sandbox_executions(run_id: OpaqueId, caller: Caller, services: Serv
     `sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.
     """
     return SandboxExecutionsView.model_validate(SandboxServices(services).list_for_run(caller, run_id))
+
+
+@router.get("/runs/{run_id}/activity", response_model=RunActivityView, responses=_READ_ERRORS, tags=["runs"])
+def get_run_activity(run_id: OpaqueId, caller: Caller, services: Services) -> RunActivityView:
+    """Dòng hoạt động của run và mọi run con (Spec 025): bước model (kèm tóm tắt suy nghĩ đã lưu), lời gọi tool (args
+    rút gọn, không có kết quả), lần chạy code (dòng đầu), việc giao cho agent con.
+
+    Quyền đọc như `GET /runs/{run_id}` (Q1/Q2: mọi người đọc được run thấy tóm tắt suy nghĩ và args rút gọn). Web dựng
+    lại dòng hoạt động từ đây khi tải lại trang/mất kết nối; event SSE chỉ báo có thay đổi.
+    """
+    return RunActivityView.model_validate(RunActivityServices(services).list_for_run(caller, run_id))
 
 
 @router.get("/tasks", response_model=TaskPage, responses=_READ_ERRORS, tags=["tasks"])
