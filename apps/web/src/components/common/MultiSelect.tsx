@@ -1,4 +1,4 @@
-import React, { useId, useCallback } from 'react';
+import React, { useId, useCallback, useLayoutEffect, useState } from 'react';
 import { ChevronDown } from 'lucide';
 import { MorphIcon } from './MorphIcon';
 import { usePopoverList } from './usePopoverList';
@@ -20,7 +20,10 @@ export interface MultiSelectProps<T = string> {
   disabled?: boolean;
   size?: 'sm' | 'md' | 'lg';
   align?: 'left' | 'right';
-  placement?: 'top' | 'bottom';
+  /** `auto`: mở lên trên khi phía dưới trigger không đủ chỗ cho menu (ví dụ ô gần đáy màn hình). */
+  placement?: 'top' | 'bottom' | 'auto';
+  /** false: trigger luôn hiện placeholder — dùng khi mục đã chọn hiển thị ở chỗ khác (chip). */
+  showSelectedInTrigger?: boolean;
   width?: 'auto' | 'full' | string;
   className?: string;
   menuClassName?: string;
@@ -41,6 +44,7 @@ export function MultiSelect<T extends string = string>({
   size = 'md',
   align = 'left',
   placement = 'bottom',
+  showSelectedInTrigger = true,
   width = 'auto',
   className = '',
   menuClassName = '',
@@ -80,6 +84,17 @@ export function MultiSelect<T extends string = string>({
     onActivate: toggleOption,
   });
 
+  // Chiều cao menu (max-h-60) + dư cho thanh nút dính đáy vùng cuộn có thể che phần dưới khung nhìn.
+  const [openUp, setOpenUp] = useState(placement === 'top');
+  useLayoutEffect(() => {
+    if (placement !== 'auto') { setOpenUp(placement === 'top'); return; }
+    if (!isOpen || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom;
+    setOpenUp(below < 340 && rect.top > below);
+  }, [isOpen, placement, triggerRef]);
+  const placementClass = openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5';
+
   const sizeClasses = {
     sm: 'h-7 px-2 text-xs gap-1.5',
     md: 'h-8 px-2.5 text-xs gap-2',
@@ -88,8 +103,9 @@ export function MultiSelect<T extends string = string>({
 
   const widthStyle = width === 'full' ? 'w-full' : width === 'auto' ? 'w-auto' : width;
 
+  const showPlaceholder = selectedOptions.length === 0 || !showSelectedInTrigger;
   const triggerLabel =
-    selectedOptions.length === 0
+    showPlaceholder
       ? placeholder
       : selectedOptions.length <= 2
       ? selectedOptions.map((opt) => opt.label).reduce<React.ReactNode[]>(
@@ -118,7 +134,7 @@ export function MultiSelect<T extends string = string>({
           width === 'full' ? 'w-full' : ''
         }`}
       >
-        <span className={`truncate font-medium text-left ${selectedOptions.length === 0 ? 'text-[var(--muted-foreground)]' : ''}`}>
+        <span className={`truncate font-medium text-left ${showPlaceholder ? 'text-[var(--muted-foreground)]' : ''}`}>
           {triggerLabel}
         </span>
         <div className="flex items-center gap-1.5 ml-2 flex-none">
@@ -132,9 +148,7 @@ export function MultiSelect<T extends string = string>({
 
       {isOpen && options.length === 0 && emptyLabel !== undefined && (
         <div
-          className={`absolute z-50 min-w-[220px] rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-3 shadow-lg animate-fadeIn text-xs text-[var(--muted-foreground)] ${
-            placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-          } ${align === 'right' ? 'right-0' : 'left-0'} ${width === 'full' ? 'w-full' : ''}`}
+          className={`absolute z-50 min-w-[220px] rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-3 shadow-lg animate-fadeIn text-xs text-[var(--muted-foreground)] ${placementClass} ${align === 'right' ? 'right-0' : 'left-0'} ${width === 'full' ? 'w-full' : ''}`}
         >
           {emptyLabel}
         </div>
@@ -148,9 +162,7 @@ export function MultiSelect<T extends string = string>({
           aria-multiselectable="true"
           aria-labelledby={dropdownId}
           tabIndex={-1}
-          className={`absolute z-50 min-w-[220px] max-h-60 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg backdrop-blur-sm animate-fadeIn ${
-            placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-          } ${align === 'right' ? 'right-0' : 'left-0'} ${width === 'full' ? 'w-full' : ''} ${menuClassName}`}
+          className={`absolute z-50 min-w-[220px] max-h-60 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg backdrop-blur-sm animate-fadeIn ${placementClass} ${align === 'right' ? 'right-0' : 'left-0'} ${width === 'full' ? 'w-full' : ''} ${menuClassName}`}
         >
           {options.map((option, idx) => {
             const isSelected = values.includes(option.value);

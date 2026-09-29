@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentsView } from './AgentsView';
 import { MANAGER } from '../../test/fixtures';
@@ -31,10 +31,12 @@ describe('AgentsView', () => {
     const onSaved = vi.fn();
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={onSaved} />);
 
-    const skill = await screen.findByRole('checkbox', { name: /Rà soát tồn kho/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Skill' }, { timeout: 3000 }));
+    const skill = screen.getByRole('option', { name: /Rà soát tồn kho/ });
     expect(screen.getByText('Dùng khi cần rà soát tồn kho theo kho')).toBeInTheDocument();
-    expect(skill).not.toBeChecked();
+    expect(skill).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(skill);
+    expect(within(screen.getByRole('list', { name: 'Skill đã chọn' })).getByText('Rà soát tồn kho')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
@@ -58,10 +60,18 @@ describe('AgentsView', () => {
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
-    const tool = await screen.findByRole('checkbox', { name: /ticket_lookup/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tools' }, { timeout: 3000 }));
+    const tool = screen.getByRole('option', { name: /ticket_lookup/ });
     expect(screen.getByText('Mức rủi ro RX · MCP — Tra ticket bàn dịch vụ')).toBeInTheDocument();
     expect(screen.getByText('Mức rủi ro R — Đọc số liệu kho')).toBeInTheDocument();
     fireEvent.click(tool);
+    fireEvent.click(screen.getByRole('option', { name: /read_metrics/ }));
+    // Chip hiện risk tier; bỏ chip thì bỏ luôn tool khỏi cấu hình.
+    const chips = screen.getByRole('list', { name: 'Tools đã chọn' });
+    expect(within(chips).getByText('ticket_lookup · RX').closest('li')).toHaveClass('amber');
+    expect(within(chips).getByText('read_metrics · R').closest('li')).toHaveClass('blue');
+    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ read_metrics · R' }));
+    expect(within(chips).queryByText('read_metrics · R')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
     const [save] = stub.callsTo('/configuration-revisions');
@@ -107,13 +117,15 @@ describe('AgentsView', () => {
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={onSaved} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tạo agent' }));
     const form = screen.getByRole('form', { name: 'Tạo agent mới' });
-    expect(screen.queryByRole('checkbox', { name: /ticket_lookup/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/ID agent/), { target: { value: 'kho-moi' } });
     fireEvent.change(screen.getByLabelText('Tên agent'), { target: { value: 'Kho mới' } });
     fireEvent.change(screen.getByLabelText('Chuyên môn'), { target: { value: 'Tra cứu' } });
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /read_metrics/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Đọc quy định/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    expect(screen.queryByRole('option', { name: /ticket_lookup/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /read_metrics/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Giao việc cho' }));
+    fireEvent.click(screen.getByRole('option', { name: /Đọc quy định/ }));
     fireEvent.submit(form);
     expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo agent kho-moi (Template v5).');
     const [created] = stub.calls.filter(call => call.method === 'POST');

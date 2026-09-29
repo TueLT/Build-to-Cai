@@ -17,6 +17,7 @@ import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { TabPanel } from '../common/TabPanel';
 import { RUN_STATUS_TONE, STATUS_TONE_BADGE_CLASS } from './apiLabels';
 import { RefName } from './identityDisplay';
 
@@ -574,12 +575,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
           </button>
         ))}
       </div>
-      {tab === 'overview' && <OverviewTab devUser={devUser} />}
-      {tab === 'runs' && <RunsTab devUser={devUser} />}
-      {tab === 'approvals' && <ApprovalsTab devUser={devUser} />}
-      {tab === 'connectors' && <ConnectorsTab devUser={devUser} />}
-      {tab === 'audit' && <AuditTab devUser={devUser} />}
-      {tab === 'template' && <TemplateTab devUser={devUser} />}
+      <TabPanel active={tab === 'overview'}><OverviewTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'runs'}><RunsTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'approvals'}><ApprovalsTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'template'}><TemplateTab devUser={devUser} /></TabPanel>
     </section>
   );
 };
