@@ -20,6 +20,7 @@ from sqlalchemy import Engine, func, or_, select, update
 
 from domain.canonical import proposal_content_digest
 from domain.sources import source_resource_id
+from persistence.sandbox import has_executions
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import ApprovalRequirement, Authorization, Decision
@@ -503,6 +504,7 @@ class PlatformServices:
                 (bundle or {}).get("agents", []) if a["agent_id"] == run["agent_id"]), None)
             run["has_debate"] = conn.execute(select(run_debates.c.run_id).where(
                 run_debates.c.org_id == context.org_id, run_debates.c.run_id == run_id)).first() is not None
+            run["has_sandbox"] = has_executions(conn, context.org_id, run_id)
         return run
 
     def reply_to_run(

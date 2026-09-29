@@ -22,7 +22,8 @@ class SourceRef(_Model):
     connection_ref: str
     # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
     # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
-    provider: Literal["sharepoint", "google", "fixture", "mcp"]
+    # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -301,6 +302,9 @@ class ToolRequestOutcome(_Model):
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence"})
+# Tool built-in sandbox chạy code (Spec 024): model gọi qua tool hosted của provider trong chính lượt model,
+# không qua outcome nào; mỗi lần chạy thành một `ToolCallResult` với `tool_id` này.
+SANDBOX_TOOL_ID = "code_sandbox"
 
 
 class ToolCallOutcome(_Model):
@@ -318,6 +322,8 @@ class ToolCallOutcome(_Model):
     def _connector_tool(self) -> "ToolCallOutcome":
         if self.tool_id in BUILTIN_TOOL_IDS:
             raise ValueError(f"{self.tool_id} là tool built-in, dùng outcome tool_request")
+        if self.tool_id == SANDBOX_TOOL_ID:
+            raise ValueError(f"{SANDBOX_TOOL_ID} chạy code ngay trong lượt model (code interpreter), không qua tool_call")
         return self
 
 

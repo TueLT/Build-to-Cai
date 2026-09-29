@@ -46,14 +46,16 @@ def call(tool, args):
 # --- Fake qua MCP ---
 
 
-def test_three_read_only_tools_and_three_write_tools(google_fake_server):
+READ_TOOLS = {"drive_search", "drive_read", "sheets_read", "sheets_export"}
+
+
+def test_four_read_only_tools_and_three_write_tools(google_fake_server):
     tools = {tool.name: tool for tool in list_tools(target(), SETTINGS)}
-    assert set(tools) == {"drive_search", "drive_read", "sheets_read",
-                          "sheets_append_values", "sheets_update_values", "drive_create_file"}
+    assert set(tools) == READ_TOOLS | {"sheets_append_values", "sheets_update_values", "drive_create_file"}
     for name, tool in tools.items():
         annotations = tool_annotations(tool)
         # Tool ghi (Spec 023): readOnlyHint false; chỉ ghi đè ô khai destructiveHint.
-        assert annotations["readOnlyHint"] is (name in {"drive_search", "drive_read", "sheets_read"})
+        assert annotations["readOnlyHint"] is (name in READ_TOOLS)
         assert annotations["destructiveHint"] is (name == "sheets_update_values")
         # inputSchema nằm trong tập con cAI nhận được (không default, không lồng).
         assert tool.input_schema["type"] == "object" and "default" not in json.dumps(tool.input_schema)
@@ -106,6 +108,38 @@ def test_sheets_read_range_with_source_id(google_fake_server):
     assert body["truncated"] is False
     error, not_sheet = call("sheets_read", {"spreadsheet_id": "fake-doc-quy-trinh-may-in", "range": "A1:B2"})
     assert error and not_sheet["error"]["code"] == "unsupported_file_type"
+
+
+def _csv_rows(text):
+    import csv
+    import io
+
+    return list(csv.reader(io.StringIO(text)))
+
+
+def test_sheets_export_returns_full_csv_without_cell_cap(google_fake_server):
+    """Spec 024 §2: CSV đầy đủ của một sheet (không cắt 500 ô như sheets_read) để lưu thành file của run."""
+    result = call_tool(target(), SETTINGS, "sheets_export", {"spreadsheet_id": "fake-sheet-lon", "sheet": ""})
+    text, _ = result_text(result)
+    assert not result.is_error
+    rows = _csv_rows(text)
+    assert sum(len(row) for row in rows) > server.MAX_CELLS  # sheets_read bị cắt ở MAX_CELLS; export thì không
+    _, capped = call("sheets_read", {"spreadsheet_id": "fake-sheet-lon", "range": "Dữ liệu"})
+    assert rows[: len(capped["values"]) - 1] == [[str(cell) for cell in row] for row in capped["values"][:-1]]
+    # Tên sheet cụ thể; sheet không có hoặc file không phải Sheets → lỗi có cấu trúc.
+    named = call_tool(target(), SETTINGS, "sheets_export", {"spreadsheet_id": "fake-sheet-ticket-tuan", "sheet": "Tuần 38"})
+    named_rows = _csv_rows(result_text(named)[0])
+    assert named_rows[0][:3] == ["ma_ticket", "tieu_de", "so_lan_lap"] and named_rows[1][0] == "TCK-1001"
+    error, missing = call("sheets_export", {"spreadsheet_id": "fake-sheet-ticket-tuan", "sheet": "Không có"})
+    assert error and missing["error"]["code"] == "invalid_argument"
+    error, not_sheet = call("sheets_export", {"spreadsheet_id": "fake-doc-quy-trinh-may-in", "sheet": ""})
+    assert error and not_sheet["error"]["code"] == "unsupported_file_type"
+
+
+def test_sheets_export_has_its_own_size_cap(google_fake_server, monkeypatch):
+    monkeypatch.setattr(server, "MAX_EXPORT_BYTES", 50)
+    error, body = call("sheets_export", {"spreadsheet_id": "fake-sheet-lon", "sheet": ""})
+    assert error and body["error"]["code"] == "export_too_large"
 
 
 def test_arguments_outside_schema_are_rejected_by_server(google_fake_server):

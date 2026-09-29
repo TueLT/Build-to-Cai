@@ -71,7 +71,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 #    `org:<org_id>` nhận `connector.manage`.
 # 9: effect `kind: tool` → `tool.execute` + `source.read` trên tool ghi của effect (Spec 022); effect tool không
 #    sinh `task.create`/`notification.create`.
-DERIVATION_VERSION = 9
+# 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
+DERIVATION_VERSION = 10
 
 
 @dataclass(frozen=True)
@@ -154,12 +155,15 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
     """Quyền dùng tool mà binding của chính agent cần (không gồm corpus, không gồm delegate).
 
     `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
-    `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `effects` (effect của Template): tool ghi
+    `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `code_sandbox` (Spec 024) → `source.read` trên
+    `code_sandbox` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `effects` (effect của Template): tool ghi
     của effect `kind: tool` agent khai cũng cần `tool.execute` + `source.read` (Spec 022).
     """
     uses: set[tuple[Action, str]] = set()
     if "read_metrics" in agent.tools:
         uses.add((Action.SOURCE_READ, "read_metrics"))
+    if "code_sandbox" in agent.tools:
+        uses.add((Action.SOURCE_READ, "code_sandbox"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))

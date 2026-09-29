@@ -6,13 +6,21 @@ kiểm trên đúng ID đó. Kết quả tool connector (MCP) là nguồn theo *
 kết quả vẫn kiểm trên nguồn của tool (`source.read` trên `<tool_id>`, grant `tool:<tool_id>`), nên mọi
 chỗ kiểm `source.read` quy đổi ID bằng `source_resource_id` trước khi authorize.
 
-Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:` không trùng nguồn khác.
+Lần chạy code trong sandbox (Spec 024 §4) cũng là nguồn theo từng lần gọi: `source_id = sandbox:<call_id>`
+(`call_id` do provider cấp). Quyền đọc kiểm trên tool built-in `code_sandbox` (`source.read` trên `code_sandbox`, sinh
+từ binding như tool khác); đầu vào của lần chạy (file của run) được kiểm thêm ở Context Builder.
+
+Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:` không trùng nguồn khác.
 """
 
 import re
 
 MCP_SOURCE_PREFIX = "mcp:"
 _MCP_SOURCE = re.compile(r"^mcp:([a-z][a-z0-9_]{0,62}):([0-9a-f]{32})$")
+SANDBOX_SOURCE_PREFIX = "sandbox:"
+SANDBOX_TOOL_ID = "code_sandbox"
+# `call_id` của provider (OpenAI: `ci_...`); giới hạn ký tự để ID dùng được trong path URL.
+_SANDBOX_SOURCE = re.compile(r"^sandbox:([A-Za-z0-9_-]{1,128})$")
 
 
 def mcp_source_id(tool_id: str, call_id: str) -> str:
@@ -25,7 +33,35 @@ def parse_mcp_source_id(source_id: str) -> tuple[str, str] | None:
     return (match.group(1), match.group(2)) if match else None
 
 
+def sandbox_source_id(call_id: str) -> str:
+    return f"{SANDBOX_SOURCE_PREFIX}{call_id}"
+
+
+def parse_sandbox_source_id(source_id: str) -> str | None:
+    """`call_id` của nguồn sandbox; None nếu không phải ID nguồn sandbox hợp lệ."""
+    match = _SANDBOX_SOURCE.match(source_id)
+    return match.group(1) if match else None
+
+
+SANDBOX_LOCATOR_PREFIX = "sandbox://"
+_INPUTS_MARK = "?inputs="
+
+
+def sandbox_locator(call_id: str, inputs: list[str]) -> str:
+    """Locator của lần chạy code: `sandbox://<call_id>?inputs=<source_id>,<source_id>` (nguồn tạo ra file đầu vào)."""
+    return f"{SANDBOX_LOCATOR_PREFIX}{call_id}{_INPUTS_MARK}{','.join(inputs)}"
+
+
+def sandbox_locator_inputs(locator: object) -> list[str]:
+    """Nguồn đầu vào ghi trong locator của lần chạy code; locator khác dạng → rỗng."""
+    if not isinstance(locator, str) or not locator.startswith(SANDBOX_LOCATOR_PREFIX) or _INPUTS_MARK not in locator:
+        return []
+    return [item for item in locator.split(_INPUTS_MARK, 1)[1].split(",") if item]
+
+
 def source_resource_id(source_id: str) -> str:
-    """Resource của `source.read` cho một source_id; ID dạng `mcp:` sai hình dạng giữ nguyên (fail closed)."""
+    """Resource của `source.read` cho một source_id; ID dạng `mcp:`/`sandbox:` sai hình dạng giữ nguyên (fail closed)."""
     parsed = parse_mcp_source_id(source_id)
-    return parsed[0] if parsed else source_id
+    if parsed:
+        return parsed[0]
+    return SANDBOX_TOOL_ID if parse_sandbox_source_id(source_id) else source_id

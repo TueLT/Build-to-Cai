@@ -10,21 +10,25 @@ from agents.tool_catalog import (
     BUILTIN_TOOL_DEFINITIONS, ToolActionRequirement, ToolDefinition, ToolRiskTier, connector_tool_definition,
 )
 from governance.auth.actions import Action, ResourceType
-from harness.runtime.types import BUILTIN_TOOL_IDS, KnowledgeQuery, MetricQuery, ToolCallOutcome, ToolRequestOutcome
+from harness.runtime.types import (
+    BUILTIN_TOOL_IDS, SANDBOX_TOOL_ID, KnowledgeQuery, MetricQuery, ToolCallOutcome, ToolRequestOutcome,
+)
 from template.model import AgentMember, ToolId
 from template.policy import agent_read_resources
 
 
 def test_builtin_definitions_are_source_of_tool_ids():
-    assert TOOL_IDS == ("read_metrics", "retrieve_evidence")
+    # `code_sandbox` (Spec 024) là built-in không qua outcome: provider chạy code ngay trong lượt model.
+    assert TOOL_IDS == ("code_sandbox", "read_metrics", "retrieve_evidence")
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
 
 
 def test_tool_ids_match_template_and_runtime_contract():
     # tool_request chỉ nhận built-in; Template nhận thêm tool connector (Spec 012), tool_call thì ngược lại.
-    assert get_args(ToolRequestOutcome.model_fields["tool"].annotation) == TOOL_IDS
-    assert BUILTIN_TOOL_IDS == frozenset(TOOL_IDS)
+    request_tools = tuple(tool_id for tool_id in TOOL_IDS if tool_id != SANDBOX_TOOL_ID)
+    assert get_args(ToolRequestOutcome.model_fields["tool"].annotation) == request_tools
+    assert BUILTIN_TOOL_IDS == frozenset(request_tools)
     for tool_id in (*TOOL_IDS, "ticket_lookup"):
         assert TypeAdapter(ToolId).validate_python(tool_id) == tool_id
     for bad in ("Ticket", "ticket-lookup", "1tool", ""):

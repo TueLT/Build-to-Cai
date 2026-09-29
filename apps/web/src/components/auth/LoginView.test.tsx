@@ -8,7 +8,7 @@ describe('LoginView', () => {
     render(<LoginView onSuccess={vi.fn()} />);
     const select = screen.getByRole('combobox', { name: 'Chọn người mẫu để test' });
     const groups = within(select).getAllByRole('group');
-    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-green-sm']);
+    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-green-sm']);
     const values = within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
     expect(values).toContain('user-sample-no-role');
     expect(values).toContain('user-b-no-role');
