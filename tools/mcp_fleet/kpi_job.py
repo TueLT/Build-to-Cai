@@ -8,12 +8,17 @@ CHUA_RO). `ty_le_dap_ung_nhu_cau` lấy từ `summary_cung_cau_ngay` của cùng
 Mặc định chỉ KIỂM (`--check`): tính lại tại các mốc đã có trong `kpi_snapshot` và in chênh lệch, không ghi gì. `--write`
 ghi `00_shared/kpi_snapshot.csv` mới vào thư mục dữ liệu đồng bộ (từ chối ghi vào bản seed đóng băng).
 
+Job luôn đọc thư mục local (bản đồng bộ, hoặc seed), kể cả khi server chạy nguồn `drive` (`CAI_FLEET_DATA_SOURCE`):
+ở chế độ đó server đọc `kpi_snapshot` từ sheet trên Drive, nên kiểm với bản Drive hiện tại bằng `npm run fleet:sync`
+rồi `npm run fleet:kpi`; `--write` chỉ ghi file local, muốn server thấy thì cập nhật sheet `kpi_snapshot` trên Drive.
+
 Chạy: `npm run fleet:kpi [-- --write] [--at 2026-12-28T06:00 ...] [--data-dir <dir>]`.
 """
 
 import argparse
 import csv
 import io
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -113,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--write", action="store_true", help="ghi 00_shared/kpi_snapshot.csv mới vào thư mục dữ liệu")
     args = parser.parse_args(argv)
     root, source, notes = resolve_data_dir(args.data_dir)
+    if os.environ.get("CAI_FLEET_DATA_SOURCE", "").strip().lower() == "drive":
+        notes.append("CAI_FLEET_DATA_SOURCE=drive: job đọc thư mục local, không đọc Drive (chạy npm run fleet:sync trước "
+                     "để kiểm bản Drive hiện tại); --write không đổi dữ liệu server drive đang đọc")
     for note in notes:
         print(f"[fleet-kpi] {note}", file=sys.stderr)
     try:

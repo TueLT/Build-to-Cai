@@ -2,6 +2,8 @@
 
 - Thư mục dữ liệu: `CAI_FLEET_DATA_DIR` (tương đối tính từ gốc repo), mặc định `.local/fleet_data`. Thiếu thư mục hoặc
   thiếu file bắt buộc → dùng bản seed đóng băng `tools/mcp_fleet/fixtures/seed` (ghi rõ nguồn đã dùng).
+- Chế độ `drive` (đọc thẳng Drive, `drive_source.py`) dựng `Dataset` từ cùng nội dung file bằng `dataset_from_files`:
+  cùng cách parse, cùng cách tính `version` (cùng nội dung → cùng version với bản đồng bộ).
 - Thời gian trong dữ liệu là ISO 8601 không kèm múi giờ, mặc định giờ Việt Nam (UTC+7): đọc thành `datetime` naive,
   xuất ra kèm `+07:00`.
 - Số: nhận cả dấu phẩy thập phân (`1,25`) do locale Sheets; ô không đọc được ghi vào `issues` (không đoán).
@@ -176,12 +178,18 @@ def unescape_markdown(text: str) -> str:
 
 @dataclass
 class Dataset:
-    root: Path
-    source: str  # "sync" | "fixture"
+    """Một bộ dữ liệu cố định: tool tính trên đúng một Dataset suốt lượt gọi, không đổi sau khi tạo.
+
+    `fetched_at` (chế độ drive): lần cuối đọc Drive thành công. `stale_note`: lần làm mới gần nhất lỗi, đang dùng bản
+    cũ → contract thêm `limitations` và `quality_flag` ≥ `stale`."""
+    root: Path | str
+    source: str  # "sync" | "fixture" | "drive"
     version: str
     tables: dict[str, list[dict[str, str]]]
     docs: dict[str, str]
     notes: list[str] = field(default_factory=list)
+    fetched_at: str | None = None
+    stale_note: str | None = None
     _cache: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def rows(self, name: str) -> list[dict[str, str]]:
@@ -218,11 +226,10 @@ def resolve_data_dir(explicit: str | Path | None = None) -> tuple[Path, str, lis
     return FIXTURE_DIR, "fixture", notes
 
 
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    text = path.read_text(encoding="utf-8-sig")
-    reader = csv.DictReader(io.StringIO(text))
+def _parse_csv(rel: str, raw: bytes) -> list[dict[str, str]]:
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
     if reader.fieldnames is None:
-        raise DataError(f"{path.name}: file rỗng")
+        raise DataError(f"{rel}: file rỗng")
     return [{(key or "").strip(): (value or "").strip() for key, value in row.items() if key is not None}
             for row in reader if any((value or "").strip() for value in row.values() if isinstance(value, str))]
 
@@ -239,18 +246,29 @@ def load_dataset(root: Path, source: str, notes: list[str] | None = None) -> Dat
     missing = _missing(root)
     if missing:
         raise DataError(f"thiếu file dữ liệu: {', '.join(missing)}")
+    return dataset_from_files({rel: (root / rel).read_bytes() for rel in REQUIRED}, root, source, notes)
+
+
+def dataset_from_files(files: dict[str, bytes], root: Path | str, source: str, notes: list[str] | None = None,
+                       fetched_at: str | None = None) -> Dataset:
+    """Dataset từ nội dung file theo đường dẫn tương đối (layout đồng bộ). Thiếu file / file không đọc được →
+    DataError. `version` = hash nội dung các file bắt buộc: cùng nội dung → cùng version ở mọi nguồn."""
+    missing = [rel for rel in REQUIRED if rel not in files]
+    if missing:
+        raise DataError(f"thiếu {len(missing)} file dữ liệu: {', '.join(missing[:3])}" + (" …" if len(missing) > 3 else ""))
     digest = hashlib.sha256()
     tables, docs = {}, {}
-    for name, rel in sorted(TABLES.items()):
-        raw = (root / rel).read_bytes()
-        digest.update(rel.encode() + b"\0" + raw)
-        tables[name] = _read_csv(root / rel)
-    for name, rel in sorted(DOCS.items()):
-        raw = (root / rel).read_bytes()
-        digest.update(rel.encode() + b"\0" + raw)
-        docs[name] = unescape_markdown(raw.decode("utf-8-sig"))
+    try:
+        for name, rel in sorted(TABLES.items()):
+            digest.update(rel.encode() + b"\0" + files[rel])
+            tables[name] = _parse_csv(rel, files[rel])
+        for name, rel in sorted(DOCS.items()):
+            digest.update(rel.encode() + b"\0" + files[rel])
+            docs[name] = unescape_markdown(files[rel].decode("utf-8-sig"))
+    except (UnicodeDecodeError, csv.Error) as error:
+        raise DataError(f"không đọc được file dữ liệu: {error}") from None
     return Dataset(root=root, source=source, version=digest.hexdigest()[:12], tables=tables, docs=docs,
-                   notes=list(notes or []))
+                   notes=list(notes or []), fetched_at=fetched_at)
 
 
 class DatasetProvider:
