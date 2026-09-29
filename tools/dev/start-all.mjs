@@ -54,13 +54,14 @@ if (!process.argv.includes('--no-google') && !withGoogle) {
     + 'trang Kết nối sẽ báo Google không truy cập được.');
 }
 
-// Server fleet: token chia sẻ từ shell hoặc `.env` của cAI; biến khác của server (CAI_FLEET_DATA_DIR, CAI_FLEET_CALL_LOG)
-// lấy từ shell, không có thì lấy từ `.env` của cAI (không phải secret).
+// Server fleet: token chia sẻ từ shell hoặc `.env` của cAI; biến khác của server (nguồn dữ liệu, thư mục, cache Drive,
+// nhật ký gọi tool) lấy từ shell, không có thì lấy từ `.env` của cAI (không phải secret).
 const caiEnv = readEnvFile(resolve(repoRoot, '.env'));
 const fleetVar = (name) => (process.env[name] ?? '').trim() || (caiEnv[name] ?? '').trim();
 const fleetToken = fleetVar('CAI_FLEET_MCP_SHARED_TOKEN');
 const withFleet = !process.argv.includes('--no-fleet') && fleetToken !== '';
-const fleetEnv = Object.fromEntries(['CAI_FLEET_MCP_SHARED_TOKEN', 'CAI_FLEET_DATA_DIR', 'CAI_FLEET_CALL_LOG']
+const fleetEnv = Object.fromEntries(['CAI_FLEET_MCP_SHARED_TOKEN', 'CAI_FLEET_DATA_SOURCE', 'CAI_FLEET_DATA_DIR',
+  'CAI_FLEET_DRIVE_FOLDER_ID', 'CAI_FLEET_DRIVE_CACHE_SECONDS', 'CAI_FLEET_CALL_LOG']
   .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
 
 const COLORS = { mcp: 35, google: 34, fleet: 95, api: 36, worker: 33, web: 32 };

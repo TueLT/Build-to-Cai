@@ -17,6 +17,7 @@ trò, dữ liệu sở hữu, tool trả gì, ranh giới cô lập và cách b�
 | --- | --- |
 | MCP server fleet (9 tool, chỉ đọc, tất định) | `tools/mcp_fleet/server.py` + `fleet_data.py`, `fleet_rules.py`, `fleet_tools.py`, `fleet_scenario.py`, `fleet_contracts.py` |
 | Đồng bộ dữ liệu Drive → local | `tools/mcp_fleet/sync.py` (`npm run fleet:sync`) → `.local/fleet_data/` (gitignored) |
+| Đọc thẳng Drive (nguồn `drive`, cache ngắn) | `tools/mcp_fleet/drive_source.py` (dùng chung code duyệt/tải của `sync.py`), xem §8.1 |
 | Bản seed đóng băng cho test | `tools/mcp_fleet/fixtures/seed/` (CSV/MD, cùng layout với bản đồng bộ) |
 | Job tính KPI | `tools/mcp_fleet/kpi_job.py` (`npm run fleet:kpi`, mặc định chỉ kiểm) |
 | Công cụ quan sát | `tools/mcp_fleet/observe.py` (`npm run fleet:observe`) → `.local/observations/` (gitignored) |
@@ -109,7 +110,7 @@ Job KPI tái tạo đúng 48/48 giá trị `kpi_snapshot` của seed (so với d
 
 | ID | Mặc định trong Template/tool | Sửa ở đâu |
 | --- | --- | --- |
-| D03 ngưỡng/cooldown | Theo `noti_bot/quy_tac_canh_bao` (Drive) nguyên trạng | Sheet trên Drive → `npm run fleet:sync` |
+| D03 ngưỡng/cooldown | Theo `noti_bot/quy_tac_canh_bao` (Drive) nguyên trạng | Sheet trên Drive → `npm run fleet:sync` (nguồn `drive`: tự thấy sau một chu kỳ cache) |
 | D04 tham số mô phỏng | Tối thiểu theo `ke_hoach_phan_bo`; km/ngày 250/45; `chuyen_per_xe_gio` chưa dùng | Sheet/Doc trên Drive; công thức ở `fleet_scenario.py` |
 | D06 trọng số, ràng buộc cứng | Theo `sim_tieu_chi_danh_gia` nguyên trạng | Sheet trên Drive |
 | D07 role | `quan-ly-doi-xe`: hỏi A01, xem bằng chứng, duyệt yêu cầu của mình, giám sát agent, nhận cảnh báo; `giam-doc-van-hanh`: xem cấu hình mọi agent, tự hỏi A01–A04 và duyệt yêu cầu của mình, không cấu hình, không chạy A05; `org-admin`: toàn quyền như Template mẫu. Platform chỉ cho **người khởi tạo** duyệt | `roles.yaml` |
@@ -163,6 +164,40 @@ Server tự dùng bản seed đóng băng nếu chưa đồng bộ dữ liệu. 
 `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people.yaml --force-new-version`
 (export trước nếu đã sửa agent qua UI).
 
+### 8.1. Nguồn dữ liệu của server: `sync` | `seed` | `drive`
+
+Chọn bằng `CAI_FLEET_DATA_SOURCE` trong `.env` (dev:all chuyển sang server) hoặc `npm run mcp:fleet -- --source drive`.
+
+| Nguồn | Server đọc | Khi nào dùng |
+| --- | --- | --- |
+| `sync` (mặc định) | `.local/fleet_data` (`CAI_FLEET_DATA_DIR`) do `npm run fleet:sync` tải; thiếu thì bản seed đóng băng | Mặc định: không phụ thuộc mạng lúc chạy, dữ liệu chỉ đổi khi chủ động đồng bộ, không đổi hành vi dev/test hiện có |
+| `seed` | Luôn bản seed đóng băng `tools/mcp_fleet/fixtures/seed` | So sánh với số liệu trong README này, tái lập lỗi |
+| `drive` | Thẳng thư mục Drive `CAI_FLEET_DRIVE_FOLDER_ID`, cache `CAI_FLEET_DRIVE_CACHE_SECONDS` giây (mặc định 60; `0` = đọc lại mỗi lượt gọi) | Team AI sửa Sheets tại chỗ và muốn agent thấy ngay, không cần chạy `fleet:sync` |
+
+**Chỉ dùng `drive` cho mock data tổng hợp.** Server đọc qua endpoint export công khai của file chia sẻ bằng link, không
+credential: ai có link đều đọc được. Dữ liệu thật phải chuyển sang nguồn có xác thực (D02) trước.
+
+Cách `drive` hoạt động:
+
+- Duyệt cây thư mục như `fleet:sync` (sửa/thay Sheet tại chỗ là đủ; đổi tên file hay tách nhiều tab thì server coi là thiếu
+  file), chỉ tải các file server cần (27 sheet + 1 doc), song song tối đa 10 request; HTTP 429/5xx thử lại với thời gian chờ
+  tăng dần (theo `Retry-After` nếu có). Parse, xử lý dấu phẩy thập phân và giờ Việt Nam dùng đúng code của nguồn `sync`,
+  nên cùng nội dung → cùng contract và cùng `dataset.version`.
+- **Mỗi lượt gọi tool dùng đúng một bộ dữ liệu.** Mỗi lần làm mới tải TOÀN BỘ file rồi mới thay bộ
+  dữ liệu trong một bước; lượt gọi đang chạy vẫn tính trên bộ cũ. Không bao giờ trộn sheet của hai lần làm mới.
+- `dataset` trong mọi contract: `{"source": "drive", "version": <hash nội dung>, "fetched_at": <lần đọc Drive thành công
+  gần nhất, giờ VN>}`. Cùng input + cùng `version` → cùng output (chỉ `fetched_at` khác).
+- Làm mới lỗi (mất mạng, 429 hết lượt thử, thiếu sheet, export trả trang đăng nhập vì file chưa chia sẻ) → dùng bộ tốt gần
+  nhất, `quality_flag` tối thiểu `stale`, `limitations` mở đầu bằng "dữ liệu Drive chưa làm mới được (<lý do>); dùng bản
+  lúc <fetched_at>"; thử lại sau một chu kỳ cache. Chưa từng đọc được lần nào → tool trả contract `status: FAILED`,
+  `errors[0].code = data_unavailable` (server vẫn chạy, không crash).
+- **Làm mới nền:** server nạp Drive lúc khởi động rồi một thread làm mới mỗi chu kỳ cache (tối thiểu 5 giây). Lượt gọi tool
+  chỉ đọc bộ dữ liệu trong bộ nhớ, không bao giờ chờ Drive (một lượt tải đủ mất khoảng 9–17 giây, sát
+  `CAI_MCP_TIMEOUT_SECONDS`). Dữ liệu trên Drive đổi → agent thấy sau tối đa khoảng một chu kỳ cache + thời gian tải.
+- Job KPI (`npm run fleet:kpi`) luôn đọc thư mục local: ở nguồn `drive`, server lấy `kpi_snapshot` từ sheet trên Drive.
+  Kiểm với bản Drive hiện tại bằng `npm run fleet:sync && npm run fleet:kpi`; `--write` chỉ ghi file local, muốn server
+  thấy thì cập nhật sheet `kpi_snapshot` trên Drive.
+
 Gợi ý câu hỏi quan sát (câu hỏi của quản lý, không kèm đáp án): sau cảnh báo đầu ca sáng 28/12/2026, hỏi vì sao tỷ lệ
 sẵn sàng ở một khu vực/điểm thấp; sau cảnh báo ca đêm, hỏi vì sao tỷ lệ đáp ứng ở một điểm thấp; yêu cầu lập lịch bảo
 dưỡng/đăng kiểm cho các xe đến hạn từ 28/12/2026 tới 03/01/2027 để không ảnh hưởng dịp Tết Dương lịch.
@@ -172,6 +207,8 @@ dưỡng/đăng kiểm cho các xe đến hạn từ 28/12/2026 tới 03/01/2027
 - `backend/tests/unit/test_mcp_fleet.py`: 9 tool trên bản seed (contract, ≤ 8.000 ký tự, tất định, lỗi dữ liệu, tổng 100%,
   từ chối số liệu trong `run_scenario`, job KPI, nạp lại dữ liệu), server qua client MCP của cAI (bearer, chỉ đọc, schema).
 - `backend/tests/unit/test_fleet_sync.py`: đồng bộ với HTTP giả.
+- `backend/tests/unit/test_fleet_drive.py`: nguồn `drive` với Drive giả (HTTP giả, không gọi mạng): contract giống `sync`,
+  cache/làm mới, một bộ dữ liệu mỗi lượt gọi, lỗi làm mới → `stale`, chưa nạp → `FAILED`, 429, chọn nguồn qua env.
 - `backend/tests/unit/test_green_sm_template.py`: validate + discover, cô lập tool/corpus, model, role D07, prompt không cài
   kịch bản.
 - `backend/tests/integration/test_green_sm_flow.py` (PostgreSQL): A01 → A02 + A03 song song → trả lời cite nguồn MCP;
