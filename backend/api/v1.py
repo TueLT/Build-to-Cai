@@ -6,11 +6,14 @@ Nhóm route của platform đã nối persistence + policy; các route còn lạ
 """
 
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 
 from api import mappers, stream
 from api.deps import get_services
@@ -38,6 +41,7 @@ from task_services.members import MemberServices
 from task_services.debates import DebateServices
 from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
+from task_services.files import FileServices, too_large
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -66,6 +70,8 @@ from api.schemas.configuration import (
 from api.schemas.views import (
     AcceptedRequest,
     ApprovalView,
+    ConversationFilePage,
+    ConversationFileView,
     ConversationPage,
     DebateView,
     ConversationView,
@@ -190,6 +196,7 @@ def post_message(
         text=body.text,
         target_agent_id=body.target_agent_id,
         idempotency_key=idempotency_key,
+        attachment_refs=body.attachment_refs,
     )
     return AcceptedRequest(
         request_id=accepted.request_id,
@@ -263,6 +270,124 @@ def cancel_request(
     return mappers.request_view(row)
 
 
+# --- File tải lên hội thoại (Spec 026) ---
+
+# Phần dư cho boundary/header của multipart khi so `Content-Length` với trần byte của file.
+MULTIPART_OVERHEAD_BYTES = 64 * 1024
+_UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 411: _ERROR, 413: _ERROR, 415: _ERROR, 422: _ERROR}
+_UPLOAD_BODY = {"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+    "type": "object", "required": ["file"],
+    "properties": {"file": {"type": "string", "format": "binary",
+                            "description": "CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES."}},
+}}}}}
+
+
+async def _read_limited(upload: UploadFile, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    while True:
+        chunk = await upload.read(1024 * 1024)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > limit:
+            raise too_large(limit)
+        chunks.append(chunk)
+
+
+@router.post(
+    "/conversations/{conversation_id}/files",
+    response_model=ConversationFileView,
+    status_code=status.HTTP_201_CREATED,
+    responses=_UPLOAD_ERRORS,
+    tags=["files"],
+    openapi_extra=_UPLOAD_BODY,
+)
+async def upload_conversation_file(
+    conversation_id: OpaqueId, request: Request, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> ConversationFileView:
+    """Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
+    **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
+    `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
+    `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung)."""
+    files = FileServices(services)
+    ticket = await run_in_threadpool(files.check_upload, caller, conversation_id)
+    length = request.headers.get("content-length", "")
+    if not length.isdigit():
+        raise ApiError(411, "length_required", "Cần header Content-Length khi tải file lên.")
+    if int(length) > ticket.max_bytes + MULTIPART_OVERHEAD_BYTES:
+        raise too_large(ticket.max_bytes)
+    try:
+        form = await request.form(max_files=1, max_fields=4)
+    except Exception:
+        raise ApiError(422, "invalid_multipart", "Body phải là multipart/form-data có đúng một phần `file`.") from None
+    try:
+        upload = form.get("file")
+        if not isinstance(upload, UploadFile):
+            raise ApiError(422, "file_missing", "Thiếu phần `file` trong multipart/form-data.")
+        content = await _read_limited(upload, ticket.max_bytes)
+        row = await run_in_threadpool(files.upload, ticket, filename=upload.filename, content=content,
+                                      idempotency_key=idempotency_key)
+    finally:
+        await form.close()
+    return mappers.conversation_file_view(row)
+
+
+@router.get(
+    "/conversations/{conversation_id}/files",
+    response_model=ConversationFilePage,
+    responses=_READ_ERRORS,
+    tags=["files"],
+)
+def list_conversation_files(conversation_id: OpaqueId, caller: Caller, services: Services) -> ConversationFilePage:
+    """File chưa xóa của hội thoại (để đính kèm lại); quyền như đọc hội thoại."""
+    rows = FileServices(services).list_files(caller, conversation_id)
+    return ConversationFilePage(items=[mappers.conversation_file_view(row) for row in rows])
+
+
+def _content_disposition(kind: str, name: str) -> str:
+    ascii_name = "".join(char if 32 <= ord(char) < 127 and char not in '"\\' else "_" for char in name) or "file"
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+@router.get(
+    "/files/{file_id}/content",
+    response_class=Response,
+    responses={200: {"description": "Nội dung file (Content-Type = mime của file).",
+                     "content": {"application/octet-stream": {}}}, **_READ_ERRORS, 410: _ERROR},
+    tags=["files"],
+)
+def download_file(
+    file_id: OpaqueId,
+    caller: Caller,
+    services: Services,
+    disposition: Annotated[Literal["attachment", "inline"], Query()] = "attachment",
+) -> Response:
+    """Tải file về (`Content-Disposition: attachment`); ảnh được phép `inline` để hiện thumbnail, loại khác luôn là
+    attachment. Quyền như đọc hội thoại; file đã xóa → 410 `file_deleted`."""
+    row, content = FileServices(services).content(caller, file_id)
+    kind = "inline" if disposition == "inline" and row["kind"] == "image" else "attachment"
+    return Response(content=content, media_type=row["mime_type"], headers={
+        "Content-Disposition": _content_disposition(kind, row["name"]),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
+
+
+@router.delete(
+    "/files/{file_id}",
+    response_model=ConversationFileView,
+    responses=_MUTATION_ERRORS,
+    tags=["files"],
+)
+def delete_file(file_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
+                services: Services) -> ConversationFileView:
+    """Xóa mềm (người tải lên hoặc quản trị org có `admin.view`); gọi lại trả trạng thái hiện tại. Tin nhắn cũ hiện "file
+    đã xóa", tải về trả 410, agent không còn thấy file. Audit `file.deleted`."""
+    return mappers.conversation_file_view(FileServices(services).delete(caller, file_id))
+
+
 # --- Runs / tasks ---
 
 
@@ -292,6 +417,7 @@ def post_run_reply(
         text=body.text,
         idempotency_key=idempotency_key,
         judgment=body.judgment.model_dump(mode="json") if body.judgment is not None else None,
+        attachment_refs=body.attachment_refs,
     )
     return ReplyReceipt(
         run_id=receipt["run_id"],

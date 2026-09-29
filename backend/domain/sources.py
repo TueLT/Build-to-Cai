@@ -10,7 +10,12 @@ Lần chạy code trong sandbox (Spec 024 §4) cũng là nguồn theo từng l�
 (`call_id` do provider cấp). Quyền đọc kiểm trên tool built-in `code_sandbox` (`source.read` trên `code_sandbox`, sinh
 từ binding như tool khác); đầu vào của lần chạy (file của run) được kiểm thêm ở Context Builder.
 
-Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:` không trùng nguồn khác.
+File người dùng tải lên hội thoại (Spec 026) là nguồn `file:<file_id>`. Quyền đọc **không** đi qua grant của Template:
+requester phải còn đọc được hội thoại chứa file, file chưa bị xóa, và (với run) file phải được đưa cho run đó (đính kèm
+tin nhắn/reply của run, hoặc truyền qua `input_refs` của assignment). `PlatformServices.authorize` kiểm riêng nhánh này.
+
+Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:`/`file:` không trùng nguồn
+khác.
 """
 
 import re
@@ -21,6 +26,21 @@ SANDBOX_SOURCE_PREFIX = "sandbox:"
 SANDBOX_TOOL_ID = "code_sandbox"
 # `call_id` của provider (OpenAI: `ci_...`); giới hạn ký tự để ID dùng được trong path URL.
 _SANDBOX_SOURCE = re.compile(r"^sandbox:([A-Za-z0-9_-]{1,128})$")
+
+
+FILE_SOURCE_PREFIX = "file:"
+# `file_id` của file hội thoại do platform cấp (`cf_<uuid hex>`).
+_FILE_SOURCE = re.compile(r"^file:(cf_[0-9a-f]{32})$")
+
+
+def file_source_id(file_id: str) -> str:
+    return f"{FILE_SOURCE_PREFIX}{file_id}"
+
+
+def parse_file_source_id(source_id: str) -> str | None:
+    """`file_id` của nguồn file hội thoại; None nếu không phải ID nguồn file hợp lệ."""
+    match = _FILE_SOURCE.match(source_id)
+    return match.group(1) if match else None
 
 
 def mcp_source_id(tool_id: str, call_id: str) -> str:

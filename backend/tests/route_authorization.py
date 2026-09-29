@@ -57,6 +57,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/messages"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
+    # Spec 026: file hội thoại. Tải lên kiểm thành viên + conversation.read trước khi đọc body (body JSON ở đây không
+    # phải multipart nhưng bị từ chối vì quyền trước); tải về/liệt kê như đọc hội thoại; xóa: người tải lên hoặc admin.
+    ("POST", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/files", {}),
+    ("GET", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/files"),
+    ("GET", f"{V1}/files/{{file_id}}/content"): Expectation(403, f"{V1}/files/{{file_id}}/content"),
+    ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
     # --- Run / task ---

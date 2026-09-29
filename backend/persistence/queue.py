@@ -130,8 +130,11 @@ class TurnQueue:
         text_body: str,
         target_agent_id: str,
         correlation_id: str,
+        attachment_refs: list[str] | None = None,
     ) -> EnqueueResult:
-        """Lưu message + request queued + idempotency key + outbox trong một transaction."""
+        """Lưu message + request queued + idempotency key + outbox trong một transaction.
+
+        `attachment_refs` (Spec 026): file của chính hội thoại đính kèm tin nhắn (service đã kiểm)."""
         with self._engine.begin() as conn:
             # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua.
             locked = conn.execute(
@@ -158,6 +161,7 @@ class TurnQueue:
                     author_ref=requester_id,
                     request_id=request_id,
                     text=text_body,
+                    attachment_refs=list(attachment_refs or []),
                 )
             )
             conn.execute(

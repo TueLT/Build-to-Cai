@@ -17,6 +17,7 @@ thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải 
 
 import logging
 import time
+import uuid
 from functools import partial
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict
@@ -29,6 +30,7 @@ from harness.runtime.activity import (
     ActivityPort, ReasoningCapture, reasoning_sink, safely, step_outcome, tool_args_preview, tool_result_facts,
 )
 from harness.runtime.answer_stream import AnswerSink, AnswerStreamPort, answer_sink
+from harness.runtime.attachments import dedupe_results
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
 from harness.runtime.debate import (
     DEBATE_JUDGMENT_WAIT, DebateSourceAccessPort, argument_from_result, filter_summary_sources, judge_question, limitation_for,
@@ -39,7 +41,7 @@ from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, ret
 from harness.runtime.messages import platform_message
 from harness.runtime.sandbox import sandbox_results
 from harness.runtime.ports import (
-    ConnectorToolPort, ContextKnowledgePort, EffectPort, KnowledgePort, MetricsPort, ModelPort,
+    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MetricsPort, ModelPort,
     RetrievalApprovalPort, ToolDrift, TreeBudgetPort,
 )
 from harness.runtime.step_approval import (
@@ -48,6 +50,7 @@ from harness.runtime.step_approval import (
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
     OUTCOME_ADAPTER,
+    SANDBOX_TOOL_ID,
     ChildResult,
     DebateAssessment,
     DebateAssessmentOutcome,
@@ -250,17 +253,20 @@ def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
                 max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
                 streams: Callable[[], AnswerSink | None] | None = None,
                 activity: ActivityPort | None = None) -> dict[str, Any]:
-    """Một lượt model; kết quả chạy code trong sandbox của các lượt (Spec 024) gộp vào `tool_results` cùng update
-    với outcome, để outcome cite được `sandbox:<call_id>` ngay (evidence của chính run)."""
-    with sandbox_results() as executed:
+    """Một lượt model; kết quả chạy code trong sandbox của các lượt (Spec 024) và file đính kèm mới đưa vào context
+    (Spec 026, `tool_id = attachment`) gộp vào `tool_results` cùng update với outcome, để outcome cite được
+    `sandbox:<call_id>`/`file:<file_id>` ngay (evidence của chính run). Kết quả trùng (lượt gọi lại model trong cùng
+    bước) chỉ gộp một lần."""
+    with sandbox_results() as published:
         update = _guarded_model_step(model, state, context, max_model_steps, tree_budget, streams, activity)
+    executed = dedupe_results(state.get("tool_results", []), published)
     if executed:
         update["tool_results"] = [*state.get("tool_results", []),
                                   *(result.model_dump(mode="json") for result in executed)]
         if activity is not None:
             # Spec 025: mỗi lần chạy code là một dòng `sandbox.exec` (ghi sau bước model chứa nó).
             step_no = update.get("model_steps", state.get("model_steps", 0))
-            for result in executed:
+            for result in (item for item in executed if item.tool_id == SANDBOX_TOOL_ID):
                 safely(lambda result=result: activity.sandbox_executed(
                     run_id=state["run_id"], agent_id=state["agent_id"], step_no=step_no, call_id=result.call_id,
                     status=result.status), "sandbox_executed")
@@ -483,6 +489,7 @@ def build_agent_graph(
     debate_access: DebateSourceAccessPort | None = None,
     answer_stream: AnswerStreamPort | None = None,
     activity: ActivityPort | None = None,
+    files: FileReadPort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -507,6 +514,8 @@ def build_agent_graph(
       final; run con không stream. None = tắt.
     - `activity` (Spec 025): dòng hoạt động của run (bước model, lời gọi tool, lần chạy sandbox; tóm tắt suy nghĩ
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
+    - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
+      bind `read_file` (outcome gọi tool đó thành failure `tool_not_available`). Kết quả vào `tool_results`.
     """
 
     def step(state: AgentState, context: ModelContext) -> dict[str, Any]:
@@ -628,7 +637,13 @@ def build_agent_graph(
             gated = request_retrieval_approval(state, request)
             if gated is not None:
                 return gated
-            if request.tool == "read_metrics":
+            if request.tool == "read_file":
+                if files is None:
+                    return _failed("tool_not_available", "agent không được bind read_file")
+                result = files.read_file(request.file_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
+                                         call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool == "read_metrics":
                 if metrics is None:
                     return _failed("tool_not_available", "agent không được bind read_metrics")
                 result = metrics.read_metrics(request.metric_query, scope_ref=state["scope_ref"])

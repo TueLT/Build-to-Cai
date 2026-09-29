@@ -5,6 +5,7 @@ from typing import Protocol
 from harness.runtime.types import (
     EffectReceipt,
     EffectRequest,
+    FileQuery,
     KnowledgeQuery,
     KnowledgeResult,
     MetricQuery,
@@ -88,6 +89,13 @@ class EffectPort(Protocol):
     """
 
     def apply(self, request: EffectRequest) -> EffectReceipt: ...
+
+
+class FileReadPort(Protocol):
+    """Built-in `read_file` (Spec 026): đoạn văn bản của file hội thoại được đưa cho run. File không được đưa/đã xóa/
+    không phải văn bản → kết quả `status=error`; requester mất quyền đọc hội thoại → `status=denied` (run chờ quyền)."""
+
+    def read_file(self, query: FileQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

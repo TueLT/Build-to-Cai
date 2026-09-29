@@ -6,6 +6,9 @@ Template version hiện hành (Spec 009 §6); org chưa có Template fail closed
 
 Lần chạy code trong sandbox (Spec 024, `sandbox:<call_id>`) dựng lại từ `sandbox_executions` (code + output đã audit).
 
+File người dùng tải lên hội thoại (Spec 026, `file:<file_id>`): quyền = đọc được hội thoại chứa file (file chưa xóa);
+`expected_hash` = sha256 của file; body là mô tả file + đầu nội dung văn bản, `rows` là vài dòng đầu của bảng.
+
 Evidence tool connector (Spec 012, `mcp:<tool_id>:<call_id>`) không đọc lại server: viewer trả đúng
 đoạn kết quả đã lưu trong kết quả assignment của run (dữ liệu không tin cậy, đã cắt theo trần), khi
 tool vẫn được bind trong Template hiện hành và hash khớp citation. Quyền là `source.read` trên nguồn
@@ -18,7 +21,8 @@ from pydantic import ValidationError
 from sqlalchemy import and_, select
 
 from domain.canonical import content_digest
-from domain.sources import parse_mcp_source_id, parse_sandbox_source_id
+from domain.sources import parse_file_source_id, parse_mcp_source_id, parse_sandbox_source_id
+from domain.uploads import describe_for_model
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import EffectPayload, SourceRef
 from integrations.file_source import FileSourceError, SourceChanged
@@ -133,6 +137,9 @@ class EvidenceServices:
     def source(self, caller: str, source_id: str, expected_hash: str) -> dict[str, Any]:
         viewer = self.services.viewer(caller)
         self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
+        file_id = parse_file_source_id(source_id)
+        if file_id is not None:
+            return self._file_source(viewer.org_id, file_id, expected_hash)
         with self.services.engine.connect() as conn:
             pin = current_pin(conn, viewer.org_id)
             if pin is None:
@@ -157,6 +164,33 @@ class EvidenceServices:
             raise NotFound('Nguồn chưa sẵn sàng.') from exc
         except FileSourceError as exc:
             raise Conflict(f'Nguồn không trình bày được: {exc}') from exc
+
+    # Đầu nội dung văn bản trình bày trong source viewer (bản đầy đủ tải về qua `GET /files/{file_id}/content`).
+    FILE_PREVIEW_CHARS = 8000
+
+    def _file_source(self, org_id: str, file_id: str, expected_hash: str) -> dict[str, Any]:
+        from harness.runtime.attachments import attachment_evidence
+        from persistence.conversation_files import PgConversationFiles
+
+        files = PgConversationFiles(self.services.engine)
+        row = files.get(org_id, file_id)
+        if row is None:
+            raise NotFound(file_id)
+        if row['sha256'] != expected_hash:
+            raise Conflict('Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.')
+        meta = row.get('table_meta') or {}
+        body = describe_for_model(row['name'], row['mime_type'], row['size_bytes'], meta or None)
+        rows: list[dict[str, Any]] = []
+        if row['kind'] == 'text':
+            text = files.content(org_id, file_id).decode('utf-8-sig', errors='replace')
+            body = f"{body}\n\n{text[:self.FILE_PREVIEW_CHARS]}"
+        elif row['kind'] == 'table':
+            columns = meta.get('columns') or []
+            rows = [{(columns[index] if index < len(columns) else f'col_{index + 1}'): value
+                     for index, value in enumerate(item)} for item in meta.get('preview') or []]
+        evidence = attachment_evidence(row)
+        return {'source_ref': evidence.source_ref.model_dump(mode='json'), 'kind': 'file', 'title': row['name'],
+                'body': body, 'rows': rows, 'passage_locator': None}
 
     @staticmethod
     def _tool_result_source(conn, org_id: str, template: Template, source_id: str, parsed: tuple[str, str],
