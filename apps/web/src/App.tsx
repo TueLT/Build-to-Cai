@@ -454,7 +454,10 @@ function WorkspaceApp({
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
                 : currentPage === 'conversation'
                   ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
-                  : 'p-6 md:p-8 overflow-y-auto'
+                  // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
+                  // không cuộn (cả trang cuộn thay), `position: sticky` bên trong (thanh lưu Agents) không dính.
+                  // Agents bỏ padding đáy để thanh lưu dính sát đáy khung nhìn (StickyActionBar).
+                  : `p-6 md:p-8 overflow-y-auto h-[calc(100vh-var(--topbar-height))] ${currentPage === 'agents' ? 'pb-0 md:pb-0' : ''}`
             }`}
           >
             {notificationActionError && currentPage !== 'conversation' && (
