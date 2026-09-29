@@ -98,12 +98,12 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby={title ? titleId : undefined}
       aria-describedby={description ? descId : undefined}
       onClick={handleBackdropClick}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-sm p-4 overflow-y-auto animate-fadeIn ${backdropClassName}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-sm p-4 overflow-y-auto animate-overlayIn ${backdropClassName}`}
     >
       <div
         ref={contentRef}
         tabIndex={-1}
-        className={`bg-[var(--background)] text-[var(--foreground)] rounded-[var(--radius-xl)] shadow-[var(--shadow)] w-full ${sizeClasses} p-[var(--s6)] overflow-y-auto focus:outline-none max-h-[calc(100dvh-48px)] transition-all duration-150 ${className}`}
+        className={`bg-[var(--background)] text-[var(--foreground)] rounded-[var(--radius-xl)] shadow-[var(--shadow)] w-full ${sizeClasses} p-[var(--s6)] overflow-y-auto focus:outline-none max-h-[calc(100dvh-48px)] animate-fadeIn ${className}`}
       >
         {/* Header */}
         {(title || showCloseButton) && (

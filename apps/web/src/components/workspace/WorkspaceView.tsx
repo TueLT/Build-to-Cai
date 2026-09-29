@@ -156,8 +156,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       role="tab"
                       aria-selected={activeTab === value}
                       onClick={() => setTab(value)}
-                      className={`rounded-md px-2.5 py-1 text-xs transition ${
-                        activeTab === value ? 'bg-[var(--secondary)] font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        activeTab === value ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                       }`}
                     >
                       {label}
@@ -167,7 +167,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
               }
             >
               {activeTab === 'action' ? (
-                <div role="tabpanel" aria-label={t('workspace.tabAction')}>
+                <div role="tabpanel" aria-label={t('workspace.tabAction')} className="tab-panel">
                   {notificationsError && <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />}
                   {notificationsLoading && <ApiLoading label={t('workspace.notificationsLoading')} />}
                   {!notificationsLoading && !notificationsError && actionCount === 0 && (
@@ -209,7 +209,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                   </ul>
                 </div>
               ) : (
-                <div role="tabpanel" aria-label={t('workspace.tabAll')}>
+                <div role="tabpanel" aria-label={t('workspace.tabAll')} className="tab-panel">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
                     <div className="flex items-center gap-1" role="group" aria-label={t('workspace.scopeLabel')}>
                       {([

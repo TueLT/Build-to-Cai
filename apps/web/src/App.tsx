@@ -1,5 +1,6 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, PersonaId } from './types/cai-workspace';
@@ -325,15 +326,31 @@ function WorkspaceApp({
     [goToConversation, openTaskById, handleMarkNotificationRead]
   );
 
+  // Đổi theme cùng một khung hình: `.theme-switching` tắt transition để các phần tử có
+  // `transition: background/color` không đổi màu chậm hơn phần còn lại (gây cảm giác giật).
+  // Trình duyệt có View Transitions thì crossfade cả trang giữa ảnh cũ và mới.
   const toggleTheme = () => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
-    if (nextTheme === 'dark') {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      document.documentElement.classList.add('dark');
+    const root = document.documentElement;
+    const apply = () => {
+      root.classList.add('theme-switching');
+      flushSync(() => setTheme(nextTheme));
+      if (nextTheme === 'dark') {
+        root.setAttribute('data-theme', 'dark');
+        root.classList.add('dark');
+      } else {
+        root.removeAttribute('data-theme');
+        root.classList.remove('dark');
+      }
+      // Ép tính lại style khi transition còn tắt, rồi mới bật lại.
+      void window.getComputedStyle(root).backgroundColor;
+      window.setTimeout(() => root.classList.remove('theme-switching'), 0);
+    };
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (typeof document.startViewTransition === 'function' && !reduceMotion) {
+      document.startViewTransition(apply);
     } else {
-      document.documentElement.removeAttribute('data-theme');
-      document.documentElement.classList.remove('dark');
+      apply();
     }
   };
 

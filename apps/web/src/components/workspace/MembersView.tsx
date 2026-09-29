@@ -5,6 +5,7 @@ import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { TabPanel } from '../common/TabPanel';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
 import { RefName } from './identityDisplay';
 
@@ -227,9 +228,11 @@ export const MembersView: React.FC<MembersViewProps> = (props) => {
           </button>
         ))}
       </div>
-      {tab === 'directory' && <DirectoryTab {...props} />}
-      {tab === 'chart' && <ChartTab selectedMemberId={props.selectedMemberId} onSelectMember={props.onSelectMember} />}
-      {tab === 'template' && <TemplateTab devUser={props.devUser} onSelectMember={props.onSelectMember} />}
+      <TabPanel active={tab === 'directory'}><DirectoryTab {...props} /></TabPanel>
+      <TabPanel active={tab === 'chart'}>
+        <ChartTab selectedMemberId={props.selectedMemberId} onSelectMember={props.onSelectMember} />
+      </TabPanel>
+      <TabPanel active={tab === 'template'}><TemplateTab devUser={props.devUser} onSelectMember={props.onSelectMember} /></TabPanel>
     </section>
   );
 };
