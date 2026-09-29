@@ -47,6 +47,7 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
 - Action mới: `identity.read` (READ) và `identity.link` (EFFECT, bắt buộc payload digest) trên `ResourceType.IDENTITY` (`resource_id = principal_id` chủ sở hữu); thêm cả hai vào `OWNER_ACTIONS` (owner rule S2 — mọi principal tự quản liên kết của mình).
 - Migration 0024: bảng `channel_identities` (`org_id`, `channel`, `external_id`, `principal_id`, `created_at`; unique `(channel, external_id)` toàn cục — **1 telegram user = 1 account = 1 org**; unique `(org_id, principal_id, channel)`) và `identity_link_codes` (`org_id`, `principal_id`, `code_hash`, `expires_at`, `consumed_at` nullable; code gốc không lưu DB).
 - Gateway chỉ là process bổ sung; API/worker không đổi hành vi khi gateway vắng mặt.
+- Nhiều org: **một bot một org** (ADR 012 D9) — resolve binding và authorize của gateway chạy trong org của `CAI_TELEGRAM_SERVICE_PRINCIPAL`. Bot cho org khác (vd. Green SM) là process gateway riêng, chỉ đổi env: `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe` (principal khai trong people file, role `org-admin` của org đó); không sửa core.
 
 ## Acceptance criteria
 
@@ -63,10 +64,16 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
 ## Verification
 
 - Unit (đã chạy): `npm run test:api` — 1081 passed, 3 skipped; 1 fail có sẵn ngoài scope (`test_core_isolation` do thư mục `backend/integrations/sharepoint` legacy còn tồn tại untracked trên máy chạy, không nằm trong PR này).
-- FE (đã chạy): `npm run build` ✓; `npm test` — 113 passed (1 test App.test flake về timing SSE, tái hiện 0/16 lần khi chạy riêng cả trên nhánh này lẫn main).
+- FE (đã chạy): `npm run build` ✓; `npm test` — 113 passed (1 test App.test flake về timing SSE, tái hiện 0/16 lần khi chạy riêng cả trên nhánh này lẫn main). Sau đó sửa test panel Telegram có fixture hardcode mốc thời gian tuyệt đối (vỡ khi đồng hồ máy đi qua `expires_at`) → fixture tính tương đối; nhóm test bị ảnh hưởng chạy lại: `identities.test.ts` + `TelegramLinkPanel.test.tsx` 9/9 pass.
 - Integration (đã chạy, `npm run db:up` + `npm run test:db`): `tests/integration/test_telegram_gateway.py` 5/5 pass (link flow + conflict, unlinked bị chặn, DM → run → wait input relay → reply resume → answer relayed, group thread theo user + idempotency, thiếu quyền được báo lỗi); `test_route_authorization_coverage` pass với 5 entry telegram mới; toàn bộ suite 402 passed / 1 failed trước khi sửa — chạy lại sau sửa còn kiểm dưới.
 - Route coverage: `tests/unit/test_route_authorization_table.py` + `tests/integration/test_route_authorization_coverage.py` pass.
 - Bằng chứng RBAC thật (demo có bot token) nằm ngoài CI; spec này không khẳng định chạy được với Telegram thật cho đến khi có smoke thủ công và được ghi vào Kết quả review.
+
+### Bổ sung 29/09: biến thể Green SM (org-green-sm)
+
+- Backend (đã chạy): nhóm test ảnh hưởng bởi thêm principal gateway — `test_green_sm_template.py` + `test_template_loader.py` + `test_export_contracts.py` 111 pass; `tests/integration/test_telegram_gateway.py` **7/7 pass** gồm 2 test mới: `test_green_sm_link_message_and_relay` (link qua `user-telegram-gateway-fleet`, DM → run trên `gsm-quan-ly-doi-xe` với fleet MCP thật, answer relayed; bot của org-sample không tra được binding) và `test_green_sm_no_role_user_is_surfaced` (tài khoản không role tạo code được theo owner rule, chat bị platform từ chối).
+- FE (đã chạy): `identities.test.ts` khớp people file sau khi thêm `user-telegram-gateway-fleet` (4/4).
+- Browser thủ công (đã chạy trên stack local thật — api + worker + web + mcp:fleet + bot token): đăng nhập `user-fleet-manager` → trang Telegram → tạo code (countdown 599 giây chạy đúng); audit DB ghi `authorization:identity.link` + `identity.read` allow cho đúng principal; `user-fleet-no-role` tự tạo code được (owner rule S2) — phần từ chối xảy ra ở bước chat, đã phủ bằng integration test. Smoke `/start <code>` với Telegram thật do người thực hiện demo tự chạy và ghi vào Kết quả review.
 
 ## Kết quả review
 

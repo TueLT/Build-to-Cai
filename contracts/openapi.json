@@ -12661,7 +12661,7 @@
     },
     "/api/v1/telegram/links": {
       "delete": {
-        "description": "Gỡ liên kết của chính viewer theo kênh; chưa liên kết → 404. Quyền qua kênh chấm dứt ngay.",
+        "description": "Gỡ liên kết của chính viewer theo kênh; idempotent (chưa liên kết → vẫn 200, không đổi gì).\n\nQuyền qua kênh chấm dứt ngay sau khi gỡ.",
         "operationId": "unlink_channel",
         "parameters": [
           {
