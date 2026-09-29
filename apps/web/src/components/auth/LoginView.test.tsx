@@ -6,15 +6,14 @@ describe('LoginView', () => {
   it('liệt kê người mẫu của people file theo org, gồm tài khoản không role; không có nút Google', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<LoginView onSuccess={vi.fn()} />);
-    const select = screen.getByRole('combobox', { name: 'Chọn người mẫu để test' });
-    const groups = within(select).getAllByRole('group');
-    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-green-sm']);
-    const values = within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
-    expect(values).toContain('user-sample-no-role');
-    expect(values).toContain('user-b-no-role');
-    expect(values).toContain('user-b-tech-1');
-    expect(values).toContain('user-debate-owner');
-    expect(values).toContain('user-fleet-manager');
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
+    const options = within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent ?? '');
+    // Xếp theo org: org xuất hiện theo đúng thứ tự người mẫu trong people file.
+    const orgOrder = [...new Set(options.map((text) => text.match(/(org-[\w-]+) · /)?.[1]))];
+    expect(orgOrder).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-green-sm']);
+    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-fleet-manager']) {
+      expect(options.some((text) => text.endsWith(` · ${id}`))).toBe(true);
+    }
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -24,7 +23,8 @@ describe('LoginView', () => {
     render(<LoginView onSuccess={onSuccess} />);
     const enter = screen.getByRole('button', { name: 'Vào bằng người mẫu' });
     expect(enter).toBeDisabled();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Chọn người mẫu để test' }), { target: { value: 'user-sample-no-role' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
+    fireEvent.click(screen.getByRole('option', { name: /· user-sample-no-role$/ }));
     fireEvent.click(enter);
     expect(onSuccess).toHaveBeenCalledWith('user-sample-no-role');
   });

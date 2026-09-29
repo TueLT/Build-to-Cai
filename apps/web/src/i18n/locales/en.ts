@@ -878,7 +878,8 @@ export const en: Translations = {
     title: 'Sign in',
     subtitle: 'cAI Workspace',
     username: 'Username',
-    usernamePlaceholder: 'user-sample-manager',
+    usernamePlaceholder: 'Enter your username',
+    passwordPlaceholder: 'Enter your password',
     password: 'Password',
     showPassword: 'Show password',
     hidePassword: 'Hide password',
@@ -890,9 +891,6 @@ export const en: Translations = {
     errorUsernameRequired: 'Please enter a username',
     errorPasswordTooShort: 'Password must be at least 6 characters',
     errorInvalidCredentials: 'Incorrect username or password',
-    mockTitle: 'Simulated sign-in',
-    mockBody:
-      'For local/test/demo only: identities are sample people from the people file and the password is not verified. Enterprise sign-in is not implemented.',
     logout: 'Sign out',
   },
 };

@@ -6,6 +6,7 @@ const MAT_KHAU = 'abcdef';
 
 test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua reload và đăng xuất', async ({ page }) => {
   await page.goto('/');
+  await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
   // Nút Google giả đã bỏ (Spec 011 §3).
   await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
@@ -24,6 +25,7 @@ test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua re
   expect(await page.evaluate(() => localStorage.getItem('cai-session-user'))).toBe('user-sample-manager');
 
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
+  await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('cai-session-user'))).toBeNull();
 });

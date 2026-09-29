@@ -70,35 +70,76 @@ function navPageFromPath(pathname: string): NavPage {
   return 'workspace';
 }
 
+const LOGIN_PATH = '/login';
+
+/** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
+function safeNextPath(search: string): string {
+  const next = new URLSearchParams(search).get('next');
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.startsWith(LOGIN_PATH)) return '/';
+  return next;
+}
+
+/** Chưa đăng nhập: chuyển sang /login, giữ URL đang mở trong `next` để đăng nhập xong quay lại. */
+function RedirectToLogin({ keepNext }: { keepNext: boolean }) {
+  const location = useLocation();
+  const next = `${location.pathname}${location.search}${location.hash}`;
+  const query = keepNext && next !== '/' ? `?${new URLSearchParams({ next })}` : '';
+  return <Navigate to={`${LOGIN_PATH}${query}`} replace />;
+}
+
 export default function App() {
+  return (
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+}
+
+function AppRoutes() {
+  const location = useLocation();
   // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chưa có.
   const [session, setSession] = useState<PersonaId | null>(() => loadSession());
+  // Vừa đăng xuất thì về /login trơn, không giữ trang cũ làm `next` cho người đăng nhập sau.
+  const [loggedOut, setLoggedOut] = useState(false);
 
   // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
   const handleSelectUser = useCallback((principalId: PersonaId) => {
     saveSession(principalId);
+    setLoggedOut(false);
     setSession(principalId);
   }, []);
 
   const handleLogout = useCallback(() => {
     clearSession();
+    setLoggedOut(true);
     setSession(null);
     // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
   }, []);
 
+  // Điều hướng suy từ state (không gọi navigate trong handler): React Router 7 chạy navigate trong
+  // transition nên có thể commit lệch với setSession.
   return (
-    <BrowserRouter>
-      {session === null ? (
-        <LoginView onSuccess={handleSelectUser} />
-      ) : (
-        <WorkspaceApp
-          key={session}
-          devUser={session}
-          setDevUser={handleSelectUser}
-          onLogout={handleLogout}
-        />
-      )}
-    </BrowserRouter>
+    <Routes>
+      <Route
+        path={LOGIN_PATH}
+        element={session === null
+          ? <LoginView onSuccess={handleSelectUser} />
+          : <Navigate to={safeNextPath(location.search)} replace />}
+      />
+      <Route
+        path="*"
+        element={session === null
+          ? <RedirectToLogin keepNext={!loggedOut} />
+          : (
+            <WorkspaceApp
+              key={session}
+              devUser={session}
+              setDevUser={handleSelectUser}
+              onLogout={handleLogout}
+            />
+          )}
+      />
+    </Routes>
   );
 }
 

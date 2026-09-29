@@ -10,7 +10,8 @@ export const API_URL = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000
 /** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount. */
 export async function loginAs(page: Page, principalId: string): Promise<void> {
   await page.goto('/');
-  await page.getByLabel('Chọn người mẫu để test').selectOption(principalId);
+  await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
+  await page.getByRole('option', { name: new RegExp(`· ${principalId}$`) }).click();
   await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
   await expect(personaButton(page)).toBeVisible();
 }
