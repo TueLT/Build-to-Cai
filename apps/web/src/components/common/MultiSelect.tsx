@@ -24,6 +24,10 @@ export interface MultiSelectProps<T = string> {
   placement?: 'top' | 'bottom' | 'auto';
   /** false: trigger luôn hiện placeholder — dùng khi mục đã chọn hiển thị ở chỗ khác (chip). */
   showSelectedInTrigger?: boolean;
+  /** Nội dung đặt trong khung, trước nút mở — ví dụ chip của mục đã chọn. Có `leading` thì khung
+      giãn cao theo nội dung và nút mở chiếm phần còn lại của dòng. Nút bên trong `leading` tự
+      chặn keydown nếu không muốn Enter/Space mở menu. */
+  leading?: React.ReactNode;
   width?: 'auto' | 'full' | string;
   className?: string;
   menuClassName?: string;
@@ -45,6 +49,7 @@ export function MultiSelect<T extends string = string>({
   align = 'left',
   placement = 'bottom',
   showSelectedInTrigger = true,
+  leading,
   width = 'auto',
   className = '',
   menuClassName = '',
@@ -101,6 +106,15 @@ export function MultiSelect<T extends string = string>({
     lg: 'h-9 px-3 text-sm gap-2.5',
   }[size];
 
+  // Có `leading`: khung viền bọc cả leading lẫn nút; nút không viền, cao nhỏ hơn để khung một dòng
+  // vẫn bằng chiều cao trigger thường (viền 2px + padding 6px).
+  const leadingSizeClasses = {
+    sm: 'h-5 px-1 text-xs gap-1.5',
+    md: 'h-6 px-1.5 text-xs gap-2',
+    lg: 'h-7 px-2 text-sm gap-2.5',
+  }[size];
+  const boxClasses = 'rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--connector)] transition-colors';
+
   const widthStyle = width === 'full' ? 'w-full' : width === 'auto' ? 'w-auto' : width;
 
   const showPlaceholder = selectedOptions.length === 0 || !showSelectedInTrigger;
@@ -114,37 +128,58 @@ export function MultiSelect<T extends string = string>({
         )
       : `${selectedOptions.length} mục đã chọn`;
 
+  const trigger = (
+    <button
+      ref={triggerRef}
+      type="button"
+      id={dropdownId}
+      disabled={disabled}
+      onClick={toggle}
+      aria-haspopup="listbox"
+      aria-expanded={isOpen}
+      aria-controls={listboxId}
+      aria-label={ariaLabel}
+      className={`flex items-center justify-between focus:outline-none disabled:cursor-not-allowed cursor-pointer ${
+        leading === undefined
+          ? `${boxClasses} focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 ${sizeClasses} ${width === 'full' ? 'w-full' : ''}`
+          : `flex-1 min-w-[6rem] rounded-[var(--radius-sm)] ${leadingSizeClasses}`
+      }`}
+    >
+      <span className={`truncate font-medium text-left ${showPlaceholder ? 'text-[var(--muted-foreground)]' : ''}`}>
+        {triggerLabel}
+      </span>
+      <div className="flex items-center gap-1.5 ml-2 flex-none">
+        <MorphIcon
+          icon={ChevronDown}
+          size={size === 'sm' ? 12 : 14}
+          className={`text-[var(--muted-foreground)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </div>
+    </button>
+  );
+
   return (
     <div
       ref={containerRef}
       className={`relative inline-block text-left ${widthStyle} ${className}`}
       onKeyDown={handleKeyDown}
     >
-      <button
-        ref={triggerRef}
-        type="button"
-        id={dropdownId}
-        disabled={disabled}
-        onClick={toggle}
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-controls={listboxId}
-        aria-label={ariaLabel}
-        className={`flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--connector)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
-          width === 'full' ? 'w-full' : ''
-        }`}
-      >
-        <span className={`truncate font-medium text-left ${showPlaceholder ? 'text-[var(--muted-foreground)]' : ''}`}>
-          {triggerLabel}
-        </span>
-        <div className="flex items-center gap-1.5 ml-2 flex-none">
-          <MorphIcon
-            icon={ChevronDown}
-            size={size === 'sm' ? 12 : 14}
-            className={`text-[var(--muted-foreground)] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
-          />
+      {leading === undefined ? trigger : (
+        // Bấm vào khoảng trống của khung (ngoài các nút) cũng mở menu như bấm vào nút mở.
+        <div
+          className={`flex flex-wrap items-center gap-1 p-[3px] focus-within:ring-1 focus-within:ring-[var(--ring)] ${boxClasses} ${
+            disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+          }`}
+          onClick={(e) => {
+            if ((e.target as Element).closest('button')) return;
+            toggle();
+            triggerRef.current?.focus();
+          }}
+        >
+          {leading}
+          {trigger}
         </div>
-      </button>
+      )}
 
       {isOpen && options.length === 0 && emptyLabel !== undefined && (
         <div
