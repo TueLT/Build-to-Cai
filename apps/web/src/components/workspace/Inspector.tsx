@@ -11,7 +11,7 @@ import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
 import { HumanTaskActions } from './HumanTaskActions';
-import { AssigneeKindBadge } from './TasksView';
+import { AssigneeKindBadge, shortTaskId } from './TasksView';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
 
 interface InspectorProps {
@@ -41,11 +41,11 @@ interface InspectorProps {
   onSelectRegistryAgent?: (id: string) => void;
 }
 
-function Header({ title, onClose }: { title: string; onClose: () => void }) {
+function Header({ title, tooltip, onClose }: { title: string; tooltip?: string; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="inspect-header flex items-center justify-between gap-2 border-b border-[var(--border)] mb-4">
-      <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]" title={title}>{title}</span>
+      <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]" title={tooltip ?? title}>{title}</span>
       <button type="button" onClick={onClose} className="icon-button flex-none" title={t('common.close')} aria-label={t('common.close')}>
         <MorphIcon icon={X} size={16} />
       </button>
@@ -60,7 +60,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
   const { t } = useTranslation();
   return (
     <aside className="inspector" aria-label={`Task ${task.task_id}`}>
-      <Header title={task.task_id} onClose={onClose} />
+      <Header title={shortTaskId(task.task_id)} tooltip={task.task_id} onClose={onClose} />
       <div className="space-y-4">
         <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
         {loading && <ApiLoading label="Đang đọc chi tiết task…" />}
@@ -238,7 +238,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
           {memberTasks.length > 0 ? memberTasks.map((task) => (
             <button key={task.task_id} type="button" onClick={() => onSelectTask(task)} className="inspect-task text-left">
               <div className="flex items-center justify-between">
-                <span className="mono">{task.task_id}</span>
+                <span className="mono" title={task.task_id}>{shortTaskId(task.task_id)}</span>
                 <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
               </div>
               <strong className="text-xs">{task.objective}</strong>
