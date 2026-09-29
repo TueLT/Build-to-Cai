@@ -75,7 +75,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(screen.getByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
     expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Dieu phoi mau');
   });

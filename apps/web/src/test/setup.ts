@@ -5,6 +5,7 @@ import '../i18n';
 
 // JSDOM không triển khai scrolling; browser thật có API này.
 Element.prototype.scrollIntoView = vi.fn();
+HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as HTMLCanvasElement['getContext'];
 
 afterEach(() => {
   cleanup();
