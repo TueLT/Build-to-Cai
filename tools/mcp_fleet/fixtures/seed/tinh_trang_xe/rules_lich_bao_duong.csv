@@ -1,0 +1,8 @@
+model,hang_muc,chu_ky_km,chu_ky_thang,loai,gio_xu_ly
+VF e34,Bảo dưỡng tổng quát theo hãng,12000,12,theo_hang,4
+VF e34,Thay dầu phanh,24000,24,theo_hang,1
+VF 5 Plus,Bảo dưỡng tổng quát theo hãng,15000,12,theo_hang,3
+VF 8,Bảo dưỡng tổng quát theo hãng,12000,12,theo_hang,4
+Limo Green,Bảo dưỡng tổng quát theo hãng,15000,12,theo_hang,4
+XM-E,Bảo dưỡng tổng quát (giả định),6000,6,theo_hang,1.5
+ALL,Kiểm tra định kỳ nội bộ 14 ngày,,0.5,kiem_tra_noi_bo,1

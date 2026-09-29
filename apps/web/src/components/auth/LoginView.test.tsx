@@ -8,12 +8,13 @@ describe('LoginView', () => {
     render(<LoginView onSuccess={vi.fn()} />);
     const select = screen.getByRole('combobox', { name: 'Chọn người mẫu để test' });
     const groups = within(select).getAllByRole('group');
-    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate']);
+    expect(groups.map((group) => group.getAttribute('label'))).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-green-sm']);
     const values = within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
     expect(values).toContain('user-sample-no-role');
     expect(values).toContain('user-b-no-role');
     expect(values).toContain('user-b-tech-1');
     expect(values).toContain('user-debate-owner');
+    expect(values).toContain('user-fleet-manager');
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });

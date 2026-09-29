@@ -1,0 +1,7 @@
+loai_ngay,thoi_tiet_xau,khung_gio,he_so,ghi_chu
+thuong,FALSE,tat_ca,1.0,Ngày thường
+thuong,TRUE,tat_ca,1.25,Mưa lớn / thời tiết xấu
+cuoi_tuan,FALSE,tat_ca,0.9,Cuối tuần
+cuoi_tuan,TRUE,tat_ca,1.1,Cuối tuần có thời tiết xấu
+le,FALSE,tat_ca,1.3,Ngày lễ
+su_kien,FALSE,20-23,1.6,Ngày có cột su_kien trong calendar: áp dụng cho khung 20–23h (ví dụ đêm giao thừa)

@@ -1,0 +1,60 @@
+# Tài liệu định nghĩa/quy tắc (spec v3 §7.2). Quyền của MODEL agent đi theo binding trong agents/*.yaml:
+# - 00_shared (định nghĩa trạng thái xe, KPI): A01–A04; A05 không bind (chỉ đọc kpi_snapshot qua tool).
+# - tinh_trang_xe (pháp lý, quy định khai thác): chỉ A02. ha_tang_sac (quy định trạm): chỉ A03.
+# - orchestrator (tham số mô phỏng): chỉ A01. Playbook câu hỏi chuẩn là skill của A01 (skills/).
+# Bảng số (lịch bảo dưỡng, hệ số nhu cầu, tiêu chí, quy tắc cảnh báo) không để trong corpus: tool fleet áp dụng.
+# `readers` là role người: người hỏi A01 phải đọc được corpus của agent được giao việc (quyền run = requester ∩ agent).
+corpora:
+  - corpus_id: dinh-nghia-trang-thai-xe
+    description: Định nghĩa đã chốt về trạng thái xe và thứ tự ưu tiên; dùng để hiểu trạng thái/nguyên nhân trong contract
+    source:
+      connector: fixture_file
+      params: {path: fixtures/dinh_nghia_trang_thai_xe.md}
+    strategy: full_context
+    max_tokens: 1500
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: dinh-nghia-kpi
+    description: Định nghĩa KPI tỷ lệ sẵn sàng, tỷ lệ đáp ứng nhu cầu và các KPI số lượng; xe sẵn sàng khác xe khai thác được
+    source:
+      connector: fixture_file
+      params: {path: fixtures/dinh_nghia_kpi.md}
+    strategy: full_context
+    max_tokens: 1500
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: quy-tac-phap-ly
+    description: Quy tắc pháp lý phương tiện (đăng kiểm, phù hiệu, bảo hiểm) và quy tắc khóa xe; nguồn research
+    source:
+      connector: fixture_file
+      params: {path: fixtures/quy_tac_phap_ly.md}
+    strategy: full_context
+    max_tokens: 2000
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: quy-dinh-khai-thac
+    description: Quy định khai thác xe (mức pin khi vào ca, lịch bảo dưỡng, checklist trước ca); giả định chờ xác nhận
+    source:
+      connector: fixture_file
+      params: {path: fixtures/quy_dinh_khai_thac.md}
+    strategy: full_context
+    max_tokens: 1500
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: quy-dinh-tram-sac
+    description: Quy định vận hành trạm sạc (phí đỗ quá giờ, giờ hoạt động, trạng thái cổng, chỉ số từ phiên sạc)
+    source:
+      connector: fixture_file
+      params: {path: fixtures/quy_dinh_tram_sac.md}
+    strategy: full_context
+    max_tokens: 1500
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: tham-so-mo-phong
+    description: Tham số mô phỏng của run_scenario (phiên bản, km/ngày, số vòng điều chỉnh tối đa); giả định chờ chốt
+    source:
+      connector: fixture_file
+      params: {path: fixtures/tham_so_mo_phong.md}
+    strategy: full_context
+    max_tokens: 1000
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]

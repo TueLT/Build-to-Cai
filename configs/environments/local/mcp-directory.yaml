@@ -29,3 +29,13 @@ connectors:
     # Spec 023: Template được bind tool ghi (sheets_append_values W, sheets_update_values X, drive_create_file W) qua
     # effect `kind: tool`; trang Kết nối vẫn chỉ bật tool đọc.
     allow_write: true
+
+  - connector_id: fleet
+    name: Đội xe Green SM (mock data)
+    description: >-
+      MCP server fleet trong repo (tools/mcp_fleet, `npm run mcp:fleet`): 9 tool tất định, chỉ đọc trên mock data tổng hợp
+      của Template green_sm_fleet (tình trạng xe, sạc, nhu cầu, cảnh báo, mô phỏng phương án).
+    url: http://127.0.0.1:8767/mcp
+    # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
+    auth_ref: env:CAI_FLEET_MCP_SHARED_TOKEN
+    risk_tier: R

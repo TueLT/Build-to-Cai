@@ -9,10 +9,13 @@
 //      (`CAI_GOOGLE_SA_KEY_FILE`) hoặc fake (`CAI_GOOGLE_MCP_FAKE=1`). Biến của server lấy từ shell hoặc file env
 //      riêng của server `.local/mcp_google/server.env` (gitignored; server tự đọc); từ `.env` của cAI chỉ lấy token
 //      chia sẻ. Thiếu thì tự bỏ qua kèm cảnh báo; bỏ hẳn bằng `--no-google`.
-//   3. `dev:api` (cổng 8000), chờ cổng mở.
-//   4. `dev:worker`.
-//   5. `dev:web` (cổng 5173).
-// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[api]/[worker]/[web]. Ctrl+C hoặc một tiến trình dừng
+//   3. `mcp:fleet` (cổng 8767): MCP server fleet của Template green_sm_fleet (mock data Green SM, chỉ đọc). Chạy khi có
+//      token chia sẻ `CAI_FLEET_MCP_SHARED_TOKEN` (shell hoặc `.env` của cAI — cùng giá trị API dùng qua `auth_ref` của
+//      danh mục); thiếu thì bỏ qua (không cảnh báo: chỉ Template green_sm_fleet cần). Bỏ hẳn bằng `--no-fleet`.
+//   4. `dev:api` (cổng 8000), chờ cổng mở.
+//   5. `dev:worker`.
+//   6. `dev:web` (cổng 5173).
+// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet]/[api]/[worker]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 import { spawn, spawnSync } from 'node:child_process';
@@ -51,11 +54,21 @@ if (!process.argv.includes('--no-google') && !withGoogle) {
     + 'trang Kết nối sẽ báo Google không truy cập được.');
 }
 
-const COLORS = { mcp: 35, google: 34, api: 36, worker: 33, web: 32 };
+// Server fleet: token chia sẻ từ shell hoặc `.env` của cAI; biến khác của server (CAI_FLEET_DATA_DIR, CAI_FLEET_CALL_LOG)
+// lấy từ shell, không có thì lấy từ `.env` của cAI (không phải secret).
+const caiEnv = readEnvFile(resolve(repoRoot, '.env'));
+const fleetVar = (name) => (process.env[name] ?? '').trim() || (caiEnv[name] ?? '').trim();
+const fleetToken = fleetVar('CAI_FLEET_MCP_SHARED_TOKEN');
+const withFleet = !process.argv.includes('--no-fleet') && fleetToken !== '';
+const fleetEnv = Object.fromEntries(['CAI_FLEET_MCP_SHARED_TOKEN', 'CAI_FLEET_DATA_DIR', 'CAI_FLEET_CALL_LOG']
+  .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
+
+const COLORS = { mcp: 35, google: 34, fleet: 95, api: 36, worker: 33, web: 32 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
     env: { CAI_GOOGLE_MCP_SHARED_TOKEN: sharedToken } }] : []),
+  ...(withFleet ? [{ name: 'fleet', script: 'mcp:fleet', port: 8767, env: fleetEnv }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   { name: 'worker', script: 'dev:worker' },
   { name: 'web', script: 'dev:web', port: 5173 },

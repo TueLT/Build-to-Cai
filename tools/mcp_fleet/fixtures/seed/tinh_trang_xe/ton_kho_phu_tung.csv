@@ -1,0 +1,7 @@
+ma_phu_tung,ten,model_ap_dung,ton_kho,muc_toi_thieu,lead_time_ngay,ngay_cap_nhat
+PT-BRK-E34,Cụm má phanh + cảm biến ABS,VF e34,0,4,14,2026-12-27
+PT-AC-VF5,Máy nén điều hòa,VF 5 Plus,0,2,14,2026-12-27
+PT-BMS-E34,Module quản lý pin (BMS),VF e34,0,1,21,2026-12-27
+PT-XM-CTRL,Bộ điều khiển xe máy điện,XM-E,3,2,7,2026-12-27
+PT-TIRE-STD,Lốp tiêu chuẩn taxi (giả định),ALL-taxi,24,8,3,2026-12-27
+PT-FLT-AC,Lọc gió điều hòa,ALL-taxi,40,10,2,2026-12-27

@@ -72,11 +72,15 @@ def test_directory_ref_resolves_url_from_directory_only(monkeypatch, tmp_path):
         McpParams(server_ref="directory:Khong_Hop_Le", remote_tool="x", risk_tier="R")
 
 
-def test_local_directory_lists_fixture_and_google(monkeypatch):
+def test_local_directory_lists_fixture_google_and_fleet(monkeypatch):
     monkeypatch.setenv("CAI_MCP_DIRECTORY_FILE", "configs/environments/local/mcp-directory.yaml")
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
-        ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766")]
+        ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766"),
+        ("fleet", "http://127.0.0.1:8767")]
+    # MCP server fleet (Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org.
+    fleet = directory.get("fleet")
+    assert (fleet.org_oauth, fleet.auth_ref, fleet.risk_tier) == (False, "env:CAI_FLEET_MCP_SHARED_TOKEN", "R")
     # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
     google = directory.get("google-workspace")
     assert (google.org_oauth, google.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
