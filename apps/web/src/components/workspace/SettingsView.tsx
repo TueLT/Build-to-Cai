@@ -207,7 +207,8 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
 
   const modelOptions = [
     { value: DEFAULT, label: t('settings.modelPerAgent') },
-    ...view.model_catalog.map((id) => ({ value: id, label: id, sublabel: view.model_labels?.[id] })),
+    // Chọn một model = ghi đè model riêng của mọi agent; nhãn nói rõ để không nhầm với model của một agent.
+    ...view.model_catalog.map((id) => ({ value: id, label: t('settings.modelForAll', { model: id }), sublabel: view.model_labels?.[id] })),
   ];
   const reasoningOptions = [
     { value: DEFAULT, label: t('settings.reasoning.default', { mode: t(`settings.reasoning.modes.${view.default_reasoning_summary}`) }) },

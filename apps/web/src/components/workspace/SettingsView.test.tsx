@@ -66,7 +66,7 @@ describe('SettingsView (Spec 027)', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '24' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Model áp dụng cho các agent' }));
     fireEvent.click(screen.getByRole('option', { name: /model-specialist/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Chế độ tóm tắt suy nghĩ' }));
     fireEvent.click(screen.getByRole('option', { name: 'Tắt' }));

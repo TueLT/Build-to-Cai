@@ -70,7 +70,6 @@ describe('ConnectionsView', () => {
     expect(desk).toHaveTextContent('Đã kết nối');
     expect(desk).toHaveTextContent('127.0.0.1:8765');
     expect(within(desk).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent('service account');
 
     const google = await discover('Google Drive và Sheets');
     expect(google).toHaveTextContent('Không truy cập được');

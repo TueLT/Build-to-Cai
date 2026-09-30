@@ -154,7 +154,6 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
             aria-label={t('connections.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </header>
-      <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.warning')}</p>
       {notice && (
         <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
           {notice.text}

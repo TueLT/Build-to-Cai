@@ -447,8 +447,9 @@ export const vi = {
     },
     countInvalid: 'Nhập số nguyên từ 1 đến {{ceiling}}.',
     treeTooSmall: 'Ngân sách cả cây không được nhỏ hơn ngân sách một run.',
-    model: 'Model',
-    modelPerAgent: 'Theo từng agent',
+    model: 'Model áp dụng cho các agent',
+    modelPerAgent: 'Áp dụng cho tất cả agent',
+    modelForAll: 'Áp dụng cho agent {{model}}',
     reasoning: {
       label: 'Chế độ tóm tắt suy nghĩ',
       default: 'Mặc định của deployment ({{mode}})',
@@ -479,7 +480,6 @@ export const vi = {
   connections: {
     title: 'Kết nối',
     intro: 'Bật công cụ bên ngoài (MCP) cho org từ danh mục do deployment cấu hình. Bật thêm tool vào Template; người giám sát agent gắn tool cho agent ở trang Tác tử.',
-    warning: 'Connector dùng một tài khoản chung của org (ví dụ tài khoản Google kết nối ở đây, hoặc service account): nó đọc được gì thì mọi người chạy được agent có tool đó cũng đọc được nấy.',
     loading: 'Đang tải danh mục kết nối…',
     empty: 'Deployment chưa cấu hình danh mục connector (CAI_MCP_DIRECTORY_FILE).',
     templateVersion: 'Template version {{version}}',

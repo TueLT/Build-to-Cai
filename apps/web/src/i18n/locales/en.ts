@@ -446,8 +446,9 @@ export const en: Translations = {
     },
     countInvalid: 'Enter a whole number from 1 to {{ceiling}}.',
     treeTooSmall: 'The tree budget cannot be smaller than the per-run budget.',
-    model: 'Model',
-    modelPerAgent: 'Per agent',
+    model: 'Model for agents',
+    modelPerAgent: 'No override (each agent uses its own model)',
+    modelForAll: 'Apply to agents: {{model}}',
     reasoning: {
       label: 'Reasoning summary mode',
       default: 'Deployment default ({{mode}})',
@@ -478,7 +479,6 @@ export const en: Translations = {
   connections: {
     title: 'Connections',
     intro: 'Enable external tools (MCP) for the org from the catalog configured by the deployment. Enabling adds tools to the Template; agent supervisors attach tools to agents on the Agents page.',
-    warning: 'A connector uses one shared org account (for example the Google account connected here, or a service account): whatever it can read, everyone who can run an agent with that tool can read.',
     loading: 'Loading connection catalog…',
     empty: 'The deployment has no connector catalog configured (CAI_MCP_DIRECTORY_FILE).',
     templateVersion: 'Template version {{version}}',
