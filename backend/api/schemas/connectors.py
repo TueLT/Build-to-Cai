@@ -41,14 +41,21 @@ class ConnectorLimitsView(ContractModel):
 
 
 class ConnectorAccountView(ContractModel):
-    """Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token."""
+    """Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.
 
-    status: AccountState
+    `kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`
+    (Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi
+    được server), trạng thái từng user nằm ở `/connectors/my`.
+    """
+
+    kind: Literal["org", "user"] = "org"
+    status: AccountState | None = None
     email: str | None = None
     error_code: str | None = None
     # Spec 023: tài khoản đã cấp quyền ghi (server báo); False = kết nối lại để tool ghi chạy được; None = server không
     # báo (server cũ / không hỏi được).
     write_access: bool | None = None
+    linked_accounts: int | None = None
 
 
 class ConnectorView(ContractModel):
@@ -133,3 +140,50 @@ class ConnectorAccountLinkView(ContractModel):
 
     connector_id: OpaqueId
     authorization_url: str
+
+
+# --- Tài khoản cá nhân của chính mình (Spec 032) ---
+
+
+class MyAccountView(ContractModel):
+    """Trạng thái tài khoản Google cá nhân của chính người gọi ở server (chỉ trạng thái và email, không token)."""
+
+    kind: Literal["user"] = "user"
+    status: AccountState
+    email: str | None = None
+    error_code: str | None = None
+    write_access: bool | None = None
+
+
+class MyConnectorView(ContractModel):
+    """Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình."""
+
+    connector_id: OpaqueId
+    name: str
+    description: str
+    risk_tier: RiskTier
+    allow_write: bool = False
+    enabled: bool = False
+    tool_ids: list[OpaqueId] = []
+    account: MyAccountView
+
+
+class MyConnectorsView(ContractModel):
+    template_version: Version
+    subject: OpaqueId
+    items: list[MyConnectorView]
+
+
+class MyAccountLinkView(ContractModel):
+    """Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032)."""
+
+    connector_id: OpaqueId
+    authorization_url: str
+
+
+class MyAccountUnlinkReceipt(ContractModel):
+    """Kết quả ngắt tài khoản cá nhân của chính mình: server đã thu hồi token với Google chưa."""
+
+    connector_id: OpaqueId
+    revoked: bool
+    account: MyAccountView

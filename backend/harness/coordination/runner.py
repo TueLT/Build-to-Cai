@@ -364,8 +364,20 @@ def template_sources(engine, template, guard, embedder) -> TemplateSources:
 def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
-    `files`: kho file của run cho binding `result: file` (Spec 024 §2)."""
-    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files)
+    `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
+    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester."""
+    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
+                          subject_of=run_initiator_of(engine))
+
+
+def run_initiator_of(engine):
+    """run_id → principal id của initiator (Spec 032); None khi run không tồn tại (fail closed ở gateway)."""
+
+    def subject_of(run_id: str) -> str | None:
+        with engine.connect() as conn:
+            return conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar()
+
+    return subject_of
 
 
 def sandbox_store(engine, config: SandboxSettings) -> PgSandboxStore:

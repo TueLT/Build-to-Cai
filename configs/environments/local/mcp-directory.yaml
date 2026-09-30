@@ -30,6 +30,20 @@ connectors:
     # effect `kind: tool`; trang Kết nối vẫn chỉ bật tool đọc.
     allow_write: true
 
+  - connector_id: google-personal
+    name: Google Workspace cá nhân
+    description: >-
+      Cùng MCP server với google-workspace nhưng dùng tài khoản Google CÁ NHÂN của từng người dùng (Spec 032):
+      mỗi member tự Kết nối tài khoản của mình ở phần "Tài khoản Google của bạn"; agent chạy task do ai yêu cầu
+      thì dùng Google của người đó (header subject do cAI gửi, model không thấy token). Tool có prefix `personal_`
+      (personal_drive_read, personal_calendar_create_event, ...) và không bao giờ fallback sang tài khoản của org.
+      Người dùng chưa liên kết tài khoản → tool trả lỗi user_account_not_connected, run không chết.
+    url: http://127.0.0.1:8766/mcp
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    user_oauth: true
+    risk_tier: RX
+    allow_write: true
+
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
     description: >-

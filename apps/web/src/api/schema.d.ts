@@ -137,6 +137,28 @@ export interface paths {
      */
     get: operations["list_connectors"];
   };
+  "/api/v1/connectors/my": {
+    /**
+     * List My Connectors
+     * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
+     */
+    get: operations["list_my_connectors"];
+  };
+  "/api/v1/connectors/my/{connector_id}/account": {
+    /**
+     * Unlink My Account
+     * @description Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).
+     */
+    delete: operations["unlink_my_account"];
+  };
+  "/api/v1/connectors/my/{connector_id}/account-link": {
+    /**
+     * Start My Account Link
+     * @description Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
+     * PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.
+     */
+    post: operations["start_my_account_link"];
+  };
   "/api/v1/connectors/{connector_id}/account-link": {
     /**
      * Start Connector Account Link
@@ -1235,7 +1257,11 @@ export interface components {
     };
     /**
      * ConnectorAccountView
-     * @description Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token.
+     * @description Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.
+     *
+     * `kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`
+     * (Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi
+     * được server), trạng thái từng user nằm ở `/connectors/my`.
      */
     ConnectorAccountView: {
       /** Email */
@@ -1243,10 +1269,15 @@ export interface components {
       /** Error Code */
       error_code?: string | null;
       /**
-       * Status
+       * Kind
+       * @default org
        * @enum {string}
        */
-      status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+      kind?: "org" | "user";
+      /** Linked Accounts */
+      linked_accounts?: number | null;
+      /** Status */
+      status?: ("not_connected" | "connected" | "reauth_required" | "unavailable") | null;
       /** Write Access */
       write_access?: boolean | null;
     };
@@ -2126,6 +2157,92 @@ export interface components {
       items: components["schemas"]["Message"][];
       /** Next Cursor */
       next_cursor?: string | null;
+    };
+    /**
+     * MyAccountLinkView
+     * @description Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032).
+     */
+    MyAccountLinkView: {
+      /** Authorization Url */
+      authorization_url: string;
+      /** Connector Id */
+      connector_id: string;
+    };
+    /**
+     * MyAccountUnlinkReceipt
+     * @description Kết quả ngắt tài khoản cá nhân của chính mình: server đã thu hồi token với Google chưa.
+     */
+    MyAccountUnlinkReceipt: {
+      account: components["schemas"]["MyAccountView"];
+      /** Connector Id */
+      connector_id: string;
+      /** Revoked */
+      revoked: boolean;
+    };
+    /**
+     * MyAccountView
+     * @description Trạng thái tài khoản Google cá nhân của chính người gọi ở server (chỉ trạng thái và email, không token).
+     */
+    MyAccountView: {
+      /** Email */
+      email?: string | null;
+      /** Error Code */
+      error_code?: string | null;
+      /**
+       * Kind
+       * @default user
+       * @constant
+       */
+      kind?: "user";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+      /** Write Access */
+      write_access?: boolean | null;
+    };
+    /**
+     * MyConnectorView
+     * @description Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.
+     */
+    MyConnectorView: {
+      account: components["schemas"]["MyAccountView"];
+      /**
+       * Allow Write
+       * @default false
+       */
+      allow_write?: boolean;
+      /** Connector Id */
+      connector_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled?: boolean;
+      /** Name */
+      name: string;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX";
+      /**
+       * Tool Ids
+       * @default []
+       */
+      tool_ids?: string[];
+    };
+    /** MyConnectorsView */
+    MyConnectorsView: {
+      /** Items */
+      items: components["schemas"]["MyConnectorView"][];
+      /** Subject */
+      subject: string;
+      /** Template Version */
+      template_version: number;
     };
     /** NotificationPage */
     NotificationPage: {
@@ -4085,6 +4202,178 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["ConnectorDirectoryView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List My Connectors
+   * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
+   */
+  list_my_connectors: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MyConnectorsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink My Account
+   * @description Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).
+   */
+  unlink_my_account: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MyAccountUnlinkReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Start My Account Link
+   * @description Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
+   * PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.
+   */
+  start_my_account_link: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MyAccountLinkView"];
         };
       };
       /** @description Unauthorized */

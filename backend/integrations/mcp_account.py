@@ -1,15 +1,18 @@
-"""Kết nối tài khoản của org với MCP server qua OAuth (Spec 018 §1–§2): client của giao thức quản trị.
+"""Kết nối tài khoản Google với MCP server qua OAuth (Spec 018 §1–§2, Spec 032): client của giao thức quản trị.
 
-Áp cho mục danh mục có `org_oauth: true` (`integrations.mcp_directory`). Server giữ credential (refresh token) theo
-org; cAI chỉ hỏi trạng thái, xin authorization URL và yêu cầu ngắt kết nối — không bao giờ nhận hay lưu token.
+Áp cho mục danh mục có `org_oauth: true` (tài khoản chung của org) hoặc `user_oauth: true` (tài khoản cá nhân theo
+từng người dùng, Spec 032). Server giữ credential (refresh token) theo account; cAI chỉ hỏi trạng thái, xin
+authorization URL và yêu cầu ngắt kết nối — không bao giờ nhận hay lưu token. Account cá nhân nhận thêm `subject`
+(principal id của người dùng); server chọn token theo `(org, subject)`.
 
 Giao thức (cùng origin với `url` của mục, bearer `auth_ref` + header `X-Cai-Org-Id`):
 
 | Request | Kết quả |
 | --- | --- |
-| `GET /admin/oauth/status` | `{"status": "not_connected" \\| "connected" \\| "reauth_required", "email": str \\| null, "write_access"?: bool}` (Spec 023) |
-| `POST /admin/oauth/start` `{"return_hint": "<connector_id>"}` | `{"authorization_url": "..."}` (state dùng một lần, PKCE) |
-| `POST /admin/oauth/disconnect` | `{"revoked": bool, "had_account": bool}`: thu hồi với nhà cung cấp + xóa token |
+| `GET /admin/oauth/status[?subject=]` | `{"status": "not_connected" \\| "connected" \\| "reauth_required", "email": str \\| null, "write_access"?: bool}` (Spec 023) |
+| `POST /admin/oauth/start` `{"return_hint": "<connector_id>", "subject"?: "<principal_id>"}` | `{"authorization_url": "..."}` (state dùng một lần, PKCE) |
+| `POST /admin/oauth/disconnect` `{"subject"?: "<principal_id>"}` | `{"revoked": bool, "had_account": bool}`: thu hồi với nhà cung cấp + xóa token |
+| `GET /admin/oauth/subjects` | `{"subjects": [{"subject", "status", "email", "write_access"?}]}` (Spec 032) |
 
 `409 {"error": {"code": "oauth_not_enabled"}}` = server không chạy luồng OAuth (ví dụ service account): không có gì
 để kết nối hay ngắt. Mọi lời gọi đi qua cùng luật egress của Spec 012 §4 (`resolve_server` + `check_egress`: danh mục,
@@ -20,11 +23,11 @@ HTTPS, chặn địa chỉ nội bộ ngoài local/test), không theo redirect, 
 import json
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx2
 
-from integrations.mcp_client import McpCallError, McpTarget, check_egress, normalize_origin, resolve_server
+from integrations.mcp_client import McpCallError, McpTarget, SUBJECT_ID_RE, check_egress, normalize_origin, resolve_server
 from integrations.mcp_directory import DirectoryEntry
 from template.connectors import DIRECTORY_REF_PREFIX, McpParams
 
@@ -33,9 +36,11 @@ ACCOUNT_TIMEOUT_SECONDS = 5.0
 MAX_ACCOUNT_RESPONSE_BYTES = 64_000
 MAX_AUTHORIZATION_URL_CHARS = 4096
 MAX_EMAIL_CHARS = 320
+MAX_SUBJECTS = 200
 STATUS_PATH = "/admin/oauth/status"
 START_PATH = "/admin/oauth/start"
 DISCONNECT_PATH = "/admin/oauth/disconnect"
+SUBJECTS_PATH = "/admin/oauth/subjects"
 
 AccountState = Literal["not_connected", "connected", "reauth_required", "unavailable"]
 _STATES = frozenset({"not_connected", "connected", "reauth_required"})
@@ -47,6 +52,16 @@ class AccountStatus:
     email: str | None = None
     error_code: str | None = None
     # Spec 023 (tùy chọn): tài khoản đã cấp quyền ghi cho tool ghi; None = server không báo.
+    write_access: bool | None = None
+
+
+@dataclass(frozen=True)
+class SubjectAccount:
+    """Một account cá nhân đã link của org (Spec 032)."""
+
+    subject: str
+    status: str
+    email: str | None = None
     write_access: bool | None = None
 
 
@@ -65,11 +80,18 @@ def _params(entry: DirectoryEntry) -> McpParams:
 
 
 def _target(entry: DirectoryEntry, org_id: str, environment: str | None) -> McpTarget:
-    if not entry.org_oauth:
-        raise McpCallError("not_allowed", f"connector '{entry.connector_id}' không khai org_oauth trong danh mục")
+    if not entry.org_oauth and not entry.user_oauth:
+        raise McpCallError("not_allowed", f"connector '{entry.connector_id}' không khai org_oauth/user_oauth trong "
+                                          "danh mục")
     target = resolve_server(_params(entry), environment=environment, org_id=org_id)
     check_egress(target, environment=environment)
     return target
+
+
+def _check_subject(subject: str) -> str:
+    if not SUBJECT_ID_RE.match(subject):
+        raise McpCallError("invalid_argument", "subject không hợp lệ")
+    return subject
 
 
 def _request(target: McpTarget, method: str, path: str, *, body: dict[str, Any] | None = None,
@@ -113,12 +135,14 @@ def _checked(target: McpTarget, status: int, payload: Any) -> dict[str, Any]:
     return payload
 
 
-def account_status(entry: DirectoryEntry, org_id: str, *, environment: str | None = None,
+def account_status(entry: DirectoryEntry, org_id: str, *, subject: str | None = None,
+                   environment: str | None = None,
                    transport: httpx2.BaseTransport | None = None) -> AccountStatus:
-    """Trạng thái tài khoản của org; không raise (server lỗi/không truy cập được → `unavailable`)."""
+    """Trạng thái tài khoản (org, hoặc user khi có `subject` — Spec 032); không raise (server lỗi → `unavailable`)."""
     try:
         target = _target(entry, org_id, environment)
-        payload = _checked(target, *_request(target, "GET", STATUS_PATH, transport=transport))
+        path = STATUS_PATH if subject is None else f"{STATUS_PATH}?subject={quote(_check_subject(subject))}"
+        payload = _checked(target, *_request(target, "GET", path, transport=transport))
     except McpCallError as error:
         return AccountStatus(status="unavailable", error_code=error.code)
     state = payload.get("status")
@@ -131,11 +155,41 @@ def account_status(entry: DirectoryEntry, org_id: str, *, environment: str | Non
                          write_access=write_access if isinstance(write_access, bool) else None)
 
 
-def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, environment: str | None = None,
-               transport: httpx2.BaseTransport | None = None) -> str:
-    """Authorization URL cho trình duyệt của admin. URL phải là HTTPS hoặc cùng origin với server (luồng giả)."""
+def linked_subjects(entry: DirectoryEntry, org_id: str, *, environment: str | None = None,
+                    transport: httpx2.BaseTransport | None = None) -> list[SubjectAccount]:
+    """Các account cá nhân đã link của org (Spec 032); server lỗi → raise `McpCallError` (caller xử lý)."""
     target = _target(entry, org_id, environment)
-    status, payload = _request(target, "POST", START_PATH, body={"return_hint": return_hint}, transport=transport)
+    payload = _checked(target, *_request(target, "GET", SUBJECTS_PATH, transport=transport))
+    items = payload.get("subjects")
+    if not isinstance(items, list):
+        raise McpCallError("protocol_error", f"MCP server {target.origin} trả danh sách subject không hợp lệ")
+    accounts: list[SubjectAccount] = []
+    for item in items[:MAX_SUBJECTS]:
+        if not isinstance(item, dict):
+            continue
+        subject = item.get("subject")
+        state = item.get("status")
+        if not isinstance(subject, str) or not SUBJECT_ID_RE.match(subject) or state not in _STATES:
+            continue
+        email = item.get("email")
+        write_access = item.get("write_access")
+        accounts.append(SubjectAccount(subject=subject, status=state,
+                                       email=email if isinstance(email, str) and "@" in email
+                                       and len(email) <= MAX_EMAIL_CHARS else None,
+                                       write_access=write_access if isinstance(write_access, bool) else None))
+    return accounts
+
+
+def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, subject: str | None = None,
+               environment: str | None = None,
+               transport: httpx2.BaseTransport | None = None) -> str:
+    """Authorization URL cho trình duyệt (admin cho org account, user cho account cá nhân — Spec 032). URL phải là
+    HTTPS hoặc cùng origin với server (luồng giả)."""
+    target = _target(entry, org_id, environment)
+    body: dict[str, Any] = {"return_hint": return_hint}
+    if subject is not None:
+        body["subject"] = _check_subject(subject)
+    status, payload = _request(target, "POST", START_PATH, body=body, transport=transport)
     if status == 409 and _remote_code(payload) == "oauth_not_enabled":
         raise McpCallError("not_allowed", f"MCP server {target.origin} không chạy luồng OAuth")
     url = _checked(target, status, payload).get("authorization_url")
@@ -151,11 +205,12 @@ def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, environm
     return url
 
 
-def unlink(entry: DirectoryEntry, org_id: str, *, environment: str | None = None,
+def unlink(entry: DirectoryEntry, org_id: str, *, subject: str | None = None, environment: str | None = None,
            transport: httpx2.BaseTransport | None = None) -> UnlinkResult:
-    """Yêu cầu server thu hồi token với nhà cung cấp và xóa token của org."""
+    """Yêu cầu server thu hồi token với nhà cung cấp và xóa token của account (org, hoặc user khi có `subject`)."""
     target = _target(entry, org_id, environment)
-    status, payload = _request(target, "POST", DISCONNECT_PATH, body={}, transport=transport)
+    body: dict[str, Any] = {} if subject is None else {"subject": _check_subject(subject)}
+    status, payload = _request(target, "POST", DISCONNECT_PATH, body=body, transport=transport)
     if status == 409 and _remote_code(payload) == "oauth_not_enabled":
         return UnlinkResult(applicable=False)
     payload = _checked(target, status, payload)

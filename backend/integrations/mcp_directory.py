@@ -81,6 +81,8 @@ class DirectoryEntry(BaseModel):
     auth_ref: Annotated[str, StringConstraints(pattern=ENV_REF_PATTERN)] | None = None
     risk_tier: Literal["R", "RX"] = "RX"
     org_oauth: bool = False
+    # Spec 032: connector có account Google cá nhân theo từng người dùng (token phía server theo (org, subject)).
+    user_oauth: bool = False
     # Spec 022: trần ghi của deployment; Template không vượt được.
     allow_write: bool = False
     # Spec 022 §3: giới hạn riêng; None = env chung. Trần kiểm ở `parse_directory`.
@@ -90,8 +92,10 @@ class DirectoryEntry(BaseModel):
 
     @model_validator(mode="after")
     def _oauth_needs_auth(self) -> "DirectoryEntry":
-        if self.org_oauth and self.auth_ref is None:
-            raise ValueError("org_oauth: true cần auth_ref (bearer token tới endpoint quản trị của server)")
+        if (self.org_oauth or self.user_oauth) and self.auth_ref is None:
+            raise ValueError("org_oauth/user_oauth: true cần auth_ref (bearer token tới endpoint quản trị của server)")
+        if self.org_oauth and self.user_oauth:
+            raise ValueError("mục connector chỉ được chọn một loại account: org_oauth hoặc user_oauth")
         return self
 
     @field_validator("url")

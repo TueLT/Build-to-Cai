@@ -13,7 +13,8 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
 4. **Egress.** URL chỉ từ env hoặc danh mục connector của binding; allowlist (danh mục, Spec 016), HTTPS, chặn địa chỉ nội bộ, cùng origin, timeout,
    trần byte (`integrations.mcp_client`).
 5. **Credential.** `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header HTTP; org của Template đi trong header
-   `X-Cai-Org-Id` (Spec 018) để server dùng chung chọn tài khoản của org.
+   `X-Cai-Org-Id` (Spec 018) để server dùng chung chọn tài khoản của org. Binding `account: user` (Spec 032) còn
+   gửi `X-Cai-Subject-Id` = initiator của run (caller truyền `subject_id`; thiếu → fail closed `subject_missing`).
 6. **Kết quả.** Output là dữ liệu không tin cậy, cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`, thành evidence
    `source_id = mcp:<tool_id>:<call_id>` (provider `mcp`) để cite và xem qua source viewer.
 7. **Lỗi.** Timeout/không khả dụng/lỗi giao thức → `status="error"` có cấu trúc; run không chết.
@@ -89,7 +90,10 @@ class GateOutcome:
 
 @dataclass(frozen=True)
 class ToolCallAudit:
-    """Một dòng audit `tool_call` (addendum P-A8); không có nội dung trả về, không có credential."""
+    """Một dòng audit `tool_call` (addendum P-A8); không có nội dung trả về, không có credential.
+
+    `subject_id` (Spec 032): initiator của run khi binding `account: user` — chủ thể của token phía server.
+    """
 
     run_id: str
     agent_id: str
@@ -101,6 +105,7 @@ class ToolCallAudit:
     decision: str  # allow | deny
     result: str  # ok | denied | tool_drift | <mã lỗi>
     duration_ms: int
+    subject_id: str | None = None
 
 
 class McpToolGateway:
@@ -112,7 +117,8 @@ class McpToolGateway:
     """
 
     def __init__(self, template: Template, *, permits: AccessCheck, audit: Callable[[ToolCallAudit], None],
-                 settings: McpSettings | None = None, environment: str | None = None, files: Any = None) -> None:
+                 settings: McpSettings | None = None, environment: str | None = None, files: Any = None,
+                 subject_of: Callable[[str], str | None] | None = None) -> None:
         self._template = template
         self._permits = permits
         self._audit = audit
@@ -120,6 +126,8 @@ class McpToolGateway:
         self._environment = environment
         # Kho file của run cho binding `result: file` (`persistence.sandbox.PgRunFiles`); None = không lưu được file.
         self._files = files
+        # Spec 032: run_id → principal id của initiator, cho binding `account: user`; None = không có tool personal.
+        self._subject_of = subject_of
         self._bindings = {tool.tool_id: tool for tool in template.tools if tool.connector == "mcp"}
         self._manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
         self._agents = {agent.member_id: agent for agent in template.agents}
@@ -209,12 +217,15 @@ class McpToolGateway:
         tool_id = request.tool_id
         manifest = self._manifests.get(tool_id)
         args_digest = content_digest(request.args)
+        # Spec 032: subject chỉ resolve cho binding `account: user` (một truy vấn run khi cần); họ org bỏ qua.
+        subject_id: str | None = None
 
         def audit(decision: str, result: str) -> None:
             self._audit(ToolCallAudit(
                 run_id=run_id, agent_id=agent_id, tool_id=tool_id, call_id=call_id, connector="mcp",
                 server_origin=manifest.server_origin if manifest else "", args_digest=args_digest,
-                decision=decision, result=result, duration_ms=int((time.monotonic() - started) * 1000)))
+                decision=decision, result=result, duration_ms=int((time.monotonic() - started) * 1000),
+                subject_id=subject_id))
 
         def failed(code: str, message: str, *, decision: str = "deny", dispatched: bool = False) -> GateOutcome:
             audit(decision, code)
@@ -239,10 +250,18 @@ class McpToolGateway:
             return GateOutcome(ToolCallResult(tool_id=tool_id, call_id=call_id, status="denied"))
         # 4–5. Trần ghi, egress và credential (resolve trước drift vì drift cần kết nối server).
         params = McpParams.model_validate(self._bindings[tool_id].params)
+        # Spec 032: binding `account: user` cần subject = initiator của run (callback `subject_of`); thiếu
+        # resolver hoặc run không có initiator → fail closed `subject_missing`, không gọi, không fallback org.
+        if params.account == "user":
+            subject_id = self._subject_of(run_id) if self._subject_of is not None else None
+            if not subject_id:
+                return failed("subject_missing", "tool cá nhân cần người dùng đã kết nối tài khoản của mình; run "
+                                                 "không tra được subject (X-Cai-Subject-Id)")
         try:
             if effect_key is not None:
                 check_write_allowed(params)
-            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id)
+            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+                                    subject_id=subject_id)
             if target.origin != manifest.server_origin:
                 return drifted(f"server của '{tool_id}' đổi origin so với manifest đã pin")
             check_egress(target, environment=self._environment)

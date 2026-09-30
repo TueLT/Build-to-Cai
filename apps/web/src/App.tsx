@@ -32,7 +32,7 @@ import { TasksView } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
-import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
+import { ConnectionsView } from './components/workspace/ConnectionsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
@@ -224,8 +224,8 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
-  // Mục "Kết nối" chỉ hiện khi có connector.manage (Spec 016 §5): thử GET /connectors, 403 thì ẩn.
-  const canManageConnections = useConnectionsAccess(devUser);
+  // Spec 032: trang "Kết nối" hiện cho mọi member (tài khoản Google cá nhân); phần quản trị trong trang
+  // tự ẩn khi GET /connectors trả 403, nên nav không probe nữa.
 
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
@@ -465,7 +465,7 @@ function WorkspaceApp({
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
-        showConnections={canManageConnections}
+        showConnections
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
 

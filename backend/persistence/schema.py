@@ -715,6 +715,8 @@ audit_events = Table(
     Column("connector", Text),
     Column("target_origin", Text),
     Column("duration_ms", Integer),
+    # Spec 032 (migration 0028): subject (principal id) khi binding `account: user` — chủ thể token phía server.
+    Column("subject_id", Text),
     _created(),
     # Thứ tự ghi cho tìm kiếm audit của dashboard quản trị (Spec 013 §2, migration 0020).
     _created_seq(),

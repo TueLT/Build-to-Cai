@@ -1,0 +1,81 @@
+{
+  "comment": "Dữ liệu tổng hợp cho chế độ fake của MCP server Google (Spec 032). Mỗi account (org hoặc user) nhận một bản sao; 'access': 'reader' giả lập calendar tài khoản chỉ xem được (permission_denied khi ghi). Sự kiện ở dạng wire của Google Calendar API v3.",
+  "calendars": [
+    {
+      "calendar_id": "primary",
+      "summary": "Lịch chính",
+      "access": "writer",
+      "events": [
+        {
+          "id": "evt-standup",
+          "summary": "Daily standup",
+          "description": "Nhắc tiến độ hằng ngày",
+          "location": "Phòng họp A",
+          "start": {"dateTime": "2026-10-05T09:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+          "end": {"dateTime": "2026-10-05T09:30:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+          "attendees": [{"email": "an@example.test"}, {"email": "binh@example.test"}],
+          "status": "confirmed",
+          "htmlLink": "https://calendar.example.invalid/event/evt-standup"
+        },
+        {
+          "id": "evt-demo",
+          "summary": "Demo cAI cho khách",
+          "description": "Trình diễn luồng duyệt effect",
+          "location": "",
+          "start": {"dateTime": "2026-10-07T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+          "end": {"dateTime": "2026-10-07T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+          "attendees": [{"email": "an@example.test"}],
+          "status": "confirmed",
+          "htmlLink": "https://calendar.example.invalid/event/evt-demo"
+        },
+        {
+          "id": "evt-retro",
+          "summary": "Retrospective tuần",
+          "description": "",
+          "location": "Phòng họp B",
+          "start": {"dateTime": "2026-10-09T16:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+          "end": {"dateTime": "2026-10-09T17:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+          "attendees": [],
+          "status": "confirmed",
+          "htmlLink": "https://calendar.example.invalid/event/evt-retro"
+        }
+      ]
+    },
+    {
+      "calendar_id": "cal-shared",
+      "summary": "Lịch nhóm",
+      "access": "writer",
+      "events": [
+        {
+          "id": "evt-oncall",
+          "summary": "Trực lịch production",
+          "description": "",
+          "location": "",
+          "start": {"date": "2026-10-12"},
+          "end": {"date": "2026-10-13"},
+          "attendees": [],
+          "status": "confirmed",
+          "htmlLink": "https://calendar.example.invalid/event/evt-oncall"
+        }
+      ]
+    },
+    {
+      "calendar_id": "cal-readonly",
+      "summary": "Lịch công ty (chỉ xem)",
+      "access": "reader",
+      "events": [
+        {
+          "id": "evt-holiday",
+          "summary": "Ngày lễ",
+          "description": "",
+          "location": "",
+          "start": {"date": "2027-01-01"},
+          "end": {"date": "2027-01-02"},
+          "attendees": [],
+          "status": "confirmed",
+          "htmlLink": "https://calendar.example.invalid/event/evt-holiday"
+        }
+      ]
+    }
+  ]
+}

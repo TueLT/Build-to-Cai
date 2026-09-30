@@ -99,7 +99,9 @@ class ToolCallError(_Model):
     """Lỗi có cấu trúc của một lần gọi tool connector (Spec 012 §4.7); không chứa secret hay nội dung server."""
 
     code: Literal["invalid_args", "tool_not_bound", "not_allowed", "egress_blocked", "credential_missing",
-                  "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error"]
+                  "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error",
+                  # Spec 032: binding `account: user` thiếu subject (run không tra được initiator).
+                  "subject_missing"]
     message: str
 
 

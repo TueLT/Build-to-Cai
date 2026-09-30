@@ -46,17 +46,30 @@ def call(tool, args):
 # --- Fake qua MCP ---
 
 
-READ_TOOLS = {"drive_search", "drive_read", "sheets_read", "sheets_export"}
+READ_TOOLS = {"drive_search", "drive_read", "sheets_read", "sheets_export",
+              "calendar_list_calendars", "calendar_list_events"}
+# Họ cá nhân (Spec 032): mỗi tool org có một bản personal_ * trên cùng server.
+PERSONAL_TOOLS = {f"personal_{name}" for name in READ_TOOLS} | {
+    "personal_sheets_append_values", "personal_sheets_update_values", "personal_drive_create_file",
+    "personal_calendar_create_event", "personal_calendar_update_event", "personal_calendar_delete_event"}
+ORG_WRITE_TOOLS = {"sheets_append_values", "sheets_update_values", "drive_create_file",
+                   "calendar_create_event", "calendar_update_event", "calendar_delete_event"}
 
 
-def test_four_read_only_tools_and_three_write_tools(google_fake_server):
+def test_six_read_only_and_six_write_tools_per_family(google_fake_server):
     tools = {tool.name: tool for tool in list_tools(target(), SETTINGS)}
-    assert set(tools) == READ_TOOLS | {"sheets_append_values", "sheets_update_values", "drive_create_file"}
+    assert set(tools) == READ_TOOLS | ORG_WRITE_TOOLS | PERSONAL_TOOLS
+    assert len(tools) == 24  # 12 tool org + 12 tool personal (Spec 032)
     for name, tool in tools.items():
         annotations = tool_annotations(tool)
-        # Tool ghi (Spec 023): readOnlyHint false; chỉ ghi đè ô khai destructiveHint.
-        assert annotations["readOnlyHint"] is (name in READ_TOOLS)
-        assert annotations["destructiveHint"] is (name == "sheets_update_values")
+        read_family = name in READ_TOOLS or name.startswith("personal_") and name.removeprefix("personal_") in READ_TOOLS
+        # Tool ghi (Spec 023/032): readOnlyHint false; tool đè/xóa khai destructiveHint.
+        assert annotations["readOnlyHint"] is read_family
+        assert annotations["destructiveHint"] is (name in {"sheets_update_values", "calendar_update_event",
+                                                           "calendar_delete_event"}
+                                                  or name.removeprefix("personal_") in {"sheets_update_values",
+                                                                                        "calendar_update_event",
+                                                                                        "calendar_delete_event"})
         # inputSchema nằm trong tập con cAI nhận được (không default, không lồng).
         assert tool.input_schema["type"] == "object" and "default" not in json.dumps(tool.input_schema)
 

@@ -55,10 +55,16 @@ def load_google_server():
     return module
 
 
-def link_fake_account(server, org_id: str, *, hint: str = "google-workspace") -> httpx2.Response:
-    """Luồng OAuth giả của server Google chế độ fake cho `org_id`: start (bearer) → callback. Trả response callback."""
+def link_fake_account(server, org_id: str, *, subject: str | None = None,
+                      hint: str = "google-workspace") -> httpx2.Response:
+    """Luồng OAuth giả của server Google chế độ fake cho `(org_id, subject)` (Spec 032): start (bearer) → callback.
+
+    subject None = tài khoản của org; subject không None = tài khoản cá nhân của user đó."""
     headers = {"Authorization": f"Bearer {server.token}", "X-Cai-Org-Id": org_id}
-    started = httpx2.post(f"{server.origin}/admin/oauth/start", json={"return_hint": hint}, headers=headers)
+    body: dict[str, str] = {"return_hint": hint}
+    if subject is not None:
+        body["subject"] = subject
+    started = httpx2.post(f"{server.origin}/admin/oauth/start", json=body, headers=headers)
     assert started.status_code == 200, started.text
     state = urllib.parse.parse_qs(urllib.parse.urlsplit(started.json()["authorization_url"]).query)["state"][0]
     return httpx2.get(f"{server.origin}/oauth/callback", params={"state": state, "code": "fake-code-test"})
