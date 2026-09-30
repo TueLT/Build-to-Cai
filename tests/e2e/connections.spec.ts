@@ -27,6 +27,10 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await expect(google).toContainText('Chưa kết nối');
   await expect(google).toContainText('Truy cập được');
   await expect(google).toContainText('Chưa kết nối tài khoản');
+  // Spec 032: khối Corpus liệt kê corpus của Template (corpus fixture của `_sample_b` cố định, không làm mới được).
+  const corpora = page.getByRole('region', { name: 'Corpus' });
+  await expect(corpora.getByTestId('corpus-service-glossary')).toContainText('Cố định trong Template');
+  await expect(corpora.getByRole('button', { name: /^Làm mới corpus/ })).toHaveCount(0);
   await google.getByRole('button', { name: 'Kết nối', exact: true }).click();
   // Cảnh báo tài khoản dùng chung (Q3) → màn đồng ý giả của server → quay về trang Kết nối.
   const warning = page.getByRole('dialog');
@@ -38,12 +42,14 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await expect(page.getByRole('status').filter({ hasText: 'Đã kết nối tài khoản.' })).toBeVisible();
   await expect(google).toContainText(`Đã kết nối với ${FAKE_EMAIL}`);
   const dialog = page.getByRole('dialog');
-  for (const tool of ['drive_search', 'drive_read', 'sheets_read']) {
-    await expect(dialog.getByRole('checkbox', { name: tool })).toBeChecked();
+  // `exact`: tên tool trùng tiền tố (sheets_read / sheets_read_rendered, Spec 032).
+  for (const tool of ['drive_search', 'drive_read', 'sheets_read', 'sheets_outline', 'sheets_read_rendered']) {
+    await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
   }
-  // Spec 023: tool ghi của server không bật được thành tool gọi trực tiếp (chỉ dùng qua effect khai trong Template).
-  for (const tool of ['sheets_append_values', 'drive_create_file', 'sheets_update_values']) {
-    await expect(dialog.getByRole('checkbox', { name: tool })).toBeDisabled();
+  // Spec 023/032: tool ghi của server không bật được thành tool gọi trực tiếp (chỉ dùng qua effect khai trong Template).
+  for (const tool of ['sheets_append_values', 'drive_create_file', 'sheets_update_values', 'sheets_insert_rows',
+    'sheets_delete_rows', 'sheets_format_range', 'sheets_set_note']) {
+    await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeDisabled();
   }
   await expect(dialog).toContainText('tool ghi: chỉ dùng qua effect khai trong Template');
   await dialog.getByRole('button', { name: 'Xác nhận kết nối' }).click();

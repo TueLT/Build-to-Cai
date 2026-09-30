@@ -29,6 +29,10 @@ connectors:
     # Spec 023: Template được bind tool ghi (sheets_append_values W, sheets_update_values X, drive_create_file W) qua
     # effect `kind: tool`; trang Kết nối vẫn chỉ bật tool đọc.
     allow_write: true
+    # Spec 032: tool chỉ đọc trả bản xem trước (diff theo ô) của tool ghi Sheets, hiện trên thẻ duyệt.
+    preview_tool: sheets_preview_write
+    # Bảng HTML của sheets_read_rendered (tối đa 2000 ô) dài hơn trần chung 8000 ký tự.
+    max_output_chars: 30000
 
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
@@ -42,3 +46,5 @@ connectors:
     risk_tier: R
     # Export lớn (vài MB CSV) cần hơn mặc định 20 giây; server tự cắt truy vấn sau 25 giây.
     timeout_seconds: 60
+    # Spec 032 §4: describe_<miền> trả kèm từ điển dữ liệu của miền (vài nghìn ký tự).
+    max_output_chars: 20000

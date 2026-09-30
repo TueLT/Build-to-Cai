@@ -1046,3 +1046,97 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
 - Không hủy được request đang có lượt xử lý (model/tool đang chạy); chỉ hủy ở điểm chờ người.
 - Hội thoại hiện chỉ có một thành viên nên "không có quyền xem request phía trước" chỉ xảy ra khi request trong hội thoại đến từ nguồn khác (test dựng trực tiếp qua queue).
 - E2E vẫn chạy một worker; song song nhiều process được kiểm ở integration (nhiều `Worker` trong nhiều thread trên cùng DB).
+
+## 29. Template đọc/ghi Google Drive qua kết nối của org; Template chỉ chứa cấu hình (Spec 032)
+
+[Spec 032](../specs/032-green-sm-google-drive.md). Nội dung nghiệp vụ và Sheet làm việc nằm trên Drive của org, đọc/ghi qua
+MCP server Google của deployment bằng kết nối Google của org (§18, Spec 018); số liệu qua connector (fleet-db, §27);
+Template `green_sm_fleet` bỏ `fixtures/`.
+
+### Corpus nguồn Drive (`workspace_drive`, §1)
+
+- Connector corpus mới (`template/connectors.py` `WorkspaceDriveParams`): `server_ref: directory:<id>` (bearer = `auth_ref`
+  của mục danh mục), `folder_id` **hoặc** `file_ids` (id hoặc `env:NAME`), `recursive` (chỉ với `folder_id`). `google_drive`
+  cũ (ADR 008, refresh token `CAI_GOOGLE_INGESTION_*`) giữ nguyên, ghi là cách cũ.
+- Nạp (`knowledge/drive_corpus.py` `WorkspaceDriveLoader`): `drive_list_folder` + `drive_export_text` qua `mcp_client` (egress
+  guard, header org, header thư mục = thư mục/file của corpus). Docs → Markdown (fallback text), Sheets → bảng Markdown theo
+  sheet (hàng ẩn đánh dấu), `text/*` → nguyên văn; loại khác bỏ qua kèm ghi chú; tối đa 100 file/corpus. Lỗi khác (chưa kết
+  nối, biến chưa đặt, thư mục trống…) làm lần nạp thất bại trọn vẹn với mã (`google_not_connected`, `config_error`, `empty`…).
+- Lưu (migration **0028**): `corpus_snapshots` (bất biến; `snapshot_id` = băm nguồn + nội dung, nạp lại không đổi gì thì dùng
+  lại), `corpus_states` (`pending` | `ready` + con trỏ, lỗi lần làm mới gần nhất). Seed/version mới tạo dòng `pending`
+  (`TemplateStore` → `CorpusSnapshotStore.ensure_states`); lệnh `template:seed` thử nạp ngay sau khi ghi version, lỗi không
+  làm seed thất bại. Snapshot của nguồn cũ (Template đổi `folder_id`) không còn là bản hiện hành.
+- Ghim: `load_template_registry` đọc snapshot hiện hành → `TemplateAgentRegistry.corpus_pins` →
+  `RuntimeSnapshot.corpus_snapshots` (không ghi khi rỗng nên snapshot cũ không đổi). Runner đưa pin vào
+  `TemplateSources(corpus_pins=…)`; `documents_for` đọc đúng snapshot đã ghim; không có → `SourceUnavailable` "chưa nạp
+  (pending)" → `FullContextLoader` trả `status: error` kèm limitation, run vẫn chạy. Lineage `context_refs` và source viewer
+  (`snapshot_by_hash`: citation cũ xem đúng bản đã trích dù đã làm mới) hỗ trợ `workspace_drive`.
+- `indexed`: làm mới lưu snapshot rồi `ingest_documents` (embedder OpenAI khi API có `OPENAI_API_KEY`; không có → snapshot
+  vẫn lưu, lỗi `ingest_failed`); retrieval dùng generation hiện hành như corpus indexed khác (không ghim theo run).
+- API (`api/corpora.py`, `task_services/corpora.py`; quyền `connector.manage` trên org qua `authorize`, có dòng trong
+  `route_authorization.py`): `GET /api/v1/corpora` (mọi corpus của Template hiện hành: `pending | ready | static | legacy`,
+  số tài liệu, file bị bỏ qua, lần làm mới, lỗi gần nhất + gợi ý), `POST /api/v1/corpora/{corpus_id}/refresh` (`ok`,
+  `snapshot_id`, `created`, mã lỗi + gợi ý; corpus không phải Drive → 422 `corpus_not_refreshable`; audit
+  `corpus.refreshed`). FE: khối **Corpus** trên trang Kết nối (`CorporaSection.tsx`) với nút Làm mới.
+
+### Giới hạn thư mục cho tool Google (§2)
+
+- `McpParams.allowed_folders` (danh sách id / `env:NAME`; `ParamValue` của Template nhận thêm danh sách chuỗi). Gateway
+  (`binding_folders` → `resolve_drive_refs`) resolve lúc gọi và gửi header `X-Cai-Allowed-Folders`; biến chưa đặt → lỗi
+  `config_error`, không gọi. Không khai = không gửi header (hành vi cũ).
+- Server (`tools/mcp_google/folders.py`): file được phép khi chính nó hoặc tổ tiên (mọi nhánh `parents`, ≤ 32 cấp / 200 nút)
+  là thư mục được phép; `parents()` và danh sách thư mục con cache 60 giây theo (org, file). `drive_search` lọc theo cây thư
+  mục con (≤ 100 thư mục; vượt thì tìm rộng rồi lọc từng kết quả); tạo/liệt kê chỉ trong thư mục được phép (My Drive bị
+  từ chối). Vi phạm → `folder_not_allowed`. Áp cho mọi tool đọc/ghi và bản xem trước.
+
+### Sheet "làm cho người đọc" (§3)
+
+- Tool đọc mới: `sheets_outline` (tab, vùng đã dùng, khối bảng, vùng gộp, hàng/cột ẩn, số ô màu/ghi chú/công thức),
+  `sheets_read_rendered` (HTML: `rowspan/colspan`, `<th>` cho dòng tiêu đề/header, style đậm/nghiêng/màu, `data-formula`,
+  `data-note`/`title`, `data-hidden`, `data-a1`, giá trị hiển thị; ≤ 2000 ô, `truncated`), `drive_list_folder`,
+  `drive_export_text`. Lưới đọc bằng `spreadsheets.get` + `includeGridData` (`google_backend.grid_from_api`).
+- Heuristic khối bảng (`sheet_layout.py`): tách theo hàng trống rồi cột trống; dòng tiêu đề = một ô gộp ngang ở đầu khối;
+  header = các dòng chữ liền sau có định dạng nổi (đậm/nền) hoặc bị ô gộp dọc phủ (dòng chữ không định dạng đầu tiên vẫn là
+  header khi dòng sau có số/công thức), kéo tới hết ô gộp dọc bắt đầu trong header, ≤ 4 dòng; tên cột ghép các dòng header
+  (`Số xe / Sẵn sàng`); dòng tổng = công thức SUM/SUBTOTAL… hoặc ô đầu "Tổng"/"Total".
+- Tool ghi mới: `sheets_insert_rows` (W, kế thừa định dạng dòng trên, `undo` = xóa lại), `sheets_delete_rows` (X, trả
+  `deleted_rows`, `previous_notes`, `previous_formats`, `undo`), `sheets_format_range` (W, nền/đậm/định dạng số,
+  `previous_formats`), `sheets_set_note` (W, `previous_note`, `undo`). `sheets_update_values` thêm `allow_formula_overwrite`
+  (tùy chọn; schema bỏ `default` như fleet-db) nên **`inputSchema` đổi**: manifest đã pin trước Spec 032 báo drift, cần seed
+  lại. Ô công thức: ghi đè/xóa bị từ chối `formula_protected` trừ khi `allow_formula_overwrite: true`.
+- Diff trên thẻ duyệt: mục danh mục khai `preview_tool: sheets_preview_write` (tool **chỉ đọc**; đối số `{tool, args}`). Khi
+  ghi proposal effect `kind: tool` (`PgProposalRecorder(preview=…)`, `runner.tool_effect_previewer` →
+  `McpToolGateway.preview_write_tool`: cùng binding/quyền/egress/org/thư mục của tool ghi, audit `tool_call` `preview_*`),
+  kết quả lưu vào `proposals.preview` (ngoài digest). Planner dùng chung cho xem trước và ghi thật (`sheet_writes.py`) nên
+  diff khớp việc sẽ ghi. `ApprovalView.tool_effect.preview` (lọc field, cắt độ dài) → `ApprovalPanel`: bảng Ô / Trước / Sau,
+  công thức hiện có, cảnh báo, lý do sẽ bị từ chối; lỗi → "không lấy được bản xem trước".
+
+### fleet-db và Template `green_sm_fleet` (§4, §5)
+
+- Từ điển dữ liệu chuyển từ `templates/green_sm_fleet/fixtures/tu_dien_*.md` sang `tools/fleet_db/dictionary/<miền>.md`;
+  `describe_<miền>` trả thêm `dictionary`. Danh mục local khai `max_output_chars: 20000` cho `fleet-db`, `30000` +
+  `preview_tool` cho `google-workspace`.
+- Template: 6 corpus `workspace_drive` theo thư mục miền (`env:GSM_DRIVE_FOLDER_<MIỀN>`), tool Google đọc theo agent
+  (`drive_search_`, `drive_list_folder_`, `drive_read_`, `sheets_outline_`, `sheets_read_rendered_` + `a01`…`a05`) có
+  `allowed_folders`, tool ghi Sheet + effect `sheet_*_<agent>` cho A01–A04; A05 thêm `describe_kpi`. Thiết lập:
+  `templates/green_sm_fleet/eval/README.md` (mục Google Drive), biến trong `.env.example`.
+
+### Test
+
+`tests/unit/test_mcp_google_sheets_layout.py` (thư mục: con được / anh em không / tìm / ghi / tạo, cache tổ tiên; outline và
+HTML trên Sheet mẫu có ô gộp, header 2 dòng, màu, ghi chú, công thức, hàng/cột ẩn; ghi có cấu trúc, xem trước,
+`formula_protected`, hoàn tác; backend thật với HTTP giả), `tests/unit/test_drive_corpus_config.py` (tham số, env fail
+closed, header, loader), `tests/unit/test_green_sm_template.py`, `tests/integration/test_drive_corpus_and_sheet_preview.py`
+(pending → làm mới → ghim snapshot, run cũ giữ bản cũ, source viewer; tool đọc bị giới hạn thư mục; thẻ duyệt có diff, chặn
+công thức, ghi một lần), `tests/integration/test_green_sm_flow.py` (luồng mẫu khi corpus pending),
+`tests/integration/test_fleet_db.py` (`dictionary`); web `ApprovalPanel.test.tsx`, `ConnectionsView.test.tsx`.
+
+### Giới hạn
+
+- Chưa chạy với Google thật (fake backend dựng từ fixture); `grid_from_api` / `batchUpdate` chỉ kiểm với HTTP giả.
+- Bản xem trước là ảnh chụp lúc đề xuất: Sheet đổi trước khi duyệt thì lời gọi ghi dùng trạng thái lúc ghi (chưa có kiểm
+  "lúc ghi phải khớp bản xem trước").
+- Corpus `indexed` không ghim theo run (generation hiện hành); làm mới corpus indexed cần `OPENAI_API_KEY` ở API.
+- Hoàn tác xóa dòng chèn lại giá trị (công thức thành chuỗi RAW); định dạng/ghi chú khôi phục bằng lời gọi riêng.
+- Cache tổ tiên 60 giây: file vừa chuyển ra khỏi thư mục được phép vẫn truy cập được tới khi hết hạn.
+- Làm mới là thao tác tay (trang Kết nối/API) hoặc lúc seed; chưa có làm mới định kỳ.

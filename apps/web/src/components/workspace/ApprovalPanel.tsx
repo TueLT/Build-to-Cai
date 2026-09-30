@@ -152,6 +152,7 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.server')}</dt>
         <dd className="mono break-all">{tool.server_origin}</dd>
       </dl>
+      {tool.preview && <ToolWritePreview preview={tool.preview} />}
       <div>
         <h5 className="mb-1 text-[11px] font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.args')}</h5>
         {entries.length === 0 ? (
@@ -169,6 +170,92 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
           </table>
         )}
       </div>
+    </section>
+  );
+}
+
+type ToolWritePreviewData = NonNullable<ToolEffect['preview']>;
+const PREVIEW_KINDS = new Set(['format', 'note', 'insert_rows']);
+
+/**
+ * Bản xem trước (dry-run) của tool ghi do máy chủ trả lúc đề xuất (Spec 032 §3): diff theo ô trước → sau, ô công thức
+ * bị ghi đè, cảnh báo và lý do máy chủ sẽ từ chối. Dữ liệu của máy chủ: chỉ hiển thị, không phải kết quả đã ghi.
+ */
+function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
+  const { t } = useTranslation();
+  if (preview.status === 'unavailable') {
+    return (
+      <p className="text-[11px] text-[var(--muted-foreground)]" data-testid="tool-preview-unavailable">
+        {t('approval.toolEffect.preview.unavailable', { code: preview.code ?? '' })}
+      </p>
+    );
+  }
+  const changes = preview.changes ?? [];
+  const kindLabel = (kind: string | null | undefined) =>
+    kind && PREVIEW_KINDS.has(kind) ? t(`approval.toolEffect.preview.kinds.${kind}`) : null;
+  return (
+    <section aria-label={t('approval.toolEffect.preview.title')} data-testid="tool-preview" className="space-y-1.5">
+      <h5 className="text-[11px] font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.title')}</h5>
+      <p className="text-[11px] text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.intro')}</p>
+      {preview.summary && <p className="text-[12px]">{preview.summary}</p>}
+      {preview.target && (
+        <p className="text-[11px]">
+          {t('approval.toolEffect.preview.target')}: <span className="mono">{preview.target}</span>
+          {preview.name ? <> · {preview.name}</> : null}
+        </p>
+      )}
+      {preview.blocked && (
+        <p role="alert" className="text-[11px] text-[var(--red)]" data-testid="tool-preview-blocked">
+          {t('approval.toolEffect.preview.blocked', { code: preview.blocked.code, message: preview.blocked.message })}
+        </p>
+      )}
+      {(preview.warnings ?? []).map((warning) => (
+        <p key={warning} className="text-[11px] text-[var(--amber)]">{warning}</p>
+      ))}
+      {changes.length === 0 ? (
+        <p className="text-[11px] text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.noChanges')}</p>
+      ) : (
+        <table className="w-full text-[11px]" aria-label={t('approval.toolEffect.preview.title')}>
+          <thead>
+            <tr className="text-left text-[var(--muted-foreground)]">
+              <th scope="col" className="py-1 pr-2 font-medium">{t('approval.toolEffect.preview.cell')}</th>
+              <th scope="col" className="py-1 pr-2 font-medium">{t('approval.toolEffect.preview.before')}</th>
+              <th scope="col" className="py-1 font-medium">{t('approval.toolEffect.preview.after')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {changes.map((change) => (
+              <tr key={`${change.cell}-${change.kind ?? 'value'}`} className="border-t border-[var(--border)] align-top">
+                <th scope="row" className="py-1 pr-2 text-left font-medium mono">
+                  {change.cell}
+                  {kindLabel(change.kind) && <span className="ml-1 text-[var(--muted-foreground)]">({kindLabel(change.kind)})</span>}
+                </th>
+                <td className="py-1 pr-2 break-all">
+                  <span className="line-through decoration-[var(--red)]/60">{change.before}</span>
+                  {change.before_formula && (
+                    <div className="text-[var(--amber)]">
+                      {t('approval.toolEffect.preview.formula')}: <span className="mono">{change.before_formula}</span>
+                    </div>
+                  )}
+                </td>
+                <td className="py-1 break-all">
+                  {change.after}
+                  {change.value_after && (
+                    <div className="text-[var(--muted-foreground)]">
+                      {t('approval.toolEffect.preview.valueAfter')}: {change.value_after}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {preview.changes_truncated && (
+        <p className="text-[11px] text-[var(--muted-foreground)]">
+          {t('approval.toolEffect.preview.truncated', { shown: changes.length, total: preview.changes_total })}
+        </p>
+      )}
     </section>
   );
 }

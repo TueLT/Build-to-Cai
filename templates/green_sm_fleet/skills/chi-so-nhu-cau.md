@@ -15,7 +15,7 @@ required_tools: [export_nhu_cau_khu_vuc, code_sandbox]
 - `ke_hoach_phan_bo`, `he_so_nhu_cau` (tĩnh); `calendar` (loại ngày, sự kiện) và `geo` (điểm ↔ khu vực) bằng
   `export_shared`.
 
-**Định nghĩa** (theo corpus định nghĩa KPI; team AI chốt lại nếu khác):
+**Định nghĩa** (theo tài liệu định nghĩa KPI trong thư mục 00_chung trên Drive; team AI chốt lại nếu khác):
 
 1. Ca: sang 06–14, chieu 14–22, dem 22–06 hôm sau (ca đêm thuộc ngày bắt đầu ca).
 2. `ty_le_dap_ung` = Σ `so_chuyen_thuc_te` / Σ (`so_chuyen_thuc_te` + `so_yeu_cau_that_bai`) × 100, chỉ trên giờ đã có

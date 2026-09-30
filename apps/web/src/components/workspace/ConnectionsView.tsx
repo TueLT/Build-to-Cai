@@ -14,6 +14,7 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Modal } from '../common/Modal';
+import { CorporaSection } from './CorporaSection';
 
 /**
  * Trang "Kết nối" (Spec 016 §5, Spec 018 §5): danh mục connector MCP do deployment cấu hình, trạng thái cho org,
@@ -134,6 +135,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
           ))}
         </ul>
       )}
+      <CorporaSection devUser={devUser} />
       {linking && (
         <AccountLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigateExternal} />
       )}

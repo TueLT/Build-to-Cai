@@ -96,6 +96,7 @@ class TemplateAgentRegistry(AgentRegistry):
         *,
         revisions: dict[str, int],
         active_agent_ids: set[str],
+        corpus_pins: dict[str, str] | None = None,
     ) -> None:
         super().__init__(models_file, {
             member.member_id: agent_config(member, revision=revisions.get(member.member_id, 0))
@@ -104,6 +105,8 @@ class TemplateAgentRegistry(AgentRegistry):
         })
         self.template = template
         self.template_pin = pin
+        # Spec 032 §1: snapshot hiện hành của corpus Drive; RuntimeSnapshot.capture ghim vào run.
+        self.corpus_pins: dict[str, str] = dict(corpus_pins or {})
 
     def skill_instructions(self) -> dict[str, str]:
         """Skill mà agent trong registry đang bind; snapshot chỉ giữ phần cần cho run."""

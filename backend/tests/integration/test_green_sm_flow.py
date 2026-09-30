@@ -149,6 +149,12 @@ def flow(api, engine, database_url, monkeypatch, fleet):  # noqa: F811
         yield client_api, headers, worker_for(engine, cp, ORG), fake, script, call_log
 
 
+def drive(code: str) -> set[str]:
+    """Tool Google đọc của agent (Spec 032), giới hạn thư mục theo binding."""
+    return {f"{tool}_{code}" for tool in ("drive_search", "drive_list_folder", "drive_read", "sheets_outline",
+                                          "sheets_read_rendered")}
+
+
 def by_agent(script: Script) -> dict[str, list[dict]]:
     grouped: dict[str, list[dict]] = {}
     for agent, request in script.requests:
@@ -199,9 +205,15 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     # Cô lập: tool và corpus theo agent; A01 không có tool xuất dữ liệu.
     tools = {agent: {tool["tool_id"] for tool in request_context(requests[0]).get("tools", [])}
              for agent, requests in grouped.items()}
-    assert tools[A01] == set()  # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector
-    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe", "describe_shared", "export_shared"}
-    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac", "describe_shared", "export_shared"}
+    # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
+    # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
+    assert tools[A01] == drive("a01")
+    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe", "describe_shared", "export_shared"} | drive("a02")
+    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac", "describe_shared", "export_shared"} | drive("a03")
+    # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1).
+    corpora = {tuple(item["corpus_refs"]): item for item in request_context(grouped[A02][0]).get("knowledge_results", [])}
+    assert set(corpora) == {("gsm-tinh-trang-xe",), ("gsm-chung",)}
+    assert all(item["status"] == "error" and "chưa nạp (pending)" in item["limitations"][0] for item in corpora.values())
     assert all(container_of(requests[-1]) for requests in grouped.values())  # mọi agent có sandbox
     # Model của A02 chỉ thấy tóm tắt + meta (sim_now, data_as_of), không thấy nội dung CSV.
     second = request_context(grouped[A02][1])
@@ -246,7 +258,8 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert fields["kpi_snapshot_ts"] == FROZEN and fields["rule_ids"] == "R01"
     a05 = by_agent(script)[A05]
     first = request_context(a05[0])
-    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"export_kpi"} and not first.get("delegates")
+    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"describe_kpi", "export_kpi"} | drive("a05")
+    assert not first.get("delegates")
     (summary,) = summaries(request_context(a05[1]), "export_kpi")
     assert summary["meta"]["view"] == "api_shared.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]
     assert summary["rows"] == 9 * 3 * 15 * 5 - 2 * 15 * 5  # 21/9 06:00 → 29/9 06:00 (bỏ 14:00, 22:00 ngày 29)

@@ -1,6 +1,9 @@
 # Template Green SM Fleet Intelligence (spec v3 của team AI): nhóm agent đầu tiên cho Ban Quản lý đội xe & phương tiện.
-# Dữ liệu hoàn toàn là mock data tổng hợp trong DB mock đội xe `fleet_mock` (tools/fleet_db); agent kéo dữ liệu bằng
-# connector fleet-db (tools/mcp_fleet_db) và tính trong sandbox chạy code (Spec 024, Spec 028), không qua corpus.
+# Template chỉ chứa cấu hình (Spec 032): hai nguồn nội dung nằm ngoài Template —
+# (1) số liệu mock tổng hợp trong DB mock đội xe `fleet_mock` (tools/fleet_db), kéo bằng connector fleet-db
+#     (tools/mcp_fleet_db, kèm từ điển dữ liệu theo miền) và tính trong sandbox chạy code (Spec 024, Spec 028);
+# (2) tài liệu nghiệp vụ và Sheet cấu hình/làm việc trên Google Drive của org (thư mục theo miền, eval/README.md), đọc qua
+#     kết nối Google của org; ghi Sheet qua effect có duyệt.
 # Mục đích vòng đầu: quan sát hành vi agent để hiểu và tinh chỉnh, không ép theo kịch bản mẫu. Xem eval/README.md.
 format_version: 2
 template_id: green_sm_fleet

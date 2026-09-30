@@ -32,7 +32,7 @@ FLEET_SERVER_DIR = REPO / "tools" / "mcp_fleet_db"
 FLEET_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
 SANDBOX_ENV = "CAI_SANDBOX_BACKEND"
 FLEET_TEMPLATE = REPO / "templates" / "green_sm_fleet"
-FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60}
+FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60, "max_output_chars": 20000}
 CONNECTOR_ID = "fleet-db"
 # Slice nhỏ của bộ sinh: đủ 8 ngày lịch sử KPI trước mốc thử (cooldown, trung bình 7 ngày) và vài ngày dữ liệu xe/sạc.
 SLICE_FROM, SLICE_TO = date(2026, 9, 21), date(2026, 9, 29)

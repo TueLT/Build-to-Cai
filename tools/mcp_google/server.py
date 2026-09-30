@@ -18,6 +18,18 @@ Tool ghi (Spec 023, `readOnlyHint: false`; cAI chỉ gọi qua effect `kind: too
 - `drive_create_file(name, folder_id, content, kind)`: tạo Google Docs / Google Sheets / file text mới (tier W);
   `folder_id` rỗng = My Drive.
 
+Spec 032 (Sheet "làm cho người đọc", corpus Drive, giới hạn thư mục):
+
+- Đọc: `drive_list_folder(folder_id, recursive)`, `drive_export_text(file_id)` (toàn văn cho corpus: Docs → Markdown,
+  Sheets → bảng Markdown), `sheets_outline(spreadsheet_id)` (khối bảng, header nhiều dòng, ô gộp, hàng/cột ẩn — heuristic
+  ở `sheet_layout.py`), `sheets_read_rendered(spreadsheet_id, range)` (bảng HTML giữ bố cục), `sheets_preview_write(tool,
+  args)` (bản xem trước/diff của tool ghi, không ghi — cAI gọi lúc tạo đề xuất).
+- Ghi: `sheets_insert_rows`, `sheets_delete_rows` (destructive), `sheets_format_range`, `sheets_set_note`; ô công thức không
+  bị ghi đè/xóa trừ khi `allow_formula_overwrite: true` (`formula_protected`); kết quả kèm dữ liệu hoàn tác. Kế hoạch
+  ghi + diff dùng chung cho xem trước và ghi thật (`sheet_writes.py`).
+- Header `X-Cai-Allowed-Folders` (cAI đặt theo binding, model không sửa được): chỉ file nằm trong cây thư mục đó
+  (`folders.py`), vi phạm → `folder_not_allowed`. Không có header = không giới hạn.
+
 `values` (và `content` của spreadsheet) là **chuỗi JSON** mảng hai chiều (dòng × ô; ô là string/number/boolean/null)
 vì cAI chỉ nhận inputSchema phẳng gồm scalar. Giá trị ghi `RAW` (chuỗi "=..." không thành công thức). Vượt trần (dòng,
 ô, ký tự) → lỗi `invalid_argument`, không ghi. Chống trùng: khóa `cai/idempotency_key` trong `_meta` của request
@@ -86,12 +98,20 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from google_backend import (  # noqa: E402 — module cùng thư mục
-    DOC_MIME, MAX_SHEETS_PER_FILE, SHEET_MIME, TEXT_MIME_PREFIX, BackendError, FakeBackend, GoogleApiBackend,
-    ServiceAccountToken, check_file_id, column_index, column_letters,
+    DOC_MIME, FOLDER_MIME, MAX_SHEETS_PER_FILE, SHEET_MIME, TEXT_MIME_PREFIX, BackendError, FakeBackend,
+    GoogleApiBackend, ServiceAccountToken, check_file_id, column_index, column_letters,
 )
+from folders import ALLOWED_FOLDERS_HEADER, AncestryCache, FolderScope, parse_allowed_folders  # noqa: E402
 from oauth import (  # noqa: E402
     ORG_ID_RE, RETURN_HINT_RE, EncryptedFileTokenStore, FakeOAuthClient, GoogleOAuthClient, MemoryTokenStore,
     OAuthError, OrgAccessToken, OrgAccounts, check_org_id,
+)
+from sheet_layout import LEGEND, header_rows_at, outline, render_html  # noqa: E402
+from sheet_writes import (  # noqa: E402
+    MAX_APPEND_ROWS, MAX_CELL_CHARS, MAX_DELETE_ROWS, MAX_FORMAT_CELLS, MAX_INSERT_ROWS, MAX_NOTE_CHARS,
+    MAX_UPDATE_CELLS, MAX_VALUES_CHARS, MAX_WRITE_CELLS, PLANNERS, PREVIEW_ARGS, bounded_range, padded as _padded,
+    parse_grid, plan_append_values, plan_delete_rows, plan_format_range, plan_insert_rows, plan_set_note,
+    plan_update_values, preview_args,
 )
 
 MCP_PATH = "/mcp"
@@ -123,13 +143,16 @@ MAX_CELLS = 500
 MAX_ADMIN_BODY_BYTES = 4096
 # Trần CSV của `sheets_export` (hằng số, đề xuất khởi điểm, Spec 024): khớp trần mặc định CAI_SANDBOX_MAX_FILE_BYTES.
 MAX_EXPORT_BYTES = 5_000_000
-# Trần tool ghi (hằng số, đề xuất khởi điểm, Spec 023): giữ payload người duyệt đọc được và kết quả dưới trần output.
-MAX_VALUES_CHARS = 20_000
-MAX_APPEND_ROWS = 100
-MAX_WRITE_CELLS = 1000
-MAX_UPDATE_CELLS = 200
-MAX_CELL_CHARS = 1000
+# Trần tool ghi (hằng số, đề xuất khởi điểm, Spec 023/032) nằm ở `sheet_writes`; tạo file:
 MAX_CREATE_CHARS = 20_000
+# Spec 032 §3: trần ô của `sheets_read_rendered`, vùng quét của `sheets_outline` (dòng × cột), trần nội dung
+# `drive_export_text` (nạp corpus), số file tối đa của `drive_list_folder`.
+MAX_RENDER_CELLS = 2000
+MAX_OUTLINE_ROWS = 1000
+MAX_OUTLINE_COLUMNS = 52
+MAX_LIST_FILES = 500
+MAX_LIST_DEPTH = 5
+MAX_EXPORT_ROWS = 5000  # số dòng tối đa mỗi sheet khi xuất Markdown cho corpus
 MAX_NAME_CHARS = 200
 # Sổ khóa chống trùng: tối đa số mục, giữ trong bao lâu (giây).
 IDEMPOTENCY_MAX_ENTRIES = 1000
@@ -140,7 +163,8 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempot
 # Tool ghi: thêm dòng / tạo file (hoàn tác được bằng tay) và ghi đè ô (mất giá trị cũ nếu không khôi phục).
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 OVERWRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
-_BOUNDED_CELLS = re.compile(r"^([A-Za-z]{1,3}[1-9][0-9]{0,6})(?::([A-Za-z]{1,3}[1-9][0-9]{0,6}))?$")
+# Xóa dòng (Spec 032): mất dữ liệu nếu không hoàn tác; không idempotent (xóa lần hai xóa dòng khác).
+DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 CREATE_KINDS = {  # kind → (mime type của file trên Drive, mime type nội dung upload)
     "document": (DOC_MIME, "text/plain; charset=UTF-8"),
     "spreadsheet": (SHEET_MIME, "text/csv; charset=UTF-8"),
@@ -250,61 +274,7 @@ class ServiceAccountWorkspace(Workspace):
         return {"status": "connected", "email": self.email, "write_access": True}
 
 
-# --- Tool ghi: kiểm đối số, chống trùng (Spec 023) ---
-
-
-def parse_grid(text: str, *, max_rows: int, max_cells: int, name: str = "values") -> list[list[Any]]:
-    """Chuỗi JSON mảng hai chiều → lưới; ô là string/number/boolean/null. Vượt trần hoặc sai dạng → `invalid_argument`."""
-    try:
-        grid = json.loads(text)
-    except ValueError:
-        raise BackendError("invalid_argument", f"{name} phải là chuỗi JSON mảng hai chiều, ví dụ [[\"a\", 1]]") from None
-    if not isinstance(grid, list) or not grid or not all(isinstance(row, list) and row for row in grid):
-        raise BackendError("invalid_argument", f"{name} phải là mảng các dòng, mỗi dòng là mảng ô không rỗng")
-    if len(grid) > max_rows:
-        raise BackendError("invalid_argument", f"{name} có {len(grid)} dòng, tối đa {max_rows}")
-    cells = sum(len(row) for row in grid)
-    if cells > max_cells:
-        raise BackendError("invalid_argument", f"{name} có {cells} ô, tối đa {max_cells}")
-    for row in grid:
-        for cell in row:
-            if cell is not None and not isinstance(cell, (str, int, float, bool)):
-                raise BackendError("invalid_argument", f"ô của {name} chỉ nhận string, number, boolean hoặc null")
-            if isinstance(cell, str) and len(cell) > MAX_CELL_CHARS:
-                raise BackendError("invalid_argument", f"một ô của {name} dài hơn {MAX_CELL_CHARS} ký tự")
-    return grid
-
-
-def bounded_range(a1_range: str, rows: list[list[Any]]) -> tuple[str, int, int]:
-    """Range ghi đè phải có ô đầu/cuối cụ thể (`Sheet1!B2:D5`) hoặc một ô neo (`Sheet1!B2`, mở rộng theo `values`);
-    `values` phải nằm trong range. Trả (range gửi Google, số dòng, số cột) của range."""
-    title, bang, cells = a1_range.rpartition("!")
-    match = _BOUNDED_CELLS.match(cells.strip())
-    if match is None:
-        raise BackendError("invalid_argument", "range ghi đè phải có ô cụ thể, ví dụ Sheet1!B2:D5 hoặc Sheet1!B2")
-    start = match.group(1).upper()
-    col0, row0 = column_index(re.sub(r"[0-9]", "", start)), int(re.sub(r"[A-Z]", "", start))
-    width = max(len(row) for row in rows)
-    if match.group(2) is None:
-        end_col, end_row = col0 + width - 1, row0 + len(rows) - 1
-    else:
-        end = match.group(2).upper()
-        end_col, end_row = column_index(re.sub(r"[0-9]", "", end)), int(re.sub(r"[A-Z]", "", end))
-    n_rows, n_cols = end_row - row0 + 1, end_col - col0 + 1
-    if n_rows < 1 or n_cols < 1:
-        raise BackendError("invalid_argument", "range không đúng dạng A1 (ô cuối đứng trước ô đầu)")
-    if n_rows * n_cols > MAX_UPDATE_CELLS:
-        raise BackendError("invalid_argument", f"range ghi đè có {n_rows * n_cols} ô, tối đa {MAX_UPDATE_CELLS}")
-    if len(rows) > n_rows or width > n_cols:
-        raise BackendError("invalid_argument", f"values ({len(rows)} dòng × {width} cột) không nằm trong range "
-                                               f"({n_rows} dòng × {n_cols} cột)")
-    effective = f"{start}:{column_letters(end_col)}{end_row}"
-    return (f"{title}{bang}{effective}" if bang else effective), n_rows, n_cols
-
-
-def _padded(grid: list[list[Any]], rows: int, cols: int) -> list[list[Any]]:
-    """Lưới đúng kích thước range (Google bỏ ô trống cuối dòng/cuối bảng): khôi phục ghi cả ô trống."""
-    return [[(grid[r][c] if r < len(grid) and c < len(grid[r]) else "") for c in range(cols)] for r in range(rows)]
+# --- Tool ghi: chống trùng (Spec 023); kiểm đối số + diff nằm ở `sheet_writes` ---
 
 
 def idempotency_key(ctx: Context | None) -> str | None:
@@ -375,9 +345,10 @@ def _csv(grid: list[list[Any]]) -> bytes:
 
 
 def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
-                 ledger: WriteLedger | None = None) -> MCPServer:
-    server = MCPServer(name="cai-google-workspace", version="1.3.0", log_level="WARNING")
+                 ledger: WriteLedger | None = None, cache: AncestryCache | None = None) -> MCPServer:
+    server = MCPServer(name="cai-google-workspace", version="1.4.0", log_level="WARNING")
     ledger = ledger or WriteLedger()
+    cache = cache or AncestryCache()
 
     def org_of(ctx: Context) -> str | None:
         return (ctx.headers or {}).get(ORG_HEADER)
@@ -385,17 +356,26 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
     def backend(ctx: Context) -> Any:
         return workspace.backend_for(org_of(ctx))
 
+    def scope(ctx: Context, source: Any) -> FolderScope:
+        """Thư mục được phép của binding (Spec 032 §2): header do cAI đặt, model không sửa được."""
+        allowed = parse_allowed_folders((ctx.headers or {}).get(ALLOWED_FOLDERS_HEADER))
+        return FolderScope(allowed, source, cache, org_of(ctx) or "")
+
     def write(ctx: Context, tool: str, args: dict[str, Any], action: Any) -> CallToolResult:
-        """Tool ghi: backend có scope ghi + chống trùng theo idempotency key; lỗi có cấu trúc, không ghi một phần."""
+        """Tool ghi: backend có scope ghi + chống trùng theo idempotency key; lỗi có cấu trúc, không ghi một phần.
+
+        `action(source, folders)`: `folders` là giới hạn thư mục của binding (kiểm trước khi ghi)."""
         try:
             source = workspace.backend_for(org_of(ctx), write=True)
+            folders = scope(ctx, source)
             return ledger.run(org_of(ctx) or "", idempotency_key(ctx), _fingerprint(tool, args),
-                              lambda: action(source))
+                              lambda: action(source, folders))
         except BackendError as error:
             return _error(error.code, error.message)
 
     @server.tool(description="Tìm file trên Google Drive mà tài khoản Google của org xem được, theo tên hoặc nội dung. "
-                             "Trả tên, mime type, file_id, modified_time, link và source_id.",
+                             "Trả tên, mime type, file_id, modified_time, link và source_id. Tool bị giới hạn thư mục "
+                             "chỉ tìm trong các thư mục được phép (kể cả thư mục con).",
                  annotations=READ_ONLY)
     def drive_search(
         query: Annotated[str, Field(min_length=1, max_length=200, description="Từ khóa tìm trong tên/nội dung file")],
@@ -403,7 +383,17 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
         ctx: Context,
     ) -> CallToolResult:
         try:
-            files = backend(ctx).search(query, max_results + 1)
+            source = backend(ctx)
+            folders = scope(ctx, source)
+            if not folders.limited:
+                files = source.search(query, max_results + 1)
+            else:
+                parents = folders.search_parents()
+                # Cây thư mục quá lớn để lọc trong truy vấn: tìm rộng hơn rồi lọc từng kết quả theo tổ tiên.
+                fetch = max_results + 1 if parents is not None else min(4 * max_results, 100)
+                found = source.search(query, fetch, parents=parents) if parents is not None \
+                    else source.search(query, fetch)
+                files = [item for item in found if folders.contains(item["file_id"])]
         except BackendError as error:
             return _error(error.code, error.message)
         truncated = len(files) > max_results
@@ -419,6 +409,7 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
     ) -> CallToolResult:
         try:
             source = backend(ctx)
+            scope(ctx, source).check(check_file_id(file_id))
             meta = source.metadata(check_file_id(file_id))
             mime = meta["mime_type"]
             base = meta | {"source_id": source_id(meta["file_id"], meta["modified_time"])}
@@ -452,6 +443,7 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
     ) -> CallToolResult:
         try:
             source = backend(ctx)
+            scope(ctx, source).check(check_file_id(spreadsheet_id))
             meta = source.metadata(check_file_id(spreadsheet_id))
             if meta["mime_type"] != SHEET_MIME:
                 return _error("unsupported_file_type", f"file {meta['file_id']} không phải Google Sheets")
@@ -475,6 +467,7 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
     ) -> CallToolResult:
         try:
             source = backend(ctx)
+            scope(ctx, source).check(check_file_id(spreadsheet_id))
             meta = spreadsheet(source, spreadsheet_id)
             titles = source.sheet_titles(meta["file_id"])
             if not titles:
@@ -488,6 +481,124 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
         if len(data) > MAX_EXPORT_BYTES:
             return _error("export_too_large", f"sheet '{title}' xuất ra {len(data)} byte, vượt trần {MAX_EXPORT_BYTES}")
         return CallToolResult(content=[TextContent(type="text", text=data.decode("utf-8"))])
+
+    @server.tool(description="Liệt kê file và thư mục con trong một thư mục Drive (tên, mime type, file_id, "
+                             "modified_time, đường dẫn tương đối). recursive = true thì đi cả thư mục con (tối đa "
+                             f"{MAX_LIST_DEPTH} cấp, {MAX_LIST_FILES} mục).",
+                 annotations=READ_ONLY)
+    def drive_list_folder(
+        folder_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của thư mục")],
+        ctx: Context,
+        recursive: Annotated[bool, Field(description="Tùy chọn: true = đi cả thư mục con")] = False,
+    ) -> CallToolResult:
+        try:
+            source = backend(ctx)
+            folders = scope(ctx, source)
+            root = check_file_id(folder_id)
+            folders.check_target_folder(root)
+            meta = source.metadata(root)
+            if meta["mime_type"] != FOLDER_MIME:
+                return _error("invalid_argument", f"{root} không phải thư mục")
+            items, truncated = [], False
+            queue: list[tuple[str, str, int]] = [(root, "", 0)]
+            while queue and not truncated:
+                folder, path, depth = queue.pop(0)
+                for item in source.list_folder(folder):
+                    if len(items) >= MAX_LIST_FILES:
+                        truncated = True
+                        break
+                    items.append(item | {"path": f"{path}{item['name']}",
+                                         "source_id": source_id(item["file_id"], item["modified_time"])})
+                    if recursive and item["mime_type"] == FOLDER_MIME and depth + 1 < MAX_LIST_DEPTH:
+                        queue.append((item["file_id"], f"{path}{item['name']}/", depth + 1))
+        except BackendError as error:
+            return _error(error.code, error.message)
+        return _ok({"folder_id": root, "name": meta["name"], "recursive": recursive, "files": items,
+                    "truncated": truncated})
+
+    @server.tool(description="Toàn văn một file Drive để nạp corpus (không cắt theo 6000 ký tự như drive_read; trần "
+                             f"{MAX_EXPORT_BYTES} ký tự): Google Docs → Markdown/text, Google Sheets → bảng Markdown "
+                             "theo sheet (hàng ẩn đánh dấu), file text/markdown/csv → nội dung.",
+                 annotations=READ_ONLY)
+    def drive_export_text(
+        file_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của file")],
+        ctx: Context,
+    ) -> CallToolResult:
+        try:
+            source = backend(ctx)
+            scope(ctx, source).check(check_file_id(file_id))
+            meta = source.metadata(check_file_id(file_id))
+            mime = meta["mime_type"]
+            if mime == DOC_MIME:
+                kind, text = "document", source.document_text(meta["file_id"], markdown=True)
+            elif mime.startswith(TEXT_MIME_PREFIX):
+                kind, text = "text", source.file_text(meta["file_id"])
+            elif mime == SHEET_MIME:
+                kind, text = "spreadsheet", _sheets_markdown(source, meta)
+            else:
+                return _error("unsupported_file_type", f"không xuất được loại file {mime}: chỉ hỗ trợ Google Docs, "
+                                                       "Google Sheets và file text/markdown/csv")
+        except BackendError as error:
+            return _error(error.code, error.message)
+        truncated = len(text) > MAX_EXPORT_BYTES
+        return _ok(meta | {"source_id": source_id(meta["file_id"], meta["modified_time"]), "kind": kind,
+                           "content": text[:MAX_EXPORT_BYTES], "truncated": truncated})
+
+    @server.tool(description="Bố cục của một Google Sheets làm cho người đọc: mỗi tab có vùng đã dùng, các khối bảng "
+                             "phát hiện được (vùng, tiêu đề, số dòng header, tên cột ghép từ header nhiều dòng, dòng "
+                             "tổng), vùng gộp, hàng/cột ẩn, có màu/ghi chú/công thức không. Dùng trước "
+                             "sheets_read_rendered để chọn range.",
+                 annotations=READ_ONLY)
+    def sheets_outline(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        ctx: Context,
+    ) -> CallToolResult:
+        try:
+            source = backend(ctx)
+            scope(ctx, source).check(check_file_id(spreadsheet_id))
+            meta = spreadsheet(source, spreadsheet_id)
+            sheets_meta = source.sheet_properties(meta["file_id"])
+            tabs = []
+            for view in sheets_meta[:MAX_SHEETS_PER_FILE]:
+                rows = min(view["row_count"], MAX_OUTLINE_ROWS)
+                cols = min(view["column_count"], MAX_OUTLINE_COLUMNS)
+                grid = source.grid(meta["file_id"], view["title"], f"A1:{column_letters(cols - 1)}{rows}")
+                tabs.append(outline(grid, scanned_truncated=rows < view["row_count"] or cols < view["column_count"]))
+        except BackendError as error:
+            return _error(error.code, error.message)
+        return _ok({"spreadsheet_id": meta["file_id"], "name": meta["name"], "link": meta["link"],
+                    "modified_time": meta["modified_time"],
+                    "source_id": source_id(meta["file_id"], meta["modified_time"]), "sheets": tabs,
+                    "truncated": len(sheets_meta) > MAX_SHEETS_PER_FILE or any(tab["truncated"] for tab in tabs)})
+
+    @server.tool(description="Đọc một range của Google Sheets thành bảng HTML giữ bố cục: rowspan/colspan cho ô gộp, "
+                             "<th> cho dòng header, style đậm/nghiêng/màu, data-formula (kèm giá trị hiển thị), "
+                             "data-note (ghi chú), data-hidden cho hàng/cột ẩn, giá trị giữ định dạng số. range như "
+                             f"'Tuần 40'!A1:G12 hoặc tên sheet; tối đa {MAX_RENDER_CELLS} ô (truncated).",
+                 annotations=READ_ONLY)
+    def sheets_read_rendered(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        range: Annotated[str, Field(min_length=1, max_length=200, description="Range A1 kèm tên sheet, hoặc tên sheet")],  # noqa: A002
+        ctx: Context,
+    ) -> CallToolResult:
+        try:
+            source = backend(ctx)
+            scope(ctx, source).check(check_file_id(spreadsheet_id))
+            meta = spreadsheet(source, spreadsheet_id)
+            title, cells = _sheet_and_cells(source, meta["file_id"], range)
+            grid = source.grid(meta["file_id"], title, cells or None)
+            # Header nhận theo khối của cả sheet (range có thể cắt giữa bảng).
+            view = next(item for item in source.sheet_properties(meta["file_id"]) if item["title"] == title)
+            last_col = column_letters(min(view["column_count"], MAX_OUTLINE_COLUMNS) - 1)
+            whole = source.grid(meta["file_id"], title, f"A1:{last_col}{min(view['row_count'], MAX_OUTLINE_ROWS)}")
+            markup, count, truncated = render_html(grid, max_cells=MAX_RENDER_CELLS, header_rows=header_rows_at(whole))
+        except BackendError as error:
+            return _error(error.code, error.message)
+        shown = f"{_quoted(title)}!{cells}" if cells else _quoted(title)
+        return _ok({"spreadsheet_id": meta["file_id"], "name": meta["name"], "sheet": title, "range": shown,
+                    "modified_time": meta["modified_time"], "link": meta["link"],
+                    "source_id": source_id(meta["file_id"], meta["modified_time"], shown), "legend": LEGEND,
+                    "html": markup, "cells": count, "truncated": truncated})
 
     def spreadsheet(source: Any, spreadsheet_id: str) -> dict[str, Any]:
         meta = source.metadata(check_file_id(spreadsheet_id))
@@ -506,20 +617,21 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
                                      description="Chuỗi JSON mảng hai chiều: các dòng cần thêm")],
         ctx: Context,
     ) -> CallToolResult:
-        def action(source: Any) -> dict[str, Any]:
-            rows = parse_grid(values, max_rows=MAX_APPEND_ROWS, max_cells=MAX_WRITE_CELLS)
-            meta = spreadsheet(source, spreadsheet_id)
-            result = source.append_values(meta["file_id"], range, rows)
-            return {"spreadsheet_id": meta["file_id"], "name": meta["name"], "range": range, "link": meta["link"],
-                    **result}
+        args = {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}
+        return write(ctx, "sheets_append_values", args, planned("sheets_append_values", args))
 
-        return write(ctx, "sheets_append_values",
-                     {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}, action)
+    def planned(tool: str, args: dict[str, Any]) -> Any:
+        """Action ghi theo planner chung với bản xem trước: kiểm thư mục, dựng kế hoạch, chặn/ghi."""
+        def action(source: Any, folders: FolderScope) -> dict[str, Any]:
+            folders.check(check_file_id(args["spreadsheet_id"]))
+            return PLANNERS[tool](source, args).run()
+        return action
 
     @server.tool(description="Ghi đè giá trị ô trong một range có giới hạn của Google Sheets (tool ghi, mất giá trị cũ). "
                              "range có ô cụ thể (Sheet1!B2:D5, hoặc ô neo Sheet1!B2); values là chuỗi JSON mảng hai "
-                             f"chiều nằm trong range; tối đa {MAX_UPDATE_CELLS} ô. Kết quả có previous_values (giá "
-                             "trị/công thức cũ của cả range) để khôi phục.",
+                             f"chiều nằm trong range; tối đa {MAX_UPDATE_CELLS} ô. Ô đang có công thức bị từ chối "
+                             "(formula_protected) trừ khi allow_formula_overwrite = true. Kết quả có previous_values "
+                             "(giá trị/công thức cũ của cả range) để khôi phục.",
                  annotations=OVERWRITE)
     def sheets_update_values(
         spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
@@ -527,20 +639,105 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
         values: Annotated[str, Field(min_length=2, max_length=MAX_VALUES_CHARS,
                                      description="Chuỗi JSON mảng hai chiều: giá trị mới của các ô")],
         ctx: Context,
+        allow_formula_overwrite: Annotated[bool, Field(description=(
+            "Tùy chọn: true = cho ghi đè ô đang có công thức (mặc định false: từ chối)"))] = False,
     ) -> CallToolResult:
-        def action(source: Any) -> dict[str, Any]:
-            rows = parse_grid(values, max_rows=MAX_UPDATE_CELLS, max_cells=MAX_UPDATE_CELLS)
-            effective, n_rows, n_cols = bounded_range(range, rows)
-            meta = spreadsheet(source, spreadsheet_id)
-            # Đọc giá trị cũ (công thức giữ nguyên dạng công thức) ngay trước khi ghi đè.
-            previous = _padded(source.values(meta["file_id"], effective, formulas=True), n_rows, n_cols)
-            result = source.update_values(meta["file_id"], effective, rows)
-            return {"spreadsheet_id": meta["file_id"], "name": meta["name"], "range": effective, "link": meta["link"],
-                    **result, "previous_values": previous,
-                    "restore_hint": "gọi sheets_update_values với range này và values = previous_values để khôi phục"}
+        args = {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}
+        if allow_formula_overwrite:
+            args["allow_formula_overwrite"] = True
+        return write(ctx, "sheets_update_values", args, planned("sheets_update_values", args))
 
-        return write(ctx, "sheets_update_values",
-                     {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}, action)
+    @server.tool(description=f"Chèn dòng trống vào Google Sheets trước dòng before_row (tool ghi; tối đa "
+                             f"{MAX_INSERT_ROWS} dòng), kế thừa định dạng dòng trên; dòng bên dưới dịch xuống, công "
+                             "thức tham chiếu được Google tự dời. values (tùy chọn) là chuỗi JSON mảng hai chiều ghi vào "
+                             "các dòng mới từ cột column (mặc định A). Kết quả có undo.",
+                 annotations=WRITE)
+    def sheets_insert_rows(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        sheet: Annotated[str, Field(min_length=1, max_length=200, description="Tên sheet (tab)")],
+        before_row: Annotated[int, Field(ge=1, le=1_000_000, description="Chèn trước dòng này (số dòng trên Sheet)")],
+        count: Annotated[int, Field(ge=1, le=MAX_INSERT_ROWS, description="Số dòng chèn")],
+        ctx: Context,
+        values: Annotated[str, Field(max_length=MAX_VALUES_CHARS, description=(
+            "Tùy chọn: chuỗi JSON mảng hai chiều giá trị các dòng mới; rỗng = dòng trống"))] = "",
+        column: Annotated[str, Field(max_length=3, description="Tùy chọn: cột bắt đầu ghi values (mặc định A)")] = "A",
+    ) -> CallToolResult:
+        args: dict[str, Any] = {"spreadsheet_id": spreadsheet_id, "sheet": sheet, "before_row": before_row,
+                                "count": count}
+        args |= {key: value for key, value in (("values", values), ("column", column))
+                 if value and not (key == "column" and value == "A")}
+        return write(ctx, "sheets_insert_rows", args, planned("sheets_insert_rows", args))
+
+    @server.tool(description=f"Xóa dòng của Google Sheets (tool ghi, mất dữ liệu nếu không hoàn tác; tối đa "
+                             f"{MAX_DELETE_ROWS} dòng); dòng bên dưới dịch lên. Dòng có ô công thức bị từ chối "
+                             "(formula_protected) trừ khi allow_formula_overwrite = true. Kết quả có deleted_rows, "
+                             "previous_notes, previous_formats và undo.",
+                 annotations=DELETE)
+    def sheets_delete_rows(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        sheet: Annotated[str, Field(min_length=1, max_length=200, description="Tên sheet (tab)")],
+        start_row: Annotated[int, Field(ge=1, le=1_000_000, description="Dòng đầu tiên cần xóa (số dòng trên Sheet)")],
+        count: Annotated[int, Field(ge=1, le=MAX_DELETE_ROWS, description="Số dòng xóa")],
+        ctx: Context,
+        allow_formula_overwrite: Annotated[bool, Field(description=(
+            "Tùy chọn: true = cho xóa dòng có ô công thức (mặc định false: từ chối)"))] = False,
+    ) -> CallToolResult:
+        args: dict[str, Any] = {"spreadsheet_id": spreadsheet_id, "sheet": sheet, "start_row": start_row,
+                                "count": count}
+        if allow_formula_overwrite:
+            args["allow_formula_overwrite"] = True
+        return write(ctx, "sheets_delete_rows", args, planned("sheets_delete_rows", args))
+
+    @server.tool(description=f"Đổi định dạng một range có giới hạn của Google Sheets (tool ghi; tối đa "
+                             f"{MAX_FORMAT_CELLS} ô): background (#RRGGBB, 'none' = xóa màu, rỗng = giữ), bold (keep | "
+                             "on | off), number_format (mẫu định dạng số như #,##0.0 hoặc 0.0%, 'none' = xóa, rỗng = "
+                             "giữ). Không đổi giá trị. Kết quả có previous_formats để hoàn tác.",
+                 annotations=WRITE)
+    def sheets_format_range(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        range: Annotated[str, Field(min_length=1, max_length=200, description="Range A1 có ô cụ thể, ví dụ Sheet1!B2:D5")],  # noqa: A002
+        ctx: Context,
+        background: Annotated[str, Field(max_length=7, description="Tùy chọn: #RRGGBB, none hoặc rỗng")] = "",
+        bold: Annotated[Literal["keep", "on", "off"], Field(description="Tùy chọn: keep (mặc định), on, off")] = "keep",
+        number_format: Annotated[str, Field(max_length=50, description="Tùy chọn: mẫu định dạng số, none hoặc rỗng")] = "",
+    ) -> CallToolResult:
+        args: dict[str, Any] = {"spreadsheet_id": spreadsheet_id, "range": range}
+        args |= {key: value for key, value in (("background", background), ("number_format", number_format)) if value}
+        if bold != "keep":
+            args["bold"] = bold
+        return write(ctx, "sheets_format_range", args, planned("sheets_format_range", args))
+
+    @server.tool(description=f"Đặt hoặc xóa ghi chú (note) của một ô Google Sheets (tool ghi; note tối đa "
+                             f"{MAX_NOTE_CHARS} ký tự, chuỗi rỗng = xóa). cell là ô A1 kèm tên sheet, ví dụ "
+                             "'Tuần 40'!C2. Kết quả có previous_note và undo.",
+                 annotations=WRITE)
+    def sheets_set_note(
+        spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
+        cell: Annotated[str, Field(min_length=2, max_length=200, description="Ô A1 kèm tên sheet, ví dụ Sheet1!B3")],
+        note: Annotated[str, Field(max_length=MAX_NOTE_CHARS, description="Nội dung ghi chú; rỗng = xóa")],
+        ctx: Context,
+    ) -> CallToolResult:
+        args = {"spreadsheet_id": spreadsheet_id, "cell": cell, "note": note}
+        return write(ctx, "sheets_set_note", args, planned("sheets_set_note", args))
+
+    @server.tool(description="Xem trước (dry-run, không ghi) một lời gọi tool ghi Google Sheets: trả diff theo ô "
+                             "(trước → sau), cảnh báo và lý do bị chặn (ví dụ formula_protected). tool là tên tool ghi "
+                             f"({', '.join(sorted(PREVIEW_ARGS))}); args là chuỗi JSON object đối số của tool đó. cAI "
+                             "gọi lúc tạo đề xuất để hiện trên thẻ duyệt.",
+                 annotations=READ_ONLY)
+    def sheets_preview_write(
+        tool: Annotated[str, Field(min_length=1, max_length=64, description="Tên tool ghi cần xem trước")],
+        args: Annotated[str, Field(min_length=2, max_length=MAX_VALUES_CHARS + 2000,
+                                   description="Chuỗi JSON object: đối số của tool ghi")],
+        ctx: Context,
+    ) -> CallToolResult:
+        try:
+            parsed = preview_args(tool, args)
+            source = backend(ctx)
+            scope(ctx, source).check(check_file_id(parsed["spreadsheet_id"]))
+            return _ok(PLANNERS[tool](source, parsed).preview())
+        except BackendError as error:
+            return _error(error.code, error.message)
 
     @server.tool(description="Tạo file mới trên Google Drive (tool ghi): kind document = Google Docs từ content là "
                              "text; spreadsheet = Google Sheets từ content là chuỗi JSON mảng hai chiều; text = file "
@@ -554,10 +751,11 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
         kind: Annotated[Literal["document", "spreadsheet", "text"], Field(description="Loại file cần tạo")],
         ctx: Context,
     ) -> CallToolResult:
-        def action(source: Any) -> dict[str, Any]:
+        def action(source: Any, folders: FolderScope) -> dict[str, Any]:
             if not name.strip() or any(ord(char) < 32 for char in name):
                 raise BackendError("invalid_argument", "tên file không hợp lệ")
             folder = check_file_id(folder_id) if folder_id.strip() else None
+            folders.check_target_folder(folder)
             mime_type, upload_mime = CREATE_KINDS[kind]
             if kind == "spreadsheet":
                 body = _csv(parse_grid(content, max_rows=MAX_WRITE_CELLS, max_cells=MAX_WRITE_CELLS, name="content"))
@@ -570,11 +768,59 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
                      {"name": name, "folder_id": folder_id, "content": content, "kind": kind}, action)
 
     _admin_routes(server, workspace, return_url)
+    _flatten_schemas(server)
     return server
+
+
+def _flatten_schemas(server: MCPServer) -> None:
+    """Bỏ `default` khỏi inputSchema (cAI chỉ nhận tập con không `default`, như fleet-db); tham số tùy chọn vẫn không
+    nằm trong `required`."""
+    for tool in server._tool_manager.list_tools():  # noqa: SLF001 — SDK không có API công khai để sửa schema
+        for spec in tool.parameters.get("properties", {}).values():
+            spec.pop("default", None)
 
 
 def _quoted(title: str) -> str:
     return "'" + title.replace("'", "''") + "'"
+
+
+def _sheet_and_cells(source: Any, file_id: str, a1_text: str) -> tuple[str, str]:
+    """`'Tuần 40'!A1:C3` / `Tuần 40` / `A1:C3` → (tên sheet có thật, phần ô); không tên sheet → sheet đầu."""
+    titles = source.sheet_titles(file_id)
+    if not titles:
+        raise BackendError("invalid_argument", "spreadsheet không có sheet nào")
+    title, bang, cells = a1_text.rpartition("!")
+    if bang:
+        title = title.strip()
+        if len(title) >= 2 and title[0] == title[-1] == "'":
+            title = title[1:-1].replace("''", "'")
+    elif a1_text.strip() in titles:
+        title, cells = a1_text.strip(), ""
+    else:
+        title, cells = titles[0], a1_text.strip()
+    if title not in titles:
+        raise BackendError("invalid_argument", f"không có sheet '{title}'")
+    return title, cells.strip()
+
+
+def _sheets_markdown(source: Any, meta: dict[str, Any]) -> str:
+    """Spreadsheet → Markdown cho corpus: mỗi sheet một heading + bảng (giá trị hiển thị; hàng ẩn ghi chú)."""
+    parts = [f"# {meta['name']}"]
+    for view in source.sheet_properties(meta["file_id"])[:MAX_SHEETS_PER_FILE]:
+        cols = column_letters(min(view["column_count"], MAX_OUTLINE_COLUMNS) - 1)
+        grid = source.grid(meta["file_id"], view["title"], f"A1:{cols}{min(view['row_count'], MAX_EXPORT_ROWS)}")
+        parts.append(f"\n## {view['title']}\n")
+        rows = [[cell.text.replace("|", "\\|").replace("\n", " ") for cell in line] for line in grid.cells]
+        width = max((len(row) for row in rows), default=0)
+        if not width:
+            parts.append("(sheet trống)")
+            continue
+        for index, row in enumerate(rows):
+            hidden = " (hàng ẩn)" if grid.start_row + index in grid.hidden_rows else ""
+            parts.append("| " + " | ".join(row + [""] * (width - len(row))) + f" |{hidden}")
+            if index == 0:
+                parts.append("|" + " --- |" * width)
+    return "\n".join(parts) + "\n"
 
 
 # --- Endpoint quản trị + callback OAuth ---

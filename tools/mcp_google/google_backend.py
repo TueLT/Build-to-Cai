@@ -26,9 +26,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import copy
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from sheet_layout import Cell, SheetGrid, column_index, column_letters, display_value, parse_bounded
 
 # Scope đọc (Spec 016/018): bắt buộc khi org kết nối OAuth.
 SCOPES = ("https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly")
@@ -53,6 +56,8 @@ MAX_DOWNLOAD_BYTES = 512_000
 MAX_SHEETS_PER_FILE = 10
 FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 TOKEN_SKEW_SECONDS = 120
+# Trần số trang `files.list` khi liệt kê một thư mục (200 file/trang).
+MAX_LIST_PAGES = 10
 
 Opener = Callable[[urllib.request.Request, float], Any]
 
@@ -161,9 +166,12 @@ class GoogleApiBackend:
         except ValueError:
             raise BackendError("google_error", "Google API trả dữ liệu không phải JSON") from None
 
-    def search(self, query: str, limit: int) -> list[dict[str, Any]]:
+    def search(self, query: str, limit: int, *, parents: list[str] | None = None) -> list[dict[str, Any]]:
+        """`parents` (Spec 032 §2): chỉ file có cha trực tiếp nằm trong danh sách (thư mục được phép + thư mục con)."""
         escaped = query.replace("\\", "\\\\").replace("'", "\\'")
         q = f"trashed = false and (name contains '{escaped}' or fullText contains '{escaped}')"
+        if parents is not None:
+            q += " and (" + " or ".join(f"'{check_file_id(parent)}' in parents" for parent in parents) + ")"
         params = {"q": q, "pageSize": str(limit), "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
                   "supportsAllDrives": "true", "includeItemsFromAllDrives": "true", "corpora": "allDrives"}
         payload = self._json(f"{DRIVE_FILES_URL}?{urllib.parse.urlencode(params)}")
@@ -173,9 +181,39 @@ class GoogleApiBackend:
         params = {"fields": "id,name,mimeType,modifiedTime,webViewLink", "supportsAllDrives": "true"}
         return _file_view(self._json(f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id)}?{urllib.parse.urlencode(params)}"))
 
-    def document_text(self, file_id: str) -> str:
-        url = f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id)}/export?{urllib.parse.urlencode({'mimeType': 'text/plain'})}"
-        return self._get(url, max_bytes=MAX_DOWNLOAD_BYTES)[:MAX_DOWNLOAD_BYTES].decode("utf-8", errors="replace")
+    def parents(self, file_id: str) -> list[str]:
+        """Thư mục cha trực tiếp của file (Spec 032 §2: kiểm file nằm trong thư mục được phép)."""
+        params = {"fields": "parents", "supportsAllDrives": "true"}
+        payload = self._json(f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id)}?{urllib.parse.urlencode(params)}")
+        return [str(parent) for parent in payload.get("parents", []) or []]
+
+    def list_folder(self, folder_id: str) -> list[dict[str, Any]]:
+        """Mọi file/thư mục con trực tiếp (chưa xóa) của thư mục, theo tên; có phân trang."""
+        items: list[dict[str, Any]] = []
+        page_token: str | None = None
+        for _ in range(MAX_LIST_PAGES):
+            params = {"q": f"'{check_file_id(folder_id)}' in parents and trashed = false", "pageSize": "200",
+                      "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)", "orderBy": "name",
+                      "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+            if page_token:
+                params["pageToken"] = page_token
+            payload = self._json(f"{DRIVE_FILES_URL}?{urllib.parse.urlencode(params)}")
+            items += [_file_view(item) for item in payload.get("files", [])]
+            page_token = payload.get("nextPageToken")
+            if not page_token:
+                return items
+        raise BackendError("invalid_argument", "thư mục có quá nhiều file")
+
+    def document_text(self, file_id: str, *, markdown: bool = False) -> str:
+        """Google Docs → text; `markdown=True` thử export Markdown trước (giữ heading cho corpus), lỗi thì text/plain."""
+        for mime in (("text/markdown", "text/plain") if markdown else ("text/plain",)):
+            url = f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id)}/export?{urllib.parse.urlencode({'mimeType': mime})}"
+            try:
+                return self._get(url, max_bytes=MAX_DOWNLOAD_BYTES)[:MAX_DOWNLOAD_BYTES].decode("utf-8", errors="replace")
+            except BackendError:
+                if mime == "text/plain":
+                    raise
+        raise BackendError("google_error", "không export được Google Docs")
 
     def file_text(self, file_id: str) -> str:
         url = f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id)}?alt=media&supportsAllDrives=true"
@@ -186,11 +224,77 @@ class GoogleApiBackend:
         payload = self._json(url)
         return [str(sheet["properties"]["title"]) for sheet in payload.get("sheets", [])]
 
+    def sheet_properties(self, spreadsheet_id: str) -> list[dict[str, Any]]:
+        """`sheet_id`, `title`, kích thước lưới của từng sheet (theo thứ tự tab)."""
+        fields = "sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"
+        payload = self._json(f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}?fields={urllib.parse.quote(fields)}")
+        return [_sheet_view(sheet.get("properties", {})) for sheet in payload.get("sheets", [])]
+
     def values(self, spreadsheet_id: str, a1_range: str, *, formulas: bool = False) -> list[list[Any]]:
         render = "FORMULA" if formulas else "FORMATTED_VALUE"
         url = (f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}/values/{urllib.parse.quote(a1_range, safe='')}"
                f"?valueRenderOption={render}")
         return self._json(url).get("values", [])
+
+    def grid(self, spreadsheet_id: str, title: str, cells: str | None = None) -> SheetGrid:
+        """Lưới có định dạng của một vùng (`spreadsheets.get` + `includeGridData`), Spec 032 §3."""
+        a1 = _quoted_title(title) + (f"!{cells}" if cells else "")
+        params = {"ranges": a1, "includeGridData": "true", "fields": GRID_FIELDS}
+        payload = self._json(f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}?{urllib.parse.urlencode(params)}")
+        sheets = payload.get("sheets", [])
+        if not sheets:
+            raise BackendError("invalid_argument", f"không có sheet '{title}'")
+        return grid_from_api(sheets[0])
+
+    def _batch_update(self, spreadsheet_id: str, requests: list[dict[str, Any]]) -> Any:
+        url = f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}:batchUpdate"
+        return self._send("POST", url, json.dumps({"requests": requests}).encode("utf-8"), "application/json")
+
+    def insert_rows(self, spreadsheet_id: str, sheet: dict[str, Any], start: int, count: int,
+                    rows: list[list[Any]] | None, column: int = 0) -> dict[str, Any]:
+        """Chèn `count` dòng trước dòng `start` (0-based), kế thừa định dạng dòng trên; `rows` ghi RAW từ cột `column`."""
+        self._batch_update(spreadsheet_id, [{"insertDimension": {
+            "range": {"sheetId": sheet["sheet_id"], "dimension": "ROWS", "startIndex": start, "endIndex": start + count},
+            "inheritFromBefore": start > 0}}])
+        if rows:
+            width = max(len(row) for row in rows)
+            target = (f"{_quoted_title(sheet['title'])}!{column_letters(column)}{start + 1}:"
+                      f"{column_letters(column + width - 1)}{start + len(rows)}")
+            self.update_values(spreadsheet_id, target, rows)
+        return {"inserted_rows": count}
+
+    def delete_rows(self, spreadsheet_id: str, sheet: dict[str, Any], start: int, count: int) -> dict[str, Any]:
+        self._batch_update(spreadsheet_id, [{"deleteDimension": {"range": {
+            "sheetId": sheet["sheet_id"], "dimension": "ROWS", "startIndex": start, "endIndex": start + count}}}])
+        return {"deleted_rows": count}
+
+    def format_range(self, spreadsheet_id: str, sheet: dict[str, Any], bounds: tuple[int, int, int, int], *,
+                     background: str | None, bold: bool | None, number_format: str | None) -> dict[str, Any]:
+        """`None` = giữ nguyên; `background=""` / `number_format=""` = xóa về mặc định."""
+        fmt: dict[str, Any] = {}
+        fields = []
+        if background is not None:
+            fmt["backgroundColor"] = _api_color(background or "#ffffff")
+            fields.append("userEnteredFormat.backgroundColor")
+        if bold is not None:
+            fmt["textFormat"] = {"bold": bold}
+            fields.append("userEnteredFormat.textFormat.bold")
+        if number_format is not None:
+            fmt["numberFormat"] = {"type": "NUMBER", "pattern": number_format} if number_format else {}
+            fields.append("userEnteredFormat.numberFormat")
+        r0, r1, c0, c1 = bounds
+        self._batch_update(spreadsheet_id, [{"repeatCell": {
+            "range": {"sheetId": sheet["sheet_id"], "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0,
+                      "endColumnIndex": c1},
+            "cell": {"userEnteredFormat": fmt}, "fields": ",".join(fields)}}])
+        return {"formatted_cells": (r1 - r0) * (c1 - c0)}
+
+    def set_note(self, spreadsheet_id: str, sheet: dict[str, Any], row: int, col: int, note: str) -> dict[str, Any]:
+        self._batch_update(spreadsheet_id, [{"updateCells": {
+            "range": {"sheetId": sheet["sheet_id"], "startRowIndex": row, "endRowIndex": row + 1,
+                      "startColumnIndex": col, "endColumnIndex": col + 1},
+            "rows": [{"values": [{"note": note}]}], "fields": "note"}}])
+        return {"note_set": bool(note)}
 
     # --- Ghi (Spec 023) ---
 
@@ -293,17 +397,70 @@ def _file_view(item: dict[str, Any]) -> dict[str, Any]:
             "link": item.get("webViewLink")}
 
 
+def _sheet_view(properties: dict[str, Any]) -> dict[str, Any]:
+    grid = properties.get("gridProperties", {}) or {}
+    return {"sheet_id": int(properties.get("sheetId", 0)), "title": str(properties.get("title", "")),
+            "row_count": int(grid.get("rowCount", 1000)), "column_count": int(grid.get("columnCount", 26))}
+
+
+def _quoted_title(title: str) -> str:
+    return "'" + title.replace("'", "''") + "'"
+
+
+# Trường của `spreadsheets.get` + `includeGridData` cho `grid()` (Spec 032 §3): chỉ phần cần cho bố cục.
+GRID_FIELDS = ("sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),merges,"
+               "data(startRow,startColumn,rowMetadata(hiddenByUser,hiddenByFilter),columnMetadata(hiddenByUser),"
+               "rowData(values(formattedValue,userEnteredValue,note,"
+               "effectiveFormat(backgroundColor,numberFormat,textFormat(bold,italic,foregroundColor))))))")
+
+
+def _hex_color(color: dict[str, Any] | None, default: str) -> str | None:
+    """Màu API (`red/green/blue` 0..1, thiếu = 0) → `#rrggbb`; trùng màu mặc định → None."""
+    if not isinstance(color, dict):
+        return None
+    value = "#" + "".join(f"{round(float(color.get(key, 0)) * 255):02x}" for key in ("red", "green", "blue"))
+    return None if value == default else value
+
+
+def _api_color(value: str) -> dict[str, float]:
+    return {key: int(value[1 + 2 * index:3 + 2 * index], 16) / 255 for index, key in enumerate(("red", "green", "blue"))}
+
+
+def grid_from_api(sheet: dict[str, Any]) -> SheetGrid:
+    """Một phần tử `sheets[]` của `spreadsheets.get` (có grid data) → `SheetGrid`."""
+    view = _sheet_view(sheet.get("properties", {}))
+    data = (sheet.get("data") or [{}])[0]
+    start_row, start_col = int(data.get("startRow", 0)), int(data.get("startColumn", 0))
+    cells: list[list[Cell]] = []
+    for row in data.get("rowData", []) or []:
+        line = []
+        for value in row.get("values", []) or []:
+            entered = value.get("userEnteredValue") or {}
+            fmt = value.get("effectiveFormat") or {}
+            text = fmt.get("textFormat") or {}
+            number = fmt.get("numberFormat") or {}
+            raw = next((entered[key] for key in ("numberValue", "stringValue", "boolValue") if key in entered), None)
+            line.append(Cell(value=value.get("formattedValue", ""), formula=entered.get("formulaValue"), raw=raw,
+                             note=value.get("note"), bold=bool(text.get("bold")), italic=bool(text.get("italic")),
+                             background=_hex_color(fmt.get("backgroundColor"), "#ffffff"),
+                             color=_hex_color(text.get("foregroundColor"), "#000000"),
+                             number_format=number.get("pattern") or None))
+        cells.append(line)
+    hidden_rows = {start_row + index for index, meta in enumerate(data.get("rowMetadata", []) or [])
+                   if meta.get("hiddenByUser") or meta.get("hiddenByFilter")}
+    hidden_cols = {start_col + index for index, meta in enumerate(data.get("columnMetadata", []) or [])
+                   if meta.get("hiddenByUser")}
+    merges = [(int(m.get("startRowIndex", 0)), int(m.get("endRowIndex", 0)), int(m.get("startColumnIndex", 0)),
+               int(m.get("endColumnIndex", 0))) for m in sheet.get("merges", []) or []]
+    return SheetGrid(title=view["title"], sheet_id=view["sheet_id"], row_count=view["row_count"],
+                     column_count=view["column_count"], start_row=start_row, start_col=start_col, cells=cells,
+                     merges=merges, hidden_rows=hidden_rows, hidden_cols=hidden_cols)
+
+
 # --- Fake (dữ liệu tổng hợp) ---
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "drive.json"
 _A1_CELL = re.compile(r"^([A-Za-z]{1,3})([0-9]{1,7})?$")
-
-
-def column_index(letters: str) -> int:
-    index = 0
-    for char in letters.upper():
-        index = index * 26 + (ord(char) - ord("A") + 1)
-    return index - 1
 
 
 def _cell(ref: str) -> tuple[int, int | None]:
@@ -329,7 +486,87 @@ def _sheet_grid(sheet: dict[str, Any]) -> list[list[Any]]:
     repeat = sheet.get("values_repeat")
     if repeat:
         return [[f"{cell}{index}" for cell in repeat["row"]] for index in range(int(repeat["times"]))]
-    return sheet["values"]
+    return sheet.get("values", [])
+
+
+def _bounds(ref: str) -> tuple[int, int, int, int]:
+    try:
+        return parse_bounded(ref)
+    except ValueError as error:
+        raise BackendError("invalid_argument", str(error)) from None
+
+
+def _ensure(cells: list[list[Cell]], row: int, col: int) -> Cell:
+    while len(cells) <= row:
+        cells.append([])
+    line = cells[row]
+    while len(line) <= col:
+        line.append(Cell())
+    return line[col]
+
+
+def load_fake_sheet(raw: dict[str, Any], index: int) -> dict[str, Any]:
+    """Sheet của fixture → lưới ô có định dạng trong bộ nhớ.
+
+    Fixture: `values` (hoặc `values_repeat`) là giá trị ô (số giữ kiểu số); tùy chọn `formulas` ({"E4": "=C4+D4"},
+    giá trị hiển thị nằm trong `values`), `notes` ({"B4": "..."}), `formats` ([{"range", "bold", "italic",
+    "background", "color"}]), `number_formats` ([{"range", "pattern"}]), `merges` (["A1:F1"]), `hidden_rows` ([6]),
+    `hidden_columns` (["G"]), `sheet_id`, `grid_size` ({"rows", "columns"}).
+    """
+    cells = [[Cell(value=value) for value in row] for row in _sheet_grid(raw)]
+    for ref, formula in (raw.get("formulas") or {}).items():
+        row, col = parse_bounded(ref)[0], parse_bounded(ref)[2]
+        _ensure(cells, row, col).formula = formula
+    for ref, note in (raw.get("notes") or {}).items():
+        row, col = parse_bounded(ref)[0], parse_bounded(ref)[2]
+        _ensure(cells, row, col).note = note
+    for spec in raw.get("formats") or []:
+        r0, r1, c0, c1 = parse_bounded(spec["range"])
+        for row in range(r0, r1):
+            for col in range(c0, c1):
+                cell = _ensure(cells, row, col)
+                for key in ("bold", "italic", "background", "color"):
+                    if key in spec:
+                        setattr(cell, key, spec[key])
+    for spec in raw.get("number_formats") or []:
+        r0, r1, c0, c1 = parse_bounded(spec["range"])
+        for row in range(r0, r1):
+            for col in range(c0, c1):
+                _ensure(cells, row, col).number_format = spec["pattern"]
+    size = raw.get("grid_size") or {}
+    return {"title": raw["title"], "sheet_id": int(raw.get("sheet_id", index)), "cells": cells,
+            "merges": [(lambda b: (b[0], b[1], b[2], b[3]))(parse_bounded(ref)) for ref in raw.get("merges") or []],
+            "hidden_rows": {int(row) - 1 for row in raw.get("hidden_rows") or []},
+            "hidden_cols": {column_index(col) for col in raw.get("hidden_columns") or []},
+            "row_count": int(size.get("rows", 1000)), "column_count": int(size.get("columns", 26))}
+
+
+def _displayed(cell: Cell) -> Cell:
+    """Bản sao ô với giá trị hiển thị theo định dạng số (như `formattedValue` của Sheets API)."""
+    shown = copy.copy(cell)
+    shown.value = display_value(cell.value, cell.number_format)
+    shown.raw = cell.value
+    return shown
+
+
+def _shown(cell: Cell, formulas: bool) -> Any:
+    """Như `valueRenderOption`: FORMULA → công thức hoặc giá trị gốc (số giữ kiểu số); còn lại → giá trị đã định dạng."""
+    if formulas:
+        return cell.formula or cell.value
+    return display_value(cell.value, cell.number_format)
+
+
+def _trim(rows: list[list[Any]]) -> list[list[Any]]:
+    """Như Sheets API: bỏ ô trống cuối dòng và dòng trống cuối bảng."""
+    trimmed = []
+    for row in rows:
+        line = list(row)
+        while line and (line[-1] is None or line[-1] == ""):
+            line.pop()
+        trimmed.append(line)
+    while trimmed and not trimmed[-1]:
+        trimmed.pop()
+    return trimmed
 
 
 class FakeBackend:
@@ -338,20 +575,38 @@ class FakeBackend:
     Ghi (Spec 023) chạy trên bản sao trong bộ nhớ của fixture: file khai `"access": "reader"` giả lập tài khoản chỉ có
     quyền xem (`permission_denied`); thư mục khai `"app_access": false` giả lập thư mục mà scope `drive.file` không
     thấy (`folder_not_accessible`). `writes` là nhật ký lời gọi ghi cho test; `reset()` về dữ liệu ban đầu.
+
+    Spec 032: file khai `parents` (cây thư mục tổng hợp); sheet là lưới ô có định dạng (`load_fake_sheet`: ô gộp, màu,
+    ghi chú, công thức, hàng/cột ẩn) để thử `sheets_outline`/`sheets_read_rendered` và tool ghi có cấu trúc.
+    `lookups` đếm lời gọi `parents()` (test cache tổ tiên). `edit_content(file_id, text)` giả lập người sửa file.
     """
 
     def __init__(self, fixtures: Path = FIXTURES) -> None:
         self._fixtures = fixtures
         self._lock = threading.RLock()
         self.writes: list[tuple[str, str]] = []  # (thao tác, file_id)
+        self.lookups = 0
         self.reset()
 
     def reset(self) -> None:
         data = json.loads(self._fixtures.read_text(encoding="utf-8"))
         with self._lock:
             self._files = {item["file_id"]: item for item in data["files"]}
+            for item in self._files.values():
+                if "sheets" in item:
+                    item["sheets"] = [load_fake_sheet(sheet, index) for index, sheet in enumerate(item["sheets"])]
             self._created = 0
+            self._clock = 0
+            self.lookups = 0
             self.writes.clear()
+
+    def edit_content(self, file_id: str, text: str) -> None:
+        """Giả lập người sửa nội dung Docs/text trên Drive (đổi `modified_time`)."""
+        with self._lock:
+            item = self._item(file_id)
+            item["content"] = text
+            item.pop("content_repeat", None)
+            self._touch(item, "edit")
 
     def write_count(self, file_id: str | None = None) -> int:
         with self._lock:
@@ -370,12 +625,30 @@ class FakeBackend:
             return str(repeat["text"]) * int(repeat["times"])
         return str(item.get("content", ""))
 
-    def search(self, query: str, limit: int) -> list[dict[str, Any]]:
+    def search(self, query: str, limit: int, *, parents: list[str] | None = None) -> list[dict[str, Any]]:
         word = query.strip().casefold()
         with self._lock:
             found = [item for item in self._files.values()
-                     if word and (word in item["name"].casefold() or word in self._text(item).casefold())]
+                     if word and (word in item["name"].casefold() or word in self._text(item).casefold())
+                     and (parents is None or set(self._parents_of(item)) & set(parents))]
         return [self.metadata(item["file_id"]) for item in sorted(found, key=lambda item: item["name"])[:limit]]
+
+    @staticmethod
+    def _parents_of(item: dict[str, Any]) -> list[str]:
+        return list(item.get("parents") or ([item["parent"]] if item.get("parent") else []))
+
+    def parents(self, file_id: str) -> list[str]:
+        with self._lock:
+            self.lookups += 1
+            return self._parents_of(self._item(file_id))
+
+    def list_folder(self, folder_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            folder = self._item(folder_id)
+            if folder.get("mime_type") != FOLDER_MIME:
+                raise BackendError("invalid_argument", f"{folder_id} không phải thư mục")
+            children = [item for item in self._files.values() if folder_id in self._parents_of(item)]
+            return [self.metadata(item["file_id"]) for item in sorted(children, key=lambda item: item["name"])]
 
     def metadata(self, file_id: str) -> dict[str, Any]:
         with self._lock:
@@ -384,7 +657,7 @@ class FakeBackend:
                     "modified_time": item["modified_time"],
                     "link": f"https://drive.example.invalid/file/{item['file_id']}"}
 
-    def document_text(self, file_id: str) -> str:
+    def document_text(self, file_id: str, *, markdown: bool = False) -> str:
         with self._lock:
             return self._text(self._item(file_id))
 
@@ -395,6 +668,51 @@ class FakeBackend:
     def sheet_titles(self, spreadsheet_id: str) -> list[str]:
         with self._lock:
             return [sheet["title"] for sheet in self._item(spreadsheet_id).get("sheets", [])]
+
+    def sheet_properties(self, spreadsheet_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            return [{"sheet_id": sheet["sheet_id"], "title": sheet["title"],
+                     "row_count": max(sheet["row_count"], len(sheet["cells"])),
+                     "column_count": max(sheet["column_count"], max((len(row) for row in sheet["cells"]), default=0))}
+                    for sheet in self._item(spreadsheet_id).get("sheets", [])]
+
+    def grid(self, spreadsheet_id: str, title: str, cells: str | None = None) -> SheetGrid:
+        with self._lock:
+            sheet = self._sheet_by_title(spreadsheet_id, title)
+            height = len(sheet["cells"])
+            width = max((len(row) for row in sheet["cells"]), default=0)
+            if cells:
+                r0, r1, c0, c1 = self._window(cells, height, width)
+                # Như `rowData` của Sheets API: không trả dòng/cột trống sau vùng có dữ liệu.
+                r1, c1 = min(r1, max(height, r0)), min(c1, max(width, c0))
+            else:
+                r0, r1, c0, c1 = 0, height, 0, width
+            window = [[_displayed(sheet["cells"][row][col]) if row < height and col < len(sheet["cells"][row])
+                       else Cell() for col in range(c0, c1)] for row in range(r0, r1)]
+            merges = [m for m in sheet["merges"] if m[0] < r1 and m[1] > r0 and m[2] < c1 and m[3] > c0]
+            return SheetGrid(title=sheet["title"], sheet_id=sheet["sheet_id"],
+                             row_count=max(sheet["row_count"], height), column_count=max(sheet["column_count"], width),
+                             start_row=r0, start_col=c0, cells=window, merges=merges,
+                             hidden_rows={row for row in sheet["hidden_rows"] if r0 <= row < r1},
+                             hidden_cols={col for col in sheet["hidden_cols"] if c0 <= col < c1})
+
+    @staticmethod
+    def _window(cells: str, height: int, width: int) -> tuple[int, int, int, int]:
+        """Phần ô của A1 (`A1:C3`, `A:B`, `B2`) → vùng 0-based (cột/dòng mở thì theo kích thước dữ liệu)."""
+        start_ref, _, end_ref = cells.partition(":")
+        col0, row0 = _cell(start_ref)
+        col1, row1 = _cell(end_ref) if end_ref else (col0, row0)
+        row0 = row0 or 0
+        row1 = max(height - 1, row0) if row1 is None else row1
+        if col1 < col0 or row1 < row0:
+            raise BackendError("invalid_argument", "range không đúng dạng A1")
+        return row0, row1 + 1, col0, col1 + 1
+
+    def _sheet_by_title(self, spreadsheet_id: str, title: str) -> dict[str, Any]:
+        sheets = {sheet["title"]: sheet for sheet in self._item(spreadsheet_id).get("sheets", [])}
+        if title not in sheets:
+            raise BackendError("invalid_argument", f"không có sheet '{title}'")
+        return sheets[title]
 
     def _sheet(self, spreadsheet_id: str, a1_range: str) -> tuple[dict[str, Any], str]:
         """(sheet, phần ô của range); không có tên sheet → toàn bộ là ô của sheet đầu (như Sheets API)."""
@@ -412,8 +730,8 @@ class FakeBackend:
     def values(self, spreadsheet_id: str, a1_range: str, *, formulas: bool = False) -> list[list[Any]]:
         with self._lock:
             sheet, cells = self._sheet(spreadsheet_id, a1_range)
-            grid = _sheet_grid(sheet)
-            return slice_a1(grid, cells) if cells.strip() else [list(row) for row in grid]
+            grid = [[_shown(cell, formulas) for cell in row] for row in sheet["cells"]]
+            return _trim(slice_a1(grid, cells) if cells.strip() else grid)
 
     # --- Ghi (Spec 023) ---
 
@@ -426,17 +744,26 @@ class FakeBackend:
 
     def _touch(self, item: dict[str, Any], operation: str) -> None:
         self.writes.append((operation, item["file_id"]))
-        item["modified_time"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        # Mốc sửa tăng dần kể cả khi hai lần sửa trong cùng một giây (source_id/snapshot phân biệt được phiên bản).
+        self._clock += 1
+        item["modified_time"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{self._clock % 1000:03d}Z"
+
+    @staticmethod
+    def _last_row(sheet: dict[str, Any]) -> int:
+        """Số dòng tới dòng cuối có giá trị (như `values.append` của Sheets tìm cuối bảng)."""
+        rows = [index for index, row in enumerate(sheet["cells"]) if any(not cell.empty for cell in row)]
+        return rows[-1] + 1 if rows else 0
 
     def append_values(self, spreadsheet_id: str, a1_range: str, rows: list[list[Any]]) -> dict[str, Any]:
         with self._lock:
             item = self._writable(spreadsheet_id)
             sheet, _ = self._sheet(spreadsheet_id, a1_range)
-            grid = sheet.setdefault("values", [])
-            first = len(grid) + 1
-            grid.extend([["" if cell is None else cell for cell in row] for row in rows])
+            start = self._last_row(sheet)
+            del sheet["cells"][start:]
+            sheet["cells"].extend([[Cell(value="" if cell is None else cell) for cell in row] for row in rows])
             self._touch(item, "append")
             width = max((len(row) for row in rows), default=0)
+            first = start + 1
             return {"updated_range": f"{sheet['title']}!A{first}:{column_letters(width - 1)}{first + len(rows) - 1}",
                     "updated_rows": len(rows), "updated_columns": width,
                     "updated_cells": sum(len(row) for row in rows)}
@@ -447,18 +774,88 @@ class FakeBackend:
             sheet, cells = self._sheet(spreadsheet_id, a1_range)
             col0, row0 = _cell(cells.partition(":")[0])
             row0 = row0 or 0
-            grid = sheet.setdefault("values", [])
             for offset, row in enumerate(rows):
-                while len(grid) <= row0 + offset:
-                    grid.append([])
-                target = grid[row0 + offset]
-                while len(target) < col0 + len(row):
-                    target.append("")
-                target[col0:col0 + len(row)] = ["" if cell is None else cell for cell in row]
+                for index, value in enumerate(row):
+                    cell = _ensure(sheet["cells"], row0 + offset, col0 + index)
+                    cell.value, cell.formula = ("" if value is None else value), None
             self._touch(item, "update")
             width = max((len(row) for row in rows), default=0)
             return {"updated_range": f"{sheet['title']}!{cells}", "updated_rows": len(rows),
                     "updated_columns": width, "updated_cells": sum(len(row) for row in rows)}
+
+    # --- Ghi có cấu trúc (Spec 032 §3) ---
+
+    def insert_rows(self, spreadsheet_id: str, sheet_view: dict[str, Any], start: int, count: int,
+                    rows: list[list[Any]] | None, column: int = 0) -> dict[str, Any]:
+        with self._lock:
+            item = self._writable(spreadsheet_id)
+            sheet = self._sheet_by_title(spreadsheet_id, sheet_view["title"])
+            cells = sheet["cells"]
+            while len(cells) < start:
+                cells.append([])
+            above = cells[start - 1] if 0 < start <= len(cells) else []
+            # Kế thừa định dạng dòng trên (như `inheritFromBefore`), không kế thừa giá trị/ghi chú/công thức.
+            template = [Cell(bold=c.bold, italic=c.italic, background=c.background, color=c.color,
+                             number_format=c.number_format) for c in above]
+            new_rows = [[copy.copy(cell) for cell in template] for _ in range(count)]
+            for offset, row in enumerate(rows or []):
+                for index, value in enumerate(row):
+                    _ensure(new_rows, offset, column + index).value = "" if value is None else value
+            cells[start:start] = new_rows
+            sheet["merges"] = [(r0 + count if r0 >= start else r0, r1 + count if r1 > start else r1, c0, c1)
+                               for r0, r1, c0, c1 in sheet["merges"]]
+            sheet["hidden_rows"] = {row + count if row >= start else row for row in sheet["hidden_rows"]}
+            self._touch(item, "insert_rows")
+            return {"inserted_rows": count}
+
+    def delete_rows(self, spreadsheet_id: str, sheet_view: dict[str, Any], start: int, count: int) -> dict[str, Any]:
+        with self._lock:
+            item = self._writable(spreadsheet_id)
+            sheet = self._sheet_by_title(spreadsheet_id, sheet_view["title"])
+            end = start + count
+            del sheet["cells"][start:end]
+
+            def shrink(r0: int, r1: int) -> tuple[int, int]:
+                keep0 = r0 if r0 < start else max(start, r0 - count)
+                keep1 = r1 if r1 <= start else max(start, r1 - count)
+                return keep0, keep1
+
+            merges = []
+            for r0, r1, c0, c1 in sheet["merges"]:
+                n0, n1 = shrink(r0, r1)
+                if n1 - n0 >= 1 and (n1 - n0) * (c1 - c0) > 1:
+                    merges.append((n0, n1, c0, c1))
+            sheet["merges"] = merges
+            sheet["hidden_rows"] = {row - count if row >= end else row for row in sheet["hidden_rows"]
+                                    if not start <= row < end}
+            self._touch(item, "delete_rows")
+            return {"deleted_rows": count}
+
+    def format_range(self, spreadsheet_id: str, sheet_view: dict[str, Any], bounds: tuple[int, int, int, int], *,
+                     background: str | None, bold: bool | None, number_format: str | None) -> dict[str, Any]:
+        with self._lock:
+            item = self._writable(spreadsheet_id)
+            sheet = self._sheet_by_title(spreadsheet_id, sheet_view["title"])
+            r0, r1, c0, c1 = bounds
+            for row in range(r0, r1):
+                for col in range(c0, c1):
+                    cell = _ensure(sheet["cells"], row, col)
+                    if background is not None:
+                        cell.background = background or None
+                    if bold is not None:
+                        cell.bold = bold
+                    if number_format is not None:
+                        cell.number_format = number_format or None
+            self._touch(item, "format")
+            return {"formatted_cells": (r1 - r0) * (c1 - c0)}
+
+    def set_note(self, spreadsheet_id: str, sheet_view: dict[str, Any], row: int, col: int, note: str) -> dict[str, Any]:
+        with self._lock:
+            item = self._writable(spreadsheet_id)
+            sheet = self._sheet_by_title(spreadsheet_id, sheet_view["title"])
+            _ensure(sheet["cells"], row, col).note = note or None
+            self._touch(item, "note")
+            return {"note_set": bool(note)}
 
     def create_file(self, name: str, mime_type: str, upload_mime: str, content: bytes,
                     folder_id: str | None) -> dict[str, Any]:
@@ -474,21 +871,13 @@ class FakeBackend:
             self._created += 1
             file_id = f"fake-new-{self._created}"
             text = content.decode("utf-8")
-            item: dict[str, Any] = {"file_id": file_id, "name": name, "mime_type": mime_type, "parent": folder_id,
-                                    "modified_time": ""}
+            item: dict[str, Any] = {"file_id": file_id, "name": name, "mime_type": mime_type,
+                                    "parents": [folder_id] if folder_id else [], "modified_time": ""}
             if mime_type == SHEET_MIME:
-                item["sheets"] = [{"title": "Sheet1", "values": [list(row) for row in csv.reader(io.StringIO(text))]}]
+                item["sheets"] = [load_fake_sheet(
+                    {"title": "Sheet1", "values": [list(row) for row in csv.reader(io.StringIO(text))]}, 0)]
             else:
                 item["content"] = text
             self._files[file_id] = item
             self._touch(item, "create")
             return self.metadata(file_id)
-
-
-def column_letters(index: int) -> str:
-    letters = ""
-    index = max(index, 0) + 1
-    while index:
-        index, rest = divmod(index - 1, 26)
-        letters = chr(ord("A") + rest) + letters
-    return letters

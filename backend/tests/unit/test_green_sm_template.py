@@ -1,4 +1,5 @@
-"""Template green_sm_fleet (Green SM Fleet Intelligence, mock data): validate + discover qua MCP server fleet-db thật.
+"""Template green_sm_fleet (Green SM Fleet Intelligence, mock data): validate + discover qua MCP server fleet-db thật và
+MCP server Google chế độ fake của phiên test (Spec 032: tài liệu/Sheet trên Drive, Template chỉ chứa cấu hình).
 
 Kiểm cấu hình theo spec v3 §1.3, §7.2, mặc định D07 và Spec 028 §4: mỗi agent chỉ bind tool export/describe của miền
 mình (+ dùng chung cho A02–A04) và code_sandbox, A01 không có tool xuất dữ liệu, export dùng `result: file`, A01 chỉ giao
@@ -23,14 +24,31 @@ A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-ta
                            "gsm-noti-bot")
 MANAGER, DIRECTOR, ADMIN, NO_ROLE = "user-fleet-manager", "user-fleet-director", "user-fleet-admin", "user-fleet-no-role"
 SHARED = {"describe_shared", "export_shared"}
-TOOLS = {
+CODES = {A01: "a01", A02: "a02", A03: "a03", A04: "a04", A05: "a05"}
+DRIVE_READS = ("drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered")
+DRIVE_WRITES = {"sheets_update_values": "sheet_ghi_de_o", "sheets_append_values": "sheet_them_dong_cuoi",
+                "sheets_insert_rows": "sheet_chen_dong", "sheets_delete_rows": "sheet_xoa_dong",
+                "sheets_format_range": "sheet_dinh_dang", "sheets_set_note": "sheet_ghi_chu"}
+WRITERS = (A01, A02, A03, A04)
+
+
+def drive(agent_id: str) -> set[str]:
+    return {f"{tool}_{CODES[agent_id]}" for tool in DRIVE_READS}
+
+
+FLEET_TOOLS = {
     A01: {"code_sandbox"},
     A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox"} | SHARED,
     A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox"} | SHARED,
     A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox"} | SHARED,
-    A05: {"export_kpi", "code_sandbox"},
+    A05: {"describe_kpi", "export_kpi", "code_sandbox"},
 }
-MCP_TOOLS = set().union(*TOOLS.values()) - {"code_sandbox"}
+TOOLS = {agent_id: tools | drive(agent_id) for agent_id, tools in FLEET_TOOLS.items()}
+WRITE_TOOLS = {f"{tool}_{CODES[agent_id]}" for agent_id in WRITERS for tool in DRIVE_WRITES}
+FLEET_MCP = set().union(*FLEET_TOOLS.values()) - {"code_sandbox"}
+MCP_TOOLS = set().union(*TOOLS.values()) - {"code_sandbox"} | WRITE_TOOLS
+FOLDERS = {A01: ["ORCHESTRATOR", "00_CHUNG"], A02: ["TINH_TRANG_XE", "00_CHUNG"], A03: ["HA_TANG_SAC", "00_CHUNG"],
+           A04: ["NHU_CAU_KHU_VUC", "00_CHUNG"], A05: ["NOTI_BOT"]}
 
 
 @pytest.fixture(scope="module")
@@ -44,18 +62,21 @@ def agents(template):
     return {agent.member_id: agent for agent in template.agents}
 
 
-def test_template_validates_with_discovered_fleet_db_tools(loaded):
+def test_template_validates_with_discovered_fleet_db_tools(loaded, google_fake_server):
     template, server = loaded
     assert (template.template_id, template.org_id, template.format_version) == ("green_sm_fleet", "org-green-sm", 2)
     manifests = {m.tool_id: m for m in template.tool_manifests}
     assert set(manifests) == MCP_TOOLS
-    assert {m.server_origin for m in manifests.values()} == {server.origin}
-    assert all(m.annotations.get("readOnlyHint") is True for m in manifests.values())
+    assert {manifests[tool_id].server_origin for tool_id in FLEET_MCP} == {server.origin}
+    assert {manifests[tool_id].server_origin for tool_id in MCP_TOOLS - FLEET_MCP} == {google_fake_server.origin}
+    assert all(m.annotations.get("readOnlyHint") is (m.tool_id not in WRITE_TOOLS) for m in manifests.values())
     bindings = {tool.tool_id: tool for tool in template.tools}
     # Export lưu thành file của run cho sandbox; describe vào context.
     assert {tool_id for tool_id, tool in bindings.items() if tool.result == "file"} == {
         tool_id for tool_id in MCP_TOOLS if tool_id.startswith("export_")}
-    assert all(bindings[tool_id].params["server_ref"] == "directory:fleet-db" for tool_id in MCP_TOOLS)
+    assert all(bindings[tool_id].params["server_ref"] == "directory:fleet-db" for tool_id in FLEET_MCP)
+    assert all(bindings[tool_id].params["server_ref"] == "directory:google-workspace"
+               for tool_id in MCP_TOOLS - FLEET_MCP)
     # inputSchema phẳng: export nhận filters là chuỗi JSON.
     schema = manifests["export_tinh_trang_xe"].input_schema
     assert schema["required"] == ["view"] and schema["properties"]["filters"]["type"] == "string"
@@ -72,17 +93,50 @@ def test_each_agent_binds_only_its_own_tools_and_a01_delegates_only_to_specialis
 
 
 def test_corpus_isolation_follows_folder_ownership(loaded):
-    members = agents(loaded[0])
-    shared = {"dinh-nghia-trang-thai-xe", "dinh-nghia-kpi"}
-    assert set(members[A01].corpora) == shared | {"tham-so-mo-phong"}
-    assert set(members[A02].corpora) == shared | {"quy-tac-phap-ly", "quy-dinh-khai-thac", "tu-dien-tinh-trang-xe",
-                                                  "tu-dien-dung-chung"}
-    assert set(members[A03].corpora) == shared | {"quy-dinh-tram-sac", "tu-dien-ha-tang-sac", "tu-dien-dung-chung"}
-    assert set(members[A04].corpora) == shared | {"tu-dien-nhu-cau-khu-vuc", "tu-dien-dung-chung"}
-    assert members[A05].corpora == ("tu-dien-kpi",)
-    specialist = {"quy-tac-phap-ly", "quy-dinh-khai-thac", "quy-dinh-tram-sac", "tu-dien-tinh-trang-xe",
-                  "tu-dien-ha-tang-sac", "tu-dien-nhu-cau-khu-vuc", "tu-dien-kpi"}
-    assert not specialist & set(members[A01].corpora)
+    template = loaded[0]
+    members = agents(template)
+    assert set(members[A01].corpora) == {"gsm-orchestrator", "gsm-chung"}
+    assert set(members[A02].corpora) == {"gsm-tinh-trang-xe", "gsm-chung"}
+    assert set(members[A03].corpora) == {"gsm-ha-tang-sac", "gsm-chung"}
+    assert set(members[A04].corpora) == {"gsm-nhu-cau-khu-vuc", "gsm-chung"}
+    assert members[A05].corpora == ("gsm-noti-bot",)
+    # Spec 032: corpus là thư mục miền trên Drive qua kết nối của org; id thư mục lấy từ env, không hardcode.
+    for corpus in template.corpora:
+        assert corpus.source.connector == "workspace_drive"
+        assert corpus.source.params["server_ref"] == "directory:google-workspace"
+        assert str(corpus.source.params["folder_id"]).startswith("env:GSM_DRIVE_FOLDER_")
+
+
+def test_template_holds_configuration_only():
+    """Spec 032 §5: không còn fixtures/ (nội dung ở Drive / connector); từ điển dữ liệu đi theo fleet-db."""
+    assert not (FLEET_TEMPLATE / "fixtures").exists()
+    dictionary = REPO / "tools" / "fleet_db" / "dictionary"
+    assert {path.stem for path in dictionary.glob("*.md")} == {
+        "tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi", "shared"}
+
+
+def test_google_tools_are_limited_to_the_agent_folders(loaded):
+    template = loaded[0]
+    members = agents(template)
+    bindings = {tool.tool_id: tool for tool in template.tools}
+    for agent_id, folders in FOLDERS.items():
+        expected = [f"env:GSM_DRIVE_FOLDER_{folder}" for folder in folders]
+        own = [tool for tool in members[agent_id].tools if bindings[tool].connector == "mcp"
+               and bindings[tool].params["server_ref"] == "directory:google-workspace"]
+        assert set(own) == drive(agent_id)
+        assert all(list(bindings[tool].params["allowed_folders"]) == expected for tool in own)
+    # Ghi Sheet chỉ qua effect `kind: tool` (A01–A04), mỗi effect trỏ tool ghi cùng thư mục của agent.
+    effects = {effect.effect_type: effect for effect in template.effects}
+    for agent_id in WRITERS:
+        code = CODES[agent_id]
+        own = {f"{effect}_{code}" for effect in DRIVE_WRITES.values()}
+        assert own <= set(members[agent_id].effects)
+        for tool, effect in DRIVE_WRITES.items():
+            assert effects[f"{effect}_{code}"].kind == "tool" and effects[f"{effect}_{code}"].tool == f"{tool}_{code}"
+            assert bindings[f"{tool}_{code}"].params["risk_tier"] in {"W", "X"}
+            assert list(bindings[f"{tool}_{code}"].params["allowed_folders"]) == [
+                f"env:GSM_DRIVE_FOLDER_{folder}" for folder in FOLDERS[agent_id]]
+    assert not any(effect.startswith("sheet_") for effect in members[A05].effects)
 
 
 def test_models_are_separate_per_role_and_switchable_in_catalog(loaded):
@@ -98,8 +152,8 @@ def test_models_are_separate_per_role_and_switchable_in_catalog(loaded):
 def test_effects_skills_and_shift_start_triggers(loaded):
     template = loaded[0]
     members = agents(template)
-    assert members[A05].effects == ("canh_bao_doi_xe",) and members[A01].effects == ("trinh_phuong_an",)
-    assert {effect.effect_type: effect.recipient_role for effect in template.effects} == {
+    assert members[A05].effects == ("canh_bao_doi_xe",) and members[A01].effects[0] == "trinh_phuong_an"
+    assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
         "canh_bao_doi_xe": "quan-ly-doi-xe", "trinh_phuong_an": "quan-ly-doi-xe"}
     assert all(effect.requires_approval for effect in template.effects)
     assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong"}
@@ -140,7 +194,10 @@ def test_default_roles_d07(loaded):
     assert has(MANAGER, Action.SOURCE_READ, "code_sandbox")
     assert not any(g.principal_id == NO_ROLE and g.action is Action.TOOL_EXECUTE for g in policy.grants)
     assert has(MANAGER, Action.TASK_CREATE, MANAGER)  # effect tới role quan-ly-doi-xe
-    assert has(MANAGER, Action.KNOWLEDGE_RETRIEVE, "quy-tac-phap-ly")
+    assert has(MANAGER, Action.KNOWLEDGE_RETRIEVE, "gsm-tinh-trang-xe")
+    # Tool Drive (đọc + ghi qua effect) cũng sinh từ agent.execute.
+    assert has(MANAGER, Action.TOOL_EXECUTE, "sheets_outline_a02")
+    assert has(MANAGER, Action.TOOL_EXECUTE, "sheets_update_values_a03")
 
 
 def test_prompts_and_skills_do_not_script_scenarios(loaded):

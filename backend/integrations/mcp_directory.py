@@ -19,6 +19,7 @@ connectors:
     risk_tier: RX                         # tier ghi vào binding khi bật (R | RX, mặc định RX)
     org_oauth: true                       # tùy chọn (Spec 018): server có luồng kết nối tài khoản theo org
     allow_write: false                    # tùy chọn (Spec 022): cho Template bind tool ghi W/X (mặc định false)
+    preview_tool: sheets_preview_write    # tùy chọn (Spec 032): tool xem trước (dry-run) cho thẻ duyệt tool ghi
     max_output_chars: 20000               # tùy chọn (Spec 022 §3): giới hạn riêng của connector
     max_response_bytes: 2000000           #   (không khai = env chung CAI_MCP_MAX_OUTPUT_CHARS,
     timeout_seconds: 30                   #   CAI_MCP_MAX_RESPONSE_BYTES, CAI_MCP_TIMEOUT_SECONDS)
@@ -83,6 +84,9 @@ class DirectoryEntry(BaseModel):
     org_oauth: bool = False
     # Spec 022: trần ghi của deployment; Template không vượt được.
     allow_write: bool = False
+    # Spec 032 §3: tool chỉ đọc của server trả bản xem trước (dry-run) của một lời gọi tool ghi, đối số
+    # `{tool: <tên tool ghi>, args: <chuỗi JSON>}`; cAI gọi lúc tạo đề xuất effect `kind: tool` để thẻ duyệt có diff.
+    preview_tool: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")] | None = None
     # Spec 022 §3: giới hạn riêng; None = env chung. Trần kiểm ở `parse_directory`.
     max_output_chars: int | None = Field(default=None, gt=0)
     max_response_bytes: int | None = Field(default=None, gt=0)

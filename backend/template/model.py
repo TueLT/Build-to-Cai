@@ -27,8 +27,9 @@ TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,6
 EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 NonEmpty = Annotated[str, StringConstraints(min_length=1)]
-# Giá trị tham số connector: scalar JSON; chuỗi có thể là `env:NAME` (giá trị lấy lúc chạy).
-ParamValue = str | int | float | bool
+# Giá trị tham số connector: scalar JSON hoặc danh sách chuỗi (Spec 032: `allowed_folders`, `file_ids`); chuỗi có thể
+# là `env:NAME` (giá trị lấy lúc chạy). Model tham số của từng connector quyết định field nào nhận danh sách.
+ParamValue = str | int | float | bool | list[str]
 
 # Status hợp lệ theo tool lấy từ contract kết quả của port, tránh lệch khi port đổi enum.
 TOOL_STATUSES: dict[str, frozenset[str]] = {
