@@ -33,11 +33,11 @@
     "build": "npm run build --workspace @cai/web",
     "typecheck": "npm run typecheck --workspace @cai/web",
     "test": "npm run test --workspace @cai/web",
-    "test:api": "uv run --directory backend pytest",
+    "test:api": "uv run --directory backend pytest -n auto --dist loadfile",
     "db:up": "docker compose -f infra/environments/local/compose.yaml up -d --wait",
     "db:down": "docker compose -f infra/environments/local/compose.yaml down",
     "db:migrate": "uv run --env-file ../.env --directory backend alembic upgrade head",
-    "test:db": "uv run --directory backend pytest tests/integration",
+    "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

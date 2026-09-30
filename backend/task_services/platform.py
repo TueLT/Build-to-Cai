@@ -513,7 +513,63 @@ class PlatformServices:
                 .where(turn_requests.c.org_id == context.org_id, turn_requests.c.conversation_id == conversation_id)
                 .order_by(turn_requests.c.enqueue_sequence)
             ).all()
-        return [dict(row._mapping) for row in rows]
+            items = [dict(row._mapping) for row in rows]
+            queued = [item for item in items if item["status"] == "queued"]
+            if queued:
+                queue = self._queue_view(conn, context, verified_user_id, next(
+                    (row for row in rows if row.status == "active"), None))
+                for position, item in enumerate(queued, start=1):
+                    item["queue"] = {**queue, "position": position}
+        return items
+
+    def _queue_view(self, conn, context: ExecutionContext, verified_user_id: str, active: Any) -> dict[str, Any]:
+        """Spec 029 §2: request active đang chặn hàng chờ của hội thoại và nó đang chờ gì.
+
+        Chi tiết (trạng thái, lý do chờ) chỉ trả khi viewer đọc được request đó (chính requester, hoặc grant
+        `request.read` trên requester, có audit); ID phiếu duyệt chỉ khi viewer đọc được approval như
+        `get_approval` (người duyệt hoặc requester của run, và `approval.read`); câu hỏi đang chờ trỏ tới message
+        của chính hội thoại. Không có request active (chờ worker nhận, backoff) thì chỉ có vị trí.
+        """
+        from persistence.request_waits import blocking_state
+
+        view: dict[str, Any] = {"ahead_active": active is not None, "ahead_request_id": None, "ahead_status": None,
+                                "wait_reason": None, "waiting_on_viewer": False, "proposal_id": None,
+                                "question_message_id": None}
+        if active is None:
+            return view
+        if active.requester_id != verified_user_id:
+            try:
+                self.authorize(context, Action.REQUEST_READ, ResourceType.REQUEST, active.requester_id)
+            except Denied:
+                return view  # chỉ "đang xếp hàng": không lộ request của người khác
+        state = blocking_state(conn, active)
+        view.update(ahead_request_id=active.request_id, ahead_status=state.status)
+        run = state.waiting_run
+        if run is None:
+            return view
+        view["wait_reason"] = run.wait_reason
+        if run.wait_reason == "approval":
+            proposal = conn.execute(select(proposals.c.proposal_id, proposals.c.approver_ref).where(
+                proposals.c.org_id == context.org_id, proposals.c.proposal_id == run.wait_id,
+                proposals.c.revision == run.wait_revision)).one_or_none()
+            if proposal is None:
+                return view
+            view["waiting_on_viewer"] = proposal.approver_ref == verified_user_id
+            if verified_user_id in {proposal.approver_ref, run.initiator_id}:
+                try:
+                    self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal.approver_ref)
+                    view["proposal_id"] = proposal.proposal_id
+                except Denied:
+                    pass
+            return view
+        view["waiting_on_viewer"] = run.initiator_id == verified_user_id
+        # Câu hỏi của run chờ input/access là message của hội thoại (PgRunStore._publish_message).
+        message_id = f"msg:{run.run_id}:wait:{run.wait_id}:{run.wait_revision}"
+        if conn.execute(select(messages.c.message_id).where(
+                messages.c.org_id == context.org_id, messages.c.message_id == message_id,
+                messages.c.conversation_id == active.conversation_id)).first() is not None:
+            view["question_message_id"] = message_id
+        return view
 
     def cancel_request(self, verified_user_id: str, *, request_id: str, expected_version: int) -> dict[str, Any]:
         context = self.viewer(verified_user_id)
@@ -530,6 +586,31 @@ class PlatformServices:
             org_id=context.org_id, request_id=request_id, expected_version=expected_version
         ):
             raise Conflict("request không còn queued hoặc version khác")
+        return self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+
+    def cancel_waiting_request(self, verified_user_id: str, *, request_id: str, expected_version: int) -> dict[str, Any]:
+        """Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, proposal đang chờ hết hạn, slot
+        hội thoại được giải phóng để request `queued` sau đó chạy.
+
+        Quyền: `request.cancel` trên requester của request (bind đúng request + version). Requester có qua owner
+        rule S2; người khác chỉ khi Template cấp grant `request.cancel` trên requester đó (như hủy human task).
+        Request đang có lượt xử lý hoặc cây run còn chạy → 409.
+        """
+        from persistence.request_waits import RequestMissing, RequestNotWaiting, cancel_waiting_request
+
+        context = self.viewer(verified_user_id)
+        request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+        digest = proposal_content_digest(action="request.cancel_waiting", recipient_ref=request_id,
+                                         canonical_payload={"expected_version": expected_version})
+        self.authorize(context, Action.REQUEST_CANCEL, ResourceType.REQUEST, request["requester_id"],
+                       payload_digest=digest)
+        try:
+            cancel_waiting_request(self._engine, org_id=context.org_id, request_id=request_id,
+                                   expected_version=expected_version, actor_id=verified_user_id)
+        except RequestMissing as exc:
+            raise NotFound(request_id) from exc
+        except RequestNotWaiting as exc:
+            raise Conflict(str(exc)) from exc
         return self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
 
     # --- Run và task ---

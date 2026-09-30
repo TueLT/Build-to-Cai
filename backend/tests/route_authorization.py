@@ -67,6 +67,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
+    # Spec 030 B1: hủy request đang chờ người cần `request.cancel` trên requester (owner rule hoặc grant Template).
+    ("POST", f"{V1}/requests/{{request_id}}/cancel-waiting"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/cancel-waiting", {"expected_version": 1}),
     # --- Run / task ---
     ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
         403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),

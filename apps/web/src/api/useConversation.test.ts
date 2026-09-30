@@ -88,6 +88,30 @@ describe('useConversation', () => {
     ]);
   });
 
+  it('hủy request đang chờ (Spec 030 B1) gửi đúng version rồi đọc lại hội thoại; 409 hiện lỗi', async () => {
+    let conflict = false;
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/cancel-waiting') && init?.method === 'POST') {
+        return conflict ? errorResponse(409, 'conflict', 'request đang được xử lý')
+          : jsonResponse({ ...REQUEST, status: 'cancelled', version: 3, failure_code: 'request_cancelled' });
+      }
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    const reads = stub.callsTo('/conversations/conv-1/requests').length;
+    const active = { ...REQUEST, status: 'active', version: 2, run_id: 'run-1' };
+    await act(() => hook.result.current.cancelWaiting(active));
+    expect(stub.callsTo('/requests/req-1/cancel-waiting').map((call) => call.body)).toEqual([{ expected_version: 2 }]);
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-1/requests').length).toBeGreaterThan(reads));
+    conflict = true;
+    await act(() => hook.result.current.cancelWaiting(active));
+    expect(hook.result.current.error?.status).toBe(409);
+  });
+
   it('agent đích mặc định lấy từ danh sách agent khi có; không có agent thì không gửi', async () => {
     stubConversation();
     const hook = renderHook(({ agent }) => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }, agent),

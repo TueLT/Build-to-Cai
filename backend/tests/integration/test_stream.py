@@ -471,12 +471,22 @@ def insert_run(engine, services, run_id, *, conversation_id, parent_run_id=None)
             execution_scope_ref=scope, parent_run_id=parent_run_id, objective="FIXTURE stream", status="running"))
 
 
-def stream_answer_later(engine, run_id, words, *, delay=0.35, final=True, then=None):
-    """Worker giả: sau `delay` giây phát từng từ (mỗi từ một NOTIFY), kết thúc stream rồi gọi `then`."""
-    from persistence.answer_stream import PgAnswerStream
+def stream_answer_later(engine, run_id, words, *, delay=0.35, final=True, then=None, subscribers=1,
+                        subscribe_timeout=3.0):
+    """Worker giả: sau `delay` giây phát từng từ (mỗi từ một NOTIFY), kết thúc stream rồi gọi `then`.
+
+    Chờ thêm (tối đa `subscribe_timeout` giây) tới khi đủ `subscribers` stream đã đăng ký nhận delta ở hub LISTEN
+    của process, để máy chậm (hay nhiều worker pytest-xdist) không làm stream lỡ các từ đầu; stream tắt delta thì
+    không đăng ký, hết thời gian chờ vẫn phát như cũ.
+    """
+    from persistence.answer_stream import PgAnswerStream, answer_delta_hub
 
     def work():
         time.sleep(delay)
+        hub = answer_delta_hub(engine)
+        deadline = time.monotonic() + subscribe_timeout
+        while len(hub._subscribers) < subscribers and time.monotonic() < deadline:
+            time.sleep(0.02)
         sink = PgAnswerStream(engine, flush_seconds=0).open(run_id)
         for word in words:
             sink.emit(word)
@@ -535,7 +545,7 @@ def test_delta_theo_thu_tu_roi_tin_nhan_hoan_chinh_chi_toi_thanh_vien(
 
     hr_reader = threading.Thread(target=read_hr)
     hr_reader.start()
-    worker = stream_answer_later(engine, run_id, words, then=publish_final_message)
+    worker = stream_answer_later(engine, run_id, words, then=publish_final_message, subscribers=2)
     ops_frames = open_stream(client, OPS, cursor=cursor_at_head(engine, OPS))
     worker.join()
     hr_reader.join()
@@ -575,7 +585,7 @@ def test_tat_streaming_khong_co_delta(client, services, engine, monkeypatch):
     conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
     run_id = f"run-delta-{uuid.uuid4().hex[:8]}"
     insert_run(engine, services, run_id, conversation_id=conversation)
-    worker = stream_answer_later(engine, run_id, ["không ", "hiện"])
+    worker = stream_answer_later(engine, run_id, ["không ", "hiện"], subscribe_timeout=0)
     frames = open_stream(client, OPS, cursor=cursor_at_head(engine, OPS))
     worker.join()
     assert deltas(frames) == []

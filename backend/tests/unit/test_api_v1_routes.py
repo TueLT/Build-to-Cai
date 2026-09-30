@@ -66,6 +66,12 @@ MUTATIONS = [
     ),
     (
         "post",
+        "/api/v1/requests/{request_id}/cancel-waiting",
+        "/api/v1/requests/r1/cancel-waiting",
+        {"expected_version": 1},
+    ),
+    (
+        "post",
         "/api/v1/runs/{run_id}/replies",
         "/api/v1/runs/run1/replies",
         {"wait_id": "w1", "wait_revision": 1, "text": "ok"},
@@ -158,6 +164,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
+    ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/runs/{run_id}/debate"),
     ("get", "/api/v1/runs/{run_id}/sandbox-executions"),

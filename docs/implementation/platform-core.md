@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27); nhiều worker, hàng chờ của [Spec 029](../specs/029-parallel-workers-and-queue-status.md)/[Spec 030](../specs/030-optimization-backlog.md) (§28). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -985,3 +985,64 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
 - 001 cấp A02–A04 đọc mọi `api_shared` (gồm `kpi_snapshot`); server chỉ mở `kpi_snapshot` qua miền `kpi`.
 - Sandbox của A01 thấy file export của agent con (quy tắc §24); Spec 028 giữ `code_sandbox` cho A01.
 - Chỉ số tính trong sandbox là phân tích thăm dò (không có tool tất định cho chỉ số chính thức).
+
+## 28. Nhiều worker song song, hàng chờ, hủy request đang chờ, trả lời qua khung soạn (Spec 029, Spec 030)
+
+[Spec 029](../specs/029-parallel-workers-and-queue-status.md) (A: nhiều worker, C: hiện hàng chờ) và phạm vi làm của [Spec 030](../specs/030-optimization-backlog.md) (B1, B3, tốc độ test). Không có migration mới. Quy tắc một request active mỗi hội thoại giữ nguyên.
+
+### Nhiều worker (Spec 029 §1)
+
+- `npm run dev:all` chạy `CAI_WORKER_COUNT` process `dev:worker` (mặc định 2 khi `CAI_ENV=local`, 1 ở môi trường khác; 1..8, sai thì dừng khởi động), log gắn nhãn `[worker-1]`, `[worker-2]`…; `npm run dev:worker` vẫn một process. Mỗi process như trước: claim → chạy tới điểm dừng → lượt sau.
+- Việc trong vòng worker và cách chạy song song:
+
+| Việc | N process cùng chạy | Cơ chế |
+| --- | --- | --- |
+| Claim request | Có | `FOR UPDATE SKIP LOCKED` + partial unique index một request active mỗi hội thoại |
+| Reclaim lease hết hạn | Có | Khóa hàng `SKIP LOCKED` + điều kiện lease đã hết hạn |
+| Resume (decision, reply, human task, kết quả con) | Có | `begin_pass` (UPDATE có điều kiện lease NULL) + CAS trạng thái run |
+| Routine tick | Có | Khóa hàng routine `SKIP LOCKED`, điều kiện `next_scheduled_at` kiểm lại sau khóa, unique occurrence `(org, routine, scheduled_at)` |
+| Gán `delivery_seq` outbox | Có | `pg_advisory_xact_lock(DELIVERY_LOCK_KEY)` theo transaction |
+| Dọn sandbox trên provider | Chỉ leader | Gọi API provider, không có khóa DB: hai process cùng xóa sẽ ghi audit lỗi giả |
+| Proposal hết hạn | Chỉ leader | Run không gắn request không có khóa hàng: hai process có thể ghi trùng notification |
+| Retire graph version | Chỉ leader | Như proposal hết hạn |
+
+- Leader (`persistence/leader.WorkerLeader`): process giữ được advisory lock phiên `WORKER_LEADER_LOCK_KEY` trên một connection riêng (AUTOCOMMIT) là leader, giữ tới khi dừng hoặc connection đứt (PostgreSQL tự nhả, process khác nhận ở lượt sau). Không dựa vào số thứ tự process. Leader vẫn claim/resume như worker khác nên việc của leader có thể trễ bằng một lượt xử lý dài; các việc này tính theo giờ (TTL approval, retention sandbox).
+- `postgres_checkpointer` chạy `PostgresSaver.setup()` dưới advisory lock (`CHECKPOINT_SETUP_LOCK_KEY`) để N process khởi động cùng lúc không cùng tạo bảng checkpoint.
+- Giới hạn tài nguyên: mỗi worker là một process Python + LangGraph (bộ nhớ riêng), một pool SQLAlchemy (mặc định 5 + 10 overflow), một connection checkpointer và (leader) một connection giữ khóa; dispatch song song trong run (`CAI_DISPATCH_MAX_CONCURRENCY`) mở thêm connection ngắn hạn. PostgreSQL local mặc định `max_connections = 100`. Rate limit OpenAI tính theo API key cho mọi worker cộng lại.
+
+### Trạng thái hàng chờ (Spec 029 §2)
+
+- `GET /api/v1/conversations/{id}/requests`: request `queued` có `queue` (`RequestQueueView`): `position` (1 = chạy kế tiếp), `ahead_active` (hội thoại đang có request active phía trước, kể cả khi viewer không được xem chi tiết), `ahead_request_id` + `ahead_status` (`running` | `waiting_human`) của request active phía trước, `wait_reason`, `waiting_on_viewer`, `proposal_id`, `question_message_id`. Không có request active (chờ worker nhận, backoff) thì chỉ có `position` (`ahead_active = false`).
+- `ahead_status` tính từ cây run gốc (`persistence/request_waits.blocking_state`, dùng `persistence/run_tree`): lượt đang giữ lease, cây còn run `queued`/`running` hoặc dispatch dở → `running`; cây ở điểm ổn định → `waiting_human` với run chờ nông nhất (run con chờ duyệt cũng tính); cây chỉ chờ việc giao cho người → `waiting_human`, `wait_reason` null.
+- Quyền: chi tiết chỉ khi viewer đọc được request phía trước (chính requester, hoặc `authorize(request.read, request:<requester>)`, có audit); không thì chỉ `position` + `ahead_active`. `proposal_id` chỉ khi viewer là người duyệt hoặc requester của run và qua `authorize(approval.read, approval:<người duyệt>)` như `GET /approvals/{id}`. `question_message_id` là message câu hỏi của run chờ input/access (`msg:<run>:wait:<wait>:<revision>`) khi đã có trong hội thoại.
+- Không thêm event: `request.status_changed`, `run.status_changed`, `approval.requested` đã làm web đọc lại danh sách request.
+- Web (`ConversationView`): dưới tin nhắn đang xếp hàng có một dòng mờ "Đang xếp hàng (thứ n) sau yêu cầu trước — đang chờ bạn duyệt / đang chờ bạn trả lời / yêu cầu trước đang chạy…" kèm link "Mở phiếu duyệt đang chờ" (mở phiếu) hoặc "Xem câu hỏi đang chờ" (cuộn tới message). Không có request active phía trước và đứng đầu hàng (worker sắp nhận) thì không hiện dòng. Request được claim thì dòng này biến mất, khối hoạt động và dòng hoạt động (Spec 025) thay chỗ.
+
+### Hủy request đang chờ người (Spec 030 B1)
+
+- `POST /api/v1/requests/{id}/cancel-waiting` (`CancelRequestCommand`: `expected_version` của request) → `RequestView`. Quyền: `authorize(request.cancel, request:<requester>)` bind digest (request + version). Requester qua owner rule S2; người khác chỉ khi Template cấp `request.cancel` trên requester đó (cùng quy ước hủy human task). Có dòng trong `tests/route_authorization.py`.
+- `persistence/request_waits.cancel_waiting_request`, một transaction giữ khóa request: request phải `active`, đúng version, không có lượt giữ lease và cây run ở điểm chờ người (không thì 409). Mọi run chưa kết thúc trong cây → `cancelled` (`failure.code = request_cancelled`, CAS qua `PgRunStore.update_in`; human task do các run đó giao bị hủy như khi run cha dừng); proposal `pending` của cây hết hạn ngay (`expires_at = now()`: không thêm trạng thái proposal nên không cần migration, decision sau đó 409); request `cancelled` với `failure_code = request_cancelled`; audit `request.cancelled_waiting`; event `run.status_changed`, `request.status_changed` qua outbox. Worker không mở được lượt resume trong lúc hủy (`begin_pass` cần status `active` + lease NULL) và sau đó không còn run chờ để resume.
+- Harness: `RunState`/`TERMINAL` của orchestrator có thêm `cancelled` (graph không tự đặt; chỉ đường hủy này).
+- Web: dưới khối hoạt động của request đang chờ người, requester thấy "Hủy yêu cầu đang chờ" → xác nhận → gọi route rồi đọc lại hội thoại.
+
+### Trả lời qua khung soạn (Spec 030 B3)
+
+- Khung soạn thành câu trả lời chỉ khi request active của **chính viewer** (requester) có run chờ `input`/`access` trong cây: nhãn/placeholder "Trả lời câu hỏi của agent", gửi qua `POST /runs/{id}/replies` với đúng `wait_id`/`wait_revision` của run đó (resume cùng run). Người khác gửi tin, hoặc run đang chờ duyệt (`approval`) → tin nhắn mới, xếp hàng như cũ. Không đổi API.
+
+### Tốc độ test (Spec 030)
+
+- `pytest-xdist` (dev dependency): `npm run test:api` và `npm run test:db` chạy `-n auto --dist loadfile`; `tests/conftest.py` (`pytest_xdist_auto_num_workers`) chọn số worker theo số CPU, tối đa 8 cho unit và 4 cho integration; `PYTEST_XDIST_AUTO_NUM_WORKERS` ghi đè, `-n 0` chạy một process (ví dụ `npm run test:db -- -n 0 tests/integration/test_queue.py`).
+- Integration: mỗi worker xdist dùng database riêng `<db>_<worker>` (ví dụ `cai_test_gw0`); `tests/integration/conftest.py` (qua `tests/db_support.py`) tạo database nếu chưa có rồi dựng schema bằng migration như trước. Không có xdist thì dùng đúng database của `CAI_TEST_DATABASE_URL`. `test_migrations.py` (downgrade/upgrade) dùng database riêng `<db>_migrations` để không phụ thuộc dữ liệu file test khác để lại.
+- `--durations=30` để xem test chậm (docs/development.md). Số đo trước/sau ghi trong Spec 030.
+
+### Test
+
+`tests/integration/test_parallel_workers_and_queue.py`: hai worker chạy hai request chồng thời gian, không claim/event trùng; nhiều worker rút hàng giữ FIFO mỗi hội thoại; leader giữ/nhả/đứt connection; dispatch outbox đồng thời không trùng/hụt seq; hàng chờ sau phiếu duyệt → duyệt xong thì chạy; `running`/`input`/không có request active; không quyền chỉ thấy vị trí; hủy cây run có run con chờ duyệt + phiếu hết hạn + slot giải phóng + audit/event; 409 khi đang xử lý/sai version; người có grant hủy được, người khác 403. Routine tick đồng thời: `test_routines.py::test_two_scheduler_ticks_submit_only_one_occurrence`; claim đồng thời: `test_queue.py`. Web: `ConversationView.test.tsx` (dòng hàng chờ, link, nút hủy, chế độ trả lời), `useConversation.test.ts` (hủy). E2E `tests/e2e/queue-cancel.spec.ts` (script `model-scripts/sample.json`), `conversation-reply.spec.ts` (nhãn mới). Kiểm tay (không nằm trong bộ test): API + 2 process runner thật, model scripted (~4 giây mỗi run), hai người gửi cùng lúc ở hai hội thoại → cả hai xong sau ~9 giây, mỗi worker nhận một request, một worker là leader; cùng kịch bản với 1 worker → ~18 giây.
+
+### Giới hạn
+
+- Leader cố định tới khi process dừng: việc của leader trễ khi leader đang chạy một lượt dài.
+- Người hủy không phải requester: requester không nhận notification riêng (chỉ thấy trạng thái request/run trong hội thoại).
+- Không hủy được request đang có lượt xử lý (model/tool đang chạy); chỉ hủy ở điểm chờ người.
+- Hội thoại hiện chỉ có một thành viên nên "không có quyền xem request phía trước" chỉ xảy ra khi request trong hội thoại đến từ nguồn khác (test dựng trực tiếp qua queue).
+- E2E vẫn chạy một worker; song song nhiều process được kiểm ở integration (nhiều `Worker` trong nhiều thread trên cùng DB).

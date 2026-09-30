@@ -270,6 +270,27 @@ def cancel_request(
     return mappers.request_view(row)
 
 
+@router.post(
+    "/requests/{request_id}/cancel-waiting",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def cancel_waiting_request(
+    request_id: OpaqueId,
+    body: CancelRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    """Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, phiếu duyệt đang chờ hết hạn, slot hội
+    thoại được giải phóng để tin nhắn đang xếp hàng chạy tiếp. `request.cancel` trên requester (requester, hoặc người
+    được Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.
+    """
+    row = services.cancel_waiting_request(caller, request_id=request_id, expected_version=body.expected_version)
+    return mappers.request_view(row)
+
+
 # --- File tải lên hội thoại (Spec 026) ---
 
 # Phần dư cho boundary/header của multipart khi so `Content-Length` với trần byte của file.

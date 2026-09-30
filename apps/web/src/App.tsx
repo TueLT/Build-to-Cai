@@ -562,6 +562,7 @@ function WorkspaceApp({
                     onSendMessage={(text) => void sendMessage(text)}
                     onOpenApproval={setActiveProposalId}
                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
+                    onCancelWaiting={(request) => void chat.cancelWaiting(request)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}

@@ -50,6 +50,20 @@ SESSION_DIRECTORY.write_text(directory_yaml({"servicedesk": MCP_FIXTURE.url, "go
 os.environ[DIRECTORY_FILE_ENV] = str(SESSION_DIRECTORY)
 
 
+def pytest_xdist_auto_num_workers(config):
+    """Số worker của `-n auto` (pytest-xdist, Spec 030): theo số CPU, tối đa 8 cho unit và 4 cho integration.
+
+    Integration mỗi worker giữ một database riêng và vài pool kết nối (PostgreSQL local `max_connections` mặc định
+    100, dùng chung với môi trường dev); unit không cần DB. `PYTEST_XDIST_AUTO_NUM_WORKERS` ghi đè như mặc định của
+    xdist; `-n 0` chạy một process.
+    """
+    raw = os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "").strip()
+    if raw.isdigit():
+        return int(raw)
+    integration = any("integration" in str(arg) for arg in config.args)
+    return max(1, min(os.cpu_count() or 1, 4 if integration else 8))
+
+
 def pytest_unconfigure(config):
     MCP_FIXTURE.stop()
     GOOGLE_FAKE.stop()

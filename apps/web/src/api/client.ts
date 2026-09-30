@@ -301,6 +301,17 @@ export function listRequests(conversationId: string, options: CallOptions): Prom
   return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }
 
+export type RequestQueueView = Schemas['RequestQueueView'];
+
+/** Spec 030 B1: hủy request đang chờ người (cả cây run dừng, phiếu duyệt đang chờ hết hạn); 409 khi đang xử lý. */
+export function cancelWaitingRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel-waiting`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
+}
+
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
   return request<RunView>(`/runs/${encodeURIComponent(runId)}`, options);
 }

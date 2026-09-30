@@ -1,7 +1,7 @@
 /** Chat dùng history bền; khi đổi conversation, bỏ mọi response của lựa chọn cũ. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ApiError, createConversation, postMessage, postRunReply, listMessages, listRequests, loadRunTree,
+  ApiError, cancelWaitingRequest, createConversation, postMessage, postRunReply, listMessages, listRequests, loadRunTree,
   uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
   type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
   type RunView,
@@ -285,6 +285,22 @@ export function useConversation(
     }
   }, [devUser, startPolling, uploading, readyRefs.join(',')]);
 
+  /** Spec 030 B1: hủy request đang chờ người; tin đang xếp hàng phía sau chạy tiếp. */
+  const cancelWaiting = useCallback(async (request: RequestView) => {
+    if (busy.current) return;
+    busy.current = true;
+    const current = generation.current;
+    setSending(true); setError(null);
+    try {
+      await cancelWaitingRequest(request.request_id, request.version, { devUser });
+      if (current === generation.current) { setPendingWait(null); changed.current(); startPolling(); }
+    } catch (cause) {
+      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      if (current === generation.current) { busy.current = false; setSending(false); }
+    }
+  }, [devUser, startPolling]);
+
   const followDecision = useCallback((runId: string, revision: number) => {
     const run = runs[runId];
     setPendingWait({ runId, waitId: run?.wait_id ?? null, revision });
@@ -293,6 +309,7 @@ export function useConversation(
 
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
+    cancelWaiting,
     attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }
 
