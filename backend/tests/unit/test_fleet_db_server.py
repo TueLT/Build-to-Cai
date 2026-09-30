@@ -1,0 +1,173 @@
+"""MCP server fleet-db (Spec 028 §3) và bộ nạp DB mock đội xe (§1) — phần không cần PostgreSQL.
+
+Server chạy trong thread không có kết nối DB (như khi chưa `fleet:db:setup`): kiểm danh sách tool qua client MCP của cAI
+(bearer, chỉ đọc, inputSchema phẳng), lỗi có cấu trúc, kiểm tham số trước khi chạm DB (view ngoài miền, bắt buộc khung
+thời gian, filters JSON), điều kiện thời gian, danh mục view khớp 001_schema.sql, phát hiện schema SQLite ↔ PostgreSQL
+lệch. Phần chạy trên PostgreSQL thật: tests/integration/test_fleet_db.py.
+"""
+
+import json
+import re
+import sqlite3
+from datetime import date, datetime, timedelta, timezone
+
+import httpx2
+import pytest
+
+from integrations.mcp_client import McpSettings, McpTarget, call_tool, list_tools, remote_error_code
+from tests.fleet_support import FLEET_DB_DIR, load_fleet_db_server, load_fleet_db_tools
+
+server_module = load_fleet_db_server()
+lp = load_fleet_db_tools()
+VN = timezone(timedelta(hours=7))
+DOMAINS = ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi", "shared")
+
+
+@pytest.fixture(scope="module")
+def server():
+    running = server_module.start_in_thread(token="test-fleet-db-token", urls={})
+    yield running
+    running.stop()
+
+
+def target(server, token="test-fleet-db-token") -> McpTarget:
+    return McpTarget(url=server.url, origin=server.origin, host="127.0.0.1", port=server.port,
+                     headers={"Authorization": f"Bearer {token}"})
+
+
+def test_tools_are_per_domain_read_only_and_flat(server):
+    tools = {tool.name: tool for tool in list_tools(target(server), McpSettings.from_env())}
+    assert set(tools) == {f"{kind}_{domain}" for kind in ("describe", "export") for domain in DOMAINS}
+    for tool in tools.values():
+        assert tool.annotations.read_only_hint is True and tool.annotations.destructive_hint is False
+        properties = tool.input_schema["properties"]
+        assert all(spec.get("type") in {"string", "integer"} and "default" not in spec for spec in properties.values())
+    export = tools["export_tinh_trang_xe"].input_schema
+    assert export["required"] == ["view"]
+    assert set(export["properties"]) == {"view", "time_from", "time_to", "filters", "columns", "limit"}
+    assert "required" not in tools["describe_shared"].input_schema or not tools["describe_shared"].input_schema["required"]
+
+
+def test_bearer_required(server):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    assert httpx2.post(server.url, json=body).status_code == 401
+    assert httpx2.post(server.url, json=body, headers={"Authorization": "Bearer sai"}).status_code == 401
+
+
+def test_errors_are_structured_and_arguments_checked_before_db(server):
+    settings = McpSettings.from_env()
+
+    def code(tool, args):
+        result = call_tool(target(server), settings, tool, args)
+        assert result.is_error
+        return remote_error_code(result)
+
+    # Không có URL DB (chưa setup) → database_unavailable, server không chết.
+    assert code("export_shared", {"view": "geo"}) == "database_unavailable"
+    assert code("describe_kpi", {}) == "database_unavailable"
+    # Kiểm tham số không cần DB.
+    assert code("export_tinh_trang_xe", {"view": "phien_sac"}) == "unknown_view"
+    assert code("export_tinh_trang_xe", {"view": "api_ha_tang_sac.phien_sac"}) == "unknown_view"
+    assert code("export_tinh_trang_xe", {"view": "vehicle_status_log"}) == "time_window_required"
+    assert code("export_tinh_trang_xe", {"view": "vehicle_status_log", "time_from": "2026-09-29"}) == \
+        "time_window_required"
+    assert code("export_kpi", {"view": "kpi_snapshot", "time_from": "29/09/2026", "time_to": "2026-09-29"}) == \
+        "invalid_time"
+    assert code("export_kpi", {"view": "kpi_snapshot", "time_from": "2026-09-29", "time_to": "2026-09-28"}) == \
+        "invalid_time"
+    assert code("export_shared", {"view": "geo", "filters": "diem_id=D01"}) == "invalid_filters"
+    assert code("export_shared", {"view": "geo", "filters": '{"diem_id": {"$ne": 1}}'}) == "invalid_filters"
+
+
+def test_filters_parse_to_equality_lists_only():
+    parse = server_module.parse_filters
+    assert parse("") == {}
+    assert parse('{"diem_id": ["D01", "D02"], "gio": 7, "bat": true, "trang_thai_con": null}') == {
+        "diem_id": ["D01", "D02"], "gio": ["7"], "bat": ["true"], "trang_thai_con": None}
+    for bad in ('["D01"]', '{"a": []}', '{"a": [[1]]}', '{"a": {"b": 1}}', "không phải json"):
+        with pytest.raises(server_module.ToolError) as error:
+            parse(bad)
+        assert error.value.code == "invalid_filters"
+    with pytest.raises(server_module.ToolError):
+        parse(json.dumps({f"c{i}": 1 for i in range(server_module.MAX_FILTER_KEYS + 1)}))
+
+
+def test_time_window_semantics():
+    moment = server_module.parse_moment
+    day = moment("2026-09-29", "time_to")
+    assert day.date_only and day.value == datetime(2026, 9, 29, tzinfo=VN)
+    assert moment("2026-09-29 06:00", "x").value == datetime(2026, 9, 29, 6, tzinfo=VN)
+    assert moment("2026-09-28T23:00:00Z", "x").value == datetime(2026, 9, 29, 6, tzinfo=VN)
+    assert moment("  ", "x") is None
+    spec = server_module.DOMAINS["tinh_trang_xe"].views[4]
+    assert spec.short == "vehicle_status_log"
+    # Ngày trọn vẹn: mốc cuối chỉ có ngày → < 0:00 hôm sau; mốc có giờ → tính cả mốc.
+    _, params, applied = server_module.time_conditions(spec, moment("2026-09-28", "a"), day)
+    assert params == [datetime(2026, 9, 28, tzinfo=VN), datetime(2026, 9, 30, tzinfo=VN)]
+    assert applied["to_exclusive"] == "2026-09-30T00:00:00+07:00"
+    _, params, applied = server_module.time_conditions(spec, None, moment("2026-09-29 06:00", "b"))
+    assert params == [datetime(2026, 9, 29, 6, tzinfo=VN)] and applied["to"] == "2026-09-29T06:00:00+07:00"
+    daily = server_module.DOMAINS["nhu_cau_khu_vuc"].views[2]
+    _, params, _ = server_module.time_conditions(daily, moment("2026-09-28 23:00", "a"), day)
+    assert params == [date(2026, 9, 28), date(2026, 9, 29)]
+
+
+def test_view_catalog_covers_every_api_view_of_team_schema_once():
+    sql = (FLEET_DB_DIR / "schema" / "001_schema.sql").read_text(encoding="utf-8")
+    team_views = set(re.findall(r"CREATE VIEW (api_\w+\.\w+)", sql))
+    catalog = [spec.name for domain in server_module.DOMAINS.values() for spec in domain.views]
+    assert len(catalog) == len(set(catalog)) == 22
+    assert set(catalog) == team_views
+    # Mỗi miền chỉ có view trong schema của role miền đó (kpi/shared: api_shared).
+    schemas = {key: {spec.name.split(".")[0] for spec in domain.views} for key, domain in server_module.DOMAINS.items()}
+    assert schemas == {"tinh_trang_xe": {"api_tinh_trang_xe"}, "ha_tang_sac": {"api_ha_tang_sac"},
+                       "nhu_cau_khu_vuc": {"api_nhu_cau_khu_vuc"}, "kpi": {"api_shared"}, "shared": {"api_shared"}}
+    roles = {domain.role for domain in server_module.DOMAINS.values()}
+    assert roles == {"fleet_tool_a02", "fleet_tool_a03", "fleet_tool_a04", "fleet_tool_a05", "fleet_tool_shared"}
+    assert {role for role in roles} <= set(lp.LOGINS)
+
+
+def test_schema_mismatches_are_listed_not_guessed():
+    pg = {"raw.geo": [lp.PgColumn("diem_id", "text"), lp.PgColumn("lat", "numeric")],
+          "raw.calendar": [lp.PgColumn("ngay", "date")]}
+    lite = {"raw.geo": ["diem_id", "latitude"], "raw.thoi_tiet": ["ngay"]}
+    assert lp.schema_mismatches(lite, pg) == [
+        "bảng raw.calendar: có trong PostgreSQL (001), không có trong SQLite",
+        "bảng raw.thoi_tiet: có trong SQLite, không có trong PostgreSQL (001)",
+        "cột raw.geo.lat: có trong PostgreSQL, không có trong SQLite",
+        "cột raw.geo.latitude: có trong SQLite, không có trong PostgreSQL"]
+    assert lp.schema_mismatches({"raw.geo": ["lat", "diem_id"]}, {"raw.geo": pg["raw.geo"]}) == []
+
+
+def test_generator_tables_match_team_schema_by_name(tmp_path):
+    """Bộ sinh SQLite của team AI và 001_schema.sql cùng bảng/cột (so tên, không cần PostgreSQL)."""
+    db = sqlite3.connect(tmp_path / "schema.sqlite")
+    schema = (FLEET_DB_DIR / "fleet_schema.sql").read_text(encoding="utf-8-sig").split("CREATE INDEX", 1)[0]
+    db.executescript(schema)
+    sqlite_side = lp.sqlite_tables(db)
+    db.close()
+    sql = (FLEET_DB_DIR / "schema" / "001_schema.sql").read_text(encoding="utf-8")
+    pg_side = {}
+    for table, body in re.findall(r"CREATE TABLE (\w+\.\w+) \((.*?)\n\);", sql, re.S):
+        columns = [match.group(1) for match in re.finditer(r"^\s{4}(\w+)\s+\w", body, re.M)
+                   if match.group(1) not in {"PRIMARY", "CHECK", "UNIQUE"}]
+        pg_side[table] = [lp.PgColumn(name, "") for name in columns]
+    assert lp.schema_mismatches(sqlite_side, pg_side) == []
+
+
+def test_urls_and_credentials_helpers(tmp_path, monkeypatch):
+    url = lp.with_database("postgresql://cai:pw@127.0.0.1:5433/postgres", "fleet_mock", role="fleet_tool_a02")
+    assert url == "postgresql://cai:pw@127.0.0.1:5433/fleet_mock?options=-c%20role%3Dfleet_tool_a02"
+    assert lp.with_database("postgresql://cai:pw@h:1/x", "y", user="u", password="a/b") == "postgresql://u:a%2Fb@h:1/y"
+    credentials = tmp_path / "credentials.env"
+    credentials.write_text("# chú thích\nCAI_FLEET_DB_URL_A02=postgresql://u:p@h/db\nCAI_FLEET_DB_URL_A03=\n",
+                           encoding="utf-8")
+    monkeypatch.setenv("CAI_FLEET_DB_CREDENTIALS_FILE", str(credentials))
+    monkeypatch.setenv("CAI_FLEET_DB_URL_A05", "postgresql://env/db")
+    assert server_module.urls_from_env() == {"tinh_trang_xe": "postgresql://u:p@h/db", "kpi": "postgresql://env/db"}
+    monkeypatch.setenv("CAI_FLEET_DB_NAME", "Bad-Name")
+    with pytest.raises(lp.FleetDbError):
+        lp.db_name()
+    monkeypatch.setenv("CAI_SANDBOX_MAX_FILE_BYTES", "0")
+    with pytest.raises(ValueError):
+        server_module.max_file_bytes_from_env()

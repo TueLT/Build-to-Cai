@@ -46,3 +46,22 @@ def alembic_config(database_url):
     config = Config(str(BACKEND / "alembic.ini"))
     config.attributes["database_url"] = database_url
     return config
+
+
+@pytest.fixture(scope="session")
+def fleet_test_db(database_url):
+    """DB mock đội xe của phiên test (Spec 028): `<database test>_fleet` với slice nhỏ của bộ sinh (tests.fleet_support).
+
+    Dựng một lần cho cả phiên, xóa khi phiên kết thúc. Test tự đặt đồng hồ mô phỏng (`fleet_support.set_clock`).
+    """
+    from tests.fleet_support import build_fleet_test_db, load_fleet_db_tools
+
+    built = build_fleet_test_db(database_url)
+    yield built
+    lp = load_fleet_db_tools()
+    plain = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+    try:
+        with lp.connect(plain, autocommit=True) as admin:
+            lp.drop_database(admin, built["name"])
+    except lp.FleetDbError:
+        pass  # còn kết nối (server test chưa đóng hẳn): để phiên sau dựng lại
