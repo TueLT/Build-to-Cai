@@ -117,7 +117,7 @@ describe('MembersView', () => {
     fireEvent.click(within(tools).getByRole('button', { name: /MCP/ }));
     const dialog = screen.getByRole('dialog', { name: 'MCP' });
     // Connector chưa kết nối: nút ＋ dẫn sang trang Kết nối.
-    expect(await within(dialog).findByRole('link', { name: 'Kết nối Đội xe ở trang Kết nối' })).toHaveAttribute('href', '/connections');
+    expect(await within(dialog).findByRole('link', { name: 'Kết nối Đội xe ở trang Kết nối' })).toHaveAttribute('href', '/settings/connectors');
     fireEvent.click(within(dialog).getByRole('button', { name: /Google Drive và Sheets/ }));
     const detail = within(dialog).getByRole('region', { name: 'Google Drive và Sheets' });
     expect(detail).toHaveTextContent('Đã kết nối với agent@example.com');

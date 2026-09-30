@@ -138,7 +138,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     agents: 'Tác tử',
     members: 'Thành viên',
     admin: 'Quản trị',
-    connections: 'Kết nối',
+    settings: 'Cài đặt',
     telegram: 'Telegram',
   };
 
@@ -196,37 +196,28 @@ export const Topbar: React.FC<TopbarProps> = ({
               aria-label={t('common.notifications', 'Notifications')}
             >
               {/* Header */}
-              <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)] bg-[var(--card)]">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-sm text-[var(--foreground)]">
+              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border)] bg-[var(--card)]">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="whitespace-nowrap font-semibold text-sm text-[var(--foreground)]">
                     {t('common.notifications', 'Thông báo')}
                   </span>
                   {unreadCount > 0 && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
+                    <span className="whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
                       {unreadCount} {t('notifications.unread')}
                     </span>
                   )}
                   {pendingApprovalCount > 0 && (
-                    <span className="badge amber text-[10px]">{t('notifications.pendingApprovals', { count: pendingApprovalCount })}</span>
+                    <span className="badge amber whitespace-nowrap text-[10px]">{t('notifications.pendingApprovals', { count: pendingApprovalCount })}</span>
                   )}
                 </div>
-                <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={onReloadNotifications}
-                  className="p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer text-[11px] px-2"
-                >
-                  {isVi ? 'Tải lại' : 'Reload'}
-                </button>
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
-                  className="p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer"
+                  className="flex-none p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer"
                   aria-label={isVi ? 'Đóng' : 'Close'}
                 >
                   <MorphIcon icon={X} size={14} />
                 </button>
-                </div>
               </div>
 
               {/* Danh sách thông báo thật */}
@@ -270,17 +261,11 @@ export const Topbar: React.FC<TopbarProps> = ({
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1 mb-0.5">
-                          <span className="text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
-                            {item.summary}
-                          </span>
-                          <span className="text-[10px] text-[var(--muted-foreground)] flex-none mono">
-                            #{item.sequence}
-                          </span>
+                        <div className="mb-0.5 text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
+                          {item.summary}
                         </div>
-                        <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-1 mb-1 flex items-center gap-1.5">
+                        <p className="mb-1 flex items-center text-[11px] text-[var(--muted-foreground)]">
                           <span className={`badge ${KIND_TONE[item.kind] ?? ''} text-[10px]`}>{t(notificationKindKey(item.kind))}</span>
-                          <span className="mono truncate">{item.target_ref}</span>
                         </p>
                         {!item.read_at && (
                           <button

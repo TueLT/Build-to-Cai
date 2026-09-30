@@ -28,12 +28,14 @@ from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs, principals
 
 from runtime_config import (
-    ConfigurationError, answer_streaming_enabled, apply_tracing_policy, deployment_environment, positive_number,
+    DEFAULT_RUN_TREE_MAX_MODEL_STEPS, ConfigurationError, answer_streaming_enabled, apply_tracing_policy,
+    deployment_environment, positive_number, run_budgets_from_env,
     reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows,
 )
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
+from agents.registry import UnknownModelRef
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
@@ -68,6 +70,7 @@ from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
 from persistence.leader import WorkerLeader
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
+from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
 from persistence.sandbox import PgSandboxStore, SandboxCleaner
@@ -100,22 +103,6 @@ def dispatch_concurrency_from_env() -> int:
     if value > MAX_DISPATCH_CONCURRENCY:
         raise ConfigurationError(f"CAI_DISPATCH_MAX_CONCURRENCY không được vượt {MAX_DISPATCH_CONCURRENCY}")
     return value
-
-
-# Trần độ sâu delegate và budget cây (Spec 015): validate từ env như các budget khác.
-DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
-
-
-def run_budgets_from_env() -> tuple[int, int]:
-    """`CAI_RUN_MAX_MODEL_STEPS` (mặc định 16, theo run) và `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48,
-    cho cả cây run, Spec 015 §2). Budget cây không nhỏ hơn budget một run: run gốc phải chạy được hết
-    budget của chính nó."""
-    per_run = positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16")
-    per_tree = positive_number("CAI_RUN_TREE_MAX_MODEL_STEPS", integer=True,
-                               default=str(DEFAULT_RUN_TREE_MAX_MODEL_STEPS))
-    if per_tree < per_run:
-        raise ConfigurationError("CAI_RUN_TREE_MAX_MODEL_STEPS không được nhỏ hơn CAI_RUN_MAX_MODEL_STEPS")
-    return per_run, per_tree
 
 
 def worker_lease_from_env() -> tuple[float, int]:
@@ -453,13 +440,14 @@ def tool_effect_permits(engine, guard):
     return permits
 
 
-def run_activity(engine, settings: RunnerSettings) -> PgRunActivity:
+def run_activity(engine, settings: RunnerSettings, *, tree_budget: int | None = None) -> PgRunActivity:
     """Dòng hoạt động của run (Spec 025): ghi `run_steps` + event outbox và phát ngay (`dispatch_once`) để người xem
-    thấy từng bước trong lúc run còn chạy. Tóm tắt suy nghĩ chỉ bật khi `CAI_REASONING_SUMMARY` khác `off`."""
+    thấy từng bước trong lúc run còn chạy. Tóm tắt suy nghĩ chỉ bật khi `CAI_REASONING_SUMMARY` khác `off`.
+    `tree_budget`: budget cây org ghi đè đã pin trong snapshot (Spec 033); None = env."""
     mode = settings.reasoning_summary or reasoning_summary_mode()
     max_chars = settings.reasoning_summary_max_chars or reasoning_summary_max_chars()
     dispatcher = OutboxDispatcher(engine)
-    return PgRunActivity(engine, tree_budget=settings.tree_max_model_steps,
+    return PgRunActivity(engine, tree_budget=tree_budget or settings.tree_max_model_steps,
                          reasoning_max_chars=None if mode == "off" else max_chars,
                          after_commit=lambda: dispatcher.dispatch_once(batch_size=settings.outbox_batch_size))
 
@@ -489,15 +477,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
     human_tasks = PgHumanAssignmentPort(services)
-    steps = settings.max_model_steps
-    recursion_limit = recursion_limit_for(steps)
-
-    tree_budget = PgTreeBudget(engine, settings.tree_max_model_steps)
+    default_tree_budget = PgTreeBudget(engine, settings.tree_max_model_steps)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
     answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
-    activity = run_activity(engine, settings)
-    reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
+    default_activity = run_activity(engine, settings)
+    env_reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
     # Spec 026: file người dùng đính kèm hội thoại (context, ảnh vào request model, read_file, sandbox).
     attachments = PgRunAttachments(engine)
     preview_rows = upload_table_preview_rows()
@@ -527,6 +512,15 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         if snapshot.template is None:
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
+        # Budget lượt model và tóm tắt suy nghĩ: giá trị org đã pin (Spec 033), thiếu thì env của worker.
+        steps = snapshot.max_model_steps or settings.max_model_steps
+        recursion_limit = recursion_limit_for(steps)
+        if snapshot.tree_max_model_steps is None:
+            tree_budget, activity = default_tree_budget, default_activity
+        else:
+            tree_budget = PgTreeBudget(engine, snapshot.tree_max_model_steps)
+            activity = run_activity(engine, settings, tree_budget=snapshot.tree_max_model_steps)
+        reasoning_mode = "off" if env_reasoning_mode == "off" else (snapshot.reasoning_summary or env_reasoning_mode)
         if script is not None:
             model = ScriptedModelPort(script, registry)
         else:
@@ -594,8 +588,27 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 principals.c.principal_id == agent_id, principals.c.kind == "agent",
                 principals.c.status == "active")).scalar_one()
         registry = effective_registry(engine, settings.config_dir, org)
-        snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=settings.max_output_tokens,
-            model_timeout_seconds=settings.model_timeout_seconds)
+        # Thiết lập model của org (Spec 033): trần token không vượt env; model org chọn áp cho mọi agent của run. Model
+        # đã rời catalog `models.json` sau khi lưu thì bỏ qua (dùng model riêng của agent), không làm hỏng request.
+        with engine.connect() as conn:
+            org_settings = current_model_settings(conn, org)
+        env = EnvDefaults(max_output_tokens=settings.max_output_tokens, max_model_steps=settings.max_model_steps,
+                          tree_max_model_steps=settings.tree_max_model_steps, reasoning_summary=env_reasoning_mode)
+        effective = org_settings.effective(env)
+        model_override = org_settings.model_ref
+        if model_override is not None:
+            try:
+                registry.model_binding(model_override)
+            except UnknownModelRef:
+                logger.warning("org %s chọn model_ref không còn trong catalog; dùng model của từng agent", org)
+                model_override = None
+        # Chỉ pin giá trị khác env: snapshot của org không ghi đè giữ nguyên như trước Spec 033.
+        differs = lambda value, default: value if value != default else None  # noqa: E731
+        snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=effective.max_output_tokens,
+            model_timeout_seconds=settings.model_timeout_seconds, model_override=model_override,
+            max_model_steps=differs(effective.max_model_steps, env.max_model_steps),
+            tree_max_model_steps=differs(effective.tree_max_model_steps, env.tree_max_model_steps),
+            reasoning_summary=differs(effective.reasoning_summary, env.reasoning_summary))
         coordinators = family(snapshot)
         if agent_id not in coordinators:
             raise MissingSetting(f"agent {agent_id} không có trong Template hiện hành của org")

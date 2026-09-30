@@ -54,9 +54,9 @@ function view(initial: Partial<Props>) {
   return { ...utils, update };
 }
 
-/** Chữ đang hiện của tin nhắn agent (khối nội dung ngay dưới tên agent). */
+/** Chữ đang hiện trong bong bóng tin nhắn của agent. */
 function agentText(): string {
-  const article = screen.getAllByRole('article').find((item) => item.querySelector('[title="sample-orchestrator"]'));
+  const article = screen.getAllByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' })[0];
   return article?.querySelector('.whitespace-pre-wrap')?.textContent ?? '';
 }
 
@@ -253,6 +253,52 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
     update({ history: [USER_MESSAGE], requests: [{ ...REQUEST, requester_id: 'user-khac' }], runs: { 'run-1': approval },
       onCancelWaiting });
     expect(screen.queryByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeNull();
+  });
+});
+
+describe('ConversationView — bong bóng chat', () => {
+  it('không hiện avatar và tên agent; danh sách tin nhắn là role="log"', () => {
+    view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+    expect(screen.getByRole('log', { name: 'Nội dung hội thoại' })).toBeInTheDocument();
+    const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+    expect(within(agent).queryByText('AI')).toBeNull();
+    expect(within(agent).queryByText('Điều phối mẫu')).toBeNull();
+  });
+
+  it('agent đang chạy: hiện chỉ báo ba chấm; chờ người thì ẩn', () => {
+    const { update } = view(RUNNING);
+    expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
+    update({ ...RUNNING, runs: { 'run-1': run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'w', wait_revision: 1 }) } });
+    expect(screen.queryByTestId('typing-indicator')).toBeNull();
+  });
+});
+
+describe('ConversationView — tin nhắn của run con', () => {
+  const CHILD = 'sample-analyst';
+  const QUESTION = 'Can kho nao va khoang ngay nao?';
+  const HUMAN_REPLY = 'Kho A, tuan truoc';
+  const CHILD_RESULT = 'Ket qua rieng cua agent con';
+  const root = run({ status: 'waiting_children', child_refs: ['run-child'] });
+  const question = message({ message_id: 'msg-q', author_ref: CHILD, text: QUESTION, sequence: 2, run_id: 'run-child' });
+  const reply = message({ message_id: 'msg-r', text: HUMAN_REPLY, sequence: 3, request_id: null, run_id: 'run-child' });
+  const history = [USER_MESSAGE, question, reply];
+
+  it('câu agent con hỏi người và câu người trả lời hiện trong chat', () => {
+    const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
+      wait_id: 'run-child:input:1', wait_revision: 1 });
+    view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting } });
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    expect(screen.getByText(HUMAN_REPLY)).toBeInTheDocument();
+  });
+
+  it('kết quả cuối của run con chỉ nằm trong khối hoạt động; hỏi/đáp trước đó vẫn giữ trong chat', () => {
+    const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
+    const result = message({ message_id: 'msg-final', author_ref: CHILD, text: CHILD_RESULT, sequence: 4, run_id: 'run-child' });
+    view({ history: [...history, result], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done } });
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    expect(screen.getByText(HUMAN_REPLY)).toBeInTheDocument();
+    const articles = screen.getAllByRole('article').map((article) => article.textContent);
+    expect(articles.some((text) => text?.includes(CHILD_RESULT))).toBe(false);
   });
 });
 

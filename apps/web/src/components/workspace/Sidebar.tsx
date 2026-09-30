@@ -10,7 +10,7 @@ import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Plug, Send,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
 } from 'lucide';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
@@ -73,8 +73,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
-  /** Hiện mục "Kết nối" (Spec 016): chỉ khi `GET /connectors` trả 200 (connector.manage). */
-  showConnections?: boolean;
+  /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 033) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
+  showSettings?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
 }
@@ -90,7 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showConnections = false, resizeHandle,
+  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, resizeHandle,
 }) => {
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
@@ -109,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
-    ...(showConnections ? [{ id: 'connections' as NavPage, label: t('nav.connections', 'Kết nối'), icon: <MorphIcon icon={Plug} size={16} /> }] : []),
+    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings', 'Cài đặt'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
     { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },
   ];
