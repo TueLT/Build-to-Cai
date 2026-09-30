@@ -15,10 +15,12 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 - giá trị chuỗi đúng bằng `$effect_candidate` → ứng viên đầu tiên của effect cùng `proposal.action`;
   `$task_candidate` → member đầu tiên có relation `task_candidate`;
   `$metric_source_ids` → danh sách source_id của kết quả `read_metrics` status ok (của run và run con);
-  `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con).
+  `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con);
+  `$attachment_source_ids` → `file:<file_id>` của file đính kèm được đưa cho run (Spec 026).
 - trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
   hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`,
-  `{debate_question}`, `{debate_judgment}` (phân xử gần nhất của requester, Spec 019).
+  `{debate_question}`, `{debate_judgment}` (phân xử gần nhất của requester, Spec 019), `{attachments}` (mô tả file đính
+  kèm: tên, số dòng/cột, tên cột; hoặc `không có`, Spec 026).
 - `$debate_source_ids` → mọi source_id mà các bên tranh luận đã cite (Spec 019).
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
@@ -47,9 +49,9 @@ from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext,
 
 ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
                        "history", "proposal", "feedback", "tools", "tool_results", "delegates", "debate_option",
-                       "debate"]
+                       "debate", "attachments"]
 _TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries"
-                    r"|debate_question|debate_judgment)\}")
+                    r"|debate_question|debate_judgment|attachments)\}")
 
 
 class ScriptRule(BaseModel):
@@ -128,6 +130,7 @@ class ScriptedModelPort:
                                          if result.summary) or "không có",
             "debate_question": context.debate.question if context.debate else "không có",
             "debate_judgment": _judgment_text(context),
+            "attachments": _attachments_text(context),
         }
 
     def _skills(self, agent_id: str) -> list[tuple[str, str]]:
@@ -191,6 +194,14 @@ def _tool_source_ids(context: ModelContext) -> list[str]:
     return sorted({item.source_ref.source_id for result in results if result.status == "ok" for item in result.evidence})
 
 
+def _attachments_text(context: ModelContext) -> str:
+    parts = []
+    for item in context.attachments:
+        shape = f", {item.row_count} dòng, {item.column_count} cột ({', '.join(item.columns)})" if item.kind == "table" else ""
+        parts.append(f"{item.name} [{item.kind}{shape}]")
+    return "; ".join(parts) or "không có"
+
+
 def _judgment_text(context: ModelContext) -> str:
     if context.debate is None or not context.debate.judgments:
         return "không có"
@@ -223,6 +234,8 @@ def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
         return _tool_source_ids(context)
     if value == "$debate_source_ids":
         return _debate_source_ids(context)
+    if value == "$attachment_source_ids":
+        return [item.source_id for item in context.attachments]
     return _TOKEN.sub(lambda match: values[match.group(1)], value)
 
 

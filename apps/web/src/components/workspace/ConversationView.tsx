@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
   ApiError,
+  ConversationFileView,
   DebateJudgmentCommand,
   Message,
   ConversationView as ConversationResource,
@@ -11,6 +12,10 @@ import type {
   TaskView,
 } from '../../api/client';
 import type { AgentOption } from '../../api/useDirectory';
+import { UPLOAD_ACCEPT, type ComposerAttachment } from '../../api/useConversation';
+import {
+  ComposerAttachmentChips, ConversationFilesPanel, MessageAttachments, useFileDrop,
+} from './FileAttachments';
 import { useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageSources } from './MessageSources';
@@ -31,6 +36,7 @@ import {
   AlertCircle,
   BarChart3,
   FileText,
+  FolderOpen,
   Grid2X2,
   PanelRight,
   PanelRightClose,
@@ -75,6 +81,12 @@ interface ConversationViewProps {
   /** Task viewer được xem: hiện việc giao cho người trong khối hoạt động. */
   tasks?: TaskView[];
   onOpenTask?: (task: TaskView) => void;
+  /** Spec 026: file đang soạn kèm tin nhắn (chip) và thao tác; không truyền thì ẩn đính kèm. */
+  attachments?: ComposerAttachment[];
+  onAttachFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (localId: string) => void;
+  onAttachExisting?: (file: ConversationFileView) => void;
+  uploading?: boolean;
 }
 
 /** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
@@ -163,6 +175,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   agentOptions = [],
   tasks = [],
   onOpenTask,
+  attachments = [],
+  onAttachFiles,
+  onRemoveAttachment,
+  onAttachExisting,
+  uploading = false,
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -170,6 +187,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const composerMenuRef = useRef<HTMLDivElement>(null);
   const composerMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [filesPanelOpen, setFilesPanelOpen] = useState(false);
+  const canAttach = !!onAttachFiles;
+  const drop = useFileDrop((files) => onAttachFiles?.(files), canAttach);
 
   // Menu "+" đóng khi bấm ra ngoài hoặc nhấn Esc (Esc trả focus về nút "+").
   useEffect(() => {
@@ -300,7 +321,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const sendText = (text: string) => {
     const value = text.trim();
-    if (!value || sending || replyPending) return;
+    if (!value || sending || replyPending || uploading) return;
     if (inputWait) onReply(inputWait, value);
     else onSendMessage(value);
     setInputValue('');
@@ -412,8 +433,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   aria-label={t('conversation.messageFrom', { name: refDisplay(message.author_ref).label })}
                 >
                   {isOwnMessage ? (
-                    <div className="max-w-[76%] py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
-                      {messageText}
+                    <div className="flex max-w-[76%] flex-col items-end">
+                      <div className="py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
+                        {messageText}
+                      </div>
+                      <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
                   ) : (
                     <>
@@ -438,6 +462,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                             {messageText}
                           </div>
                         )}
+                        <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
                         <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
                       </div>
                     </>
@@ -555,7 +580,26 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </div>
       )}
 
-      <div className="bg-[var(--card)] px-5 pb-3 pt-2">
+      <div
+        className={`relative bg-[var(--card)] px-5 pb-3 pt-2 ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
+        data-testid="composer-dropzone"
+        {...drop.handlers}
+      >
+        {drop.dragging && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--blue-soft)]/70 text-sm font-medium text-[var(--blue)]">
+            {t('files.dropHere')}
+          </div>
+        )}
+        {canAttach && (
+          <input ref={fileInputRef} type="file" multiple accept={UPLOAD_ACCEPT} className="hidden"
+            data-testid="file-input" aria-label={t('files.choose')}
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              if (files.length) onAttachFiles?.(files);
+              event.target.value = '';
+            }} />
+        )}
+        <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
         <ChatComposer
           compact
           onKeyDown={slash.onKeyDown}
@@ -569,6 +613,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           placeholder={t('conversation.composerPlaceholder')}
           leading={
             <div ref={composerMenuRef} className="relative flex-none">
+              {canAttach && (
+                <button
+                  type="button"
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                  aria-label={t('files.attachFiles')}
+                  title={t('files.attachFiles')}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <MorphIcon icon={Paperclip} size={15} />
+                </button>
+              )}
               <button
                 ref={composerMenuButtonRef}
                 type="button"
@@ -583,12 +638,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 <div className="absolute bottom-10 left-0 z-20 w-44 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg">
                   <button
                     type="button"
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
-                    onClick={() => setComposerMenuOpen(false)}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!canAttach}
+                    onClick={() => { setComposerMenuOpen(false); fileInputRef.current?.click(); }}
                   >
                     <MorphIcon icon={Paperclip} size={16} />
                     <span>{t('conversation.attach')}</span>
                   </button>
+                  {canAttach && conversation && (
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
+                      onClick={() => { setComposerMenuOpen(false); setFilesPanelOpen(true); }}
+                    >
+                      <MorphIcon icon={FolderOpen} size={16} />
+                      <span>{t('files.openPanel')}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
@@ -599,12 +665,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   </button>
                 </div>
               )}
+              {filesPanelOpen && conversation && (
+                <ConversationFilesPanel
+                  conversationId={conversation.conversation_id}
+                  devUser={currentPersona.id}
+                  attachedIds={attachments.flatMap((item) => (item.fileId ? [item.fileId] : []))}
+                  onAttach={(file) => onAttachExisting?.(file)}
+                  onClose={() => setFilesPanelOpen(false)}
+                />
+              )}
             </div>
           }
           trailing={
             <button
               type="submit"
-              disabled={!inputValue.trim() || sending || replyPending}
+              disabled={!inputValue.trim() || sending || replyPending || uploading}
               aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
               className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >

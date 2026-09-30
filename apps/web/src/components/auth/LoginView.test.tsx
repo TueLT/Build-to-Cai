@@ -10,8 +10,8 @@ describe('LoginView', () => {
     const options = within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent ?? '');
     // Xếp theo org: org xuất hiện theo đúng thứ tự người mẫu trong people file.
     const orgOrder = [...new Set(options.map((text) => text.match(/(org-[\w-]+) · /)?.[1]))];
-    expect(orgOrder).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-green-sm']);
-    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-fleet-manager']) {
+    expect(orgOrder).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files', 'org-green-sm']);
+    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager']) {
       expect(options.some((text) => text.endsWith(` · ${id}`))).toBe(true);
     }
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();

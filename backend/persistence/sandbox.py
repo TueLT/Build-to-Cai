@@ -3,7 +3,10 @@
 - `PgRunFiles.store_tool_result`: kết quả tool `result: file` thành file của run (blob trong `run_files.content`),
   kiểm trần byte của file và trần số file của cây run.
 - `PgSandboxStore`: `SandboxStore` của `harness.runtime.sandbox.runtime` (file run được thấy, container, audit
-  `sandbox.exec` cùng transaction với dòng `sandbox_executions`).
+  `sandbox.exec` cùng transaction với dòng `sandbox_executions`). File người dùng đính kèm hội thoại được đưa cho run
+  (Spec 026) được chép một lần thành file của run (`origin = attachment`, nguồn `file:<file_id>`) trước khi liệt kê.
+  File đính kèm không tính vào `CAI_SANDBOX_MAX_FILES_PER_RUN` và không áp `CAI_SANDBOX_MAX_FILE_BYTES` (đã qua trần
+  `CAI_UPLOAD_MAX_BYTES` lúc tải lên).
 - `SandboxCleaner`: job dọn của worker. Cây run kết thúc (run gốc succeeded/failed/cancelled) quá
   `CAI_SANDBOX_FILE_RETENTION_HOURS` → xóa container và file đã upload trên provider; container bị thay (`retired`)
   xóa ngay. Lỗi dọn ghi audit `sandbox.cleanup_failed` và thử lại ở lượt sau.
@@ -12,6 +15,7 @@
 import hashlib
 import logging
 import re
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -19,8 +23,10 @@ from typing import Any
 
 from sqlalchemy import Engine, and_, func, insert, or_, select, text, update
 
+from domain.sources import file_source_id
 from harness.runtime.sandbox import ProducedFile, RunFile, SandboxBackend, SandboxExecution, SandboxHandle, describe_table
 from persistence.audit import append_audit
+from persistence.conversation_files import PgFileContentStore, file_rows, visible_file_ids
 from persistence.schema import run_files, runs, sandbox_containers, sandbox_executions
 
 logger = logging.getLogger("cai.sandbox")
@@ -71,6 +77,16 @@ def _safe_name(name: str) -> str:
     return cleaned[:120]
 
 
+def _ascii_name(name: str) -> str:
+    """Tên file ASCII cho container (bỏ dấu tiếng Việt, `đ` → `d`), giữ đuôi."""
+    folded = unicodedata.normalize("NFKD", name.replace("đ", "d").replace("Đ", "D"))
+    return _safe_name("".join(char for char in folded if not unicodedata.combining(char)))
+
+
+# File đính kèm hội thoại (Spec 026) không tính vào trần số file của cây run (trần đó cho file tool/sandbox sinh ra).
+_COUNTED = run_files.c.origin != "attachment"
+
+
 def _run_file(row: Any) -> RunFile:
     return RunFile(file_id=row.file_id, run_id=row.run_id, name=row.name, mime_type=row.mime_type,
                    size_bytes=int(row.size_bytes), digest=row.digest, origin_source_id=row.origin_source_id,
@@ -113,7 +129,7 @@ class PgRunFiles:
         # Khóa dòng run gốc: đếm + chèn trong cùng transaction để các nhánh song song không vượt trần số file.
         conn.execute(select(runs.c.run_id).where(runs.c.run_id == root.run_id).with_for_update())
         count = conn.execute(select(func.count()).select_from(run_files).where(
-            run_files.c.root_run_id == root.run_id)).scalar_one()
+            run_files.c.root_run_id == root.run_id, _COUNTED)).scalar_one()
         if count >= self._max_files:
             raise RunFileRejected("not_allowed", f"cây run đã có {count} file, tối đa CAI_SANDBOX_MAX_FILES_PER_RUN="
                                                  f"{self._max_files}")
@@ -141,7 +157,33 @@ class PgRunFiles:
 class PgSandboxStore(PgRunFiles):
     """`SandboxStore` trên PostgreSQL (Spec 024 §2–§4)."""
 
+    def attach_conversation_files(self, run_id: str) -> None:
+        """Chép file hội thoại được đưa cho run (chưa xóa, chưa chép) thành file của run `origin = attachment`."""
+        with self._engine.begin() as conn:
+            offered = visible_file_ids(conn, run_id)
+            if not offered:
+                return
+            root = self._root(conn, run_id)
+            conn.execute(select(runs.c.run_id).where(runs.c.run_id == run_id).with_for_update())
+            done = set(conn.execute(select(run_files.c.call_id).where(
+                run_files.c.run_id == run_id, run_files.c.origin == "attachment")).scalars())
+            missing = [item for item in offered if item not in done]
+            if not missing:
+                return
+            agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
+            store = PgFileContentStore()
+            for row in file_rows(conn, root.org_id, missing):
+                meta = row["table_meta"] or {}
+                conn.execute(insert(run_files).values(
+                    file_id=f"rf_{uuid.uuid4().hex}", org_id=root.org_id, root_run_id=root.run_id, run_id=run_id,
+                    agent_id=agent_id, origin="attachment", origin_source_id=file_source_id(row["file_id"]),
+                    tool_id="attachment", call_id=row["file_id"], name=_ascii_name(row["name"]),
+                    mime_type=row["mime_type"], size_bytes=row["size_bytes"], digest=row["sha256"],
+                    row_count=meta.get("row_count"), columns=list(meta.get("columns") or []),
+                    content=store.read(conn, file_id=row["file_id"])))
+
     def visible_files(self, run_id: str) -> list[RunFile]:
+        self.attach_conversation_files(run_id)
         with self._engine.connect() as conn:
             visible = list(conn.execute(_VISIBLE_RUNS, {"run_id": run_id}).scalars())
             rows = conn.execute(select(*_FILE_COLUMNS).where(run_files.c.run_id.in_(visible))
@@ -191,7 +233,7 @@ class PgSandboxStore(PgRunFiles):
         with self._engine.connect() as conn:
             root = self._root(conn, run_id)
             count = conn.execute(select(func.count()).select_from(run_files).where(
-                run_files.c.root_run_id == root.run_id)).scalar_one()
+                run_files.c.root_run_id == root.run_id, _COUNTED)).scalar_one()
         return max(self._max_files - count, 0)
 
     def save_produced(self, *, run_id: str, agent_id: str, call_id: str, container_id: str,

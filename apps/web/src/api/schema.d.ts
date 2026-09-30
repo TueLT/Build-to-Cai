@@ -179,6 +179,21 @@ export interface paths {
      */
     post: operations["create_conversation"];
   };
+  "/api/v1/conversations/{conversation_id}/files": {
+    /**
+     * List Conversation Files
+     * @description File chưa xóa của hội thoại (để đính kèm lại); quyền như đọc hội thoại.
+     */
+    get: operations["list_conversation_files"];
+    /**
+     * Upload Conversation File
+     * @description Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
+     * **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
+     * `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
+     * `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
+     */
+    post: operations["upload_conversation_file"];
+  };
   "/api/v1/conversations/{conversation_id}/messages": {
     /**
      * List Messages
@@ -194,6 +209,22 @@ export interface paths {
   "/api/v1/conversations/{conversation_id}/requests": {
     /** List Requests */
     get: operations["list_requests"];
+  };
+  "/api/v1/files/{file_id}": {
+    /**
+     * Delete File
+     * @description Xóa mềm (người tải lên hoặc quản trị org có `admin.view`); gọi lại trả trạng thái hiện tại. Tin nhắn cũ hiện "file
+     * đã xóa", tải về trả 410, agent không còn thấy file. Audit `file.deleted`.
+     */
+    delete: operations["delete_file"];
+  };
+  "/api/v1/files/{file_id}/content": {
+    /**
+     * Download File
+     * @description Tải file về (`Content-Disposition: attachment`); ảnh được phép `inline` để hiện thumbnail, loại khác luôn là
+     * attachment. Quyền như đọc hội thoại; file đã xóa → 410 `file_deleted`.
+     */
+    get: operations["download_file"];
   };
   "/api/v1/members": {
     /**
@@ -1265,6 +1296,48 @@ export interface components {
       /** Tools */
       tools: components["schemas"]["ConnectorToolView"][];
     };
+    /**
+     * ConversationFilePage
+     * @description File chưa xóa của hội thoại, mới nhất trước.
+     */
+    ConversationFilePage: {
+      /** Items */
+      items: components["schemas"]["ConversationFileView"][];
+    };
+    /**
+     * ConversationFileView
+     * @description File tải lên hội thoại (Spec 026 §1). Nội dung tải qua `GET /files/{file_id}/content`; không có preview dòng dữ
+     * liệu ở đây (preview chỉ đi vào context agent).
+     */
+    ConversationFileView: {
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Deleted At */
+      deleted_at?: string | null;
+      /** File Id */
+      file_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "table" | "text" | "image";
+      /** Mime Type */
+      mime_type: string;
+      /** Name */
+      name: string;
+      /** Sha256 */
+      sha256: string;
+      /** Size Bytes */
+      size_bytes: number;
+      table_meta?: components["schemas"]["FileTableMeta"] | null;
+      /** Uploader Ref */
+      uploader_ref: string;
+    };
     /** ConversationPage */
     ConversationPage: {
       /** Items */
@@ -1731,6 +1804,35 @@ export interface components {
       /** Retryable */
       retryable: boolean;
     };
+    /** FileSheetView */
+    FileSheetView: {
+      /** Column Count */
+      column_count: number;
+      /** Name */
+      name: string;
+      /** Row Count */
+      row_count: number;
+    };
+    /**
+     * FileTableMeta
+     * @description Metadata bảng (CSV, XLSX): số dòng (không tính dòng tiêu đề), số cột, tên cột, sheet (XLSX).
+     */
+    FileTableMeta: {
+      /** Column Count */
+      column_count: number;
+      /**
+       * Columns
+       * @default []
+       */
+      columns?: string[];
+      /** Row Count */
+      row_count: number;
+      /**
+       * Sheets
+       * @default []
+       */
+      sheets?: components["schemas"]["FileSheetView"][];
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1834,6 +1936,11 @@ export interface components {
      * @description Message có thể là progress/input request, không đồng nghĩa run completed.
      */
     Message: {
+      /**
+       * Attachments
+       * @default []
+       */
+      attachments?: components["schemas"]["MessageAttachment"][];
       /** Author Ref */
       author_ref: string;
       /** Content Ref */
@@ -1857,6 +1964,31 @@ export interface components {
       source_refs: components["schemas"]["SourceRef"][];
       /** Text */
       text?: string | null;
+    };
+    /**
+     * MessageAttachment
+     * @description File đính kèm tin nhắn/reply (Spec 026): metadata để hiển thị; `deleted` = file đã bị xóa (tin cũ hiện "file đã
+     * xóa", không tải được).
+     */
+    MessageAttachment: {
+      /**
+       * Deleted
+       * @default false
+       */
+      deleted?: boolean;
+      /** File Id */
+      file_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "table" | "text" | "image";
+      /** Mime Type */
+      mime_type: string;
+      /** Name */
+      name: string;
+      /** Size Bytes */
+      size_bytes: number;
     };
     /** MessagePage */
     MessagePage: {
@@ -2298,7 +2430,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "metrics" | "knowledge" | "tool";
+      kind: "metrics" | "knowledge" | "tool" | "file";
       /** Passage Locator */
       passage_locator: string | null;
       /** Rows */
@@ -2314,7 +2446,7 @@ export interface components {
      * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox";
+    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox" | "file";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
@@ -4169,6 +4301,149 @@ export interface operations {
     };
   };
   /**
+   * List Conversation Files
+   * @description File chưa xóa của hội thoại (để đính kèm lại); quyền như đọc hội thoại.
+   */
+  list_conversation_files: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationFilePage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Upload Conversation File
+   * @description Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
+   * **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
+   * `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
+   * `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
+   */
+  upload_conversation_file: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /**
+           * Format: binary
+           * @description CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES.
+           */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ConversationFileView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Length Required */
+      411: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unsupported Media Type */
+      415: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Messages
    * @description History theo quyền conversation; `after_sequence` dùng cho incremental fetch của FE.
    */
@@ -4324,6 +4599,128 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete File
+   * @description Xóa mềm (người tải lên hoặc quản trị org có `admin.view`); gọi lại trả trạng thái hiện tại. Tin nhắn cũ hiện "file
+   * đã xóa", tải về trả 410, agent không còn thấy file. Audit `file.deleted`.
+   */
+  delete_file: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        file_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationFileView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Download File
+   * @description Tải file về (`Content-Disposition: attachment`); ảnh được phép `inline` để hiện thumbnail, loại khác luôn là
+   * attachment. Quyền như đọc hội thoại; file đã xóa → 410 `file_deleted`.
+   */
+  download_file: {
+    parameters: {
+      query?: {
+        disposition?: "attachment" | "inline";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        file_id: string;
+      };
+    };
+    responses: {
+      /** @description Nội dung file (Content-Type = mime của file). */
+      200: {
+        content: {
+          "application/octet-stream": unknown;
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

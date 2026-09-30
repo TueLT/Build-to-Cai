@@ -54,10 +54,12 @@ class RunReplyStore:
         payload_digest: str,
         correlation_id: str,
         judgment: dict | None = None,
+        attachment_refs: list[str] | None = None,
     ) -> ReplyResult:
         """Ghi message + reply + outbox trong một transaction.
 
         `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; NULL với reply thường.
+        `attachment_refs` (Spec 026): file của chính hội thoại đính kèm reply (service đã kiểm).
         """
         try:
             with self._engine.begin() as conn:
@@ -85,6 +87,7 @@ class RunReplyStore:
                         author_ref=actor_id,
                         run_id=run_id,
                         text=text_body,
+                        attachment_refs=list(attachment_refs or []),
                     )
                 )
                 conn.execute(

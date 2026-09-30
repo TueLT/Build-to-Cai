@@ -1,0 +1,26 @@
+roles:
+  - role_id: file-owner
+    title: Người gửi file cho agent
+    responsibilities: Tải file tổng hợp lên hội thoại và hỏi agent về nội dung file
+    reports_to: null
+    # Quyền dùng tool (read_file, code_sandbox) sinh từ agent.execute trên agent bind tool (Spec 016).
+    permissions:
+      - {action: agent.execute, resource: agent:file-lead}
+      - {action: agent.execute, resource: agent:file-reader}
+      - {action: agent.execute, resource: agent:file-analyst}
+      - {action: agent.execute, resource: agent:file-summarizer}
+      - {action: agent.read, resource: agent:file-lead}
+
+  - role_id: file-guest
+    title: Người dùng khác trong org (mẫu file)
+    responsibilities: Tài khoản kiểm thử dùng agent nhưng không phải thành viên hội thoại của người khác
+    reports_to: null
+    permissions:
+      - {action: agent.execute, resource: agent:file-lead}
+
+  - role_id: file-admin
+    title: Quản trị org (mẫu file)
+    responsibilities: Quản trị platform trong org mẫu; xóa được file của người khác
+    reports_to: null
+    permissions:
+      - {action: admin.view, resource: org:org-sample-files}

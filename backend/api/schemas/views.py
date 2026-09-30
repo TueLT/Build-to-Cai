@@ -60,6 +60,21 @@ class ConversationPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
+FileKind = Literal["table", "text", "image"]
+
+
+class MessageAttachment(ContractModel):
+    """File đính kèm tin nhắn/reply (Spec 026): metadata để hiển thị; `deleted` = file đã bị xóa (tin cũ hiện "file đã
+    xóa", không tải được)."""
+
+    file_id: OpaqueId
+    name: str
+    mime_type: str
+    kind: FileKind
+    size_bytes: int = Field(ge=0)
+    deleted: bool = False
+
+
 class Message(ContractModel):
     """Message có thể là progress/input request, không đồng nghĩa run completed."""
 
@@ -73,6 +88,8 @@ class Message(ContractModel):
     content_ref: OpaqueId | None = None
     source_refs: list[SourceRef]
     created_at: UtcDatetime
+    # Spec 026: file đính kèm (thứ tự người gửi chọn); rỗng với tin không có file hoặc tin bị ẩn vì mất quyền nguồn.
+    attachments: list[MessageAttachment] = []
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":
@@ -285,6 +302,44 @@ class DebateView(ContractModel):
     summary_withheld: bool = False
     judgments: list[DebateJudgmentView] = []
     pending_judgment: PendingJudgmentView | None = None
+
+
+class FileSheetView(ContractModel):
+    name: str
+    row_count: int = Field(ge=0)
+    column_count: int = Field(ge=0)
+
+
+class FileTableMeta(ContractModel):
+    """Metadata bảng (CSV, XLSX): số dòng (không tính dòng tiêu đề), số cột, tên cột, sheet (XLSX)."""
+
+    row_count: int = Field(ge=0)
+    column_count: int = Field(ge=0)
+    columns: list[str] = []
+    sheets: list[FileSheetView] = []
+
+
+class ConversationFileView(ContractModel):
+    """File tải lên hội thoại (Spec 026 §1). Nội dung tải qua `GET /files/{file_id}/content`; không có preview dòng dữ
+    liệu ở đây (preview chỉ đi vào context agent)."""
+
+    file_id: OpaqueId
+    conversation_id: OpaqueId
+    uploader_ref: OpaqueId
+    name: str
+    mime_type: str
+    kind: FileKind
+    size_bytes: int = Field(ge=0)
+    sha256: str
+    table_meta: FileTableMeta | None = None
+    created_at: UtcDatetime
+    deleted_at: UtcDatetime | None = None
+
+
+class ConversationFilePage(ContractModel):
+    """File chưa xóa của hội thoại, mới nhất trước."""
+
+    items: list[ConversationFileView]
 
 
 class SandboxFileView(ContractModel):

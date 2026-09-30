@@ -565,6 +565,11 @@ function WorkspaceApp({
                     agentOptions={directory.agents}
                     tasks={tasks}
                     onOpenTask={(task) => void openTaskById(task.task_id)}
+                    attachments={chat.attachments}
+                    onAttachFiles={chat.attachFiles}
+                    onRemoveAttachment={chat.removeAttachment}
+                    onAttachExisting={chat.attachExisting}
+                    uploading={chat.uploading}
                   />
                 }
               />

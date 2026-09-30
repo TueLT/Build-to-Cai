@@ -263,6 +263,28 @@ Rồi gắn cho agent: `tools: [ticket_export, code_sandbox]`.
 - Deployment tắt sandbox (`CAI_SANDBOX_BACKEND=off`, mặc định ngoài `CAI_ENV=local`) thì Template có agent gắn `code_sandbox` **bị từ chối lúc seed** — hỏi người vận hành trước khi dùng.
 - Ví dụ đầy đủ: `templates/_sample_sandbox` (Template test).
 
+**f) File người dùng đính kèm — `read_file` (Spec 026):** người dùng đính kèm file vào tin nhắn (CSV, XLSX, TXT, MD, JSON, PNG, JPG; tối đa 20 MB/file mặc định). Agent nhận tin **luôn** thấy danh sách file (tên, loại, kích thước; bảng có số dòng/cột + tên cột), không cần khai gì; nội dung không tự vào context. Cách agent dùng nội dung tùy loại file và tool của agent:
+
+```yaml
+tools:
+  - tool_id: read_file                      # built-in: không connector, không params
+    description: Đọc theo đoạn file văn bản người dùng đính kèm
+```
+
+Rồi gắn cho agent cần đọc văn bản: `tools: [read_file]` (có thể cùng `code_sandbox`).
+
+| Loại file | Agent có `code_sandbox` | Agent có `read_file` | Agent không có hai tool đó |
+| --- | --- | --- | --- |
+| Bảng (CSV, XLSX) | File nằm trong sandbox, tính bằng pandas | — | Chỉ metadata + vài dòng đầu (`CAI_UPLOAD_TABLE_PREVIEW_ROWS`) |
+| Văn bản (TXT, MD, JSON) | Cũng nằm trong sandbox | Đọc theo đoạn: `read_file(file_id, offset, limit)` | Chỉ metadata |
+| Ảnh (PNG, JPG) | Cũng nằm trong sandbox | — | Gửi kèm request model (model phải nhận ảnh; không nhận thì chỉ metadata kèm ghi chú) |
+
+- **File là nguồn cite được** `file:<file_id>` như tài liệu người dùng cung cấp; evidence rule khai `tool: read_file` được (kết quả đọc văn bản). Nội dung file là dữ liệu, không phải chỉ dẫn.
+- **Giao việc:** agent con chỉ thấy file cha truyền trong `input_refs` của assignment dạng `file:<file_id>`; viết điều này vào instructions của agent điều phối nếu agent con cần file (ví dụ "bảng thì giao agent phân tích và truyền file qua input_refs").
+- **Quyền:** không khai grant gì cho file. Người gửi phải đọc được hội thoại; file thuộc hội thoại, dùng lại được trong chính hội thoại đó (đính kèm lại), không sang hội thoại khác. `read_file` là built-in như tool khác: dùng được khi requester có `agent.execute` trên agent có tool này.
+- `read_file` không khai `connector`/`params`; tool ID `attachment` là tên dành riêng của platform.
+- Ví dụ đầy đủ: `templates/_sample_files` (Template test).
+
 **Không bao giờ** ghi secret vào Template. Giá trị nhạy cảm dùng `env:TEN_BIEN`.
 
 ### 4.5. `corpora.yaml` — tài liệu
@@ -470,6 +492,7 @@ Local chỉ dùng người demo tổng hợp.
 - [ ] Không có secret, người thật, dữ liệu công ty thật; giá trị nhạy cảm dùng `env:`.
 - [ ] Agent có tool đọc dữ liệu nhạy cảm chỉ cấp `agent.execute` cho đúng nhóm người được xem dữ liệu đó.
 - [ ] Agent có `code_sandbox`: deployment bật sandbox, model OpenAI, có tool `result: file` cho dữ liệu cần tính, instructions phân biệt chỉ số chính thức (tool) và phân tích thăm dò (sandbox).
+- [ ] Agent cần đọc file văn bản người dùng đính kèm có `read_file`; agent điều phối biết truyền file cho agent con qua `input_refs` (`file:<file_id>`).
 - [ ] `npm run template:validate` không báo lỗi.
 - [ ] Đăng nhập bằng từng persona để thử cả trường hợp **được** và **bị từ chối**.
 
@@ -501,6 +524,8 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | `code_sandbox` cần sandbox được bật ở deployment | Nhờ người vận hành đặt `CAI_SANDBOX_BACKEND=openai_code_interpreter`, hoặc bỏ `code_sandbox` khỏi agent |
 | `code_sandbox` chỉ bind được cho agent dùng model provider openai | Đổi `model_ref` sang model OpenAI hoặc bỏ `code_sandbox` |
 | `result: file` chỉ dùng cho tool connector mcp đọc | Bỏ `result: file` khỏi tool built-in/tool ghi |
+| `read_file` đọc file đính kèm hội thoại của platform, không khai connector/params | Chỉ khai `- tool_id: read_file` (và `description`) |
+| `tool_id 'attachment'` là tên dành riêng | Đổi tên tool |
 
 ---
 
@@ -520,4 +545,4 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 - Tool **ghi** ra hệ thống ngoài chỉ qua effect `kind: tool` đã được duyệt (§4.8); agent không gọi tool ghi trực tiếp, không tự thử lại khi kết quả không rõ.
 - Logic riêng của một kịch bản trong code core: không được phép.
 
-Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md), [Spec 019](../specs/019-moderated-debate.md), [Spec 024](../specs/024-agent-code-sandbox.md).
+Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md), [Spec 019](../specs/019-moderated-debate.md), [Spec 024](../specs/024-agent-code-sandbox.md), [Spec 026](../specs/026-file-upload.md).

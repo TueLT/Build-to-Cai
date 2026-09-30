@@ -25,6 +25,17 @@ class ModelBinding(BaseModel):
     provider: Literal["openai"]
     model: str = Field(min_length=1)
     note: str | None = None
+    # Spec 026: model nhận ảnh làm input. None/không khai = có (model OpenAI hiện dùng đều nhận ảnh); `false` → ảnh
+    # đính kèm chỉ còn metadata kèm ghi chú hạn chế.
+    image_input: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        # Không khai thì không ghi, để snapshot run đã pin (và digest) không đổi.
+        value = handler(self)
+        if self.image_input is None:
+            value.pop("image_input", None)
+        return value
 
 
 class AgentConfig(BaseModel):

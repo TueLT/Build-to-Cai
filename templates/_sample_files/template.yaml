@@ -1,0 +1,11 @@
+# Template test cho file tải lên hội thoại (Spec 026): chỉ dùng cho dev/test, không trình diễn. Không có dữ liệu riêng;
+# file do test tự tải lên (tổng hợp). Tách khỏi _sample/_sample_b để không đổi hai mẫu đó (agent có code_sandbox nên
+# seed bị từ chối khi CAI_SANDBOX_BACKEND=off, mặc định ngoài CAI_ENV=local).
+format_version: 2
+template_id: _sample_files
+org_id: org-sample-files
+name: Mẫu file đính kèm (test)
+description: >-
+  Agent điều phối đọc file văn bản đính kèm bằng read_file và giao việc; agent đọc tài liệu chỉ có read_file; agent
+  phân tích bảng có code_sandbox (file bảng đính kèm vào container); agent tóm tắt không có tool nào (chỉ thấy metadata
+  + vài dòng đầu của bảng). Agent con chỉ thấy file cha truyền qua input_refs.
