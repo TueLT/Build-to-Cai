@@ -53,10 +53,10 @@ export function filterTasks(tasks: TaskView[], devUser: string, scope: TaskScope
   );
 }
 
-/** Mã task đầy đủ dài (task_ + 32 hex); rút gọn còn prefix + 8 ký tự đầu để hiển thị, giữ đầy đủ qua title. */
+/** Mã task đầy đủ dài (task_ + 32 hex); rút gọn còn prefix + 3 ký tự đầu để hiển thị, giữ đầy đủ qua title. */
 export function shortTaskId(taskId: string): string {
-  const match = /^([a-z]+_)([0-9a-f]{9,})$/i.exec(taskId);
-  return match ? `${match[1]}${match[2].slice(0, 8)}…` : taskId;
+  const match = /^([a-z]+_)([0-9a-f]{4,})$/i.exec(taskId);
+  return match ? `${match[1]}${match[2].slice(0, 3)}...` : taskId;
 }
 
 function EmptyState({ label }: { label: string }) {
@@ -257,29 +257,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
             return (
               <div
                 key={column.id}
-                className="flex-none w-72 flex flex-col rounded-xl border border-[var(--border)] bg-[var(--sidebar)] max-h-[calc(100vh-320px)] min-h-[220px]"
+                className="flex-none w-[272px] flex flex-col max-h-[calc(100vh-320px)] min-h-[220px]"
               >
-                <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[var(--border)] flex-none">
+                <div className="flex items-center gap-1.5 px-1.5 pb-2.5 flex-none">
                   <span className="w-2 h-2 rounded-full flex-none" style={{ background: STATUS_TONE_COLOR_VAR[tone] }} />
-                  <span className="text-xs font-semibold text-[var(--foreground)] uppercase tracking-wide">{column.label}</span>
-                  <span className="ml-auto text-[11px] font-medium text-[var(--muted-foreground)] bg-[var(--secondary)] rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
-                    {columnTasks.length}
-                  </span>
+                  <span className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">{column.label}</span>
+                  <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{columnTasks.length}</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+                <div className="flex-1 overflow-y-auto rounded-xl bg-[var(--secondary)]/50 p-2 space-y-2">
                   {columnTasks.map((task) => (
                     <button
                       key={task.task_id}
                       type="button"
                       onClick={() => onSelectTask(task)}
-                      style={{ borderLeftWidth: '3px', borderLeftColor: STATUS_TONE_COLOR_VAR[tone] }}
-                      className="w-full text-left rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-2 hover:border-[var(--blue)] hover:shadow-sm transition-all"
+                      className="w-full text-left rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-2.5 shadow-xs hover:border-[var(--blue)] hover:shadow-md transition-all"
                     >
-                      <span className="block font-mono text-[10px] text-[var(--muted-foreground)]" title={task.task_id}>{shortTaskId(task.task_id)}</span>
-                      <strong className="block text-xs font-semibold text-[var(--foreground)] leading-snug line-clamp-2">{task.objective}</strong>
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="font-mono text-[10px] text-[var(--muted-foreground)]">v{task.version}</span>
+                      <strong className="block text-xs font-medium text-[var(--foreground)] leading-snug line-clamp-3">{task.objective}</strong>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <span className="font-mono text-[10px] text-[var(--muted-foreground)]" title={task.task_id}>{shortTaskId(task.task_id)}</span>
                         <RefAvatar refId={task.assignee_ref} size="tiny" />
                       </div>
                     </button>
