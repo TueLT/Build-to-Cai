@@ -4490,6 +4490,314 @@
         "title": "MessagePage",
         "type": "object"
       },
+      "ModelSettingsRevisionPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelSettingsRevisionView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ModelSettingsRevisionPage",
+        "type": "object"
+      },
+      "ModelSettingsRevisionView": {
+        "additionalProperties": false,
+        "description": "Một revision thiết lập model của org (Spec 027); null = không ghi đè (env hoặc model riêng của agent).",
+        "properties": {
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "auto",
+                  "detailed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "tree_max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Model Steps"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ModelSettingsRevisionView",
+        "type": "object"
+      },
+      "ModelSettingsView": {
+        "additionalProperties": false,
+        "description": "Thiết lập hiện hành của org (Spec 027); cần `agent.configure` trên mọi agent của org.\n\n`effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`\nlà giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).",
+        "properties": {
+          "default_reasoning_summary": {
+            "enum": [
+              "off",
+              "auto",
+              "detailed"
+            ],
+            "title": "Default Reasoning Summary",
+            "type": "string"
+          },
+          "effective_max_model_steps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Max Model Steps",
+            "type": "integer"
+          },
+          "effective_max_output_tokens": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Max Output Tokens",
+            "type": "integer"
+          },
+          "effective_reasoning_summary": {
+            "enum": [
+              "off",
+              "auto",
+              "detailed"
+            ],
+            "title": "Effective Reasoning Summary",
+            "type": "string"
+          },
+          "effective_tree_max_model_steps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Tree Max Model Steps",
+            "type": "integer"
+          },
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_model_steps_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Model Steps Ceiling",
+            "type": "integer"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_output_tokens_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Output Tokens Ceiling",
+            "type": "integer"
+          },
+          "model_catalog": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Model Catalog",
+            "type": "array"
+          },
+          "model_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Labels",
+            "type": "object"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "auto",
+                  "detailed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "reasoning_summary_available": {
+            "title": "Reasoning Summary Available",
+            "type": "boolean"
+          },
+          "tree_max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Model Steps"
+          },
+          "tree_max_model_steps_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Tree Max Model Steps Ceiling",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "effective_max_output_tokens",
+          "max_output_tokens_ceiling",
+          "effective_max_model_steps",
+          "max_model_steps_ceiling",
+          "effective_tree_max_model_steps",
+          "tree_max_model_steps_ceiling",
+          "effective_reasoning_summary",
+          "default_reasoning_summary",
+          "reasoning_summary_available",
+          "model_catalog"
+        ],
+        "title": "ModelSettingsView",
+        "type": "object"
+      },
       "NotificationPage": {
         "additionalProperties": false,
         "properties": {
@@ -6702,6 +7010,86 @@
           "risk_tier"
         ],
         "title": "ToolOptionView",
+        "type": "object"
+      },
+      "UpdateModelSettingsCommand": {
+        "additionalProperties": false,
+        "description": "PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "auto",
+                  "detailed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "tree_max_model_steps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Model Steps"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "UpdateModelSettingsCommand",
         "type": "object"
       },
       "UpdateRoutineCommand": {
@@ -12838,6 +13226,338 @@
         "summary": "List Run Sandbox Executions",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/settings/model": {
+      "get": {
+        "description": "Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục \"Cài đặt\".",
+        "operationId": "get_model_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Model Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên.",
+        "operationId": "update_model_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModelSettingsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update Model Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/model/revisions": {
+      "get": {
+        "description": "Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. \"Dùng lại\" = PUT với giá trị cũ.",
+        "operationId": "list_model_settings_revisions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsRevisionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Model Settings Revisions",
+        "tags": [
+          "settings"
         ]
       }
     },

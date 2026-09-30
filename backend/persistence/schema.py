@@ -950,3 +950,28 @@ conversation_files = Table(
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
 )
+
+# Thiết lập model của org (Spec 027, migration 0027): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
+# đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
+# model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
+org_model_settings = Table(
+    "org_model_settings", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("max_output_tokens", Integer),
+    Column("model_ref", Text),
+    Column("max_model_steps", Integer),
+    Column("tree_max_model_steps", Integer),
+    Column("reasoning_summary", Text),
+    Column("actor_id", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_digest", Text, nullable=False),
+    _created(),
+    UniqueConstraint("org_id", "actor_id", "idempotency_key"),
+    CheckConstraint("revision >= 1", name="revision_positive"),
+    CheckConstraint("max_output_tokens IS NULL OR max_output_tokens > 0", name="max_output_tokens_positive"),
+    CheckConstraint("max_model_steps IS NULL OR max_model_steps > 0", name="max_model_steps_positive"),
+    CheckConstraint("tree_max_model_steps IS NULL OR tree_max_model_steps > 0", name="tree_max_model_steps_positive"),
+    CheckConstraint("reasoning_summary IS NULL OR " + _in("reasoning_summary", ("off", "auto", "detailed")),
+                    name="reasoning_summary"),
+)

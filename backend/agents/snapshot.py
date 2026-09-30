@@ -38,11 +38,16 @@ class RuntimeSnapshot(BaseModel):
     template: TemplatePin | None = None
     # Phiên bản graph run pin (Spec 015 §3); khác GRAPH_VERSION hiện hành → `graph_version_retired`.
     graph_version: int | None = None
+    # Thiết lập của org (Spec 027), chỉ pin khi org ghi đè; thiếu = giá trị env của worker (run cũ giữ nguyên digest).
+    max_model_steps: int | None = Field(default=None, gt=0)
+    tree_max_model_steps: int | None = Field(default=None, gt=0)
+    reasoning_summary: Literal["off", "auto", "detailed"] | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
-        for field in ("skills", "template", "graph_version"):
+        for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
+                      "reasoning_summary"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -52,6 +57,9 @@ class RuntimeSnapshot(BaseModel):
         ids = {agent.agent_id for agent in self.agents}
         if len(ids) != len(self.agents):
             raise ValueError("agent_id trùng trong snapshot")
+        if (self.max_model_steps is not None and self.tree_max_model_steps is not None
+                and self.tree_max_model_steps < self.max_model_steps):
+            raise ValueError("budget cây nhỏ hơn budget một run")
         for agent in self.agents:
             if not set(agent.skill_ids) <= self.skills.keys():
                 raise ValueError("Skill đã chọn không có instructions trong snapshot")
@@ -66,12 +74,22 @@ class RuntimeSnapshot(BaseModel):
         return hashlib.sha256(canonical_json(self.model_dump(mode="json")).encode()).hexdigest()
 
     @classmethod
-    def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
+    def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float,
+                model_override: str | None = None, max_model_steps: int | None = None,
+                tree_max_model_steps: int | None = None, reasoning_summary: str | None = None):
+        """Thiết lập của org (Spec 027): `model_override` = model_ref áp cho mọi agent thay model riêng; budget lượt model
+        và chế độ tóm tắt suy nghĩ chỉ ghi vào snapshot khi khác None (None = worker dùng env)."""
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
+        if model_override is not None:
+            agents = tuple(agent.model_copy(update={"model_ref": model_override}) for agent in agents)
         extra = {"skills": registry.skill_instructions()} if hasattr(registry, "skill_instructions") else {}
         pin = getattr(registry, "template_pin", None)
         if pin is not None:
             extra["template"] = pin
+        for key, value in (("max_model_steps", max_model_steps), ("tree_max_model_steps", tree_max_model_steps),
+                           ("reasoning_summary", reasoning_summary)):
+            if value is not None:
+                extra[key] = value
         return cls(**extra, graph_version=GRAPH_VERSION, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 

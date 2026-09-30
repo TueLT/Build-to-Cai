@@ -55,3 +55,26 @@ def test_old_snapshot_without_context_provenance_contract_rejected(tmp_path):
     del saved["context_contract_version"]
     with pytest.raises(ValidationError):
         RuntimeSnapshot.model_validate(saved)
+
+
+def test_org_model_override_applies_to_every_agent_and_pins_its_binding(tmp_path):
+    # Spec 027: model org chọn thay model_ref riêng của agent trong snapshot; binding lấy từ catalog.
+    write_config(tmp_path)
+    models = json.loads((tmp_path / "models.json").read_text(encoding="utf-8"))
+    models["models"]["org"] = {"provider": "openai", "model": "org-model"}
+    (tmp_path / "models.json").write_text(json.dumps(models), encoding="utf-8")
+    agent = AgentConfig.model_validate(json.loads((tmp_path / "agents" / "agent.json").read_text(encoding="utf-8")))
+    snapshot = RuntimeSnapshot.capture(AgentRegistry(tmp_path / "models.json", {agent.agent_id: agent}),
+        max_output_tokens=100, model_timeout_seconds=10, model_override="org")
+    registry = SnapshotAgentRegistry(snapshot)
+    assert registry.get("agent").model_ref == "org"
+    assert registry.binding_for_agent("agent").model == "org-model"
+    assert set(snapshot.models) == {"org"}
+
+
+def test_org_max_output_tokens_never_exceeds_env_ceiling():
+    from persistence.model_settings import OrgModelSettings
+
+    assert OrgModelSettings().effective_max_output_tokens(4000) == 4000
+    assert OrgModelSettings(max_output_tokens=1500).effective_max_output_tokens(4000) == 1500
+    assert OrgModelSettings(max_output_tokens=3000).effective_max_output_tokens(1000) == 1000

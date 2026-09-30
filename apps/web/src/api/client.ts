@@ -156,7 +156,7 @@ export interface CallOptions {
 }
 
 interface RequestOptions extends CallOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
 }
@@ -555,6 +555,18 @@ export const enableConnector = (id: string, body: Schemas['EnableConnectorComman
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
+
+// --- Thiết lập model của org (Spec 027): cần agent.configure trên mọi agent; 403 = ẩn mục "Cài đặt" ---
+export type ModelSettingsView = Schemas['ModelSettingsView'];
+export type UpdateModelSettingsCommand = Schemas['UpdateModelSettingsCommand'];
+export type ModelSettingsRevisionView = Schemas['ModelSettingsRevisionView'];
+export type ReasoningSummaryMode = ModelSettingsView['default_reasoning_summary'];
+export const getModelSettings = (options: CallOptions) => request<ModelSettingsView>('/settings/model', options);
+/** Lịch sử thiết lập, mới nhất trước (một trang). "Dùng lại" = PUT với giá trị của revision cũ. */
+export const listModelSettingsRevisions = (options: CallOptions) =>
+  request<Schemas['ModelSettingsRevisionPage']>('/settings/model/revisions', options);
+export const updateModelSettings = (body: UpdateModelSettingsCommand, options: CallOptions) =>
+  request<ModelSettingsView>('/settings/model', { ...options, method: 'PUT', body });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
