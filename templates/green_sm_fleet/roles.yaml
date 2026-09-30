@@ -1,9 +1,9 @@
 # Role mặc định cho D07 (ai hỏi A01, ai xem bằng chứng, ai phê duyệt) — ĐỀ XUẤT để quan sát, chờ team AI/Project Lead
 # chốt. Người thật không nằm ở đây; người tổng hợp gắn vào role qua people file (configs/environments/local/people.yaml).
 #
-# - Quyền đọc corpus sinh từ `readers` (corpora.yaml). Quyền dùng tool fleet sinh từ agent.execute trên agent bind tool
-#   (Spec 016): hỏi A01 được thì dùng được tool của A02–A04 qua giao việc, nên role nào chạy A01 cũng cần agent.execute
-#   trên A02–A04. Không khai tool.execute theo role.
+# - Quyền đọc corpus sinh từ `readers` (corpora.yaml). Quyền dùng tool (export/describe của fleet-db, code_sandbox) sinh
+#   từ agent.execute trên agent bind tool (Spec 016): hỏi A01 được thì dùng được tool của A02–A04 qua giao việc, nên role
+#   nào chạy A01 cũng cần agent.execute trên A02–A04. Không khai tool.execute theo role.
 # - Phê duyệt: platform chỉ cho người khởi tạo run duyệt (không duyệt theo role). Quản lý duyệt phương án của A01 trong
 #   yêu cầu của chính mình; cảnh báo của A05 do routine chạy bằng quyền người giám sát A05 (quản lý) nên quản lý duyệt.
 roles:

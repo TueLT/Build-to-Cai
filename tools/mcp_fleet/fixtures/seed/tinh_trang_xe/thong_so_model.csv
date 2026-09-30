@@ -1,6 +1,0 @@
-model,loai_xe,so_cho,dung_luong_pin_kwh,tam_hoat_dong_km,cong_suat_sac_toi_da_kw,phut_sac_10_70,kwh_per_km,nguon_thong_so
-VF e34,taxi,5,42,285,60,27,0.15,gia_dinh
-VF 5 Plus,taxi,5,29.6,260,50,34,0.11,"research (pin, phút sạc); còn lại gia_dinh"
-VF 8,taxi,5,82,420,150,31,0.2,gia_dinh
-Limo Green,taxi,7,60.13,450,80,30,0.13,"research (pin, tầm hoạt động, phút sạc); còn lại gia_dinh"
-XM-E,xe_may,2,3.5,120,1.2,150,0.03,gia_dinh (model xe máy giả định)

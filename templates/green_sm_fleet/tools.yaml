@@ -1,49 +1,68 @@
-# 9 tool tất định của MCP server fleet (spec v3 §3.1), connector `fleet` trong danh mục connector của môi trường
-# (local: configs/environments/local/mcp-directory.yaml, bearer `CAI_FLEET_MCP_SHARED_TOKEN`). Validate/seed discover
-# manifest nên server phải đang chạy (`npm run mcp:fleet`). Kết quả tool là dữ liệu không tin cậy (P-A4).
-# Mỗi agent chỉ bind tool của mình (agents/*.yaml); tool chỉ đọc (risk tier R).
+# Tool của Template (Spec 028 §4): dữ liệu lấy bằng connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL
+# `fleet_mock`), tính số trong sandbox chạy code (Spec 024). Connector `fleet-db` trong danh mục connector của môi trường
+# (local: configs/environments/local/mcp-directory.yaml, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`). Validate/seed discover
+# manifest nên server phải đang chạy (`npm run mcp:fleet-db`). Kết quả tool là dữ liệu không tin cậy (P-A4).
+#
+# - Mỗi miền dữ liệu có describe_<miền> (danh mục view, vào context) và export_<miền> (CSV, `result: file`: lưu thành file
+#   của run cho sandbox, model chỉ thấy tóm tắt + metadata sim_now/data_as_of/rows/truncated). Server kết nối DB bằng user
+#   của role miền đó, nên cô lập theo agent do PostgreSQL bảo đảm (A02 không đọc được view của A03…).
+# - Mỗi agent chỉ bind tool của miền mình (agents/*.yaml); mọi tool chỉ đọc (risk tier R).
+# - code_sandbox cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local) và model OpenAI.
 tools:
-  - tool_id: evaluate_alert_rules
-    description: A05 — đánh giá quy tắc cảnh báo trên kpi_snapshot tại một mốc đầu ca
-    connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: evaluate_alert_rules, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+  - tool_id: code_sandbox
+    description: Chạy Python (pandas) không mạng trên file của run để tính chỉ số (phân tích thăm dò, cite sandbox:)
 
-  - tool_id: get_vehicle_snapshot
-    description: A02 — trạng thái xe tại một thời điểm, tỷ lệ sẵn sàng, phân rã nguyên nhân, pin, khóa pháp lý
+  # A02 TINH_TRANG_XE — role PostgreSQL fleet_tool_a02
+  - tool_id: describe_tinh_trang_xe
+    description: A02 — danh mục view miền tình trạng xe (cột, ý nghĩa, cột thời gian, quy tắc nhả dữ liệu, số dòng, sim_now)
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: get_vehicle_snapshot, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: describe_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: get_maintenance_snapshot
-    description: A02 — xe đến hạn bảo dưỡng/đăng kiểm, xe trong xưởng, chờ phụ tùng, năng lực xưởng theo ngày, xe dời được
+  - tool_id: export_tinh_trang_xe
+    description: A02 — xuất một view miền tình trạng xe (trạng thái, telematics, sửa chữa, phụ tùng, pháp lý) dạng CSV
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: get_maintenance_snapshot, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: export_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: validate_plan_vehicle
-    description: A02 — xác nhận phần phương án về xe (OK, OK_WITH_NOTE, VETO)
+  # A03 HA_TANG_SAC — role fleet_tool_a03
+  - tool_id: describe_ha_tang_sac
+    description: A03 — danh mục view miền hạ tầng sạc (trạm, cổng, phiên sạc, tổng hợp theo giờ)
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: validate_plan_vehicle, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: describe_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: get_charging_snapshot
-    description: A03 — trạm và cổng sạc (phía cung), lấp đầy theo giờ, thời gian chờ, giờ nghẽn
+  - tool_id: export_ha_tang_sac
+    description: A03 — xuất một view miền hạ tầng sạc dạng CSV (phía cung, không có xe/pin)
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: get_charging_snapshot, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: export_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: validate_plan_charging
-    description: A03 — xác nhận tải sạc thêm của phương án theo trạm/khu vực × ngày × ca
+  # A04 NHU_CAU_KHU_VUC — role fleet_tool_a04
+  - tool_id: describe_nhu_cau_khu_vuc
+    description: A04 — danh mục view miền nhu cầu khu vực (nhu cầu theo giờ, tài xế theo ca, kế hoạch phân bổ, hệ số)
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: validate_plan_charging, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: describe_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: get_regional_demand
-    description: A04 — số xe cần sau hệ số, tài xế, yêu cầu thất bại, tỷ lệ đáp ứng theo điểm × ca
+  - tool_id: export_nhu_cau_khu_vuc
+    description: A04 — xuất một view miền nhu cầu khu vực dạng CSV (số tổng hợp, không có thông tin cá nhân)
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: get_regional_demand, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: export_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: validate_plan_demand
-    description: A04 — xác nhận việc rút xe của phương án theo điểm × ngày × ca
+  # A05 NOTI_BOT — role fleet_tool_a05 (chỉ kpi_snapshot)
+  - tool_id: export_kpi
+    description: A05 — xuất bảng KPI chung kpi_snapshot (06:00, 14:00, 22:00; cấp điểm và khu vực) dạng CSV
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: validate_plan_demand, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  - tool_id: run_scenario
-    description: A01 — mô phỏng tất định và so sánh phương án (chỉ truyền phương án; tool tự đọc dữ liệu)
+  # Dùng chung A02–A04 — role fleet_tool_shared (geo, calendar)
+  - tool_id: describe_shared
+    description: A02–A04 — danh mục dữ liệu dùng chung (điểm/khu vực, lịch ngày)
     connector: mcp
-    params: {server_ref: "directory:fleet", remote_tool: run_scenario, auth_ref: "env:CAI_FLEET_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: describe_shared, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+
+  - tool_id: export_shared
+    description: A02–A04 — xuất dữ liệu dùng chung (geo điểm ↔ khu vực, calendar loại ngày/sự kiện) dạng CSV
+    connector: mcp
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: export_shared, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}

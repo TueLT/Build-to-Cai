@@ -23,8 +23,9 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
 Binding `result: file` (Spec 024 §2): cùng gate như trên; kết quả **không** vào context mà lưu đầy đủ thành file của
 run (`PgRunFiles`, trần `CAI_SANDBOX_MAX_FILE_BYTES` thay cho trần ký tự output; trần byte response nới theo trần
 file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt (tên, loại, số dòng, cột, digest, `file_id`); agent có
-`code_sandbox` đọc file trong sandbox. File vượt trần → lỗi `response_too_large`, vượt số file của cây run →
-`not_allowed`.
+`code_sandbox` đọc file trong sandbox. Server trả kèm `structuredContent` (object JSON nhỏ, ≤ `FILE_META_MAX_CHARS`
+ký tự) thì object đó vào tóm tắt dưới khóa `meta` (ví dụ mốc dữ liệu, số dòng bị cắt — Spec 028 §3); nội dung file vẫn
+chỉ là phần văn bản. File vượt trần → lỗi `response_too_large`, vượt số file của cây run → `not_allowed`.
 
 Tool ghi (tier W/X, Spec 022) không nằm trong danh sách tool gọi trực tiếp (`bound_tools`, `tool_options`);
 chỉ `call_write_tool` gọi được, và chỉ do effect `kind: tool` đã được con người duyệt (`persistence.effect`). Gate
@@ -65,6 +66,8 @@ FILE_RESULT_NOTE = ("Kết quả tool được lưu thành file của run (resul
                     "context. Agent có code_sandbox đọc file trong sandbox theo tên/file_id.")
 # Kết quả `result: file` đi trong JSON-RPC (chuỗi đã escape): trần byte response = hệ số × trần file.
 FILE_RESPONSE_OVERHEAD = 3
+# `structuredContent` của kết quả `result: file` vào tóm tắt model thấy (`meta`) khi JSON không quá trần này.
+FILE_META_MAX_CHARS = 2000
 AccessCheck = Callable[[str, str, str, str], bool]
 
 
@@ -300,10 +303,12 @@ class McpToolGateway:
                                                    source_id=source_id, content=text.encode("utf-8"))
         except RunFileRejected as error:
             return failed(error.code, error.message, decision="allow", dispatched=True).result
+        meta, meta_notes = file_meta(result)
         summary = json.dumps({
             "file_id": stored.file_id, "name": stored.name, "mime_type": stored.mime_type,
             "size_bytes": stored.size_bytes, "rows": stored.row_count, "columns": list(stored.columns),
-            "sha256": stored.digest}, ensure_ascii=False)
+            "sha256": stored.digest, **({"meta": meta} if meta is not None else {})}, ensure_ascii=False)
+        notes = [*notes, *meta_notes]
         evidence = [Evidence(
             evidence_id=f"{call_id}:0",
             source_ref=SourceRef(
@@ -345,3 +350,13 @@ class McpToolGateway:
         audit("allow", "ok")
         return ToolCallResult(tool_id=tool_id, call_id=call_id, status="ok", evidence=evidence, truncated=truncated,
                               limitations=[UNTRUSTED_NOTE, *notes])
+
+
+def file_meta(result: Any) -> tuple[dict[str, Any] | None, list[str]]:
+    """`structuredContent` (object JSON) của kết quả `result: file` để đưa vào tóm tắt; quá trần thì bỏ kèm ghi chú."""
+    data = getattr(result, "structured_content", None)
+    if not isinstance(data, dict) or not data:
+        return None, []
+    if len(json.dumps(data, ensure_ascii=False)) > FILE_META_MAX_CHARS:
+        return None, [f"Bỏ structuredContent của tool (quá {FILE_META_MAX_CHARS} ký tự)."]
+    return data, []
