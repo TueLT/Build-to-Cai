@@ -1,6 +1,8 @@
 <!-- Bản chụp từ mock data Green SM (orchestrator/sim_tham_so_mo_phong.md trên Drive); dữ liệu tổng hợp. Cập nhật tay khi tài liệu gốc đổi. -->
 
-# Tham số mô phỏng cho run_scenario (giả định — chờ chốt D04, D05, D10)
+# Tham số giả định khi so sánh phương án (giả định — chờ chốt D04, D05, D10)
+
+Từ Spec 028 không còn tool run_scenario: A01 so sánh phương án trong sandbox trên bảng số các agent chuyên môn trả về; các tham số dưới đây là giả định nêu rõ trong báo cáo.
 
 Phiên bản: sim_params_v0.1 (seed)
 
@@ -48,5 +50,5 @@ he_so_nhu_cau:
 
 Ghi chú:
 
-- run_scenario tự đọc dữ liệu mock theo scope và time_window; A01 chỉ truyền phương án (ScenarioInput), không truyền dữ liệu.  
-- Mọi thay đổi tham số phải tăng sim_params_version để kết quả tái lập được.
+- A01 không đọc dữ liệu gốc: số liệu đầu vào lấy từ kết quả của agent chuyên môn (tính trong sandbox của họ).  
+- Mọi thay đổi tham số phải tăng sim_params_version để kết quả so sánh tái lập được.

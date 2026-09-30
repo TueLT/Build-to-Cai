@@ -1,6 +1,0 @@
-rule_id,kpi,pham_vi,loai_dieu_kien,chieu,gia_tri_nguong,muc_do,cooldown_phut,role_nhan,bat
-R01,ty_le_san_sang,diem,nguong,duoi,60,canh_bao,1440,quan_ly_doi_xe,TRUE
-R02,ty_le_san_sang,khu_vuc,so_voi_tb_7_ngay,giam_hon,15,khan,360,quan_ly_doi_xe,TRUE
-R03,so_xe_cho_sac,diem,nguong,tu,2,canh_bao,120,quan_ly_doi_xe,TRUE
-R04,ty_le_dap_ung_nhu_cau,diem,nguong,duoi,75,canh_bao,180,quan_ly_doi_xe,TRUE
-R05,so_xe_cho_phu_tung,khu_vuc,nguong,tu,3,thong_tin,1440,quan_ly_doi_xe,TRUE

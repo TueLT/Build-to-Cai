@@ -1,7 +1,0 @@
-ngay,diem_id,so_xe_san_sang,so_xe_dang_chay,so_xe_dang_sac,so_xe_cho_sac,so_xe_bao_duong,so_xe_sua_chua,so_xe_khoa_phap_ly,so_xe_dieu_chuyen,so_xe_ngung_khai_thac,so_xe_den_han_bd_7d,so_xe_den_han_bd_14d,so_xe_het_han_dk_30d,so_xe_soc_duoi_30,soc_tb_dau_ca,mttr_gio,top_nguyen_nhan
-2026-12-28,D01,4,0,1,0,0,0,0,0,0,3,3,1,0,82,,Không có xe chưa sẵn sàng; 3 xe sắp đến hạn bảo dưỡng
-2026-12-28,D02,4,0,0,0,0,0,0,0,0,1,2,1,0,88,,Không có xe chưa sẵn sàng
-2026-12-28,D03,2,0,0,0,0,2,0,0,0,2,2,0,0,73,211,Chờ phụ tùng (2 xe)
-2026-12-28,D04,1,0,0,0,0,2,1,0,0,0,1,0,0,72,78,"Chờ phụ tùng (1), đang sửa (1), khóa pháp lý hết bảo hiểm (1)"
-2026-12-28,D05,1,0,0,2,0,0,0,0,0,2,2,0,2,38,,Chờ sạc tại trạm ST02 (2 xe)
-2026-12-28,D06,3,0,1,0,0,0,0,0,0,0,0,0,0,65,,Không có; V024 thiếu dữ liệu SoC

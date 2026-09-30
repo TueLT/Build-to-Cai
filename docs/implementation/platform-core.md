@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27); nhiều worker, hàng chờ của [Spec 029](../specs/029-parallel-workers-and-queue-status.md)/[Spec 030](../specs/030-optimization-backlog.md) (§28). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -747,7 +747,7 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_
 ### File của run (`run_files`, migration 0024)
 
 - Bảng `run_files`: thuộc run gốc (`root_run_id`), `run_id` là run tạo file; `origin` (`tool_call`, `sandbox`, `attachment` — bản chép file hội thoại, §26), `origin_source_id` (nguồn cite được đã tạo file: `mcp:<tool_id>:<call_id>` hoặc `sandbox:<call_id>`), tên, mime, kích thước, digest SHA-256, số dòng/cột (CSV có header hoặc JSON mảng object, `harness/runtime/sandbox.describe_table`), nội dung (`content` BYTEA — blob store của platform, không vào context), id bản đã upload lên provider và thời điểm đã xóa bản đó.
-- `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của cây run → `not_allowed` (`persistence/sandbox.PgRunFiles`).
+- `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256; thêm `meta` = `structuredContent` của kết quả nếu là object JSON ≤ `FILE_META_MAX_CHARS` (2000) ký tự, quá thì bỏ kèm ghi chú — Spec 028: mốc dữ liệu, số dòng bị cắt; file vẫn chỉ là phần văn bản). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của cây run → `not_allowed` (`persistence/sandbox.PgRunFiles`).
 - Attachment của hội thoại: có từ Spec 026 (§26); file hội thoại được đưa cho run chép thành `run_files` `origin = attachment` khi agent có sandbox.
 - **File run thấy được** (`PgSandboxStore.visible_files`): file của chính run và của các run con/cháu đã kết thúc (kết quả giao việc đã trả về). Không có file của run cha hay run anh em. Mỗi lượt, từng file còn phải qua `source.read` hiện hành trên `origin_source_id` (requester ∩ agent ∩ task, `PlatformServices.authorize`, có audit; `runner.sandbox_runtime`); file không qua thì không vào container (acceptance 4).
 
@@ -920,7 +920,73 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 - Sandbox giữ bản chép file (`run_files`) theo cây run; xóa file hội thoại không xóa bản chép đó (không còn vào container vì kiểm quyền nguồn mỗi lượt).
 - Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).
 
-## 27. Nhiều worker song song, hàng chờ, hủy request đang chờ, trả lời qua khung soạn (Spec 029, Spec 030)
+## 27. DB mock đội xe và connector fleet-db (Spec 028)
+
+[Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md). Template `green_sm_fleet` kéo dữ liệu mock từ
+PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số,
+đồng bộ Drive) đã bỏ. Core chỉ thêm `meta` cho kết quả `result: file` (§24); còn lại nằm ngoài core (`tools/`, Template).
+
+### DB `fleet_mock` (`tools/fleet_db/`, [README](../../tools/fleet_db/README.md))
+
+- Database riêng trên cluster docker local (không dùng DB platform). Schema của team AI giữ nguyên (`schema/001_schema.sql`,
+  smoke test `002_smoke_test.sql`); platform thêm `010_platform_clock.sql` (đồng hồ) và `011_platform_access.sql` (role
+  `fleet_tool_shared` cho miền dùng chung, chú thích cột của view `api_*` chép từ bảng nguồn, `sim.dataset_info`).
+- `npm run fleet:db:setup` (`load_postgres.py setup`): tạo database, chạy 001 + 010 + 011, sinh SQLite tạm bằng bộ sinh của
+  team AI (`generate_fleet_sqlite.py`, seed 250929), nạp vào PostgreSQL **theo tên cột** (thời gian UTC → `timestamptz`,
+  mảng JSON → `smallint[]`), bảng/cột lệch giữa hai bên → dừng và liệt kê mọi chỗ lệch; tạo user đăng nhập local cho từng
+  role (mật khẩu ngẫu nhiên → `.local/fleet_db/credentials.env`). Chạy lại = xóa và dựng lại (hỏi xác nhận; có kết nối
+  đang mở thì dừng). `fleet:db:verify`: 002 trong transaction (ROLLBACK), số dòng + checksum từng bảng so với
+  `expected_dataset.json`, đăng nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database,
+  user đăng nhập, file credentials. `--slice-from/--slice-to`: chỉ sinh khoảng ngày (test).
+- Đo 30/09/2026 (máy dev): bộ đủ 6.462.886 dòng raw/derived, SQLite tạm 752 MiB, setup 4 phút 28 giây, database 773 MB,
+  verify 10 giây.
+
+### Đồng hồ mô phỏng (`010_platform_clock.sql`, `clock.py`)
+
+`sim.clock_control` (một dòng): `mode` real | frozen | accelerated, `frozen_at`, `anchor_sim`, `anchor_wall`, `speed`,
+`data_end`. `sim.sim_now()` định nghĩa lại (một truy vấn, không gọi lồng — view lọc theo giờ/ca gọi hàm cho từng dòng):
+`sim.sim_clock.frozen_at` của 001 nếu có, không thì real → `now()`, frozen → `frozen_at`, accelerated →
+`anchor_sim + (now() − anchor_wall) × speed`; luôn ≤ `data_end` (0:00 giờ VN sau ngày cuối của calendar, D+92).
+`sim.clock_status()` trả mode, giờ mô phỏng, `clamped`. CLI `npm run fleet:clock -- --real | --freeze "…" | --speed N
+[--from "…"] | --status` (giờ VN; mốc quá `data_end` bị từ chối) đăng nhập bằng user của role `fleet_test`.
+
+### MCP server `fleet-db` (`tools/mcp_fleet_db/server.py`)
+
+- Streamable HTTP stateless, loopback, cổng 8768 (`npm run mcp:fleet-db`), bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`; mục
+  `fleet-db` trong danh mục local (tier R, `timeout_seconds: 60`). `dev:all` chạy server khi có token (`--no-fleet-db` để bỏ).
+- Miền → role: `tinh_trang_xe` → `fleet_tool_a02`, `ha_tang_sac` → `a03`, `nhu_cau_khu_vuc` → `a04`, `kpi` → `a05` (chỉ
+  `api_shared.kpi_snapshot`), `shared` → `fleet_tool_shared` (geo, calendar). URL theo miền: `CAI_FLEET_DB_URL_*` hoặc file
+  credentials. Mỗi lượt gọi một transaction REPEATABLE READ READ ONLY, `statement_timeout` 25 giây.
+- `describe_<miền>(view)` (context): view, chú thích, quy tắc nhả dữ liệu, cột thời gian, bắt buộc khung, số dòng thấy được
+  tới `sim_now`, cột (kiểu + chú thích khi xem một view), `sim_now`, `data_end`, `quality_flag`.
+- `export_<miền>(view, time_from, time_to, filters, columns, limit)`: CSV (timestamp ISO giờ VN) + `structuredContent`
+  (`sim_now`, `clock_mode`, `data_as_of` = mốc mới nhất ≤ `sim_now` trong file, `rows`, `truncated`/`truncated_reason`,
+  `time_filter`, `filters`, `release`, `quality_flag`, `limitations`, `dataset`). Mốc chỉ có ngày ở `time_to` = hết ngày
+  đó; mốc có giờ = tính cả mốc; cột `ngay` so theo ngày. View lớn bắt buộc khung. `filters` = chuỗi JSON so sánh bằng/nằm
+  trong, kiểu lấy từ catalog PostgreSQL. Trần `limit` ≤ 200.000 dòng và byte = `CAI_SANDBOX_MAX_FILE_BYTES` (của server):
+  vượt → cắt + gợi ý thu hẹp. Lỗi → `isError` `{"error": {"code"}}`: `unknown_view`, `time_window_required`,
+  `invalid_time`, `invalid_filters`, `unknown_column`, `permission_denied`, `database_unavailable`, `query_timeout`,
+  `query_failed`.
+- Server khởi động được khi chưa có DB (validate/seed Template chỉ cần `tools/list`); tool trả `database_unavailable`.
+
+### Template, quan sát, test
+
+- Template: [eval/README](../../templates/green_sm_fleet/eval/README.md) (tool/corpus/skill theo agent, phần spec v3 cần team
+  AI sửa, điều cần biết khi quan sát). `npm run fleet:db:observe` (`tools/fleet_db/observe.py`) thay `fleet:observe`.
+- Test: `tests/unit/test_fleet_db_server.py`, `tests/unit/test_green_sm_template.py`, `tests/unit/test_code_sandbox.py`
+  (`meta`), `tests/integration/test_fleet_db.py`, `tests/integration/test_green_sm_flow.py`; fixture phiên
+  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21–29/09/2026, server
+  kết nối bằng user của database test + `options=-c role=<role miền>` (không tạo user đăng nhập trên cluster).
+
+### Giới hạn
+
+- Không có simulator gia hạn sau D+92, không job KPI theo lịch (dữ liệu `derived` tính sẵn), không đẩy sự kiện vào cAI.
+- Routine A05 theo giờ thật; tua nhanh thì kích A05 bằng tay.
+- 001 cấp A02–A04 đọc mọi `api_shared` (gồm `kpi_snapshot`); server chỉ mở `kpi_snapshot` qua miền `kpi`.
+- Sandbox của A01 thấy file export của agent con (quy tắc §24); Spec 028 giữ `code_sandbox` cho A01.
+- Chỉ số tính trong sandbox là phân tích thăm dò (không có tool tất định cho chỉ số chính thức).
+
+## 28. Nhiều worker song song, hàng chờ, hủy request đang chờ, trả lời qua khung soạn (Spec 029, Spec 030)
 
 [Spec 029](../specs/029-parallel-workers-and-queue-status.md) (A: nhiều worker, C: hiện hàng chờ) và phạm vi làm của [Spec 030](../specs/030-optimization-backlog.md) (B1, B3, tốc độ test). Không có migration mới. Quy tắc một request active mỗi hội thoại giữ nguyên.
 

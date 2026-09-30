@@ -2,7 +2,7 @@
 
 - Trạng thái: **Approved (thiết kế)** — 30/09/2026. Project Lead chọn làm A (nhiều worker) + C (hiện hàng chờ) trước; B (không chặn hội thoại khi chờ người) để trong [tài liệu tối ưu](030-optimization-backlog.md).
 - Nhánh: chưa tạo. Làm sau Spec 028 (cùng sửa `tools/dev/start-all.mjs`).
-- Triển khai (phần đã làm): `docs/implementation/platform-core.md` §27.
+- Triển khai (phần đã làm): `docs/implementation/platform-core.md` §28.
 - Quyết định nền: [Spec 025](025-run-activity-timeline.md) (dòng hoạt động), `docs/implementation/basic-conversation-flows.md` (mỗi hội thoại tối đa một request active), lease/claim B3–B5.
 
 ## Vấn đề

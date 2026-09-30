@@ -46,7 +46,7 @@ from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore
-from tests.fleet_support import FLEET_TEMPLATE, fleet_session
+from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session
 from tests.integration.test_template_platform import (
     CONFIG, MANAGER, NO_ROLE, ORCH, ORG, PEOPLE, REVIEWER, seed)
 
@@ -116,9 +116,9 @@ def _seed_green_sm(engine):
 
 @pytest.fixture(scope="module")
 def fleet_mcp(tmp_path_factory):
-    """MCP server fleet thật (bản seed đóng băng) + danh mục connector có mục `fleet`: loader
-    kết nối server để pin manifest khi load Template. Bản thân test telegram không gọi tool."""
-    with fleet_session(tmp_path_factory.mktemp("gsm-telegram")) as server:
+    """MCP server fleet-db thật (không cần DB: chỉ tools/list) + danh mục connector có mục `fleet-db`: loader kết nối
+    server để pin manifest khi load Template (bật sandbox vì Template bind code_sandbox). Test telegram không gọi tool."""
+    with fleet_db_session(tmp_path_factory.mktemp("gsm-telegram")) as server:
         yield server
 
 

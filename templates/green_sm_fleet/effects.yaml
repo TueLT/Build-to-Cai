@@ -4,7 +4,7 @@ effects:
   - effect_type: canh_bao_doi_xe
     recipient_role: quan-ly-doi-xe
     requires_approval: true
-    description: A05 gửi cảnh báo KPI đầu ca (từ evaluate_alert_rules) tới quản lý phụ trách đội xe
+    description: A05 gửi cảnh báo KPI đầu ca (quy tắc cảnh báo đánh giá trong sandbox trên kpi_snapshot) tới quản lý phụ trách đội xe
     payload_schema:
       type: object
       required: [title, summary, kpi_snapshot_ts, muc_do]

@@ -2,7 +2,7 @@
 
 - Trạng thái: **Approved (phạm vi làm)** — 30/09/2026, Project Lead yêu cầu làm ngay. Phạm vi làm: **B1** (hủy request đang chờ), **B3** (tin mới là câu trả lời khi run đang chờ `input` của chính người gửi), **tốc độ test** (`--durations`, `pytest-xdist` một DB mỗi worker). B2, B4 và các mục "Khác" giữ là backlog.
 - Làm sau Spec 029 (cùng sửa khung soạn tin/hội thoại trên web).
-- Triển khai (phần đã làm): `docs/implementation/platform-core.md` §27.
+- Triển khai (phần đã làm): `docs/implementation/platform-core.md` §28.
 
 ## Phạm vi làm (chi tiết)
 
