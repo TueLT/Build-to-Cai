@@ -282,4 +282,42 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/enable')).toHaveLength(1));
     expect(stub.callsTo('/connectors/google-workspace/enable')[0].body).toMatchObject({ tools: ['drive_search'] });
   });
+
+  it('Corpus (Spec 032): trạng thái nạp, lỗi gần nhất kèm gợi ý, Làm mới gọi API rồi tải lại', async () => {
+    let refreshed = false;
+    const corpus = (status: string) => ({ corpus_id: 'gsm-chung', description: 'Tài liệu dùng chung (tổng hợp)',
+      strategy: 'full_context', connector: 'workspace_drive', refreshable: true, status,
+      snapshot_id: status === 'ready' ? 'cs_1' : null, documents: status === 'ready' ? 3 : null,
+      skipped: status === 'ready' ? [{ file_id: 'f-pdf', name: 'Báo cáo.pdf', mime_type: 'application/pdf',
+        reason: 'unsupported_file_type' }] : [],
+      refreshed_at: status === 'ready' ? T0 : null,
+      last_error: status === 'pending' ? { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } : null });
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/corpora')) {
+        return jsonResponse({ template_version: 4, corpora: [corpus(refreshed ? 'ready' : 'pending'),
+          { corpus_id: 'glossary', description: 'Thuật ngữ', strategy: 'full_context', connector: 'fixture_file',
+            refreshable: false, status: 'static', snapshot_id: null, documents: null, skipped: [], refreshed_at: null,
+            last_error: null }] });
+      }
+      if (url.includes('/corpora/gsm-chung/refresh') && init?.method === 'POST') {
+        refreshed = true;
+        return jsonResponse({ corpus_id: 'gsm-chung', ok: true, snapshot_id: 'cs_1', created: true, documents: 3,
+          error_code: null, message: null, hint: null });
+      }
+      return handler(url, init);
+    });
+    render(<ConnectionsView devUser={ADMIN} />);
+    const item = await screen.findByTestId('corpus-gsm-chung');
+    expect(item).toHaveTextContent('Chưa nạp');
+    expect(item).toHaveTextContent('google_not_connected');
+    expect(item).toHaveTextContent('Kết nối Google trước.');
+    const fixed = screen.getByTestId('corpus-glossary');
+    expect(fixed).toHaveTextContent('Cố định trong Template');
+    expect(within(fixed).queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.click(within(item).getByRole('button', { name: 'Làm mới corpus gsm-chung' }));
+    expect(await screen.findByText('Đã làm mới gsm-chung: 3 tài liệu.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Đã nạp'));
+    expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Bỏ qua: Báo cáo.pdf');
+    expect(stub.callsTo('/corpora/gsm-chung/refresh')).toHaveLength(1);
+  });
 });

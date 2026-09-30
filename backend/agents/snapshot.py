@@ -38,11 +38,14 @@ class RuntimeSnapshot(BaseModel):
     template: TemplatePin | None = None
     # Phiên bản graph run pin (Spec 015 §3); khác GRAPH_VERSION hiện hành → `graph_version_retired`.
     graph_version: int | None = None
+    # Spec 032 §1: snapshot nội dung corpus nguồn Drive (corpus_id → snapshot_id) run ghim lúc tạo request; corpus Drive
+    # không có trong map = chưa nạp (pending) lúc tạo request. Làm mới corpus không đổi nội dung của run đã ghim.
+    corpus_snapshots: dict[str, str] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
-        for field in ("skills", "template", "graph_version"):
+        for field in ("skills", "template", "graph_version", "corpus_snapshots"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -72,6 +75,9 @@ class RuntimeSnapshot(BaseModel):
         pin = getattr(registry, "template_pin", None)
         if pin is not None:
             extra["template"] = pin
+        corpus_pins = getattr(registry, "corpus_pins", None)
+        if corpus_pins:
+            extra["corpus_snapshots"] = dict(corpus_pins)
         return cls(**extra, graph_version=GRAPH_VERSION, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
@@ -102,6 +108,11 @@ class SnapshotAgentRegistry:
     @property
     def template_pin(self) -> TemplatePin | None:
         return self._snapshot.template
+
+    @property
+    def corpus_pins(self) -> dict[str, str]:
+        """Snapshot corpus Drive run đã ghim (Spec 032 §1)."""
+        return dict(self._snapshot.corpus_snapshots)
 
     def skills_for_agent(self, agent_id) -> list[tuple[str, str]]:
         """(skill_id, văn bản) theo thứ tự bind của agent, lấy từ snapshot đã pin của run."""

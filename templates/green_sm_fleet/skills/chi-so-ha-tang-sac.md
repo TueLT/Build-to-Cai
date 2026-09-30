@@ -16,7 +16,7 @@ required_tools: [export_ha_tang_sac, code_sandbox]
 - `summary_tram_theo_gio` với khung theo ngày (lọc theo `ngay`), chỉ có giờ đã kết thúc.
 - Phạm vi là khu vực: lọc trạm theo `khu_vuc_id` của `tram_sac`.
 
-**Định nghĩa** (theo corpus quy định trạm sạc; team AI chốt lại nếu khác):
+**Định nghĩa** (theo tài liệu thư mục ha_tang_sac trên Drive; team AI chốt lại nếu khác):
 
 1. Trạng thái cổng tại t = dòng `cong_sac_status_log` gần nhất có `ts` ≤ t; cổng chưa có dòng nào = hoạt động. Cổng
    `loi` không tính vào năng lực.

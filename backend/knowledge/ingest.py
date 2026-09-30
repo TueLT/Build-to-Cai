@@ -146,7 +146,14 @@ def ingest_corpus(
         template = load_template(conn, org_id, config.template_version)
     if config.strategy != "indexed":
         raise IngestError(f"Corpus {corpus_id} dùng chiến lược {config.strategy}; chỉ ingest corpus indexed")
-    documents = load_documents(config.source, template.files, drive_loader=drive_loader)
+    if config.source.get("connector") == "workspace_drive":
+        # Spec 032: nguồn Drive qua kết nối của org → ingest snapshot hiện hành (làm mới corpus để nạp bản mới).
+        from knowledge.drive_corpus import CorpusSnapshotStore, pinned_documents
+
+        corpus = next(item for item in template.corpora if item.corpus_id == corpus_id)
+        documents = pinned_documents(CorpusSnapshotStore(engine), template, corpus, None)
+    else:
+        documents = load_documents(config.source, template.files, drive_loader=drive_loader)
     summary = ingest_documents(engine, org_id=org_id, corpus_id=corpus_id, connector=config.source["connector"],
                                documents=documents, embedder=embedder)
     return summary | {"template_version": config.template_version}

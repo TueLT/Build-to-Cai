@@ -196,6 +196,11 @@ def test_describe_filters_limits_and_truncation(fleet):
     views = {item["view"]: item for item in body["views"]}
     assert len(views) == 9 and views["vehicle_status_log"]["window_required"] is True
     assert views["vehicle_master"]["rows_visible"] == 400 and "hint" in body
+    # Spec 032 §4: từ điển dữ liệu của miền đi theo connector (tools/fleet_db/dictionary), bỏ chú thích HTML đầu file.
+    assert body["dictionary"].startswith("# Từ điển dữ liệu") and "vehicle_status_log" in body["dictionary"]
+    assert "<!--" not in body["dictionary"]
+    kpi = json.loads(call(server, "describe_kpi").content[0].text)
+    assert "kpi_snapshot" in kpi["dictionary"] and "tinh_trang_xe" not in kpi["dictionary"].split("\n")[0]
     detail = json.loads(call(server, "describe_tinh_trang_xe", view="vehicle_live_snapshot").content[0].text)
     columns = {column["name"]: column for column in detail["views"][0]["columns"]}
     assert columns["soc_pct"]["type"] == "numeric(5,1)" and "pin" in columns["soc_pct"]["comment"]

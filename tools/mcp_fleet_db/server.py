@@ -12,7 +12,8 @@ chỉ do prompt hay code server):
 | `shared` (A02–A04) | `fleet_tool_shared` | `api_shared.geo`, `api_shared.calendar` |
 
 - `describe_<miền>(view)`: view của miền — cột, kiểu, ý nghĩa (chú thích cột), cột thời gian, quy tắc nhả dữ liệu, số dòng
-  thấy được tới `sim_now`, `sim_now` hiện tại. Kết quả JSON vào context.
+  thấy được tới `sim_now`, `sim_now` hiện tại, kèm `dictionary` = từ điển dữ liệu của miền (Markdown,
+  `tools/fleet_db/dictionary/<miền>.md`, Spec 032 §4). Kết quả JSON vào context.
 - `export_<miền>(view, time_from, time_to, filters, columns, limit)`: xuất CSV (dùng với binding `result: file`).
   `filters` là chuỗi JSON `{"cot": giá_trị | [giá_trị, …]}` (so sánh bằng / nằm trong, không SQL tự do). View lớn bắt buộc
   khung thời gian. Trần số dòng (`limit`, tối đa `MAX_ROWS`) và byte (`CAI_SANDBOX_MAX_FILE_BYTES`): vượt → cắt,
@@ -59,6 +60,8 @@ from pydantic import Field
 from starlette.responses import JSONResponse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# Từ điển dữ liệu theo miền (Spec 032 §4): `describe_<miền>` trả kèm.
+DICTIONARY_DIR = REPO_ROOT / "tools" / "fleet_db" / "dictionary"
 MCP_PATH = "/mcp"
 DEFAULT_PORT = 8768
 SHARED_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
@@ -477,9 +480,20 @@ def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
     quality, limitations = clock.quality()
     hint = None if view.strip() or len(specs) == 1 else (
         f"Ý nghĩa từng cột: describe_{domain.key}(view=...). Xuất dữ liệu: export_{domain.key}.")
+    dictionary = domain_dictionary(domain.key)
     return {"connector": "fleet-db", "domain": domain.key, **clock.meta(), "quality_flag": quality,
             "limitations": limitations, "dataset": clock.dataset, "views": items,
-            **({"hint": hint} if hint else {})}
+            **({"hint": hint} if hint else {}), **({"dictionary": dictionary} if dictionary else {})}
+
+
+def domain_dictionary(key: str) -> str | None:
+    """Từ điển dữ liệu của miền (Spec 032 §4, `tools/fleet_db/dictionary/<miền>.md`, bỏ chú thích HTML đầu file): view,
+    cột, cột thời gian, thời điểm công bố — đi theo connector, không nằm trong Template."""
+    path = DICTIONARY_DIR / f"{key}.md"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    return re.sub(r"^\s*<!--.*?-->\s*", "", text, count=1, flags=re.DOTALL).strip()
 
 
 @dataclass
@@ -641,7 +655,8 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
         server.tool(name=f"describe_{domain.key}", description=(
             f"{domain.agent}. Danh mục dữ liệu miền {domain.key} trong DB mock đội xe: mỗi view có cột, kiểu, ý nghĩa, "
             f"cột thời gian, quy tắc nhả dữ liệu theo đồng hồ mô phỏng, số dòng thấy được tới sim_now; kèm sim_now hiện "
-            f"tại. View: {views}."), annotations=READ_ONLY)(describe_tool)
+            f"tại và từ điển dữ liệu của miền (dictionary). Gọi trước khi export. View: {views}."),
+            annotations=READ_ONLY)(describe_tool)
         server.tool(name=f"export_{domain.key}", description=(
             f"{domain.agent}. Xuất một view của miền {domain.key} dạng CSV (dùng với result: file để tính trong sandbox; "
             f"timestamp ISO giờ VN). Chỉ dữ liệu đã có tới sim_now. View bắt buộc time_from/time_to: {required}. "

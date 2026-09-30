@@ -566,6 +566,13 @@ export const enableConnector = (id: string, body: Schemas['EnableConnectorComman
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
+// Spec 032 §1: trạng thái nạp corpus (Drive qua kết nối của org) và làm mới; cần connector.manage như trang Kết nối.
+export type CorpusListView = Schemas['CorpusListView'];
+export type CorpusView = Schemas['CorpusView'];
+export type CorpusRefreshReceipt = Schemas['CorpusRefreshReceipt'];
+export const listCorpora = (options: CallOptions) => request<CorpusListView>('/corpora', options);
+export const refreshCorpus = (id: string, options: CallOptions) =>
+  request<CorpusRefreshReceipt>(`/corpora/${encodeURIComponent(id)}/refresh`, { ...options, method: 'POST' });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 

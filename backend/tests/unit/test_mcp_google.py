@@ -46,17 +46,21 @@ def call(tool, args):
 # --- Fake qua MCP ---
 
 
-READ_TOOLS = {"drive_search", "drive_read", "sheets_read", "sheets_export"}
+READ_TOOLS = {"drive_search", "drive_read", "sheets_read", "sheets_export",
+              # Spec 032: liệt kê thư mục, toàn văn cho corpus, bố cục Sheet, xem trước tool ghi.
+              "drive_list_folder", "drive_export_text", "sheets_outline", "sheets_read_rendered", "sheets_preview_write"}
+WRITE_TOOLS = {"sheets_append_values", "sheets_update_values", "drive_create_file",
+               "sheets_insert_rows", "sheets_delete_rows", "sheets_format_range", "sheets_set_note"}
 
 
-def test_four_read_only_tools_and_three_write_tools(google_fake_server):
+def test_read_only_tools_and_write_tools(google_fake_server):
     tools = {tool.name: tool for tool in list_tools(target(), SETTINGS)}
-    assert set(tools) == READ_TOOLS | {"sheets_append_values", "sheets_update_values", "drive_create_file"}
+    assert set(tools) == READ_TOOLS | WRITE_TOOLS
     for name, tool in tools.items():
         annotations = tool_annotations(tool)
-        # Tool ghi (Spec 023): readOnlyHint false; chỉ ghi đè ô khai destructiveHint.
+        # Tool ghi (Spec 023/032): readOnlyHint false; chỉ ghi đè ô và xóa dòng khai destructiveHint.
         assert annotations["readOnlyHint"] is (name in READ_TOOLS)
-        assert annotations["destructiveHint"] is (name == "sheets_update_values")
+        assert annotations["destructiveHint"] is (name in {"sheets_update_values", "sheets_delete_rows"})
         # inputSchema nằm trong tập con cAI nhận được (không default, không lồng).
         assert tool.input_schema["type"] == "object" and "default" not in json.dumps(tool.input_schema)
 

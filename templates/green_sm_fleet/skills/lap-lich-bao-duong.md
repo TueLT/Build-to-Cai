@@ -24,7 +24,7 @@ required_tools: [code_sandbox]
    - thiếu xe theo điểm × ca = max(0, xe cần − (xe có − xe rút đi trong ca đó));
    - quá tải xưởng = số xe xếp vào ngày × xưởng vượt suất;
    - vi phạm ràng buộc cứng: xe quá hạn bảo dưỡng hoặc hết hạn đăng kiểm trong window mà không được xếp.
-   Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ corpus tham số mô phỏng; nêu là giả định.
+   Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ tài liệu thư mục orchestrator (corpus gsm-orchestrator); nêu là giả định.
 4. Vòng điều chỉnh: có thiếu xe dưới tối thiểu, quá tải xưởng hoặc nghẽn sạc → giao lại agent liên quan hỏi ràng buộc
    nào nới được, lập version mới và so sánh lại. Dừng khi có phương án không vi phạm ràng buộc cứng hoặc hết số vòng tối
    đa; hết vòng mà chưa khả thi → trình các phương án tốt nhất hiện có kèm vi phạm.

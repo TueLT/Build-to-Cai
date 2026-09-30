@@ -9,7 +9,9 @@ Seed còn đồng bộ phần runtime suy ra từ Template (Spec 009 §6):
 - principal agent của version mới luôn `active`; agent bị bỏ khỏi version mới bị `disabled`;
 - mỗi trigger trong `triggers.yaml` thành một routine, creator là người giám sát agent đích
   (quyết định 24/09); trigger bị bỏ thì routine bị tắt, không xóa lịch sử occurrence;
-- mỗi corpus trong `corpora.yaml` thành một row `corpora` của đúng version (Spec 009 §7).
+- mỗi corpus trong `corpora.yaml` thành một row `corpora` của đúng version (Spec 009 §7); corpus nguồn Drive
+  (`workspace_drive`, Spec 032) có dòng `corpus_states` (`pending` tới khi nạp được — lệnh seed thử nạp ngay sau khi
+  ghi version, lỗi không làm seed thất bại).
 
 Config editor (Spec 007) sửa agent bằng `append_edited_version`: version mới, member/role giữ
 nguyên như version gốc, profile agent cập nhật theo nội dung mới.
@@ -26,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from agents.snapshot import TemplatePin
 from domain.canonical import content_digest
 from knowledge.corpora import write_corpora
+from knowledge.drive_corpus import CorpusSnapshotStore
 from persistence.outbox import append_event
 from persistence.schema import (
     conversations, member_profiles, principals, role_memberships, routines, template_current, template_versions,
@@ -93,6 +96,8 @@ def _insert_version(conn: Connection, template: Template, *, created_by: str) ->
     )
     # Registry corpus theo version (Spec 009 §7): ingest đọc cấu hình từ đây.
     write_corpora(conn, template, version)
+    # Corpus nguồn Drive (Spec 032 §1): có trạng thái `pending` tới khi nạp được (seed không cần Google kết nối sẵn).
+    CorpusSnapshotStore.ensure_states(conn, template)
     return version, digest
 
 

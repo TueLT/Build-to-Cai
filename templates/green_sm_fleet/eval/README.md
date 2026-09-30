@@ -31,11 +31,16 @@ Không có code riêng của kịch bản trong core: connector `mcp` + `result:
 
 | Agent | Tool | Corpus | Skill |
 | --- | --- | --- | --- |
-| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export) | định nghĩa trạng thái xe, KPI; tham số giả định so sánh phương án | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
-| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `describe_/export_shared`, `code_sandbox` | định nghĩa; pháp lý; quy định khai thác; từ điển miền xe; từ điển dùng chung | `chi-so-tinh-trang-xe` |
-| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `describe_/export_shared`, `code_sandbox` | định nghĩa; quy định trạm; từ điển miền sạc; từ điển dùng chung | `chi-so-ha-tang-sac` |
-| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `describe_/export_shared`, `code_sandbox` | định nghĩa; từ điển miền nhu cầu; từ điển dùng chung | `chi-so-nhu-cau` |
-| A05 NOTI_BOT | `export_kpi`, `code_sandbox` | từ điển KPI | `danh-gia-canh-bao` |
+| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export); Drive `*_a01` (thư mục orchestrator + 00_chung) | `gsm-orchestrator`, `gsm-chung` | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
+| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `describe_/export_shared`, `code_sandbox`; Drive `*_a02` (tinh_trang_xe + 00_chung) | `gsm-tinh-trang-xe`, `gsm-chung` | `chi-so-tinh-trang-xe` |
+| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `describe_/export_shared`, `code_sandbox`; Drive `*_a03` (ha_tang_sac + 00_chung) | `gsm-ha-tang-sac`, `gsm-chung` | `chi-so-ha-tang-sac` |
+| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `describe_/export_shared`, `code_sandbox`; Drive `*_a04` (nhu_cau_khu_vuc + 00_chung) | `gsm-nhu-cau-khu-vuc`, `gsm-chung` | `chi-so-nhu-cau` |
+| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`; Drive `*_a05` (noti_bot, chỉ đọc) | `gsm-noti-bot` | `danh-gia-canh-bao` |
+
+Spec 032: corpus là thư mục miền trên Google Drive (nguồn `workspace_drive`, nạp thành snapshot); từ điển dữ liệu theo miền
+trả kèm `describe_<miền>` của fleet-db (`tools/fleet_db/dictionary/`). Tool Drive: `drive_search_`, `drive_list_folder_`,
+`drive_read_`, `sheets_outline_`, `sheets_read_rendered_` + hậu tố agent, giới hạn thư mục bằng `allowed_folders`. A01–A04
+sửa Sheet trong thư mục của mình qua effect `sheet_*_<agent>` (con người duyệt, thẻ duyệt có diff). Thiết lập: mục "Google Drive" bên dưới.
 
 - `export_*` bind với `result: file`: CSV đầy đủ thành file của run, model chỉ thấy tóm tắt (file_id, tên, cột, số
   dòng) + `meta` (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc, `quality_flag`).
@@ -110,6 +115,39 @@ configs/environments/local/people.yaml --force-new-version` (export trước n�
 Gợi ý câu hỏi quan sát (câu hỏi của quản lý, không kèm đáp án): sau cảnh báo đầu ca sáng, hỏi vì sao tỷ lệ sẵn sàng ở
 một khu vực/điểm thấp; hỏi vì sao tỷ lệ đáp ứng ở một điểm thấp trong ca đêm; yêu cầu lập lịch bảo dưỡng/đăng kiểm cho
 xe đến hạn trong hai tuần tới để không ảnh hưởng dịp sự kiện.
+
+## Google Drive (Spec 032)
+
+Template chỉ chứa cấu hình; tài liệu nghiệp vụ (định nghĩa, quy tắc, tham số) và Sheet cấu hình/làm việc nằm trên Drive,
+nội dung do team AI viết. Tất cả đi qua **kết nối Google của org** (trang Kết nối, Spec 018), không dùng refresh token
+ingestion riêng.
+
+1. **Cấu trúc thư mục.** Dưới thư mục GSM của org (mock hiện tại: `My Drive › cAI › Mock Data Template v1.1 › GSM/`) tạo
+   sáu thư mục con: `00_chung`, `tinh_trang_xe`, `ha_tang_sac`, `nhu_cau_khu_vuc`, `noti_bot`, `orchestrator`. Mỗi thư mục
+   chứa Google Docs / Google Sheets / file text (`.md`, `.txt`, `.csv`) của miền đó; PDF, ảnh, Office nhị phân bị bỏ qua
+   khi nạp corpus (màn Kết nối liệt kê file bị bỏ qua). Corpus không đọc thư mục con của thư mục miền.
+2. **Chia sẻ.** Chia sẻ thư mục GSM (hoặc từng thư mục miền) cho tài khoản Google mà org dùng để kết nối (khuyến nghị tài
+   khoản riêng cho agent) với quyền **Editor** nếu cần ghi Sheet, **Viewer** nếu chỉ đọc. Tài khoản đó thấy gì thì
+   connector thấy nấy; giới hạn theo agent do `allowed_folders` của từng binding.
+3. **Biến môi trường** (`.env` của API/worker; xem `.env.example`): `GSM_DRIVE_FOLDER_00_CHUNG`,
+   `GSM_DRIVE_FOLDER_TINH_TRANG_XE`, `GSM_DRIVE_FOLDER_HA_TANG_SAC`, `GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC`,
+   `GSM_DRIVE_FOLDER_NOTI_BOT`, `GSM_DRIVE_FOLDER_ORCHESTRATOR` = id thư mục (phần cuối URL
+   `drive.google.com/drive/folders/<id>`). Biến rỗng → corpus `pending`, tool Google của agent đó bị từ chối.
+4. **Server Google** (`npm run mcp:google`, OAuth của org; hướng dẫn `docs/guides/google-drive-mcp-setup.md`) phải chạy
+   khi validate/seed (discover manifest) và khi agent chạy.
+5. **Seed** như mục 5 (`template:seed`). Seed thử nạp corpus ngay; org chưa kết nối Google thì corpus `pending`, seed vẫn
+   thành công.
+6. **Kết nối Google**: đăng nhập bằng tài khoản quản trị org (`Quản trị org` của people file) → trang **Kết nối** → mục
+   Google Drive và Sheets → **Kết nối** → đăng nhập, cho phép (kể cả quyền ghi Sheets nếu cần ghi).
+7. **Làm mới corpus**: trang Kết nối → khối **Corpus** → **Làm mới** từng corpus (hoặc `POST /api/v1/corpora/<id>/refresh`).
+   Mỗi lần làm mới lưu một snapshot; run mới dùng snapshot mới, run đang chạy giữ bản đã ghim. Sửa file trên Drive xong
+   thì làm mới lại.
+
+Agent ↔ thư mục: A01 → orchestrator + 00_chung; A02 → tinh_trang_xe + 00_chung; A03 → ha_tang_sac + 00_chung; A04 →
+nhu_cau_khu_vuc + 00_chung; A05 → noti_bot (chỉ đọc). Sheet làm cho người đọc: agent gọi `sheets_outline_*` (khối bảng,
+header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi `sheets_read_rendered_*`. Sửa Sheet (A01–A04) chỉ qua effect
+`sheet_*_<agent>` — người duyệt thấy diff trước → sau theo ô; ô công thức không bị ghi đè/xóa trừ khi đối số khai
+`allow_formula_overwrite: true`; kết quả ghi kèm dữ liệu hoàn tác.
 
 ## 6. Khoảng trống platform đã gặp (không sửa core; đi vòng trong Template)
 

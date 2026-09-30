@@ -356,9 +356,32 @@ def unavailable_embedder():
     raise ConfigurationError("model scripted (E2E) không có embedding cho corpus indexed")
 
 
-def template_sources(engine, template, guard, embedder) -> TemplateSources:
+def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, str] | None = None) -> TemplateSources:
+    """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1)."""
     return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
-                           drive_loader=drive_loader_from_env())
+                           drive_loader=drive_loader_from_env(), corpus_pins=dict(corpus_pins or {}))
+
+
+def tool_effect_previewer(engine, guard):
+    """Bản xem trước (dry-run) của effect `kind: tool` lúc ghi proposal (Spec 032 §3): theo Template version run đã pin,
+    qua `McpToolGateway.preview_write_tool` (tool chỉ đọc do mục danh mục khai `preview_tool`). Lỗi không chặn đề xuất."""
+    from template.effects import pinned_effect
+
+    def preview(run, proposal: dict[str, Any]) -> dict[str, Any] | None:
+        with engine.connect() as conn:
+            pinned = pinned_effect(conn, run.run_id, proposal.get("action", ""))
+        if pinned is None or pinned[1].kind != "tool" or pinned[1].tool is None:
+            return None
+        template, effect = pinned
+        args = dict((proposal.get("payload") or {}).get("fields") or {})
+        try:
+            return tool_gateway(engine, template, guard).preview_write_tool(
+                effect.tool, args, run_id=run.run_id, agent_id=run.agent_id, scope_ref=run.scope_ref)
+        except Exception:  # noqa: BLE001 — xem trước là phụ; thiếu thì thẻ duyệt báo không có bản xem trước
+            logger.exception("không lấy được bản xem trước của effect tool")
+            return {"status": "unavailable", "code": "preview_failed"}
+
+    return preview
 
 
 def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
@@ -464,6 +487,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
     sandbox = sandbox_runtime(engine, guard, client, sandbox_config, run_files)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
+    previewer = tool_effect_previewer(engine, guard)
     human_tasks = PgHumanAssignmentPort(services)
     steps = settings.max_model_steps
     recursion_limit = recursion_limit_for(steps)
@@ -516,7 +540,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
-        sources = template_sources(engine, template, guard, embedder)
+        sources = template_sources(engine, template, guard, embedder, corpus_pins=snapshot.corpus_snapshots)
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
         model = ToolContextModel(model, tools.tool_options)
@@ -557,7 +581,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         return {agent_id: Coordinator(
             coordinator_agent_id=agent_id, graphs=graphs, delegates=delegates, runs=run_store,
             assignments=PgAssignmentStore(engine),
-            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
+            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer),
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,

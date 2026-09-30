@@ -4,6 +4,8 @@ Từ root: `npm run template:seed -- <dir> --org <org_id> [--people <file>] [--f
 `npm run template:validate -- <dir>` (không ghi DB) và `npm run template:export -- --org <org_id> <dir>`
 (cần CAI_DATABASE_URL trong .env). Seed và validate discover manifest tool MCP (Spec 012 §3) nên MCP
 server của binding `mcp` phải truy cập được.
+Seed xong thì thử nạp corpus nguồn Drive (`workspace_drive`, Spec 032) qua MCP server Google; chưa đọc được thì corpus
+`pending` (seed vẫn thành công), làm mới sau ở trang Kết nối.
 `npm run template:seed-samples` seed `_sample` + `_sample_b` với people file local, bỏ qua org đã
 có Template (`--skip-existing`: DB là nguồn sự thật, không ghi đè bản đã sửa qua editor).
 Trực tiếp: `uv run --directory backend python -m template.cli seed ...`.
@@ -48,6 +50,9 @@ def _seed(args) -> int:
         result = TemplateStore(engine).seed(
             template, profiles, created_by=args.actor, force_new_version=args.force_new_version
         )
+        print(f"Đã seed {result.template_id} vào org {result.org_id}: version {result.version}, "
+              f"{result.members} member, digest {result.digest}")
+        _load_drive_corpora(engine, template, actor=args.actor)
     except TemplateAlreadySeeded as exc:
         if not args.skip_existing:
             raise
@@ -55,9 +60,21 @@ def _seed(args) -> int:
         return 0
     finally:
         engine.dispose()
-    print(f"Đã seed {result.template_id} vào org {result.org_id}: version {result.version}, "
-          f"{result.members} member, digest {result.digest}")
     return 0
+
+
+def _load_drive_corpora(engine, template, *, actor: str) -> None:
+    """Spec 032 §1: thử nạp corpus nguồn Drive ngay sau seed; lỗi (org chưa kết nối Google, thiếu biến thư mục…) không
+    làm seed thất bại — corpus ở trạng thái `pending`, admin kết nối Google rồi làm mới ở trang Kết nối."""
+    from knowledge.drive_corpus import HINTS, refresh_all
+    from task_services.corpora import embedder_from_env
+
+    for summary in refresh_all(engine, template, actor=actor, embedder=embedder_from_env()):
+        if summary["ok"]:
+            print(f"  corpus {summary['corpus_id']}: đã nạp {summary['documents']} tài liệu ({summary['snapshot_id']})")
+        else:
+            hint = HINTS.get(summary.get("error_code") or "", "")
+            print(f"  corpus {summary['corpus_id']}: pending ({summary.get('error_code')}) {hint}".rstrip())
 
 
 def _validate(args) -> int:
