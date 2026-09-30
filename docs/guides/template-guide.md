@@ -66,9 +66,14 @@ templates/<ten-use-case>/
   effects.yaml        tùy chọn — việc có tác động thật tới người
   triggers.yaml       tùy chọn — routine theo lịch
   skills/<id>.md      tùy chọn — quy trình mẫu cho agent
-  fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu)
+  fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu) cho Template mẫu/test
   eval/               tùy chọn — bộ câu hỏi đánh giá cho team AI
 ```
+
+**Template chỉ chứa cấu hình; nội dung ở nguồn (Drive, connector)** (Spec 032). Template của một org thật khai agent,
+role, tool, effect, trigger, skill và *khai báo* nguồn corpus; tài liệu nghiệp vụ và Sheet làm việc nằm trên Google Drive
+của org (corpus `workspace_drive`, tool Google có `allowed_folders`), dữ liệu nằm sau connector (ví dụ `fleet-db`, kèm từ
+điển dữ liệu). `fixtures/` chỉ dành cho Template mẫu/test với dữ liệu tổng hợp. Ví dụ: `templates/green_sm_fleet`.
 
 ID (role, agent, corpus, tool…) viết thường, dùng chữ, số và dấu `-`, ví dụ `ops-manager`.
 
@@ -217,6 +222,16 @@ Cần khi agent có corpus `indexed` (§4.5).
 
 Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở trang Tác tử. Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chỉ bật tool đọc; tool server khai `readOnlyHint: false` hiện "tool ghi" và không chọn được (khai theo mục d).
 
+**Giới hạn thư mục cho tool Google (Spec 032):** binding tool của `google-workspace` khai `allowed_folders` (danh sách id
+thư mục hoặc `env:TEN_BIEN`) thì tool chỉ tìm/đọc/ghi file nằm trong cây thư mục đó (thư mục con được, thư mục anh em
+không); vi phạm → lỗi `folder_not_allowed`. Platform gửi danh sách này trong header, model không sửa được; biến `env:`
+chưa đặt → tool từ chối gọi. Không khai = tài khoản Google thấy gì tool thấy nấy. Sheet "làm cho người đọc": bind
+`sheets_outline` (khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) và `sheets_read_rendered` (bảng HTML
+giữ bố cục). Ghi Sheet có cấu trúc (`sheets_insert_rows`, `sheets_delete_rows`, `sheets_format_range`, `sheets_set_note`,
+`sheets_update_values`, `sheets_append_values`) khai theo mục d; thẻ duyệt hiện diff trước → sau; ô công thức không bị
+ghi đè/xóa trừ khi đối số khai `allow_formula_overwrite: true`. Mỗi agent một bộ binding (tool_id có hậu tố) khi thư mục
+khác nhau — ví dụ `templates/green_sm_fleet/tools.yaml`.
+
 **Quyền dùng tool:** tool gắn với agent. Ai có `agent.execute` trên agent thì dùng được mọi tool của agent đó (kể cả qua delegate). Vì vậy hãy thiết kế **agent theo đối tượng người dùng**: dữ liệu chỉ một nhóm được xem thì để ở agent chỉ nhóm đó được chạy.
 
 **d) Tool ghi qua MCP (Spec 022):** `risk_tier: W` (ghi có thể hoàn tác) hoặc `X` (ghi không hoàn tác / tác động lớn).
@@ -294,13 +309,35 @@ corpora:
   - corpus_id: stock-policy
     description: Quy định kho; dùng cho câu hỏi "được phép/phải làm gì" khi tồn kho bất thường
     source:
-      connector: fixture_file              # hoặc google_drive (params: folder_ref: env:TEN_BIEN)
+      connector: fixture_file              # hoặc workspace_drive (Drive qua kết nối Google của org, xem dưới)
       params: {path: fixtures/stock-policy.md}
     strategy: full_context                 # hoặc indexed
     max_tokens: 4000
     readers: [ops-manager, reviewer]       # role được đọc corpus này
     requires_approval: false               # true = truy xuất phải được requester duyệt
 ```
+
+**Corpus từ Google Drive qua kết nối của org (`workspace_drive`, Spec 032) — cách nên dùng:**
+
+```yaml
+  - corpus_id: quy-dinh-kho
+    description: Quy định kho (thư mục Drive của phòng kho)
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:KHO_DRIVE_FOLDER"}  # hoặc file_ids: [...]
+    strategy: full_context
+    max_tokens: 8000
+    readers: [ops-manager]
+```
+
+- Đọc mọi Google Docs / Google Sheets (thành bảng Markdown) / file text trực tiếp trong thư mục (`recursive: true` để
+  gồm thư mục con); PDF, ảnh, Office nhị phân bị bỏ qua (màn Kết nối liệt kê). Đọc bằng tài khoản Google admin org đã
+  kết nối ở trang Kết nối — không dùng refresh token riêng.
+- Nội dung nạp lúc seed và khi **Làm mới** (trang Kết nối → Corpus, hoặc `POST /api/v1/corpora/{corpus_id}/refresh`)
+  thành snapshot; run ghim snapshot lúc tạo request (run cũ giữ bản cũ). Org chưa kết nối Google / biến thư mục chưa
+  đặt → corpus `pending`: seed vẫn thành công, agent chạy được và context ghi rõ corpus chưa nạp.
+- Connector `google_drive` (params `folder_ref`, refresh token ingestion `CAI_GOOGLE_INGESTION_*`, ADR 008) là **cách
+  cũ**, giữ để không phá Template đang dùng.
 
 **Chọn `strategy`:**
 
@@ -520,7 +557,7 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | `risk_tier`: connector không cho ghi / tool tier W cần `directory:` | Dùng mục danh mục có `allow_write: true` (hỏi người vận hành) hoặc hạ về tool đọc |
 | tool là tool ghi, không gọi trực tiếp được | Bỏ khỏi `tools` của agent; khai effect `kind: tool` và gắn effect đó cho agent |
 | effect `kind: tool` trỏ tool không phải tool ghi / không tồn tại | Trỏ tới tool W/X có trong `tools.yaml` |
-| connector không có trong thư viện / sai tham số | Chỉ dùng `fixture_file`, `google_drive`, `google_sheets`, `mcp` với đúng params |
+| connector không có trong thư viện / sai tham số | Chỉ dùng `fixture_file`, `workspace_drive`, `google_drive` (cũ), `google_sheets`, `mcp` với đúng params |
 | `code_sandbox` cần sandbox được bật ở deployment | Nhờ người vận hành đặt `CAI_SANDBOX_BACKEND=openai_code_interpreter`, hoặc bỏ `code_sandbox` khỏi agent |
 | `code_sandbox` chỉ bind được cho agent dùng model provider openai | Đổi `model_ref` sang model OpenAI hoặc bỏ `code_sandbox` |
 | `result: file` chỉ dùng cho tool connector mcp đọc | Bỏ `result: file` khỏi tool built-in/tool ghi |

@@ -18,6 +18,7 @@ import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
 import { inputClass } from './AgentFormParts';
 import { ConnectorTile } from './TemplateCatalog';
+import { CorporaSection } from './CorporaSection';
 
 /**
  * Mục "Kết nối" trong Cài đặt (`/settings/connectors`; Spec 016 §5, Spec 018 §5): danh mục connector MCP do deployment
@@ -182,6 +183,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
         <ConnectorDetailDialog item={detailItem} onClose={() => setDetail(null)} onConnect={() => connect(detailItem)}
           onReconnect={() => reconnect(detailItem)} onDisconnect={() => disconnect(detailItem)} />
       )}
+      <CorporaSection devUser={devUser} />
       {linking && (
         <AccountLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigateExternal} />
       )}

@@ -1,5 +1,8 @@
 # Việc có tác động tới người (spec v3 §3.2: effect → role thay cho send_alert/resolve_recipients). Mọi effect cần con
 # người duyệt trước (platform). Cảnh báo không cần duyệt là spec sau.
+# Effect `kind: tool` (Spec 022/032): ghi Sheet cấu hình/làm việc trên Drive của miền agent (tool trong tools.yaml, giới
+# hạn thư mục theo binding). Đối số tool = input_schema của tool; thẻ duyệt hiện diff trước → sau do server xem trước;
+# ô công thức không bị ghi đè/xóa trừ khi đối số khai allow_formula_overwrite: true.
 effects:
   - effect_type: canh_bao_doi_xe
     recipient_role: quan-ly-doi-xe
@@ -36,3 +39,131 @@ effects:
         expected_impacts: {type: string, maxLength: 2000}
         assumptions: {type: string, maxLength: 2000}
         risks: {type: string, maxLength: 2000}
+
+  # A01: Sheet trong orchestrator + 00_chung
+  - effect_type: sheet_ghi_de_o_a01
+    kind: tool
+    tool: sheets_update_values_a01
+    requires_approval: true
+    description: A01 ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục orchestrator + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_them_dong_cuoi_a01
+    kind: tool
+    tool: sheets_append_values_a01
+    requires_approval: true
+    description: A01 thêm dòng vào cuối bảng trên Sheet trong thư mục orchestrator + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_chen_dong_a01
+    kind: tool
+    tool: sheets_insert_rows_a01
+    requires_approval: true
+    description: A01 chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục orchestrator + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_xoa_dong_a01
+    kind: tool
+    tool: sheets_delete_rows_a01
+    requires_approval: true
+    description: A01 xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục orchestrator + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_dinh_dang_a01
+    kind: tool
+    tool: sheets_format_range_a01
+    requires_approval: true
+    description: A01 đổi màu nền / đậm / định dạng số trên Sheet trong thư mục orchestrator + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_ghi_chu_a01
+    kind: tool
+    tool: sheets_set_note_a01
+    requires_approval: true
+    description: A01 đặt/xóa ghi chú ô trên Sheet trong thư mục orchestrator + 00_chung (diff trước/sau trên thẻ duyệt)
+
+  # A02: Sheet trong tinh_trang_xe + 00_chung
+  - effect_type: sheet_ghi_de_o_a02
+    kind: tool
+    tool: sheets_update_values_a02
+    requires_approval: true
+    description: A02 ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục tinh_trang_xe + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_them_dong_cuoi_a02
+    kind: tool
+    tool: sheets_append_values_a02
+    requires_approval: true
+    description: A02 thêm dòng vào cuối bảng trên Sheet trong thư mục tinh_trang_xe + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_chen_dong_a02
+    kind: tool
+    tool: sheets_insert_rows_a02
+    requires_approval: true
+    description: A02 chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục tinh_trang_xe + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_xoa_dong_a02
+    kind: tool
+    tool: sheets_delete_rows_a02
+    requires_approval: true
+    description: A02 xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục tinh_trang_xe + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_dinh_dang_a02
+    kind: tool
+    tool: sheets_format_range_a02
+    requires_approval: true
+    description: A02 đổi màu nền / đậm / định dạng số trên Sheet trong thư mục tinh_trang_xe + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_ghi_chu_a02
+    kind: tool
+    tool: sheets_set_note_a02
+    requires_approval: true
+    description: A02 đặt/xóa ghi chú ô trên Sheet trong thư mục tinh_trang_xe + 00_chung (diff trước/sau trên thẻ duyệt)
+
+  # A03: Sheet trong ha_tang_sac + 00_chung
+  - effect_type: sheet_ghi_de_o_a03
+    kind: tool
+    tool: sheets_update_values_a03
+    requires_approval: true
+    description: A03 ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục ha_tang_sac + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_them_dong_cuoi_a03
+    kind: tool
+    tool: sheets_append_values_a03
+    requires_approval: true
+    description: A03 thêm dòng vào cuối bảng trên Sheet trong thư mục ha_tang_sac + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_chen_dong_a03
+    kind: tool
+    tool: sheets_insert_rows_a03
+    requires_approval: true
+    description: A03 chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục ha_tang_sac + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_xoa_dong_a03
+    kind: tool
+    tool: sheets_delete_rows_a03
+    requires_approval: true
+    description: A03 xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục ha_tang_sac + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_dinh_dang_a03
+    kind: tool
+    tool: sheets_format_range_a03
+    requires_approval: true
+    description: A03 đổi màu nền / đậm / định dạng số trên Sheet trong thư mục ha_tang_sac + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_ghi_chu_a03
+    kind: tool
+    tool: sheets_set_note_a03
+    requires_approval: true
+    description: A03 đặt/xóa ghi chú ô trên Sheet trong thư mục ha_tang_sac + 00_chung (diff trước/sau trên thẻ duyệt)
+
+  # A04: Sheet trong nhu_cau_khu_vuc + 00_chung
+  - effect_type: sheet_ghi_de_o_a04
+    kind: tool
+    tool: sheets_update_values_a04
+    requires_approval: true
+    description: A04 ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục nhu_cau_khu_vuc + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_them_dong_cuoi_a04
+    kind: tool
+    tool: sheets_append_values_a04
+    requires_approval: true
+    description: A04 thêm dòng vào cuối bảng trên Sheet trong thư mục nhu_cau_khu_vuc + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_chen_dong_a04
+    kind: tool
+    tool: sheets_insert_rows_a04
+    requires_approval: true
+    description: A04 chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục nhu_cau_khu_vuc + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_xoa_dong_a04
+    kind: tool
+    tool: sheets_delete_rows_a04
+    requires_approval: true
+    description: A04 xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục nhu_cau_khu_vuc + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_dinh_dang_a04
+    kind: tool
+    tool: sheets_format_range_a04
+    requires_approval: true
+    description: A04 đổi màu nền / đậm / định dạng số trên Sheet trong thư mục nhu_cau_khu_vuc + 00_chung (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_ghi_chu_a04
+    kind: tool
+    tool: sheets_set_note_a04
+    requires_approval: true
+    description: A04 đặt/xóa ghi chú ô trên Sheet trong thư mục nhu_cau_khu_vuc + 00_chung (diff trước/sau trên thẻ duyệt)

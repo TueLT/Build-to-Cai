@@ -1,4 +1,4 @@
-"""Thiết lập model của org (Spec 032): trần token, model áp cho mọi agent, budget lượt model, tóm tắt suy nghĩ.
+"""Thiết lập model của org (Spec 033): trần token, model áp cho mọi agent, budget lượt model, tóm tắt suy nghĩ.
 
 Thiết lập ảnh hưởng mọi agent của org nên đọc/lưu cần `agent.configure` trên **mọi** agent của Template hiện hành
 (người giám sát các agent đó); thiếu một agent là 403. Như config editor, chỉ chạy ở `local`/`test`/`demo`.

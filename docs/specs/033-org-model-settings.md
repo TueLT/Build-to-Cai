@@ -1,4 +1,4 @@
-# SPEC 032 — Thiết lập model của org (trang Cài đặt)
+# SPEC 033 — Thiết lập model của org (trang Cài đặt)
 
 - Trạng thái: **Draft** — chờ Project Lead duyệt. Người dùng chọn: thiết lập theo org; quyền `agent.configure`; trần token không vượt giá trị env.
 - Quyết định nền: ADR 007 (config T08 từ environment), [run-config-pinning](../implementation/run-config-pinning.md) (run pin snapshot), [agent-config-editor](../implementation/agent-config-editor.md) (config editor chỉ ở `local`/`test`/`demo`).
@@ -21,7 +21,7 @@
 
 ## 1. Lưu trữ
 
-- Bảng `org_model_settings` (migration 0028), append-only: mỗi lần lưu là một revision (`revision` lớn nhất là hiện hành), gồm `max_output_tokens`, `model_ref`, `max_model_steps`, `tree_max_model_steps`, `reasoning_summary`, `actor_id`, `idempotency_key`, `request_digest`.
+- Bảng `org_model_settings` (migration 0029), append-only: mỗi lần lưu là một revision (`revision` lớn nhất là hiện hành), gồm `max_output_tokens`, `model_ref`, `max_model_steps`, `tree_max_model_steps`, `reasoning_summary`, `actor_id`, `idempotency_key`, `request_digest`.
 - `max_output_tokens` null = dùng `CAI_MODEL_MAX_OUTPUT_TOKENS`. Giá trị đặt phải trong 1..`CAI_MODEL_MAX_OUTPUT_TOKENS`, vì env là trần của platform. Nếu sau đó env bị giảm, worker vẫn lấy min(giá trị org, env).
 - `model_ref` null = model riêng của từng agent. Giá trị đặt phải có trong catalog `models.json`. Nếu sau đó model bị bỏ khỏi catalog, worker bỏ qua ghi đè (log cảnh báo) thay vì làm hỏng request.
 - `max_model_steps` / `tree_max_model_steps` null = `CAI_RUN_MAX_MODEL_STEPS` / `CAI_RUN_TREE_MAX_MODEL_STEPS`. Giá trị đặt không được vượt env. Budget cây hiệu lực không được nhỏ hơn budget một run hiệu lực (Spec 015 §2); lúc chạy, budget một run bị hạ theo budget cây nếu env đổi sau khi lưu.
@@ -42,7 +42,7 @@ Khi tạo run mới (`coordinator_for_agent`), worker đọc revision hiện hà
 
 - `max_output_tokens` = min(giá trị org hoặc env, env);
 - `model_ref` của mọi agent = model org chọn, `models` chỉ gồm binding của model đó;
-- `max_model_steps`, `tree_max_model_steps`, `reasoning_summary`: field tùy chọn mới của snapshot, **chỉ ghi khi khác env**. Nhờ vậy snapshot (và digest) của org không ghi đè giữ nguyên như trước Spec 032; snapshot thiếu field thì worker dùng env như cũ.
+- `max_model_steps`, `tree_max_model_steps`, `reasoning_summary`: field tùy chọn mới của snapshot, **chỉ ghi khi khác env**. Nhờ vậy snapshot (và digest) của org không ghi đè giữ nguyên như trước Spec 033; snapshot thiếu field thì worker dùng env như cũ.
 
 Run con dùng snapshot của run cha nên cả cây cùng budget. Run đang chạy và resume đọc snapshot đã pin nên không đổi.
 

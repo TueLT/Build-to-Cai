@@ -30,7 +30,7 @@ from integrations.google_drive import drive_loader_from_env
 from integrations.source_registry import TemplateSources, UnknownSource
 from knowledge.documents import SourceUnavailable
 from persistence.effect import effect_payload_of
-from persistence.run_configs import MissingRunConfiguration
+from persistence.run_configs import MissingRunConfiguration, load_snapshot
 from persistence.schema import assignments, effects, proposals, receipts, runs
 from task_services.platform import Conflict, NotFound
 from template.effects import pinned_template, template_version
@@ -68,15 +68,17 @@ def resolve_payload_sources(payload: EffectPayload, refs: list[SourceRef]) -> li
     return resolved
 
 
-def default_sources(template: Template) -> TemplateSources:
-    # Viewer chỉ đọc nguồn theo binding; không cần engine/embedder (không truy xuất indexed).
-    return TemplateSources(template, drive_loader=drive_loader_from_env())
+def default_sources(template: Template, *, engine=None, corpus_pins: dict[str, str] | None = None) -> TemplateSources:
+    # Viewer chỉ đọc nguồn theo binding; không cần embedder (không truy xuất indexed). Engine để đọc snapshot corpus
+    # Drive (Spec 032); `corpus_pins` = snapshot run đã ghim (lineage), None = snapshot theo hash/hiện hành.
+    return TemplateSources(template, engine=engine, drive_loader=drive_loader_from_env(), corpus_pins=corpus_pins)
 
 
 class EvidenceServices:
-    def __init__(self, services, *, sources_for: Callable[[Template], TemplateSources] = default_sources):
+    def __init__(self, services, *, sources_for: Callable[..., TemplateSources] | None = None):
         self.services = services
-        self.sources_for = sources_for
+        self.sources_for = sources_for or (lambda template, **kwargs: default_sources(
+            template, engine=services.engine, **kwargs))
 
     def task_detail(self, caller: str, task_id: str) -> dict[str, Any]:
         task = self.services.get_task(caller, task_id=task_id)
@@ -129,7 +131,8 @@ class EvidenceServices:
             if template is not None:
                 agent_id = conn.execute(select(runs.c.agent_id).where(
                     runs.c.org_id == context.org_id, runs.c.run_id == binding['run_id'])).scalar_one()
-                source_refs.extend(self.sources_for(template).context_refs(agent_id))
+                pins = load_snapshot(conn, binding['run_id']).corpus_snapshots
+                source_refs.extend(self.sources_for(template, corpus_pins=pins).context_refs(agent_id))
             resolved = resolve_payload_sources(payload, source_refs)
         return {'task': task, 'canonical_payload': payload.model_dump(mode='json'), 'source_refs': resolved,
                 'proposal_id': binding['proposal_id'], 'proposal_revision': binding['revision']}

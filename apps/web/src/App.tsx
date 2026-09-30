@@ -233,7 +233,7 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
-  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 032, agent.configure trên mọi
+  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 033, agent.configure trên mọi
   // agent: GET /settings/model) và Kết nối (Spec 016 §5, connector.manage: GET /connectors).
   const canManageConnections = useConnectionsAccess(devUser);
   const canEditModelSettings = useModelSettingsAccess(devUser);

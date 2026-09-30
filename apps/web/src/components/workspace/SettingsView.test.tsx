@@ -6,7 +6,7 @@ import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
-/** Dữ liệu tổng hợp theo contract `/api/v1/settings/model` (Spec 032); không phải dữ liệu thật. */
+/** Dữ liệu tổng hợp theo contract `/api/v1/settings/model` (Spec 033); không phải dữ liệu thật. */
 const MANAGER = 'user-sample-manager';
 const T0 = '2026-09-30T08:00:00Z';
 
@@ -41,7 +41,7 @@ function settingsHandler(view: typeof VIEW, onPut?: (body: Record<string, unknow
   };
 }
 
-describe('SettingsView (Spec 032)', () => {
+describe('SettingsView (Spec 033)', () => {
   it('lưu token, model, budget và tóm tắt suy nghĩ kèm expected_version', async () => {
     let current = VIEW;
     const stub = stubFetch(settingsHandler(VIEW, (body) => {

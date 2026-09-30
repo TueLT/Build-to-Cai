@@ -73,7 +73,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
-  /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 032) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
+  /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 033) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
   showSettings?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;

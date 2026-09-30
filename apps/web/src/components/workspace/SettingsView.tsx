@@ -20,7 +20,7 @@ import { inputClass, sectionClass, sectionHeadingClass } from './AgentFormParts'
 
 /**
  * Trang "Cài đặt": menu con bên trái, mỗi mục một route.
- * - Model (`/settings`, Spec 032): thiết lập model của org — trần token mỗi lượt, model áp cho mọi agent, budget lượt
+ * - Model (`/settings`, Spec 033): thiết lập model của org — trần token mỗi lượt, model áp cho mọi agent, budget lượt
  *   model của một run và cả cây run, chế độ tóm tắt suy nghĩ — kèm lịch sử để dùng lại bản cũ. Hiện khi
  *   `GET /settings/model` trả 200 (`agent.configure` trên mọi agent).
  * - Kết nối (`/settings/connectors`, Spec 016/018): danh mục connector của deployment. Hiện khi `GET /connectors` trả

@@ -116,6 +116,47 @@ describe('ApprovalPanel', () => {
     expect(stub.callsTo('/effect')).toHaveLength(1);  // trạng thái cuối: dừng theo dõi
   });
 
+  it('effect ghi Sheet: thẻ duyệt hiện diff trước → sau, ô công thức và lý do máy chủ sẽ từ chối (Spec 032)', async () => {
+    const view = approval({
+      proposal_id: 'run-10:proposal', action: 'sheet_ghi_de_o_a02', recipient_ref: 'tool:sheets_update_values_a02',
+      canonical_payload: { title: 'Sửa kế hoạch', summary: 'Cập nhật số xe bảo dưỡng',
+        fields: { spreadsheet_id: 'sheet-1', range: "'Tuần 40'!D4:E4", values: '[[4, 16]]' } },
+      tool_effect: { tool_id: 'sheets_update_values_a02', connector: 'mcp', connector_id: 'google-workspace',
+        remote_tool: 'sheets_update_values', risk_tier: 'X', server_origin: 'http://127.0.0.1:8766',
+        input_schema: { type: 'object' },
+        preview: { status: 'ok', summary: 'Ghi đè 2 ô có thay đổi', target: "'Tuần 40'!D4:E4", name: 'Kế hoạch (tổng hợp)',
+          sheet: 'Tuần 40', changes: [
+            { cell: 'D4', before: '3', after: '4' },
+            { cell: 'E4', before: '15', after: '16', before_formula: '=C4+D4' },
+            { cell: 'B11', kind: 'format', before: 'nền mặc định, thường', after: 'nền #fff2cc, đậm', value_after: '0.90' },
+          ], changes_total: 5, changes_truncated: true, warnings: ['Sheet có hàng ẩn trong vùng'],
+          blocked: { code: 'formula_protected', message: 'ô E4 đang có công thức' } } },
+    });
+    renderPanel(view);
+    const preview = await screen.findByTestId('tool-preview');
+    const table = within(preview).getByRole('table', { name: 'Xem trước thay đổi' });
+    expect(within(table).getByText('D4')).toBeInTheDocument();
+    expect(within(table).getByText('15')).toHaveClass('line-through');
+    expect(within(table).getByText('16')).toBeInTheDocument();
+    expect(within(table).getByText('=C4+D4')).toBeInTheDocument();
+    expect(within(table).getByText('(định dạng)')).toBeInTheDocument();
+    expect(within(preview).getByTestId('tool-preview-blocked')).toHaveTextContent('formula_protected');
+    expect(within(preview).getByText('Sheet có hàng ẩn trong vùng')).toBeInTheDocument();
+    expect(within(preview).getByText('Chỉ hiện 3 / 5 thay đổi.')).toBeInTheDocument();
+  });
+
+  it('không lấy được bản xem trước: báo rõ, vẫn hiện đối số', async () => {
+    renderPanel(approval({
+      proposal_id: 'run-11:proposal', action: 'sheet_ghi_chu_a02', recipient_ref: 'tool:sheets_set_note_a02',
+      canonical_payload: { title: 'Ghi chú', summary: 'Ghi chú ô', fields: { cell: 'A1', note: 'x' } },
+      tool_effect: { tool_id: 'sheets_set_note_a02', connector: 'mcp', connector_id: 'google-workspace',
+        remote_tool: 'sheets_set_note', risk_tier: 'W', server_origin: 'http://127.0.0.1:8766',
+        input_schema: { type: 'object' }, preview: { status: 'unavailable', code: 'folder_not_allowed' } },
+    }));
+    expect(await screen.findByTestId('tool-preview-unavailable')).toHaveTextContent('folder_not_allowed');
+    expect(screen.getByRole('table', { name: 'Đối số sẽ gửi' })).toBeInTheDocument();
+  });
+
   it('phiếu quá hạn không cho gửi quyết định', async () => {
     renderPanel(approval({ expires_at: new Date(Date.now() - 1000).toISOString() }));
     expect(await screen.findByText(/đã quá hạn/)).toBeInTheDocument();

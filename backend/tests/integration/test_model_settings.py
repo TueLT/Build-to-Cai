@@ -1,4 +1,4 @@
-"""Thiết lập model của org (Spec 032) trên PostgreSQL + HTTP + runner thật.
+"""Thiết lập model của org (Spec 033) trên PostgreSQL + HTTP + runner thật.
 
 Template `_sample` (org-sample): `ops-manager` (user-sample-manager) giám sát mọi agent nên có `agent.configure` trên
 cả org; reviewer thì không. Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
@@ -147,7 +147,7 @@ def test_new_run_pins_budgets_and_reasoning_only_when_org_overrides(settings_api
         with engine.connect() as conn:
             return load_snapshot(conn, finished.run_id)
 
-    # Không ghi đè: snapshot không có field mới (giữ digest như trước Spec 032).
+    # Không ghi đè: snapshot không có field mới (giữ digest như trước Spec 033).
     plain = run_snapshot().model_dump(mode="json")
     assert not {"max_model_steps", "tree_max_model_steps", "reasoning_summary"} & plain.keys()
 

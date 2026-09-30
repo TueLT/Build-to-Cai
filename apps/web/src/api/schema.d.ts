@@ -210,6 +210,21 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/corpora": {
+    /**
+     * List Corpora
+     * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
+     */
+    get: operations["list_corpora"];
+  };
+  "/api/v1/corpora/{corpus_id}/refresh": {
+    /**
+     * Refresh Corpus
+     * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
+     * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
+     */
+    post: operations["refresh_corpus"];
+  };
   "/api/v1/files/{file_id}": {
     /**
      * Delete File
@@ -1472,12 +1487,102 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** CorpusErrorView */
+    CorpusErrorView: {
+      /** At */
+      at?: string | null;
+      /** Code */
+      code: string;
+      /** Hint */
+      hint?: string | null;
+      /** Message */
+      message: string;
+    };
+    /** CorpusListView */
+    CorpusListView: {
+      /** Corpora */
+      corpora: components["schemas"]["CorpusView"][];
+      /** Template Version */
+      template_version: number;
+    };
     /** CorpusOptionView */
     CorpusOptionView: {
       /** Corpus Id */
       corpus_id: string;
       /** Description */
       description: string;
+      /**
+       * Strategy
+       * @enum {string}
+       */
+      strategy: "full_context" | "indexed";
+    };
+    /**
+     * CorpusRefreshReceipt
+     * @description Kết quả làm mới: `ok: false` = nguồn chưa đọc được (mã + gợi ý), trạng thái corpus giữ nguyên.
+     */
+    CorpusRefreshReceipt: {
+      /** Corpus Id */
+      corpus_id: string;
+      /**
+       * Created
+       * @default false
+       */
+      created?: boolean;
+      /** Documents */
+      documents?: number | null;
+      /** Error Code */
+      error_code?: string | null;
+      /** Hint */
+      hint?: string | null;
+      /** Message */
+      message?: string | null;
+      /** Ok */
+      ok: boolean;
+      /** Snapshot Id */
+      snapshot_id?: string | null;
+    };
+    /**
+     * CorpusSkippedView
+     * @description File trong thư mục không nạp được (`unsupported_file_type`, `too_many_files`, `listing_truncated`).
+     */
+    CorpusSkippedView: {
+      /** File Id */
+      file_id?: string | null;
+      /** Mime Type */
+      mime_type?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Reason */
+      reason: string;
+    };
+    /** CorpusView */
+    CorpusView: {
+      /** Connector */
+      connector: string;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /** Documents */
+      documents?: number | null;
+      last_error?: components["schemas"]["CorpusErrorView"] | null;
+      /** Refreshable */
+      refreshable: boolean;
+      /** Refreshed At */
+      refreshed_at?: string | null;
+      /**
+       * Skipped
+       * @default []
+       */
+      skipped?: components["schemas"]["CorpusSkippedView"][];
+      /** Snapshot Id */
+      snapshot_id?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "ready" | "static" | "legacy";
       /**
        * Strategy
        * @enum {string}
@@ -2155,7 +2260,7 @@ export interface components {
     };
     /**
      * ModelSettingsRevisionView
-     * @description Một revision thiết lập model của org (Spec 032); null = không ghi đè (env hoặc model riêng của agent).
+     * @description Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent).
      */
     ModelSettingsRevisionView: {
       /** Max Model Steps */
@@ -2177,7 +2282,7 @@ export interface components {
     };
     /**
      * ModelSettingsView
-     * @description Thiết lập hiện hành của org (Spec 032); cần `agent.configure` trên mọi agent của org.
+     * @description Thiết lập hiện hành của org (Spec 033); cần `agent.configure` trên mọi agent của org.
      *
      * `effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`
      * là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).
@@ -3017,6 +3122,7 @@ export interface components {
       input_schema: {
         [key: string]: unknown;
       };
+      preview?: components["schemas"]["ToolWritePreviewView"] | null;
       /** Remote Tool */
       remote_tool: string;
       /**
@@ -3045,6 +3151,80 @@ export interface components {
       risk_tier: "R" | "RX" | "W" | "X";
       /** Tool Id */
       tool_id: string;
+    };
+    /** ToolWriteBlockView */
+    ToolWriteBlockView: {
+      /** Code */
+      code: string;
+      /** Message */
+      message: string;
+    };
+    /**
+     * ToolWriteChangeView
+     * @description Một thay đổi trong bản xem trước (Spec 032 §3): ô (`B4`) hoặc dòng (`5:6`), giá trị trước → sau.
+     */
+    ToolWriteChangeView: {
+      /** After */
+      after: string;
+      /** Before */
+      before: string;
+      /** Before Formula */
+      before_formula?: string | null;
+      /** Cell */
+      cell: string;
+      /** Kind */
+      kind?: string | null;
+      /** Value After */
+      value_after?: string | null;
+    };
+    /**
+     * ToolWritePreviewView
+     * @description Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.
+     *
+     * `unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ
+     * `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.
+     */
+    ToolWritePreviewView: {
+      blocked?: components["schemas"]["ToolWriteBlockView"] | null;
+      /**
+       * Changes
+       * @default []
+       */
+      changes?: components["schemas"]["ToolWriteChangeView"][];
+      /**
+       * Changes Total
+       * @default 0
+       */
+      changes_total?: number;
+      /**
+       * Changes Truncated
+       * @default false
+       */
+      changes_truncated?: boolean;
+      /** Code */
+      code?: string | null;
+      /** Link */
+      link?: string | null;
+      /** Modified Time */
+      modified_time?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Sheet */
+      sheet?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "unavailable";
+      /** Summary */
+      summary?: string | null;
+      /** Target */
+      target?: string | null;
+      /**
+       * Warnings
+       * @default []
+       */
+      warnings?: string[];
     };
     /**
      * UpdateModelSettingsCommand
@@ -4917,6 +5097,120 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Corpora
+   * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
+   */
+  list_corpora: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CorpusListView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Refresh Corpus
+   * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
+   * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
+   */
+  refresh_corpus: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        corpus_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CorpusRefreshReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

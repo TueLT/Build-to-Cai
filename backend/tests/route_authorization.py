@@ -123,7 +123,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions", _CONFIGURATION),
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions/0/apply", {"expected_version": 0}),
-    # --- Thiết lập model của org (Spec 032): `agent.configure` trên mọi agent của org ---
+    # --- Thiết lập model của org (Spec 033): `agent.configure` trên mọi agent của org ---
     ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),
     ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
     ("PUT", f"{V1}/settings/model"): Expectation(
@@ -158,6 +158,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
+    # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
+    ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
+    ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
     # --- Telegram gateway (Spec 027, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
     ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
         "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "

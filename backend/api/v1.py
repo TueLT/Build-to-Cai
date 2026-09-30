@@ -693,7 +693,7 @@ def open_stream(
     return stream.open_stream(request, services, caller, last_event_id)
 
 
-# --- Thiết lập model của org (Spec 032) ---
+# --- Thiết lập model của org (Spec 033) ---
 
 
 @router.get("/settings/model", response_model=ModelSettingsView, responses=_READ_ERRORS, tags=["settings"])

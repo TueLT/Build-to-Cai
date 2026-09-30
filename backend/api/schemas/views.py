@@ -462,6 +462,47 @@ class StepApprovalView(ContractModel):
     corpus_refs: list[str] = []
 
 
+class ToolWriteChangeView(ContractModel):
+    """Một thay đổi trong bản xem trước (Spec 032 §3): ô (`B4`) hoặc dòng (`5:6`), giá trị trước → sau."""
+
+    cell: str
+    # None = giá trị ô; `format` / `note` / `insert_rows` = đổi định dạng, ghi chú, chèn dòng.
+    kind: str | None = None
+    before: str
+    after: str
+    # Ô đang có công thức (ghi đè/xóa sẽ mất công thức).
+    before_formula: str | None = None
+    # Đổi định dạng số: giá trị hiển thị sau khi đổi.
+    value_after: str | None = None
+
+
+class ToolWriteBlockView(ContractModel):
+    code: str
+    message: str
+
+
+class ToolWritePreviewView(ContractModel):
+    """Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.
+
+    `unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ
+    `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.
+    """
+
+    status: Literal["ok", "unavailable"]
+    code: str | None = None
+    summary: str | None = None
+    name: str | None = None
+    link: str | None = None
+    sheet: str | None = None
+    target: str | None = None
+    modified_time: str | None = None
+    changes: list[ToolWriteChangeView] = []
+    changes_total: int = 0
+    changes_truncated: bool = False
+    warnings: list[str] = []
+    blocked: ToolWriteBlockView | None = None
+
+
 class ToolEffectView(ContractModel):
     """Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
 
@@ -477,6 +518,8 @@ class ToolEffectView(ContractModel):
     risk_tier: Literal["W", "X"]
     server_origin: str
     input_schema: dict[str, Any]
+    # Spec 032 §3: diff trước → sau lúc đề xuất; None khi connector không có bản xem trước.
+    preview: ToolWritePreviewView | None = None
 
 
 class ApprovalView(ContractModel):

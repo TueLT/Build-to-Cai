@@ -1,4 +1,4 @@
-"""Thiết lập model của org (Spec 032): bảng `org_model_settings`.
+"""Thiết lập model của org (Spec 033): bảng `org_model_settings`.
 
 Mỗi lần lưu là một revision mới (append-only, dòng revision lớn nhất là hiện hành): trần token đầu ra của một lượt model
 (`max_output_tokens`), model áp cho mọi agent (`model_ref`), budget lượt model của một run và của cả cây run
@@ -10,8 +10,8 @@ SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
-revision = "0028"
-down_revision = "0027"
+revision = "0029"
+down_revision = "0028"
 branch_labels = None
 depends_on = None
 

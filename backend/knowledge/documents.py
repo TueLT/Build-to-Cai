@@ -1,8 +1,9 @@
 """Đọc tài liệu của corpus từ nguồn đã bind trong Template (ADR 010 §2: nguồn và chiến lược độc lập).
 
 Manifest corpus là chính khai báo trong Template (`corpora.yaml`): `fixture_file` đọc file trong
-`files` của Template version, `google_drive` đọc thư mục Drive khai qua `env:`. Không còn map
-tài liệu về một corpus mặc định toàn cục.
+`files` của Template version, `google_drive` (cách cũ, ADR 008: refresh token ingestion riêng) đọc thư mục Drive
+khai qua `env:`. `workspace_drive` (Spec 032, Drive qua kết nối Google của org) không đọc ở đây mà từ snapshot đã nạp
+(`knowledge.drive_corpus`). Không còn map tài liệu về một corpus mặc định toàn cục.
 
 SourceRef của corpus ở mức corpus (`source_id = corpus_id`), khớp resource policy `corpus:<id>`
 (template/policy.py); vị trí trong tài liệu nằm ở `passage_locator` của từng evidence. Hash nội

@@ -15,7 +15,7 @@ required_tools: [export_tinh_trang_xe, code_sandbox]
 - `ho_so_phap_ly` (phiên bản mới nhất mỗi xe). `vehicle_live_snapshot` khi cần pin/odo/độ tươi dữ liệu (khung ngắn).
 - Phạm vi là khu vực: lấy `geo` bằng `export_shared` để đổi khu vực → danh sách điểm.
 
-**Định nghĩa** (theo corpus định nghĩa trạng thái xe và KPI; team AI chốt lại nếu khác):
+**Định nghĩa** (theo tài liệu định nghĩa trạng thái xe và KPI trong thư mục 00_chung trên Drive; team AI chốt lại nếu khác):
 
 1. Trạng thái của xe tại t = dòng log gần nhất có `ts` ≤ t. Nhiều dòng cùng `ts` → lấy trạng thái ưu tiên cao nhất.
 2. Thứ tự ưu tiên: NGUNG_KHAI_THAC(1) > KHOA_PHAP_LY(2) > SUA_CHUA(3) > BAO_DUONG(4) > CHO_SAC(5) > DANG_SAC(6) >

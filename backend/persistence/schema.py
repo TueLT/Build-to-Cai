@@ -532,6 +532,9 @@ proposals = Table(
     Column("content_digest", Text, nullable=False),
     # Ứng viên người nhận platform giải từ role lúc đề xuất (Spec 009 §4); ngoài digest, chỉ để hiển thị.
     Column("recipient_candidates", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    # Bản xem trước (dry-run) của effect `kind: tool` lúc đề xuất (Spec 032 §3, migration 0028); ngoài digest,
+    # dữ liệu server trả (không tin cậy), chỉ để hiển thị trên thẻ duyệt.
+    Column("preview", JSONB()),
     Column("status", Text, nullable=False, server_default=text("'pending'")),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
     _created(),
@@ -790,6 +793,43 @@ knowledge_index_current = Table(
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
 
+# Corpus nguồn Drive qua kết nối Google của org (Spec 032 §1, migration 0028): snapshot bất biến (run ghim
+# `snapshot_id`) + trạng thái nạp theo (org, corpus): `pending` = chưa có snapshot dùng được, `ready` = con trỏ.
+corpus_snapshots = Table(
+    "corpus_snapshots", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
+    Column("snapshot_id", Text, primary_key=True),
+    # Tham số nguồn của corpus (như trong Template) lúc nạp; nguồn đổi thì snapshot cũ không còn là bản hiện hành.
+    Column("source", JSONB(), nullable=False),
+    Column("content_hash", Text, nullable=False),
+    # [{document_id, title, text, version, name, mime_type, source_id, link}]
+    Column("documents", JSONB(), nullable=False),
+    # File trong thư mục không nạp được (loại không hỗ trợ, lỗi đọc): [{file_id, name, mime_type, reason}]
+    Column("skipped", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("created_by", Text, nullable=False),
+    _created(),
+)
+
+CORPUS_STATUSES = ("pending", "ready")
+corpus_states = Table(
+    "corpus_states", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
+    Column("status", Text, nullable=False, server_default=text("'pending'")),
+    Column("snapshot_id", Text),
+    Column("last_error_code", Text),
+    Column("last_error_message", Text),
+    Column("last_attempt_at", TIMESTAMP(timezone=True)),
+    Column("refreshed_at", TIMESTAMP(timezone=True)),
+    _version(),
+    _created(),
+    CheckConstraint(_in("status", CORPUS_STATUSES), name="status"),
+    CheckConstraint("(status = 'ready') = (snapshot_id IS NOT NULL)", name="snapshot"),
+    ForeignKeyConstraint(["org_id", "corpus_id", "snapshot_id"],
+                         ["corpus_snapshots.org_id", "corpus_snapshots.corpus_id", "corpus_snapshots.snapshot_id"]),
+)
+
 # Liên kết định danh ngoài của principal (ADR 012, Spec 027, migration 0027). Unique (channel,
 # external_id) toàn cục: một tài khoản Telegram chỉ liên kết được một account = một org (D9).
 CHANNELS = ("telegram",)
@@ -979,7 +1019,7 @@ conversation_files = Table(
     Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
 )
 
-# Thiết lập model của org (Spec 032, migration 0028): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
+# Thiết lập model của org (Spec 033, migration 0029): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
 # đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
 # model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
 org_model_settings = Table(

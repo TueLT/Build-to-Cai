@@ -54,7 +54,8 @@ from harness.runtime.types import (
 )
 from integrations.mcp_client import (
     IDEMPOTENCY_META_KEY, McpCallError, McpSettings, call_tool, check_egress, check_write_allowed,
-    connector_settings, remote_error_code, resolve_server, result_text, tool_annotations,
+    connector_settings, directory_entry, remote_error_code, resolve_drive_refs, resolve_server, result_text,
+    tool_annotations,
 )
 from template.connectors import McpParams
 from template.model import Template, ToolManifest
@@ -68,7 +69,14 @@ FILE_RESULT_NOTE = ("Kết quả tool được lưu thành file của run (resul
 FILE_RESPONSE_OVERHEAD = 3
 # `structuredContent` của kết quả `result: file` vào tóm tắt model thấy (`meta`) khi JSON không quá trần này.
 FILE_META_MAX_CHARS = 2000
+# Bản xem trước tool ghi (Spec 032 §3) lưu vào proposal: trần ký tự JSON của server trả về.
+PREVIEW_MAX_CHARS = 60_000
 AccessCheck = Callable[[str, str, str, str], bool]
+
+
+def binding_folders(params: McpParams) -> tuple[str, ...] | None:
+    """Thư mục được phép đã resolve của binding (Spec 032 §2); None khi binding không giới hạn."""
+    return resolve_drive_refs(params.allowed_folders) if params.allowed_folders else None
 
 
 @dataclass(frozen=True)
@@ -202,6 +210,64 @@ class McpToolGateway:
         return self._invoke(request, run_id=run_id, agent_id=agent_id, scope_ref=scope_ref,
                             bound=self.write_tools(agent_id), verify_manifest=True, effect_key=effect_key)
 
+    def preview_write_tool(self, tool_id: str, args: dict[str, Any], *, run_id: str, agent_id: str,
+                           scope_ref: str) -> dict[str, Any] | None:
+        """Bản xem trước (dry-run) của tool ghi lúc đề xuất effect `kind: tool` (Spec 032 §3).
+
+        Chỉ khi mục danh mục của binding khai `preview_tool` (tool **chỉ đọc** của server, không thể ghi); gọi với
+        `{tool: <remote_tool>, args: <JSON>}` qua cùng egress/credential/org/thư mục được phép của binding ghi, quyền
+        hiện hành như tool đó, audit `tool_call` (`reason_code` `preview_*`). None = connector không có bản xem trước;
+        lỗi → `{"status": "unavailable", "code"}` (đề xuất vẫn tạo, thẻ duyệt báo không xem trước được).
+        """
+        manifest = self._manifests.get(tool_id)
+        params = self._params(tool_id)
+        if manifest is None or params is None or tool_id not in self.write_tools(agent_id):
+            return None
+        call_id = uuid4().hex
+        started = time.monotonic()
+
+        def audit(decision: str, result: str) -> None:
+            self._audit(ToolCallAudit(
+                run_id=run_id, agent_id=agent_id, tool_id=tool_id, call_id=call_id, connector="mcp",
+                server_origin=manifest.server_origin, args_digest=content_digest(args), decision=decision,
+                result=result, duration_ms=int((time.monotonic() - started) * 1000)))
+
+        def unavailable(code: str, *, decision: str = "allow") -> dict[str, Any]:
+            audit(decision, f"preview_{code}")
+            return {"status": "unavailable", "code": code}
+
+        try:
+            entry = directory_entry(params)
+        except McpCallError as error:
+            return unavailable(error.code, decision="deny")
+        if entry is None or not entry.preview_tool:
+            return None
+        if not self.allowed(scope_ref, tool_id):
+            return unavailable("denied", decision="deny")
+        try:
+            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+                                    allowed_folders=binding_folders(params))
+            if target.origin != manifest.server_origin:
+                return unavailable("tool_drift", decision="deny")
+            check_egress(target, environment=self._environment)
+            settings = connector_settings(params, self._settings)
+            result = call_tool(target, settings, entry.preview_tool,
+                               {"tool": manifest.remote_tool, "args": json.dumps(args, ensure_ascii=False)})
+        except McpCallError as error:
+            return unavailable(error.code)
+        if result.is_error:
+            return unavailable(remote_error_code(result) or "tool_error")
+        text, _ = result_text(result)
+        try:
+            body = json.loads(text)
+        except ValueError:
+            return unavailable("invalid_preview")
+        if not isinstance(body, dict) or len(text) > PREVIEW_MAX_CHARS:
+            return unavailable("invalid_preview")
+        audit("allow", "preview_ok")
+        # Dữ liệu từ server (không tin cậy): chỉ hiển thị cho người duyệt, không vào context của model.
+        return {"status": "ok", **body}
+
     def _invoke(self, request: ToolCallOutcome, *, run_id: str, agent_id: str, scope_ref: str, bound: list[str],
                 verify_manifest: bool, effect_key: str | None = None) -> GateOutcome:
         call_id = uuid4().hex
@@ -242,7 +308,8 @@ class McpToolGateway:
         try:
             if effect_key is not None:
                 check_write_allowed(params)
-            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id)
+            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+                                    allowed_folders=binding_folders(params))
             if target.origin != manifest.server_origin:
                 return drifted(f"server của '{tool_id}' đổi origin so với manifest đã pin")
             check_egress(target, environment=self._environment)

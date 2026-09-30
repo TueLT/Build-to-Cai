@@ -85,6 +85,39 @@ class Conflict(Exception):
     pass
 
 
+_PREVIEW_TEXT = ("summary", "name", "link", "sheet", "target", "modified_time")
+_CHANGE_TEXT = ("kind", "before_formula", "value_after")
+
+
+def tool_write_preview(raw: Any) -> dict[str, Any] | None:
+    """Bản xem trước lưu cùng proposal (Spec 032 §3) → dạng `ToolWritePreviewView`; dữ liệu server trả nên chỉ giữ
+    field đã biết, ép kiểu, cắt độ dài. Không có → None; sai dạng → `unavailable` (`invalid_preview`)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("status") not in {"ok", "unavailable"}:
+        return {"status": "unavailable", "code": "invalid_preview"}
+
+    def text(value: Any, limit: int = 2000) -> str | None:
+        return None if value is None else str(value)[:limit]
+
+    if raw["status"] == "unavailable":
+        return {"status": "unavailable", "code": text(raw.get("code"), 64) or "unavailable"}
+    changes = []
+    for item in raw.get("changes") or []:
+        if isinstance(item, dict) and item.get("cell") is not None:
+            changes.append({"cell": text(item["cell"], 40), "before": text(item.get("before")) or "",
+                            "after": text(item.get("after")) or "",
+                            **{key: text(item.get(key)) for key in _CHANGE_TEXT if item.get(key) is not None}})
+    blocked = raw.get("blocked")
+    return {"status": "ok", **{key: text(raw.get(key), 500) for key in _PREVIEW_TEXT},
+            "changes": changes[:200],
+            "changes_total": raw["changes_total"] if isinstance(raw.get("changes_total"), int) else len(changes),
+            "changes_truncated": bool(raw.get("changes_truncated")) or len(changes) > 200,
+            "warnings": [text(item, 500) for item in raw.get("warnings") or [] if item is not None][:20],
+            "blocked": {"code": text(blocked.get("code"), 64) or "blocked", "message": text(blocked.get("message")) or ""}
+            if isinstance(blocked, dict) else None}
+
+
 def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[str, Any] | None = None,
                   attachment_refs: list[str] | None = None) -> dict[str, Any]:
     """Nội dung canonical của reply để bind digest (Spec 005 §3); phân xử tranh luận (Spec 019) và file đính kèm
@@ -874,6 +907,8 @@ class PlatformServices:
         effect = self._effect_for(context.org_id, proposal_id, proposal["revision"])
         proposal["effect_ref"] = effect["effect_key"] if effect else None
         proposal["tool_effect"] = self._tool_effect(proposal["run_id"], proposal["action"])
+        if proposal["tool_effect"] is not None:
+            proposal["tool_effect"]["preview"] = tool_write_preview(proposal.get("preview"))
         return proposal
 
     def _tool_effect(self, run_id: str, action: str) -> dict[str, Any] | None:
