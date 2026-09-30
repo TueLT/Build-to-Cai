@@ -19,7 +19,8 @@ required_tools: [code_sandbox]
    - gsm-nhu-cau-khu-vuc: xe cần theo điểm × ngày × ca sau hệ số (loại ngày/sự kiện), tối thiểu theo kế hoạch.
    - gsm-ha-tang-sac: năng lực trạm theo giờ và cổng lỗi trong window.
 3. Lập 2–3 phương án (plan_id, version = 1): danh sách {vehicle_id, hành động (bao_duong | dang_kiem), ngày, xưởng}.
-   Dùng `code_sandbox` của bạn để so sánh phương án **chỉ trên bảng số các agent đã trả** (không đọc dữ liệu gốc):
+   Dùng `code_sandbox` của bạn để so sánh phương án trên bảng số các agent đã trả (được đọc file con đã export để kiểm
+   lại khi cần):
    - thiếu xe theo điểm × ca = max(0, xe cần − (xe có − xe rút đi trong ca đó));
    - quá tải xưởng = số xe xếp vào ngày × xưởng vượt suất;
    - vi phạm ràng buộc cứng: xe quá hạn bảo dưỡng hoặc hết hạn đăng kiểm trong window mà không được xếp.
