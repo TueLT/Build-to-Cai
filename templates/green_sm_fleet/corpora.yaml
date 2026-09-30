@@ -1,12 +1,14 @@
-# Tài liệu định nghĩa/quy tắc (spec v3 §7.2). Quyền của MODEL agent đi theo binding trong agents/*.yaml:
-# - 00_shared (định nghĩa trạng thái xe, KPI): A01–A04; A05 không bind (chỉ đọc kpi_snapshot qua tool).
-# - tinh_trang_xe (pháp lý, quy định khai thác): chỉ A02. ha_tang_sac (quy định trạm): chỉ A03.
-# - orchestrator (tham số mô phỏng): chỉ A01. Playbook câu hỏi chuẩn là skill của A01 (skills/).
-# Bảng số (lịch bảo dưỡng, hệ số nhu cầu, tiêu chí, quy tắc cảnh báo) không để trong corpus: tool fleet áp dụng.
+# Tài liệu định nghĩa/quy tắc (spec v3 §7.2) và từ điển dữ liệu theo miền (Spec 028 §4). Quyền của MODEL agent đi theo
+# binding trong agents/*.yaml:
+# - Định nghĩa trạng thái xe, KPI: A01–A04. Tham số giả định so sánh phương án: chỉ A01.
+# - tinh_trang_xe (pháp lý, quy định khai thác, từ điển miền xe): chỉ A02. ha_tang_sac (quy định trạm, từ điển miền sạc):
+#   chỉ A03. Từ điển miền nhu cầu: chỉ A04. Từ điển KPI: A05. Từ điển dùng chung (geo, calendar): A02–A04.
+# - Skill (định nghĩa chỉ số + pandas mẫu, quy tắc cảnh báo) nằm ở skills/, không ở corpus.
+# Số liệu không nằm trong corpus: lấy bằng export_* của connector fleet-db và tính trong sandbox (ADR 010: số liệu qua tool).
 # `readers` là role người: người hỏi A01 phải đọc được corpus của agent được giao việc (quyền run = requester ∩ agent).
 corpora:
   - corpus_id: dinh-nghia-trang-thai-xe
-    description: Định nghĩa đã chốt về trạng thái xe và thứ tự ưu tiên; dùng để hiểu trạng thái/nguyên nhân trong contract
+    description: Định nghĩa đã chốt về trạng thái xe và thứ tự ưu tiên; dùng để hiểu trạng thái/nguyên nhân
     source:
       connector: fixture_file
       params: {path: fixtures/dinh_nghia_trang_thai_xe.md}
@@ -51,10 +53,56 @@ corpora:
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
   - corpus_id: tham-so-mo-phong
-    description: Tham số mô phỏng của run_scenario (phiên bản, km/ngày, số vòng điều chỉnh tối đa); giả định chờ chốt
+    description: Tham số giả định khi A01 so sánh phương án (km/ngày, số vòng điều chỉnh tối đa); giả định chờ chốt
     source:
       connector: fixture_file
       params: {path: fixtures/tham_so_mo_phong.md}
     strategy: full_context
     max_tokens: 1000
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  # Từ điển dữ liệu theo miền (view, cột, cột thời gian, thời điểm công bố) — Spec 028 §4.
+  - corpus_id: tu-dien-tinh-trang-xe
+    description: Từ điển dữ liệu miền tình trạng xe (view export_tinh_trang_xe, cột, cột thời gian, thời điểm công bố)
+    source:
+      connector: fixture_file
+      params: {path: fixtures/tu_dien_tinh_trang_xe.md}
+    strategy: full_context
+    max_tokens: 2000
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: tu-dien-ha-tang-sac
+    description: Từ điển dữ liệu miền hạ tầng sạc (view export_ha_tang_sac, cột, cột thời gian, thời điểm công bố)
+    source:
+      connector: fixture_file
+      params: {path: fixtures/tu_dien_ha_tang_sac.md}
+    strategy: full_context
+    max_tokens: 1500
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: tu-dien-nhu-cau-khu-vuc
+    description: Từ điển dữ liệu miền nhu cầu khu vực (view export_nhu_cau_khu_vuc, cột, cột thời gian, thời điểm công bố)
+    source:
+      connector: fixture_file
+      params: {path: fixtures/tu_dien_nhu_cau_khu_vuc.md}
+    strategy: full_context
+    max_tokens: 1500
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: tu-dien-kpi
+    description: "Từ điển bảng KPI chung kpi_snapshot (export_kpi): cột, phạm vi, lịch ghi"
+    source:
+      connector: fixture_file
+      params: {path: fixtures/tu_dien_kpi.md}
+    strategy: full_context
+    max_tokens: 800
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: tu-dien-dung-chung
+    description: "Từ điển dữ liệu dùng chung (export_shared): điểm ↔ khu vực, lịch ngày/sự kiện"
+    source:
+      connector: fixture_file
+      params: {path: fixtures/tu_dien_dung_chung.md}
+    strategy: full_context
+    max_tokens: 600
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]

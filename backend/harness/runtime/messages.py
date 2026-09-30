@@ -70,6 +70,10 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Đề xuất chờ duyệt đã hết hạn nên yêu cầu đã dừng; effect/bước chưa được thực hiện. "
         "Bạn có thể gửi lại yêu cầu nếu vẫn cần."
     ),
+    # Requester (hoặc người có quyền hủy) hủy request đang chờ người (Spec 030 B1).
+    "request.cancelled_waiting": (
+        "Yêu cầu đã bị hủy khi đang chờ người xử lý; phần việc dở và đề xuất chờ duyệt không được thực hiện."
+    ),
     # Tranh luận có điều phối (Spec 019): câu chữ platform, không gắn use case.
     "debate.round_header": "[Tranh luận có điều phối — vòng {round}/{max_rounds}]",
     "debate.question": "Câu hỏi tranh luận: {question}",

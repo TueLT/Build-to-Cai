@@ -790,6 +790,34 @@ knowledge_index_current = Table(
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
 
+# Liên kết định danh ngoài của principal (ADR 012, Spec 027, migration 0027). Unique (channel,
+# external_id) toàn cục: một tài khoản Telegram chỉ liên kết được một account = một org (D9).
+CHANNELS = ("telegram",)
+channel_identities = Table(
+    "channel_identities", metadata,
+    Column("channel", Text, primary_key=True),
+    Column("external_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("display_name", Text, nullable=False, server_default=text("''")),
+    _created(),
+    CheckConstraint(_in("channel", CHANNELS), name="channel"),
+    UniqueConstraint("org_id", "principal_id", "channel"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+Index("ix_channel_identities_org_id_principal_id", channel_identities.c.org_id, channel_identities.c.principal_id)
+
+# Code liên kết một lần (ADR 012 D3, Spec 027): chỉ lưu hash, TTL ngắn, tiêu thụ đúng một lần.
+identity_link_codes = Table(
+    "identity_link_codes", metadata,
+    Column("code_hash", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("consumed_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
 
 # --- Sandbox chạy code (Spec 024, migration 0024) ---
 
@@ -951,7 +979,7 @@ conversation_files = Table(
     Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
 )
 
-# Thiết lập model của org (Spec 027, migration 0027): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
+# Thiết lập model của org (Spec 032, migration 0028): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
 # đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
 # model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
 org_model_settings = Table(

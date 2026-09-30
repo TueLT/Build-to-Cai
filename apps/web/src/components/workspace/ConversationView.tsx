@@ -7,6 +7,7 @@ import type {
   DebateJudgmentCommand,
   Message,
   ConversationView as ConversationResource,
+  RequestQueueView,
   RequestView,
   RunView,
   TaskView,
@@ -73,6 +74,8 @@ interface ConversationViewProps {
   onOpenApproval: (proposalId: string) => void;
   /** `judgment`: phân xử có cấu trúc cho wait phân xử tranh luận (Spec 019). */
   onReply: (run: RunView, text: string, judgment?: DebateJudgmentCommand) => void;
+  /** Spec 030 B1: hủy request đang chờ người (chỉ hiện cho requester); không truyền thì ẩn nút. */
+  onCancelWaiting?: (request: RequestView) => void;
   currentPersona: Persona;
   /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
   loadSkills?: LoadSkills;
@@ -128,6 +131,96 @@ function RequestNotices({ requests }: { requests: RequestView[] }) {
   );
 }
 
+/** Cây run (gốc + mọi cấp con) của request; rỗng khi chưa có run. */
+function requestTree(request: RequestView, runs: Record<string, RunView>): RunView[] {
+  const root = request.run_id ? runs[request.run_id] : undefined;
+  return root ? [root, ...descendantRuns(root, runs).map((item) => item.run)] : [];
+}
+
+/** Request active đứng chờ người (Spec 030 B1): run gốc chưa kết thúc, không run nào đang chạy, có run chờ người. */
+export function isWaitingRequest(request: RequestView, runs: Record<string, RunView>): boolean {
+  const tree = requestTree(request, runs);
+  return request.status === 'active' && tree.length > 0 && !TERMINAL_RUN_STATUSES.includes(tree[0].status)
+    && !tree.some((run) => run.status === 'running' || run.status === 'queued')
+    && tree.some((run) => run.status === 'waiting_human');
+}
+
+/** Run chờ `input`/`access` của request active do chính viewer gửi (Spec 030 B3): tin trong khung soạn thành câu trả lời. */
+export function replyableWait(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RunView | undefined {
+  for (const request of requests) {
+    if (request.status !== 'active' || request.requester_id !== viewerId) continue;
+    const waiting = requestTree(request, runs).find(
+      (run) => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? ''));
+    if (waiting) return waiting;
+  }
+  return undefined;
+}
+
+/** Spec 029 §2: dòng mờ dưới tin nhắn đang xếp hàng — vì sao chưa chạy, kèm link tới phiếu duyệt/câu hỏi đang chờ. */
+function QueueStatusLine({ queue, onOpenApproval }: {
+  queue: RequestQueueView;
+  onOpenApproval: (proposalId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const position = queue.position > 1 ? t('conversation.queue.position', { position: queue.position }) : '';
+  const reason = !queue.ahead_request_id ? ''
+    : queue.ahead_status === 'running' ? t('conversation.queue.running')
+      : queue.wait_reason === 'approval'
+        ? t(queue.waiting_on_viewer ? 'conversation.queue.approvalYou' : 'conversation.queue.approval')
+        : queue.wait_reason === 'input'
+          ? t(queue.waiting_on_viewer ? 'conversation.queue.inputYou' : 'conversation.queue.input')
+          : queue.wait_reason === 'access' ? t('conversation.queue.access')
+            : t('conversation.queue.humanTask');
+  const scrollToQuestion = () => {
+    const target = queue.question_message_id ? document.getElementById(`message-${queue.question_message_id}`) : null;
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  };
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-end gap-x-2 text-[11px] text-[var(--muted-foreground)]">
+      <span>{t('conversation.queue.label', { position })}{reason ? ` — ${reason}` : ''}</span>
+      {queue.proposal_id && (
+        <button type="button" className="underline underline-offset-2 hover:text-[var(--foreground)]"
+          onClick={() => onOpenApproval(queue.proposal_id!)}>
+          {t('conversation.queue.openApproval')}
+        </button>
+      )}
+      {queue.question_message_id && (
+        <button type="button" className="underline underline-offset-2 hover:text-[var(--foreground)]" onClick={scrollToQuestion}>
+          {t('conversation.queue.openQuestion')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Spec 030 B1: nút hủy request đang chờ người, xác nhận một bước trước khi hủy. */
+function CancelWaitingControl({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => void }) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <div className="flex">
+        <button type="button" className="btn ghost !h-7 text-xs" disabled={disabled} onClick={() => setConfirming(true)}>
+          {t('conversation.cancelWaiting.action')}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div role="group" aria-label={t('conversation.cancelWaiting.action')}
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] p-2 text-xs text-[var(--foreground)]">
+      <span>{t('conversation.cancelWaiting.confirm')}</span>
+      <button type="button" className="btn primary !h-7 text-xs" disabled={disabled}
+        onClick={() => { setConfirming(false); onConfirm(); }}>
+        {t('conversation.cancelWaiting.yes')}
+      </button>
+      <button type="button" className="btn ghost !h-7 text-xs" onClick={() => setConfirming(false)}>
+        {t('conversation.cancelWaiting.no')}
+      </button>
+    </div>
+  );
+}
+
 /** Thẻ gợi ý khi hội thoại trống; tiêu đề/mô tả/prompt lấy theo ngôn ngữ (conversation.starters.<key>). */
 const starterCards = [
   { key: 'ask', icon: FileText },
@@ -178,6 +271,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onResumePolling,
   onSendMessage,
   onReply,
+  onCancelWaiting,
   currentPersona,
   loadSkills,
   agentOptions = [],
@@ -277,7 +371,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const renderTimeline = (run: RunView) => (
     <RunTimeline key={`timeline-${run.run_id}`} rootRun={run} runs={runs} devUser={currentPersona.id} />
   );
-  const renderActivity = (run: RunView) => (
+  const renderActivity = (run: RunView) => {
+    const request = requests.find((item) => item.run_id === run.run_id);
+    const cancellable = !!onCancelWaiting && !!request && request.requester_id === currentPersona.id
+      && isWaitingRequest(request, runs);
+    return (
     <React.Fragment key={`activity-${run.run_id}`}>
       <ActivityBlock
         rootRun={run}
@@ -302,8 +400,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         .map((item) => (
           <SandboxPanel key={`sandbox-${item.run_id}`} run={item} devUser={currentPersona.id} />
         ))}
+      {cancellable && (
+        <CancelWaitingControl disabled={sending || replyPending} onConfirm={() => onCancelWaiting!(request!)} />
+      )}
     </React.Fragment>
-  );
+    );
+  };
   const hasActiveRootRun = requests.some((request) =>
     request.run_id && runs[request.run_id] && !TERMINAL_RUN_STATUSES.includes(runs[request.run_id].status)
   );
@@ -317,9 +419,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (draftLength) feedEndRef.current?.scrollIntoView?.({ block: 'end' });
   }, [draftLength]);
 
-  const inputWait = Object.values(runs).find(
-    run => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
-  );
+  // Spec 030 B3: chỉ khi chính viewer là người được hỏi (requester của request đang chờ) thì khung soạn thành câu trả lời;
+  // còn lại tin gửi đi vẫn xếp hàng như tin mới. Chờ duyệt (approval) không bao giờ thành câu trả lời.
+  const inputWait = replyableWait(requests, runs, currentPersona.id);
   /* Chỉ báo "đang viết": agent đang chạy (hoặc vừa nhận tin), chưa stream chữ và không chờ người. */
   const agentTyping = answerDrafts.length === 0
     && !Object.values(runs).some((run) => run.status === 'waiting_human')
@@ -443,10 +545,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
+              const queued = isOwnMessage && message.request_id
+                ? requests.find((item) => item.request_id === message.request_id && item.status === 'queued')
+                : undefined;
 
               return (
                 <React.Fragment key={message.message_id}>
                 <article
+                  id={`message-${message.message_id}`}
                   className={isOwnMessage ? 'flex justify-end' : 'flex justify-start'}
                   aria-label={t('conversation.messageFrom', { name: refDisplay(message.author_ref).label })}
                 >
@@ -468,6 +574,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     </div>
                   )}
                 </article>
+                {queued?.queue && (queued.queue.ahead_active || queued.queue.position > 1) && (
+                  <QueueStatusLine queue={queued.queue} onOpenApproval={onOpenApproval} />
+                )}
                 {activityRun && renderActivity(activityRun)}
                 {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
                   && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderTimeline(tiedRun)}
@@ -599,8 +708,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           value={inputValue}
           onChange={setInputValue}
           onSubmit={handleSubmit}
-          ariaLabel={t('conversation.placeholder')}
-          placeholder={t('conversation.composerPlaceholder')}
+          ariaLabel={inputWait ? t('conversation.replyToQuestion') : t('conversation.placeholder')}
+          placeholder={inputWait ? t('conversation.replyToQuestion') : t('conversation.composerPlaceholder')}
           leading={
             <div ref={composerMenuRef} className="relative flex-none">
               <button

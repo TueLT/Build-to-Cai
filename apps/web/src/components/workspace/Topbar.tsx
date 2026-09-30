@@ -139,6 +139,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     members: 'Thành viên',
     admin: 'Quản trị',
     settings: 'Cài đặt',
+    telegram: 'Telegram',
   };
 
   const pageTitle = t(`topbar.titles.${currentPage}`, {

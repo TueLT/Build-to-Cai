@@ -255,6 +255,15 @@ export interface paths {
     /** Cancel Request */
     post: operations["cancel_request"];
   };
+  "/api/v1/requests/{request_id}/cancel-waiting": {
+    /**
+     * Cancel Waiting Request
+     * @description Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, phiếu duyệt đang chờ hết hạn, slot hội
+     * thoại được giải phóng để tin nhắn đang xếp hàng chạy tiếp. `request.cancel` trên requester (requester, hoặc người
+     * được Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.
+     */
+    post: operations["cancel_waiting_request"];
+  };
   "/api/v1/routines": {
     /** List Routines */
     get: operations["list_routines"];
@@ -378,6 +387,52 @@ export interface paths {
      * Kết quả được ghi bền ở đây; worker mới đưa kết quả vào run đang chờ và resume run.
      */
     post: operations["submit_task_result"];
+  };
+  "/api/v1/telegram/identities/{external_id}": {
+    /**
+     * Resolve Identity
+     * @description Gateway tra binding telegram id → principal trong org của mình; cần `admin.view` trên org.
+     */
+    get: operations["resolve_identity"];
+    /**
+     * Unlink External Identity
+     * @description Gateway gỡ binding của một external id (lệnh `/unlink`) — kể cả binding ở org khác.
+     *
+     * Sở hữu tài khoản kênh là bằng chứng kiểm soát tài khoản platform đang giữ binding, nên
+     * authorize chạy dưới context của principal đó; binding là unique toàn cục (D9) nên đây là
+     * lối thoát duy nhất khi user muốn đổi account/org mà bot hiện tại không thấy binding cũ.
+     */
+    delete: operations["unlink_external_identity"];
+  };
+  "/api/v1/telegram/link-codes": {
+    /**
+     * Create Link Code
+     * @description Tạo code liên kết một lần cho chính mình (TTL ~10 phút); user gõ `/start <code>` trong DM bot.
+     *
+     * Key không dedupe: tạo hai code chỉ làm code cũ của cùng principal bị thay thế.
+     */
+    post: operations["create_link_code"];
+  };
+  "/api/v1/telegram/links": {
+    /**
+     * Link Status
+     * @description Trạng thái liên kết của chính viewer; chưa liên kết → danh sách rỗng.
+     */
+    get: operations["link_status"];
+    /**
+     * Confirm Link
+     * @description Xác nhận code một lần (gateway gọi sau `/start <code>`); sai/hết hạn/đã dùng → 404 che tồn tại.
+     *
+     * `external_id` đang liên kết account khác → 409; liên kết mới thay binding cũ của chính user.
+     */
+    post: operations["confirm_link"];
+    /**
+     * Unlink Channel
+     * @description Gỡ liên kết của chính viewer theo kênh; idempotent (chưa liên kết → vẫn 200, không đổi gì).
+     *
+     * Quyền qua kênh chấm dứt ngay sau khi gỡ.
+     */
+    delete: operations["unlink_channel"];
   };
   "/api/v1/templates/current": {
     /**
@@ -1149,6 +1204,43 @@ export interface components {
       revision: number;
     };
     /**
+     * ConfirmLinkCommand
+     * @description Gateway gửi sau khi user `/start <code>` trong DM bot; `display_name` là tên phía Telegram.
+     */
+    ConfirmLinkCommand: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** Code */
+      code: string;
+      /**
+       * Display Name
+       * @default
+       */
+      display_name?: string;
+      /** External Id */
+      external_id: string;
+    };
+    /**
+     * ConfirmLinkView
+     * @description Binding vừa ghi; gateway dùng để cache ánh xạ telegram id → principal.
+     */
+    ConfirmLinkView: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** External Id */
+      external_id: string;
+      /** Org Id */
+      org_id: string;
+      /** Principal Id */
+      principal_id: string;
+    };
+    /**
      * ConnectorAccountLinkView
      * @description Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).
      *
@@ -1912,6 +2004,44 @@ export interface components {
       /** Statement */
       statement: string;
     };
+    /**
+     * LinkCodeView
+     * @description Code một lần; hết hạn sau ~10 phút, chỉ hiện một lần duy nhất.
+     */
+    LinkCodeView: {
+      /** Code */
+      code: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+    };
+    /** LinkStatusView */
+    LinkStatusView: {
+      /** Items */
+      items: components["schemas"]["LinkedIdentityView"][];
+    };
+    /**
+     * LinkedIdentityView
+     * @description Một binding của viewer: kênh, id phía kênh và tên hiển thị phía kênh.
+     */
+    LinkedIdentityView: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** Display Name */
+      display_name: string;
+      /** External Id */
+      external_id: string;
+      /**
+       * Linked At
+       * Format: date-time
+       */
+      linked_at: string;
+    };
     /** MemberPage */
     MemberPage: {
       /** Items */
@@ -2025,7 +2155,7 @@ export interface components {
     };
     /**
      * ModelSettingsRevisionView
-     * @description Một revision thiết lập model của org (Spec 027); null = không ghi đè (env hoặc model riêng của agent).
+     * @description Một revision thiết lập model của org (Spec 032); null = không ghi đè (env hoặc model riêng của agent).
      */
     ModelSettingsRevisionView: {
       /** Max Model Steps */
@@ -2047,7 +2177,7 @@ export interface components {
     };
     /**
      * ModelSettingsView
-     * @description Thiết lập hiện hành của org (Spec 027); cần `agent.configure` trên mọi agent của org.
+     * @description Thiết lập hiện hành của org (Spec 032); cần `agent.configure` trên mọi agent của org.
      *
      * `effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`
      * là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).
@@ -2198,6 +2328,41 @@ export interface components {
       next_cursor?: string | null;
     };
     /**
+     * RequestQueueView
+     * @description Vì sao request `queued` chưa chạy (Spec 029 §2): vị trí trong hàng và request active phía trước.
+     *
+     * `ahead_active`: hội thoại đang có request active phía trước (kể cả khi viewer không được xem chi tiết).
+     * `ahead_request_id`, `ahead_status`, `wait_reason`, `waiting_on_viewer` chỉ có khi viewer đọc được request đó;
+     * `proposal_id` chỉ khi viewer đọc được phiếu duyệt; `question_message_id` là message câu hỏi đang chờ trong hội
+     * thoại. Không có request active (chờ worker nhận, backoff) thì chỉ có `position`.
+     */
+    RequestQueueView: {
+      /**
+       * Ahead Active
+       * @default false
+       */
+      ahead_active?: boolean;
+      /** Ahead Request Id */
+      ahead_request_id?: string | null;
+      /** Ahead Status */
+      ahead_status?: ("running" | "waiting_human") | null;
+      /**
+       * Position
+       * @description Thứ tự trong hàng chờ của hội thoại; 1 = chạy kế tiếp.
+       */
+      position: number;
+      /** Proposal Id */
+      proposal_id?: string | null;
+      /** Question Message Id */
+      question_message_id?: string | null;
+      wait_reason?: components["schemas"]["WaitReason"] | null;
+      /**
+       * Waiting On Viewer
+       * @default false
+       */
+      waiting_on_viewer?: boolean;
+    };
+    /**
      * RequestView
      * @description Turn request trong queue (Spec 003 §2); tập status cuối chưa chốt.
      */
@@ -2210,6 +2375,7 @@ export interface components {
       failure_code?: string | null;
       /** Next Attempt At */
       next_attempt_at?: string | null;
+      queue?: components["schemas"]["RequestQueueView"] | null;
       /** Request Id */
       request_id: string;
       /** Requester Id */
@@ -2222,6 +2388,25 @@ export interface components {
       target_agent_id: string;
       /** Version */
       version: number;
+    };
+    /**
+     * ResolvedIdentityView
+     * @description Kết quả tra binding của gateway; không thấy → 404 che tồn tại.
+     */
+    ResolvedIdentityView: {
+      /**
+       * Channel
+       * @constant
+       */
+      channel: "telegram";
+      /** Display Name */
+      display_name: string;
+      /** External Id */
+      external_id: string;
+      /** Org Id */
+      org_id: string;
+      /** Principal Id */
+      principal_id: string;
     };
     /** RoutinePage */
     RoutinePage: {
@@ -5137,6 +5322,72 @@ export interface operations {
       };
     };
   };
+  /**
+   * Cancel Waiting Request
+   * @description Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, phiếu duyệt đang chờ hết hạn, slot hội
+   * thoại được giải phóng để tin nhắn đang xếp hàng chạy tiếp. `request.cancel` trên requester (requester, hoặc người
+   * được Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.
+   */
+  cancel_waiting_request: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelRequestCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /** List Routines */
   list_routines: {
     parameters: {
@@ -6254,6 +6505,370 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Resolve Identity
+   * @description Gateway tra binding telegram id → principal trong org của mình; cần `admin.view` trên org.
+   */
+  resolve_identity: {
+    parameters: {
+      query: {
+        channel: "telegram";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        external_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ResolvedIdentityView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink External Identity
+   * @description Gateway gỡ binding của một external id (lệnh `/unlink`) — kể cả binding ở org khác.
+   *
+   * Sở hữu tài khoản kênh là bằng chứng kiểm soát tài khoản platform đang giữ binding, nên
+   * authorize chạy dưới context của principal đó; binding là unique toàn cục (D9) nên đây là
+   * lối thoát duy nhất khi user muốn đổi account/org mà bot hiện tại không thấy binding cũ.
+   */
+  unlink_external_identity: {
+    parameters: {
+      query: {
+        channel: "telegram";
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        external_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConfirmLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Link Code
+   * @description Tạo code liên kết một lần cho chính mình (TTL ~10 phút); user gõ `/start <code>` trong DM bot.
+   *
+   * Key không dedupe: tạo hai code chỉ làm code cũ của cùng principal bị thay thế.
+   */
+  create_link_code: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LinkCodeView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Link Status
+   * @description Trạng thái liên kết của chính viewer; chưa liên kết → danh sách rỗng.
+   */
+  link_status: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LinkStatusView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Confirm Link
+   * @description Xác nhận code một lần (gateway gọi sau `/start <code>`); sai/hết hạn/đã dùng → 404 che tồn tại.
+   *
+   * `external_id` đang liên kết account khác → 409; liên kết mới thay binding cũ của chính user.
+   */
+  confirm_link: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmLinkCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConfirmLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink Channel
+   * @description Gỡ liên kết của chính viewer theo kênh; idempotent (chưa liên kết → vẫn 200, không đổi gì).
+   *
+   * Quyền qua kênh chấm dứt ngay sau khi gỡ.
+   */
+  unlink_channel: {
+    parameters: {
+      query: {
+        channel: "telegram";
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LinkStatusView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

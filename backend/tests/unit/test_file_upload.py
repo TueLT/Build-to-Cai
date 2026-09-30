@@ -34,6 +34,14 @@ JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 CSV = b"kho,so_luong,ngay\nkho-a,10,2026-01-01\nkho-b,7,2026-01-02\nkho-a,3,2026-01-03\n"
 
 
+class _FixedTimeZip:
+    def __init__(self, archive: zipfile.ZipFile) -> None:
+        self._archive = archive
+
+    def writestr(self, name: str, content) -> None:
+        self._archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), content)
+
+
 def xlsx(rows: list[list[str]], *, sheet: str = "Ton kho", extra_entries: dict[str, bytes] | None = None) -> bytes:
     """XLSX tổng hợp tối thiểu (inline string) dựng bằng zipfile."""
     cells = []
@@ -44,7 +52,9 @@ def xlsx(rows: list[list[str]], *, sheet: str = "Ton kho", extra_entries: dict[s
     main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
+    # Thời điểm cố định: nội dung (và ID tham số test) giống nhau giữa các lần dựng, cần cho pytest-xdist.
+    with zipfile.ZipFile(buffer, "w") as zipped:
+        archive = _FixedTimeZip(zipped)
         archive.writestr("[Content_Types].xml", "<Types/>")
         archive.writestr("xl/workbook.xml", f'<workbook xmlns="{main}" xmlns:r="{rel}"><sheets>'
                                             f'<sheet name="{sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>')

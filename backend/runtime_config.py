@@ -124,7 +124,7 @@ def answer_streaming_enabled() -> bool:
     return deployment_environment() == "local"
 
 
-# --- Budget lượt model (Spec 015 §2); runner và trang Cài đặt (Spec 027, trần của org) dùng chung ---
+# --- Budget lượt model (Spec 015 §2); runner và trang Cài đặt (Spec 032, trần của org) dùng chung ---
 
 DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
 

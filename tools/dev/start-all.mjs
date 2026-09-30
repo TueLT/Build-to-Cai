@@ -9,13 +9,15 @@
 //      (`CAI_GOOGLE_SA_KEY_FILE`) hoặc fake (`CAI_GOOGLE_MCP_FAKE=1`). Biến của server lấy từ shell hoặc file env
 //      riêng của server `.local/mcp_google/server.env` (gitignored; server tự đọc); từ `.env` của cAI chỉ lấy token
 //      chia sẻ. Thiếu thì tự bỏ qua kèm cảnh báo; bỏ hẳn bằng `--no-google`.
-//   3. `mcp:fleet` (cổng 8767): MCP server fleet của Template green_sm_fleet (mock data Green SM, chỉ đọc). Chạy khi có
-//      token chia sẻ `CAI_FLEET_MCP_SHARED_TOKEN` (shell hoặc `.env` của cAI — cùng giá trị API dùng qua `auth_ref` của
-//      danh mục); thiếu thì bỏ qua (không cảnh báo: chỉ Template green_sm_fleet cần). Bỏ hẳn bằng `--no-fleet`.
+//   3. `mcp:fleet-db` (cổng 8768): MCP server fleet-db của Template green_sm_fleet (DB mock đội xe `fleet_mock`, chỉ
+//      đọc; Spec 028). Chạy khi có token chia sẻ `CAI_FLEET_DB_MCP_SHARED_TOKEN` (shell hoặc `.env` của cAI — cùng giá trị
+//      API dùng qua `auth_ref` của danh mục); thiếu thì bỏ qua (không cảnh báo: chỉ Template green_sm_fleet cần). Server
+//      tự đọc URL DB từ `.local/fleet_db/credentials.env` (do `npm run fleet:db:setup` sinh). Bỏ hẳn bằng `--no-fleet-db`.
 //   4. `dev:api` (cổng 8000), chờ cổng mở.
-//   5. `dev:worker`.
+//   5. `dev:worker` × `CAI_WORKER_COUNT` process (Spec 029 §1; mặc định 2 khi `CAI_ENV=local`, 1 ở môi trường khác;
+//      1..8, sai thì dừng). Log gắn nhãn [worker-1], [worker-2]…
 //   6. `dev:web` (cổng 5173).
-// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet]/[api]/[worker]/[web]. Ctrl+C hoặc một tiến trình dừng
+// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 import { spawn, spawnSync } from 'node:child_process';
@@ -54,32 +56,49 @@ if (!process.argv.includes('--no-google') && !withGoogle) {
     + 'trang Kết nối sẽ báo Google không truy cập được.');
 }
 
-// Server fleet: token chia sẻ từ shell hoặc `.env` của cAI; biến khác của server (nguồn dữ liệu, thư mục, cache Drive,
-// nhật ký gọi tool) lấy từ shell, không có thì lấy từ `.env` của cAI (không phải secret).
+// Server fleet-db: token chia sẻ từ shell hoặc `.env` của cAI; biến khác của server (file credentials/URL DB, nhật ký gọi
+// tool, trần file của sandbox) lấy từ shell, không có thì lấy từ `.env` của cAI.
 const caiEnv = readEnvFile(resolve(repoRoot, '.env'));
 const fleetVar = (name) => (process.env[name] ?? '').trim() || (caiEnv[name] ?? '').trim();
-const fleetToken = fleetVar('CAI_FLEET_MCP_SHARED_TOKEN');
-const withFleet = !process.argv.includes('--no-fleet') && fleetToken !== '';
-const fleetEnv = Object.fromEntries(['CAI_FLEET_MCP_SHARED_TOKEN', 'CAI_FLEET_DATA_SOURCE', 'CAI_FLEET_DATA_DIR',
-  'CAI_FLEET_DRIVE_FOLDER_ID', 'CAI_FLEET_DRIVE_CACHE_SECONDS', 'CAI_FLEET_CALL_LOG']
+const fleetToken = fleetVar('CAI_FLEET_DB_MCP_SHARED_TOKEN');
+const withFleet = !process.argv.includes('--no-fleet-db') && !process.argv.includes('--no-fleet') && fleetToken !== '';
+const fleetEnv = Object.fromEntries(['CAI_FLEET_DB_MCP_SHARED_TOKEN', 'CAI_FLEET_DB_CREDENTIALS_FILE',
+  'CAI_FLEET_DB_URL_A02', 'CAI_FLEET_DB_URL_A03', 'CAI_FLEET_DB_URL_A04', 'CAI_FLEET_DB_URL_A05',
+  'CAI_FLEET_DB_URL_SHARED', 'CAI_FLEET_DB_CALL_LOG', 'CAI_SANDBOX_MAX_FILE_BYTES']
   .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
 
-const COLORS = { mcp: 35, google: 34, fleet: 95, api: 36, worker: 33, web: 32 };
+// Telegram gateway (Spec 027): chỉ bật khi có bot token trong shell hoặc `.env` (secret, không in ra).
+const telegramToken = (process.env.CAI_TELEGRAM_BOT_TOKEN ?? '').trim() || (caiEnv.CAI_TELEGRAM_BOT_TOKEN ?? '').trim();
+const withTelegram = !process.argv.includes('--no-telegram') && telegramToken !== '';
+
+// Số process worker (Spec 029 §1, ADR 007): shell > `.env`; trần theo kết nối DB (mỗi worker một pool SQLAlchemy +
+// checkpointer) và bộ nhớ (mỗi worker một process Python + LangGraph).
+const MAX_WORKER_COUNT = 8;
+const workerCountRaw = (process.env.CAI_WORKER_COUNT ?? '').trim() || (caiEnv.CAI_WORKER_COUNT ?? '').trim();
+const deploymentEnv = (process.env.CAI_ENV ?? '').trim() || (caiEnv.CAI_ENV ?? '').trim();
+const workerCount = workerCountRaw === '' ? (deploymentEnv === 'local' ? 2 : 1) : Number(workerCountRaw);
+if (!/^\d+$/.test(String(workerCount)) || workerCount < 1 || workerCount > MAX_WORKER_COUNT) {
+  console.error(`[dev] CAI_WORKER_COUNT phải là số nguyên 1..${MAX_WORKER_COUNT} (đang là "${workerCountRaw}")`);
+  process.exit(1);
+}
+
+const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, api: 36, worker: 33, web: 32, telegram: 96 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
     env: { CAI_GOOGLE_MCP_SHARED_TOKEN: sharedToken } }] : []),
-  ...(withFleet ? [{ name: 'fleet', script: 'mcp:fleet', port: 8767, env: fleetEnv }] : []),
+  ...(withFleet ? [{ name: 'fleet-db', script: 'mcp:fleet-db', port: 8768, env: fleetEnv }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
-  { name: 'worker', script: 'dev:worker' },
+  ...Array.from({ length: workerCount }, (_, index) => ({ name: `worker-${index + 1}`, color: 'worker', script: 'dev:worker' })),
   { name: 'web', script: 'dev:web', port: 5173 },
+  ...(withTelegram ? [{ name: 'telegram', script: 'dev:telegram' }] : []),
 ];
 
 const children = [];
 let stopping = false;
 
-function tag(name) {
-  return process.stdout.isTTY ? `\x1b[${COLORS[name]}m[${name}]\x1b[0m` : `[${name}]`;
+function tag(name, color = name) {
+  return process.stdout.isTTY ? `\x1b[${COLORS[color]}m[${name}]\x1b[0m` : `[${name}]`;
 }
 
 function killTree(child) {
@@ -121,7 +140,7 @@ async function waitForPort(name, port, timeoutMs = 60_000) {
   stopAll(1);
 }
 
-function start({ name, script, env: extra = {} }) {
+function start({ name, script, color = name, env: extra = {} }) {
   const env = { ...process.env, ...extra };
   delete env.VIRTUAL_ENV;
   const child = spawn('npm', ['run', script], {
@@ -138,7 +157,7 @@ function start({ name, script, env: extra = {} }) {
       buffer += chunk;
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? '';
-      for (const line of lines) if (line.trim()) out.write(`${tag(name)} ${line}\n`);
+      for (const line of lines) if (line.trim()) out.write(`${tag(name, color)} ${line}\n`);
     });
   };
   forward(child.stdout, process.stdout);

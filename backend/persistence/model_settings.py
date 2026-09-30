@@ -1,4 +1,4 @@
-"""Thiết lập model của org (Spec 027): đọc revision hiện hành/lịch sử của `org_model_settings`, tính giá trị hiệu lực.
+"""Thiết lập model của org (Spec 032): đọc revision hiện hành/lịch sử của `org_model_settings`, tính giá trị hiệu lực.
 
 API (trang Cài đặt) và worker (pin snapshot run mới) dùng chung. Org chưa lưu lần nào = revision 0, không ghi đè gì.
 Env là trần: giá trị org chỉ hạ xuống, không nâng lên (kể cả khi env bị hạ sau khi lưu).

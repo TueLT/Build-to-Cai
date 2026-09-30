@@ -10,7 +10,7 @@ import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
 } from 'lucide';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
@@ -73,7 +73,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
-  /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 027) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
+  /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 032) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
   showSettings?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
@@ -110,6 +110,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings', 'Cài đặt'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
+    // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
+    { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));

@@ -307,7 +307,7 @@ ReasoningSummaryMode = Literal["off", "auto", "detailed"]
 
 
 class ModelSettingsRevisionView(ContractModel):
-    """Một revision thiết lập model của org (Spec 027); null = không ghi đè (env hoặc model riêng của agent)."""
+    """Một revision thiết lập model của org (Spec 032); null = không ghi đè (env hoặc model riêng của agent)."""
 
     max_output_tokens: int | None = None
     model_ref: OpaqueId | None = None
@@ -325,7 +325,7 @@ class ModelSettingsRevisionPage(ContractModel):
 
 
 class ModelSettingsView(ModelSettingsRevisionView):
-    """Thiết lập hiện hành của org (Spec 027); cần `agent.configure` trên mọi agent của org.
+    """Thiết lập hiện hành của org (Spec 032); cần `agent.configure` trên mọi agent của org.
 
     `effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`
     là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).

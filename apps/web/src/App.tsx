@@ -34,6 +34,7 @@ import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { useConnectionsAccess } from './components/workspace/ConnectionsView';
 import { SettingsView, useModelSettingsAccess } from './components/workspace/SettingsView';
+import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -47,7 +48,7 @@ function toApiError(cause: unknown): ApiError {
 const INSPECTOR_SLIDE_MS = 220;
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
@@ -69,6 +70,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/admin')) return 'admin';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
+  if (pathname.startsWith('/telegram')) return 'telegram';
   return 'workspace';
 }
 
@@ -231,7 +233,7 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
-  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 027, agent.configure trên mọi
+  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 032, agent.configure trên mọi
   // agent: GET /settings/model) và Kết nối (Spec 016 §5, connector.manage: GET /connectors).
   const canManageConnections = useConnectionsAccess(devUser);
   const canEditModelSettings = useModelSettingsAccess(devUser);
@@ -579,6 +581,7 @@ function WorkspaceApp({
                     onSendMessage={(text) => void sendMessage(text)}
                     onOpenApproval={setActiveProposalId}
                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
+                    onCancelWaiting={(request) => void chat.cancelWaiting(request)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}
@@ -641,6 +644,8 @@ function WorkspaceApp({
               <Route path="/settings/*" element={
                 <SettingsView devUser={devUser} canEditModel={canEditModelSettings} canManageConnections={canManageConnections} />
               } />
+
+              <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

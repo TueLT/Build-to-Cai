@@ -38,7 +38,7 @@ class RuntimeSnapshot(BaseModel):
     template: TemplatePin | None = None
     # Phiên bản graph run pin (Spec 015 §3); khác GRAPH_VERSION hiện hành → `graph_version_retired`.
     graph_version: int | None = None
-    # Thiết lập của org (Spec 027), chỉ pin khi org ghi đè; thiếu = giá trị env của worker (run cũ giữ nguyên digest).
+    # Thiết lập của org (Spec 032), chỉ pin khi org ghi đè; thiếu = giá trị env của worker (run cũ giữ nguyên digest).
     max_model_steps: int | None = Field(default=None, gt=0)
     tree_max_model_steps: int | None = Field(default=None, gt=0)
     reasoning_summary: Literal["off", "auto", "detailed"] | None = None
@@ -77,7 +77,7 @@ class RuntimeSnapshot(BaseModel):
     def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float,
                 model_override: str | None = None, max_model_steps: int | None = None,
                 tree_max_model_steps: int | None = None, reasoning_summary: str | None = None):
-        """Thiết lập của org (Spec 027): `model_override` = model_ref áp cho mọi agent thay model riêng; budget lượt model
+        """Thiết lập của org (Spec 032): `model_override` = model_ref áp cho mọi agent thay model riêng; budget lượt model
         và chế độ tóm tắt suy nghĩ chỉ ghi vào snapshot khi khác None (None = worker dùng env)."""
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
         if model_override is not None:

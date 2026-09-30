@@ -27,6 +27,8 @@ export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
   { id: 'user-sample-reviewer-2', name: 'Chuyên viên rà soát 2 (mẫu)', org: 'org-sample' },
   { id: 'user-sample-no-role', name: 'Tài khoản kiểm thử không có role (mẫu)', org: 'org-sample' },
   { id: 'user-sample-admin', name: 'Quản trị org mẫu (mẫu)', org: 'org-sample' },
+  // Principal hệ thống của Telegram gateway (Spec 027) — không đăng nhập qua FE, chỉ để khớp people file.
+  { id: 'user-telegram-gateway', name: 'Telegram Gateway (tài khoản hệ thống mẫu)', org: 'org-sample' },
   { id: 'user-b-desk-head', name: 'Quản lý bàn dịch vụ chính (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-desk-deputy', name: 'Quản lý bàn dịch vụ phó (mẫu B)', org: 'org-sample-b' },
   { id: 'user-b-ops-lead', name: 'Trưởng nhóm vận hành (mẫu B)', org: 'org-sample-b' },
@@ -49,6 +51,8 @@ export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
   { id: 'user-fleet-manager', name: 'Quản lý phụ trách đội xe (mẫu Green SM)', org: 'org-green-sm' },
   { id: 'user-fleet-admin', name: 'Quản trị org Green SM (mẫu Green SM)', org: 'org-green-sm' },
   { id: 'user-fleet-no-role', name: 'Tài khoản kiểm thử không có role (mẫu Green SM)', org: 'org-green-sm' },
+  // Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027) — không đăng nhập qua FE, chỉ để khớp people file.
+  { id: 'user-telegram-gateway-fleet', name: 'Telegram Gateway (tài khoản hệ thống mẫu Green SM)', org: 'org-green-sm' },
 ];
 
 /** Hai chữ cái đầu của tên (bỏ phần ghi chú trong ngoặc) để làm avatar. */

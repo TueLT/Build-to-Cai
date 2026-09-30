@@ -301,6 +301,17 @@ export function listRequests(conversationId: string, options: CallOptions): Prom
   return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }
 
+export type RequestQueueView = Schemas['RequestQueueView'];
+
+/** Spec 030 B1: hủy request đang chờ người (cả cây run dừng, phiếu duyệt đang chờ hết hạn); 409 khi đang xử lý. */
+export function cancelWaitingRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel-waiting`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
+}
+
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
   return request<RunView>(`/runs/${encodeURIComponent(runId)}`, options);
 }
@@ -556,7 +567,7 @@ export const enableConnector = (id: string, body: Schemas['EnableConnectorComman
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
 
-// --- Thiết lập model của org (Spec 027): cần agent.configure trên mọi agent; 403 = ẩn mục "Cài đặt" ---
+// --- Thiết lập model của org (Spec 032): cần agent.configure trên mọi agent; 403 = ẩn mục "Cài đặt" ---
 export type ModelSettingsView = Schemas['ModelSettingsView'];
 export type UpdateModelSettingsCommand = Schemas['UpdateModelSettingsCommand'];
 export type ModelSettingsRevisionView = Schemas['ModelSettingsRevisionView'];
@@ -603,3 +614,16 @@ export const listAdminTemplateVersions = (options: CallOptions & { query?: Admin
   adminList<AdminTemplateVersionPage>('template-versions', options);
 export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, options: CallOptions) =>
   request<AdminTemplateDiffView>('/admin/template-versions/diff', { ...options, query: { from_version: fromVersion, to_version: toVersion } });
+
+// --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
+
+export type LinkCodeView = Schemas['LinkCodeView'];
+export type LinkStatusView = Schemas['LinkStatusView'];
+export type LinkedIdentityView = Schemas['LinkedIdentityView'];
+
+export const getTelegramLinkStatus = (options: CallOptions): Promise<LinkStatusView> =>
+  request<LinkStatusView>('/telegram/links', options);
+export const createTelegramLinkCode = (options: CallOptions): Promise<LinkCodeView> =>
+  request<LinkCodeView>('/telegram/link-codes', { ...options, method: 'POST', body: {} });
+export const unlinkTelegramIdentity = (options: CallOptions): Promise<LinkStatusView> =>
+  request<LinkStatusView>('/telegram/links', { ...options, method: 'DELETE', query: { channel: 'telegram' } });

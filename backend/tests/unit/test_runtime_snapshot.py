@@ -58,7 +58,7 @@ def test_old_snapshot_without_context_provenance_contract_rejected(tmp_path):
 
 
 def test_org_model_override_applies_to_every_agent_and_pins_its_binding(tmp_path):
-    # Spec 027: model org chọn thay model_ref riêng của agent trong snapshot; binding lấy từ catalog.
+    # Spec 032: model org chọn thay model_ref riêng của agent trong snapshot; binding lấy từ catalog.
     write_config(tmp_path)
     models = json.loads((tmp_path / "models.json").read_text(encoding="utf-8"))
     models["models"]["org"] = {"provider": "openai", "model": "org-model"}

@@ -3,6 +3,11 @@
 Worker cũng là nơi chạy outbox dispatcher: mỗi lượt gán delivery_seq cho event đã commit để
 SSE replay có thứ tự bền (Spec 003 §6).
 
+Nhiều process worker chạy song song được (Spec 029 §1, `CAI_WORKER_COUNT` của `npm run dev:all`): claim/reclaim/
+resume dùng khóa hàng + lease, routine tick khóa hàng routine (`SKIP LOCKED`), outbox khóa advisory theo
+transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version) chỉ chạy ở
+worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
+
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
 """
@@ -63,6 +68,7 @@ from persistence.debates import PgDebateStore
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
+from persistence.leader import WorkerLeader
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.outbox import OutboxDispatcher
@@ -414,7 +420,7 @@ def tool_effect_permits(engine, guard):
 def run_activity(engine, settings: RunnerSettings, *, tree_budget: int | None = None) -> PgRunActivity:
     """Dòng hoạt động của run (Spec 025): ghi `run_steps` + event outbox và phát ngay (`dispatch_once`) để người xem
     thấy từng bước trong lúc run còn chạy. Tóm tắt suy nghĩ chỉ bật khi `CAI_REASONING_SUMMARY` khác `off`.
-    `tree_budget`: budget cây org ghi đè đã pin trong snapshot (Spec 027); None = env."""
+    `tree_budget`: budget cây org ghi đè đã pin trong snapshot (Spec 032); None = env."""
     mode = settings.reasoning_summary or reasoning_summary_mode()
     max_chars = settings.reasoning_summary_max_chars or reasoning_summary_max_chars()
     dispatcher = OutboxDispatcher(engine)
@@ -482,7 +488,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         if snapshot.template is None:
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
-        # Budget lượt model và tóm tắt suy nghĩ: giá trị org đã pin (Spec 027), thiếu thì env của worker.
+        # Budget lượt model và tóm tắt suy nghĩ: giá trị org đã pin (Spec 032), thiếu thì env của worker.
         steps = snapshot.max_model_steps or settings.max_model_steps
         recursion_limit = recursion_limit_for(steps)
         if snapshot.tree_max_model_steps is None:
@@ -558,7 +564,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 principals.c.principal_id == agent_id, principals.c.kind == "agent",
                 principals.c.status == "active")).scalar_one()
         registry = effective_registry(engine, settings.config_dir, org)
-        # Thiết lập model của org (Spec 027): trần token không vượt env; model org chọn áp cho mọi agent của run. Model
+        # Thiết lập model của org (Spec 032): trần token không vượt env; model org chọn áp cho mọi agent của run. Model
         # đã rời catalog `models.json` sau khi lưu thì bỏ qua (dùng model riêng của agent), không làm hỏng request.
         with engine.connect() as conn:
             org_settings = current_model_settings(conn, org)
@@ -572,7 +578,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             except UnknownModelRef:
                 logger.warning("org %s chọn model_ref không còn trong catalog; dùng model của từng agent", org)
                 model_override = None
-        # Chỉ pin giá trị khác env: snapshot của org không ghi đè giữ nguyên như trước Spec 027.
+        # Chỉ pin giá trị khác env: snapshot của org không ghi đè giữ nguyên như trước Spec 032.
         differs = lambda value, default: value if value != default else None  # noqa: E731
         snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=effective.max_output_tokens,
             model_timeout_seconds=settings.model_timeout_seconds, model_override=model_override,
@@ -630,11 +636,15 @@ def main() -> None:
     if settings.model_provider == "openai" and settings.sandbox is not None and settings.sandbox.enabled:
         cleaner = sandbox_cleaner(engine, settings.sandbox, OpenAI(api_key=_required("OPENAI_API_KEY")))
     last_cleanup = 0.0
+    leader = WorkerLeader(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
-            if cleaner is not None and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
+            # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
+            leading = run_stage("leader lock", leader.is_leader, False)
+            if (leading and cleaner is not None
+                    and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS):
                 last_cleanup = time.monotonic()
                 removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
                 if removed:
@@ -647,10 +657,11 @@ def main() -> None:
             processed = run_stage("claim request", worker.poll_once)
             if processed is not None:
                 logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
-            for expired in run_stage("expire approvals", worker.expire_approvals, []):
-                logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
-            for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
-                logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
+            if leading:
+                for expired in run_stage("expire approvals", worker.expire_approvals, []):
+                    logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
+                for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
+                    logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
             for name, resume in (("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
@@ -665,6 +676,7 @@ def main() -> None:
                 logger.info("đã gán delivery_seq cho %s event", dispatched)
             if processed is None and not dispatched:
                 time.sleep(settings.poll_seconds)
+    leader.release()
     engine.dispose()
 
 

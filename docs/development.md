@@ -46,12 +46,15 @@ Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước kh
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 
 ```shell
-npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ)
+npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + CAI_WORKER_COUNT × dev:worker (Spec 029; mặc định 2 ở CAI_ENV=local, log [worker-1], [worker-2]…) + dev:web + dev:telegram (khi có CAI_TELEGRAM_BOT_TOKEN); Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google`, `-- --no-telegram` để bỏ)
 # hoặc chạy từng tiến trình trong terminal riêng:
 npm run dev:api      # FastAPI, http://127.0.0.1:8000 (Swagger /docs)
-npm run dev:worker   # worker: queue, run, routine scheduler, outbox dispatcher
+npm run dev:worker   # một worker: queue, run, routine scheduler, outbox dispatcher (chạy thêm terminal để có nhiều worker)
 npm run dev:web      # Vite, http://127.0.0.1:5173
+npm run dev:telegram # Telegram bot (Spec 027): cần CAI_TELEGRAM_BOT_TOKEN + CAI_TELEGRAM_DEFAULT_AGENT_ID; chỉ local/test/demo
 ```
+
+Bot cho Green SM (Template `green_sm_fleet`, `org-green-sm`) là tiến trình riêng với token BotFather riêng — một bot một org (ADR 012 D9): seed Template trước (`npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people.yaml`), rồi đặt `CAI_TELEGRAM_BOT_TOKEN` + `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe` (xem `.env.example`) và chạy `npm run dev:telegram`. Agent Green SM lấy dữ liệu qua connector `fleet-db` (`mcp:fleet-db`, Spec 028) từ DB mock đội xe — dựng một lần bằng `npm run fleet:db:setup && npm run fleet:db:verify` (xem [tools/fleet_db/README.md](../tools/fleet_db/README.md)), đặt `CAI_FLEET_DB_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token); Template bind `code_sandbox` nên cần sandbox bật (mặc định ở `CAI_ENV=local`).
 
 Gọi thử bằng nhận diện tạm (`X-Dev-User`, xem mục dưới), ví dụ trưởng vận hành của `_sample` chat với orchestrator:
 
@@ -109,12 +112,14 @@ SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User
 ```shell
 npm run build
 npm test
-npm run test:api        # tests/unit, không cần DB
-npm run test:db         # tests/integration trên cai_test (cần npm run db:up)
+npm run test:api        # tests/unit, không cần DB; song song bằng pytest-xdist
+npm run test:db         # tests/integration trên cai_test_gw0… (mỗi worker xdist một DB; cần npm run db:up)
 uv run --directory backend python -m api.export_contracts --check
 npx playwright install chromium
 npm run test:e2e
 ```
+
+`test:api`/`test:db` chạy `pytest -n auto --dist loadfile` (Spec 030): số worker theo số CPU, tối đa 8 cho unit và 4 cho integration (`backend/tests/conftest.py`); đặt `PYTEST_XDIST_AUTO_NUM_WORKERS` để đổi, thêm `-n 0` để chạy một process (ví dụ `npm run test:db -- -n 0`). Integration dùng một database riêng mỗi worker, tên `<database của CAI_TEST_DATABASE_URL>_gw0`, `_gw1`…, tự tạo nếu chưa có và dựng lại schema mỗi phiên; chạy một process thì dùng đúng database của URL. Chạy một file khi đang sửa: `uv run --directory backend pytest tests/integration/test_queue.py`. Tìm test chậm: thêm `--durations=30` (ví dụ `npm run test:db -- --durations=30`).
 
 Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --directory backend python -m api.export_contracts` rồi `npm run gen:types --workspace @cai/web`.
 
@@ -166,7 +171,7 @@ npm run db:down        # tắt; dữ liệu giữ trong volume cai-pgdata
 - Bảng checkpoint của LangGraph do `PostgresSaver.setup()` tự tạo, không thuộc migration platform.
 - Dữ liệu demo GSM cũ trong DB local không được backfill: DB local có dữ liệu trước Spec 009 thì reset (`npm run db:down`, xóa volume `cai-pgdata`, `npm run db:up`, migrate, seed lại). Run tạo trước khi pin Template version không chạy tiếp được (`missing_run_configuration`); tạo request mới.
 - Template version seed trước Spec 015 (`format_version: 1`, khối `delegation`) không đọc được nữa: reset DB như trên rồi seed lại. Run đang mở pin phiên bản graph cũ được worker kết thúc với `graph_version_retired`; tạo request mới ([platform core §16](implementation/platform-core.md#16-graph-agent-hợp-nhất-spec-015)).
-- `CAI_TEST_DATABASE_URL` đổi database test.
+- `CAI_TEST_DATABASE_URL` đổi database test (chạy song song: thêm hậu tố `_gw0`, `_gw1`… theo worker xdist).
 
 ## Quyết định vận hành
 
