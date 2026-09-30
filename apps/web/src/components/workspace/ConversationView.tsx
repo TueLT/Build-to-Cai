@@ -31,6 +31,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
 import { CaiMascot } from '../common/CaiMascot';
+import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import {
   AlertCircle,
   BarChart3,
@@ -333,6 +334,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
+  const targetMascotColor = agentMascotColor(Math.max(0, agentOptions.findIndex((agent) => agent.agent_id === targetAgentId)));
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
 
@@ -373,7 +375,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {isEmpty && (
           <div className="flex min-h-full flex-col items-center justify-center pt-2 text-center">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--secondary)] shadow-inner">
-              <CaiMascot color="blue" anim="wave" scale={3} />
+              <CaiMascot color={targetMascotColor} anim="wave" scale={3} />
             </div>
             <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
             {!conversation && agentOptions.length > 0 && (

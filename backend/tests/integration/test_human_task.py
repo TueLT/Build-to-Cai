@@ -364,7 +364,8 @@ def test_template_summary_is_filtered_by_permission(api, engine):
     # Tool (Spec 012 §7): tool bind cho agent requester thấy, kèm risk tier; không URL/credential.
     tools = {tool["tool_id"]: tool for tool in head["tools"]}
     assert tools["ticket_lookup"] == {"tool_id": "ticket_lookup", "description": tools["ticket_lookup"]["description"],
-                                      "connector": "mcp", "remote_tool": "lookup_ticket", "risk_tier": "R", "builtin": False}
+                                      "connector": "mcp", "remote_tool": "lookup_ticket", "risk_tier": "R", "builtin": False,
+                                      "connector_id": None, "connector_name": None, "connector_description": None}
     assert tools["retrieve_evidence"]["builtin"] and tools["retrieve_evidence"]["risk_tier"] == "R"
     assert "127.0.0.1" not in str(head["tools"]) and body["tools"] == []
     # Người nhận effect thấy effect gửi tới role của mình.

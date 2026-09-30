@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersView, orgChartNodes } from './MembersView';
 import { MANAGER, MEMBERS, REVIEWER, WithDirectory } from '../../test/fixtures';
@@ -14,7 +15,8 @@ const TEMPLATE = {
   effects: [{ effect_type: 'assign_task', description: 'Giao rà soát', recipient_role: 'reviewer', requires_approval: true }],
   tools: [
     { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', remote_tool: null, risk_tier: 'R', builtin: true },
-    { tool_id: 'ticket_lookup', description: 'Tra ticket', connector: 'mcp', remote_tool: 'lookup_ticket', risk_tier: 'RX', builtin: false },
+    { tool_id: 'ticket_lookup', description: 'Tra ticket', connector: 'mcp', remote_tool: 'lookup_ticket', risk_tier: 'RX', builtin: false,
+      connector_id: 'google-workspace', connector_name: 'Google Drive và Sheets', connector_description: 'Đọc Google Docs và Sheets' },
   ],
 };
 
@@ -28,7 +30,9 @@ function membersHandler(url: string) {
 }
 
 function renderMembers(onSelectMember = vi.fn()) {
-  render(<WithDirectory><MembersView devUser={MANAGER} selectedMemberId={null} onSelectMember={onSelectMember} /></WithDirectory>);
+  render(<MemoryRouter><WithDirectory>
+    <MembersView devUser={MANAGER} selectedMemberId={null} onSelectMember={onSelectMember} />
+  </WithDirectory></MemoryRouter>);
   return onSelectMember;
 }
 
@@ -68,19 +72,59 @@ describe('MembersView', () => {
 
   it('Template: role, agent, corpus, effect của version hiện hành; lỗi API hiển thị rõ', async () => {
     stubFetch(membersHandler);
-    renderMembers();
+    const onSelect = renderMembers();
     fireEvent.click(screen.getByRole('tab', { name: 'Template' }));
     expect(await screen.findByText('Template mẫu')).toBeInTheDocument();
     expect(screen.getByText('stock-policy')).toBeInTheDocument();
     expect(screen.getByText('assign_task')).toBeInTheDocument();
     expect(screen.getByText('Chuyên viên rà soát')).toBeInTheDocument();
-    // Tool bind trong Template kèm risk tier (Spec 012 §7); tool connector ghi rõ connector và tool phía server.
+    // Role hiển thị bằng tên thay vì id (effect assign_task gửi cho role reviewer), trong pop-up của effect.
+    fireEvent.click(within(screen.getByRole('region', { name: 'Effect' })).getByRole('button', { name: /assign_task/ }));
+    const effect = screen.getByRole('dialog', { name: 'assign_task' });
+    expect(effect).toHaveTextContent('Role nhận: Chuyên viên rà soát');
+    fireEvent.click(within(effect).getByRole('button', { name: /Đóng|Close/ }));
+    // Thẻ agent mở pop-up chi tiết; "Mở hồ sơ" chuyển sang Inspector của agent đó.
+    fireEvent.click(within(screen.getByRole('region', { name: 'Agent' })).getByRole('button', { name: /Điều phối mẫu/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Điều phối mẫu' })).getByRole('button', { name: 'Mở hồ sơ' }));
+    expect(onSelect).toHaveBeenCalledWith('sample-orchestrator');
+    // Tool gộp theo loại connector: mỗi nhóm một thẻ, bấm mở pop-up. Pop-up MCP gộp tool theo connector mà
+    // /templates/current trả, kể cả khi không đọc được danh mục connector (ở đây GET /connectors trả 404).
     const tools = screen.getByRole('region', { name: 'Tool' });
-    const mcp = within(tools).getByText('ticket_lookup').closest('li')!;
-    expect(mcp).toHaveTextContent('Mức rủi ro: RX');
-    expect(mcp).toHaveTextContent('mcp');
-    expect(mcp).toHaveTextContent('lookup_ticket');
-    expect(within(tools).getByText('read_metrics').closest('li')).toHaveTextContent('Built-in');
+    fireEvent.click(within(tools).getByRole('button', { name: /MCP/ }));
+    const mcp = screen.getByRole('dialog', { name: 'MCP' });
+    fireEvent.click(within(mcp).getByRole('button', { name: /Google Drive và Sheets/ }));
+    const google = within(mcp).getByRole('region', { name: 'Google Drive và Sheets' });
+    expect(within(google).getByText('ticket_lookup').closest('li')).toHaveTextContent('Tra ticket');
+    fireEvent.click(within(mcp).getByRole('button', { name: /Đóng|Close/ }));
+    fireEvent.click(within(tools).getByRole('button', { name: /Built-in/ }));
+    expect(within(screen.getByRole('dialog', { name: 'Built-in' })).getByText('read_metrics')).toBeInTheDocument();
+  });
+
+  it('Template: pop-up MCP là lưới connector; bấm connector đã kết nối xem tool của nó', async () => {
+    const google = {
+      connector_id: 'google-workspace', name: 'Google Drive và Sheets', description: 'Đọc Google Docs và Sheets',
+      enabled: true, origin: 'http://127.0.0.1:8766', reachability: 'reachable', risk_tier: 'RX',
+      account: { status: 'connected', email: 'agent@example.com' },
+      tools: [{ tool_id: 'ticket_lookup', remote_tool: 'lookup_ticket', bound_agents: [] }],
+    };
+    const fleet = { ...google, connector_id: 'fleet', name: 'Đội xe', description: 'Mock data đội xe', enabled: false,
+      account: null, tools: [] };
+    stubFetch((url) => url.includes('/api/v1/connectors')
+      ? jsonResponse({ items: [fleet, google], template_version: 3 }) : membersHandler(url));
+    renderMembers();
+    fireEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    const tools = await screen.findByRole('region', { name: 'Tool' });
+    fireEvent.click(within(tools).getByRole('button', { name: /MCP/ }));
+    const dialog = screen.getByRole('dialog', { name: 'MCP' });
+    // Connector chưa kết nối: nút ＋ dẫn sang trang Kết nối.
+    expect(await within(dialog).findByRole('link', { name: 'Kết nối Đội xe ở trang Kết nối' })).toHaveAttribute('href', '/connections');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Google Drive và Sheets/ }));
+    const detail = within(dialog).getByRole('region', { name: 'Google Drive và Sheets' });
+    expect(detail).toHaveTextContent('Đã kết nối với agent@example.com');
+    expect(detail).toHaveTextContent('Đọc Google Docs và Sheets');
+    expect(within(detail).getByText('ticket_lookup')).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Tất cả connector' }));
+    expect(within(dialog).getByRole('link', { name: 'Kết nối Đội xe ở trang Kết nối' })).toBeInTheDocument();
   });
 
   it('Template chưa cấu hình: báo lỗi template_not_configured', async () => {

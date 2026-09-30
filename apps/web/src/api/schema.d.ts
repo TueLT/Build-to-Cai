@@ -2683,13 +2683,21 @@ export interface components {
      * TemplateToolView
      * @description Tool bind trong `tools.yaml` (Spec 012 §7): built-in hoặc tool connector, kèm risk tier.
      *
-     * Không có URL server hay credential; `remote_tool` là tên tool phía MCP server.
+     * Không có URL server hay credential; `remote_tool` là tên tool phía MCP server. `connector_id` là mục danh mục
+     * connector của tool MCP (Spec 016); tên và mô tả lấy từ danh mục deployment để UI gộp tool theo connector,
+     * không kèm URL hay tài khoản.
      */
     TemplateToolView: {
       /** Builtin */
       builtin: boolean;
       /** Connector */
       connector?: string | null;
+      /** Connector Description */
+      connector_description?: string | null;
+      /** Connector Id */
+      connector_id?: string | null;
+      /** Connector Name */
+      connector_name?: string | null;
       /** Description */
       description: string;
       /** Remote Tool */

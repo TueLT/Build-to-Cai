@@ -78,7 +78,9 @@
   --transition: 150ms var(--ease-out);
   --transition-panel: 240ms var(--ease-out);
   --shadow: 0 12px 36px rgb(0 0 0 / .13);
-  --backdrop: rgb(0 0 0 / .3);
+  /* Hộp thoại: lớp phủ không blur nên khung cần bóng rõ hơn để tách khỏi nền. */
+  --shadow-dialog: 0 24px 56px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06);
+  --backdrop: rgb(0 0 0 / .35);
 
   --node-width: 196px;
   --node-height: 86px;
@@ -113,6 +115,7 @@
   --brand-chip: oklch(.23 0 0);
   --ring: #91b6ff;
   --backdrop: rgb(0 0 0 / .6);
+  --shadow-dialog: 0 24px 56px rgb(0 0 0 / .5);
 }
 
 body {

@@ -2,6 +2,7 @@ import React, { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
+import { Dropdown } from '../common/Dropdown';
 import { DEV_PERSONAS, isKnownPersona } from '../../api/identities';
 import type { PersonaId } from '../../types/cai-workspace';
 
@@ -33,7 +34,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [demoAccount, setDemoAccount] = useState<PersonaId | ''>('');
   const [error, setError] = useState<{ field: ErrorField; message: string } | null>(null);
+  // Giữ thứ tự nhóm theo org; org hiện ở dòng phụ vì Dropdown không có nhóm.
   const orgs = [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))];
+  const demoOptions = orgs.flatMap(org => Object.values(DEV_PERSONAS)
+    .filter(persona => persona.org === org)
+    .map(persona => ({
+      value: persona.id,
+      label: persona.full,
+      sublabel: `${persona.org} · ${persona.id}`,
+      icon: (
+        <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--blue-soft)] text-[10px] font-semibold text-[var(--blue)]">
+          {persona.initials}
+        </span>
+      ),
+    })));
 
   const fail = (field: ErrorField, message: string) => {
     setError({ field, message });
@@ -64,7 +78,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
   const inputClass = (field: ErrorField) =>
     `w-full h-[38px] px-2.5 rounded-[var(--radius-md)] bg-[var(--background)] text-[var(--foreground)] border ${
       error?.field === field ? 'border-[var(--red)]' : 'border-[var(--input)]'
-    } focus:outline-none focus:ring-1 focus:ring-[var(--ring)] transition-colors`;
+    } text-[length:var(--text-base)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:ring-1 focus:ring-[var(--ring)] transition-colors`;
 
   return (
     <div className="login-shell">
@@ -97,7 +111,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
             ref={usernameRef}
             type="text"
             autoComplete="username"
-            placeholder={t('auth.usernamePlaceholder', 'user-sample-manager')}
+            placeholder={t('auth.usernamePlaceholder', 'Nhập tên đăng nhập')}
             value={username}
             onChange={(event) => setUsername(event.target.value)}
             aria-invalid={error?.field === 'username' ? true : undefined}
@@ -116,6 +130,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
               ref={passwordRef}
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
+              placeholder={t('auth.passwordPlaceholder', 'Nhập mật khẩu')}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               aria-invalid={error?.field === 'password' ? true : undefined}
@@ -151,23 +166,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           <label htmlFor={demoAccountId} className="block mb-2 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]">
             {t('auth.demoAccount', 'Chọn tài khoản demo để test')}
           </label>
-          <select
+          <Dropdown<PersonaId>
             id={demoAccountId}
-            value={demoAccount}
-            onChange={event => setDemoAccount(event.target.value as PersonaId | '')}
-            className="w-full h-[38px] px-2.5 rounded-[var(--radius-md)] bg-[var(--background)] text-[var(--foreground)] border border-[var(--input)] focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
-          >
-            <option value="">{t('auth.demoPlaceholder', 'Chọn một tài khoản…')}</option>
-            {orgs.map(org => (
-              <optgroup key={org} label={org}>
-                {Object.values(DEV_PERSONAS).filter(persona => persona.org === org).map(persona => (
-                  <option key={persona.id} value={persona.id}>
-                    {persona.full} — {persona.id}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            aria-label={t('auth.demoAccount', 'Chọn tài khoản demo để test')}
+            width="full"
+            size="lg"
+            showCheckmark
+            options={demoOptions}
+            value={demoAccount || undefined}
+            onChange={setDemoAccount}
+            placeholder={t('auth.demoPlaceholder', 'Chọn một tài khoản…')}
+          />
           <button
             type="button"
             className="btn block mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -176,22 +185,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           >
             {t('auth.demoEnter', 'Vào bằng tài khoản demo')}
           </button>
-        </div>
-
-        <div
-          role="note"
-          className="mt-6 p-2.5 rounded-lg border border-[var(--amber)] bg-[var(--amber-soft)] text-[11px] leading-relaxed text-[var(--foreground)]"
-        >
-          <span className="font-semibold text-[var(--amber)]">
-            {t('auth.mockTitle', 'Đăng nhập mô phỏng')}
-          </span>
-          <span> — </span>
-          <span>
-            {t(
-              'auth.mockBody',
-              'Màn này chỉ phục vụ môi trường local/test/demo: danh tính là người mẫu trong people file, mật khẩu không được đối chiếu. Đăng nhập doanh nghiệp chưa triển khai.'
-            )}
-          </span>
         </div>
       </div>
     </div>

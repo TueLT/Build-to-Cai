@@ -207,7 +207,7 @@ def test_policy_grants_tool_execute_from_binding_and_roles(sample):
     assert not any(p[0] == "user-b-ops-lead" and p[1] == "tool.execute" for p in pairs)
     views = {view["tool_id"]: view for view in tool_views(sample)}
     assert views[TOOL] == {"tool_id": TOOL, "description": views[TOOL]["description"], "connector": "mcp",
-                           "remote_tool": "lookup_ticket", "risk_tier": "R", "builtin": False}
+                           "remote_tool": "lookup_ticket", "risk_tier": "R", "builtin": False, "connector_id": None}
 
 
 def test_mcp_source_ids_map_to_tool_resource():

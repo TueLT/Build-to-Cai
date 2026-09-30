@@ -10,30 +10,21 @@ export const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[v
 export const sectionClass = 'space-y-4';
 export const sectionHeadingClass = 'text-base font-semibold';
 
-// Chip tool theo mức rủi ro: R đọc nội bộ, RX đọc từ ngoài (dữ liệu không tin cậy), W/X ghi/thực thi.
-const RISK_TONE: Record<string, string> = { R: 'blue', RX: 'amber', W: 'red', X: 'red' };
-
 export interface ChipOption {
   id: string;
   name: string;
-  /** Chữ trên chip khi đã chọn; mặc định là `name`. */
-  chip?: string;
-  /** Class màu của `.badge`; mặc định `blue`. */
-  tone?: string;
   /** Dòng phụ trong dropdown. */
   description?: string;
 }
 
-/** Tool kèm risk tier: chip `id · tier` tô màu theo mức rủi ro, dropdown hiện mức rủi ro/MCP/mô tả. */
-export function toolChipOption(tool: { tool_id: string; risk_tier: string; connector?: string | null; description: string },
-  riskLabel: string): ChipOption {
-  const kind = tool.connector === 'mcp' ? ' · MCP' : '';
-  return { id: tool.tool_id, name: tool.tool_id, chip: `${tool.tool_id} · ${tool.risk_tier}`, tone: RISK_TONE[tool.risk_tier],
-    description: `${riskLabel} ${tool.risk_tier}${kind} — ${tool.description}` };
+/** Tool trong dropdown: dòng phụ ghi MCP (nếu là tool connector MCP) và mô tả. */
+export function toolChipOption(tool: { tool_id: string; connector?: string | null; description: string }): ChipOption {
+  return { id: tool.tool_id, name: tool.tool_id,
+    description: tool.connector === 'mcp' ? `MCP — ${tool.description}` : tool.description };
 }
 
 /**
- * Dropdown chọn nhiều + chip của các mục đã chọn bên dưới (luôn thấy, bỏ nhanh bằng ✕).
+ * Dropdown chọn nhiều, chip của các mục đã chọn nằm ngay trong ô (luôn thấy, bỏ nhanh bằng ✕).
  * Id đã chọn nhưng không còn trong `options` vẫn hiện chip theo id để người sửa thấy và bỏ được.
  */
 export function ChipPicker({ label, placeholder, empty, options, values, onChange }: {
@@ -45,24 +36,24 @@ export function ChipPicker({ label, placeholder, empty, options, values, onChang
   onChange: (values: string[]) => void;
 }) {
   const { t } = useTranslation();
-  return <>
-    <MultiSelect width="full" aria-label={label} placeholder={placeholder} emptyLabel={empty}
-      placement="auto" showSelectedInTrigger={false} values={values} onChange={onChange}
-      options={options.map(option => ({ value: option.id, label: option.name, sublabel: option.description }))} />
-    {values.length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('agents.selected', { label })}>
-      {values.map(id => {
-        const option = options.find(item => item.id === id);
-        const name = option?.chip ?? option?.name ?? id;
-        return <li key={id} className={`badge ${option?.tone ?? 'blue'}`}>
-          <span className="max-w-[16rem] truncate">{name}</span>
-          <button type="button" className="-mr-1 rounded p-0.5 hover:bg-[var(--background)]"
-            aria-label={t('agents.removeItem', { name })} onClick={() => onChange(values.filter(item => item !== id))}>
-            <MorphIcon icon={X} size={10} />
-          </button>
-        </li>;
-      })}
-    </ul>}
-  </>;
+  // `contents`: chip và nút mở cùng xuống dòng trong khung như một hàng chip liền mạch.
+  const chips = values.length > 0 && <ul className="contents" aria-label={t('agents.selected', { label })}>
+    {values.map(id => {
+      const name = options.find(item => item.id === id)?.name ?? id;
+      return <li key={id} className="badge blue">
+        <span className="max-w-[16rem] truncate">{name}</span>
+        {/* Chặn keydown để Enter/Space bỏ chip thay vì mở menu (MultiSelect nghe keydown ở khung). */}
+        <button type="button" className="-mr-1 rounded p-0.5 hover:bg-[var(--background)]"
+          aria-label={t('agents.removeItem', { name })} onKeyDown={event => event.stopPropagation()}
+          onClick={() => onChange(values.filter(item => item !== id))}>
+          <MorphIcon icon={X} size={10} />
+        </button>
+      </li>;
+    })}
+  </ul>;
+  return <MultiSelect width="full" aria-label={label} placeholder={values.length > 0 ? '' : placeholder} emptyLabel={empty}
+    placement="auto" showSelectedInTrigger={false} values={values} onChange={onChange} leading={chips || null}
+    options={options.map(option => ({ value: option.id, label: option.name, sublabel: option.description }))} />;
 }
 
 /** Nhãn + dropdown chọn nhiều có chip, xếp như một ô trong form. */

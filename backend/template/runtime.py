@@ -29,7 +29,7 @@ from agents.registry import AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 from harness.runtime.types import DebateConfig
-from template.connectors import WRITE_TIERS
+from template.connectors import DIRECTORY_REF_PREFIX, WRITE_TIERS
 from template.model import AgentMember, Template
 
 
@@ -37,7 +37,8 @@ def tool_views(template: Template) -> list[dict[str, Any]]:
     """Tool đã bind trong `tools.yaml` kèm risk tier (Spec 012 §7) cho UI; không URL, không credential.
 
     Built-in lấy tier từ định nghĩa chuẩn; tool connector lấy tier Template khai trong binding và mô tả
-    của binding (hoặc mô tả server trong manifest đã pin nếu binding không khai).
+    của binding (hoặc mô tả server trong manifest đã pin nếu binding không khai). `connector_id` là mục danh mục
+    connector (`server_ref: directory:<id>`, Spec 016); None với built-in và `server_ref: env:NAME`.
     """
     manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
     views = []
@@ -46,13 +47,16 @@ def tool_views(template: Template) -> list[dict[str, Any]]:
         if definition is not None:
             views.append({"tool_id": binding.tool_id, "description": binding.description or definition.description,
                           "connector": binding.connector, "remote_tool": None,
-                          "risk_tier": definition.risk_tier.value, "builtin": True})
+                          "risk_tier": definition.risk_tier.value, "builtin": True, "connector_id": None})
             continue
         manifest = manifests.get(binding.tool_id)
+        server_ref = str(binding.params.get("server_ref") or "")
         views.append({"tool_id": binding.tool_id,
                       "description": binding.description or (manifest.description if manifest else ""),
                       "connector": binding.connector, "remote_tool": str(binding.params.get("remote_tool") or "") or None,
-                      "risk_tier": str(binding.params.get("risk_tier", "RX")), "builtin": False})
+                      "risk_tier": str(binding.params.get("risk_tier", "RX")), "builtin": False,
+                      "connector_id": server_ref.removeprefix(DIRECTORY_REF_PREFIX)
+                      if server_ref.startswith(DIRECTORY_REF_PREFIX) else None})
     return views
 
 

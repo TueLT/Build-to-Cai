@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import select
 
 from governance.auth.actions import Action, ResourceType
+from integrations.mcp_directory import DirectoryError, load_directory
 from persistence.schema import member_profiles
 from task_services.pagination import paginate_authorized
 from task_services.platform import Denied, NotFound, PlatformServices
@@ -24,6 +25,21 @@ from template.errors import TemplateNotConfigured
 from template.model import AgentMember, Template
 from template.repository import DirectoryEntry, current_pin, load_directory_entries, load_template
 from template.runtime import tool_views
+
+
+def _with_connector_names(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tên + mô tả connector (danh mục deployment, Spec 016) cho tool MCP để UI gộp tool theo connector.
+
+    Chỉ tên và mô tả, không URL, không tài khoản; danh mục lỗi hoặc không có mục thì để None."""
+    try:
+        directory = load_directory()
+    except DirectoryError:
+        directory = None
+    for view in views:
+        entry = directory.get(view["connector_id"]) if directory is not None and view.get("connector_id") else None
+        view["connector_name"] = entry.name if entry else None
+        view["connector_description"] = entry.description if entry else None
+    return views
 
 
 class MemberServices:
@@ -93,9 +109,10 @@ class MemberServices:
             "corpora": corpora,
             "effects": effects,
             # Tool bind cho agent viewer thấy, hoặc viewer tự có quyền gọi/đọc (Spec 012 §7).
-            "tools": [view for view in tool_views(template)
-                      if any(view["tool_id"] in agent.tools for agent in template.agents if agent.member_id in visible_agents)
-                      or (not view["builtin"] and allowed(Action.TOOL_EXECUTE, ResourceType.TOOL, view["tool_id"]))],
+            "tools": _with_connector_names([
+                view for view in tool_views(template)
+                if any(view["tool_id"] in agent.tools for agent in template.agents if agent.member_id in visible_agents)
+                or (not view["builtin"] and allowed(Action.TOOL_EXECUTE, ResourceType.TOOL, view["tool_id"]))]),
         }
 
     # --- Nội bộ ---

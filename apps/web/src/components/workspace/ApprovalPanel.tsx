@@ -330,7 +330,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const decided = receipt !== null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 backdrop-blur-sm p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--backdrop)] p-4 overflow-y-auto">
       <div
         role="dialog"
         aria-modal="true"

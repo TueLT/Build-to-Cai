@@ -4,11 +4,52 @@ import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
 import type { AgentOption } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
+import { CaiMascot } from '../common/CaiMascot';
+import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
+import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
   LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Plug,
 } from 'lucide';
+
+const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
+const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
+
+/**
+ * Mascot agent trong sidebar: phần lớn thời gian đứng yên, thỉnh thoảng làm một hành động ngẫu nhiên
+ * với nhịp riêng từng con, để nhiều agent không cùng chuyển động một lúc. Chỉ để trang trí.
+ */
+const SidebarMascot: React.FC<{ color: CaiMascotColor }> = ({ color }) => {
+  const [anim, setAnim] = React.useState<CaiMascotAnim>('idle');
+  const [flip, setFlip] = React.useState(() => Math.random() < 0.5);
+
+  React.useEffect(() => {
+    // jump không lặp: quay về idle qua onAnimEnd.
+    if (anim === 'jump') return;
+    const timer = window.setTimeout(() => {
+      if (anim === 'idle') {
+        setFlip(Math.random() < 0.5);
+        setAnim(MASCOT_ACTIONS[Math.floor(Math.random() * MASCOT_ACTIONS.length)]);
+      } else {
+        setAnim('idle');
+      }
+    }, anim === 'idle' ? randomBetween(2500, 9000) : randomBetween(1500, 3000));
+    return () => window.clearTimeout(timer);
+  }, [anim]);
+
+  return (
+    // Vẽ scale 3, hiển thị 1/2 (30×21px): to hơn ô avatar mà pixel vẫn đều trên màn hình retina.
+    <CaiMascot
+      color={color}
+      anim={anim}
+      flip={flip}
+      scale={3}
+      className="h-[21px] w-[30px] flex-none"
+      onAnimEnd={anim === 'jump' ? () => setAnim('idle') : undefined}
+    />
+  );
+};
 
 interface SidebarProps {
   currentPage: NavPage;
@@ -148,8 +189,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
-          {isAgentsSectionOpen && [...agents.map((agent) => ({ id: agent.agent_id, name: agent.name, isAgent: true })),
-            ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false }] : [])].map((agent) => {
+          {isAgentsSectionOpen && [...agents.map((agent, index) => ({ id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(index) })),
+            ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])].map((agent) => {
             const isOpen = expandedAgentIds.has(agent.id);
             // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
             const agentConversations = (agent.isAgent
@@ -165,7 +206,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   title={agent.isAgent ? agent.id : undefined}
                 >
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
-                  <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
+                  {agent.color ? (
+                    <SidebarMascot color={agent.color} />
+                  ) : (
+                    <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
+                  )}
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
                   {agentConversations.length > 0 && <span className="agent-count text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>

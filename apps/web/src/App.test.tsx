@@ -75,7 +75,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(screen.getByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
     expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Dieu phoi mau');
   });
@@ -92,6 +92,56 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
     expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Doc quy dinh mau');
+  });
+});
+
+describe('App — route /login', () => {
+  async function loginWithUsername() {
+    fireEvent.change(await screen.findByLabelText('Tên đăng nhập'), { target: { value: MANAGER } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'abcdef' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+  }
+
+  it('chưa đăng nhập: chuyển sang /login giữ trang đang mở trong next, đăng nhập xong quay lại', async () => {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    stubApi();
+    window.history.pushState({}, '', '/tasks?tab=mine');
+    render(<App />);
+
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(new URLSearchParams(window.location.search).get('next')).toBe('/tasks?tab=mine');
+    await loginWithUsername();
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe('/tasks?tab=mine'));
+  });
+
+  it('mở / khi chưa đăng nhập thì về /login không kèm next', async () => {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    stubApi();
+    render(<App />);
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(window.location.search).toBe('');
+  });
+
+  it('đã đăng nhập mà vào /login thì đi tiếp tới next nội bộ; next ra ngoài bị bỏ', async () => {
+    stubApi();
+    window.history.pushState({}, '', '/login?next=%2Fagents');
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(window.location.pathname).toBe('/agents'));
+    unmount();
+
+    window.history.pushState({}, '', '/login?next=%2F%2Fevil.example');
+    render(<App />);
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+  });
+
+  it('đăng xuất về /login trơn, không giữ trang cũ làm next', async () => {
+    stubApi();
+    window.history.pushState({}, '', '/tasks');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(window.location.search).toBe('');
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 });
 
