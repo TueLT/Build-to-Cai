@@ -4,13 +4,13 @@
 - Ngày soạn: 29/09/2026
 - Decision owner: Project Lead (theo `docs/teams.md` — RBAC/governance; integrations do DEVOPS sở hữu, BE hỗ trợ)
 - Người/ngày phê duyệt: chưa có
-- Spec liên quan: [Spec 024](../specs/024-telegram-gateway.md); [ADR 009](009-platform-first-scope-reset.md); [ADR 011](011-tool-platform-and-connector-framework.md); [ADR 008](008-google-workspace-demo-source.md) §7 (F23 pause); `docs/module-contracts.md` (Teams gateway contract, legacy)
+- Spec liên quan: [Spec 027](../specs/027-telegram-gateway.md); [ADR 009](009-platform-first-scope-reset.md); [ADR 011](011-tool-platform-and-connector-framework.md); [ADR 008](008-google-workspace-demo-source.md) §7 (F23 pause); `docs/module-contracts.md` (Teams gateway contract, legacy)
 
 ## Bối cảnh
 
 Cần một kênh chat ngoài (Telegram) để truy cập platform: Bot cho DM và group chat, RBAC chặt — mỗi telegram user id phải liên kết với tài khoản platform. Hiện trạng liên quan:
 
-- ADR 009 reset scope: platform-first, Template chỉ chứa dữ liệu; thêm **connector type** là ngoại lệ duy nhất được sửa core. AGENTS.md ghi integrations "chưa chốt thiết kế"; F23 (Teams gateway) là Legacy, ADR 008 §7 hoàn undecided Slack/Zalo. ADR này và Spec 024 là quyết định riêng cho Telegram theo quy trình đó.
+- ADR 009 reset scope: platform-first, Template chỉ chứa dữ liệu; thêm **connector type** là ngoại lệ duy nhất được sửa core. AGENTS.md ghi integrations "chưa chốt thiết kế"; F23 (Teams gateway) là Legacy, ADR 008 §7 hoàn undecided Slack/Zalo. ADR này và Spec 027 là quyết định riêng cho Telegram theo quy trình đó.
 - Chưa có bất kỳ kênh inbound nào: ingress duy nhất là REST API (`POST /conversations`, `POST .../messages`, `POST /runs/{id}/replies`, `POST /approvals/{id}/decisions`). Contract gateway cũ (Teams) đã định hướng: gateway **không bypass Task Services/Governance**.
 - Identity: `principals` có `external_ref` (unique theo org) thiết kế cho SSO (T05); chưa có bảng binding kênh ngoài, chưa có API self-service cho định danh ngoài. Auth hiện tại chỉ có dev identity `X-Dev-User` (local/test/demo).
 - Conversation membership hiện chỉ có người tạo; "group conversation" là bước 7 Scope §5 (hoãn).
@@ -42,13 +42,13 @@ Cần một kênh chat ngoài (Telegram) để truy cập platform: Bot cho DM v
 
 Smoke với bot Green SM (org khác bot ban đầu) lộ vòng lặp chết: binding unique **toàn cục** (D2/D9) nhưng resolve của gateway chỉ trong org của mình (D4) — telegram account còn giữ liên kết với org cũ thì `/start` trên bot mới báo 409 "đã liên kết account khác" còn `/unlink` báo "chưa liên kết", và không có cách nào gỡ qua bot. Bổ sung hai điểm, không đổi D9:
 
-- **D10 — `/unlink` đi qua route theo external id, authorize dưới context của principal đang giữ binding.** Route `DELETE /api/v1/telegram/identities/{external_id}` tra binding toàn cục và authorize `identity.link` như chủ binding — cùng nền tảng possession với D3: sở hữu tài khoản Telegram là bằng chứng kiểm soát tài khoản platform đang giữ binding, bất kể org; audit ghi đúng chủ binding. D9 vẫn nguyên tắc **phục vụ**: bot chỉ chạy conversation cho org của mình; route này chỉ là lối thoát của chủ tài khoản, không mở quyền đọc/serve chéo org. Chủ binding bị disable thì không dựng được context → 404 (giới hạn đã ghi trong Spec 024).
+- **D10 — `/unlink` đi qua route theo external id, authorize dưới context của principal đang giữ binding.** Route `DELETE /api/v1/telegram/identities/{external_id}` tra binding toàn cục và authorize `identity.link` như chủ binding — cùng nền tảng possession với D3: sở hữu tài khoản Telegram là bằng chứng kiểm soát tài khoản platform đang giữ binding, bất kể org; audit ghi đúng chủ binding. D9 vẫn nguyên tắc **phục vụ**: bot chỉ chạy conversation cho org của mình; route này chỉ là lối thoát của chủ tài khoản, không mở quyền đọc/serve chéo org. Chủ binding bị disable thì không dựng được context → 404 (giới hạn đã ghi trong Spec 027).
 - **Confirm không đốt code khi xung đột.** Tiêu thụ code và ghi binding nằm trong cùng một transaction; 409 (`external_id` đã có chủ) làm rollback nên code dùng lại được sau khi gỡ liên kết cũ.
 
 ## Hệ quả và rủi ro
 
 - Core thay đổi tối thiểu và nằm ở seam đã duyệt: action/resource mới + owner rule (không phải use-case logic); bảng mới qua migration; route mới có entry route-coverage. Không đụng conversation/run/effect.
-- Gateway tin vào dev identity: ai giữ được `CAI_TELEGRAM_BOT_TOKEN` (secret deployment) là có thể xác nhận code; threat model demo, ghi rõ trong Spec 024. Khi SSO (T05) lên, gateway chuyển sang service identity — binding `channel_identities` giữ nguyên.
+- Gateway tin vào dev identity: ai giữ được `CAI_TELEGRAM_BOT_TOKEN` (secret deployment) là có thể xác nhận code; threat model demo, ghi rõ trong Spec 027. Khi SSO (T05) lên, gateway chuyển sang service identity — binding `channel_identities` giữ nguyên.
 - Bảo mật Telegram: nội dung tin nhắn đi qua hạ tầng Telegram; log gateway chỉ metadata. Secrets không vào repo (people.yaml chỉ chứa principal tổng hợp).
 - F23/Teams sau này tái dùng mô hình này (gateway client + `channel_identities` + code flow) thay cho scaffold cũ.
 

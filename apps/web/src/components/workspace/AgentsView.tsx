@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Plus, Search } from 'lucide';
 import { ApiError, getAgentConfiguration, getAgentCreationOptions, listAgents, saveAgentConfiguration, setAgentStatus,
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { AgentCreateForm } from './AgentCreateForm';
+import { ChipField, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
-import { MultiSelect } from '../common/MultiSelect';
+import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-sm text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]';
 function command(view: AgentConfigurationView): CreateConfigurationRevisionCommand {
   return { expected_version: view.version, name: view.name, description: view.description,
     role: view.role, instructions: view.instructions, model_ref: view.model_ref,
@@ -79,11 +80,14 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     if (pendingAgentId) setSelected(pendingAgentId);
     setPendingAgentId(null);
   };
+  const showList = !error && !creating && agents.length > 0;
+  const createButton = creationOptions && !creating && <button type="button" className={`btn primary ${showList ? 'small' : ''}`}
+    onClick={() => { setCreating(true); setListNotice(''); }}><MorphIcon icon={Plus} size={14} />{t('agents.create')}</button>;
+  const query = search.trim().toLowerCase();
+  const visibleAgents = agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(query));
   return <section className="space-y-5" aria-label={t('agents.title')}>
-    <div className="flex items-center justify-end gap-3 flex-wrap">
-      {creationOptions && !creating && <button type="button" className="btn primary"
-        onClick={() => { setCreating(true); setListNotice(''); }}>{t('agents.create')}</button>}
-    </div>
+    {/* Có danh sách thì nút Tạo nằm ở đầu cột trái; không có (rỗng/lỗi) thì hiện riêng một hàng. */}
+    {!showList && createButton && <div className="flex justify-end">{createButton}</div>}
     {listNotice && <p role="status" className="text-sm">{listNotice}</p>}
     {creating && creationOptions && <AgentCreateForm devUser={devUser} options={creationOptions}
       onCancel={() => setCreating(false)}
@@ -94,29 +98,30 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     {loading && <ApiLoading label={t('agents.loading')} />}
     {error && <ApiErrorBanner error={error} onRetry={() => setAttempt(v => v + 1)} />}
     {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
-    {!error && !creating && agents.length > 0 && <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="space-y-4">
-        <div>
-          <label className="block text-sm" htmlFor="agent-search">{t('agents.search')}</label>
-          <input id="agent-search" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} />
+    {showList && <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <aside className="min-w-0 space-y-3">
+        <div className="flex min-h-7 items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+            {t('agents.listHeading')} <span className="font-normal">({agents.length})</span>
+          </h2>
+          {createButton}
         </div>
-        {[t('agents.listHeading')].map((heading) => {
-          const items = agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(search.toLowerCase()));
-          if (!items.length) return null;
-          return (
-            <div key={heading}>
-              <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{heading}</h2>
-              <nav aria-label={heading} className="mt-1 space-y-1">
-                {items.map(a =>
-                  <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
-                    className={`w-full text-left rounded-lg p-3 text-sm ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
-                    onClick={() => goToAgent(a.agent_id)}><span className="block font-semibold">{a.name}</span>
-                    <span className="block text-xs mt-1">v{a.applied_revision ?? 0}
-                      {a.disabled && <span className="badge ml-2">{t('agents.disabledBadge')}</span>}</span></button>)}
-              </nav>
-            </div>
-          );
-        })}
+        <div className="relative">
+          <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
+          <input id="agent-search" type="search" className={`${inputClass} pl-8`} aria-label={t('agents.search')}
+            placeholder={t('agents.searchPlaceholder')} value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        {visibleAgents.length ? <nav aria-label={t('agents.listHeading')} className="space-y-1">
+          {visibleAgents.map(a =>
+            <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
+              className={`w-full min-w-0 rounded-lg px-3 py-2 text-left text-sm transition-colors ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
+              onClick={() => goToAgent(a.agent_id)}>
+              <span className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-semibold">{a.name}</span>
+                {a.disabled && <span className="badge amber">{t('agents.disabledBadge')}</span>}
+              </span>
+            </button>)}
+        </nav> : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('agents.noMatch')}</p>}
       </aside>
       {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
         agents={agents} onDirtyChange={setDirty} onSaved={() => { setAttempt(v => v + 1); onSaved?.(); }} onTryAgent={onTryAgent} />}
@@ -191,18 +196,12 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
-  const toggles = (field: 'skill_ids' | 'tool_ids', options: { id: string; name: string; description?: string }[], empty = t('agents.catalogEmpty')) =>
-    options.length ? options.map(option => <label key={option.id} className="flex items-start gap-2 text-sm py-1">
-      <input type="checkbox" className="mt-1" checked={draft![field].includes(option.id)} onChange={e => set(field,
-        e.target.checked ? [...draft![field], option.id] : draft![field].filter(id => id !== option.id))} />
-      <span className="min-w-0 break-words"><span className="block">{option.name}{option.name !== option.id && <span className="ml-1 font-mono text-xs text-[var(--muted-foreground)]">/{option.id}</span>}</span>
-        {option.description && <span className="block text-xs text-[var(--muted-foreground)]">{option.description}</span>}</span></label>) : <p className="text-sm text-[var(--muted-foreground)]">{empty}</p>;
+  // Tool/skill chọn bằng dropdown nhiều lựa chọn; mục đã chọn hiện thành chip bên dưới để luôn thấy và bỏ nhanh.
+  // Id đã gán nhưng không còn trong catalog vẫn hiện chip (theo id) để người sửa thấy và bỏ được.
   // Tool chọn trong tool đã bind của Template (tool_options: mô tả, connector, risk tier; Spec 012 §7).
   const toolOptions = view ? view.tool_catalog.map(id => {
     const option = view.tool_options?.find(item => item.tool_id === id);
-    if (!option) return { id, name: id };
-    const kind = option.connector === 'mcp' ? ' · MCP' : '';
-    return { id, name: id, description: `${t('members.template.riskTier')} ${option.risk_tier}${kind} — ${option.description}` };
+    return option ? toolChipOption(option, t('members.template.riskTier')) : { id, name: id };
   }) : [];
   // Skill chọn trong catalog của Template (skill_options: id, tên, khi nào dùng); thiếu options thì dùng id.
   const skillOptions = view ? (view.skill_options?.length
@@ -212,48 +211,60 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     {loading && <ApiLoading label={t('agents.loadingConfig')} />}
     {error && <ConfigurationError error={error} onRetry={() => setAttempt(v => v + 1)} />}
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    {!loading && draft && view && <form onSubmit={save} className="space-y-5" aria-label={t('agents.editForm')}>
-      <div className="flex items-center justify-between gap-3 flex-wrap"><h2 className="text-lg font-semibold">{view.name}</h2>
-        <span className="badge">{t('agents.appliedBadge', { version: view.version })}{dirty ? ` · ${t('agents.unsaved')}` : ''}</span>
-        {view.disabled && <span className="badge">{t('agents.disabledBadge')}</span>}</div>
-      {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-sm">{t('agents.disabledNotice')}</p>}
-      <fieldset disabled={busy} className="space-y-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="text-sm space-y-1 block">{t('agents.displayName')}<input className={inputClass} required maxLength={200} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
-          <label className="text-sm space-y-1 block">{t('agents.position')}<input className={inputClass} required maxLength={1000} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
+    {!loading && draft && view && <form onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-xl font-semibold leading-tight">{view.name}</h2>
+          {view.disabled && <span className="badge amber">{t('agents.disabledBadge')}</span>}
         </div>
-        <label className="text-sm space-y-1 block">{t('agents.description')}<textarea className={inputClass} rows={2} maxLength={4000} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
-        <label className="text-sm space-y-1 block">{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="text-sm space-y-1">
-            <span className="block">{t('agents.model')}</span>
-            <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref} onChange={v => set('model_ref', v)}
-              options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn" type="button" disabled={busy || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
+          <button className="btn" type="button" disabled={busy || dirty || view.template_version == null}
+            onClick={() => void toggleStatus()}>{view.disabled ? t('agents.enable') : t('agents.disable')}</button>
         </div>
-        <fieldset className=""><legend className="font-semibold text-sm">{t('agents.delegates')}</legend>
-          <MultiSelect width="full" aria-label={t('agents.delegates')} placeholder={t('agents.noDelegates')} emptyLabel={t('agents.noOtherAgents')}
-            values={draft.delegate_agent_ids}
-            onChange={v => set('delegate_agent_ids', v)}
-            options={agents.filter(a => a.agent_id !== agentId).map(a => ({ value: a.agent_id, label: a.name, sublabel: a.role }))} />
-        </fieldset>
-        <div className="grid gap-4 md:grid-cols-2">
-          <fieldset aria-label={t('agents.tools')}><legend className="font-semibold text-sm">{t('agents.tools')}</legend>
-            <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('agents.toolsHint')}</p>
-            {toggles('tool_ids', toolOptions, t('agents.noTools'))}</fieldset>
-          <fieldset aria-label={t('agents.skills')}><legend className="font-semibold text-sm">{t('agents.skills')}</legend>
-            <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('agents.skillsHint')}</p>
-            {toggles('skill_ids', skillOptions, t('agents.noSkills'))}</fieldset>
-        </div>
-      </fieldset>
-      <div className="flex gap-2 flex-wrap border-t border-[var(--border)] pt-4">
-        <button className="btn primary" type="submit" disabled={busy || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
-        <button className="btn ghost" type="button" disabled={busy || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
-        <button className="btn ghost" type="button" disabled={busy || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
-        <button className="btn ghost" type="button" disabled={busy || dirty || view.template_version == null}
-          onClick={() => void toggleStatus()}>{view.disabled ? t('agents.enable') : t('agents.disable')}</button>
       </div>
-      {/* <p className="text-xs text-[var(--muted-foreground)]">Run đang chạy giữ version cũ. Chat thử mở hội thoại mới; quyền thực thi vẫn được kiểm tra.</p> */}
+      {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-sm">{t('agents.disabledNotice')}</p>}
+      <fieldset disabled={busy} className="space-y-8">
+        <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
+          <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="text-sm space-y-1 block">{t('agents.displayName')}<input className={inputClass} required maxLength={200} placeholder={t('agents.namePlaceholder')} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
+            <label className="text-sm space-y-1 block">{t('agents.position')}<input className={inputClass} required maxLength={1000} placeholder={t('agents.positionPlaceholder')} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
+          </div>
+          <label className="text-sm space-y-1 block">{t('agents.description')}<textarea className={inputClass} rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
+        </section>
+        <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
+          <h3 className={sectionHeadingClass}>{t('agents.sectionBehavior')}</h3>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="text-sm space-y-1">
+              <span className="block">{t('agents.model')}</span>
+              <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref} onChange={v => set('model_ref', v)}
+                options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
+            </div>
+          </div>
+          <label className="text-sm space-y-1 block">{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
+        </section>
+        <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>
+          <h3 className={sectionHeadingClass}>{t('agents.sectionCapabilities')}</h3>
+          <ChipField label={t('agents.delegates')} placeholder={t('agents.noDelegates')} empty={t('agents.noOtherAgents')}
+            values={draft.delegate_agent_ids} onChange={v => set('delegate_agent_ids', v)}
+            options={agents.filter(a => a.agent_id !== agentId).map(a => ({ id: a.agent_id, name: a.name, description: a.role }))} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <ChipField label={t('agents.tools')} placeholder={t('agents.pickTools')} empty={t('agents.noTools')}
+              values={draft.tool_ids} onChange={v => set('tool_ids', v)} options={toolOptions} />
+            <ChipField label={t('agents.skills')} placeholder={t('agents.pickSkills')} empty={t('agents.noSkills')}
+              values={draft.skill_ids} onChange={v => set('skill_ids', v)} options={skillOptions} />
+          </div>
+        </section>
+      </fieldset>
+      <StickyActionBar highlight={dirty}>
+        <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
+          {dirty ? t('agents.unsaved') : t('agents.upToDate')}
+        </span>
+        <button className="btn ghost" type="button" disabled={busy || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
+        <button className="btn primary" type="submit" disabled={busy || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
+      </StickyActionBar>
     </form>}
   </div>;
 }

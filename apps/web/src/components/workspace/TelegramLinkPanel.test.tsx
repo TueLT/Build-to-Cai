@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { TelegramLinkPanel } from './TelegramLinkPanel';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
-/** Test panel Telegram (Spec 024): dữ liệu tổng hợp theo contract `/api/v1/telegram/*`, không gọi API thật.
+/** Test panel Telegram (Spec 027): dữ liệu tổng hợp theo contract `/api/v1/telegram/*`, không gọi API thật.
  *  Thời hạn code tính tương đối với thời điểm chạy test (fake timers bắt đầu từ đồng hồ thật) —
  *  hardcode mốc tuyệt đối sẽ vỡ khi đồng hồ máy đi qua mốc đó. */
 const NOW = Date.now();

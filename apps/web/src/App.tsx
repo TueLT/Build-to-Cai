@@ -1,5 +1,6 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, PersonaId } from './types/cai-workspace';
@@ -327,15 +328,31 @@ function WorkspaceApp({
     [goToConversation, openTaskById, handleMarkNotificationRead]
   );
 
+  // Đổi theme cùng một khung hình: `.theme-switching` tắt transition để các phần tử có
+  // `transition: background/color` không đổi màu chậm hơn phần còn lại (gây cảm giác giật).
+  // Trình duyệt có View Transitions thì crossfade cả trang giữa ảnh cũ và mới.
   const toggleTheme = () => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
-    if (nextTheme === 'dark') {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      document.documentElement.classList.add('dark');
+    const root = document.documentElement;
+    const apply = () => {
+      root.classList.add('theme-switching');
+      flushSync(() => setTheme(nextTheme));
+      if (nextTheme === 'dark') {
+        root.setAttribute('data-theme', 'dark');
+        root.classList.add('dark');
+      } else {
+        root.removeAttribute('data-theme');
+        root.classList.remove('dark');
+      }
+      // Ép tính lại style khi transition còn tắt, rồi mới bật lại.
+      void window.getComputedStyle(root).backgroundColor;
+      window.setTimeout(() => root.classList.remove('theme-switching'), 0);
+    };
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (typeof document.startViewTransition === 'function' && !reduceMotion) {
+      document.startViewTransition(apply);
     } else {
-      document.documentElement.removeAttribute('data-theme');
-      document.documentElement.classList.remove('dark');
+      apply();
     }
   };
 
@@ -439,7 +456,10 @@ function WorkspaceApp({
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
                 : currentPage === 'conversation'
                   ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
-                  : 'p-6 md:p-8 overflow-y-auto'
+                  // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
+                  // không cuộn (cả trang cuộn thay), `position: sticky` bên trong (thanh lưu Agents) không dính.
+                  // Agents bỏ padding đáy để thanh lưu dính sát đáy khung nhìn (StickyActionBar).
+                  : `p-6 md:p-8 overflow-y-auto h-[calc(100vh-var(--topbar-height))] ${currentPage === 'agents' ? 'pb-0 md:pb-0' : ''}`
             }`}
           >
             {notificationActionError && currentPage !== 'conversation' && (
@@ -506,6 +526,11 @@ function WorkspaceApp({
                     agentOptions={directory.agents}
                     tasks={tasks}
                     onOpenTask={(task) => void openTaskById(task.task_id)}
+                    attachments={chat.attachments}
+                    onAttachFiles={chat.attachFiles}
+                    onRemoveAttachment={chat.removeAttachment}
+                    onAttachExisting={chat.attachExisting}
+                    uploading={chat.uploading}
                   />
                 }
               />

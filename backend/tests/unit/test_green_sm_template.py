@@ -99,7 +99,7 @@ def test_default_roles_d07(loaded):
     profiles = bind_people(load_people_file(PEOPLE), template)
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), ADMIN: ("org-admin",), NO_ROLE: (),
-        # Principal hệ thống của Telegram gateway cho org này (Spec 024, một bot một org).
+        # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
         agent_id: MANAGER for agent_id in TOOLS}

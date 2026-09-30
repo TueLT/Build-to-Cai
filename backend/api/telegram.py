@@ -1,11 +1,11 @@
-"""Route Telegram gateway `/api/v1/telegram` (Spec 024): liên kết tài khoản và resolve định danh.
+"""Route Telegram gateway `/api/v1/telegram` (Spec 027): liên kết tài khoản và resolve định danh.
 
 Self-service route (`link-codes`, `links`) chạy với danh tính của viewer qua owner rule S2; route
 `links` (POST) là xác nhận code do gateway gọi — authorize dưới context của **chủ code**; route
 `identities` (GET) chỉ dành cho principal gateway, cần `admin.view` trên org; route `identities`
 (DELETE) gỡ binding theo external id, authorize dưới context của **principal đang giữ binding**
 (sở hữu tài khoản kênh là bằng chứng). Mọi quyết định được ghi
-audit qua `PlatformServices.authorize`. Xem `docs/specs/024-telegram-gateway.md` và ADR 012.
+audit qua `PlatformServices.authorize`. Xem `docs/specs/027-telegram-gateway.md` và ADR 012.
 """
 
 from typing import Annotated, Any, Literal

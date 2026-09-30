@@ -2,6 +2,12 @@
  * Một stream theo identity; event bền chỉ invalidates GET, không phải dữ liệu để render.
  * Ngoại lệ (Spec 021): frame tạm `message.delta` (không có id, không replay) mang chữ câu trả lời đang
  * sinh; hook chuyển cho listener (`subscribeAnswerDeltas`), tin nhắn hoàn chỉnh vẫn đọc lại bằng GET.
+ *
+ * Spec 025: event dòng hoạt động (`run.step_*`, `tool.call_*`, `sandbox.exec`, `assignment.dispatched`) có thể tới
+ * hàng trăm mỗi run, nên KHÔNG tăng `revision` (tránh đọc lại toàn bộ workspace); chúng chỉ báo cho listener
+ * `subscribeActivity` theo run gốc để dòng hoạt động đọc lại `GET /runs/{id}/activity`. Cursor vẫn đi theo `id`.
+ * Riêng bước đầu của run gốc tăng `revision` một lần để hội thoại biết run của request (dòng hoạt động mở sớm).
+ * Frame tạm `run.reasoning_delta` (tóm tắt suy nghĩ đang sinh) đi qua `subscribeReasoningDeltas`.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { API_V1_PREFIX, DEV_USER_HEADER } from './client';
@@ -23,15 +29,71 @@ export interface AnswerDelta {
 export type AnswerDeltaEvent = { kind: 'delta'; delta: AnswerDelta } | { kind: 'reset' };
 export type AnswerDeltaListener = (event: AnswerDeltaEvent) => void;
 
+/** Frame `run.reasoning_delta` (contracts/events/run.reasoning_delta.schema.json). */
+export interface ReasoningDelta {
+  conversation_id: string;
+  run_id: string;
+  root_run_id: string;
+  step_no: number;
+  stream_id: string;
+  seq: number;
+  delta: string;
+  done: boolean;
+}
+export type ReasoningDeltaEvent = { kind: 'delta'; delta: ReasoningDelta } | { kind: 'reset' };
+export type ReasoningDeltaListener = (event: ReasoningDeltaEvent) => void;
+
+/** Event bền của dòng hoạt động (Spec 025): không tăng `revision`, chỉ báo listener theo run gốc. */
+export const ACTIVITY_EVENT_TYPES = new Set([
+  'run.step_started', 'run.step_finished', 'tool.call_started', 'tool.call_finished', 'sandbox.exec', 'assignment.dispatched',
+]);
+/** `changed`: có bước mới/đổi trong cây `rootRunId`; `reset`: kết nối mất/đổi, đọc lại khi có kết nối. */
+export type ActivitySignal = { kind: 'changed'; rootRunId: string } | { kind: 'reset' };
+export type ActivityListener = (signal: ActivitySignal) => void;
+
 export interface WorkspaceStream {
   revision: number;
   status: StreamStatus;
   retry: () => void;
   subscribeAnswerDeltas: (listener: AnswerDeltaListener) => () => void;
+  subscribeReasoningDeltas: (listener: ReasoningDeltaListener) => () => void;
+  subscribeActivity: (listener: ActivityListener) => () => void;
 }
 export const WorkspaceStreamContext = createContext<WorkspaceStream>({
   revision: 0, status: 'fallback', retry: () => {}, subscribeAnswerDeltas: () => () => {},
+  subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {},
 });
+
+/** Kiểm hình dạng frame tóm tắt suy nghĩ; sai thì bỏ (không đoán). */
+export function parseReasoningDelta(data: Record<string, unknown>): ReasoningDelta | null {
+  const text = (key: string) => typeof data[key] === 'string' && (data[key] as string).length > 0;
+  if (!text('conversation_id') || !text('run_id') || !text('root_run_id') || !text('stream_id')) return null;
+  if (!Number.isSafeInteger(data.step_no) || (data.step_no as number) < 1) return null;
+  if (!Number.isSafeInteger(data.seq) || (data.seq as number) < 0 || typeof data.delta !== 'string') return null;
+  const done = data.done ?? false;
+  if (typeof done !== 'boolean') return null;
+  return {
+    conversation_id: data.conversation_id as string, run_id: data.run_id as string,
+    root_run_id: data.root_run_id as string, step_no: data.step_no as number, stream_id: data.stream_id as string,
+    seq: data.seq as number, delta: data.delta, done,
+  };
+}
+
+function activityRoot(data: Record<string, unknown>): string | null {
+  const payload = data.payload as Record<string, unknown> | undefined;
+  return payload && typeof payload.root_run_id === 'string' && payload.root_run_id ? payload.root_run_id : null;
+}
+
+export function isRootFirstStep(event: string, data: Record<string, unknown>): boolean {
+  const payload = data.payload as Record<string, unknown> | undefined;
+  return event === 'run.step_started' && !!payload && payload.step_no === 1 && payload.run_id === payload.root_run_id;
+}
+
+function notify<T>(listeners: Set<(event: T) => void>, event: T) {
+  for (const listener of [...listeners]) {
+    try { listener(event); } catch { /* listener lỗi không được làm hỏng stream */ }
+  }
+}
 
 /** Kiểm hình dạng frame delta; sai thì bỏ (không đoán). */
 export function parseAnswerDelta(data: Record<string, unknown>): AnswerDelta | null {
@@ -87,16 +149,22 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
   const deltaListeners = useRef(new Set<AnswerDeltaListener>());
+  const reasoningListeners = useRef(new Set<ReasoningDeltaListener>());
+  const activityListeners = useRef(new Set<ActivityListener>());
   const subscribeAnswerDeltas = useCallback((listener: AnswerDeltaListener) => {
     deltaListeners.current.add(listener);
     return () => { deltaListeners.current.delete(listener); };
   }, []);
+  const subscribeReasoningDeltas = useCallback((listener: ReasoningDeltaListener) => {
+    reasoningListeners.current.add(listener);
+    return () => { reasoningListeners.current.delete(listener); };
+  }, []);
+  const subscribeActivity = useCallback((listener: ActivityListener) => {
+    activityListeners.current.add(listener);
+    return () => { activityListeners.current.delete(listener); };
+  }, []);
   useEffect(() => {
-    const publish = (event: AnswerDeltaEvent) => {
-      for (const listener of [...deltaListeners.current]) {
-        try { listener(event); } catch { /* listener lỗi không được làm hỏng stream */ }
-      }
-    };
+    const publish = (event: AnswerDeltaEvent) => notify(deltaListeners.current, event);
     let active = true;
     let cursor: string | undefined;
     let failures = 0;
@@ -135,18 +203,34 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
             // Frame tạm: không có id, không đụng cursor/invalidate.
             const delta = parseAnswerDelta(data);
             if (delta) publish({ kind: 'delta', delta });
+          } else if (frame.event === 'run.reasoning_delta') {
+            // Frame tạm (Spec 025): không có id, không đụng cursor/invalidate.
+            const delta = parseReasoningDelta(data);
+            if (delta) notify(reasoningListeners.current, { kind: 'delta', delta } as ReasoningDeltaEvent);
           } else if (frame.event === 'reset_required') {
             cursor = undefined; seen.clear(); invalidate();
+            notify(activityListeners.current, { kind: 'reset' } as ActivitySignal);
           } else if (frame.id) {
             cursor = frame.id;
             if (seen.has(frame.id)) return;
             seen.add(frame.id);
             if (seen.size > 1000) seen.delete(seen.values().next().value!);
+            if (ACTIVITY_EVENT_TYPES.has(frame.event)) {
+              const rootRunId = activityRoot(data);
+              if (rootRunId) notify(activityListeners.current, { kind: 'changed', rootRunId } as ActivitySignal);
+              // Bước đầu của run gốc: đọc lại workspace một lần để biết run của request (mở dòng hoạt động sớm).
+              if (isRootFirstStep(frame.event, data)) invalidate();
+              return;
+            }
             invalidate();
           }
         }, controller.signal);
       } catch { /* Sau lỗi transport, reconnect cùng cursor; quá hạn mới fallback. */ }
-      finally { clearTimeout(watchdog); controller.abort(); publish({ kind: 'reset' }); }
+      finally {
+        clearTimeout(watchdog); controller.abort(); publish({ kind: 'reset' });
+        notify(reasoningListeners.current, { kind: 'reset' } as ReasoningDeltaEvent);
+        notify(activityListeners.current, { kind: 'reset' } as ActivitySignal);
+      }
       if (!active) return;
       if (Date.now() - started >= runtimeConfig.streamReconnectMaxMs) failures = 0;
       failures += 1;
@@ -157,5 +241,5 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
     void connect();
     return () => { active = false; controller?.abort(); clearTimeout(timer); clearTimeout(invalidateTimer); };
   }, [devUser, attempt]);
-  return { revision, status, retry, subscribeAnswerDeltas };
+  return { revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas, subscribeActivity };
 }

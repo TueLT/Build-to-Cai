@@ -1,4 +1,4 @@
-# SPEC 024 — Telegram gateway: truy cập platform qua Telegram Bot (DM / Group)
+# SPEC 027 — Telegram gateway: truy cập platform qua Telegram Bot (DM / Group)
 
 - Trạng thái: Draft — các decision kiến trúc đã chốt trong buổi grilling 29/09/2026 (xem [ADR 012](../decisions/012-telegram-gateway.md)); chờ review PR
 - Issue/PR: PR nhánh `feat/telegram-gateway`
@@ -26,9 +26,9 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
 
 ## Phạm vi file/module
 
-- Docs: `docs/specs/024-telegram-gateway.md`, `docs/decisions/012-telegram-gateway.md`.
+- Docs: `docs/specs/027-telegram-gateway.md`, `docs/decisions/012-telegram-gateway.md`.
 - Governance: `backend/governance/auth/actions.py`, `backend/governance/auth/owner.py`.
-- Persistence: `backend/migrations/versions/0024_channel_identities.py`, `backend/persistence/channel_identities.py`, đăng ký store trong `backend/persistence/` (nơi khác đăng ký store hiện có).
+- Persistence: `backend/migrations/versions/0027_channel_identities.py`, `backend/persistence/channel_identities.py`, đăng ký store trong `backend/persistence/` (nơi khác đăng ký store hiện có).
 - API: `backend/api/telegram.py` (router mới), mount trong `backend/api/main.py`; schema command/view trong `backend/api/schemas/`.
 - Gateway: `backend/gateways/telegram/` (mới, theo layout `backend/gateways/<channel>/` trong `docs/repository-layout.md`).
 - FE: `apps/web/src/api/telegram.ts`, `apps/web/src/components/workspace/TelegramLinkPanel.tsx` + điểm gắn vào workspace.
@@ -46,7 +46,7 @@ Người dùng của một org truy cập platform qua Telegram Bot: nhắn tin 
   - `GET /api/v1/telegram/identities/{external_id}` — resolve binding cho gateway; yêu cầu `admin.view` trên org của caller (caller là principal gateway); chỉ tra trong org; không thấy → 404.
   - `DELETE /api/v1/telegram/identities/{external_id}` — gateway gỡ binding theo external id (lệnh `/unlink`); tra binding **toàn cục** và authorize `identity.link` dưới **context của principal đang giữ binding** (sở hữu tài khoản kênh = bằng chứng kiểm soát, cùng nền với confirm; bổ sung 29/09 — xem ADR 012). Binding unique toàn cục nên đây là lối thoát khi liên kết cũ do bot của org khác giữ; không có binding → 404.
 - Action mới: `identity.read` (READ) và `identity.link` (EFFECT, bắt buộc payload digest) trên `ResourceType.IDENTITY` (`resource_id = principal_id` chủ sở hữu); thêm cả hai vào `OWNER_ACTIONS` (owner rule S2 — mọi principal tự quản liên kết của mình).
-- Migration 0024: bảng `channel_identities` (`org_id`, `channel`, `external_id`, `principal_id`, `created_at`; unique `(channel, external_id)` toàn cục — **1 telegram user = 1 account = 1 org**; unique `(org_id, principal_id, channel)`) và `identity_link_codes` (`org_id`, `principal_id`, `code_hash`, `expires_at`, `consumed_at` nullable; code gốc không lưu DB).
+- Migration 0027: bảng `channel_identities` (`org_id`, `channel`, `external_id`, `principal_id`, `created_at`; unique `(channel, external_id)` toàn cục — **1 telegram user = 1 account = 1 org**; unique `(org_id, principal_id, channel)`) và `identity_link_codes` (`org_id`, `principal_id`, `code_hash`, `expires_at`, `consumed_at` nullable; code gốc không lưu DB).
 - Gateway chỉ là process bổ sung; API/worker không đổi hành vi khi gateway vắng mặt.
 - Nhiều org: **một bot một org** (ADR 012 D9) — resolve binding và authorize của gateway chạy trong org của `CAI_TELEGRAM_SERVICE_PRINCIPAL`. Bot cho org khác (vd. Green SM) là process gateway riêng, chỉ đổi env: `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe` (principal khai trong people file, role `org-admin` của org đó); không sửa core.
 

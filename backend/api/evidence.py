@@ -27,7 +27,8 @@ class TaskDetailView(ContractModel):
 class SourceContentView(ContractModel):
     source_ref: SourceRef
     # `tool`: kết quả một lần gọi tool connector (Spec 012), dữ liệu không tin cậy đã cắt theo trần.
-    kind: Literal['metrics', 'knowledge', 'tool']
+    # `file`: file người dùng tải lên hội thoại (Spec 026): mô tả + đầu nội dung văn bản / vài dòng đầu của bảng.
+    kind: Literal['metrics', 'knowledge', 'tool', 'file']
     title: str
     body: str
     rows: list[dict[str, Any]]

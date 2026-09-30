@@ -2,11 +2,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError, createConversation, postMessage, postRunReply, listMessages, listRequests, loadRunTree,
-  POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
-  type ConversationView, type DebateJudgmentCommand, type Message, type RequestView, type RunView,
+  uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
+  type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
+  type RunView,
 } from './client';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
 import type { SentMessage } from '../components/workspace/ConversationView';
+
+/** Đuôi file được nhận (Spec 026); backend vẫn kiểm cả nội dung thật. */
+export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg'] as const;
+/** `accept` của input chọn file. */
+export const UPLOAD_ACCEPT = ALLOWED_UPLOAD_EXTENSIONS.map(extension => `.${extension}`).join(',');
+
+/** File đang soạn kèm tin nhắn (chip): đang tải lên, sẵn sàng (có `fileId`) hoặc lỗi. */
+export interface ComposerAttachment {
+  localId: string;
+  name: string;
+  size: number;
+  status: 'uploading' | 'ready' | 'error';
+  /** Tiến độ tải lên 0–1. */
+  progress: number;
+  fileId?: string;
+  error?: ApiError;
+}
+
+export function uploadExtensionAllowed(name: string): boolean {
+  const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+  return (ALLOWED_UPLOAD_EXTENSIONS as readonly string[]).includes(extension);
+}
 
 /** Lỗi cho thấy danh tính hiện tại không còn được xem hội thoại: phải bỏ nội dung đang giữ. */
 export function revokesAccess(error: ApiError): boolean {
@@ -36,6 +59,11 @@ export function useConversation(
   const [pollEpoch, setPollEpoch] = useState(0);
   const pollGeneration = useRef(0);
   const [pendingWait, setPendingWait] = useState<{ runId: string; waitId: string | null; revision: number | null } | null>(null);
+  // Spec 026: file đang soạn kèm tin nhắn; giữ ở hook (không ở view) để không mất khi hội thoại mới vừa được tạo.
+  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const conversationRef = useRef<ConversationView | null>(null);
+  conversationRef.current = conversation;
+  const creatingConversation = useRef<Promise<ConversationView> | null>(null);
   const generation = useRef(0);
   const busy = useRef(false);
   const changed = useRef(onChanged);
@@ -60,6 +88,7 @@ export function useConversation(
     setConversation(next);
     setTargetAgentId(next?.target_agent_id ?? '');
     setPendingWait(null);
+    setAttachments([]);
     setHistory([]); setOutbox([]); setRequests([]); setRuns({}); setError(null);
     setPollAttempt(0); setPollExhausted(false); setPolling(Boolean(next));
   }, []);
@@ -118,11 +147,80 @@ export function useConversation(
     return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback]);
 
+  /** Hội thoại đang mở; chưa có thì tạo (tải file lên trước tin nhắn đầu tiên cần có hội thoại). */
+  const ensureConversation = useCallback(async (): Promise<ConversationView> => {
+    if (conversationRef.current) return conversationRef.current;
+    if (!creatingConversation.current) {
+      if (!targetAgentId) {
+        throw new ApiError(422, { code: 'no_target_agent', message: 'Chưa có agent đích để gửi yêu cầu.' });
+      }
+      creatingConversation.current = createConversation(targetAgentId, { devUser }).then(created => {
+        conversationRef.current = created;
+        setConversation(created);
+        setTargetAgentId(created.target_agent_id);
+        changed.current();
+        return created;
+      }).finally(() => { creatingConversation.current = null; });
+    }
+    return creatingConversation.current;
+  }, [targetAgentId, devUser]);
+
+  const patchAttachment = useCallback((localId: string, patch: Partial<ComposerAttachment>) => {
+    setAttachments(items => items.map(item => item.localId === localId ? { ...item, ...patch } : item));
+  }, []);
+
+  /** Tải file lên hội thoại (Spec 026), mỗi file một chip có tiến độ; đuôi không nhận thì báo lỗi ngay. */
+  const attachFiles = useCallback((files: File[]) => {
+    const current = generation.current;
+    for (const file of files) {
+      const localId = crypto.randomUUID();
+      if (!uploadExtensionAllowed(file.name)) {
+        setAttachments(items => [...items, {
+          localId, name: file.name, size: file.size, status: 'error', progress: 0,
+          error: new ApiError(415, { code: 'file_type_not_allowed', message: file.name }),
+        }]);
+        continue;
+      }
+      setAttachments(items => [...items, { localId, name: file.name, size: file.size, status: 'uploading', progress: 0 }]);
+      void (async () => {
+        try {
+          const target = await ensureConversation();
+          const uploaded = await uploadConversationFile(target.conversation_id, file, {
+            devUser, onProgress: progress => patchAttachment(localId, { progress }),
+          });
+          if (current !== generation.current) return;
+          patchAttachment(localId, { status: 'ready', progress: 1, fileId: uploaded.file_id, name: uploaded.name });
+        } catch (cause) {
+          if (current !== generation.current) return;
+          const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+          patchAttachment(localId, { status: 'error', error: failure });
+        }
+      })();
+    }
+  }, [devUser, ensureConversation, patchAttachment]);
+
+  /** Đính kèm lại file đã có của hội thoại (panel file). */
+  const attachExisting = useCallback((file: ConversationFileView) => {
+    setAttachments(items => items.some(item => item.fileId === file.file_id) ? items : [...items, {
+      localId: crypto.randomUUID(), name: file.name, size: file.size_bytes, status: 'ready', progress: 1,
+      fileId: file.file_id,
+    }]);
+  }, []);
+
+  const removeAttachment = useCallback((localId: string) => {
+    setAttachments(items => items.filter(item => item.localId !== localId));
+  }, []);
+
+  const readyRefs = attachments.filter(item => item.status === 'ready' && item.fileId).map(item => item.fileId!);
+  const uploading = attachments.some(item => item.status === 'uploading');
+
   /** `targetAgentId`: agent đích chọn ở nơi gửi (composer Workspace); mặc định là agent đích hiện hành. */
   const sendMessage = useCallback(async (text: string, options?: { newConversation?: boolean; targetAgentId?: string }) => {
-    if (busy.current) return;
+    if (busy.current || uploading) return;
     const agentId = options?.targetAgentId || targetAgentId;
-    const creating = options?.newConversation || conversation === null;
+    const creating = options?.newConversation || conversationRef.current === null;
+    // File đính kèm thuộc hội thoại đang mở; "giao việc mới" (hội thoại khác) không mang theo.
+    const attachmentRefs = options?.newConversation ? [] : readyRefs;
     if (!(creating ? agentId : conversation?.target_agent_id)) {
       setError(new ApiError(422, { code: 'no_target_agent', message: 'Chưa có agent đích để gửi yêu cầu.' }));
       return;
@@ -135,9 +233,9 @@ export function useConversation(
     setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString() }]);
     try {
       // "Giao việc mới" luôn mở chat riêng: tạo conversation mới thay vì gửi vào hội thoại đang mở.
-      const target = creating || conversation === null
+      const target = creating || conversationRef.current === null
         ? await createConversation(agentId, { devUser })
-        : conversation;
+        : conversationRef.current;
       if (!valid()) return;
       if (target.conversation_id !== conversation?.conversation_id) {
         // Hội thoại khác đang mở: dọn state cũ để view không trộn history/request.
@@ -145,8 +243,11 @@ export function useConversation(
       }
       setConversation(target);
       setTargetAgentId(target.target_agent_id);
-      const receipt = await postMessage(target.conversation_id, { text, target_agent_id: target.target_agent_id }, { devUser });
+      const receipt = await postMessage(target.conversation_id, {
+        text, target_agent_id: target.target_agent_id, ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
+      }, { devUser });
       if (!valid()) return;
+      if (attachmentRefs.length) setAttachments(items => items.filter(item => !item.fileId || !attachmentRefs.includes(item.fileId)));
       setOutbox(items => items.map(item => item.localId === localId ?
         { ...item, requestId: receipt.request_id, messageId: receipt.message_id } : item));
       changed.current(); startPolling();
@@ -158,19 +259,22 @@ export function useConversation(
     } finally {
       if (valid()) { busy.current = false; setSending(false); }
     }
-  }, [conversation, targetAgentId, devUser, startPolling]);
+  }, [conversation, targetAgentId, devUser, startPolling, uploading, readyRefs.join(',')]);
 
   /** `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; reply thường không gửi. */
   const replyToRun = useCallback(async (run: RunView, text: string, judgment?: DebateJudgmentCommand) => {
-    if (busy.current || !run.wait_id || !run.wait_revision) return;
+    if (busy.current || uploading || !run.wait_id || !run.wait_revision) return;
+    const attachmentRefs = judgment ? [] : readyRefs;
     busy.current = true;
     const current = generation.current;
     setSending(true); setError(null);
     try {
       await postRunReply(run.run_id, {
         wait_id: run.wait_id, wait_revision: run.wait_revision, text, ...(judgment ? { judgment } : {}),
+        ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
       }, { devUser });
       if (current === generation.current) {
+        if (attachmentRefs.length) setAttachments(items => items.filter(item => !item.fileId || !attachmentRefs.includes(item.fileId)));
         setPendingWait({ runId: run.run_id, waitId: run.wait_id, revision: run.wait_revision });
         startPolling();
       }
@@ -179,7 +283,7 @@ export function useConversation(
     } finally {
       if (current === generation.current) { busy.current = false; setSending(false); }
     }
-  }, [devUser, startPolling]);
+  }, [devUser, startPolling, uploading, readyRefs.join(',')]);
 
   const followDecision = useCallback((runId: string, revision: number) => {
     const run = runs[runId];
@@ -188,7 +292,8 @@ export function useConversation(
   }, [runs, startPolling]);
 
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
-    sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision };
+    sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
+    attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }
 
 /** Parent chờ children có thể đứng yên ở human wait; toàn children terminal thì vẫn chờ parent resume. */

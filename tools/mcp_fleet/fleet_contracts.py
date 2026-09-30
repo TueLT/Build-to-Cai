@@ -1,7 +1,8 @@
 """Phong bì chung của mọi contract (spec v3 §6.1) và giới hạn kích thước output.
 
 Mỗi tool trả MỘT JSON có đủ `contract, status, data_as_of, quality_flag, rule_version, limitations, errors, evidence,
-truncated`. JSON gọn (không thụt lề) và tối đa `MAX_CHARS` ký tự — dưới trần 8.000 của platform
+truncated` + `dataset` (`source`, `version`; chế độ drive thêm `fetched_at`). Dataset đang dùng bản cũ vì Drive chưa làm
+mới được (`stale_note`) → ghi chú đó đứng đầu `limitations` và `quality_flag` tối thiểu là `stale`. JSON gọn (không thụt lề) và tối đa `MAX_CHARS` ký tự — dưới trần 8.000 của platform
 (`CAI_MCP_MAX_OUTPUT_CHARS`) để platform không bao giờ cắt giữa JSON. Vượt trần thì cắt dần các danh sách được
 khai là "cắt được", đặt `truncated = true` và gợi ý bộ lọc.
 """
@@ -24,6 +25,14 @@ def worst_quality(flags: list[str]) -> str:
     return max(present, key=QUALITY_ORDER.index) if present else "ok"
 
 
+def dataset_ref(dataset: Any) -> dict[str, Any] | None:
+    if dataset is None:
+        return None
+    ref = {"source": dataset.source, "version": dataset.version}
+    fetched_at = getattr(dataset, "fetched_at", None)
+    return ref | ({"fetched_at": fetched_at} if fetched_at else {})
+
+
 def evidence_ref(source_file: str, record_id: str, observed_at: str | None) -> dict[str, Any]:
     return {"source_file": source_file, "record_id": record_id, "observed_at": observed_at}
 
@@ -33,10 +42,13 @@ def envelope(contract: str, *, status: str, data_as_of: str | None, quality_flag
              evidence: list[dict[str, Any]] | None = None, body: dict[str, Any] | None = None) -> dict[str, Any]:
     if status not in STATUSES:
         raise ValueError(f"status không hợp lệ: {status}")
+    stale_note = getattr(dataset, "stale_note", None)
+    if stale_note:
+        quality_flag = worst_quality([quality_flag, "stale"])
+        limitations = [stale_note, *(limitations or [])]
     payload: dict[str, Any] = {
         "contract": contract, "status": status, "data_as_of": data_as_of, "quality_flag": quality_flag,
-        "rule_version": rule_version,
-        "dataset": {"source": dataset.source, "version": dataset.version} if dataset is not None else None,
+        "rule_version": rule_version, "dataset": dataset_ref(dataset),
         "limitations": list(dict.fromkeys(limitations or [])), "errors": list(errors or []),
         "evidence": list(evidence or [])[:MAX_EVIDENCE], "truncated": False,
     }

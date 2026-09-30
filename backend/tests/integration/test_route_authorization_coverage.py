@@ -67,11 +67,15 @@ def seeded(engine, database_url):
                     turn_requests.c.run_id == processed.run_id)).one()
                 notification_id = conn.execute(select(notifications.c.notification_id).where(
                     notifications.c.org_id == ORG, notifications.c.recipient_id == MANAGER)).scalars().first()
+            # Spec 026: một file tổng hợp của người khác trong hội thoại đó.
+            uploaded = client.post(f"/api/v1/conversations/{conversation_id}/files", headers=headers(MANAGER),
+                                   files={"file": ("ton-kho.csv", b"kho,so_luong\nkho-a,10\n", "text/csv")})
+            assert uploaded.status_code == 201, uploaded.text
             ids = {
                 "conversation_id": conversation_id, "request_id": request_id, "run_id": processed.run_id,
                 "proposal_id": run["proposal_id"], "task_id": effect["task_ref"], "notification_id": notification_id,
                 "routine_id": ROUTINE, "agent_id": ORCH, "member_id": MANAGER, "source_id": "read_metrics",
-                "model_ref": "model-coordinator",
+                "model_ref": "model-coordinator", "file_id": uploaded.json()["file_id"],
             }
             assert all(ids.values()), ids
             # Tiền đề: resource tồn tại và chủ của nó truy cập được (403 bên dưới là do quyền, không phải dữ liệu).

@@ -1,0 +1,26 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "FILE-E2E",
+      "when": ["attachments"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "FILE-E2E đã nhận {attachments}",
+        "report": {
+          "observations": [
+            {"statement": "Người dùng đã đính kèm bảng tồn kho tổng hợp", "claim_type": "observation",
+             "source_refs": "$attachment_source_ids"}
+          ],
+          "source_refs": "$attachment_source_ids"
+        }
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "FILE-E2E",
+      "outcome": {"outcome_kind": "final", "summary": "FILE-E2E không thấy file đính kèm nào"}
+    }
+  ]
+}

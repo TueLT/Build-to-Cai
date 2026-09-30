@@ -7,6 +7,7 @@ import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { CaiMascot } from '../common/CaiMascot';
 import { MorphIcon } from '../common/MorphIcon';
+import { TabPanel } from '../common/TabPanel';
 import { MessageSquare, Plug, Settings, X } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { AGENT_STATUS_VIEW, agentMascotColor, type DiagramAgentStatus } from './MultiAgentArchitectureDiagram';
@@ -96,7 +97,7 @@ export function RegistryAgentProfile({
         ))}
       </div>
 
-      {tab === 'profile' && (
+      <TabPanel active={tab === 'profile'}>
         <div className="space-y-4 text-xs">
           {(config.loading || hierarchy.loading) && <ApiLoading label={t('inspector.loadingConfig')} />}
           {config.error && !configDenied && <ApiErrorBanner error={config.error} onRetry={config.reload} />}
@@ -185,9 +186,9 @@ export function RegistryAgentProfile({
             )}
           </div>
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'work' && (
+      <TabPanel active={tab === 'work'}>
         <div className="space-y-3">
           {agentTasks.length ? agentTasks.map((task) => (
             <button key={task.task_id} type="button" onClick={() => onSelectTask(task)} className="inspect-task text-left">
@@ -201,10 +202,12 @@ export function RegistryAgentProfile({
             <p className="text-xs text-[var(--muted-foreground)]">{t('inspector.noAgentTasks')}</p>
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'routines' && onOpenConversation && (
-        <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
+      {onOpenConversation && (
+        <TabPanel active={tab === 'routines'}>
+          <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
+        </TabPanel>
       )}
     </aside>
   );

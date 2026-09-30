@@ -35,7 +35,7 @@ OWNER_ACTIONS: tuple[Action, ...] = (
     Action.APPROVAL_DECIDE,
     Action.EFFECT_READ,
     Action.TASK_READ,
-    # Liên kết định danh ngoài (ADR 012 D4, Spec 024): ai cũng tự quản liên kết của chính mình,
+    # Liên kết định danh ngoài (ADR 012 D4, Spec 027): ai cũng tự quản liên kết của chính mình,
     # không cần role; Template không khai action này.
     Action.IDENTITY_READ,
     Action.IDENTITY_LINK,

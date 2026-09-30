@@ -6,6 +6,9 @@ chữ), đoạn vượt giới hạn payload thì tách. API (`AnswerDeltaHub`) 
 chuyển delta cho các SSE stream đang mở cùng org; SSE tự kiểm quyền đọc conversation trước khi đẩy.
 
 Lỗi ở đây không làm hỏng run hay stream: phần tạm bị bỏ, tin nhắn hoàn chỉnh vẫn tới qua outbox.
+
+Spec 025 dùng chung kênh cho delta tóm tắt suy nghĩ của từng bước model (`frame = run.reasoning_delta`, thêm
+`root_run_id`, `step_no`); bản đầy đủ lưu theo bước (`run_steps`). Payload không có `frame` là `message.delta`.
 """
 
 import asyncio
@@ -29,6 +32,8 @@ ANSWER_DELTA_CHANNEL = "cai_answer_delta"
 # Postgres giới hạn payload NOTIFY < 8000 byte; chừa khoảng an toàn.
 NOTIFY_PAYLOAD_LIMIT = 7000
 DEFAULT_FLUSH_SECONDS = 0.1
+MESSAGE_DELTA_FRAME = "message.delta"
+REASONING_DELTA_FRAME = "run.reasoning_delta"
 # Hàng đợi mỗi SSE stream: đầy thì bỏ delta (FE thấy hụt seq và chờ tin nhắn hoàn chỉnh).
 SUBSCRIBER_QUEUE_SIZE = 512
 
@@ -64,10 +69,12 @@ class PgAnswerSink:
     """Sink của một lượt model trên run gốc; gom chữ theo nhịp rồi NOTIFY."""
 
     def __init__(self, engine: Engine, *, org_id: str, conversation_id: str, run_id: str,
-                 flush_seconds: float = DEFAULT_FLUSH_SECONDS, clock: Callable[[], float] = monotonic) -> None:
+                 flush_seconds: float = DEFAULT_FLUSH_SECONDS, clock: Callable[[], float] = monotonic,
+                 extra: dict[str, Any] | None = None) -> None:
         self._engine = engine
+        # `extra`: field riêng của loại frame (Spec 025: `frame`, `root_run_id`, `step_no`).
         self._base = {"org_id": org_id, "conversation_id": conversation_id, "run_id": run_id,
-                      "stream_id": uuid.uuid4().hex}
+                      "stream_id": uuid.uuid4().hex, **(extra or {})}
         self._flush_seconds = flush_seconds
         self._clock = clock
         self._buffer: list[str] = []
@@ -152,6 +159,14 @@ def parse_delta(raw: str) -> dict[str, Any] | None:
     if not isinstance(item.get("seq"), int) or item["seq"] < 0 or not isinstance(item.get("delta"), str):
         return None
     if not isinstance(item.get("done", False), bool) or item.get("final") not in (None, True, False):
+        return None
+    frame = item.get("frame", MESSAGE_DELTA_FRAME)
+    if frame == REASONING_DELTA_FRAME:
+        if not isinstance(item.get("root_run_id"), str) or not item["root_run_id"]:
+            return None
+        if not isinstance(item.get("step_no"), int) or isinstance(item["step_no"], bool) or item["step_no"] < 1:
+            return None
+    elif frame != MESSAGE_DELTA_FRAME:
         return None
     return item
 

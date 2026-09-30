@@ -1,4 +1,4 @@
-"""Danh bạ liên kết telegram user id ↔ principal (ADR 012 D2, Spec 024).
+"""Danh bạ liên kết telegram user id ↔ principal (ADR 012 D2, Spec 027).
 
 Gateway cache kết quả resolve trong bộ nhớ process: binding đổi chỉ xảy ra qua chính gateway
 (confirm/unlink) hoặc thao tác quản trị, nên cache dương là an toàn trong một phiên; unlink xóa

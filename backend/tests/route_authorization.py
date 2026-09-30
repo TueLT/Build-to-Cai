@@ -57,6 +57,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/messages"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
+    # Spec 026: file hội thoại. Tải lên kiểm thành viên + conversation.read trước khi đọc body (body JSON ở đây không
+    # phải multipart nhưng bị từ chối vì quyền trước); tải về/liệt kê như đọc hội thoại; xóa: người tải lên hoặc admin.
+    ("POST", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/files", {}),
+    ("GET", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/files"),
+    ("GET", f"{V1}/files/{{file_id}}/content"): Expectation(403, f"{V1}/files/{{file_id}}/content"),
+    ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
     # --- Run / task ---
@@ -65,6 +73,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/runs/{{run_id}}"): Expectation(403, f"{V1}/runs/{{run_id}}"),
     # Spec 019: cùng quyền đọc như GET run (membership conversation + grant) trước khi đọc tranh luận.
     ("GET", f"{V1}/runs/{{run_id}}/debate"): Expectation(403, f"{V1}/runs/{{run_id}}/debate"),
+    # Spec 024: cùng quyền đọc như GET run trước khi đọc code/output sandbox (nội dung còn kiểm source.read).
+    ("GET", f"{V1}/runs/{{run_id}}/sandbox-executions"): Expectation(403, f"{V1}/runs/{{run_id}}/sandbox-executions"),
+    # Spec 025: dòng hoạt động (bước, args tool rút gọn, tóm tắt suy nghĩ) theo đúng quyền đọc run.
+    ("GET", f"{V1}/runs/{{run_id}}/activity"): Expectation(403, f"{V1}/runs/{{run_id}}/activity"),
     ("GET", f"{V1}/tasks"): Expectation(200, f"{V1}/tasks", reason=OWN_ITEMS),
     ("GET", f"{V1}/tasks/{{task_id}}"): Expectation(403, f"{V1}/tasks/{{task_id}}"),
     ("POST", f"{V1}/tasks/{{task_id}}/result"): Expectation(
@@ -138,7 +150,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
-    # --- Telegram gateway (Spec 024, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
+    # --- Telegram gateway (Spec 027, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
     ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
         "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "
         "resource = principal của mình); code chỉ có giá trị với chủ code.")),

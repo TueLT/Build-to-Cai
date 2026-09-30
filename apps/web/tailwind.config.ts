@@ -47,6 +47,9 @@ const config: Config = {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         glow: 'glow 2s ease-in-out infinite alternate',
         shimmer: 'shimmer 2s linear infinite',
+        // Popover/modal: mờ dần + trượt nhẹ lên. Backdrop chỉ mờ dần — scale cả lớp phủ trông giật.
+        fadeIn: 'fadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both',
+        overlayIn: 'overlayIn 160ms ease-out both',
       },
       keyframes: {
         glow: {
@@ -56,6 +59,14 @@ const config: Config = {
         shimmer: {
           '0%': { backgroundPosition: '-200% 0' },
           '100%': { backgroundPosition: '200% 0' },
+        },
+        fadeIn: {
+          '0%': { opacity: '0', transform: 'translateY(4px) scale(0.98)' },
+          '100%': { opacity: '1', transform: 'none' },
+        },
+        overlayIn: {
+          '0%': { opacity: '0' },
+          '100%': { opacity: '1' },
         },
       },
     },

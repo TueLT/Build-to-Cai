@@ -69,7 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
     ...(showConnections ? [{ id: 'connections' as NavPage, label: t('nav.connections', 'Kết nối'), icon: <MorphIcon icon={Plug} size={16} /> }] : []),
-    // Telegram (Spec 024): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
+    // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
     { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));

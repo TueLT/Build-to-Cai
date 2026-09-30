@@ -534,7 +534,7 @@ class Worker:
         return Processed(request_id=root.request_id or run_id, run_id=root.run_id, status="failed", reason=code)
 
     def resume_replied_runs(self) -> list[Processed]:
-        statement = select(run_replies, messages.c.text).select_from(
+        statement = select(run_replies, messages.c.text, messages.c.attachment_refs).select_from(
             run_replies.join(runs, and_(
                 run_replies.c.run_id == runs.c.run_id, run_replies.c.org_id == runs.c.org_id,
                 run_replies.c.wait_id == runs.c.wait_id, run_replies.c.wait_revision == runs.c.wait_revision,
@@ -559,7 +559,8 @@ class Worker:
             self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
             judgment = getattr(reply, "judgment", None)
             digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
-                canonical_payload=reply_payload(reply.wait_id, reply.wait_revision, reply.text, judgment))
+                canonical_payload=reply_payload(reply.wait_id, reply.wait_revision, reply.text, judgment,
+                                                getattr(reply, "attachment_refs", None)))
             self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
                 reply.actor_id, payload_digest=digest)
             coordinator = self._owner_for_run(reply.run_id)
@@ -758,6 +759,8 @@ class Worker:
             conversation_id=claimed.conversation_id,
             request_id=claimed.request_id,
             history=history,
+            # Spec 025: gắn run vào request ngay khi tạo (trước lượt model đầu) để web mở được dòng hoạt động sớm.
+            on_created=lambda created: self._queue.attach_run(claimed.request_id, created.run_id),
         )
         self._queue.attach_run(claimed.request_id, run.run_id)
         coordinator.dispatch_pending(run.run_id)

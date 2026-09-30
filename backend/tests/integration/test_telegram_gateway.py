@@ -1,4 +1,4 @@
-"""Integration test Telegram gateway trên PostgreSQL thật (Spec 024, ADR 012).
+"""Integration test Telegram gateway trên PostgreSQL thật (Spec 027, ADR 012).
 
 Chạy bằng `npm run test:db` (cần `npm run db:up` + seed người mẫu). Phủ:
 

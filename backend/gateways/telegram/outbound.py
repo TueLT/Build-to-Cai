@@ -1,4 +1,4 @@
-"""Outbound relay: đẩy output của agent về Telegram (ADR 012 D7–D8, Spec 024).
+"""Outbound relay: đẩy output của agent về Telegram (ADR 012 D7–D8, Spec 027).
 
 Mỗi principal được liên kết có tối đa một task relay:
 - Giữ một SSE stream (`GET /api/v1/stream`) của chính user đó; `message.created` → kéo tin nhắn mới

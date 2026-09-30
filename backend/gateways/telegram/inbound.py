@@ -1,4 +1,4 @@
-"""Chuẩn hóa update Telegram và chính sách trigger (ADR 012 D6, Spec 024).
+"""Chuẩn hóa update Telegram và chính sách trigger (ADR 012 D6, Spec 027).
 
 - DM (chat `private`): mọi tin nhắn văn bản đều trigger.
 - Group (`group`/`supergroup`): chỉ trigger khi bot bị mention (`@username` qua entity `mention`/

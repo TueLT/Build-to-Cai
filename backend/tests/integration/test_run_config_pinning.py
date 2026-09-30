@@ -57,6 +57,8 @@ def test_restart_pins_original_config_and_model_settings(sample, engine, databas
 
     class Model:
         def __init__(self, client, registry, **settings):
+            # Spec 026: đọc ảnh đính kèm là adapter của worker, không pin theo run.
+            assert callable(settings.pop("attachment_content"))
             self.registry, self.settings = registry, settings
 
         def decide(self, context):
@@ -83,8 +85,11 @@ def test_restart_pins_original_config_and_model_settings(sample, engine, databas
         send(client, headers, "Request mới")
         second = restarted.poll_once()
     assert observed[0] == observed[1]
-    assert observed[1] == (old_instructions, "old-model", {"max_output_tokens": 100, "request_timeout_seconds": 10})
-    assert observed[2] == ("Instructions mới.", "new-model", {"max_output_tokens": 200, "request_timeout_seconds": 20})
+    # `reasoning_summary` (Spec 025): mặc định `auto` ở CAI_ENV=test, cấu hình worker chứ không pin theo run.
+    assert observed[1] == (old_instructions, "old-model", {"max_output_tokens": 100, "request_timeout_seconds": 10,
+                                                           "reasoning_summary": "auto"})
+    assert observed[2] == ("Instructions mới.", "new-model", {"max_output_tokens": 200, "request_timeout_seconds": 20,
+                                                              "reasoning_summary": "auto"})
     with engine.connect() as conn:
         old = load_snapshot(conn, first.run_id)
         new = load_snapshot(conn, second.run_id)

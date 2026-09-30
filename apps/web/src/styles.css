@@ -73,7 +73,10 @@
   --inspector-width: 320px;
   --topbar-height: 54px;
   --control-height: 34px;
-  --transition: 140ms ease-out;
+  /* Motion: một đường cong ease-out chung; 150ms cho hover/popover, 240ms cho panel trượt. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition: 150ms var(--ease-out);
+  --transition-panel: 240ms var(--ease-out);
   --shadow: 0 12px 36px rgb(0 0 0 / .13);
   --backdrop: rgb(0 0 0 / .3);
 
@@ -182,6 +185,20 @@ a:focus-visible,
   object-fit: contain;
 }
 
+/* Đổi light/dark (xem toggleTheme trong App.tsx): tắt transition trong khung hình đổi theme để mọi
+   phần tử đổi màu cùng lúc; hiệu ứng chuyển do View Transitions crossfade cả trang đảm nhận. */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: var(--ease-out);
+}
+
 .brand-mark .brand-mark-dark {
   display: none;
 }
@@ -240,7 +257,7 @@ a:focus-visible,
     position: fixed;
     inset: 0 auto 0 0;
     transform: translateX(-100%);
-    transition: transform var(--transition);
+    transition: transform var(--transition-panel);
     z-index: 50;
     box-shadow: var(--shadow);
   }
@@ -254,7 +271,7 @@ a:focus-visible,
   flex: none;
   width: 0;
   overflow-x: hidden;
-  transition: width 220ms ease;
+  transition: width var(--transition-panel);
 }
 
 .inspector-wrap.open {
@@ -271,7 +288,7 @@ a:focus-visible,
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
-  transition: transform 220ms ease;
+  transition: transform var(--transition-panel);
 }
 
 .inspector-wrap.open .inspector {
@@ -349,7 +366,7 @@ a:focus-visible,
   font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
-  transition: all var(--transition);
+  transition: background var(--transition), border-color var(--transition), color var(--transition), opacity var(--transition);
   cursor: pointer;
 }
 .btn:hover { background: var(--secondary); }
@@ -647,10 +664,23 @@ a:focus-visible,
   transition: color var(--transition), border-color var(--transition);
 }
 .tab:hover { color: var(--foreground); }
+/* Không đổi font-weight khi active: chữ đậm hơn làm rộng tab, xô các tab bên cạnh mỗi lần chuyển. */
 .tab.active {
   color: var(--blue);
   border-bottom-color: var(--blue);
-  font-weight: var(--font-weight-semibold);
+}
+
+/* Panel hiện lại (TabPanel bỏ `hidden`, hoặc remount) thì mờ dần vào. Chỉ dùng opacity: transform
+   sẽ biến panel thành containing block cho phần tử `position: fixed` bên trong (modal, popover). */
+@keyframes tab-panel-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.tab-panel {
+  animation: tab-panel-in 160ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel { animation: none; }
 }
 
 .property-list {
@@ -740,7 +770,7 @@ a:focus-visible,
   flex-direction: column;
   justify-content: space-between;
   z-index: 1;
-  transition: left 0.25s ease, top 0.25s ease, border-color var(--transition), box-shadow var(--transition);
+  transition: left var(--transition-panel), top var(--transition-panel), border-color var(--transition), box-shadow var(--transition);
 }
 .agent-node:hover {
   border-color: var(--ring);
@@ -764,7 +794,7 @@ a:focus-visible,
   align-items: center;
   justify-content: center;
   z-index: 2;
-  transition: left 0.25s ease, top 0.25s ease, border-color var(--transition), color var(--transition);
+  transition: left var(--transition-panel), top var(--transition-panel), border-color var(--transition), color var(--transition);
 }
 .branch-toggle:hover {
   border-color: var(--ring);
@@ -784,7 +814,7 @@ a:focus-visible,
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 0.2s ease, opacity 0.15s ease;
+  transition: grid-template-rows var(--transition-panel), opacity var(--transition);
 }
 .collapsible-list.open {
   grid-template-rows: 1fr;

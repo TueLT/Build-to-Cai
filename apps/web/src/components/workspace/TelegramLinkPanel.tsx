@@ -12,7 +12,7 @@ import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 
 /**
- * Trang "Telegram" (Spec 024): liên kết tài khoản Telegram với tài khoản platform bằng code một lần.
+ * Trang "Telegram" (Spec 027): liên kết tài khoản Telegram với tài khoản platform bằng code một lần.
  *
  * Mọi route là self-service (owner rule S2): 403 (danh tính không có quyền — ví dụ tài khoản kiểm
  * thử không role) được hiện lịch sự chứ không chặn trang. Code chỉ hiện một lần trong response nên

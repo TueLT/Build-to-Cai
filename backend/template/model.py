@@ -34,7 +34,10 @@ ParamValue = str | int | float | bool
 TOOL_STATUSES: dict[str, frozenset[str]] = {
     "read_metrics": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
     "retrieve_evidence": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
+    "read_file": frozenset({"ok", "error"}),
 }
+# Tool ID platform dành riêng, Template không khai được (Spec 026: kết quả "file đính kèm" trong context).
+RESERVED_TOOL_IDS = frozenset({"attachment"})
 # Status của tool connector mà evidence rule tham chiếu được (`denied` không bao giờ vào context).
 CONNECTOR_TOOL_STATUSES = frozenset({"ok", "error"})
 BUILTIN_TOOLS = frozenset(TOOL_IDS)
@@ -189,24 +192,44 @@ class ToolBinding(_Model):
     """Binding tool → connector.
 
     Built-in: `read_metrics` cần connector nguồn số liệu, `retrieve_evidence` đi qua corpus nên không có
-    connector. Tool ID khác là tool connector (ADR 011 D2, Spec 012 §1), bắt buộc khai connector loại
-    `tool` (hiện là `mcp`); manifest discover được nằm ở `Template.tool_manifests`, không khai tay.
+    connector, `code_sandbox` (Spec 024) là sandbox chạy code của platform, `read_file` (Spec 026) đọc file người dùng
+    đính kèm hội thoại, nên cũng không có connector. Tool ID
+    khác là tool connector (ADR 011 D2, Spec 012 §1), bắt buộc khai connector loại `tool` (hiện là `mcp`);
+    manifest discover được nằm ở `Template.tool_manifests`, không khai tay.
+
+    `result` (Spec 024 §2): `context` (mặc định) = kết quả tool vào context của model như trước; `file` = kết quả
+    lưu thành file của run (đưa vào sandbox), model chỉ thấy tóm tắt + `file_id`. Validator chỉ nhận `file` cho
+    tool connector đọc (R/RX). Không khai (`context`) thì không ghi, để nội dung/digest Template cũ không đổi.
     """
 
     tool_id: ToolId
     description: str = ""
     connector: str | None = None
     params: dict[str, ParamValue] = Field(default_factory=dict)
+    result: Literal["context", "file"] = "context"
 
     @model_validator(mode="after")
     def _connector_by_tool(self) -> "ToolBinding":
         if self.tool_id == "retrieve_evidence" and (self.connector is not None or self.params):
             raise ValueError("retrieve_evidence lấy nguồn từ corpora.yaml, không khai connector")
+        if self.tool_id == "code_sandbox" and (self.connector is not None or self.params):
+            raise ValueError("code_sandbox là sandbox của platform, không khai connector/params")
+        if self.tool_id == "read_file" and (self.connector is not None or self.params):
+            raise ValueError("read_file đọc file đính kèm hội thoại của platform, không khai connector/params")
+        if self.tool_id in RESERVED_TOOL_IDS:
+            raise ValueError(f"tool_id '{self.tool_id}' là tên dành riêng của platform")
         if self.tool_id == "read_metrics" and not self.connector:
             raise ValueError("read_metrics cần connector")
         if self.tool_id not in BUILTIN_TOOLS and not self.connector:
             raise ValueError(f"tool '{self.tool_id}' không phải built-in nên cần connector (ví dụ mcp)")
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        if self.result == "context":
+            value.pop("result", None)
+        return value
 
 
 class ToolManifest(_Model):

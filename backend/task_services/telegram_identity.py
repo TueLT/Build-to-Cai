@@ -1,4 +1,4 @@
-"""Liên kết tài khoản platform với định danh Telegram (ADR 012, Spec 024).
+"""Liên kết tài khoản platform với định danh Telegram (ADR 012, Spec 027).
 
 - Self-service: mọi principal tự tạo code, xem và gỡ liên kết của chính mình qua owner rule S2
   (`identity.read`/`identity.link` trên resource = principal của mình; Template không khai action này).

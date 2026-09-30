@@ -17,6 +17,13 @@ SPEC_EVENT_TYPES = {
     "task.status_changed",
     "notification.created",
     "routine.changed",
+    # Spec 025: dòng hoạt động của run.
+    "run.step_started",
+    "run.step_finished",
+    "tool.call_started",
+    "tool.call_finished",
+    "sandbox.exec",
+    "assignment.dispatched",
 }
 
 

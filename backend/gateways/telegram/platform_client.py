@@ -1,4 +1,4 @@
-"""Client REST + SSE của platform cho gateway (Spec 024, ADR 012 D1).
+"""Client REST + SSE của platform cho gateway (Spec 027, ADR 012 D1).
 
 Gateway gọi API **như chính user được liên kết** (header `X-Dev-User`, đúng đường FE đang dùng) và
 như principal gateway cho linking/resolve. Mọi mutation kèm `Idempotency-Key` sinh tất định từ bản

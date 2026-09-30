@@ -74,5 +74,9 @@ class SourceProvider(StrEnum):
     FIXTURE = "fixture"
     # Kết quả một lần gọi tool connector MCP (Spec 012 §4.6): dữ liệu không tin cậy.
     MCP = "mcp"
+    # Một lần chạy code trong sandbox (Spec 024 §4): phân tích thăm dò trên file của run.
+    SANDBOX = "sandbox"
+    # File người dùng tải lên hội thoại (Spec 026): `file:<file_id>`, dữ liệu do người dùng cung cấp.
+    FILE = "file"
 
 

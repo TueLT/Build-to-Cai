@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18) và tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -40,7 +40,7 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
 | Approval rule (§12) | `assign_to_role` cho `reviewer` | corpus `service-handbook` `requires_approval: true` |
 
-Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-samples`, E2E seed riêng (`tools/e2e/prepare_db.py`).
+Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-samples`, E2E seed riêng (`tools/e2e/prepare_db.py`). Template test `_sample_sandbox` (`org-sample-sandbox`) chỉ dùng cho sandbox chạy code (§24); không nằm trong `template:seed-samples` và E2E.
 
 ### Skill
 
@@ -727,3 +727,195 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 - Không có Picker nên `drive_create_file` ở chế độ OAuth chỉ tạo được ở My Drive hoặc thư mục app thấy được.
 - `previous_values` của `sheets_update_values` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
 - `_sample_b` không bind tool ghi Google; ví dụ nằm trong test tích hợp và hướng dẫn Template.
+
+## 24. Sandbox chạy code cho agent (Spec 024)
+
+[Spec 024](../specs/024-agent-code-sandbox.md). Agent được Template bind tool built-in `code_sandbox` chạy Python (pandas…) trong **OpenAI Code Interpreter** trên file của run mà run được phép thấy. Model gọi code ngay trong lượt model (tool hosted); platform không tự chạy code, nên không có metric chạy code của Template (`run_metric`). Sandbox không phải Shared VM/computer use (ghi chú ADR 009): không desktop, không phiên người dùng, không mạng, không credential, vòng đời theo cây run.
+
+### Template
+
+- `tools.yaml`: `- tool_id: code_sandbox` (built-in, không connector/params; `agents/tool_catalog.py`, risk tier R, `required_actions` = `source.read` trên `code_sandbox`). Agent nào có sandbox do `tools` của agent quyết định; không agent nào có mặc định.
+- Binding tool MCP nhận `result: file` (mặc định `context`; không ghi khi là `context` nên digest Template cũ không đổi, `template/model.py` `ToolBinding.result`): kết quả tool lưu thành file của run, model chỉ thấy tóm tắt.
+- Validator (`template/validate.py`, acceptance 1, 6): `code_sandbox` chỉ bind cho agent có `model_ref` provider `openai` (`template/loader.load_model_providers`); `CAI_SANDBOX_BACKEND=off` mà có agent bind `code_sandbox` → lỗi `agents/<id>.yaml: tools[j]: code_sandbox cần sandbox được bật ở deployment …` lúc seed/lưu Template (không lặng lẽ bỏ tool; binding trong `tools.yaml` mà không agent nào dùng vẫn hợp lệ); `result: file` chỉ cho tool connector `mcp` đọc (R/RX) → lỗi `tools.yaml: tools[i].result`.
+- Policy (`template/policy.py`): agent bind `code_sandbox` → `source.read` trên `code_sandbox` (cho agent, và cho requester có `agent.execute` trên agent hoặc agent giao việc cho nó, bắc cầu) như tool khác. Nguồn `sandbox:<call_id>` quy về resource `code_sandbox` (`domain/sources.source_resource_id`).
+- Template test `templates/_sample_sandbox` (`org-sample-sandbox`, người tổng hợp `user-sandbox-owner`, `user-sandbox-lead-only`): `data-lead` (giao việc `ticket-analyst`) và `ticket-analyst`, cả hai có `ticket_export` (`result: file`, tool `export_tickets` của fixture MCP: 48 dòng CSV tổng hợp) và `code_sandbox`. Tách khỏi `_sample`/`_sample_b` vì seed Template bind `code_sandbox` bị từ chối khi sandbox tắt (mặc định ở `CAI_ENV=test`), nên thêm vào `_sample_b` sẽ làm hỏng mọi test/E2E đang seed `_sample_b`. Không nằm trong `template:seed-samples` và E2E; seed tay (cần fixture MCP server và sandbox bật):
+
+```bash
+CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_sample_sandbox --org org-sample-sandbox --people configs/environments/local/people.yaml
+```
+
+### File của run (`run_files`, migration 0024)
+
+- Bảng `run_files`: thuộc run gốc (`root_run_id`), `run_id` là run tạo file; `origin` (`tool_call`, `sandbox`, `attachment` — bản chép file hội thoại, §26), `origin_source_id` (nguồn cite được đã tạo file: `mcp:<tool_id>:<call_id>` hoặc `sandbox:<call_id>`), tên, mime, kích thước, digest SHA-256, số dòng/cột (CSV có header hoặc JSON mảng object, `harness/runtime/sandbox.describe_table`), nội dung (`content` BYTEA — blob store của platform, không vào context), id bản đã upload lên provider và thời điểm đã xóa bản đó.
+- `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của cây run → `not_allowed` (`persistence/sandbox.PgRunFiles`).
+- Attachment của hội thoại: có từ Spec 026 (§26); file hội thoại được đưa cho run chép thành `run_files` `origin = attachment` khi agent có sandbox.
+- **File run thấy được** (`PgSandboxStore.visible_files`): file của chính run và của các run con/cháu đã kết thúc (kết quả giao việc đã trả về). Không có file của run cha hay run anh em. Mỗi lượt, từng file còn phải qua `source.read` hiện hành trên `origin_source_id` (requester ∩ agent ∩ task, `PlatformServices.authorize`, có audit; `runner.sandbox_runtime`); file không qua thì không vào container (acceptance 4).
+
+### Container và lượt model
+
+| Bước | Nơi | Ghi chú |
+| --- | --- | --- |
+| Chuẩn bị | `harness/runtime/sandbox/runtime.py` `SandboxRuntime.open` | Mỗi lượt model của agent có `code_sandbox`. File được phép → container của run: dùng lại container `active` nếu còn sống và chỉ gắn file vẫn được phép; file mới upload (Files API, `purpose=user_data`, hạn cứng 30 ngày) rồi gắn thêm. Container gắn file run không còn được phép thấy → container cũ `retired`, tạo container mới |
+| Container | `harness/runtime/sandbox/openai_backend.py` | `containers.create(file_ids, expires_after last_active_at 20 phút, network_policy disabled)`. Hết hạn (`retrieve` → `expired`/404) → tạo lại và gắn lại file đã upload, không upload lại (acceptance 5) |
+| Request | `harness/runtime/openai_model.py` | Thêm `tools=[{"type": "code_interpreter", "container": <id>}]` và `include=["code_interpreter_call.outputs"]`. Prompt thêm danh sách file (tên, file_id, mime, số dòng, cột; file nằm trong `/mnt/data` và provider thêm tiền tố vào tên, nên prompt hướng dẫn tìm bằng `glob('/mnt/data/*<tên>')`) và "số liệu tính trong sandbox là phân tích thăm dò; chỉ số chính thức lấy từ tool được chỉ định". Request lỗi vì container hết hạn giữa chừng (`container_gone`) → tạo lại, gọi lại đúng một lần. Nhiều lần chạy code trong một lượt vẫn là **một** bước model (budget Spec 015) |
+| Sau response | `SandboxRuntime.finish`, `persistence/sandbox.PgSandboxStore.record_execution` | Mỗi `code_interpreter_call` → dòng `sandbox_executions` (code đầy đủ, output log, file đã gắn: id, tên, digest, nguồn; file sinh ra; trạng thái; thời lượng của cả lượt model) + audit `sandbox.exec` (`resource_id=code_sandbox`, `call_id`, `connector=openai_code_interpreter`, `payload_digest` = sha256 code, `reason_code` = trạng thái) trong cùng transaction. Lỗi ghi → outcome `failure` `sandbox_record_failed` (không đi tiếp khi thiếu audit). File code sinh ra (file trong container có `source=assistant`) tải về thành `run_files` (`origin=sandbox`, gắn với lần chạy cuối của lượt), trong trần file/số file |
+| Kết quả | `publish_results` → `graphs._model_step` | Mỗi lần chạy thành `ToolCallResult` (`tool_id=code_sandbox`, `call_id` của provider, evidence `sandbox:<call_id>`, locator `sandbox://<call_id>?inputs=<nguồn file đầu vào>`, excerpt code + output ≤ 8000 ký tự, ghi chú "phân tích thăm dò"); lần chạy lỗi là `status=error`. Graph gộp vào `tool_results` cùng update với outcome nên outcome của chính lượt đó cite được; evidence rule `tool: code_sandbox` áp như tool khác; kết quả trả cha qua `ChildResult.tool_results`. Node graph không đổi nên `GRAPH_VERSION` giữ 3 |
+| Cite | `openai_model._resolve_turn_refs` | Model chưa biết `call_id` trong lượt đang chạy: cite lần chạy thứ n của lượt bằng `sandbox:turn-<n>`, port quy đổi sang `sandbox:<call_id>` trước khi validate outcome. Lượt sau cite ID thật trong `tool_results` |
+| Kiểm lại quyền | `harness/runtime/context_access.py` | Mỗi lượt model: `source.read` trên `sandbox:<call_id>` (→ `code_sandbox`) và trên từng nguồn đầu vào ghi trong locator |
+
+- Một container cho **mỗi run dùng sandbox** trong cây, không phải một container cho cả cây như Spec 024 §3 viết: container thấy mọi file đã gắn, nên dùng chung cho cả cây sẽ cho run con/anh em thấy file của nhau, trái §2 và acceptance 4. Vòng đời, retention và dọn vẫn tính theo cây run.
+- Không cần con người duyệt trước khi upload (Q3): quyền đã kiểm ở tool tạo file và kiểm lại mỗi lượt.
+
+### Dọn file trên provider
+
+`persistence/sandbox.SandboxCleaner`, chạy trong vòng worker mỗi 60 giây (`runner.SANDBOX_CLEANUP_INTERVAL_SECONDS`): container `retired` xóa ngay; cây run kết thúc (run gốc `succeeded`/`failed`/`cancelled`) quá `CAI_SANDBOX_FILE_RETENTION_HOURS` → xóa mọi container và file đã upload của cây (`containers.delete`, `files.delete`; 404 coi như đã xóa), ghi `remote_deleted_at` / `status=deleted`. Lỗi dọn → audit `sandbox.cleanup_failed` (`call_id` = id container/file, `reason_code` = loại lỗi), thử lại lượt sau. Nội dung file trong `run_files` giữ lại (blob của platform).
+
+### Cấu hình (ADR 007, `harness/runtime/sandbox/config.py`)
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `CAI_SANDBOX_BACKEND` | `openai_code_interpreter` ở `CAI_ENV=local`, `off` ở môi trường khác | `openai_code_interpreter` hoặc `off`. Model scripted (E2E) không có sandbox |
+| `CAI_SANDBOX_MAX_FILE_BYTES` | 5000000 | Trần một file của run; trần cứng 50000000 |
+| `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa của **cây run** (file tool + file sandbox sinh ra); trần cứng 100 |
+| `CAI_SANDBOX_FILE_RETENTION_HOURS` | 0 | 0 = xóa ở lượt dọn kế tiếp sau khi cây run kết thúc; tối đa 720 (hạn cứng 30 ngày phía Files API) |
+
+Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_sandbox` báo lỗi cấu hình. Giá trị khởi điểm là đề xuất, chưa chốt.
+
+### API, FE
+
+- `RunView.has_sandbox`; `GET /api/v1/runs/{run_id}/sandbox-executions` (quyền đọc như `GET /runs/{id}`; code/output ẩn — `withheld` — khi viewer mất `source.read` trên `sandbox:<call_id>` hoặc nguồn đầu vào; có dòng trong `tests/route_authorization.py`). `GET /sources/sandbox:<call_id>?expected_hash=` dựng lại evidence từ `sandbox_executions` (`task_services/sandbox.py`), kiểm hash và quyền nguồn đầu vào.
+- FE: `SandboxPanel.tsx` trong hội thoại cho run (và run con) có `has_sandbox`: số lần chạy + ghi chú thăm dò; "Xem code và output" mở code/output theo từng lần chạy, file đã gắn/sinh ra (chỉ tên; ảnh/biểu đồ không hiển thị). `MessageSources.tsx` mở nguồn `sandbox:` qua source viewer.
+
+### Google `sheets_export`
+
+`tools/mcp_google/server.py`: `sheets_export(spreadsheet_id, sheet)` (chỉ đọc) trả nguyên văn CSV của cả sheet (không cắt 500 ô như `sheets_read`), `sheet` rỗng = sheet đầu tiên, trần riêng `MAX_EXPORT_BYTES` (5000000) → `export_too_large`. Dùng với binding `result: file`. Tool mới cần bật trên trang Kết nối (hoặc khai binding trong Template) mới dùng được.
+
+### Test
+
+`tests/unit/test_code_sandbox.py` (cấu hình; validator: OpenAI-only, `off`, `result: file`; grant + nguồn; `describe_table`; backend với client giả: upload/tạo container không mạng, dùng lại + gắn thêm, hết hạn → tạo lại không upload lại, bỏ container khi quyền đổi, gom lần chạy + output, file sinh ra, dọn/404/lỗi, `container_gone`; runtime: file được phép, trần file sinh ra; model port: tool hosted + include + danh sách file, nội dung file không vào prompt, `sandbox:turn-<n>`, container hết hạn giữa request, lỗi ghi audit, agent không bind; graph: kết quả vào `tool_results` cùng lượt; gateway `result: file`), `test_mcp_google.py` (`sheets_export`), `tests/integration/test_code_sandbox_flow.py` (PostgreSQL + HTTP + runner + fixture MCP, client OpenAI giả: luồng đầy đủ export → file → sandbox → audit + citation + source viewer + API trace, cô lập cha/con, container hết hạn, dọn theo retention + lỗi dọn có audit, seed bị từ chối khi `off`), FE `SandboxPanel.test.tsx`, `ConversationView.test.tsx`, `MessageSources.test.tsx`. Client giả: `backend/tests/sandbox_support.py`. Smoke thật: mục kiểm chứng của Spec 024.
+
+### Giới hạn
+
+- Chỉ OpenAI Code Interpreter; không có backend khác. Model scripted của E2E không chạy sandbox (chưa có E2E cho sandbox).
+- Nguồn `sandbox:` do chính run gốc chạy (không qua run con) không nằm trong `source_refs` của message (message chỉ mang lineage từ kết quả con, giống tool MCP của run gốc); citation vẫn được kiểm và audit, xem được ở API trace.
+- Thời lượng ghi cho mỗi lần chạy là của cả lượt model (provider không báo thời lượng từng lần). File code sinh ra gắn với lần chạy cuối của lượt.
+- File của một cây run không dùng lại cho câu hỏi sau trong cùng hội thoại (cây run mới tạo file mới); retention chỉ giữ bản trên provider.
+- Ảnh/biểu đồ sandbox sinh ra chỉ lưu file, không hiển thị.
+- `CAI_SANDBOX_MAX_FILES_PER_RUN` tính theo cây run, không theo từng run.
+
+## 25. Dòng hoạt động của run và "Đang suy nghĩ…" (Spec 025)
+
+Người xem run thấy từng bước khi run đang chạy (bước model, giao việc, tool, sandbox), kèm thời lượng và budget cây; mỗi bước model có "Đang suy nghĩ…"/"Đã suy nghĩ x giây", bấm mở tóm tắt suy nghĩ (reasoning summary) của model.
+
+### Harness (`harness/runtime/activity.py`)
+
+- `ActivityPort` (inject vào `build_agent_graph(activity=…)` và `Coordinator(activity=…)`): `step_started`/`step_finished` quanh mỗi lần gọi model (`step_no` = lượt model thứ n của run, kể cả lượt sửa output/lượt gọi lại sau từ chối), `tool_started`/`tool_finished` quanh node `run_tool` (built-in `read_metrics`/`retrieve_evidence` và tool connector), `sandbox_executed` cho mỗi lần chạy code của lượt (Spec 024), `delegation_dispatched` khi orchestrator tạo child run. Mọi lời gọi qua `safely`: lỗi ghi chỉ log, không làm hỏng run.
+- `outcome_kind` gọn: `tool_call` (tool_request/tool_call), `delegate` (kể cả open_debate), `ask` (human_request input/access, step_approval), `effect` (human_request approval), `final` (kể cả debate_assessment/summary), `failed`.
+- Tool: args rút gọn tối đa 200 ký tự (`TOOL_ARGS_PREVIEW_CHARS`; knowledge chỉ `query` + `corpus_refs`), không mang kết quả; chỉ số ký tự kết quả, `quality_flag`/`status` nghiệp vụ đọc từ đầu payload tool nếu có (khác `ok`/`OK` → `warning`), `denied` (chờ quyền hoặc corpus đã bị từ chối), `waiting` (corpus cần duyệt).
+- `ReasoningCapture` (contextvar `reasoning_sink`, như sink câu trả lời Spec 021): model port đẩy delta (`emit`) và bản đầy đủ (`complete`); `summary()` ưu tiên bản đầy đủ, cắt theo `CAI_REASONING_SUMMARY_MAX_CHARS`. Tóm tắt chỉ đi ra port hoạt động: không vào outcome/state/checkpoint nên không vào context lượt sau, không phải nguồn/evidence.
+
+### Model
+
+- `OpenAIModelPort(reasoning_summary=…)`: lượt có capture gửi `reasoning: {summary: <mode>}` và chạy qua Responses streaming (cả run con), đọc `response.reasoning_summary_text.delta` (đoạn mới qua `reasoning_summary_part.added`) và bản đầy đủ từ output item `reasoning`. Request bị từ chối vì tham số `reasoning` (`BadRequestError` nhắc `reasoning`: model không phải reasoning model, tổ chức chưa được phép tóm tắt) → gọi lại không có tham số, nhớ theo model. Giữ nguyên tool hosted `code_interpreter` (Spec 024).
+- Model scripted (E2E): rule có `reasoning_summary` (tùy chọn) phát tóm tắt giả từng từ theo `stream_delay_ms` vào capture nếu graph mở.
+
+### Lưu và event (`persistence/run_activity.py`, migration 0025)
+
+- Bảng `run_steps`: một dòng mỗi bước (`kind`: `model_step`, `tool_call`, `sandbox_exec`, `delegation`), `step_id` tất định (`<run>:step:<n>`, `<run>:tool:<n>`, `<run>:sandbox:<call_id>`, `<parent>:delegation:<assignment>`) nên chạy lại node sau crash/chờ quyền ghi đè đúng dòng; `root_run_id`, `status`, `outcome_kind`, `detail` (tool_id, args rút gọn, cờ chất lượng, số ký tự kết quả, dòng code đầu, child run, objective rút gọn, `tree_steps_used`/`tree_budget`, `reasoning`), `reasoning_summary`, thời điểm, `duration_ms`, `version`.
+- Cùng transaction ghi event outbox (`aggregate_type = run_step`, version = version của dòng): `run.step_started`, `run.step_finished` (`reasoning_summary_ref` = `step_id` khi có tóm tắt; tóm tắt không nằm trong event), `tool.call_started`, `tool.call_finished`, `sandbox.exec`, `assignment.dispatched`. Audience = conversation của run gốc (run không thuộc conversation chỉ lưu dòng, không phát event). Luật quyền stream: member của conversation, như `run.status_changed` (= quyền đọc run, Q1/Q2).
+- Sau mỗi lần ghi, `PgRunActivity` gọi `OutboxDispatcher.dispatch_once` ngay: vòng worker chỉ phát outbox giữa các lượt xử lý, mà một lượt có thể kéo dài cả run (K1 ~60 giây), nên không phát ngay thì người xem phải đợi run xong.
+- Delta tóm tắt đang sinh: frame tạm `run.reasoning_delta` (`conversation_id`, `run_id`, `root_run_id`, `step_no`, `stream_id`, `seq`, `delta`, `done`) đi chung kênh NOTIFY của Spec 021 (`frame` trong payload), không id, không replay; API kiểm membership conversation như `message.delta`. API mở kênh LISTEN khi `CAI_ANSWER_STREAMING` bật hoặc `CAI_REASONING_SUMMARY` khác `off`.
+- Worker gắn run vào request ngay khi tạo run gốc (`start_run(on_created=…)`), trước lượt model đầu, để web mở dòng hoạt động từ bước đầu.
+
+### API, FE
+
+- `GET /api/v1/runs/{run_id}/activity` → `RunActivityView` (các bước của run và mọi run con theo thứ tự bắt đầu, kèm `reasoning_summary`); quyền đọc như `GET /runs/{id}` (`get_run` → `authorize`), có dòng trong `tests/route_authorization.py`.
+- `useWorkspaceStream`: event dòng hoạt động không tăng `revision` (có thể hàng trăm mỗi run; tránh đọc lại cả workspace), chỉ báo `subscribeActivity(rootRunId)`; riêng bước 1 của run gốc tăng `revision` một lần để hội thoại biết run của request. `run.reasoning_delta` qua `subscribeReasoningDeltas`. Cursor vẫn theo `id` (replay `Last-Event-ID`).
+- `useRunActivity`: đọc lại GET khi có signal (gom 200 ms), khi reconnect/reset, và theo `POLL_INTERVAL_MS` khi SSE không sống trong lúc run chạy; ghép delta tóm tắt theo `run_id + step_no` (hụt seq → bỏ phần tạm).
+- `RunTimeline.tsx`: dưới khối hoạt động khi đang chạy — một dòng thu gọn ("Agent · việc đang làm · mm:ss · 6/48 bước"), bấm mở cây (bước model, giao việc → nhánh run con, tool ✓/⚠/✗ + args rút gọn + thời lượng, sandbox dòng code đầu → bấm mở code/output qua `sandbox-executions`). Bước model "Đang suy nghĩ…" (mờ, nhấp nháy) / "Đã suy nghĩ x giây", bấm mở tóm tắt (stream khi đang chạy, bản lưu khi xong) kèm ghi chú "có thể không khớp hoàn toàn hành động"; không có tóm tắt (tắt, model không hỗ trợ) thì chỉ còn chữ. Run xong thu lại dưới câu trả lời ("Xem các bước"). i18n vi/en (`timeline.*`).
+
+### Cấu hình (ADR 007, `runtime_config.py`)
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `CAI_REASONING_SUMMARY` | `off` ở `CAI_ENV=production`, `auto` ở môi trường khác | `off` \| `auto` \| `detailed`; giá trị lạ → API/worker dừng khởi động |
+| `CAI_REASONING_SUMMARY_MAX_CHARS` | 8000 | Độ dài tối đa tóm tắt lưu theo bước; 1..50000 |
+
+### Test
+
+`tests/unit/test_run_activity.py` (event theo bước/tool/giao việc/sandbox trên harness in-memory, lỗi port không làm hỏng run, tóm tắt lưu theo bước và không vào context/checkpoint, tắt → không có capture, cắt độ dài, args rút gọn, facts kết quả tool, model port: tham số reasoning + stream delta + bản đầy đủ + model từ chối, scripted, cấu hình, wire event/frame); `tests/integration/test_run_activity_flow.py` (cây giống K1 trên PostgreSQL + runner: thứ tự dòng + budget + event đã phát ngay, replay theo cursor giữa chừng, người không đọc được run: GET 403 và không nhận event/delta, `off`, delta tới member); FE `RunTimeline.test.tsx`, `useRunActivity.test.ts`; E2E `tests/e2e/run-activity.spec.ts` (script `model-scripts/run-activity.json`).
+
+### Giới hạn
+
+- Run không thuộc conversation (routine/task) có dòng `run_steps` và GET, nhưng không phát event (audience conversation).
+- Effect tool sau duyệt (Spec 022) và truy xuất corpus full_context đầu run không thành dòng tool.
+- Không có "chờ người" riêng trong cây: trạng thái chờ lấy từ `RunView` (dòng thu gọn hiện "đang chờ người").
+- Tóm tắt suy nghĩ phụ thuộc model/tổ chức OpenAI; không có thì chỉ còn chữ "Đang suy nghĩ…".
+
+## 26. Tải file lên hội thoại (Spec 026)
+
+[Spec 026](../specs/026-file-upload.md). Người dùng đính kèm file (CSV, XLSX, TXT, MD, JSON, PNG, JPG) vào tin nhắn/reply; file thuộc hội thoại, giữ lâu dài, đính kèm lại được trong chính hội thoại đó; agent nhận tin dùng file theo loại: bảng → sandbox (Spec 024), văn bản → `read_file`, ảnh → input ảnh của model.
+
+### Lưu trữ (migration 0026, `persistence/conversation_files.py`)
+
+- Bảng `conversation_files`: `file_id` (`cf_<uuid hex>`), org, hội thoại, `uploader_ref`, `name` (đã làm sạch: bỏ đường dẫn, ký tự điều khiển, NFC, ≤ 200 ký tự), `mime_type`, `kind` (`table`/`text`/`image`), `size_bytes`, `sha256`, `content` (BYTEA), `table_meta` (số dòng không tính tiêu đề, số cột, tên cột, sheet, ≤ 20 dòng đầu), `created_at`, `deleted_at`/`deleted_by` (xóa mềm; nội dung giữ lại). `messages.attachment_refs` (JSONB, mặc định `[]`).
+- Nội dung đi qua interface `FileContentStore` (`write`/`read` trong transaction của metadata); hiện chỉ có `PgFileContentStore` (cột `content`). Đổi sang object storage chỉ thay lớp này.
+- Kiểm loại (`domain/uploads.py`): đuôi **và** nội dung thật — PNG/JPG theo magic bytes; XLSX là zip có `[Content_Types].xml` + `xl/workbook.xml`, trần giải nén 200 MB / 10000 mục, XML có DOCTYPE/ENTITY bị từ chối, đọc bằng `zipfile` + ElementTree (không thêm dependency); CSV/TXT/MD/JSON là UTF-8 hợp lệ (bỏ BOM, không có NUL), JSON parse được, CSV có ít nhất dòng tiêu đề. XLSX: metadata lấy sheet đầu (dòng đầu là tiêu đề), `sheets` liệt kê mọi sheet.
+
+### API (`api/v1.py`, `task_services/files.py`)
+
+| Route | Quyền | Ghi chú |
+| --- | --- | --- |
+| `POST /conversations/{id}/files` (multipart, phần `file`) | Thành viên + `conversation.read` **trước khi đọc body**; rồi `conversation.write` bind digest (tên + sha256) | 201 `ConversationFileView`. 415 `file_type_not_allowed`; 422 `file_content_mismatch`/`file_empty`/`file_missing`/`invalid_multipart`; 413 `file_too_large` (theo `Content-Length`, rồi theo byte đã đọc); 411 `length_required`. Idempotent theo Idempotency-Key (cùng key, khác file → 409). Audit `file.uploaded` |
+| `GET /conversations/{id}/files` | Như đọc hội thoại | File chưa xóa, mới nhất trước (không có dòng preview) |
+| `GET /files/{file_id}/content` | Như đọc hội thoại chứa file | `Content-Disposition: attachment` (`?disposition=inline` chỉ có tác dụng với ảnh), `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, CSP `sandbox`. File đã xóa → 410 `file_deleted` |
+| `DELETE /files/{file_id}` | Người tải lên (còn đọc được hội thoại) hoặc quản trị org (`admin.view` trên org) | Xóa mềm; gọi lại trả trạng thái hiện tại. Audit `file.deleted` |
+
+- Cả bốn route có dòng trong `tests/route_authorization.py` (member không role: 403).
+- `attachment_refs` của `POST /conversations/{id}/messages` và `POST /runs/{id}/replies`: bỏ trùng, ≤ `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` (422 `too_many_attachments`), mỗi file phải thuộc **chính** hội thoại đó và chưa xóa (422 `attachment_invalid`; không phân biệt "không có" với "của hội thoại khác"). Kiểm sau quyền gửi tin/reply. Digest idempotency của tin nhắn/reply chỉ thêm `attachment_refs` khi có file, nên digest cũ không đổi.
+- `Message.attachments`: metadata file đính kèm (tên, mime, loại, kích thước, `deleted`) cho web; tin bị ẩn vì mất quyền nguồn thì rỗng.
+- Audit: `resource_type = file`, `resource_id = file_id`, `payload_digest = sha256:<hex>`, `reason_code` = loại file; tên/kích thước nằm ở dòng `conversation_files` cùng `file_id` (bảng audit không chứa nội dung hay tên).
+
+### Nguồn `file:<file_id>` và quyền
+
+- `PlatformServices.authorize(..., SOURCE, "file:<file_id>")` không đi qua grant Template (`_authorize_file_source`): file chưa xóa, requester (người khởi tạo run, hoặc viewer) là thành viên hội thoại chứa file + `conversation.read` (có audit), và với context của run: file phải được đưa cho run đó hoặc một run con của nó (`visible_in_tree`). Deny nào cũng ghi audit `authorization:source.read` kèm lý do (`file_unavailable`, `conversation_not_member`, `file_not_offered`).
+- **File run thấy** (`visible_file_ids`): run gốc thấy file đính kèm tin nhắn tạo request của nó; mọi run thấy file đính kèm reply gửi cho chính nó; run con chỉ thấy file cha truyền trong `input_refs` của assignment (`file:<file_id>`, hoặc `cf_…` trần) **mà cha cũng thấy**. File đã xóa không còn được thấy. Tin nhắn sau không tự thấy file của tin trước: người dùng đính kèm lại (panel file).
+- Source viewer `GET /sources/file:<file_id>?expected_hash=<sha256>`: kind `file`, body = mô tả + ≤ 8000 ký tự đầu (văn bản), `rows` = dòng đầu (bảng).
+
+### Harness
+
+| Phần | Nơi | Ghi chú |
+| --- | --- | --- |
+| Context | `harness/runtime/attachments.AttachmentContextModel` (trong `AuthorizedContextModel`, sau `ToolContextModel`) | Mỗi lượt: `ModelContext.attachments` (tên, loại, mime, kích thước, số dòng/cột, cột, sheet; `preview_rows` = `CAI_UPLOAD_TABLE_PREVIEW_ROWS` dòng đầu chỉ khi agent không có sandbox bật; `in_sandbox`, `readable`, `image_attached`, `notes` hạn chế). Nội dung không vào context. Mỗi file còn là `ToolCallResult` `tool_id = attachment` (evidence `file:<file_id>` chỉ có mô tả) gộp vào `tool_results` qua `publish_results` (cùng bucket với sandbox, bỏ trùng theo tool_id + call_id) để cite được ngay lượt đó và trả cha qua `ChildResult.tool_results` |
+| `read_file` | `FileReader`, `graphs._run_tool` (outcome `tool_request` `tool=read_file`, `file_query {file_id, offset, limit}`) | Chỉ file văn bản được đưa cho run; đoạn theo ký tự, trần mỗi lượt = `CAI_MCP_MAX_OUTPUT_CHARS`; kết quả `tool_id = read_file`, evidence `file:<file_id>` (`passage_locator = chars:<a>-<b>`, `content_hash` = sha256 cả file), ghi chú offset tiếp theo khi còn nội dung. Không được đưa/đã xóa/không phải văn bản → `status=error`; requester mất quyền đọc hội thoại → `denied` (run chờ quyền). Dòng hoạt động (Spec 025) hiện như tool khác (args rút gọn) |
+| Ảnh | `OpenAIModelPort(attachment_content=…)` | Ảnh `image_attached` gửi kèm **mỗi lượt** của run được đưa file: `input` thành một message `user` gồm `input_text` (context JSON) + `input_image` (data URL). Tổng ≤ 20 MB ảnh mỗi lượt. `configs/models.json` khai `"image_input": false` cho model không nhận ảnh → chỉ metadata + ghi chú (không khai: nhận ảnh) |
+| Sandbox | `persistence/sandbox.PgSandboxStore.attach_conversation_files` (gọi trong `visible_files`) | File được đưa cho run chép một lần thành `run_files` `origin = attachment`, `origin_source_id = file:<file_id>`, `call_id = file_id`, tên ASCII (bỏ dấu); rồi vào container như file run khác (kiểm `source.read` trên `file:` mỗi lượt). Không áp `CAI_SANDBOX_MAX_FILE_BYTES`, không tính vào `CAI_SANDBOX_MAX_FILES_PER_RUN`. Mọi loại file vào sandbox nếu agent có `code_sandbox`. Lần chạy code dùng file này hiện tên file trong `sandbox-executions` và dòng hoạt động |
+| Validator | `template/model.ToolBinding`, `agents/tool_catalog` | `read_file` built-in (tier R, không grant Template), không connector/params; agent khai `read_file` cần binding trong `tools.yaml`; `attachment` là tool ID dành riêng |
+| Scripted (E2E) | `harness/runtime/scripted_model.py` | Field `attachments` cho `when`/`unless`; `{attachments}`; `$attachment_source_ids` |
+
+### Web
+
+- `useConversation`: chip file giữ ở hook (không mất khi hội thoại mới vừa được tạo): `attachFiles` (kiểm đuôi ở web, tạo hội thoại nếu chưa có, tải lên qua `XMLHttpRequest` để có tiến độ), `attachExisting`, `removeAttachment`; gửi tin/reply kèm `attachment_refs` của chip đã xong; đang tải lên thì chưa gửi được.
+- `FileAttachments.tsx`: `ComposerAttachmentChips` (tên, kích thước, thanh tiến độ, lỗi theo mã, nút bỏ), `MessageAttachments` (ảnh: thumbnail tải bằng API có danh tính rồi object URL; file khác: biểu tượng + tên, bấm tải về; đã xóa: "file đã xóa"), `ConversationFilesPanel` (menu "+" → "File của hội thoại": đính kèm lại, xóa file mình tải lên), kéo thả vào khung soạn tin (`useFileDrop`). Nút ghim cạnh nút "+". i18n vi/en (`files.*`).
+
+### Cấu hình (ADR 007, `runtime_config.py`)
+
+| Biến | Mặc định | Ghi chú |
+| --- | --- | --- |
+| `CAI_UPLOAD_MAX_BYTES` | 20000000 | Trần byte một file (Project Lead chọn 20 MB); trần cứng 50000000 |
+| `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` | 5 | File đính kèm tối đa mỗi tin nhắn/reply; tối đa 20. Đề xuất, chưa chốt |
+| `CAI_UPLOAD_TABLE_PREVIEW_ROWS` | 5 | Dòng đầu của bảng vào context khi agent không có sandbox; tối đa 20. Đề xuất, chưa chốt |
+
+Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừng khởi động.
+
+### Test
+
+`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `read_file`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `read_file` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `read_file` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
+
+### Giới hạn
+
+- Tin nhắn vẫn cần chữ (không gửi file mà không kèm chữ). Mỗi request tải lên một file.
+- Agent chỉ thấy file của tin nhắn/reply đang xử lý (và file cha truyền); history của lượt trước không mang danh sách file.
+- File bị xóa trong lúc run đang chạy: evidence `file:` đã vào context bị kiểm lại mỗi lượt nên run chuyển sang chờ quyền (`access`), không tự bỏ file (theo thiết kế; chưa có test riêng).
+- Sandbox giữ bản chép file (`run_files`) theo cây run; xóa file hội thoại không xóa bản chép đó (không còn vào container vì kiểm quyền nguồn mỗi lượt).
+- Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).

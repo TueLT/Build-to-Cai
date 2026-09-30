@@ -47,7 +47,7 @@ people:
     reports_to: null
     availability: available
 
-  # Principal hệ thống của Telegram gateway (Spec 024, ADR 012): gateway gọi API với danh tính này
+  # Principal hệ thống của Telegram gateway (Spec 027, ADR 012): gateway gọi API với danh tính này
   # cho linking/resolve; không phải người thật, không đăng nhập web.
   - principal_id: user-telegram-gateway
     display_name: Telegram Gateway (tài khoản hệ thống mẫu)
@@ -122,6 +122,43 @@ people:
     reports_to: user-debate-owner
     availability: available
 
+  # --- org-sample-sandbox (templates/_sample_sandbox, Spec 024) ---
+  - principal_id: user-sandbox-owner
+    display_name: Người đặt câu hỏi phân tích (mẫu sandbox)
+    org_id: org-sample-sandbox
+    role_ids: [analysis-owner]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-sandbox-lead-only
+    display_name: Người chỉ dùng agent dẫn nhóm (mẫu sandbox)
+    org_id: org-sample-sandbox
+    role_ids: [lead-only]
+    reports_to: user-sandbox-owner
+    availability: available
+
+  # --- org-sample-files (templates/_sample_files, Spec 026) ---
+  - principal_id: user-files-owner
+    display_name: Người gửi file (mẫu file)
+    org_id: org-sample-files
+    role_ids: [file-owner]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-files-other
+    display_name: Người dùng khác (mẫu file)
+    org_id: org-sample-files
+    role_ids: [file-guest]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-files-admin
+    display_name: Quản trị org (mẫu file)
+    org_id: org-sample-files
+    role_ids: [file-admin]
+    reports_to: null
+    availability: available
+
   # --- org-green-sm (templates/green_sm_fleet, mock data Green SM) ---
   - principal_id: user-fleet-director
     display_name: Tổng giám đốc vận hành (mẫu Green SM)
@@ -152,7 +189,7 @@ people:
     availability: available
     position: Tài khoản kiểm thử không có role
 
-  # Principal hệ thống của Telegram gateway cho org-green-sm (Spec 024, ADR 012 D9: một bot một org —
+  # Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027, ADR 012 D9: một bot một org —
   # bot phục vụ Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).
   - principal_id: user-telegram-gateway-fleet
     display_name: Telegram Gateway (tài khoản hệ thống mẫu Green SM)

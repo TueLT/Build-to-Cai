@@ -1,4 +1,4 @@
-"""Liên kết định danh ngoài của principal và code liên kết một lần (ADR 012, Spec 024).
+"""Liên kết định danh ngoài của principal và code liên kết một lần (ADR 012, Spec 027).
 
 - Binding `(channel, external_id)` ↔ `(org_id, principal_id)`: unique toàn cục theo cặp — một tài
   khoản Telegram chỉ liên kết được một account = một org (D9); mỗi principal giữ một binding mỗi
@@ -156,7 +156,7 @@ class PgChannelIdentityStore:
 
     def resolve_global(self, *, channel: str, external_id: str) -> Any:
         """Binding bất kể org — chỉ dùng để GỠ liên kết: sở hữu tài khoản kênh là bằng chứng kiểm
-        soát tài khoản platform đang giữ binding, bất kể binding thuộc org nào (Spec 024)."""
+        soát tài khoản platform đang giữ binding, bất kể binding thuộc org nào (Spec 027)."""
         with self._engine.connect() as conn:
             return conn.execute(
                 select(channel_identities).where(

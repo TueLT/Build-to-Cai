@@ -4,6 +4,7 @@ import { ApiError, getMember, TaskView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
+import { TabPanel } from '../common/TabPanel';
 import { X, Settings, MessageSquare } from 'lucide';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
@@ -160,7 +161,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
         ))}
       </div>
 
-      {tab === 'profile' && (
+      <TabPanel active={tab === 'profile'}>
         <div className="space-y-4 text-xs">
           {member.loading && <ApiLoading label={t('inspector.loading')} />}
           {member.error && <ApiErrorBanner error={member.error} onRetry={member.reload} />}
@@ -229,9 +230,9 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
             </>
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'work' && (
+      <TabPanel active={tab === 'work'}>
         <div className="space-y-3">
           <h3 className="text-xs font-semibold text-[var(--muted-foreground)] uppercase tracking-wider">{t('inspector.tasksOf')}</h3>
           {memberTasks.length > 0 ? memberTasks.map((task) => (
@@ -246,9 +247,11 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
             <p className="text-xs text-[var(--muted-foreground)]">{t('inspector.noTasks')}</p>
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'routines' && <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />}
+      <TabPanel active={tab === 'routines'}>
+        <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
+      </TabPanel>
     </aside>
   );
 }

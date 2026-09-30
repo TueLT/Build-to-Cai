@@ -1,4 +1,4 @@
-"""Unit test gateway Telegram (Spec 024): config, inbound, thread key, outbound relay logic.
+"""Unit test gateway Telegram (Spec 027): config, inbound, thread key, outbound relay logic.
 
 Không cần database: transport giả, client giả inline. Throttle thời gian giả lập bằng mốc
 `draft_last_edit` (time.monotonic). Test integration với PostgreSQL thật nằm ở `tests/integration/`.

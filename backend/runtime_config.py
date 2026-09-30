@@ -122,3 +122,73 @@ def answer_streaming_enabled() -> bool:
     if raw:
         raise ConfigurationError(f"{ANSWER_STREAMING_ENV} phải là true hoặc false")
     return deployment_environment() == "local"
+
+
+# --- Dòng hoạt động của run: tóm tắt suy nghĩ (Spec 025) ---
+
+REASONING_SUMMARY_ENV = "CAI_REASONING_SUMMARY"
+REASONING_SUMMARY_MAX_CHARS_ENV = "CAI_REASONING_SUMMARY_MAX_CHARS"
+REASONING_SUMMARY_MODES = ("off", "auto", "detailed")
+DEFAULT_REASONING_SUMMARY_MAX_CHARS = 8000
+# Trần cứng: tóm tắt chỉ để đọc trong dòng hoạt động, không cần dài hơn.
+REASONING_SUMMARY_MAX_CHARS_CEILING = 50000
+
+
+def reasoning_summary_mode() -> str:
+    """`CAI_REASONING_SUMMARY` (`off` | `auto` | `detailed`): xin tóm tắt suy nghĩ của model mỗi bước (Responses API
+    `reasoning.summary`). Không đặt: `off` ở `CAI_ENV=production`, `auto` ở môi trường khác. Giá trị lạ thì API và
+    worker từ chối khởi động. Worker xin/lưu tóm tắt; API mở kênh delta `run.reasoning_delta` khi khác `off`."""
+    raw = os.environ.get(REASONING_SUMMARY_ENV, "").strip().lower()
+    if not raw:
+        return "off" if deployment_environment() == "production" else "auto"
+    if raw not in REASONING_SUMMARY_MODES:
+        raise ConfigurationError(f"{REASONING_SUMMARY_ENV} phải là một trong: {', '.join(REASONING_SUMMARY_MODES)}")
+    return raw
+
+
+def _bounded_int(name: str, default: int, ceiling: int) -> int:
+    value = positive_number(name, integer=True, default=str(default))
+    if value > ceiling:
+        raise ConfigurationError(f"{name} không được vượt {ceiling}")
+    return value
+
+
+# --- Tải file lên hội thoại (Spec 026) ---
+
+UPLOAD_MAX_BYTES_ENV = "CAI_UPLOAD_MAX_BYTES"
+UPLOAD_MAX_FILES_ENV = "CAI_UPLOAD_MAX_FILES_PER_MESSAGE"
+UPLOAD_PREVIEW_ROWS_ENV = "CAI_UPLOAD_TABLE_PREVIEW_ROWS"
+# Giá trị Project Lead chọn (20 MB/file); trần cứng của platform, env không vượt được (ADR 007).
+DEFAULT_UPLOAD_MAX_BYTES = 20_000_000
+UPLOAD_MAX_BYTES_CEILING = 50_000_000
+# Đề xuất khởi điểm, chưa chốt.
+DEFAULT_UPLOAD_MAX_FILES = 5
+UPLOAD_MAX_FILES_CEILING = 20
+DEFAULT_UPLOAD_PREVIEW_ROWS = 5
+# Preview lưu sẵn lúc tải lên tối đa ngần này dòng (`conversation_files.table_meta`), nên env không vượt được.
+UPLOAD_PREVIEW_ROWS_CEILING = 20
+
+
+def upload_max_bytes() -> int:
+    """`CAI_UPLOAD_MAX_BYTES` (mặc định 20000000, trần cứng 50000000): trần byte của một file tải lên hội thoại."""
+    return _bounded_int(UPLOAD_MAX_BYTES_ENV, DEFAULT_UPLOAD_MAX_BYTES, UPLOAD_MAX_BYTES_CEILING)
+
+
+def upload_max_files_per_message() -> int:
+    """`CAI_UPLOAD_MAX_FILES_PER_MESSAGE` (mặc định 5, tối đa 20): số file đính kèm tối đa của một tin nhắn/reply."""
+    return _bounded_int(UPLOAD_MAX_FILES_ENV, DEFAULT_UPLOAD_MAX_FILES, UPLOAD_MAX_FILES_CEILING)
+
+
+def upload_table_preview_rows() -> int:
+    """`CAI_UPLOAD_TABLE_PREVIEW_ROWS` (mặc định 5, tối đa 20): số dòng đầu của bảng đưa vào context khi agent không có
+    sandbox."""
+    return _bounded_int(UPLOAD_PREVIEW_ROWS_ENV, DEFAULT_UPLOAD_PREVIEW_ROWS, UPLOAD_PREVIEW_ROWS_CEILING)
+
+
+def reasoning_summary_max_chars() -> int:
+    """`CAI_REASONING_SUMMARY_MAX_CHARS` (mặc định 8000, tối đa 50000): độ dài tối đa của tóm tắt lưu theo bước."""
+    value = positive_number(REASONING_SUMMARY_MAX_CHARS_ENV, integer=True,
+                            default=str(DEFAULT_REASONING_SUMMARY_MAX_CHARS))
+    if value > REASONING_SUMMARY_MAX_CHARS_CEILING:
+        raise ConfigurationError(f"{REASONING_SUMMARY_MAX_CHARS_ENV} không được vượt {REASONING_SUMMARY_MAX_CHARS_CEILING}")
+    return value

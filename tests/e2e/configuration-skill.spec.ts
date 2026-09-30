@@ -4,6 +4,7 @@ import { apiAs, composer, loginAs } from './support/workspace';
 const SUPERVISOR = 'user-sample-manager';
 const AGENT = 'stock-analyst';
 const SKILL = 'stock-review';
+const SKILL_NAME = 'Rà soát tồn kho theo kho';  // `name` của skill trong templates/_sample/skills/stock-review.md
 
 /**
  * Spec 011 §5 flow 3 (`_sample`): người giám sát thêm skill cho agent trong trang Tác tử → dùng
@@ -32,12 +33,16 @@ test('thêm skill cho agent → dùng /skill trong chat → run pin Template ver
   await page.getByRole('navigation', { name: 'Agent', exact: true }).getByRole('button', { name: /Phân tích số liệu kho/ }).click();
   const form = page.getByRole('form', { name: 'Sửa cấu hình agent' });
   await expect(form.getByRole('heading', { name: 'Phân tích số liệu kho' })).toBeVisible();
-  const skill = form.getByRole('checkbox', { name: new RegExp(`/${SKILL}`) });
-  await expect(skill).not.toBeChecked();
-  await skill.check();
+  // Skill chọn bằng dropdown nhiều lựa chọn (tên skill của Template); mục đã chọn hiện thành chip.
+  await form.getByRole('button', { name: 'Skill', exact: true }).click();
+  const skill = form.getByRole('option', { name: new RegExp(SKILL_NAME) });
+  await expect(skill).toHaveAttribute('aria-selected', 'false');
+  await skill.click();
+  const chosen = form.getByRole('list', { name: 'Skill đã chọn' });
+  await expect(chosen).toContainText(SKILL_NAME);
   await form.getByRole('button', { name: 'Lưu và áp dụng' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Run mới sẽ dùng cấu hình này.' })).toBeVisible();
-  await expect(skill).toBeChecked();
+  await expect(chosen).toContainText(SKILL_NAME);
 
   // API: skill đã gán và Template có version mới.
   const saved = await (await api.get(`agents/${AGENT}/configuration`)).json();

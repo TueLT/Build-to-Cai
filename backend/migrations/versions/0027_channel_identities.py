@@ -1,4 +1,4 @@
-"""Liên kết định danh ngoài và code liên kết một lần (ADR 012, Spec 024).
+"""Liên kết định danh ngoài và code liên kết một lần (ADR 012, Spec 027).
 
 - `channel_identities`: binding (channel, external_id) ↔ (org_id, principal_id). Unique
   (channel, external_id) **toàn cục** — một tài khoản Telegram chỉ liên kết được một account = một
@@ -10,8 +10,8 @@ Không backfill. SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
-revision = "0024"
-down_revision = "0023"
+revision = "0027"
+down_revision = "0026"
 branch_labels = None
 depends_on = None
 

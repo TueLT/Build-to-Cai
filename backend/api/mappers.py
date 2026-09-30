@@ -5,6 +5,7 @@ from typing import Any
 from api.schemas.views import (
     ApprovalView,
     StepApprovalView,
+    ConversationFileView,
     ConversationView,
     EffectView,
     HumanTaskResultView,
@@ -53,7 +54,20 @@ def message_view(row: dict[str, Any]) -> Message:
         content_ref=row["content_ref"],
         source_refs=row["source_refs"],
         created_at=row["created_at"],
+        attachments=row.get("attachments") or [],
     )
+
+
+def conversation_file_view(row: dict[str, Any]) -> ConversationFileView:
+    """File hội thoại (Spec 026); `table_meta` bỏ preview dòng dữ liệu (chỉ để agent đọc)."""
+    meta = row.get("table_meta")
+    table = None
+    if meta:
+        table = {key: meta[key] for key in ("row_count", "column_count", "columns", "sheets") if key in meta}
+    return ConversationFileView(
+        file_id=row["file_id"], conversation_id=row["conversation_id"], uploader_ref=row["uploader_ref"],
+        name=row["name"], mime_type=row["mime_type"], kind=row["kind"], size_bytes=row["size_bytes"],
+        sha256=row["sha256"], table_meta=table, created_at=row["created_at"], deleted_at=row["deleted_at"])
 
 
 def request_view(row: dict[str, Any]) -> RequestView:
@@ -87,6 +101,7 @@ def run_view(row: dict[str, Any]) -> RunView:
         output_refs=[value for key, value in output.items() if key.endswith("_ref") and isinstance(value, str)],
         version=row["version"],
         has_debate=bool(row.get("has_debate")),
+        has_sandbox=bool(row.get("has_sandbox")),
     )
 
 

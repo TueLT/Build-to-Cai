@@ -15,6 +15,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Table,
     Text,
@@ -250,6 +251,8 @@ messages = Table(
     CheckConstraint("text IS NOT NULL OR content_ref IS NOT NULL", name="has_content"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
 )
+# File đính kèm của tin nhắn/reply (Spec 026, migration 0026): `file_id` trong `conversation_files` của chính hội thoại.
+messages.append_column(Column("attachment_refs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -787,7 +790,7 @@ knowledge_index_current = Table(
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
 
-# Liên kết định danh ngoài của principal (ADR 012, Spec 024, migration 0024). Unique (channel,
+# Liên kết định danh ngoài của principal (ADR 012, Spec 027, migration 0027). Unique (channel,
 # external_id) toàn cục: một tài khoản Telegram chỉ liên kết được một account = một org (D9).
 CHANNELS = ("telegram",)
 channel_identities = Table(
@@ -804,7 +807,7 @@ channel_identities = Table(
 )
 Index("ix_channel_identities_org_id_principal_id", channel_identities.c.org_id, channel_identities.c.principal_id)
 
-# Code liên kết một lần (ADR 012 D3, Spec 024): chỉ lưu hash, TTL ngắn, tiêu thụ đúng một lần.
+# Code liên kết một lần (ADR 012 D3, Spec 027): chỉ lưu hash, TTL ngắn, tiêu thụ đúng một lần.
 identity_link_codes = Table(
     "identity_link_codes", metadata,
     Column("code_hash", Text, primary_key=True),
@@ -814,4 +817,164 @@ identity_link_codes = Table(
     Column("consumed_at", TIMESTAMP(timezone=True)),
     _created(),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# --- Sandbox chạy code (Spec 024, migration 0024) ---
+
+# Nguồn của file: kết quả tool `result: file`, file code sinh ra trong sandbox, `attachment` = bản chép file người dùng
+# đính kèm hội thoại được đưa cho run (Spec 026; `origin_source_id = file:<file_id>`, `call_id = file_id`).
+RUN_FILE_ORIGINS = ("tool_call", "sandbox", "attachment")
+# `active`: container đang dùng của run; `retired`: bị thay (hết hạn, quyền đổi), chờ dọn; `deleted`: đã xóa trên
+# provider (hoặc không còn).
+SANDBOX_CONTAINER_STATUSES = ("active", "retired", "deleted")
+
+# File của cây run: thuộc run gốc (`root_run_id`), `run_id` là run tạo ra file. Nội dung nằm trong `content` (blob
+# store của platform), không vào context model. `remote_file_id`: bản đã upload lên provider sandbox; job dọn xóa
+# bản đó (`remote_deleted_at`) sau khi cây run kết thúc + `CAI_SANDBOX_FILE_RETENTION_HOURS`.
+run_files = Table(
+    "run_files", metadata,
+    Column("file_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("origin", Text, nullable=False),
+    # Nguồn cite được đã tạo ra file (`mcp:<tool_id>:<call_id>`, `sandbox:<call_id>`); quyền đọc file = `source.read`
+    # hiện hành trên nguồn này.
+    Column("origin_source_id", Text, nullable=False),
+    Column("tool_id", Text, nullable=False),
+    Column("call_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("mime_type", Text, nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("digest", Text, nullable=False),
+    Column("row_count", Integer),
+    Column("columns", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("content", LargeBinary, nullable=False),
+    Column("remote_file_id", Text),
+    # File do sandbox sinh ra: id của file trong container (không tải lại lần hai).
+    Column("container_file_id", Text),
+    Column("uploaded_at", TIMESTAMP(timezone=True)),
+    Column("remote_deleted_at", TIMESTAMP(timezone=True)),
+    _created(),
+    CheckConstraint(_in("origin", RUN_FILE_ORIGINS), name="origin"),
+    CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_run_files_root_run_id", "root_run_id"),
+    Index("ix_run_files_run_id", "run_id"),
+)
+
+# Container của provider cho một run dùng sandbox (một container mỗi run trong cây, xem Spec 024 §3 trong
+# docs/implementation/platform-core.md). `attached`: `file_id` của run → id file trên provider đã gắn.
+sandbox_containers = Table(
+    "sandbox_containers", metadata,
+    Column("container_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("backend", Text, nullable=False),
+    Column("attached", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("status", Text, nullable=False),
+    Column("deleted_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("status", SANDBOX_CONTAINER_STATUSES), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_sandbox_containers_run_id", "run_id"),
+    Index("ix_sandbox_containers_root_run_id", "root_run_id"),
+)
+
+# Một lần chạy code (`code_interpreter_call`): code đầy đủ, output, file đã gắn (id + digest), file sinh ra, thời
+# lượng lượt model. Ghi cùng transaction với audit `sandbox.exec`; nguồn `sandbox:<call_id>` đọc lại từ đây.
+sandbox_executions = Table(
+    "sandbox_executions", metadata,
+    Column("call_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("container_id", Text, nullable=False),
+    Column("backend", Text, nullable=False),
+    Column("code", Text, nullable=False),
+    Column("outputs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("files", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("produced_files", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("status", Text, nullable=False),
+    Column("duration_ms", Integer, nullable=False),
+    Column("content_hash", Text, nullable=False),
+    _created(),
+    _created_seq(),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_sandbox_executions_org_id_run_id", "org_id", "run_id"),
+)
+
+# Dòng hoạt động của run (Spec 025, migration 0025): mỗi dòng là một bước của một run trong cây — lượt model
+# (`model_step`, kèm tóm tắt suy nghĩ của lượt nếu có), lời gọi tool (`tool_call`, args rút gọn, không có kết quả),
+# lần chạy code (`sandbox_exec`), việc giao cho agent con (`delegation`). `step_id` tất định theo run + loại + khóa
+# bước nên lượt worker chạy lại một node ghi đè đúng dòng đó. `version` tăng mỗi lần đổi (event outbox mang version).
+# Tóm tắt suy nghĩ chỉ để người đọc run xem: không vào context model, không là nguồn/evidence.
+RUN_STEP_KINDS = ("model_step", "tool_call", "sandbox_exec", "delegation")
+RUN_STEP_STATUSES = ("running", "ok", "warning", "error", "denied", "waiting")
+run_steps = Table(
+    "run_steps", metadata,
+    Column("step_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("step_no", Integer),
+    Column("status", Text, nullable=False),
+    Column("outcome_kind", Text),
+    Column("detail", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("reasoning_summary", Text),
+    Column("started_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("finished_at", TIMESTAMP(timezone=True)),
+    Column("duration_ms", Integer),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    _created(),
+    _updated(),
+    _created_seq(),
+    CheckConstraint(_in("kind", RUN_STEP_KINDS), name="kind"),
+    CheckConstraint(_in("status", RUN_STEP_STATUSES), name="status"),
+    CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration_non_negative"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_run_steps_root_run_id_created_seq", "root_run_id", "created_seq"),
+)
+
+
+# --- File tải lên hội thoại (Spec 026, migration 0026) ---
+
+CONVERSATION_FILE_KINDS = ("table", "text", "image")
+
+# File người dùng tải lên một hội thoại: thuộc hội thoại (dùng lại được trong chính hội thoại đó, không sang hội thoại
+# khác), giữ lâu dài; xóa mềm (`deleted_at`, `deleted_by`). `content` là nội dung khi lưu trong PostgreSQL
+# (`persistence.conversation_files.PgFileContentStore`); kho khác (object storage) sau này để NULL. `table_meta`: số
+# dòng/cột, tên cột, sheet và vài dòng đầu của bảng (CSV, XLSX).
+conversation_files = Table(
+    "conversation_files", metadata,
+    Column("file_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("conversation_id", Text, nullable=False),
+    Column("uploader_ref", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("mime_type", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("sha256", Text, nullable=False),
+    Column("content", LargeBinary),
+    Column("table_meta", JSONB()),
+    _created(),
+    Column("deleted_at", TIMESTAMP(timezone=True)),
+    Column("deleted_by", Text),
+    _created_seq(),
+    UniqueConstraint("org_id", "file_id"),
+    CheckConstraint(_in("kind", CONVERSATION_FILE_KINDS), name="kind"),
+    CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
 )

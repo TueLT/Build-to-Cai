@@ -1,4 +1,4 @@
-"""View và command Telegram gateway (Spec 024): liên kết tài khoản và resolve định danh.
+"""View và command Telegram gateway (Spec 027): liên kết tài khoản và resolve định danh.
 
 Không trả token hay nội dung tin nhắn; `code` chỉ tồn tại ở response của tạo code và ở body của
 lần xác nhận duy nhất.

@@ -60,6 +60,21 @@ class ConversationPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
+FileKind = Literal["table", "text", "image"]
+
+
+class MessageAttachment(ContractModel):
+    """File đính kèm tin nhắn/reply (Spec 026): metadata để hiển thị; `deleted` = file đã bị xóa (tin cũ hiện "file đã
+    xóa", không tải được)."""
+
+    file_id: OpaqueId
+    name: str
+    mime_type: str
+    kind: FileKind
+    size_bytes: int = Field(ge=0)
+    deleted: bool = False
+
+
 class Message(ContractModel):
     """Message có thể là progress/input request, không đồng nghĩa run completed."""
 
@@ -73,6 +88,8 @@ class Message(ContractModel):
     content_ref: OpaqueId | None = None
     source_refs: list[SourceRef]
     created_at: UtcDatetime
+    # Spec 026: file đính kèm (thứ tự người gửi chọn); rỗng với tin không có file hoặc tin bị ẩn vì mất quyền nguồn.
+    attachments: list[MessageAttachment] = []
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":
@@ -188,6 +205,8 @@ class RunView(ContractModel):
     version: Version
     # Spec 019: run này điều phối một cuộc tranh luận (đọc chi tiết ở `GET /runs/{run_id}/debate`).
     has_debate: bool = False
+    # Spec 024: run này có lần chạy code trong sandbox (đọc ở `GET /runs/{run_id}/sandbox-executions`).
+    has_sandbox: bool = False
 
     @model_validator(mode="after")
     def _wait_reason_only_when_waiting_human(self) -> "RunView":
@@ -283,6 +302,127 @@ class DebateView(ContractModel):
     summary_withheld: bool = False
     judgments: list[DebateJudgmentView] = []
     pending_judgment: PendingJudgmentView | None = None
+
+
+class FileSheetView(ContractModel):
+    name: str
+    row_count: int = Field(ge=0)
+    column_count: int = Field(ge=0)
+
+
+class FileTableMeta(ContractModel):
+    """Metadata bảng (CSV, XLSX): số dòng (không tính dòng tiêu đề), số cột, tên cột, sheet (XLSX)."""
+
+    row_count: int = Field(ge=0)
+    column_count: int = Field(ge=0)
+    columns: list[str] = []
+    sheets: list[FileSheetView] = []
+
+
+class ConversationFileView(ContractModel):
+    """File tải lên hội thoại (Spec 026 §1). Nội dung tải qua `GET /files/{file_id}/content`; không có preview dòng dữ
+    liệu ở đây (preview chỉ đi vào context agent)."""
+
+    file_id: OpaqueId
+    conversation_id: OpaqueId
+    uploader_ref: OpaqueId
+    name: str
+    mime_type: str
+    kind: FileKind
+    size_bytes: int = Field(ge=0)
+    sha256: str
+    table_meta: FileTableMeta | None = None
+    created_at: UtcDatetime
+    deleted_at: UtcDatetime | None = None
+
+
+class ConversationFilePage(ContractModel):
+    """File chưa xóa của hội thoại, mới nhất trước."""
+
+    items: list[ConversationFileView]
+
+
+class SandboxFileView(ContractModel):
+    """File của run gắn vào (hoặc do code sinh ra trong) sandbox: id, tên, digest SHA-256 nội dung."""
+
+    file_id: OpaqueId
+    name: str
+    digest: str
+
+
+class SandboxOutputView(ContractModel):
+    type: Literal["logs"]
+    logs: str
+
+
+class SandboxExecutionView(ContractModel):
+    """Một lần chạy code (Spec 024 §4). `withheld`: viewer không còn quyền đọc nguồn → code/output bị ẩn."""
+
+    call_id: OpaqueId
+    source_id: OpaqueId
+    agent_ref: OpaqueId
+    status: str
+    code: str | None = None
+    outputs: list[SandboxOutputView] = []
+    files: list[SandboxFileView] = []
+    produced_files: list[SandboxFileView] = []
+    # Thời lượng của cả lượt model chứa lần chạy (provider không báo thời lượng từng lần).
+    duration_ms: int
+    created_at: UtcDatetime
+    withheld: bool = False
+
+
+class SandboxExecutionsView(ContractModel):
+    run_id: OpaqueId
+    items: list[SandboxExecutionView]
+
+
+class RunActivityItemView(ContractModel):
+    """Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
+
+    - `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt
+      model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
+      (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
+    - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
+      `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
+      liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.
+    - `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.
+    - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
+    """
+
+    step_id: OpaqueId
+    run_id: OpaqueId
+    agent_ref: OpaqueId
+    kind: Literal["model_step", "tool_call", "sandbox_exec", "delegation"]
+    step_no: int | None = None
+    status: Literal["running", "ok", "warning", "error", "denied", "waiting"]
+    outcome_kind: Literal["tool_call", "delegate", "ask", "effect", "final", "failed"] | None = None
+    tree_steps_used: int | None = None
+    tree_budget: int | None = None
+    reasoning_requested: bool = False
+    reasoning_summary: str | None = None
+    tool_id: str | None = None
+    args_preview: str | None = None
+    quality_flag: str | None = None
+    business_status: str | None = None
+    result_chars: int | None = None
+    call_id: OpaqueId | None = None
+    code_line: str | None = None
+    assignment_id: OpaqueId | None = None
+    child_run_id: OpaqueId | None = None
+    target_agent_ref: OpaqueId | None = None
+    objective_preview: str | None = None
+    started_at: UtcDatetime
+    finished_at: UtcDatetime | None = None
+    duration_ms: int | None = None
+
+
+class RunActivityView(ContractModel):
+    """Dòng hoạt động của `run_id` và mọi run con của nó, theo thứ tự bắt đầu (Spec 025)."""
+
+    run_id: OpaqueId
+    root_run_id: OpaqueId
+    items: list[RunActivityItemView]
 
 
 class StepApprovalView(ContractModel):
