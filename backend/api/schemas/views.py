@@ -115,6 +115,25 @@ class AcceptedRequest(ContractModel):
     correlation_id: OpaqueId
 
 
+class RequestQueueView(ContractModel):
+    """Vì sao request `queued` chưa chạy (Spec 029 §2): vị trí trong hàng và request active phía trước.
+
+    `ahead_active`: hội thoại đang có request active phía trước (kể cả khi viewer không được xem chi tiết).
+    `ahead_request_id`, `ahead_status`, `wait_reason`, `waiting_on_viewer` chỉ có khi viewer đọc được request đó;
+    `proposal_id` chỉ khi viewer đọc được phiếu duyệt; `question_message_id` là message câu hỏi đang chờ trong hội
+    thoại. Không có request active (chờ worker nhận, backoff) thì chỉ có `position`.
+    """
+
+    position: int = Field(ge=1, description="Thứ tự trong hàng chờ của hội thoại; 1 = chạy kế tiếp.")
+    ahead_active: bool = False
+    ahead_request_id: OpaqueId | None = None
+    ahead_status: Literal["running", "waiting_human"] | None = None
+    wait_reason: WaitReason | None = None
+    waiting_on_viewer: bool = False
+    proposal_id: OpaqueId | None = None
+    question_message_id: OpaqueId | None = None
+
+
 class RequestView(ContractModel):
     """Turn request trong queue (Spec 003 §2); tập status cuối chưa chốt."""
 
@@ -130,6 +149,8 @@ class RequestView(ContractModel):
     failure_code: str | None = None
     # Request bị xếp lại sau lượt lỗi (backoff, Phase H): worker không nhận lại trước thời điểm này.
     next_attempt_at: UtcDatetime | None = None
+    # Spec 029 §2: chỉ có khi status = queued.
+    queue: RequestQueueView | None = None
 
 
 class RequestPage(ContractModel):

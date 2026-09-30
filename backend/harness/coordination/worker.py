@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Connection, Engine, and_, func, insert, select, text, update
+from sqlalchemy import Connection, Engine, and_, func, insert, select, update
 
 from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
@@ -45,6 +45,9 @@ from persistence.queue import DEFAULT_LEASE_SECONDS, ClaimedRequest, TurnQueue
 from agents.snapshot import GRAPH_VERSION
 from persistence.run_configs import GraphVersionRetired, MissingRunConfiguration
 from persistence.harness_stores import PgRunStore
+from persistence.run_tree import (
+    IN_FLIGHT_RUN_STATUSES, TERMINAL_RUN_STATUSES, WAITING_RUN_STATUSES, run_tree, tree_settled,
+)
 from persistence.schema import (
     assignments, decisions, messages, notifications, proposals, runs, run_config_snapshots, run_replies,
     routine_occurrences, routines, tasks, turn_requests,
@@ -59,9 +62,6 @@ logger = logging.getLogger("cai.worker")
 DEFAULT_MAX_ATTEMPTS = 3
 # Backoff giữa các lượt thử (Project Lead duyệt 25/09/2026); runner đọc `CAI_WORKER_RETRY_BACKOFF_SECONDS`.
 DEFAULT_RETRY_BACKOFF_SECONDS: tuple[float, ...] = (30, 120, 480)
-TERMINAL_RUN_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
-WAITING_RUN_STATUSES = frozenset({"waiting_human", "waiting_children"})
-IN_FLIGHT_RUN_STATUSES = frozenset({"queued", "running"})
 ATTEMPTS_EXHAUSTED = "attempts_exhausted"
 WORKER_INTERRUPTED = "worker_interrupted"
 APPROVAL_EXPIRED = "approval_expired"
@@ -311,40 +311,12 @@ class Worker:
     def _run_tree(self, root_run_id: str) -> list[dict[str, Any]]:
         """Run gốc và mọi run con cháu, theo độ sâu tăng dần."""
         with self._engine.connect() as conn:
-            rows = conn.execute(text(
-                """
-                WITH RECURSIVE tree AS (
-                    SELECT run_id, parent_run_id, status, 0 AS depth FROM runs WHERE run_id = :root
-                    UNION ALL
-                    SELECT r.run_id, r.parent_run_id, r.status, t.depth + 1
-                    FROM runs r JOIN tree t ON r.parent_run_id = t.run_id
-                )
-                SELECT run_id, parent_run_id, status FROM tree ORDER BY depth, run_id
-                """
-            ), {"root": root_run_id}).mappings().all()
-        return [dict(row) for row in rows]
+            return run_tree(conn, root_run_id)
 
     def _tree_settled(self, root_run_id: str) -> bool:
-        """Cây run ở điểm ổn định: không run nào đang chạy dở và không assignment nào dispatch dở.
-
-        Dispatch dở = assignment `pending_dispatch` dưới run đang `waiting_children`, hoặc assignment
-        agent đã `dispatched` mà chưa có child run. Assignment của người (task mở) là chờ hợp lệ.
-        """
-        tree = self._run_tree(root_run_id)
-        if any(run["status"] in IN_FLIGHT_RUN_STATUSES for run in tree):
-            return False
-        status_of = {run["run_id"]: run["status"] for run in tree}
+        """Cây run ở điểm ổn định (`persistence.run_tree.tree_settled`): không run nào chạy dở, không dispatch dở."""
         with self._engine.connect() as conn:
-            pending = conn.execute(select(
-                assignments.c.parent_run_id, assignments.c.status, assignments.c.assignee_kind,
-                assignments.c.child_run_id,
-            ).where(assignments.c.parent_run_id.in_(list(status_of)), assignments.c.result.is_(None))).all()
-        for item in pending:
-            if item.status == "pending_dispatch" and status_of.get(item.parent_run_id) == "waiting_children":
-                return False
-            if item.status == "dispatched" and item.assignee_kind == "agent" and item.child_run_id not in status_of:
-                return False
-        return True
+            return tree_settled(conn, run_tree(conn, root_run_id))
 
     def _root_request_id(self, run_id: str) -> str | None:
         with self._engine.connect() as conn:
@@ -694,7 +666,7 @@ class Worker:
         store = PgRunStore(self._engine)
         current = store.get(run_id)
         while True:
-            if current.status not in {"succeeded", "failed"}:
+            if current.status not in TERMINAL_RUN_STATUSES:
                 store.update(current.run_id, status="failed", wait_reason=None, wait_id=None,
                     wait_revision=None, failure={"code": code, "message": message})
             if current.parent_run_id is None:

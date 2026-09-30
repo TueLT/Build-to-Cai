@@ -49,8 +49,9 @@ _APPROVAL_SUFFIX = ":approval"
 
 logger = logging.getLogger("cai.coordination")
 
-RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed"]
-TERMINAL: frozenset[str] = frozenset({"succeeded", "failed"})
+# `cancelled`: cả cây run bị hủy từ ngoài harness khi request đang chờ người (Spec 030 B1); graph không tự đặt.
+RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled"]
+TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 
 
 class RunRecord(BaseModel):

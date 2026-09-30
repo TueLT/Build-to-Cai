@@ -4920,6 +4920,94 @@
         "title": "RequestPage",
         "type": "object"
       },
+      "RequestQueueView": {
+        "additionalProperties": false,
+        "description": "Vì sao request `queued` chưa chạy (Spec 029 §2): vị trí trong hàng và request active phía trước.\n\n`ahead_active`: hội thoại đang có request active phía trước (kể cả khi viewer không được xem chi tiết).\n`ahead_request_id`, `ahead_status`, `wait_reason`, `waiting_on_viewer` chỉ có khi viewer đọc được request đó;\n`proposal_id` chỉ khi viewer đọc được phiếu duyệt; `question_message_id` là message câu hỏi đang chờ trong hội\nthoại. Không có request active (chờ worker nhận, backoff) thì chỉ có `position`.",
+        "properties": {
+          "ahead_active": {
+            "default": false,
+            "title": "Ahead Active",
+            "type": "boolean"
+          },
+          "ahead_request_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead Request Id"
+          },
+          "ahead_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "waiting_human"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead Status"
+          },
+          "position": {
+            "description": "Thứ tự trong hàng chờ của hội thoại; 1 = chạy kế tiếp.",
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "question_message_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Message Id"
+          },
+          "wait_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting_on_viewer": {
+            "default": false,
+            "title": "Waiting On Viewer",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "RequestQueueView",
+        "type": "object"
+      },
       "RequestView": {
         "additionalProperties": false,
         "description": "Turn request trong queue (Spec 003 §2); tập status cuối chưa chốt.",
@@ -4956,6 +5044,16 @@
               }
             ],
             "title": "Next Attempt At"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestQueueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_id": {
             "minLength": 1,
@@ -11912,6 +12010,136 @@
           }
         },
         "summary": "Cancel Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/cancel-waiting": {
+      "post": {
+        "description": "Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, phiếu duyệt đang chờ hết hạn, slot hội\nthoại được giải phóng để tin nhắn đang xếp hàng chạy tiếp. `request.cancel` trên requester (requester, hoặc người\nđược Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.",
+        "operationId": "cancel_waiting_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Cancel Waiting Request",
         "tags": [
           "requests"
         ]

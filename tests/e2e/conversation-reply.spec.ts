@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { composer, loginAs, startConversation } from './support/workspace';
+import { loginAs, startConversation } from './support/workspace';
 
 /**
  * Trả lời agent đang chờ (wait input) bằng ô chat, rồi mở hội thoại mới từ sidebar khi đang ở trong
@@ -10,9 +10,9 @@ test('trả lời agent bằng ô chat tiếp tục đúng run; "Hội thoại m
   await loginAs(page, 'user-b-desk-head');
   await startConversation(page, 'Tra giúp ticket TCK-1001 (trả lời bằng ô chat).', 'triage-lead');
 
-  // Run chờ requester (wait input): gõ câu trả lời thay vì bấm nút trả lời nhanh.
+  // Run chờ requester (wait input): khung soạn đổi nhãn (Spec 030 B3); gõ câu trả lời thay vì bấm nút trả lời nhanh.
   await expect(page.getByRole('group', { name: 'Trả lời nhanh' })).toBeVisible();
-  await composer(page).fill('có');
+  await page.getByRole('combobox', { name: 'Trả lời câu hỏi của agent' }).fill('có');
   await page.getByRole('button', { name: 'Trả lời agent' }).click();
 
   const conclusion = page.getByRole('article', { name: 'Tin nhắn từ Dẫn nhóm phân loại sự cố' })

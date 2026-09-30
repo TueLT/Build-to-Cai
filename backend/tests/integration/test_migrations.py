@@ -3,6 +3,29 @@ from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from tests.db_support import alembic_config_for, derived_database_url, ensure_database, migrated_engine
+
+
+# Test ở đây downgrade/upgrade schema nên dùng database riêng `<db test>_migrations` (dựng mới mỗi phiên): không phụ
+# thuộc dữ liệu file test khác để lại (vd request `failed` chặn downgrade) dù chạy theo thứ tự nào (pytest-xdist).
+@pytest.fixture(scope="module")
+def migrations_url(database_url):
+    url = derived_database_url(database_url, "migrations")
+    ensure_database(url)
+    return url
+
+
+@pytest.fixture(scope="module")
+def engine(migrations_url):
+    engine = migrated_engine(migrations_url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def alembic_config(migrations_url):
+    return alembic_config_for(migrations_url)
+
 
 def test_migration_matches_schema_metadata(engine, alembic_config):
     command.check(alembic_config)  # raise nếu schema.py lệch migration

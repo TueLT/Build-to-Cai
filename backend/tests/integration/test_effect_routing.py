@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from api.main import create_app
 from harness.coordination import runner
@@ -140,7 +140,11 @@ def test_recipient_losing_availability_before_execution_blocks_effect(api, engin
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
         proposal = approve(client, headers, MANAGER, run["proposal_id"])
         assert proposal["candidates"] == [REVIEWER]
-        # Người nhận không còn khả dụng sau khi được duyệt: gate recipient chặn, không tạo task.
+        # Người nhận không còn khả dụng sau khi được duyệt: gate recipient chặn, không tạo task. Đếm task của người
+        # nhận trước đó vì DB test dùng chung trong phiên (file test khác có thể đã giao việc cho người này).
+        with engine.connect() as conn:
+            reviewer_tasks = conn.execute(select(func.count()).select_from(tasks).where(
+                tasks.c.assignee_ref == REVIEWER)).scalar_one()
         set_availability(engine, "org-sample", REVIEWER, "unavailable")
         waiting = worker.resume_decided_runs()[0]
         assert waiting.status == "waiting_human", waiting
@@ -150,7 +154,8 @@ def test_recipient_losing_availability_before_execution_blocks_effect(api, engin
         assert (effect["status"], effect["reason"], effect["task_ref"]) == ("waiting_access", "recipient_not_eligible", None)
         assert effect["effect_type"] == "assign_task"
         with engine.connect() as conn:
-            assert conn.execute(select(tasks.c.task_id).where(tasks.c.assignee_ref == REVIEWER)).first() is None
+            assert conn.execute(select(func.count()).select_from(tasks).where(
+                tasks.c.assignee_ref == REVIEWER)).scalar_one() == reviewer_tasks
 
         # Khả dụng lại + requester yêu cầu thử lại → cùng effect_key thành công, không cần model.
         set_availability(engine, "org-sample", REVIEWER, "available")

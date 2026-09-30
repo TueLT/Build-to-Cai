@@ -3,6 +3,11 @@
 Worker cũng là nơi chạy outbox dispatcher: mỗi lượt gán delivery_seq cho event đã commit để
 SSE replay có thứ tự bền (Spec 003 §6).
 
+Nhiều process worker chạy song song được (Spec 029 §1, `CAI_WORKER_COUNT` của `npm run dev:all`): claim/reclaim/
+resume dùng khóa hàng + lease, routine tick khóa hàng routine (`SKIP LOCKED`), outbox khóa advisory theo
+transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version) chỉ chạy ở
+worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
+
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
 """
@@ -61,6 +66,7 @@ from persistence.debates import PgDebateStore
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
+from persistence.leader import WorkerLeader
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
@@ -617,11 +623,15 @@ def main() -> None:
     if settings.model_provider == "openai" and settings.sandbox is not None and settings.sandbox.enabled:
         cleaner = sandbox_cleaner(engine, settings.sandbox, OpenAI(api_key=_required("OPENAI_API_KEY")))
     last_cleanup = 0.0
+    leader = WorkerLeader(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
-            if cleaner is not None and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
+            # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
+            leading = run_stage("leader lock", leader.is_leader, False)
+            if (leading and cleaner is not None
+                    and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS):
                 last_cleanup = time.monotonic()
                 removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
                 if removed:
@@ -634,10 +644,11 @@ def main() -> None:
             processed = run_stage("claim request", worker.poll_once)
             if processed is not None:
                 logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
-            for expired in run_stage("expire approvals", worker.expire_approvals, []):
-                logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
-            for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
-                logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
+            if leading:
+                for expired in run_stage("expire approvals", worker.expire_approvals, []):
+                    logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
+                for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
+                    logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
             for name, resume in (("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
@@ -652,6 +663,7 @@ def main() -> None:
                 logger.info("đã gán delivery_seq cho %s event", dispatched)
             if processed is None and not dispatched:
                 time.sleep(settings.poll_seconds)
+    leader.release()
     engine.dispose()
 
 
