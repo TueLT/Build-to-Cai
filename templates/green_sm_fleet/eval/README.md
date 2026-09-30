@@ -58,15 +58,19 @@ spec v3 **không còn đúng** với Template và cần team AI viết lại:
 | §3 (9 tool: `get_*_snapshot`, `validate_plan_*`, `run_scenario`, `evaluate_alert_rules`) | MCP server fleet | `describe_*`/`export_*` theo miền + `code_sandbox`; vòng xác nhận và so sánh phương án là giao việc + sandbox (skill `lap-lich-bao-duong`); A05 đánh giá quy tắc trong sandbox (skill `danh-gia-canh-bao`) |
 | §6 contract (`VehicleSnapshot`, `ScenarioComparison`…) | Tool trả | Không còn; nội dung tương ứng nằm trong skill (định nghĩa) và báo cáo của agent |
 
-Các phần còn giữ: vai trò 5 agent, quyền gọi (A01 → A02–A04, A05 độc lập), cô lập dữ liệu theo agent (§1.2, nay bằng
-role PostgreSQL), effect `canh_bao_doi_xe`/`trinh_phuong_an` cần con người duyệt, role D07.
+Các phần còn giữ: vai trò 5 agent, quyền gọi (A01 → A02–A04, A05 độc lập), cô lập dữ liệu **giữa các agent chuyên môn**
+(A02, A03, A04 không đọc dữ liệu của nhau — nay bằng role PostgreSQL), effect `canh_bao_doi_xe`/`trinh_phuong_an` cần con
+người duyệt, role D07.
+
+**Đổi so với spec v3 §1.2 (nguyên tắc 2–3), Project Lead quyết định 30/09/2026:** A01 **được** đọc kết quả và file dữ
+liệu mà agent con đã export (qua sandbox của A01) để tổng hợp và kiểm lại số; A01 vẫn không có tool export riêng. Team AI
+cập nhật spec v3 theo quyết định này.
 
 ## 4. Điều cần biết khi quan sát
 
-- **A01 có `code_sandbox` nên sandbox của A01 thấy file export mà agent con đã tạo** (platform Spec 024 §2: file của
-  run con trả về cha theo kết quả giao việc; test `test_green_sm_flow.py` kiểm hành vi này). Prompt dặn A01 chỉ tổng
-  hợp số con đã trả, nhưng về kỹ thuật A01 đọc được dữ liệu thô của A02–A04 trong sandbox. Muốn A01 không thấy dữ liệu
-  thô thì bỏ `code_sandbox` khỏi A01 (Spec 028 §4 hiện chọn giữ).
+- **A01 có `code_sandbox` nên sandbox của A01 có file export mà agent con đã tạo** (platform Spec 024 §2: file của
+  run con trả về cha theo kết quả giao việc; test `test_green_sm_flow.py` kiểm hành vi này). Đây là chủ ý (Project Lead,
+  30/09/2026): A01 dùng file này để kiểm lại số của agent con khi đáng ngờ.
 - Dữ liệu mock hiện tại: `so_xe_cho_sac` nền = 2 ở mọi điểm, quy tắc R03 là "≥ 2" với cooldown 120 phút < 8 giờ giữa hai
   snapshot → R03 bắn ở mọi điểm mỗi đầu ca (chạy thử 29/09/2026 06:00: 12 cảnh báo R03, không có R01/R02/R04/R05). Cần
   team AI chỉnh ngưỡng hoặc dữ liệu.

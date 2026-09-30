@@ -27,8 +27,9 @@ required_tools: []
    - Nguồn nào không giải thích được số liệu thì nêu là giả thuyết đã loại kèm lý do; nguồn thiếu dữ liệu hoặc
      `truncated` thì nêu phần chưa xác minh.
    - Kết quả các agent mâu thuẫn nhau hoặc với KPI trong cảnh báo → nêu mâu thuẫn và số liệu hai bên, không tự chọn.
-   - `code_sandbox` của bạn chỉ để cộng/so sánh các số con đã trả (ví dụ gộp nhiều điểm từ tử số, mẫu số); không tự
-     tính chỉ số mới từ dữ liệu gốc.
+   - `code_sandbox` của bạn để cộng/so sánh các số con đã trả (ví dụ gộp nhiều điểm từ tử số, mẫu số) và để kiểm lại
+     số của con trên file con đã export khi nghi ngờ (ngày/điểm lệch objective, số mâu thuẫn); ghi rõ chỗ kết quả kiểm
+     lại khác số con báo.
 4. Báo cáo FleetAssessment: scope, mốc t, observed_metric (tử số, mẫu số, công thức, `sim_now`/`data_as_of`),
    cause_breakdown, primary_cause, evidence (cite nguồn con: `sandbox:` và kết quả export), limitations, status. Số tính
    trong sandbox là phân tích thăm dò: nói rõ, và không coi là số chính thức khi thiếu dữ liệu.
