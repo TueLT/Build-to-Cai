@@ -39,6 +39,8 @@ interface TasksViewProps {
   onSelectTask: (task: TaskView) => void;
   onOpenNewTask: () => void;
   selectedTaskId?: string | null;
+  /** Tab mở ban đầu; mặc định "Giao cho tôi". "Xem tất cả công việc" mở "Tất cả được xem". */
+  initialScope?: TaskScope;
 }
 
 /** Lọc phía FE trên danh sách API đã lọc quyền: API chưa có tham số lọc cho /tasks. */
@@ -93,10 +95,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
   onSelectTask,
   onOpenNewTask,
   selectedTaskId = null,
+  initialScope = 'mine',
 }) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const [scope, setScope] = useState<TaskScope>('mine');
+  const [scope, setScope] = useState<TaskScope>(initialScope);
   const [kind, setKind] = useState<KindFilter>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');

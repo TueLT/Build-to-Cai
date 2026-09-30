@@ -28,7 +28,7 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
-import { TasksView } from './components/workspace/TasksView';
+import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
@@ -271,6 +271,14 @@ function WorkspaceApp({
     navigate(pathForPage(page));
   }, [navigate]);
 
+  // "Xem tất cả công việc": mở màn Nhiệm vụ ở tab "Tất cả được xem" (task mình giao nằm ngoài "Giao cho tôi").
+  const openAllTasks = useCallback(() => {
+    setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
+    navigate(pathForPage('tasks'), { state: { taskScope: 'all' satisfies TaskScope } });
+  }, [navigate]);
+  const requestedTaskScope = (location.state as { taskScope?: TaskScope } | null)?.taskScope;
+
   const goToConversation = useCallback((conversationId: string) => {
     setIsInspectorOpen(false);
     setIsMobileSidebarOpen(false);
@@ -495,7 +503,7 @@ function WorkspaceApp({
           onReloadNotifications={notificationsResource.reload}
           onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
           onOpenNotificationTarget={handleOpenNotificationTarget}
-          onViewAllTasks={() => changePage('tasks')}
+          onViewAllTasks={openAllTasks}
         />
 
         <div className="workspace-container">
@@ -537,7 +545,7 @@ function WorkspaceApp({
                     conversations={conversationsResource.data?.items ?? []}
                     onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
-                    onViewAllTasks={() => changePage('tasks')}
+                    onViewAllTasks={openAllTasks}
                     targetAgentId={targetAgentId}
                     onChangeTargetAgent={setTargetAgentId}
                     onAssignWork={handleAssignWork}
@@ -589,6 +597,9 @@ function WorkspaceApp({
                 path="/tasks"
                 element={
                   <TasksView
+                    // Lần mở từ "Xem tất cả công việc" (có state) dựng lại view để áp tab yêu cầu, kể cả khi đang ở /tasks.
+                    key={requestedTaskScope ? location.key : 'tasks'}
+                    initialScope={requestedTaskScope}
                     tasks={tasks}
                     devUser={devUser}
                     loading={tasksResource.loading}
