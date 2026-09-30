@@ -64,7 +64,11 @@ const fleetEnv = Object.fromEntries(['CAI_FLEET_MCP_SHARED_TOKEN', 'CAI_FLEET_DA
   'CAI_FLEET_DRIVE_FOLDER_ID', 'CAI_FLEET_DRIVE_CACHE_SECONDS', 'CAI_FLEET_CALL_LOG']
   .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
 
-const COLORS = { mcp: 35, google: 34, fleet: 95, api: 36, worker: 33, web: 32 };
+// Telegram gateway (Spec 027): chỉ bật khi có bot token trong shell hoặc `.env` (secret, không in ra).
+const telegramToken = (process.env.CAI_TELEGRAM_BOT_TOKEN ?? '').trim() || (caiEnv.CAI_TELEGRAM_BOT_TOKEN ?? '').trim();
+const withTelegram = !process.argv.includes('--no-telegram') && telegramToken !== '';
+
+const COLORS = { mcp: 35, google: 34, fleet: 95, api: 36, worker: 33, web: 32, telegram: 96 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
@@ -73,6 +77,7 @@ const SERVICES = [
   { name: 'api', script: 'dev:api', port: 8000 },
   { name: 'worker', script: 'dev:worker' },
   { name: 'web', script: 'dev:web', port: 5173 },
+  ...(withTelegram ? [{ name: 'telegram', script: 'dev:telegram' }] : []),
 ];
 
 const children = [];

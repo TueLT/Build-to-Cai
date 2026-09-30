@@ -47,6 +47,15 @@ people:
     reports_to: null
     availability: available
 
+  # Principal hệ thống của Telegram gateway (Spec 027, ADR 012): gateway gọi API với danh tính này
+  # cho linking/resolve; không phải người thật, không đăng nhập web.
+  - principal_id: user-telegram-gateway
+    display_name: Telegram Gateway (tài khoản hệ thống mẫu)
+    org_id: org-sample
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available
+
   # --- org-sample-b (templates/_sample_b) ---
   - principal_id: user-b-desk-head
     display_name: Quản lý bàn dịch vụ chính (mẫu B)
@@ -179,6 +188,15 @@ people:
     reports_to: null
     availability: available
     position: Tài khoản kiểm thử không có role
+
+  # Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027, ADR 012 D9: một bot một org —
+  # bot phục vụ Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).
+  - principal_id: user-telegram-gateway-fleet
+    display_name: Telegram Gateway (tài khoản hệ thống mẫu Green SM)
+    org_id: org-green-sm
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available
 
 # desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
 supervisors:

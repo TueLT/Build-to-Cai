@@ -15,6 +15,7 @@ from api.admin import router as admin_router
 from api.connectors import router as connectors_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
+from api.telegram import router as telegram_router
 from runtime_config import answer_streaming_enabled, apply_tracing_policy, deployment_environment
 
 
@@ -36,6 +37,7 @@ def build_app() -> FastAPI:
     app.include_router(evidence_router)
     app.include_router(admin_router)
     app.include_router(connectors_router)
+    app.include_router(telegram_router)
     return app
 
 

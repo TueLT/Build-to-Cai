@@ -217,7 +217,9 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
             member_profiles.c.principal_id == ANALYST)).one()
         roles = conn.execute(select(func.count()).select_from(role_memberships).where(
             role_memberships.c.org_id == ORG, role_memberships.c.template_version == before + 1)).scalar_one()
-    assert created_by == MANAGER and copied == 9 and roles == 5
+    # 10 profile = 7 người (6 có role, gồm principal hệ thống `user-telegram-gateway` của Telegram
+    # gateway — Spec 027) + 3 agent của Template; 6 role membership tương ứng.
+    assert created_by == MANAGER and copied == 10 and roles == 6
     assert tuple(profile) == ("Specialist số liệu kho (đã sửa)", MANAGER)
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()["instructions"] == edited.instructions
 

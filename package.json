@@ -16,6 +16,7 @@
     "dev:web": "npm run dev --workspace @cai/web",
     "dev:api": "uv run --env-file ../.env --directory backend uvicorn --factory api.main:create_app --host 127.0.0.1 --port 8000 --reload",
     "dev:worker": "uv run --env-file ../.env --directory backend python -m harness.coordination.runner",
+    "dev:telegram": "uv run --env-file ../.env --directory backend python -m gateways.telegram",
     "google:ingest": "uv run --env-file ../.env --directory backend python ../tools/google/ingest_demo_corpus.py",
     "template:seed": "uv run --env-file ../.env --directory backend python -m template.cli seed",
     "template:seed-samples": "npm run template:seed -- templates/_sample --org org-sample --people configs/environments/local/people.yaml --skip-existing && npm run template:seed -- templates/_sample_b --org org-sample-b --people configs/environments/local/people.yaml --skip-existing",

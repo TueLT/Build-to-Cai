@@ -591,3 +591,16 @@ export const listAdminTemplateVersions = (options: CallOptions & { query?: Admin
   adminList<AdminTemplateVersionPage>('template-versions', options);
 export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, options: CallOptions) =>
   request<AdminTemplateDiffView>('/admin/template-versions/diff', { ...options, query: { from_version: fromVersion, to_version: toVersion } });
+
+// --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
+
+export type LinkCodeView = Schemas['LinkCodeView'];
+export type LinkStatusView = Schemas['LinkStatusView'];
+export type LinkedIdentityView = Schemas['LinkedIdentityView'];
+
+export const getTelegramLinkStatus = (options: CallOptions): Promise<LinkStatusView> =>
+  request<LinkStatusView>('/telegram/links', options);
+export const createTelegramLinkCode = (options: CallOptions): Promise<LinkCodeView> =>
+  request<LinkCodeView>('/telegram/link-codes', { ...options, method: 'POST', body: {} });
+export const unlinkTelegramIdentity = (options: CallOptions): Promise<LinkStatusView> =>
+  request<LinkStatusView>('/telegram/links', { ...options, method: 'DELETE', query: { channel: 'telegram' } });

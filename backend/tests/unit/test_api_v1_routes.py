@@ -44,6 +44,9 @@ READ_ROUTES = [
     ("post", "/api/v1/connectors/{connector_id}/account-link"),
     ("post", "/api/v1/connectors/{connector_id}/enable"),
     ("post", "/api/v1/connectors/{connector_id}/disable"),
+    # Telegram gateway (Spec 027).
+    ("get", "/api/v1/telegram/links"),
+    ("get", "/api/v1/telegram/identities/{external_id}"),
 ]
 
 # (method, path template, request path, json body)
@@ -122,6 +125,13 @@ MUTATIONS = [
     ("post", "/api/v1/routines/{routine_id}/trigger", "/api/v1/routines/rt1/trigger", None),
     ("post", "/api/v1/tasks/{task_id}/result", "/api/v1/tasks/t1/result", {"outcome": "done", "summary": "xong"}),
     ("post", "/api/v1/tasks/{task_id}/cancel", "/api/v1/tasks/t1/cancel", {}),
+    # Telegram gateway (Spec 027).
+    ("post", "/api/v1/telegram/link-codes", "/api/v1/telegram/link-codes", {}),
+    ("post", "/api/v1/telegram/links", "/api/v1/telegram/links",
+     {"code": "KQ2M-7XPD", "channel": "telegram", "external_id": "000000000", "display_name": ""}),
+    ("delete", "/api/v1/telegram/links", "/api/v1/telegram/links?channel=telegram", None),
+    ("delete", "/api/v1/telegram/identities/{external_id}",
+     "/api/v1/telegram/identities/000000000?channel=telegram", None),
     # Spec 026: tải lên là multipart (body JSON ở đây chỉ để kiểm header/danh tính), xóa mềm file.
     ("post", "/api/v1/conversations/{conversation_id}/files", "/api/v1/conversations/c1/files", None),
     ("delete", "/api/v1/files/{file_id}", "/api/v1/files/f1", None),
@@ -169,6 +179,13 @@ IMPLEMENTED = {
     ("get", "/api/v1/templates/current"),
     ("post", "/api/v1/tasks/{task_id}/result"),
     ("post", "/api/v1/tasks/{task_id}/cancel"),
+    # Telegram gateway (Spec 027).
+    ("post", "/api/v1/telegram/link-codes"),
+    ("get", "/api/v1/telegram/links"),
+    ("post", "/api/v1/telegram/links"),
+    ("delete", "/api/v1/telegram/links"),
+    ("get", "/api/v1/telegram/identities/{external_id}"),
+    ("delete", "/api/v1/telegram/identities/{external_id}"),
     ("post", "/api/v1/conversations/{conversation_id}/files"),
     ("get", "/api/v1/conversations/{conversation_id}/files"),
     ("get", "/api/v1/files/{file_id}/content"),
@@ -197,6 +214,8 @@ READ_REQUESTS = [
     ("/api/v1/members", "/api/v1/members?kind=user&role=r1"),
     ("/api/v1/members/{member_id}", "/api/v1/members/m1"),
     ("/api/v1/templates/current", "/api/v1/templates/current"),
+    ("/api/v1/telegram/links", "/api/v1/telegram/links"),
+    ("/api/v1/telegram/identities/{external_id}", "/api/v1/telegram/identities/000000000?channel=telegram"),
     ("/api/v1/conversations/{conversation_id}/files", "/api/v1/conversations/c1/files"),
     ("/api/v1/files/{file_id}/content", "/api/v1/files/f1/content"),
 ]

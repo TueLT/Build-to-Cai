@@ -46,12 +46,15 @@ Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước kh
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 
 ```shell
-npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + dev:worker + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ)
+npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + dev:worker + dev:web + dev:telegram (khi có CAI_TELEGRAM_BOT_TOKEN); Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google`, `-- --no-telegram` để bỏ)
 # hoặc chạy từng tiến trình trong terminal riêng:
 npm run dev:api      # FastAPI, http://127.0.0.1:8000 (Swagger /docs)
 npm run dev:worker   # worker: queue, run, routine scheduler, outbox dispatcher
 npm run dev:web      # Vite, http://127.0.0.1:5173
+npm run dev:telegram # Telegram bot (Spec 027): cần CAI_TELEGRAM_BOT_TOKEN + CAI_TELEGRAM_DEFAULT_AGENT_ID; chỉ local/test/demo
 ```
+
+Bot cho Green SM (Template `green_sm_fleet`, `org-green-sm`) là tiến trình riêng với token BotFather riêng — một bot một org (ADR 012 D9): seed Template trước (`npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people.yaml`), rồi đặt `CAI_TELEGRAM_BOT_TOKEN` + `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe` (xem `.env.example`) và chạy `npm run dev:telegram`. Agent Green SM dùng tool fleet qua `mcp:fleet` — cần `CAI_FLEET_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token).
 
 Gọi thử bằng nhận diện tạm (`X-Dev-User`, xem mục dưới), ví dụ trưởng vận hành của `_sample` chat với orchestrator:
 
