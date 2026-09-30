@@ -3,7 +3,7 @@ import { SESSION_STORAGE_KEY, clearSession, loadSession, saveSession } from './s
 
 describe('auth/session', () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('trả null khi chưa có phiên', () => {
@@ -12,12 +12,12 @@ describe('auth/session', () => {
 
   it('đọc lại đúng giá trị vừa lưu', () => {
     saveSession('user-b-tech-1');
-    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-b-tech-1');
+    expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBe('user-b-tech-1');
     expect(loadSession()).toBe('user-b-tech-1');
   });
 
   it('bỏ qua giá trị không thuộc danh sách danh tính demo', () => {
-    window.localStorage.setItem(SESSION_STORAGE_KEY, 'khong-ton-tai');
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, 'khong-ton-tai');
     expect(loadSession()).toBeNull();
   });
 
@@ -25,10 +25,10 @@ describe('auth/session', () => {
     saveSession('user-sample-manager');
     clearSession();
     expect(loadSession()).toBeNull();
-    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 
-  it('không ném lỗi khi localStorage không truy cập được', () => {
+  it('không ném lỗi khi sessionStorage không truy cập được', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage bị chặn');
     });

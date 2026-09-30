@@ -4,7 +4,7 @@ import { loginAs, personaButton, sidebarAgent, switchPersona } from './support/w
 /** Mật khẩu bất kỳ đủ 6 ký tự; màn đăng nhập mô phỏng không đối chiếu mật khẩu (Spec 011 §3). */
 const MAT_KHAU = 'abcdef';
 
-test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua reload và đăng xuất', async ({ page }) => {
+test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua reload và đăng xuất', async ({ page, context }) => {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
@@ -16,18 +16,25 @@ test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua re
   const taskRequest = page.waitForRequest((item) => item.url().includes('/api/v1/tasks'));
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   expect((await taskRequest).headers()['x-dev-user']).toBe('user-sample-manager');
+  await expect(page).toHaveURL(/\/workspace$/);
   await expect(personaButton(page)).toContainText('Trưởng vận hành kho (mẫu)');
   // Agent đích lấy từ API (Template _sample), không hardcode.
   await expect(sidebarAgent(page, 'sample-orchestrator')).toBeVisible();
 
   await page.reload();
   await expect(personaButton(page)).toContainText('Trưởng vận hành kho (mẫu)');
-  expect(await page.evaluate(() => localStorage.getItem('cai-session-user'))).toBe('user-sample-manager');
+  expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBe('user-sample-manager');
+
+  // Phiên chỉ sống trong tab: tab mới (hay mở lại trình duyệt) phải đăng nhập lại.
+  const otherTab = await context.newPage();
+  await otherTab.goto('/');
+  await expect(otherTab).toHaveURL(/\/login$/);
+  await otherTab.close();
 
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('cai-session-user'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBeNull();
 });
 
 test('từ chối tên đăng nhập không có trong people file', async ({ page }) => {
@@ -47,7 +54,7 @@ test('chuyển persona sang người của org khác: header và danh bạ đổ
     item.url().includes('/api/v1/tasks') && item.headers()['x-dev-user'] === 'user-b-desk-head');
   await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính (mẫu B)');
   await nextTasks;
-  expect(await page.evaluate(() => localStorage.getItem('cai-session-user'))).toBe('user-b-desk-head');
+  expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBe('user-b-desk-head');
   // Agent của org-sample-b thay cho agent của org-sample.
   await expect(sidebarAgent(page, 'desk-orchestrator')).toBeVisible();
   await expect(sidebarAgent(page, 'sample-orchestrator')).toHaveCount(0);

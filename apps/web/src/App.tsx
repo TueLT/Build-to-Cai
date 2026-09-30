@@ -57,7 +57,7 @@ const TASK_KINDS = ['task.assigned', 'task.cancelled'];
 
 /** Mỗi tab có URL riêng để F5/deep link không rơi về workspace (điều hướng client, không đổi API). */
 function pathForPage(page: NavPage): string {
-  if (page === 'workspace') return '/';
+  if (page === 'workspace') return WORKSPACE_PATH;
   if (page === 'conversation') return '/conversations/new';
   return `/${page}`;
 }
@@ -82,11 +82,13 @@ function ConnectionsRedirect() {
 }
 
 const LOGIN_PATH = '/login';
+/** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
+const WORKSPACE_PATH = '/workspace';
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
   const next = new URLSearchParams(search).get('next');
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.startsWith(LOGIN_PATH)) return '/';
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.startsWith(LOGIN_PATH)) return WORKSPACE_PATH;
   return next;
 }
 
@@ -94,7 +96,8 @@ function safeNextPath(search: string): string {
 function RedirectToLogin({ keepNext }: { keepNext: boolean }) {
   const location = useLocation();
   const next = `${location.pathname}${location.search}${location.hash}`;
-  const query = keepNext && next !== '/' ? `?${new URLSearchParams({ next })}` : '';
+  // Mở `/` hoặc trang chủ thì về /login trơn: đăng nhập xong mặc định đã vào workspace.
+  const query = keepNext && next !== '/' && next !== WORKSPACE_PATH ? `?${new URLSearchParams({ next })}` : '';
   return <Navigate to={`${LOGIN_PATH}${query}`} replace />;
 }
 
@@ -528,8 +531,10 @@ function WorkspaceApp({
               </div>
             )}
             <Routes>
+              <Route path="/" element={<Navigate to={WORKSPACE_PATH} replace />} />
+
               <Route
-                path="/"
+                path={WORKSPACE_PATH}
                 element={
                   <WorkspaceView
                     devUser={devUser}
@@ -647,7 +652,7 @@ function WorkspaceApp({
 
               <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
             </Routes>
           </main>
 
