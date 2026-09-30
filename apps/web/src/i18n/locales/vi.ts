@@ -157,6 +157,12 @@ export const vi = {
       kind: 'Loại',
       status: 'Trạng thái',
     },
+    viewMode: {
+      label: 'Kiểu xem',
+      list: 'Danh sách',
+      board: 'Bảng Kanban',
+    },
+    boardEmpty: 'Không có task',
     loading: 'Đang tải danh sách task…',
     empty: 'Không có task nào khớp bộ lọc cho danh tính hiện tại.',
     loadMore: 'Tải thêm task',
