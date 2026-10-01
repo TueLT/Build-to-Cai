@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, RunView, TaskView } from '../../api/client';
-import { TASK_STATUS_LABEL, TERMINAL_RUN_STATUSES } from './apiLabels';
+import { TASK_STATUS_LABEL } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { HandoffCard } from './AgentThreads';
 import { MorphIcon } from '../common/MorphIcon';
@@ -55,13 +55,21 @@ function StatusIcon({ tone, size = 'sm' }: { tone: Tone; size?: 'sm' | 'md' }) {
   return <span aria-hidden="true" className={`${box} block flex-none rounded-full border border-[var(--border)]`} />;
 }
 
+const CLOSED_TASK_STATUSES: TaskView['status'][] = ['completed', 'failed', 'cancelled'];
+
 /**
- * Khối "hoạt động" của một yêu cầu: tiêu đề tóm tắt trạng thái run gốc, bên trong là từng run con. Spec 037: mỗi
- * run con là một thẻ giao việc trỏ tới trao đổi giữa agent (việc giao, kết quả của agent con nằm ở đó, không ở hội
- * thoại chính). Việc run trong cây giao cho người (human task, `source_run_id`) hiện
- * thành dòng riêng; bấm để mở task. Khối tự thu gọn khi run gốc kết thúc; người dùng vẫn mở lại được.
+ * Khối "hoạt động" duy nhất của một yêu cầu: một dòng tóm tắt trạng thái run gốc, mặc định thu gọn; mở ra thì thấy
+ * từng run con và `details` (dòng bước, tranh luận, sandbox). Spec 037: mỗi run con là một thẻ giao việc trỏ tới trao
+ * đổi giữa agent (việc giao, kết quả của agent con nằm ở đó, không ở hội thoại chính).
+ *
+ * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người (human task,
+ * `source_run_id`) chưa xong, và `actions` (phân xử tranh luận, hủy yêu cầu đang chờ). Trạng thái mở/thu do nơi dùng
+ * giữ (`expanded`) để không mất khi khối đổi chỗ trong luồng tin.
  */
-export function ActivityBlock({ rootRun, runs, devUser, onOpenApproval, tasks = [], onOpenTask, threads = [], onOpenThread }: {
+export function ActivityBlock({
+  rootRun, runs, devUser, onOpenApproval, tasks = [], onOpenTask, threads = [], onOpenThread, expanded, onToggle, details,
+  actions,
+}: {
   rootRun: RunView;
   runs: Record<string, RunView>;
   /** Danh tính đang xem (nhãn "chờ bạn trả lời"). */
@@ -73,6 +81,12 @@ export function ActivityBlock({ rootRun, runs, devUser, onOpenApproval, tasks = 
   /** Spec 037: trao đổi giữa agent của hội thoại; run con có trao đổi hiện thành thẻ "A giao việc cho B → Xem trao đổi". */
   threads?: AgentThreadSummary[];
   onOpenThread?: (conversationId: string, threadId: string) => void;
+  expanded: boolean;
+  onToggle: () => void;
+  /** Chi tiết kỹ thuật, chỉ hiện khi mở khối. */
+  details?: React.ReactNode;
+  /** Mục cần người dùng hành động, luôn hiện. */
+  actions?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -80,22 +94,15 @@ export function ActivityBlock({ rootRun, runs, devUser, onOpenApproval, tasks = 
   const children = descendantRuns(rootRun, runs);
   const treeIds = new Set([rootRun.run_id, ...children.map(({ run }) => run.run_id)]);
   const humanTasks = tasks.filter((task) => task.assignee_kind === 'user' && task.source_run_id && treeIds.has(task.source_run_id));
+  const openTasks = humanTasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status));
+  const closedTasks = humanTasks.filter((task) => CLOSED_TASK_STATUSES.includes(task.status));
   const total = children.length + humanTasks.length;
   const done = children.filter(({ run }) => run.status === 'succeeded').length
     + humanTasks.filter((task) => task.status === 'completed').length;
-  const terminal = TERMINAL_RUN_STATUSES.includes(rootRun.status);
   const tree = [rootRun, ...children.map(({ run }) => run)];
   const humanWait = tree.find((run) => run.status === 'waiting_human');
   const approvalRun = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
-
-  const [expanded, setExpanded] = useState(!terminal);
   const threadByChildRun = new Map(threads.flatMap((thread) => (thread.child_run_id ? [[thread.child_run_id, thread] as const] : [])));
-  const wasTerminal = useRef(terminal);
-  useEffect(() => {
-    // Chỉ tự đóng/mở khi run gốc đổi trạng thái kết thúc; sau đó để người dùng tự quyết.
-    if (terminal !== wasTerminal.current) setExpanded(!terminal);
-    wasTerminal.current = terminal;
-  }, [terminal]);
 
   const name = agentName(rootRun.agent_ref);
   const progress = total ? t('activity.progress', { done, total }) : '';
@@ -111,33 +118,55 @@ export function ActivityBlock({ rootRun, runs, devUser, onOpenApproval, tasks = 
       : total ? t('activity.coordinating', { name, total, progress })
       : t('activity.working', { name });
 
-  const headerText = (
-    <>
-      <StatusIcon tone={headerTone} size="md" />
-      <span className={`min-w-0 truncate ${headerTone === 'waiting' ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
-    </>
+  const taskRow = (task: TaskView) => {
+    const tone: Tone = task.status === 'completed' ? 'done'
+      : task.status === 'failed' || task.status === 'cancelled' ? 'failed'
+      : task.status === 'waiting' ? 'waiting' : 'working';
+    return (
+      <li key={task.task_id}>
+        <button
+          type="button"
+          onClick={() => onOpenTask?.(task)}
+          disabled={!onOpenTask}
+          className="flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-[var(--secondary)] disabled:hover:bg-transparent"
+        >
+          <span className="mt-[3px] flex flex-none"><StatusIcon tone={tone} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline gap-2">
+              <span className="flex-none font-medium text-[var(--foreground)]" title={task.assignee_ref}>
+                {agentName(task.assignee_ref)}
+              </span>
+              <span className="truncate text-xs text-[var(--muted-foreground)]">
+                {TASK_STATUS_LABEL[task.status]} · {task.objective}
+              </span>
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+  const tasksHeading = (
+    <li className="px-1.5 pt-1.5 text-xs text-[var(--muted-foreground)]">{t('conversation.humanTasks')}</li>
   );
 
   return (
     <section aria-label={t('activity.region', { name })} className="text-[13px]">
       <div className="flex items-center gap-2">
-        {total ? (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((value) => !value)}
-            className="group flex min-w-0 items-center gap-2 rounded-md py-0.5 text-left text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
-          >
-            {headerText}
-            <MorphIcon
-              icon={ChevronDown}
-              size={14}
-              className={`flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
-            />
-          </button>
-        ) : (
-          <div className="flex min-w-0 items-center gap-2 py-0.5 text-[var(--muted-foreground)]">{headerText}</div>
-        )}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={onToggle}
+          data-testid="activity-summary"
+          className="group flex min-w-0 items-center gap-2 rounded-md py-0.5 text-left text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+        >
+          <StatusIcon tone={headerTone} size="md" />
+          <span className={`min-w-0 truncate ${headerTone === 'waiting' ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
+          <MorphIcon
+            icon={ChevronDown}
+            size={14}
+            className={`flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
+          />
+        </button>
         {approvalRun && (
           <button
             type="button"
@@ -149,10 +178,18 @@ export function ActivityBlock({ rootRun, runs, devUser, onOpenApproval, tasks = 
         )}
       </div>
 
-      {total > 0 && (
-        <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} inert={!expanded}>
-          <div className="min-h-0 overflow-hidden">
-            <ul className="ml-[7px] mt-1.5 space-y-0.5 border-l border-[var(--border)] pl-4">
+      {/* Việc giao cho người chưa xong: cần người hành động nên luôn hiện. */}
+      {openTasks.length > 0 && (
+        <ul className="ml-[7px] mt-1.5 space-y-0.5 border-l border-[var(--border)] pl-4">
+          {tasksHeading}
+          {openTasks.map(taskRow)}
+        </ul>
+      )}
+
+      {expanded && (
+        <div className="ml-[7px] mt-1.5 space-y-2 border-l border-[var(--border)] pl-4">
+          {(children.length > 0 || closedTasks.length > 0) && (
+            <ul className="space-y-0.5">
               {children.map(({ run, depth }) => {
                 const tone = toneOf(run);
                 const thread = threadByChildRun.get(run.run_id);
@@ -183,42 +220,15 @@ export function ActivityBlock({ rootRun, runs, devUser, onOpenApproval, tasks = 
                   </li>
                 );
               })}
-              {humanTasks.length > 0 && (
-                <li className="px-1.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                  {t('conversation.humanTasks')}
-                </li>
-              )}
-              {humanTasks.map((task) => {
-                const tone: Tone = task.status === 'completed' ? 'done'
-                  : task.status === 'failed' || task.status === 'cancelled' ? 'failed'
-                  : task.status === 'waiting' ? 'waiting' : 'working';
-                return (
-                  <li key={task.task_id}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenTask?.(task)}
-                      disabled={!onOpenTask}
-                      className="flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-[var(--secondary)] disabled:hover:bg-transparent"
-                    >
-                      <span className="mt-[3px] flex flex-none"><StatusIcon tone={tone} /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className="flex-none font-medium text-[var(--foreground)]" title={task.assignee_ref}>
-                            {agentName(task.assignee_ref)}
-                          </span>
-                          <span className="truncate text-xs text-[var(--muted-foreground)]">
-                            {TASK_STATUS_LABEL[task.status]} · {task.objective}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
+              {closedTasks.length > 0 && tasksHeading}
+              {closedTasks.map(taskRow)}
             </ul>
-          </div>
+          )}
+          {details}
         </div>
       )}
+
+      {actions && <div className="mt-2 space-y-2">{actions}</div>}
     </section>
   );
 }

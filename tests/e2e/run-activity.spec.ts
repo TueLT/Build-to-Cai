@@ -13,6 +13,8 @@ test('dòng hoạt động hiện từng bước khi đang chạy, mở được
   await loginAs(page, 'user-sample-manager');
   await startConversation(page, 'Phân tích đơn xuất trễ kho-a giúp tôi (TIMELINE-E2E).', 'sample-orchestrator');
 
+  // Dòng bước nằm trong khối hoạt động (mặc định thu gọn): mở khối để xem.
+  await page.getByRole('region', { name: 'Hoạt động của Điều phối rà soát kho' }).getByTestId('activity-summary').click();
   const timeline = page.getByRole('region', { name: 'Tiến trình của Điều phối rà soát kho' });
   const summary = timeline.getByTestId('timeline-summary');
   // Đang chạy: một dòng thu gọn với agent, việc đang làm, thời gian, budget cây.
@@ -36,6 +38,7 @@ test('dòng hoạt động hiện từng bước khi đang chạy, mở được
   await expect(done.getByTestId('timeline-summary')).toContainText('Xem các bước · 4 bước suy nghĩ');
 
   await page.reload();
+  await page.getByRole('region', { name: 'Hoạt động của Điều phối rà soát kho' }).getByTestId('activity-summary').click();
   const rebuilt = page.getByRole('region', { name: 'Tiến trình của Điều phối rà soát kho' });
   await rebuilt.getByTestId('timeline-summary').click();
   await expect(rebuilt.getByText('Giao việc cho Phân tích số liệu kho')).toBeVisible();
