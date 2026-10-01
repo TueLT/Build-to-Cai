@@ -4,13 +4,12 @@ Chỉ con số (quyết định của Project Lead, Spec 036 §6.1): phần củ
 (`usage.input_tokens_details.cached_tokens`). `input_tokens` giữ nguyên nghĩa (gồm cả phần cache); ngân sách tính
 `input − cached + cached × CAI_BUDGET_CACHED_INPUT_WEIGHT + output` lúc đọc. Dòng cũ = 0 (không backfill).
 
-Đánh số 0033 vì 0032 có thể được dùng bởi nhánh sửa finding High của audit; khi gộp, đổi `down_revision` thành "0032"
-nếu 0032 vào trước. SQL tường minh, không import `persistence.schema`.
+Nối sau 0032 (agent pins, PR #91). SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
 revision = "0033"
-down_revision = "0031"
+down_revision = "0032"
 branch_labels = None
 depends_on = None
 
