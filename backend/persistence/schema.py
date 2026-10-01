@@ -414,6 +414,8 @@ run_tree_budgets = Table(
     Column("active_ms", BigInteger, nullable=False, server_default=text("0")),
     Column("active_since", TIMESTAMP(timezone=True)),
     Column("active_count", Integer, nullable=False, server_default=text("0")),
+    # Spec 041 (migration 0033): phần token vào đọc từ prompt cache (đã nằm trong `input_tokens`).
+    Column("cached_input_tokens", BigInteger, nullable=False, server_default=text("0")),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
 )
 
@@ -431,6 +433,8 @@ run_usage = Table(
     Column("active_ms", BigInteger, nullable=False, server_default=text("0")),
     _created(),
     _updated(),
+    # Spec 041 (migration 0033): phần token vào đọc từ prompt cache (đã nằm trong `input_tokens`).
+    Column("cached_input_tokens", BigInteger, nullable=False, server_default=text("0")),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
     Index("ix_run_usage_org_id_root_run_id", "org_id", "root_run_id"),

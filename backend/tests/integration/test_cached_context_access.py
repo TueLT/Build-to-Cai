@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from harness.runtime.context_access import AuthorizedContextModel
+from harness.runtime.messages import platform_message
 from harness.runtime.types import (FinalOutcome, ModelContext, MetricsResult, MetricWindow,
     KnowledgeResult, Evidence, HistoryMessage)
 from integrations.file_source import file_source_ref
@@ -54,6 +55,19 @@ def test_recheck_cached_data_before_model(chat, kind, revoked):
     assert guarded.decide(context).outcome_kind == "final"
     revoke_id = "cached-user" if revoked == "user" else "cached-agent-tool"
     path.write_text(json.dumps({**active,"grants":[g for g in active["grants"] if g["grant_id"] != revoke_id]}), encoding="utf-8")
+    if kind == "history":
+        # B-1 (audit 01/10): history là tham khảo; message có nguồn bị thu hồi được thay bằng ghi chú, run không chờ
+        # quyền, nội dung bị thu hồi không vào model.
+        model.outcomes.append(FinalOutcome(summary="ok"))
+        assert guarded.decide(context).outcome_kind == "final"
+        assert len(model.contexts) == 2
+        sent = model.contexts[-1]
+        assert [item.text for item in sent.history] == [platform_message("history.source_unavailable")]
+        assert "RESTRICTED_CONTEXT" not in sent.model_dump_json()
+        path.write_text(json.dumps(active), encoding="utf-8")
+        assert guarded.decide(context).outcome_kind == "final"
+        assert model.contexts[-1].history[0].text == "RESTRICTED_CONTEXT"
+        return
     outcome = guarded.decide(context)
     assert outcome.outcome_kind == "human_request" and outcome.wait_reason == "access"
     assert "RESTRICTED_CONTEXT" not in outcome.model_dump_json()

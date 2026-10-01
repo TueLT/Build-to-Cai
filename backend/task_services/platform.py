@@ -222,11 +222,26 @@ class PlatformServices:
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
         return self._enforce(decision, approval_handled=approval_handled)
 
+    def authorize_history_source(self, context: ExecutionContext, source_id: str, *,
+                                 conversation_id: str | None) -> Decision:
+        """Nguồn của một message history (lượt trước của hội thoại) đưa vào context model của run (B-1, audit 01/10).
+
+        Nguồn `file:` kiểm ở mức hội thoại: file thuộc chính hội thoại của run, chưa bị xóa, requester là chủ hội thoại
+        và còn `conversation.read` (có audit). Không đòi file được đưa cho cây run hiện tại (`visible_in_tree`): file đã
+        đính kèm trong hội thoại vẫn đọc được ở các lượt sau. File dùng làm input sống của run (đính kèm, `read_file`,
+        sandbox, evidence tool) vẫn theo luật cây run qua `authorize`. Nguồn khác: như `authorize`."""
+        file_id = parse_file_source_id(source_id)
+        if file_id is None:
+            return self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
+        return self._authorize_file_source(context, Action.SOURCE_READ, source_id, file_id,
+                                           conversation_id=conversation_id or "")
+
     def _authorize_file_source(self, context: ExecutionContext, action: Action, source_id: str,
-                               file_id: str) -> Decision:
+                               file_id: str, *, conversation_id: str | None = None) -> Decision:
         """Nguồn `file:<file_id>` (Spec 026): không qua grant của Template. Requester phải còn đọc được hội thoại chứa
         file (thành viên + `conversation.read`, có audit), file chưa bị xóa; với run, file phải được đưa cho run hoặc
-        một run con của nó (đính kèm tin nhắn/reply, `input_refs`). Deny nào cũng được audit."""
+        một run con của nó (đính kèm tin nhắn/reply, `input_refs`). `conversation_id` (history, B-1): thay điều kiện
+        cây run bằng điều kiện file thuộc đúng hội thoại đó. Deny nào cũng được audit."""
         from persistence.conversation_files import PgConversationFiles, visible_in_tree
 
         def deny(reason: str) -> Denied:
@@ -246,6 +261,10 @@ class PlatformServices:
         if owner is None or owner != context.initiator_user_id:
             raise deny("conversation_not_member")
         requester = self.viewer(context.initiator_user_id) if context.is_agent_execution else context
+        if conversation_id is not None:
+            if row["conversation_id"] != conversation_id:
+                raise deny("file_not_in_conversation")
+            return self.authorize(requester, Action.CONVERSATION_READ, ResourceType.CONVERSATION, owner)
         decision = self.authorize(requester, Action.CONVERSATION_READ, ResourceType.CONVERSATION, owner)
         if context.run_id is not None:
             with self._engine.connect() as conn:
@@ -414,6 +433,10 @@ class PlatformServices:
         for row in rows:
             row["thread_id"] = row.pop("run_thread_id")
         self.redact_unreadable_sources(context, rows)
+        # Spec 040: nguồn do agent con thu thập (hiện trong trao đổi) tách khỏi nguồn agent của message tự dẫn.
+        from task_services.message_sources import mark_child_sources
+        with self._engine.connect() as conn:
+            mark_child_sources(conn, context.org_id, rows)
         from task_services.files import FileServices, attachment_views
         attachment_views(FileServices(self).files, context.org_id, rows)
         return paginate(

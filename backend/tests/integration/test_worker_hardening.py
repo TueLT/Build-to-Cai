@@ -1,9 +1,11 @@
 """Hardening bước 5 trên PostgreSQL thật: lease/reclaim (B3), attempts + dead letter (B5),
+lượt bị gián đoạn resume cùng run từ checkpoint (C-1, audit 01/10/2026),
 idempotency tạo conversation (B2), effect theo revision (B8), event rơi (B7), thứ tự theo
 `created_seq` khi đồng hồ DB lùi, audit deny membership/danh tính.
 
 Coordinator giả chỉ ghi run qua `PgRunStore` (không gọi model); crash worker được mô phỏng bằng
-cách claim trực tiếp trên queue rồi cho lease hết hạn. Dữ liệu tổng hợp, org/ID riêng mỗi test.
+cách claim trực tiếp trên queue rồi cho lease hết hạn. `retry_from_checkpoint` của coordinator giả chạy lại
+`on_start` trên đúng run đó (graph thật: `test_worker_crash_resume.py`). Dữ liệu tổng hợp, org/ID riêng mỗi test.
 """
 
 import json
@@ -71,6 +73,7 @@ class FakeCoordinator:
 
     def __init__(self, engine, agent_id, on_start):
         self.store, self.agent_id, self.on_start = PgRunStore(engine), agent_id, on_start
+        self.resumed = []
 
     def start_run(self, *, org_id, initiator_id, objective, scope_ref, conversation_id=None, request_id=None,
                   history=None, **_):
@@ -78,6 +81,10 @@ class FakeCoordinator:
             agent_id=self.agent_id, objective=objective, scope_ref=scope_ref, conversation_id=conversation_id,
             request_id=request_id))
         return self.on_start(self.store, run)
+
+    def retry_from_checkpoint(self, run_id, *, history=None):
+        self.resumed.append(run_id)
+        return self.on_start(self.store, self.store.get(run_id))
 
     def dispatch_pending(self, run_id):
         return None
@@ -169,18 +176,22 @@ def test_expired_lease_is_reclaimed_at_original_fifo_position(env):
 
     expire_lease(e, first.request_id)
     (reclaimed,) = worker.reclaim_expired()
-    assert (reclaimed.request_id, reclaimed.status) == (first.request_id, "requeued")
+    # C-1: không đóng cây, không xếp lại thành run mới; request giữ slot, chờ backoff rồi resume cùng run.
+    assert (reclaimed.request_id, reclaimed.run_id, reclaimed.status, reclaimed.reason) == (
+        first.request_id, crashed_run.run_id, "retrying", "resume_from_checkpoint")
     row = request_row(e, first.request_id)
-    assert (row.status, row.run_id, row.lease_expires_at, row.attempts) == ("queued", None, None, 1)
+    assert (row.status, row.run_id, row.lease_expires_at, row.attempts) == ("active", crashed_run.run_id, None, 1)
     assert row.next_attempt_at is not None  # worker chết cũng tính là lượt lỗi: có backoff
-    old = PgRunStore(e["engine"]).get(crashed_run.run_id)
-    assert (old.status, old.failure["code"]) == ("failed", "worker_interrupted")
+    assert PgRunStore(e["engine"]).get(crashed_run.run_id).status == "running"
 
-    # Trong thời gian backoff: không claim request 1, và request 2 cùng conversation cũng không vượt lên.
+    # Trong thời gian backoff: chưa resume, và request 2 cùng conversation cũng không vượt lên.
+    assert worker.resume_interrupted_runs() == []
     assert worker.poll_once() is None
     due_now(e, first.request_id)
-    processed = worker.poll_once()  # vẫn đứng trước request 2 của cùng conversation
-    assert (processed.request_id, processed.status) == (first.request_id, "succeeded")
+    (processed,) = worker.resume_interrupted_runs()
+    assert (processed.request_id, processed.run_id, processed.status) == (
+        first.request_id, crashed_run.run_id, "succeeded")
+    assert [run.run_id for run in runs_of(e, first.request_id)] == [crashed_run.run_id]  # không có run mới
     finished = request_row(e, first.request_id)
     assert (finished.status, finished.lease_expires_at) == ("finished", None)
     assert worker.poll_once().request_id == second.request_id
@@ -213,10 +224,17 @@ def test_waiting_children_with_crashed_child_is_not_a_settled_wait(env):
         run_id=f"run_{uuid4().hex}", org_id=e["org"], initiator_id=e["owner"], agent_id=e["agent_b"],
         objective="Việc con", scope_ref=root.scope_ref, parent_run_id=root.run_id, conversation_id=conv))
     expire_lease(e, first.request_id)
-    (reclaimed,) = worker_for(e).reclaim_expired()
-    assert reclaimed.status == "requeued"
+    worker = worker_for(e)
+    (reclaimed,) = worker.reclaim_expired()
+    assert (reclaimed.status, reclaimed.run_id) == ("retrying", root.run_id)
     store = PgRunStore(e["engine"])
-    assert [store.get(run_id).status for run_id in (root.run_id, child.run_id)] == ["failed", "failed"]
+    # Cây không bị đóng: con dở được resume từ checkpoint, cha vẫn chờ con.
+    assert [store.get(run_id).status for run_id in (root.run_id, child.run_id)] == ["waiting_children", "running"]
+    due_now(e, first.request_id)
+    (resumed,) = worker.resume_interrupted_runs()
+    assert (resumed.run_id, resumed.status) == (root.run_id, "waiting_children")
+    assert [store.get(run_id).status for run_id in (root.run_id, child.run_id)] == ["waiting_children", "succeeded"]
+    assert request_row(e, first.request_id).status == "active"
 
 
 def test_heartbeat_keeps_long_active_run_alive(env):
@@ -262,18 +280,17 @@ def test_exhausted_attempts_dead_letter_and_other_conversations_keep_flowing(env
     outcomes.append(worker.poll_once())
     for _ in range(2):
         due_now(e, poisoned.request_id)
-        outcomes.append(worker.poll_once())
+        outcomes.extend(worker.resume_interrupted_runs())
     assert [(item.request_id, item.status) for item in outcomes] == [
-        (poisoned.request_id, "requeued"), (healthy.request_id, "succeeded"),
-        (poisoned.request_id, "requeued"), (poisoned.request_id, "failed")]
+        (poisoned.request_id, "retrying"), (healthy.request_id, "succeeded"),
+        (poisoned.request_id, "retrying"), (poisoned.request_id, "failed")]
     assert outcomes[3].reason == "attempts_exhausted"
 
     row = request_row(e, poisoned.request_id)
     assert (row.status, row.failure_code, row.attempts) == ("failed", "attempts_exhausted", 3)
-    attempts = runs_of(e, poisoned.request_id)
-    assert len(attempts) == 3 and all(run.status == "failed" for run in attempts)
-    assert sorted(run.failure["code"] for run in attempts) == ["attempts_exhausted", "worker_interrupted",
-                                                               "worker_interrupted"]
+    # Cả ba lượt chạy trên cùng một run (resume từ checkpoint), không tạo run mới mỗi lượt.
+    (attempt,) = runs_of(e, poisoned.request_id)
+    assert (attempt.status, attempt.failure["code"]) == ("failed", "attempts_exhausted")
     with e["engine"].connect() as conn:
         notice = conn.execute(select(notifications).where(notifications.c.org_id == e["org"],
             notifications.c.kind == "request.failed")).one()
@@ -338,7 +355,7 @@ def test_conflicting_child_result_in_a_pass_is_audited(env):
 
     processed = worker_for(e, conflict).poll_once()
 
-    assert (processed.request_id, processed.status) == (accepted.request_id, "requeued")
+    assert (processed.request_id, processed.status) == (accepted.request_id, "retrying")
     (audit,) = audit_rows(e, "worker.child_result_conflict")
     assert (audit["resource_type"], audit["decision"], audit["reason_code"], audit["actor_id"]) == (
         "assignment", "deny", "child_result_conflict", e["owner"])
@@ -503,7 +520,7 @@ def test_retry_backoff_schedule_fifo_and_dead_letter(env):
             return conn.execute(select(func.extract("epoch", turn_requests.c.next_attempt_at - func.now()))
                                 .where(turn_requests.c.request_id == request_id)).scalar_one()
 
-    assert worker.poll_once().status == "requeued"
+    assert worker.poll_once().status == "retrying"
     assert 25 < delay_of(failing.request_id) <= 30  # lượt 1 lỗi → chờ 30 s
     # Chưa tới giờ: request lỗi và request sau nó (cùng conversation, FIFO) đều chưa được nhận;
     # conversation khác chạy bình thường.
@@ -511,13 +528,16 @@ def test_retry_backoff_schedule_fifo_and_dead_letter(env):
     assert worker.poll_once() is None
     assert request_row(e, queued_after.request_id).status == "queued"
 
-    due_now(e, failing.request_id)
-    assert worker.poll_once().status == "requeued"
-    assert 115 < delay_of(failing.request_id) <= 120  # lượt 2 lỗi → chờ 2 phút
-    assert worker.poll_once() is None
+    assert worker.resume_interrupted_runs() == []  # chưa tới giờ backoff
 
     due_now(e, failing.request_id)
-    dead = worker.poll_once()
+    assert [item.status for item in worker.resume_interrupted_runs()] == ["retrying"]
+    assert 115 < delay_of(failing.request_id) <= 120  # lượt 2 lỗi → chờ 2 phút
+    assert worker.poll_once() is None
+    assert worker.resume_interrupted_runs() == []
+
+    due_now(e, failing.request_id)
+    (dead,) = worker.resume_interrupted_runs()
     assert (dead.request_id, dead.status, dead.reason) == (failing.request_id, "failed", "attempts_exhausted")
     assert request_row(e, failing.request_id).attempts == 3
     # Dead letter giải phóng slot: request kế tiếp của conversation chạy theo đúng thứ tự.

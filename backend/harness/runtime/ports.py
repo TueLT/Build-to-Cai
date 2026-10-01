@@ -106,7 +106,8 @@ class TreeBudgetPort(Protocol):
 
     - `consume`: ghi thêm một lượt model nếu cây đã dùng < `limit` lượt (run gốc: trần cây; run con: trần trừ phần
       dự trữ) trong một thao tác nguyên tử, trả usage của cây sau lượt đó; None = cây từ chối (không gọi model).
-    - `record_tokens`: cộng token vào + ra của một lượt model vào run và cây.
+    - `record_tokens`: cộng token vào + ra của một lượt model vào run và cây; `cached_input_tokens` (Spec 041) là phần
+      token vào đọc từ prompt cache, lưu riêng và tính ngân sách với trọng số `limits.cached_input_weight`.
     - `segment`: một khoảng worker chạy graph của run; thời gian chạy của cây là hợp các khoảng này (không tính lúc
       chờ người hay nằm trong hàng chờ).
     - `usage`: usage hiện tại của cây (đọc).
@@ -118,6 +119,7 @@ class TreeBudgetPort(Protocol):
 
     def usage(self, run_id: str) -> TreeUsage: ...
 
-    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int) -> None: ...
+    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int,
+                      cached_input_tokens: int = 0) -> None: ...
 
     def segment(self, run_id: str, *, agent_id: str) -> AbstractContextManager[None]: ...

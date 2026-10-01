@@ -25,7 +25,7 @@ from harness.runtime.types import DelegationRequest
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs
 from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, set_clock
-from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context
+from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context, request_text
 from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
 ORG = "org-green-sm"
@@ -221,7 +221,7 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert summary["meta"]["sim_now"] == FROZEN and summary["meta"]["clock_mode"] == "frozen"
     assert summary["meta"]["view"] == "api_tinh_trang_xe.vehicle_status_log" and summary["meta"]["truncated"] is False
     assert summary["meta"]["data_as_of"] <= FROZEN and summary["rows"] == status_file.row_count
-    assert "TX0" not in grouped[A02][1]["input"] + grouped[A02][1]["instructions"]
+    assert "TX0" not in request_text(grouped[A02][1])
     # Container của A02 chỉ có file của A02; A01 (tổng hợp) thấy file con đã trả về (Spec 024 §2).
     a02_files = fake.container_file_names(container_of(grouped[A02][-1]))
     assert a02_files == {status_file.name}
@@ -237,6 +237,19 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     observation = output["report"]["observations"][0]
     assert "tổng − ngừng khai thác" in observation["statement"]
     assert f"sandbox:{script.calls[A01]}" in observation["source_refs"]
+    # Spec 041: lượt tổng hợp của A01 nhận kết quả con cô đọng (summary, report, citation, evidence nguồn đã cite cắt
+    # ngắn; nguồn khác chỉ còn source_ref); `assignments.result` (lineage, kiểm nguồn, trao đổi) giữ evidence thô.
+    with engine.connect() as conn:
+        stored = conn.execute(select(assignments.c.result).where(assignments.c.parent_run_id == root)).scalars().all()
+    synthesis = request_context(grouped[A01][-1])["child_results"]
+    raw_chars = sum(len(json.dumps(item, ensure_ascii=False)) for item in stored)
+    seen_chars = len(json.dumps(synthesis, ensure_ascii=False))
+    assert seen_chars < raw_chars
+    def ids(results):  # noqa: E306
+        return {item["source_ref"]["source_id"] for result in results for field in ("tool_results", "knowledge_results")
+                for entry in result[field] for item in entry["evidence"]}
+    assert ids(synthesis.values()) == ids(stored)  # mọi nguồn của nhánh con vẫn có trong context (kiểm quyền, cite)
+    assert all(item["report"] for item in synthesis.values())  # report của con (claim + công thức) tới A01
     calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()[before:]]
     assert sorted((c["tool"], c["status"], c["sim_now"]) for c in calls) == [
         ("export_ha_tang_sac", "ok", FROZEN), ("export_tinh_trang_xe", "ok", FROZEN)]

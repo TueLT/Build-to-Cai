@@ -412,12 +412,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         actions={actions}
         details={
           <>
-            <RunTimeline rootRun={run} runs={runs} devUser={currentPersona.id} />
+            {/* Spec 040: chỉ bước của agent gốc; bước của agent con nằm trong trao đổi của nó. */}
+            <RunTimeline rootRun={run} runs={runs} devUser={currentPersona.id} ownStepsOnly
+              threads={threads} onOpenThread={onOpenThread} />
             {debates.filter((item) => !judging(item)).map(debate)}
-            {/* Sandbox chạy code (Spec 024): code + output theo run, thu gọn mặc định. */}
-            {tree.filter((item) => item.has_sandbox).map((item) => (
-              <SandboxPanel key={`sandbox-${item.run_id}`} run={item} devUser={currentPersona.id} />
-            ))}
+            {/* Sandbox chạy code (Spec 024): code + output, thu gọn mặc định. Spec 040: chỉ lần chạy của agent gốc; lần
+                chạy của agent con nằm trong trao đổi của nó. */}
+            {run.has_sandbox && <SandboxPanel key={`sandbox-${run.run_id}`} run={run} devUser={currentPersona.id} />}
           </>
         }
       />
@@ -609,7 +610,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       )}
                       <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
-                      <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
+                      {/* Spec 040: một chip "N nguồn"; nguồn agent con thu thập (agent gốc không tự dẫn) xem trong trao đổi. */}
+                      <MessageSources sources={message.source_refs} devUser={currentPersona.id}
+                        hiddenIds={message.child_source_ids ?? []} />
                     </div>
                   )}
                 </article>

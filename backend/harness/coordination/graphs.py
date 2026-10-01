@@ -37,6 +37,9 @@ from harness.runtime.budget import (
     usage_capture,
 )
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
+from harness.runtime.context_window import (
+    ContextPolicy, condense_children, note_new_results, restore_own_results, view_state,
+)
 from harness.runtime.debate import (
     DEBATE_JUDGMENT_WAIT, DebateSourceAccessPort, argument_from_result, filter_summary_sources, judge_question, limitation_for,
     parse_judgment, parse_round_key, platform_summary, render_summary, round_delegations,
@@ -248,6 +251,8 @@ class Budgets:
 
     run: RunLimits = RunLimits()
     tree: TreeBudgetPort | None = None
+    # Spec 041: trọng số token vào đã cache khi tính ngân sách (1 = như token thường, Spec 036).
+    cached_input_weight: float = 1.0
 
 
 _TREE_KINDS = frozenset({"tree_steps", "tree_tokens", "tree_time"})
@@ -298,14 +303,17 @@ class _Meter:
                 return _call_model(model, context, streams, activity, self.steps + 1)
             finally:
                 self.steps += 1
-                self.tokens += usage.total
-                self.last_tokens = usage.total
+                # Spec 041: token tính ngân sách = vào chưa cache + vào đã cache × trọng số + ra.
+                weighted = usage.weighted(self.budgets.cached_input_weight)
+                self.tokens += weighted
+                self.last_tokens = weighted
                 self.last_seconds = time.monotonic() - started
                 if self.budgets.tree is not None and usage.total:
                     try:
                         self.budgets.tree.record_tokens(self.state["run_id"], agent_id=self.state["agent_id"],
                                                         input_tokens=usage.input_tokens,
-                                                        output_tokens=usage.output_tokens)
+                                                        output_tokens=usage.output_tokens,
+                                                        cached_input_tokens=usage.cached_input_tokens)
                     except Exception:  # sổ usage lỗi: không làm hỏng lượt model; ngân sách run vẫn đếm trong state
                         logger.warning("run %s: không ghi được token vào ngân sách cây", self.state["run_id"],
                                        exc_info=True)
@@ -350,6 +358,8 @@ def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext, 
     if executed:
         update["tool_results"] = [*state.get("tool_results", []),
                                   *(result.model_dump(mode="json") for result in executed)]
+        # Spec 041: bước tạo ra kết quả (để lược khi cũ); kết quả chạy code đã được model xem ngay trong lượt.
+        update = note_new_results(state, update, step=update.get("model_steps", state.get("model_steps", 0)))
         if activity is not None:
             # Spec 025: mỗi lần chạy code là một dòng `sandbox.exec` (ghi sau bước model chứa nó).
             step_no = update.get("model_steps", state.get("model_steps", 0))
@@ -385,8 +395,8 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
                 "partial": partial.model_dump(mode="json"), **meter.fields()}
 
     def final_step(after: TreeUsage | None, partial: PartialResult) -> dict[str, Any]:
-        ctx = context.model_copy(update={"phase": "finalize",
-                                         "budget": meter.line(after, final_reason=reason_text(partial))})
+        ctx = restore_own_results(context, state).model_copy(update={
+            "phase": "finalize", "budget": meter.line(after, final_reason=reason_text(partial))})
         try:
             outcome = meter.call(model, ctx, streams, activity)
         except Exception:  # lượt cuối lỗi: vẫn trả phần đã có
@@ -530,6 +540,9 @@ class AgentState(TypedDict, total=False):
     partial: dict[str, Any] | None
     force_finish: dict[str, Any] | None
     tool_error_streak: dict[str, Any] | None
+    # Spec 041: `<field>:<index>` → {step, seq, args, tool} của kết quả tool/knowledge của run (bước tạo ra, thứ tự),
+    # để context lược kết quả cũ đã dùng thành một dòng tóm tắt. Thiếu = kết quả cũ hơn mọi kết quả có ghi chú.
+    result_notes: dict[str, dict[str, Any]]
     # Duyệt một bước (Phase H): proposal `step.approval`, decision, feedback cho lượt model kế tiếp.
     step_proposal: dict[str, Any] | None
     step_decision: dict[str, Any] | None
@@ -548,6 +561,31 @@ class AgentState(TypedDict, total=False):
     judgment_revision: int
     judgment_notice: str | None
     debate_participant: bool
+
+
+def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
+    """Delegation của một lượt `delegate`, với `delegation_key` lưu do platform dựng (D-1, audit 01/10/2026).
+
+    Assignment idempotent theo (run cha, delegation_key) để ghi lại đúng một lượt (retry sau wait access, chạy lại sau
+    crash) không tạo con trùng. Key do model đặt có thể trùng key của lượt delegate trước trong cùng run; nếu giữ nguyên,
+    lượt mới nhận lại assignment cũ và kết quả cũ. Vì vậy key đã có kết quả trong run (`child_results`) được đổi thành
+    `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); key mới giữ nguyên nên lượt đầu và mọi run đang dở không đổi. Hàm tất định
+    theo state tại node chờ, nên chạy lại node (resume, retry) cho đúng các key cũ. Key vòng tranh luận (`debate:`) do
+    `await_debate_round` dựng riêng, không đi qua đây.
+    """
+    used = {value.get("delegation_key") for value in previous_results.values()}
+    taken = used | {item.delegation_key for item in outcome.assignments}
+    delegations = []
+    for item in outcome.assignments:
+        key = item.delegation_key
+        if key in used:
+            number = 2
+            while f"{key}#{number}" in taken:
+                number += 1
+            key = f"{key}#{number}"
+            taken.add(key)
+        delegations.append({**item.model_dump(mode="json"), "delegation_key": key})
+    return delegations
 
 
 def _child_results(state: dict[str, Any]) -> dict[str, ChildResult]:
@@ -608,14 +646,18 @@ def _unique(items: Sequence[Any]) -> list[Any]:
 
 def _base_context(state: dict[str, Any],
              phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize"],
-             feedback: str | None = None, debate_config: DebateConfig | None = None) -> ModelContext:
+             feedback: str | None = None, debate_config: DebateConfig | None = None,
+             policy: ContextPolicy | None = None) -> ModelContext:
+    """Context lượt model từ state. `policy` (Spec 041): kết quả tool cũ đã dùng thành dòng tóm tắt, kết quả con cô
+    đọng; state (evidence thô) không đổi."""
+    view = view_state(state, policy, phase)
     proposal = state.get("proposal")
     debate = state.get("debate")
     option = None
     if debate_config is not None and not debate:
         option = DebateOption(participants=list(debate_config.participants), max_rounds=debate_config.max_rounds,
                               stop=debate_config.stop, judge=debate_config.judge)
-    return ModelContext(
+    context = ModelContext(
         run_id=state["run_id"],
         agent_id=state["agent_id"],
         phase=phase,
@@ -625,13 +667,14 @@ def _base_context(state: dict[str, Any],
         history=state.get("history", []),
         child_results=_child_results(state),
         metrics_results=state.get("metrics_results", []),
-        knowledge_results=state.get("knowledge_results", []),
-        tool_results=state.get("tool_results", []),
+        knowledge_results=view.get("knowledge_results", []),
+        tool_results=view.get("tool_results", []),
         proposal=Proposal.model_validate(proposal) if proposal else None,
         feedback=feedback,
         debate_option=option,
         debate=DebateState.model_validate(debate) if debate else None,
     )
+    return condense_children(context, policy)
 
 
 def build_agent_graph(
@@ -654,6 +697,8 @@ def build_agent_graph(
     answer_stream: AnswerStreamPort | None = None,
     activity: ActivityPort | None = None,
     files: FileReadPort | None = None,
+    context_policy: ContextPolicy | None = None,
+    cached_input_weight: float = 1.0,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -681,9 +726,12 @@ def build_agent_graph(
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
     - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
       bind `read_file` (outcome gọi tool đó thành failure `tool_not_available`). Kết quả vào `tool_results`.
+    - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
+      = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
     """
 
-    budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget)
+    budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
+                      cached_input_weight=cached_input_weight)
 
     def step(state: AgentState, context: ModelContext, *, finalize: bool = True) -> dict[str, Any]:
         streams = None
@@ -692,7 +740,7 @@ def build_agent_graph(
         return _model_step(model, state, context, budgets, streams, activity, finalize=finalize)
 
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
-        return _base_context(state, phase, feedback, debate_config=debate)
+        return _base_context(state, phase, feedback, debate_config=debate, policy=context_policy)
 
     # --- Lượt model ---
 
@@ -763,16 +811,18 @@ def build_agent_graph(
     def run_tool(state: AgentState) -> dict[str, Any]:
         """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
         (args rút gọn, trạng thái, cờ chất lượng, số ký tự kết quả; không kèm nội dung kết quả)."""
-        if activity is None:
-            return _guard_repeats(state, _run_tool(state))
         step_no = state.get("model_steps", 0)
         tool_id, preview = tool_args_preview(state["last_outcome"])
+        if activity is None:
+            return note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no, args=preview,
+                                    tool=tool_id)
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
         safely(lambda: activity.tool_started(**base, args_preview=preview), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
         try:
-            update = _guard_repeats(state, _run_tool(state))
+            update = note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no, args=preview,
+                                      tool=tool_id)
         finally:
             facts = _tool_facts(state, update)
             if facts is not None:
@@ -881,9 +931,11 @@ def build_agent_graph(
 
     def await_children(state: AgentState) -> dict[str, Any]:
         outcome = DelegateOutcome.model_validate(state["last_outcome"])
-        expected = {item.delegation_key for item in outcome.assignments}
-        resumed = interrupt({"wait": WAIT_CHILDREN,
-                             "delegations": [item.model_dump(mode="json") for item in outcome.assignments]})
+        # Key lưu của lượt delegate này (D-1): key model đã dùng ở lượt trước trong run được platform đổi thành key mới,
+        # để lượt mới luôn tạo assignment/run con mới và cha chỉ nhận kết quả của đúng lượt này.
+        delegations = delegate_round(outcome, state.get("child_results", {}))
+        expected = {item["delegation_key"] for item in delegations}
+        resumed = interrupt({"wait": WAIT_CHILDREN, "delegations": delegations})
         results = {key: ChildResult.model_validate(value) for key, value in resumed.items()}
         if any(key != result.assignment_id for key, result in results.items()):
             raise ValueError("kết quả con phải keyed theo assignment_id")
@@ -1046,7 +1098,8 @@ def build_agent_graph(
             # Effect tool (Spec 022 §2): kết quả tool (ok hoặc lỗi có cấu trúc do server trả) vào context để agent
             # làm tiếp; tool đã chạy đúng một lần, không gọi lại.
             result = receipt.tool_result.model_dump(mode="json")
-            return update | {"tool_results": [*state.get("tool_results", []), result], "access_pending": False}
+            update = update | {"tool_results": [*state.get("tool_results", []), result], "access_pending": False}
+            return note_new_results(state, update, step=state.get("model_steps", 0), tool=receipt.tool_result.tool_id)
         if receipt.status != "succeeded":
             if receipt.status == "waiting_access":
                 return update | {"access_retry": "effect"}

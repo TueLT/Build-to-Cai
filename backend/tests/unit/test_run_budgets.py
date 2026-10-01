@@ -6,6 +6,8 @@ Integration trên PostgreSQL + model scripted: `tests/integration/test_run_budge
 """
 
 import json
+
+from tests.sandbox_support import request_context, request_text
 from pathlib import Path
 
 import pytest
@@ -443,11 +445,11 @@ def test_openai_final_step_uses_final_only_schema_and_reports_usage():
     call = responses.calls[0]
     assert outcome.outcome_kind == "final" and usage.total == 1280
     assert call["text_format"] is _FinalDecision and "tools" not in call
-    assert "Lượt cuối" in call["instructions"]
-    assert json.loads(call["input"])["budget"].startswith("Ngân sách còn lại")
+    assert "Lượt cuối" in request_text(call)
+    assert request_context(call)["budget"].startswith("Ngân sách còn lại")
     normal = context.model_copy(update={"phase": "act", "budget": None})
     model.decide(normal)
-    assert responses.calls[1]["text_format"] is _Decision and "budget" not in json.loads(responses.calls[1]["input"])
+    assert responses.calls[1]["text_format"] is _Decision and "budget" not in request_context(responses.calls[1])
 
 
 # --- Báo cáo usage ---

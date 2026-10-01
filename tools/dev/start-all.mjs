@@ -20,15 +20,32 @@
 // Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
+//
+// Chuẩn bị trước khi chạy (bỏ cả phần này bằng `--no-prepare`; mỗi bước nhanh khi không có gì để làm):
+//   a. Phiên cũ còn sót: cổng 8000/5173/8765/8766/8768 đang bị tiến trình dev của chính repo này giữ (uvicorn api, Vite,
+//      các MCP server của repo) hoặc còn worker `harness.coordination.runner` → dừng các tiến trình đó (chỉ khi command
+//      line khớp chữ ký của repo; tiến trình lạ giữ cổng thì báo và dừng như cũ). Bỏ bằng `--no-cleanup`.
+//   b. `db:up` (Postgres docker, idempotent) và `db:migrate` (alembic tới head).
+//   c. DB mock đội xe: chưa có `.local/fleet_db/credentials.env` thì chạy `fleet:db:setup -- --yes` một lần (mất vài phút,
+//      cần ~2 GB đĩa); đã có thì không dựng lại. Bỏ bằng `--no-fleet-db`.
+//   d. Sau khi MCP server mở cổng: seed Template khai trong `CAI_DEV_SEED` (`dir=org` cách nhau dấu phẩy; mặc định ở
+//      `CAI_ENV=local`: `templates/green_sm_fleet=org-green-sm`; `off` để tắt) — chỉ khi file Template đổi so với lần
+//      dev:all seed trước (ghi trong `.local/dev/seeded.json`). Org chưa có Template → seed lần đầu; đã có → version mới
+//      (`--force-new-version`). DB là nguồn sự thật (ADR 009): sửa trên UI được giữ tới khi file Template đổi. Bỏ bằng
+//      `--no-seed`. File người dùng: `CAI_PEOPLE_FILE` hoặc `configs/environments/local/people.yaml`.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWindows = process.platform === 'win32';
 const withMcp = !process.argv.includes('--no-mcp');
+const prepare = !process.argv.includes('--no-prepare');
+// `--dry-run`: chỉ in việc dọn phiên cũ và seed sẽ làm, không dừng/chạy gì.
+const dryRun = process.argv.includes('--dry-run');
 
 /** `KEY=VALUE` của một file env (không in giá trị ra log). */
 function readEnvFile(path) {
@@ -173,17 +190,223 @@ function start({ name, script, color = name, env: extra = {} }) {
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stopAll(0));
 
+// --- Chuẩn bị ---
+
+/** Chạy một script npm, in log có nhãn [prep]; trả exit code. */
+function runStep(label, script, args = []) {
+  console.log(`[prep] ${label}…`);
+  const env = { ...process.env };
+  delete env.VIRTUAL_ENV;
+  const result = spawnSync('npm', ['run', script, ...(args.length ? ['--', ...args] : [])],
+    { cwd: repoRoot, env, shell: isWindows, stdio: 'inherit' });
+  return result.status ?? 1;
+}
+
+// Chữ ký command line của tiến trình dev do repo này chạy (dev:api, dev:worker, dev:web, các MCP server của repo).
+const DEV_SIGNATURES = ['api.main:create_app', 'harness.coordination.runner', 'mcp_fixture', 'mcp_google',
+  'mcp_fleet_db'];
+// `vite` / `start-all.mjs` chỉ tính khi command line chứa đường dẫn repo này (tránh dừng dự án khác).
+const normalizePath = (text) => text.toLowerCase().replaceAll('\\', '/');
+const REPO_MARK = normalizePath(repoRoot);
+const isDevProcess = (commandLine) => DEV_SIGNATURES.some((mark) => commandLine.includes(mark))
+  || (['vite', 'start-all.mjs'].some((mark) => commandLine.includes(mark))
+    && normalizePath(commandLine).includes(REPO_MARK));
+
+/** Tiến trình đang chạy: [{pid, ppid, cmd}] (Windows qua CIM, nơi khác qua ps). */
+function listProcesses() {
+  if (isWindows) {
+    const out = spawnSync('powershell', ['-NoProfile', '-Command',
+      '[Console]::OutputEncoding=[Text.Encoding]::UTF8; '
+      + 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout || '[]';
+    // Command line có thể chứa ký tự điều khiển thô (JSON không hợp lệ): thay bằng khoảng trắng.
+    const rows = JSON.parse(out.replace(/[ -]/g, ' '));
+    return (Array.isArray(rows) ? rows : [rows]).map((row) => ({
+      pid: row.ProcessId, ppid: row.ParentProcessId, cmd: row.CommandLine || '' }));
+  }
+  const out = spawnSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' }).stdout || '';
+  return out.split('\n').filter(Boolean).map((line) => {
+    const [, pid, ppid, cmd] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) || [];
+    return { pid: Number(pid), ppid: Number(ppid), cmd: cmd || '' };
+  });
+}
+
+/** PID đang nghe trên cổng (Windows: OwningProcess; nơi khác: lsof). */
+function portOwners(port) {
+  if (isWindows) {
+    const out = spawnSync('powershell', ['-NoProfile', '-Command',
+      `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue).OwningProcess`],
+    { encoding: 'utf8' }).stdout || '';
+    return out.split(/\s+/).filter(Boolean).map(Number);
+  }
+  const out = spawnSync('lsof', ['-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout || '';
+  return out.split(/\s+/).filter(Boolean).map(Number);
+}
+
+function killPid(pid) {
+  if (isWindows) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  else {
+    try { process.kill(pid, 'SIGTERM'); } catch { /* đã dừng */ }
+  }
+}
+
+/** Dừng tiến trình dev của phiên cũ đang giữ cổng hoặc worker còn sót; trả danh sách cổng còn bận bởi tiến trình lạ. */
+async function cleanupStale(ports) {
+  const processes = listProcesses();
+  const byPid = new Map(processes.map((item) => [item.pid, item]));
+  const ancestors = new Set();
+  for (let pid = process.pid; pid && byPid.has(pid); pid = byPid.get(pid).ppid) {
+    if (ancestors.has(pid)) break;
+    ancestors.add(pid);
+  }
+  const targets = new Map();
+  const foreign = [];
+  for (const port of ports) {
+    if (!(await isPortOpen(port))) continue;
+    let matched = false;
+    for (const owner of portOwners(port)) {
+      // Cha đã chết (uvicorn --reload): tiến trình con kế thừa socket vẫn mang PID của cha → tìm con khớp chữ ký.
+      const candidates = byPid.has(owner) ? [byPid.get(owner)] : processes.filter((item) => item.ppid === owner);
+      for (const item of candidates) {
+        if (isDevProcess(item.cmd) && !ancestors.has(item.pid)) { targets.set(item.pid, item.cmd); matched = true; }
+      }
+    }
+    if (!matched) foreign.push(port);
+  }
+  for (const item of processes) {
+    if (item.cmd.includes('harness.coordination.runner') && !ancestors.has(item.pid)) targets.set(item.pid, item.cmd);
+  }
+  if (dryRun) {
+    for (const [pid, cmd] of targets) console.log(`[dry-run] sẽ dừng PID ${pid}: ${cmd.slice(0, 140)}`);
+    if (foreign.length) console.log(`[dry-run] cổng do tiến trình lạ giữ (không dừng): ${foreign.join(', ')}`);
+    return;
+  }
+  if (targets.size) {
+    console.log(`[prep] dừng ${targets.size} tiến trình dev của phiên cũ (giữ cổng hoặc worker còn sót)`);
+    for (const pid of targets.keys()) killPid(pid);
+    await new Promise((done) => setTimeout(done, 1500));
+  }
+  if (foreign.length) console.warn(`[prep] cổng ${foreign.join(', ')} do tiến trình không phải của dev:all giữ — không dừng`);
+}
+
+/** Digest nội dung thư mục Template (đường dẫn + nội dung, bỏ file ẩn/cache). */
+function dirDigest(dir) {
+  const hash = createHash('sha256');
+  const walk = (current) => {
+    for (const name of readdirSync(current).sort()) {
+      if (name.startsWith('.') || name === '__pycache__') continue;
+      const path = join(current, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else hash.update(relative(dir, path).replaceAll('\\', '/')).update('\0').update(readFileSync(path)).update('\0');
+    }
+  };
+  walk(dir);
+  return hash.digest('hex');
+}
+
+function seedTargets() {
+  const raw = (process.env.CAI_DEV_SEED ?? '').trim() || (caiEnv.CAI_DEV_SEED ?? '').trim();
+  if (raw.toLowerCase() === 'off') return [];
+  const spec = raw || (deploymentEnv === 'local' ? 'templates/green_sm_fleet=org-green-sm' : '');
+  return spec.split(',').map((item) => item.trim()).filter(Boolean).map((item) => {
+    const [dir, org] = item.split('=').map((part) => part.trim());
+    return { dir, org };
+  }).filter(({ dir, org }) => dir && org && existsSync(resolve(repoRoot, dir)));
+}
+
+/** Như runStep nhưng không chặn event loop (MCP server đang chạy, log của chúng vẫn được đọc). */
+function runAsync(args, { capture = false } = {}) {
+  return new Promise((done) => {
+    const env = { ...process.env };
+    delete env.VIRTUAL_ENV;
+    const child = spawn('npm', ['run', ...args], { cwd: repoRoot, env, shell: isWindows,
+      stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+    let output = '';
+    if (capture) {
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
+    }
+    child.on('exit', (code) => done({ status: code ?? 1, output }));
+  });
+}
+
+async function seedChangedTemplates() {
+  const stateDir = resolve(repoRoot, '.local', 'dev');
+  const statePath = join(stateDir, 'seeded.json');
+  const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {};
+  const people = (process.env.CAI_PEOPLE_FILE ?? '').trim() || (caiEnv.CAI_PEOPLE_FILE ?? '').trim()
+    || 'configs/environments/local/people.yaml';
+  for (const { dir, org } of seedTargets()) {
+    const key = `${dir}=${org}`;
+    const digest = dirDigest(resolve(repoRoot, dir));
+    if (state[key] === digest) {
+      console.log(`[prep] Template ${dir} (${org}) không đổi từ lần seed trước — bỏ qua`);
+      continue;
+    }
+    // Lần đầu thử seed thường (org chưa có Template); org đã có thì tạo version mới.
+    console.log(`[prep] seed Template ${dir} → ${org} (file Template đổi từ lần seed trước)…`);
+    const first = await runAsync(['template:seed', '--', dir, '--org', org, '--people', people, '--skip-existing'],
+      { capture: true });
+    const output = first.output;
+    let status = first.status;
+    if (status === 0 && output.includes('Bỏ qua')) {
+      console.log(`[prep] org ${org} đã có Template → tạo version mới`);
+      status = (await runAsync(['template:seed', '--', dir, '--org', org, '--people', people, '--force-new-version'])).status;
+    } else {
+      process.stdout.write(output.split(/\r?\n/).filter((line) => line.trim()).map((line) => `[prep] ${line}\n`).join(''));
+    }
+    if (status !== 0) {
+      console.error(`[prep] seed ${dir} lỗi (exit ${status}); chạy tiếp với Template hiện có trong DB`);
+      continue;
+    }
+    state[key] = digest;
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+  }
+}
+
+const ports = SERVICES.filter((service) => service.port).map((service) => service.port);
+if (prepare && !process.argv.includes('--no-cleanup')) await cleanupStale(ports);
+if (dryRun) {
+  const stateFile = resolve(repoRoot, '.local', 'dev', 'seeded.json');
+  const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : {};
+  for (const { dir, org } of seedTargets()) {
+    const changed = state[`${dir}=${org}`] !== dirDigest(resolve(repoRoot, dir));
+    console.log(`[dry-run] Template ${dir} → ${org}: ${changed ? 'sẽ seed (file đổi hoặc chưa seed bằng dev:all)' : 'không đổi, bỏ qua'}`);
+  }
+  console.log(`[dry-run] fleet DB: ${existsSync(resolve(repoRoot, '.local', 'fleet_db', 'credentials.env')) ? 'đã có, không dựng lại' : 'sẽ chạy fleet:db:setup'}`);
+  console.log(`[dry-run] dịch vụ sẽ chạy: ${SERVICES.map((service) => service.name).join(', ')}`);
+  process.exit(0);
+}
+
 // Cổng đang bận thường là phiên cũ chưa dừng; báo rõ thay vì để từng tiến trình lỗi riêng.
 const busy = [];
 for (const service of SERVICES) {
   if (service.port && (await isPortOpen(service.port))) busy.push(`${service.name} (${service.port})`);
 }
 if (busy.length) {
-  console.error(`[dev] cổng đang bận: ${busy.join(', ')}. Dừng phiên cũ rồi chạy lại.`);
+  console.error(`[dev] cổng đang bận: ${busy.join(', ')}. Tiến trình giữ cổng không phải của dev:all; dừng nó rồi chạy lại.`);
   process.exit(1);
 }
 
-for (const service of SERVICES) {
+if (prepare) {
+  if (runStep('Postgres (db:up)', 'db:up') !== 0) {
+    console.error('[prep] không bật được Postgres (Docker Desktop đã chạy chưa?)');
+    process.exit(1);
+  }
+  if (runStep('migrate DB (db:migrate)', 'db:migrate') !== 0) process.exit(1);
+  if (withFleet && !existsSync(resolve(repoRoot, '.local', 'fleet_db', 'credentials.env'))) {
+    console.log('[prep] chưa có DB mock đội xe: dựng lần đầu (vài phút, cần ~2 GB đĩa)');
+    if (runStep('fleet:db:setup', 'fleet:db:setup', ['--yes']) !== 0) {
+      console.error('[prep] dựng DB mock đội xe lỗi; fleet-db sẽ báo database_unavailable');
+    }
+  }
+}
+
+const seedAfter = prepare && !process.argv.includes('--no-seed') ? SERVICES.findIndex((service) => service.name === 'api') : -1;
+for (const [index, service] of SERVICES.entries()) {
+  // Seed cần MCP server đang chạy (discover manifest) và chạy trước API/worker để chúng dùng Template mới.
+  if (index === seedAfter) await seedChangedTemplates();
   start(service);
   if (service.port && service.name !== 'web') await waitForPort(service.name, service.port);
 }

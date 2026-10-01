@@ -59,12 +59,14 @@ const CLOSED_TASK_STATUSES: TaskView['status'][] = ['completed', 'failed', 'canc
 
 /**
  * Khối "hoạt động" duy nhất của một yêu cầu: một dòng tóm tắt trạng thái run gốc, mặc định thu gọn; mở ra thì thấy
- * từng run con và `details` (dòng bước, tranh luận, sandbox). Spec 037: mỗi run con là một thẻ giao việc trỏ tới trao
- * đổi giữa agent (việc giao, kết quả của agent con nằm ở đó, không ở hội thoại chính).
+ * từng run con trực tiếp và `details` (dòng bước, tranh luận, sandbox). Spec 037: mỗi run con là một thẻ giao việc trỏ
+ * tới trao đổi giữa agent (việc giao, kết quả của agent con nằm ở đó, không ở hội thoại chính). Spec 040: việc agent
+ * con giao tiếp (agent cháu) chỉ hiện trong trao đổi của agent con; trạng thái chờ người và nút mở phiếu duyệt vẫn tính
+ * cả cây.
  *
  * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người (human task,
- * `source_run_id`) chưa xong, và `actions` (phân xử tranh luận, hủy yêu cầu đang chờ). Trạng thái mở/thu do nơi dùng
- * giữ (`expanded`) để không mất khi khối đổi chỗ trong luồng tin.
+ * `source_run_id`, mọi run trong cây) chưa xong, và `actions` (phân xử tranh luận, hủy yêu cầu đang chờ). Trạng thái
+ * mở/thu do nơi dùng giữ (`expanded`) để không mất khi khối đổi chỗ trong luồng tin.
  */
 export function ActivityBlock({
   rootRun, runs, devUser, onOpenApproval, tasks = [], onOpenTask, threads = [], onOpenThread, expanded, onToggle, details,
@@ -91,15 +93,17 @@ export function ActivityBlock({
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const agentName = (ref: string) => refDisplay(ref).label;
-  const children = descendantRuns(rootRun, runs);
-  const treeIds = new Set([rootRun.run_id, ...children.map(({ run }) => run.run_id)]);
+  const descendants = descendantRuns(rootRun, runs);
+  // Spec 040: hội thoại chính chỉ có việc agent gốc giao trực tiếp; việc agent con giao tiếp nằm trong trao đổi của nó.
+  const children = descendants.filter(({ depth }) => depth === 0);
+  const treeIds = new Set([rootRun.run_id, ...descendants.map(({ run }) => run.run_id)]);
   const humanTasks = tasks.filter((task) => task.assignee_kind === 'user' && task.source_run_id && treeIds.has(task.source_run_id));
   const openTasks = humanTasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status));
   const closedTasks = humanTasks.filter((task) => CLOSED_TASK_STATUSES.includes(task.status));
   const total = children.length + humanTasks.length;
   const done = children.filter(({ run }) => run.status === 'succeeded').length
     + humanTasks.filter((task) => task.status === 'completed').length;
-  const tree = [rootRun, ...children.map(({ run }) => run)];
+  const tree = [rootRun, ...descendants.map(({ run }) => run)];
   const humanWait = tree.find((run) => run.status === 'waiting_human');
   const approvalRun = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
   const threadByChildRun = new Map(threads.flatMap((thread) => (thread.child_run_id ? [[thread.child_run_id, thread] as const] : [])));
@@ -190,13 +194,13 @@ export function ActivityBlock({
         <div className="ml-[7px] mt-1.5 space-y-2 border-l border-[var(--border)] pl-4">
           {(children.length > 0 || closedTasks.length > 0) && (
             <ul className="space-y-0.5">
-              {children.map(({ run, depth }) => {
+              {children.map(({ run }) => {
                 const tone = toneOf(run);
                 const thread = threadByChildRun.get(run.run_id);
                 // Spec 037: việc của agent con nằm trong trao đổi giữa agent; ở đây chỉ còn thẻ giao việc + trạng thái.
                 if (thread && onOpenThread) {
                   return (
-                    <li key={run.run_id} style={{ paddingLeft: depth * 16 }} className="flex items-start gap-2 px-1.5">
+                    <li key={run.run_id} className="flex items-start gap-2 px-1.5">
                       <span className="mt-[7px] flex flex-none"><StatusIcon tone={tone} /></span>
                       <span className="min-w-0 flex-1"><HandoffCard thread={thread} viewer={devUser} onOpenThread={onOpenThread} /></span>
                     </li>
@@ -205,7 +209,7 @@ export function ActivityBlock({
                 const summary = run.status === 'waiting_human' && run.wait_reason
                   ? t(`labels.waitReason.${run.wait_reason}`) : t(`labels.runStatus.${run.status}`);
                 return (
-                  <li key={run.run_id} style={{ paddingLeft: depth * 16 }}>
+                  <li key={run.run_id}>
                     <div className="flex items-start gap-2 px-1.5 py-1">
                       <span className="mt-[3px] flex flex-none"><StatusIcon tone={tone} /></span>
                       <span className="min-w-0 flex-1">

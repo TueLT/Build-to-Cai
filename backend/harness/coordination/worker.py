@@ -10,10 +10,20 @@ tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) t
 - Lượt lỗi trong tiến trình hoặc worker chết (lease hết hạn) được xử lý như nhau (`_recover_locked`):
   run gốc đã kết thúc → kết thúc request; run gốc đang chờ hợp lệ (cây run không còn run
   `queued`/`running`) → **không reclaim**, chỉ nhả lease (lượt lỗi thì giữ attempts để resume lại);
-  còn lại → đóng các run dở (`worker_interrupted`) và đưa request về `queued` ở đúng vị trí FIFO cũ,
-  lượt sau chạy lại bằng run mới.
+  chưa có run gốc (lượt chết trước khi tạo run) → đưa request về `queued` ở đúng vị trí FIFO cũ;
+  còn lại (cây có run dở hoặc dispatch dở) → **resume cùng run, cùng cây từ checkpoint** (C-1, audit
+  01/10/2026; thay quyết định cũ "đóng cây `worker_interrupted`, chạy lại bằng run mới"): request giữ
+  slot, nhả lease, giữ attempts và chờ backoff; `resume_interrupted_runs` mở lượt mới và chạy tiếp từng
+  run dở bằng `Coordinator.retry_from_checkpoint` (run sâu nhất trước; run cha đang chờ con giữ nguyên
+  `waiting_children` tới khi con xong), dispatch tiếp assignment dở. Effect đã duyệt bị cắt giữa lời
+  gọi không bao giờ gọi lại: chạy lại `apply_effect` cùng `effect_key` đổi effect `executing` thành
+  `unconfirmed` (`effect_outcome_unconfirmed`) để con người đối soát; reply/decision đã nhận vẫn thuộc
+  run. Theo durable execution của LangGraph:
+  https://docs.langchain.com/oss/python/langgraph/durable-execution
 - Hết `max_attempts` lượt liên tiếp → dead letter: request và run `failed` (`attempts_exhausted`),
-  audit, notification cho requester, slot conversation được giải phóng.
+  audit, notification cho requester, slot conversation được giải phóng. Run bị đóng mà không resume
+  (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình) có effect tool còn `executing` →
+  effect `unconfirmed`, không gọi lại.
 - Proposal hết hạn (`CAI_APPROVAL_TTL_HOURS`): run chờ duyệt không chờ mãi — `expire_approvals` đóng cả
   cây run (`approval_expired`, effect/bước không được áp dụng), giải phóng slot request/conversation và
   báo requester bằng notification `request.failed`. Decision trên proposal hết hạn vẫn 409 ở API.
@@ -28,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Connection, Engine, and_, func, insert, select, update
+from sqlalchemy import Connection, Engine, and_, func, insert, select, text, update
 
 from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
@@ -44,9 +54,10 @@ from persistence.outbox import append_event
 from persistence.queue import DEFAULT_LEASE_SECONDS, ClaimedRequest, TurnQueue
 from agents.snapshot import GRAPH_VERSION
 from persistence.run_configs import GraphVersionRetired, MissingRunConfiguration
+from persistence.effect import mark_interrupted_effects
 from persistence.harness_stores import PgRunStore
 from persistence.run_tree import (
-    IN_FLIGHT_RUN_STATUSES, TERMINAL_RUN_STATUSES, WAITING_RUN_STATUSES, run_tree, tree_settled,
+    IN_FLIGHT_RUN_STATUSES, TERMINAL_RUN_STATUSES, WAITING_RUN_STATUSES, interrupted_step, run_tree, tree_settled,
 )
 from persistence.schema import (
     assignments, decisions, messages, notifications, proposals, runs, run_config_snapshots, run_replies,
@@ -64,6 +75,8 @@ DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_RETRY_BACKOFF_SECONDS: tuple[float, ...] = (30, 120, 480)
 ATTEMPTS_EXHAUSTED = "attempts_exhausted"
 WORKER_INTERRUPTED = "worker_interrupted"
+# Lượt bị gián đoạn được resume cùng run từ checkpoint (C-1).
+RESUME_FROM_CHECKPOINT = "resume_from_checkpoint"
 APPROVAL_EXPIRED = "approval_expired"
 
 
@@ -257,13 +270,20 @@ class Worker:
                 return Processed(request_id=row.request_id, run_id=current["run_id"], status="retrying")
         if row.attempts >= self._max_attempts:
             return self._dead_letter_locked(conn, row, roots)
-        self._close_runs(roots, WORKER_INTERRUPTED,
-                         "Worker dừng giữa lượt xử lý; request được xếp lại và chạy bằng run mới.")
         delay = self.retry_delay(row.attempts)
-        TurnQueue.requeue_locked(conn, row.request_id, retry_after_seconds=delay)
-        logger.warning("request %s được xếp lại (lượt %s/%s), thử lại sau %ss", row.request_id, row.attempts,
-                       self._max_attempts, delay)
-        return Processed(request_id=row.request_id, run_id=None, status="requeued")
+        if current is None:
+            # Lượt chết trước khi tạo run gốc: chưa chạy gì, xếp lại ở vị trí FIFO cũ.
+            TurnQueue.requeue_locked(conn, row.request_id, retry_after_seconds=delay)
+            logger.warning("request %s được xếp lại (lượt %s/%s), thử lại sau %ss", row.request_id, row.attempts,
+                           self._max_attempts, delay)
+            return Processed(request_id=row.request_id, run_id=None, status="requeued")
+        # C-1: cây có run/dispatch dở → resume cùng run từ checkpoint ở lượt sau (`resume_interrupted_runs`), không
+        # đóng cây, không tạo run mới. Request giữ slot; attempts tính tiếp để dead letter khi lỗi lặp lại.
+        TurnQueue.release_locked(conn, row.request_id, reset_attempts=False, retry_after_seconds=delay)
+        logger.warning("request %s: lượt %s/%s bị gián đoạn, resume run %s từ checkpoint sau %ss", row.request_id,
+                       row.attempts, self._max_attempts, current["run_id"], delay)
+        return Processed(request_id=row.request_id, run_id=current["run_id"], status="retrying",
+                         reason=RESUME_FROM_CHECKPOINT)
 
     def _dead_letter_locked(self, conn: Connection, row: Any, roots: list[dict[str, Any]]) -> Processed:
         """Hết lượt xử lý: request + run failed, audit, notification cho requester, giải phóng slot."""
@@ -289,15 +309,21 @@ class Worker:
         return Processed(request_id=row.request_id, run_id=row.run_id, status="failed", reason=ATTEMPTS_EXHAUSTED)
 
     def _close_runs(self, roots: list[dict[str, Any]], code: str, message: str) -> None:
-        """Đóng mọi run chưa kết thúc trong cây của các run gốc (con trước, cha sau)."""
+        """Đóng mọi run chưa kết thúc trong cây của các run gốc (con trước, cha sau).
+
+        Run bị đóng không resume nữa: effect tool của cây còn `executing` (lượt bị cắt giữa lời gọi) thành
+        `unconfirmed` để con người đối soát, không gọi lại (C-1)."""
         store = PgRunStore(self._engine)
         for root in roots:
-            for run in reversed(self._run_tree(root["run_id"])):
+            tree = self._run_tree(root["run_id"])
+            for run in reversed(tree):
                 if run["status"] in TERMINAL_RUN_STATUSES:
                     continue
                 store.update(run["run_id"], expected_status=set(IN_FLIGHT_RUN_STATUSES | WAITING_RUN_STATUSES),
                              status="failed", wait_reason=None, wait_id=None, wait_revision=None,
                              failure={"code": code, "message": message})
+            with self._engine.begin() as conn:
+                mark_interrupted_effects(conn, [run["run_id"] for run in tree])
 
     def _request_roots(self, request_id: str, attached_run_id: str | None) -> list[dict[str, Any]]:
         """Run gốc của request: run đã gắn và run gốc chưa kết thúc (lượt chết trước `attach_run`)."""
@@ -327,6 +353,98 @@ class Worker:
                 row = conn.execute(select(runs.c.request_id, runs.c.parent_run_id)
                                    .where(runs.c.run_id == row.parent_run_id)).one()
         return row.request_id
+
+    # --- Lượt bị gián đoạn: resume cùng run từ checkpoint (C-1) ---
+
+    _INTERRUPTED_SQL = text(
+        """
+        WITH RECURSIVE start AS (
+            SELECT r.run_id FROM runs r
+            WHERE r.status IN ('queued', 'running') AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
+            UNION
+            SELECT a.parent_run_id FROM assignments a JOIN runs p ON p.run_id = a.parent_run_id
+            WHERE a.result IS NULL AND (CAST(:org_id AS text) IS NULL OR a.org_id = :org_id) AND (
+                (a.status = 'pending_dispatch' AND p.status = 'waiting_children')
+                OR (a.status = 'dispatched' AND a.assignee_kind = 'agent'
+                    AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.run_id = a.child_run_id)))
+        ), up AS (
+            SELECT r.run_id, r.parent_run_id, r.request_id, r.status FROM runs r JOIN start s ON s.run_id = r.run_id
+            UNION
+            SELECT r.run_id, r.parent_run_id, r.request_id, r.status FROM runs r JOIN up u ON r.run_id = u.parent_run_id
+        )
+        SELECT DISTINCT up.run_id AS root_run_id, t.request_id, t.requester_id, t.created_seq
+        FROM up JOIN turn_requests t ON t.request_id = up.request_id
+        WHERE up.parent_run_id IS NULL AND up.status NOT IN ('succeeded', 'failed', 'cancelled')
+          AND t.status = 'active' AND t.lease_expires_at IS NULL
+          AND (t.next_attempt_at IS NULL OR t.next_attempt_at <= now())
+        ORDER BY t.created_seq
+        """
+    )
+    # Trần số bước resume trong một lượt (mỗi bước chạy một run dở hoặc một dispatch dở tới điểm dừng).
+    _MAX_RESUME_STEPS = 1000
+
+    def resume_interrupted_runs(self) -> list[Processed]:
+        """Resume cây run bị gián đoạn (C-1): request `active` không ai giữ lease, đã qua backoff, mà cây run của nó còn
+        run `running` hoặc assignment dispatch dở — lượt trước lỗi/worker chết giữa chừng (`_recover_locked`).
+
+        Mở lượt dưới lease request gốc (`_in_pass`: attempts tính tiếp, lỗi lặp lại → backoff/dead letter như B5),
+        rồi chạy tiếp cùng run từ checkpoint (`_resume_tree`). Chỉ xét cây gắn request (có lease); run không gắn
+        request không có cơ chế chống chạy trùng nên không tự resume. Lỗi của một item không chặn item khác.
+        """
+        with self._engine.connect() as conn:
+            rows = conn.execute(self._INTERRUPTED_SQL, {"org_id": self._org_id}).all()
+        processed = []
+        for row in rows:
+            result = self._in_pass(row.root_run_id, lambda row=row: self._resume_tree(
+                row.request_id, row.requester_id, row.root_run_id))
+            if result is not None:
+                processed.append(result)
+        return processed
+
+    def _resume_tree(self, request_id: str, requester_id: str, root_run_id: str) -> Processed | None:
+        """Chạy tiếp mọi phần dở của cây tới điểm ổn định; trong lượt đang giữ lease của request.
+
+        Thứ tự: run `running` sâu nhất trước (`retry_from_checkpoint`; con xong thì tự giao kết quả và đánh thức cha
+        như đường thường, cha vẫn `waiting_children` tới lúc đó), rồi run con chưa kịp tạo (`resume_dispatch`), rồi
+        assignment `pending_dispatch` (`dispatch_pending`). Run không resume được vì cấu hình (thiếu snapshot, phiên bản
+        graph đã ngừng dùng) giữ đường thất bại cũ: cả cây `failed` với mã đó, request giải phóng.
+        """
+        if self._runs_status(root_run_id) in TERMINAL_RUN_STATUSES:
+            return None
+        previous = None
+        for _ in range(self._MAX_RESUME_STEPS):
+            with self._engine.connect() as conn:
+                step = interrupted_step(conn, root_run_id)
+            if step is None:
+                break
+            if step == previous:
+                raise RuntimeError(f"resume cây {root_run_id} không tiến được ở bước {step}")
+            previous = step
+            kind, run_id, assignment_id = step
+            try:
+                coordinator = self._owner_for_run(run_id)
+                if kind == "run":
+                    history = None
+                    if run_id == root_run_id:
+                        # Chỉ dùng khi run gốc chưa có checkpoint nào (chạy lại từ state đầu vào).
+                        def history():
+                            return self._services.history_for_request(requester_id, request_id=request_id)
+                    coordinator.retry_from_checkpoint(run_id, history=history)
+                    coordinator.dispatch_pending(run_id)
+                elif kind == "child":
+                    coordinator.resume_dispatch(assignment_id)
+                else:
+                    coordinator.dispatch_pending(run_id)
+            except MissingRunConfiguration as exc:
+                self._fail_missing_config(run_id, exc)
+                self._close_runs([{"run_id": root_run_id}], exc.code, exc.message)
+                return Processed(request_id=request_id, run_id=root_run_id, status="failed", reason=exc.code)
+        else:
+            raise RuntimeError(f"resume cây {root_run_id} vượt {self._MAX_RESUME_STEPS} bước")
+        status = self._runs_status(root_run_id)
+        self._release_request(root_run_id, status)
+        logger.info("request %s: đã resume cây run %s từ checkpoint -> %s", request_id, root_run_id, status)
+        return Processed(request_id=request_id, run_id=root_run_id, status=status, reason=RESUME_FROM_CHECKPOINT)
 
     def resume_decided_runs(self) -> list[Processed]:
         """Resume run đang chờ approval mà human đã quyết định (decision lưu trước wakeup)."""

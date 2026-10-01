@@ -100,6 +100,9 @@ class Message(ContractModel):
     # hội thoại chính (agent gốc, người gửi yêu cầu).
     kind: MessageKind = "message"
     thread_id: OpaqueId | None = None
+    # Spec 040: source_id trong `source_refs` do agent con thu thập (kết quả con, hiện trong trao đổi giữa agent) mà
+    # agent của message không tự dẫn; hội thoại chính chỉ hiện nguồn còn lại. `source_refs` vẫn là đủ lineage.
+    child_source_ids: list[OpaqueId] = []
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":

@@ -61,6 +61,7 @@ def message_view(row: dict[str, Any]) -> Message:
         attachments=row.get("attachments") or [],
         kind=published_message_kind(row["message_id"], row["run_id"]),
         thread_id=row.get("thread_id"),
+        child_source_ids=row.get("child_source_ids") or [],
     )
 
 

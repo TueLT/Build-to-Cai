@@ -69,3 +69,43 @@ def test_sweep_skips_parent_still_waiting_for_a_child(engine, checkpointer):
     assert [item for item in swept if item.run_id == parent.run_id] == []
     assert h.runs.get(parent.run_id).status == "waiting_children"
     assert h.model.phases(topo.COORDINATOR) == ["act"]
+
+
+def test_reused_delegation_key_on_postgres_creates_a_new_child_per_round(engine, checkpointer):
+    """D-1 (audit 01/10) trên `PgAssignmentStore`: lượt delegate thứ hai dùng lại key → assignment `ask#2` và run con
+    mới; cha nhận kết quả vòng 2. Ghi lại cùng lượt (graph dừng lại ở cùng interrupt) vẫn idempotent."""
+    import uuid
+
+    from persistence.harness_stores import PgAssignmentStore, PgRunStore
+    from harness.runtime.types import DelegateOutcome, DelegationRequest, FinalOutcome
+
+    def ask(objective):
+        return DelegateOutcome(assignments=[DelegationRequest(
+            delegation_key="ask", target_agent_id=topo.KB, objective=objective, allowed_scope_ref="FIXTURE_scope")])
+
+    def coordinator(ctx):
+        return [ask("FIXTURE vòng 1"), ask("FIXTURE vòng 2"),
+                FinalOutcome(summary="FIXTURE xong")][min(len(ctx.child_results), 2)]
+
+    def kb(ctx):
+        return FinalOutcome(summary=f"FIXTURE trả lời {ctx.objective}")
+
+    h = topo.make_harness({(topo.COORDINATOR, "act"): coordinator, (topo.COORDINATOR, "synthesize"): coordinator,
+                           (topo.KB, "act"): kb},
+                          runs=PgRunStore(engine), assignments=PgAssignmentStore(engine), checkpointer=checkpointer,
+                          new_id=lambda prefix: f"{prefix}_{uuid.uuid4().hex}")
+    parent = topo.start(h)
+    first = h.assignments.list_for_parent(parent.run_id)
+    # Lượt bị cắt sau interrupt await_children, trước khi run đổi trạng thái: resume ghi lại đúng lượt đó.
+    h.runs.update(parent.run_id, status="running")
+    assert h.coordinator.retry_from_checkpoint(parent.run_id).status == "waiting_children"
+    assert h.assignments.list_for_parent(parent.run_id) == first
+    h.coordinator.dispatch_pending(parent.run_id)
+
+    done = h.runs.get(parent.run_id)
+    assert done.status == "succeeded"
+    rows = h.assignments.list_for_parent(parent.run_id)
+    assert [(row.delegation_key, row.objective, row.status) for row in rows] == [
+        ("ask", "FIXTURE vòng 1", "completed"), ("ask#2", "FIXTURE vòng 2", "completed")]
+    assert rows[1].result["summary"] == "FIXTURE trả lời FIXTURE vòng 2"
+    assert [ctx.objective for ctx in h.model.calls if ctx.agent_id == topo.KB] == ["FIXTURE vòng 1", "FIXTURE vòng 2"]

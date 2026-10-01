@@ -2497,6 +2497,11 @@ export interface components {
       attachments?: components["schemas"]["MessageAttachment"][];
       /** Author Ref */
       author_ref: string;
+      /**
+       * Child Source Ids
+       * @default []
+       */
+      child_source_ids?: string[];
       /** Content Ref */
       content_ref?: string | null;
       /** Conversation Id */

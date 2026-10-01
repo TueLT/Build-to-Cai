@@ -38,6 +38,7 @@ from harness.coordination.graphs import (
     ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, thread_config,
 )
 from harness.runtime.activity import ActivityPort, safely
+from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
     DEBATE_KEY_PREFIX, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo,
@@ -201,6 +202,12 @@ class StaleProposalRevision(Exception):
     pass
 
 
+class DelegationKeyConflict(InvalidRunState):
+    """Assignment cùng `delegation_key` trong run cha đã có nhưng khác nội dung (người/agent nhận, objective, input):
+    conflict theo Spec 003 §2, không dùng lại assignment/kết quả cũ. Graph dựng key riêng cho mỗi lượt delegate
+    (`graphs.round_delegations`) nên lỗi này chỉ còn là chốt chặn."""
+
+
 class ChildResultConflict(Exception):
     """Assignment đã có kết quả khác nội dung; kết quả mới bị từ chối, không ghi đè (Spec 017 mục 4).
 
@@ -318,18 +325,34 @@ class Coordinator:
         )
         if on_created is not None:
             on_created(run)
-        state = {
+        return self._advance(run.run_id, self._root_state(run, history=history or [], input_refs=input_refs or []))
+
+    def _root_state(self, run: RunRecord, *, history: list[dict[str, str]], input_refs: list[str]) -> dict[str, Any]:
+        """State đầu vào của run gốc (dùng lại khi run gốc bị gián đoạn trước checkpoint đầu tiên)."""
+        return {
             "run_id": run.run_id,
             "agent_id": run.agent_id,
-            "task_id": task_id,
-            "objective": objective,
-            "input_refs": input_refs or [],
-            "scope_ref": scope_ref,
-            "history": history or [],
+            "task_id": run.task_id,
+            "objective": run.objective,
+            "input_refs": input_refs,
+            "scope_ref": run.scope_ref,
+            "history": history,
             "is_root": True,
             "investigate_gate": self._investigate_gate,
         }
-        return self._advance(run.run_id, state)
+
+    @staticmethod
+    def _child_state(child: RunRecord, assignment: "AssignmentRecord") -> dict[str, Any]:
+        """State đầu vào của run con: chỉ task do cha viết + requester + scope thu hẹp; không nhận history của cha
+        (Q15.3). Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác."""
+        state = {
+            "run_id": child.run_id, "agent_id": child.agent_id, "task_id": child.task_id,
+            "objective": child.objective, "input_refs": assignment.input_refs,
+            "scope_ref": child.scope_ref, "history": [], "is_root": False,
+        }
+        if assignment.delegation_key.startswith(DEBATE_KEY_PREFIX):
+            state["debate_participant"] = True
+        return state
 
     def decide(self, run_id: str, decision: DecisionInput) -> RunRecord:
         run = self._runs.get(run_id)
@@ -383,12 +406,44 @@ class Coordinator:
             resume["judgment"] = judgment
         return self._advance(run_id, Command(resume=resume), fail_on_error=True)
 
-    def retry_from_checkpoint(self, run_id: str) -> RunRecord:
-        """Chạy tiếp run đang dở từ checkpoint cuối (ví dụ sau crash giữa node)."""
+    def retry_from_checkpoint(self, run_id: str, *,
+                              history: Callable[[], list[dict[str, str]]] | None = None) -> RunRecord:
+        """Chạy tiếp run `running` bị gián đoạn (worker chết hoặc lượt lỗi giữa chừng) từ checkpoint cuối, cùng run_id
+        và cùng thread (Spec 003 §3; durable execution của LangGraph). Worker gọi qua `Worker.resume_interrupted_runs`.
+
+        - Checkpoint dừng giữa hai node: node dở chạy lại từ đầu. Effect dùng lại `effect_key` theo proposal/revision nên
+          không ghi hai lần: effect tool còn `executing` thành `unconfirmed` (`effect_outcome_unconfirmed`, Spec 017),
+          effect task đã commit trả receipt cũ. Lượt model dở được gọi lại (không có side effect ngoài).
+        - Resume value (reply/decision/kết quả con) đã giao cho graph được LangGraph lưu cùng checkpoint nên không mất;
+          chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại.
+        - Chưa có checkpoint nào (lượt chết trước bước đầu của graph): chạy từ state đầu vào — run gốc lấy objective
+          của run + `history()` (lịch sử hội thoại, worker cung cấp), run con lấy từ assignment.
+        """
         run = self._runs.get(run_id)
         if run.status != "running":
             raise InvalidRunState(f"run {run_id} không ở running (status={run.status})")
+        graph = self._graph(run.agent_id)
+        if graph.get_state(thread_config(run_id)).created_at is None:
+            if run.parent_run_id is None:
+                state = self._root_state(run, history=history() if history is not None else [], input_refs=[])
+            else:
+                state = self._child_state(run, next(item for item in self._assignments.list_for_parent(
+                    run.parent_run_id) if item.child_run_id == run.run_id))
+            return self._advance(run_id, state)
         return self._advance(run_id, None)
+
+    def resume_dispatch(self, assignment_id: str) -> None:
+        """Assignment agent đã `dispatched` nhưng run con chưa được tạo (lượt chết giữa hai bước của `dispatch`): tạo
+        đúng run con đã định sẵn (`child_run_id` của assignment) rồi chạy như `dispatch`. Worker gọi dưới lease."""
+        assignment = self._assignments.get(assignment_id)
+        if assignment.assignee_kind != "agent" or assignment.status != "dispatched" or assignment.result is not None:
+            return
+        try:
+            self._runs.get(assignment.child_run_id)
+            return  # run con đã có: đi đường `retry_from_checkpoint`
+        except KeyError:
+            pass
+        self._start_child(assignment)
 
     # --- Child runs ---
 
@@ -426,6 +481,10 @@ class Coordinator:
             return
         if not self._assignments.mark_dispatched(assignment_id):
             return
+        self._start_child(assignment)
+
+    def _start_child(self, assignment: AssignmentRecord) -> None:
+        """Tạo và chạy run con của assignment agent đã được claim (`dispatched`)."""
         if assignment.target_agent_id not in self._graphs:
             self.deliver_child_result(self._child_result(assignment, status="failed", failure=FailureInfo(
                 code="unknown_target_agent", message=assignment.target_agent_id)))
@@ -449,16 +508,7 @@ class Coordinator:
                 parent_run_id=parent.run_id, agent_id=parent.agent_id, assignment_id=assignment.assignment_id,
                 child_run_id=child.run_id, target_agent_id=child.agent_id, objective=assignment.objective),
                 "delegation_dispatched")
-        # Con chỉ nhận task do cha viết + requester + scope thu hẹp; không nhận history của cha (Q15.3).
-        # Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác.
-        state = {
-            "run_id": child.run_id, "agent_id": child.agent_id, "task_id": child.task_id,
-            "objective": child.objective, "input_refs": assignment.input_refs,
-            "scope_ref": child.scope_ref, "history": [], "is_root": False,
-        }
-        if assignment.delegation_key.startswith(DEBATE_KEY_PREFIX):
-            state["debate_participant"] = True
-        self._advance(child.run_id, state)
+        self._advance(child.run_id, self._child_state(child, assignment))
         self.dispatch_pending(child.run_id)
 
     def deliver_child_result(self, result: ChildResult) -> bool:
@@ -613,9 +663,11 @@ class Coordinator:
                         wait_id=f"{run_id}:delegation-access:{revision}", wait_revision=revision,
                         output={"question": ACCESS_QUESTION, "access_retry": "delegation",
                             "access_revision": revision, "publish_to_conversation": True})
-                except InvalidRunState:
-                    run = self._runs.update(run_id, status="failed", failure={
-                        "code": "delegation_not_allowed", "message": "Agent không được giao việc theo tuyến này"})
+                except InvalidRunState as exc:
+                    failure = ({"code": "delegation_key_conflict", "message": str(exc)}
+                               if isinstance(exc, DelegationKeyConflict) else
+                               {"code": "delegation_not_allowed", "message": "Agent không được giao việc theo tuyến này"})
+                    run = self._runs.update(run_id, status="failed", failure=failure)
                     if run.parent_run_id:
                         self._deliver_to_parent(run, snapshot.values)
                     return run
@@ -697,6 +749,9 @@ class Coordinator:
             failure=FailureInfo.model_validate(run.failure) if run.failure else None,
             # Spec 036: nhánh con dừng sớm vẫn trả phần đã có như kết quả thường, kèm lý do; cha làm tiếp.
             partial=(run.output or {}).get("partial") if run.status == "succeeded" else None,
+            # Spec 041: report của con là phần cô đọng run cha thấy (evidence thô vẫn đi kèm để kiểm nguồn).
+            report=scoped_report((run.output or {}).get("report"), (run.output or {}).get("citations", []))
+            if run.status == "succeeded" else None,
         ))
 
     def _debate_moderator_above(self, run: RunRecord) -> RunRecord | None:
@@ -796,7 +851,7 @@ class Coordinator:
                 if admission.requires_approval and self._proposals is None:
                     raise InvalidRunState("coordinator không ghi được proposal duyệt giao việc")
                 # Human task: không có child run/scope con; quyền của người nhận là của chính họ.
-                self._assignments.create(
+                self._create_assignment(
                     AssignmentRecord(
                         assignment_id=self._new_id("asg"),
                         org_id=parent.org_id,
@@ -831,7 +886,7 @@ class Coordinator:
                 if self._child_scopes is not None
                 else parent.scope_ref
             )
-            self._assignments.create(
+            self._create_assignment(
                 AssignmentRecord(
                     assignment_id=self._new_id("asg"),
                     org_id=parent.org_id,
@@ -844,3 +899,14 @@ class Coordinator:
                     allowed_scope_ref=allowed_scope_ref,
                 )
             )
+
+    def _create_assignment(self, record: AssignmentRecord) -> AssignmentRecord:
+        """Ghi assignment, idempotent theo (org, run cha, delegation_key) chỉ khi cùng nội dung: ghi lại đúng lượt delegate
+        (retry sau wait access, chạy lại sau crash) trả bản đã có; cùng key khác người nhận/objective/input là
+        `DelegationKeyConflict` (Spec 003 §2), không âm thầm dùng assignment hay kết quả cũ (D-1, audit 01/10)."""
+        stored = self._assignments.create(record)
+        if (stored.assignee_kind, stored.target_agent_id, stored.objective, list(stored.input_refs)) != (
+                record.assignee_kind, record.target_agent_id, record.objective, list(record.input_refs)):
+            raise DelegationKeyConflict(
+                f"delegation_key {record.delegation_key} đã dùng cho việc khác trong run {record.parent_run_id}")
+        return stored

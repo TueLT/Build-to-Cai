@@ -657,6 +657,9 @@ class ChildResult(_Model):
     failure: FailureInfo | None = None
     # Spec 036: nhánh con dừng sớm (hết ngân sách, lặp lỗi tool, output sai) nhưng vẫn trả phần đã làm được.
     partial: PartialResult | None = None
+    # Spec 041: report cuối của con (claim, số liệu, công thức, nguồn, hạn chế) — phần cô đọng run cha thấy thay cho
+    # evidence thô. None với kết quả con ghi trước spec, human task, run con lỗi.
+    report: Report | None = None
 
 
 class HistoryMessage(_Model):

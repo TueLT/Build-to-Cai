@@ -17,7 +17,8 @@ required_tools: [export_ha_tang_sac, code_sandbox]
 - `summary_tram_theo_gio` với khung theo ngày (lọc theo `ngay`), chỉ có giờ đã kết thúc.
 - `planning_capacity` khi cần năng lực sạc các ngày tới (kế hoạch, luôn thấy).
 - Danh mục ổn định (Sheet trên Drive, không qua fleet-db): trạm (`raw__tram_sac`: khu vực, giờ mở), cổng
-  (`raw__cong_sac`: trạm, công suất). Phạm vi là khu vực: lấy trạm theo `khu_vuc_id` của Sheet trạm. Nội dung đọc từ
+  (`raw__cong_sac`: trạm, công suất). Phạm vi: dùng mã trạm/khu vực đã xác nhận trong objective; chỉ khi objective thiếu mã
+  trạm thì lấy trạm theo `khu_vuc_id` của Sheet trạm. Nội dung đọc từ
   Drive nằm trong context, không phải file trong sandbox: chép vào code đúng phần cần.
 
 **Định nghĩa** (theo quy định vận hành trạm sạc trong thư mục trạm sạc trên Drive; team AI chốt lại nếu khác):
@@ -35,7 +36,7 @@ required_tools: [export_ha_tang_sac, code_sandbox]
 import glob, math, pandas as pd
 def f(name): return pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
 t = pd.Timestamp("<cuối khung ISO +07:00>")
-tram = ["<mã trạm>"]                      # trạm của phạm vi (từ Sheet trạm)
+tram = ["<mã trạm>"]                      # trạm của phạm vi (từ objective; thiếu thì Sheet trạm)
 log = f("<file cong_sac_status_log>"); ps = f("<file phien_sac>")
 log["ts"] = pd.to_datetime(log.ts, utc=True)
 print("cổng lỗi tại t:", log[log.ts <= t].sort_values("ts").groupby("port_id").tail(1).query("trang_thai == 'loi'").port_id.tolist())

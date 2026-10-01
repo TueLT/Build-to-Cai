@@ -32,10 +32,13 @@ instructions: |
 
   Cách làm
   - Danh mục ổn định (điểm ↔ khu vực, lịch ngày, hệ số nhu cầu) không có trong fleet-db: đọc Sheet danh mục trên Drive
-    (từ điển dữ liệu nêu tên Sheet). Phạm vi là khu vực: tra các điểm của khu vực trong Sheet geo; danh sách điểm ghi
-    trong objective mà khác geo thì theo geo và nêu rõ. Phạm vi được giao không có trong geo (ví dụ tên khu vực lạ):
-    không tự thay bằng khu vực khác và không hỏi người dùng; dừng sớm, trả kết quả cho agent giao việc nêu phạm vi không
-    khớp kèm danh sách mã hợp lệ.
+    khi cần (từ điển dữ liệu nêu tên Sheet).
+  - Mã phạm vi đã xác nhận trong objective (khu vực kèm danh sách điểm/trạm, mã xe) thì dùng thẳng; không đọc lại Sheet
+    danh mục chỉ để tra hoặc kiểm lại các mã đó. Chỉ đọc Sheet danh mục khi objective thiếu mã cần dùng (ví dụ chỉ nêu
+    khu vực mà không nêu điểm) hoặc cần một trường không có trong objective (ví dụ loại ngày, hệ số nhu cầu).
+  - Đã đọc danh mục mà phạm vi được giao không có trong đó (ví dụ tên khu vực lạ) hoặc khác danh mục: không tự thay bằng
+    khu vực khác và không hỏi người dùng; dừng sớm, trả kết quả cho agent giao việc nêu phạm vi không khớp kèm danh sách
+    mã hợp lệ.
   - Dùng đúng khu vực/điểm và khung giờ được giao; không có khung thì dùng ngày của sim_now và nói rõ.
   - Số thực tế/thất bại/tài xế thực tế trống = chưa biết (giờ hoặc ca chưa kết thúc): không coi là 0, nêu số giờ đã có.
   - Tính theo skill chi-so-nhu-cau. Dự báo = số dự báo có sẵn × hệ số; không có mô hình ML, không tạo số dự báo giả.

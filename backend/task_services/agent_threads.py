@@ -22,6 +22,7 @@ from sqlalchemy.orm import aliased
 
 from persistence.message_kinds import published_message_kind
 from persistence.schema import assignments, messages, proposals, runs
+from task_services.message_sources import source_ref_dicts
 from task_services.platform import NotFound
 
 OBJECTIVE_PREVIEW_CHARS = 160
@@ -118,6 +119,14 @@ class AgentThreadServices:
                 .where(assignments.c.org_id == context.org_id,
                        assignments.c.parent_run_id == thread["child_run_id"])
                 .order_by(assignments.c.created_seq)).all()
+        # Spec 040: nguồn agent con thu thập (lineage trong kết quả con) hiện ở đây, gắn vào kết quả cuối của nó; hội
+        # thoại chính chỉ còn nguồn agent gốc tự dẫn. Kiểm quyền nguồn như history (thiếu quyền thì ẩn cả kết quả).
+        lineage = list(source_ref_dicts(result).values()) if result else []
+        final = next((row for row in rows if thread["child_run_id"]
+                      and row["message_id"] == f"msg:{thread['child_run_id']}:final"), None)
+        if final is not None and lineage:
+            final["source_refs"] = list({source["source_id"]: source for source in
+                                         [*(final.get("source_refs") or []), *lineage]}.values())
         self._services.redact_unreadable_sources(context, rows)
         from task_services.files import FileServices, attachment_views
         attachment_views(FileServices(self._services).files, context.org_id, rows)
@@ -141,10 +150,13 @@ class AgentThreadServices:
                 sub_thread_id=sub.assignment_id if is_agent else None, task_id=None if is_agent else sub.task_id))
         if thread["status"] == "failed":
             failure = (child.failure if child is not None else None) or (result or {}).get("failure") or {}
+            # Run con lỗi không có kết quả cuối: nguồn nó đã thu thập gắn vào mục lỗi (chỉ nguồn viewer còn đọc được).
+            failure_sources = [] if final is not None else self._readable(context, lineage)
             items.append(self._item(
                 f"{thread_id}:failure", "failure", thread["to_agent_ref"], failure.get("message"),
                 child.updated_at if child is not None else thread["updated_at"],
-                failure_code=failure.get("code") or (child.status if child is not None else None)))
+                failure_code=failure.get("code") or (child.status if child is not None else None),
+                source_refs=failure_sources))
         items.sort(key=lambda item: (item["created_at"], _ITEM_RANK[item["kind"]]))
         # Việc giao luôn mở đầu bản ghi (đồng hồ DB giữa hai connection có thể lùi).
         items.sort(key=lambda item: item["kind"] != "handoff")
@@ -159,6 +171,12 @@ class AgentThreadServices:
                        "Trao đổi giữa agent chỉ để xem; trả lời câu hỏi của agent trong hội thoại chính.")
 
     # --- Nội bộ ---
+
+    def _readable(self, context: Any, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Nguồn viewer còn `source.read` (kiểm có audit như history)."""
+        rows = [{"source_refs": [source]} for source in sources]
+        self._services.redact_unreadable_sources(context, rows)
+        return [row["source_refs"][0] for row in rows if row["source_refs"]]
 
     @staticmethod
     def _item(item_id: str, kind: str, author_ref: str, text: str | None, created_at: Any, **fields: Any) -> dict:

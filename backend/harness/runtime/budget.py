@@ -52,6 +52,8 @@ class TreeLimits:
     seconds: float | None = None
     reserve_steps: int = 0
     reserve_tokens: int = 0
+    # Spec 041: trọng số token vào đã cache khi cộng token của cây (`CAI_BUDGET_CACHED_INPUT_WEIGHT`).
+    cached_input_weight: float = 1.0
 
     def step_limit(self, *, root: bool) -> int:
         return self.steps if root else self.steps - min(self.reserve_steps, self.steps // 2)
@@ -169,10 +171,22 @@ def budget_partial(kind: BudgetKind) -> PartialResult:
 class StepUsage:
     input_tokens: int = 0
     output_tokens: int = 0
+    # Spec 041: phần của `input_tokens` provider đọc từ prompt cache (Responses API
+    # `usage.input_tokens_details.cached_tokens`); đã nằm trong `input_tokens`.
+    cached_input_tokens: int = 0
 
     @property
     def total(self) -> int:
         return self.input_tokens + self.output_tokens
+
+    def weighted(self, cached_weight: float) -> int:
+        return weighted_tokens(self.input_tokens, self.output_tokens, self.cached_input_tokens, cached_weight)
+
+
+def weighted_tokens(input_tokens: int, output_tokens: int, cached_input_tokens: int, cached_weight: float) -> int:
+    """Token tính ngân sách (Spec 041 §4): vào chưa cache + vào đã cache × trọng số + ra. Trọng số 1 = như Spec 036."""
+    cached = min(max(0, cached_input_tokens), max(0, input_tokens))
+    return input_tokens - cached + round(cached * cached_weight) + output_tokens
 
 
 _USAGE: ContextVar[StepUsage | None] = ContextVar("cai_step_usage", default=None)
@@ -189,13 +203,17 @@ def usage_capture() -> Iterator[StepUsage]:
         _USAGE.reset(token)
 
 
-def report_usage(*, input_tokens: int | None, output_tokens: int | None) -> None:
-    """Model port gọi sau mỗi response; ngoài lượt model (không có capture) thì bỏ qua."""
+def report_usage(*, input_tokens: int | None, output_tokens: int | None,
+                 cached_input_tokens: int | None = None) -> None:
+    """Model port gọi sau mỗi response; ngoài lượt model (không có capture) thì bỏ qua. `cached_input_tokens` là phần
+    của `input_tokens` đọc từ prompt cache (Spec 041), không cộng thêm vào token vào."""
     usage = _USAGE.get()
     if usage is None:
         return
-    usage.input_tokens += max(0, int(input_tokens or 0))
+    inputs = max(0, int(input_tokens or 0))
+    usage.input_tokens += inputs
     usage.output_tokens += max(0, int(output_tokens or 0))
+    usage.cached_input_tokens += min(inputs, max(0, int(cached_input_tokens or 0)))
 
 
 # --- Loop guard: lặp lại đúng lời gọi tool lỗi ---
@@ -263,11 +281,13 @@ class InMemoryTreeBudget:
         with self._lock:
             return self._usage(self._row(run_id))
 
-    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int) -> None:
+    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int,
+                      cached_input_tokens: int = 0) -> None:
+        weighted = weighted_tokens(input_tokens, output_tokens, cached_input_tokens, self.limits.cached_input_weight)
         with self._lock:
             row = self._row(run_id)
-            row.tokens += input_tokens + output_tokens
-            row.run_tokens[run_id] = row.run_tokens.get(run_id, 0) + input_tokens + output_tokens
+            row.tokens += weighted
+            row.run_tokens[run_id] = row.run_tokens.get(run_id, 0) + weighted
 
     @contextmanager
     def segment(self, run_id: str, *, agent_id: str) -> Iterator[None]:

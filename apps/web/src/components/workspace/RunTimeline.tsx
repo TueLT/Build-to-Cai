@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  getRunSandboxExecutions, type RunActivityItem, type RunView, type SandboxExecutionView,
+  getRunSandboxExecutions, type AgentThreadSummary, type RunActivityItem, type RunView, type SandboxExecutionView,
 } from '../../api/client';
 import { reasoningKey, useRunActivity, type ReasoningDrafts } from '../../api/useRunActivity';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
@@ -125,9 +125,12 @@ function SandboxCallDetail({ item, devUser }: { item: RunActivityItem; devUser: 
   );
 }
 
-function StepRow({ node, drafts, devUser, name, runs }: {
+/** Spec 040: link "Xem trao đổi →" của dòng giao việc (run con → trao đổi giữa agent); null khi không có. */
+type ThreadLink = (childRunId: string) => React.ReactNode;
+
+function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
   node: TimelineNode; drafts: ReasoningDrafts; devUser: string; name: (ref: string) => string;
-  runs: Record<string, RunView>;
+  runs: Record<string, RunView>; threadLink?: ThreadLink;
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -212,11 +215,13 @@ function StepRow({ node, drafts, devUser, name, runs }: {
           </span>
         )}
         {childPartial && <PartialBadge partial={childPartial} testId="timeline-child-partial" />}
+        {item.child_run_id && threadLink?.(item.child_run_id)}
       </div>
       {node.children.length > 0 && (
         <ul aria-label={name(item.target_agent_ref ?? '')} className="ml-1.5 mt-0.5 border-l border-[var(--border)] pl-3">
           {node.children.map((child) => (
-            <StepRow key={child.item.step_id} node={child} drafts={drafts} devUser={devUser} name={name} runs={runs} />
+            <StepRow key={child.item.step_id} node={child} drafts={drafts} devUser={devUser} name={name} runs={runs}
+              threadLink={threadLink} />
           ))}
         </ul>
       )}
@@ -231,7 +236,18 @@ function StepRow({ node, drafts, devUser, name, runs }: {
  * "Đang suy nghĩ…"/"Đã suy nghĩ x giây", bấm mở tóm tắt suy nghĩ (đang stream hoặc bản đã lưu). Không có bước nào
  * (run chưa chạy, không đọc được) thì không vẽ gì.
  */
-export function RunTimeline({ rootRun, runs, devUser }: { rootRun: RunView; runs: Record<string, RunView>; devUser: string }) {
+export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, threads = [], onOpenThread }: {
+  rootRun: RunView;
+  runs: Record<string, RunView>;
+  devUser: string;
+  /**
+   * Spec 040 (hội thoại chính): chỉ các bước của chính run này; việc giao cho agent con còn một dòng "giao việc cho B"
+   * + "Xem trao đổi →", bước của agent con chỉ xem trong trao đổi. Ngân sách cây (bước/token) vẫn tính cả cây.
+   */
+  ownStepsOnly?: boolean;
+  threads?: AgentThreadSummary[];
+  onOpenThread?: (conversationId: string, threadId: string) => void;
+}) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const name = (ref: string) => refDisplay(ref).label;
@@ -246,16 +262,17 @@ export function RunTimeline({ rootRun, runs, devUser }: { rootRun: RunView; runs
     return () => clearInterval(timer);
   }, [terminal]);
 
-  const items = view?.items ?? [];
-  if (!items.length) return null;
+  const allItems = view?.items ?? [];
+  if (!allItems.length) return null;
+  const items = ownStepsOnly ? allItems.filter((item) => item.run_id === rootRun.run_id) : allItems;
 
   const tree = buildTimeline(items, rootRun.run_id);
-  const started = Date.parse(items[0].started_at);
+  const started = Math.min(...allItems.map((item) => Date.parse(item.started_at)));
   const ended = terminal
-    ? Math.max(...items.map((item) => Date.parse(item.finished_at ?? item.started_at)))
+    ? Math.max(...allItems.map((item) => Date.parse(item.finished_at ?? item.started_at)))
     : Math.max(now, started);
   const elapsed = formatElapsed(ended - started);
-  const lastStep = [...items].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);
+  const lastStep = [...allItems].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);
   const budget = lastStep?.tree_budget
     ? t('timeline.budget', { used: lastStep.tree_steps_used, total: lastStep.tree_budget }) : null;
   // Spec 036: token của cả cây (lúc bắt đầu bước gần nhất) / trần token của cây.
@@ -268,6 +285,17 @@ export function RunTimeline({ rootRun, runs, devUser }: { rootRun: RunView; runs
     ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), t('timeline.stepCount', { count: stepCount }), elapsed,
       budget, tokens]
     : [name(action.agentRef ?? rootRun.agent_ref), action.text, elapsed, budget, tokens];
+
+  const threadByChildRun = new Map(threads.flatMap((thread) => (thread.child_run_id ? [[thread.child_run_id, thread] as const] : [])));
+  const threadLink: ThreadLink | undefined = onOpenThread ? (childRunId) => {
+    const thread = threadByChildRun.get(childRunId);
+    return thread ? (
+      <button type="button" data-testid="timeline-thread-link" className="flex-none text-[11px] text-[var(--blue)] hover:underline"
+        onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
+        {t('threads.open')} →
+      </button>
+    ) : null;
+  } : undefined;
 
   return (
     <section aria-label={t('timeline.region', { name: name(rootRun.agent_ref) })} className="text-[13px]">
@@ -284,7 +312,8 @@ export function RunTimeline({ rootRun, runs, devUser }: { rootRun: RunView; runs
       {expanded && (
         <ul aria-label={t('timeline.tree')} className="ml-[5px] mt-1 border-l border-[var(--border)] pl-3">
           {tree.map((node) => (
-            <StepRow key={node.item.step_id} node={node} drafts={drafts} devUser={devUser} name={name} runs={runs} />
+            <StepRow key={node.item.step_id} node={node} drafts={drafts} devUser={devUser} name={name} runs={runs}
+              threadLink={threadLink} />
           ))}
         </ul>
       )}

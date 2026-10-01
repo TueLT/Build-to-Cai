@@ -23,6 +23,8 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Trả lời \"có\" để tiếp tục hoặc \"không\" để dừng."
     ),
     "investigate.declined": "Đã dừng theo xác nhận của bạn: không tiến hành điều tra.",
+    # History đưa vào model (B-1): message lượt trước có nguồn không còn đọc được (file đã xóa, mất quyền).
+    "history.source_unavailable": "[Nội dung lượt trước đã được lược bỏ vì nguồn của nó không còn truy cập được.]",
     # Human task (Spec 009 §3; S4, S5).
     "human_task.cancelled": "Requester đã hủy việc này; người nhận không cần gửi kết quả.",
     "human_task.parent_ended": "Run giao việc này đã dừng ({status}); người nhận không cần gửi kết quả.",
@@ -87,6 +89,14 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "budget.platform_child": "Kết quả từ {agent}: {summary}",
     "budget.platform_tools": "Đã có {count} kết quả tool/nguồn trong phần việc này (xem nguồn kèm theo).",
     "budget.unverified_removed": "Đã bỏ claim trỏ tới nguồn không có trong kết quả: {details}",
+    # Spec 041: kết quả tool cũ đã dùng được lược khỏi context (giữ source_id để cite); evidence của run con chỉ kèm
+    # nguồn con đã cite, cắt theo trần ký tự.
+    "context.cleared_result": (
+        "[Đã lược khỏi context: kết quả {tool}{args}, {chars} ký tự, của lời gọi ở bước {step}. source_id vẫn cite "
+        "được; cần lại nội dung thì gọi lại tool.]"
+    ),
+    "context.child_excerpt_cut": "… [đã cắt {chars} ký tự; nguyên văn nằm ở run con]",
+    "context.child_excerpt_omitted": "[Nội dung nằm ở run con; cite được bằng source_id]",
     "tool.repeated_error": (
         "Platform: lời gọi này lặp lại đúng lời gọi tool lỗi ngay trước (cùng tool, đối số và lỗi). Đổi cách làm hoặc "
         "trả kết quả; lặp lại thêm lần nữa thì phần việc kết thúc với kết quả một phần."

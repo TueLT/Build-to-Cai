@@ -74,7 +74,7 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
     </>}
     {!!data.source_refs.length && (
       <Disclosure label={`Bằng chứng đã sử dụng (${data.source_refs.length})`}>
-        <MessageSources sources={data.source_refs} devUser={devUser} />
+        <MessageSources sources={data.source_refs} devUser={devUser} collapsed={false} />
       </Disclosure>
     )}
   </section>;

@@ -376,6 +376,92 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
   });
 });
 
+describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
+  const CHILD = 'sample-analyst';
+  const GRANDCHILD = 'sample-reader';
+  const CALL = (n: number) => `${n}`.padStart(32, '0');
+  const tool = (name: string, n: number) => ({
+    source_id: `mcp:${name}:${CALL(n)}`, connection_ref: `mcp:${name}`, provider: 'mcp' as const,
+    locator: `mcp://${name}/${CALL(n)}`, source_version: 'v1', content_hash: `h${n}`, citation_ref: `mcp:${name}:${CALL(n)}`,
+    synthetic: false, access_ref: `tool:${name}`,
+  });
+  const corpus = (id: string) => ({ source_id: id, connection_ref: 'workspace_drive', provider: 'google' as const,
+    locator: `google-drive://${id}`, source_version: 'v1', content_hash: id, citation_ref: id, synthetic: true, access_ref: id });
+  const ROOT_CITED = tool('export_kho', 1);
+  const CHILD_ONLY = [tool('drive_search', 2), tool('sheets_outline', 3), corpus('kho-quy-dinh')];
+  const root = run({ status: 'succeeded', child_refs: ['run-child'] });
+  const child = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded', has_sandbox: true, child_refs: ['run-grand'] });
+  const grand = run({ run_id: 'run-grand', agent_ref: GRANDCHILD, status: 'succeeded' });
+  const RUNS = { 'run-1': root, 'run-child': child, 'run-grand': grand };
+  const thread = (id: string, from: string, to: string, childRun: string, parent: string, parentThread: string | null) => ({
+    thread_id: id, conversation_id: 'conv-1', parent_thread_id: parentThread, depth: parentThread ? 1 : 0,
+    root_run_id: 'run-1', request_id: 'req-1', parent_run_id: parent, child_run_id: childRun, from_agent_ref: from,
+    to_agent_ref: to, objective_preview: 'Viec tong hop', status: 'done' as const, wait_reason: null, message_count: 1,
+    created_at: '2026-09-25T00:00:00Z', updated_at: '2026-09-25T00:01:00Z', with_state: 'done' as const, with_ref: null,
+    result_preview: null,
+  });
+  const THREADS = [thread('asg-1', AGENT, CHILD, 'run-child', 'run-1', null),
+    thread('asg-2', CHILD, GRANDCHILD, 'run-grand', 'run-child', 'asg-1')];
+  const answer = message({ message_id: 'msg-final', author_ref: AGENT, text: REPLY_TEXT, sequence: 2, run_id: 'run-1',
+    kind: 'result', source_refs: [ROOT_CITED, ...CHILD_ONLY, ROOT_CITED],
+    child_source_ids: CHILD_ONLY.map((source) => source.source_id) });
+
+  it('nguồn: một chip "N nguồn" chỉ đếm nguồn agent gốc tự dẫn; không có dòng tool/corpus của agent con', () => {
+    stubFetch(() => undefined);
+    view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
+    const sources = screen.getByRole('group', { name: 'Nguồn của tin nhắn' });
+    expect(screen.queryByRole('button', { name: /Xem kết quả tool/ })).toBeNull();
+    expect(screen.queryByText(/Nguồn: /)).toBeNull();
+    fireEvent.click(within(sources).getByRole('button', { name: '1 nguồn' }));
+    expect(within(sources).getAllByRole('button', { name: /Xem kết quả tool/ }).map((button) => button.textContent)).toEqual([
+      'Xem kết quả tool: export_kho']);
+    expect(within(sources).queryByText(/drive_search|sheets_outline|kho-quy-dinh/)).toBeNull();
+  });
+
+  it('sandbox của agent con không hiện ở hội thoại chính (không gọi API); chỉ có thẻ giao việc cho agent con trực tiếp', () => {
+    const stub = stubFetch(() => undefined);
+    view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: /Chạy code trong sandbox/ })).toBeNull();
+    const cards = screen.getAllByTestId('handoff-card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveTextContent(`Điều phối mẫu giao việc cho ${CHILD}`);
+  });
+
+  it('khối hoạt động chỉ có bước của agent gốc; câu hỏi của agent cháu vẫn ở hội thoại chính', async () => {
+    const at = (seconds: number) => new Date(Date.UTC(2026, 8, 29, 8, 0, seconds)).toISOString();
+    const step = (runId: string, agent: string, extra: object) => ({ run_id: runId, agent_ref: agent, status: 'ok',
+      step_no: 1, outcome_kind: null, reasoning_requested: false, reasoning_summary: null, started_at: at(0),
+      finished_at: at(1), duration_ms: 1000, ...extra });
+    stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: [
+      step('run-1', AGENT, { step_id: 'run-1:step:1', kind: 'model_step', outcome_kind: 'delegate' }),
+      step('run-1', AGENT, { step_id: 'run-1:delegation:asg-1', kind: 'delegation', target_agent_ref: CHILD,
+        child_run_id: 'run-child', objective_preview: 'Viec tong hop' }),
+      step('run-child', CHILD, { step_id: 'run-child:step:1', kind: 'model_step', outcome_kind: 'tool_call' }),
+      step('run-child', CHILD, { step_id: 'run-child:tool:1', kind: 'tool_call', tool_id: 'drive_search', args_preview: '{}' }),
+      step('run-grand', GRANDCHILD, { step_id: 'run-grand:step:1', kind: 'model_step', status: 'error' }),
+    ] }) : undefined));
+    const waitingRoot = run({ status: 'waiting_children', child_refs: ['run-child'] });
+    const waitingChild = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_children', child_refs: ['run-grand'] });
+    const asking = run({ run_id: 'run-grand', agent_ref: GRANDCHILD, status: 'waiting_human', wait_reason: 'input',
+      wait_id: 'run-grand:input:1', wait_revision: 1 });
+    const question = message({ message_id: 'msg-q', author_ref: GRANDCHILD, text: 'Kho nao can doc?', sequence: 2,
+      run_id: 'run-grand', kind: 'question', thread_id: 'asg-2' });
+    view({ history: [USER_MESSAGE, question], requests: [REQUEST],
+      runs: { 'run-1': waitingRoot, 'run-child': waitingChild, 'run-grand': asking }, threads: THREADS, onOpenThread: vi.fn() });
+    expect(screen.getByText('Kho nao can doc?')).toBeInTheDocument();
+    expect(screen.getByTestId('asked-by')).toHaveTextContent(`${GRANDCHILD} hỏi`);
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    fireEvent.click(await screen.findByTestId('timeline-summary'));
+    const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
+    expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
+    expect(within(tree).getByTestId('timeline-delegation')).toBeInTheDocument();
+    expect(within(tree).queryByTestId('timeline-tool')).toBeNull();
+    expect(within(tree).getByTestId('timeline-thread-link')).toBeInTheDocument();
+  });
+});
+
 describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
   it('màn hẹp: bảng đóng mặc định; mở thì nằm trong vùng tin nhắn, khung soạn tin vẫn dùng được', () => {
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });

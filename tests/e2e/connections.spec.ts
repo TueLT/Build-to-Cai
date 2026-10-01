@@ -85,6 +85,8 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   const conclusion = page.getByRole('article', { name: 'Tin nhắn từ Dẫn nhóm phân loại sự cố' })
     .filter({ hasText: 'Kết quả tìm trên Google Drive (E2E).' });
   await expect(conclusion).toContainText('Drive có tài liệu quy trình xử lý sự cố máy in mạng (theo drive_search)');
+  // Spec 040: nguồn của tin nhắn gom trong một chip "N nguồn"; bấm mới mở danh sách.
+  await conclusion.getByTestId('sources-chip').click();
   await conclusion.getByRole('button', { name: 'Xem kết quả tool: drive_search' }).click();
   const source = conclusion.getByRole('region', { name: /^Nội dung nguồn mcp:drive_search:/ });
   await expect(source).toContainText('Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy');
