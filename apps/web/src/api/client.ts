@@ -156,7 +156,7 @@ export interface CallOptions {
 }
 
 interface RequestOptions extends CallOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
 }
@@ -299,6 +299,32 @@ export function postMessage(
 
 export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
   return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
+}
+
+export type RequestQueueView = Schemas['RequestQueueView'];
+
+// --- Trao đổi giữa agent (Spec 037): chỉ đọc; quyền như đọc history hội thoại ---
+export type AgentThreadSummary = Schemas['AgentThreadSummary'];
+export type AgentThreadView = Schemas['AgentThreadView'];
+export type AgentThreadItem = Schemas['AgentThreadItem'];
+export type AgentThreadStatus = Schemas['AgentThreadSummary']['status'];
+
+export function listAgentThreads(conversationId: string, options: CallOptions): Promise<Schemas['AgentThreadPage']> {
+  return listAllPages<AgentThreadSummary>(`/conversations/${encodeURIComponent(conversationId)}/threads`, options);
+}
+
+export function getAgentThread(conversationId: string, threadId: string, options: CallOptions): Promise<AgentThreadView> {
+  return request<AgentThreadView>(
+    `/conversations/${encodeURIComponent(conversationId)}/threads/${encodeURIComponent(threadId)}`, options);
+}
+
+/** Spec 030 B1: hủy request đang chờ người (cả cây run dừng, phiếu duyệt đang chờ hết hạn); 409 khi đang xử lý. */
+export function cancelWaitingRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel-waiting`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
 }
 
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
@@ -555,6 +581,25 @@ export const enableConnector = (id: string, body: Schemas['EnableConnectorComman
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
+// Spec 032 §1: trạng thái nạp corpus (Drive qua kết nối của org) và làm mới; cần connector.manage như trang Kết nối.
+export type CorpusListView = Schemas['CorpusListView'];
+export type CorpusView = Schemas['CorpusView'];
+export type CorpusRefreshReceipt = Schemas['CorpusRefreshReceipt'];
+export const listCorpora = (options: CallOptions) => request<CorpusListView>('/corpora', options);
+export const refreshCorpus = (id: string, options: CallOptions) =>
+  request<CorpusRefreshReceipt>(`/corpora/${encodeURIComponent(id)}/refresh`, { ...options, method: 'POST' });
+
+// --- Thiết lập model của org (Spec 033): cần agent.configure trên mọi agent; 403 = ẩn mục "Cài đặt" ---
+export type ModelSettingsView = Schemas['ModelSettingsView'];
+export type UpdateModelSettingsCommand = Schemas['UpdateModelSettingsCommand'];
+export type ModelSettingsRevisionView = Schemas['ModelSettingsRevisionView'];
+export type ReasoningSummaryMode = ModelSettingsView['default_reasoning_summary'];
+export const getModelSettings = (options: CallOptions) => request<ModelSettingsView>('/settings/model', options);
+/** Lịch sử thiết lập, mới nhất trước (một trang). "Dùng lại" = PUT với giá trị của revision cũ. */
+export const listModelSettingsRevisions = (options: CallOptions) =>
+  request<Schemas['ModelSettingsRevisionPage']>('/settings/model/revisions', options);
+export const updateModelSettings = (body: UpdateModelSettingsCommand, options: CallOptions) =>
+  request<ModelSettingsView>('/settings/model', { ...options, method: 'PUT', body });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 

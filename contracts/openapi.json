@@ -1389,6 +1389,13 @@
             "title": "Agent Id",
             "type": "string"
           },
+          "connector_scopes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConnectorScopeView"
+            },
+            "title": "Connector Scopes",
+            "type": "object"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1499,6 +1506,13 @@
             ],
             "title": "Applied Revision"
           },
+          "connector_scopes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConnectorScopeView"
+            },
+            "title": "Connector Scopes",
+            "type": "object"
+          },
           "delegate_agent_ids": {
             "items": {
               "minLength": 1,
@@ -1559,6 +1573,13 @@
           "role": {
             "title": "Role",
             "type": "string"
+          },
+          "scope_options": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorScopeOption"
+            },
+            "title": "Scope Options",
+            "type": "array"
           },
           "skill_catalog": {
             "items": {
@@ -1877,6 +1898,38 @@
         "title": "AgentRefOption",
         "type": "object"
       },
+      "AgentScopeView": {
+        "additionalProperties": false,
+        "description": "Phạm vi tài nguyên một agent khai cho connector (Spec 039): tham chiếu như Template khai (id hoặc `env:NAME`).",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "read": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Read",
+            "type": "array"
+          },
+          "write": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Write",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "title": "AgentScopeView",
+        "type": "object"
+      },
       "AgentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -1934,6 +1987,521 @@
           "role"
         ],
         "title": "AgentSummary",
+        "type": "object"
+      },
+      "AgentThreadItem": {
+        "additionalProperties": false,
+        "description": "Một mục trong bản ghi trao đổi (chỉ xem).\n\n`handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ\n`sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại\nchính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);\n`failure`: run con lỗi/bị hủy (`failure_code`).",
+        "properties": {
+          "attachments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MessageAttachment"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "author_ref": {
+            "minLength": 1,
+            "title": "Author Ref",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "in_main_conversation": {
+            "default": false,
+            "title": "In Main Conversation",
+            "type": "boolean"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "handoff",
+              "delegation",
+              "human_task",
+              "question",
+              "approval",
+              "reply",
+              "result",
+              "failure"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "sub_thread_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Thread Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "to_agent_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Agent Ref"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "author_ref",
+          "created_at"
+        ],
+        "title": "AgentThreadItem",
+        "type": "object"
+      },
+      "AgentThreadPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentThreadSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AgentThreadPage",
+        "type": "object"
+      },
+      "AgentThreadSummary": {
+        "additionalProperties": false,
+        "description": "Trao đổi giữa agent (Spec 037): một assignment giao cho agent, `thread_id` = `assignment_id`.\n\nChỉ đọc với con người. `parent_thread_id` (trao đổi của run cha khi run cha cũng là run con) cho phép lồng nhiều cấp;\n`request_id`/`root_run_id` là lượt của hội thoại chính chứa trao đổi. `status`: `working` (đang làm), `waiting_human`\n(chờ người, kèm `wait_reason`), `done`, `partial` (kết quả một phần, Spec 036), `failed` (lỗi/hủy).\n`updated_at`: lần đổi cuối (assignment, run con hoặc message), để web đánh dấu có cập nhật.",
+        "properties": {
+          "child_run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Run Id"
+          },
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "depth": {
+            "minimum": 0.0,
+            "title": "Depth",
+            "type": "integer"
+          },
+          "from_agent_ref": {
+            "minLength": 1,
+            "title": "From Agent Ref",
+            "type": "string"
+          },
+          "message_count": {
+            "minimum": 0.0,
+            "title": "Message Count",
+            "type": "integer"
+          },
+          "objective_preview": {
+            "title": "Objective Preview",
+            "type": "string"
+          },
+          "parent_run_id": {
+            "minLength": 1,
+            "title": "Parent Run Id",
+            "type": "string"
+          },
+          "parent_thread_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Thread Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "result_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Preview"
+          },
+          "root_run_id": {
+            "minLength": 1,
+            "title": "Root Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "working",
+              "waiting_human",
+              "done",
+              "partial",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "minLength": 1,
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "to_agent_ref": {
+            "minLength": 1,
+            "title": "To Agent Ref",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "wait_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "with_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "With Ref"
+          },
+          "with_state": {
+            "enum": [
+              "working",
+              "delegating",
+              "answer",
+              "approval",
+              "synthesizing",
+              "done",
+              "stopped"
+            ],
+            "title": "With State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "conversation_id",
+          "depth",
+          "root_run_id",
+          "parent_run_id",
+          "from_agent_ref",
+          "to_agent_ref",
+          "objective_preview",
+          "status",
+          "with_state",
+          "message_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AgentThreadSummary",
+        "type": "object"
+      },
+      "AgentThreadView": {
+        "additionalProperties": false,
+        "properties": {
+          "child_run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Run Id"
+          },
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "depth": {
+            "minimum": 0.0,
+            "title": "Depth",
+            "type": "integer"
+          },
+          "from_agent_ref": {
+            "minLength": 1,
+            "title": "From Agent Ref",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentThreadItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "message_count": {
+            "minimum": 0.0,
+            "title": "Message Count",
+            "type": "integer"
+          },
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "objective_preview": {
+            "title": "Objective Preview",
+            "type": "string"
+          },
+          "parent_run_id": {
+            "minLength": 1,
+            "title": "Parent Run Id",
+            "type": "string"
+          },
+          "parent_thread_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Thread Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "result_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Preview"
+          },
+          "root_run_id": {
+            "minLength": 1,
+            "title": "Root Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "working",
+              "waiting_human",
+              "done",
+              "partial",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "minLength": 1,
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "to_agent_ref": {
+            "minLength": 1,
+            "title": "To Agent Ref",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "wait_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "with_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "With Ref"
+          },
+          "with_state": {
+            "enum": [
+              "working",
+              "delegating",
+              "answer",
+              "approval",
+              "synthesizing",
+              "done",
+              "stopped"
+            ],
+            "title": "With State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "conversation_id",
+          "depth",
+          "root_run_id",
+          "parent_run_id",
+          "from_agent_ref",
+          "to_agent_ref",
+          "objective_preview",
+          "status",
+          "with_state",
+          "message_count",
+          "created_at",
+          "updated_at",
+          "objective",
+          "items"
+        ],
+        "title": "AgentThreadView",
         "type": "object"
       },
       "ApplyConfigurationCommand": {
@@ -2541,9 +3109,84 @@
         "title": "ConnectorReceipt",
         "type": "object"
       },
+      "ConnectorScopeOption": {
+        "additionalProperties": false,
+        "description": "Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ\nthu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi).",
+        "properties": {
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "read_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Refs",
+            "type": "array"
+          },
+          "write_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Write Refs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "title": "ConnectorScopeOption",
+        "type": "object"
+      },
+      "ConnectorScopeView": {
+        "additionalProperties": false,
+        "description": "Phạm vi tài nguyên của agent trên một connector (Spec 039): đọc cho tool R/RX, ghi cho tool W/X qua effect.",
+        "properties": {
+          "read": {
+            "items": {
+              "pattern": "^(env:[A-Z][A-Z0-9_]*|[A-Za-z0-9_-]{1,200})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Read",
+            "type": "array"
+          },
+          "write": {
+            "items": {
+              "pattern": "^(env:[A-Z][A-Z0-9_]*|[A-Za-z0-9_-]{1,200})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Write",
+            "type": "array"
+          }
+        },
+        "title": "ConnectorScopeView",
+        "type": "object"
+      },
       "ConnectorToolView": {
         "additionalProperties": false,
         "properties": {
+          "binding_scope": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Binding Scope",
+            "type": "array"
+          },
           "bound_agents": {
             "items": {
               "minLength": 1,
@@ -2615,6 +3258,14 @@
                 "type": "null"
               }
             ]
+          },
+          "agent_scopes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AgentScopeView"
+            },
+            "title": "Agent Scopes",
+            "type": "array"
           },
           "allow_write": {
             "default": false,
@@ -2703,6 +3354,22 @@
             ],
             "title": "Risk Tier",
             "type": "string"
+          },
+          "scope_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Kind"
+          },
+          "scope_required": {
+            "default": false,
+            "title": "Scope Required",
+            "type": "boolean"
           },
           "tools": {
             "items": {
@@ -2877,6 +3544,12 @@
             "title": "Target Agent Id",
             "type": "string"
           },
+          "thread_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Thread Count",
+            "type": "integer"
+          },
           "title": {
             "anyOf": [
               {
@@ -2903,6 +3576,71 @@
           "title"
         ],
         "title": "ConversationView",
+        "type": "object"
+      },
+      "CorpusErrorView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "CorpusErrorView",
+        "type": "object"
+      },
+      "CorpusListView": {
+        "additionalProperties": false,
+        "properties": {
+          "corpora": {
+            "items": {
+              "$ref": "#/components/schemas/CorpusView"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_version",
+          "corpora"
+        ],
+        "title": "CorpusListView",
         "type": "object"
       },
       "CorpusOptionView": {
@@ -2932,6 +3670,237 @@
           "strategy"
         ],
         "title": "CorpusOptionView",
+        "type": "object"
+      },
+      "CorpusRefreshReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả làm mới: `ok: false` = nguồn chưa đọc được (mã + gợi ý), trạng thái corpus giữ nguyên.",
+        "properties": {
+          "corpus_id": {
+            "minLength": 1,
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "created": {
+            "default": false,
+            "title": "Created",
+            "type": "boolean"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "ok"
+        ],
+        "title": "CorpusRefreshReceipt",
+        "type": "object"
+      },
+      "CorpusSkippedView": {
+        "additionalProperties": false,
+        "description": "File trong thư mục không nạp được (`unsupported_file_type`, `too_many_files`, `listing_truncated`).",
+        "properties": {
+          "file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime Type"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CorpusSkippedView",
+        "type": "object"
+      },
+      "CorpusView": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "corpus_id": {
+            "minLength": 1,
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorpusErrorView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refreshable": {
+            "title": "Refreshable",
+            "type": "boolean"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "skipped": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CorpusSkippedView"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "static",
+              "legacy"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "full_context",
+              "indexed"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "description",
+          "strategy",
+          "connector",
+          "refreshable",
+          "status"
+        ],
+        "title": "CorpusView",
         "type": "object"
       },
       "CreateAgentCommand": {
@@ -3056,6 +4025,20 @@
         "additionalProperties": false,
         "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
         "properties": {
+          "connector_scopes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ConnectorScopeView"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Scopes"
+          },
           "delegate_agent_ids": {
             "items": {
               "minLength": 1,
@@ -4498,6 +5481,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "kind": {
+            "default": "message",
+            "enum": [
+              "message",
+              "result",
+              "question",
+              "approval"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "message_id": {
             "minLength": 1,
             "title": "Message Id",
@@ -4549,6 +5543,18 @@
               }
             ],
             "title": "Text"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
           }
         },
         "required": [
@@ -4636,6 +5642,416 @@
           "items"
         ],
         "title": "MessagePage",
+        "type": "object"
+      },
+      "ModelSettingsRevisionPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelSettingsRevisionView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ModelSettingsRevisionPage",
+        "type": "object"
+      },
+      "ModelSettingsRevisionView": {
+        "additionalProperties": false,
+        "description": "Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent).",
+        "properties": {
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "auto",
+                  "detailed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "tree_max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Model Steps"
+          },
+          "tree_max_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Seconds"
+          },
+          "tree_max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Tokens"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ModelSettingsRevisionView",
+        "type": "object"
+      },
+      "ModelSettingsView": {
+        "additionalProperties": false,
+        "description": "Thiết lập hiện hành của org (Spec 033); cần `agent.configure` trên mọi agent của org.\n\n`effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`\nlà giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).",
+        "properties": {
+          "default_reasoning_summary": {
+            "enum": [
+              "off",
+              "auto",
+              "detailed"
+            ],
+            "title": "Default Reasoning Summary",
+            "type": "string"
+          },
+          "effective_max_model_steps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Max Model Steps",
+            "type": "integer"
+          },
+          "effective_max_output_tokens": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Max Output Tokens",
+            "type": "integer"
+          },
+          "effective_max_tokens": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Max Tokens",
+            "type": "integer"
+          },
+          "effective_reasoning_summary": {
+            "enum": [
+              "off",
+              "auto",
+              "detailed"
+            ],
+            "title": "Effective Reasoning Summary",
+            "type": "string"
+          },
+          "effective_tree_max_model_steps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Tree Max Model Steps",
+            "type": "integer"
+          },
+          "effective_tree_max_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Tree Max Seconds",
+            "type": "integer"
+          },
+          "effective_tree_max_tokens": {
+            "exclusiveMinimum": 0.0,
+            "title": "Effective Tree Max Tokens",
+            "type": "integer"
+          },
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_model_steps_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Model Steps Ceiling",
+            "type": "integer"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_output_tokens_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Output Tokens Ceiling",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "max_tokens_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Tokens Ceiling",
+            "type": "integer"
+          },
+          "model_catalog": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Model Catalog",
+            "type": "array"
+          },
+          "model_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Labels",
+            "type": "object"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "auto",
+                  "detailed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "reasoning_summary_available": {
+            "title": "Reasoning Summary Available",
+            "type": "boolean"
+          },
+          "tree_max_model_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Model Steps"
+          },
+          "tree_max_model_steps_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Tree Max Model Steps Ceiling",
+            "type": "integer"
+          },
+          "tree_max_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Seconds"
+          },
+          "tree_max_seconds_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Tree Max Seconds Ceiling",
+            "type": "integer"
+          },
+          "tree_max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Tokens"
+          },
+          "tree_max_tokens_ceiling": {
+            "exclusiveMinimum": 0.0,
+            "title": "Tree Max Tokens Ceiling",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "effective_max_output_tokens",
+          "max_output_tokens_ceiling",
+          "effective_max_model_steps",
+          "max_model_steps_ceiling",
+          "effective_tree_max_model_steps",
+          "tree_max_model_steps_ceiling",
+          "effective_max_tokens",
+          "max_tokens_ceiling",
+          "effective_tree_max_tokens",
+          "tree_max_tokens_ceiling",
+          "effective_tree_max_seconds",
+          "tree_max_seconds_ceiling",
+          "effective_reasoning_summary",
+          "default_reasoning_summary",
+          "reasoning_summary_available",
+          "model_catalog"
+        ],
+        "title": "ModelSettingsView",
         "type": "object"
       },
       "NotificationPage": {
@@ -4920,6 +6336,94 @@
         "title": "RequestPage",
         "type": "object"
       },
+      "RequestQueueView": {
+        "additionalProperties": false,
+        "description": "Vì sao request `queued` chưa chạy (Spec 029 §2): vị trí trong hàng và request active phía trước.\n\n`ahead_active`: hội thoại đang có request active phía trước (kể cả khi viewer không được xem chi tiết).\n`ahead_request_id`, `ahead_status`, `wait_reason`, `waiting_on_viewer` chỉ có khi viewer đọc được request đó;\n`proposal_id` chỉ khi viewer đọc được phiếu duyệt; `question_message_id` là message câu hỏi đang chờ trong hội\nthoại. Không có request active (chờ worker nhận, backoff) thì chỉ có `position`.",
+        "properties": {
+          "ahead_active": {
+            "default": false,
+            "title": "Ahead Active",
+            "type": "boolean"
+          },
+          "ahead_request_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead Request Id"
+          },
+          "ahead_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "waiting_human"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead Status"
+          },
+          "position": {
+            "description": "Thứ tự trong hàng chờ của hội thoại; 1 = chạy kế tiếp.",
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "question_message_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Message Id"
+          },
+          "wait_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting_on_viewer": {
+            "default": false,
+            "title": "Waiting On Viewer",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "RequestQueueView",
+        "type": "object"
+      },
       "RequestView": {
         "additionalProperties": false,
         "description": "Turn request trong queue (Spec 003 §2); tập status cuối chưa chốt.",
@@ -4956,6 +6460,16 @@
               }
             ],
             "title": "Next Attempt At"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestQueueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_id": {
             "minLength": 1,
@@ -5256,7 +6770,7 @@
       },
       "RunActivityItemView": {
         "additionalProperties": false,
-        "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
+        "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),\n  `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
         "properties": {
           "agent_ref": {
             "minLength": 1,
@@ -5515,6 +7029,28 @@
               }
             ],
             "title": "Tree Steps Used"
+          },
+          "tree_token_budget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Token Budget"
+          },
+          "tree_tokens_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Tokens Used"
           }
         },
         "required": [
@@ -5556,6 +7092,53 @@
           "items"
         ],
         "title": "RunActivityView",
+        "type": "object"
+      },
+      "RunPartialView": {
+        "additionalProperties": false,
+        "description": "Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là\n`budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả.",
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "run_steps",
+                  "tree_steps",
+                  "run_tokens",
+                  "tree_tokens",
+                  "tree_time"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "finished_by": {
+            "default": "model",
+            "enum": [
+              "model",
+              "platform"
+            ],
+            "title": "Finished By",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "budget_exhausted",
+              "repeated_tool_error",
+              "model_output_invalid"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RunPartialView",
         "type": "object"
       },
       "RunReplyCommand": {
@@ -5674,6 +7257,16 @@
             },
             "title": "Output Refs",
             "type": "array"
+          },
+          "partial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPartialView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "proposal_id": {
             "anyOf": [
@@ -6818,6 +8411,16 @@
             "title": "Input Schema",
             "type": "object"
           },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolWritePreviewView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "remote_tool": {
             "title": "Remote Tool",
             "type": "string"
@@ -6892,6 +8495,331 @@
           "risk_tier"
         ],
         "title": "ToolOptionView",
+        "type": "object"
+      },
+      "ToolWriteBlockView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ToolWriteBlockView",
+        "type": "object"
+      },
+      "ToolWriteChangeView": {
+        "additionalProperties": false,
+        "description": "Một thay đổi trong bản xem trước (Spec 032 §3): ô (`B4`) hoặc dòng (`5:6`), giá trị trước → sau.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "before_formula": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Formula"
+          },
+          "cell": {
+            "title": "Cell",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "value_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value After"
+          }
+        },
+        "required": [
+          "cell",
+          "before",
+          "after"
+        ],
+        "title": "ToolWriteChangeView",
+        "type": "object"
+      },
+      "ToolWritePreviewView": {
+        "additionalProperties": false,
+        "description": "Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.\n\n`unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ\n`formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.",
+        "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolWriteBlockView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ToolWriteChangeView"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "changes_total": {
+            "default": 0,
+            "title": "Changes Total",
+            "type": "integer"
+          },
+          "changes_truncated": {
+            "default": false,
+            "title": "Changes Truncated",
+            "type": "boolean"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "modified_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified Time"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ToolWritePreviewView",
+        "type": "object"
+      },
+      "UpdateModelSettingsCommand": {
+        "additionalProperties": false,
+        "description": "PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "reasoning_summary": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "auto",
+                  "detailed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Summary"
+          },
+          "tree_max_model_steps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Model Steps"
+          },
+          "tree_max_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Seconds"
+          },
+          "tree_max_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Max Tokens"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "UpdateModelSettingsCommand",
         "type": "object"
       },
       "UpdateRoutineCommand": {
@@ -11044,6 +12972,572 @@
         ]
       }
     },
+    "/api/v1/conversations/{conversation_id}/threads": {
+      "get": {
+        "description": "Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.",
+        "operationId": "list_agent_threads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentThreadPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Agent Threads",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/threads/{thread_id}": {
+      "get": {
+        "description": "Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp.",
+        "operationId": "get_agent_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentThreadView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Agent Thread",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/threads/{thread_id}/messages": {
+      "post": {
+        "description": "Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409\n`agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính.",
+        "operationId": "post_agent_thread_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Post Agent Thread Message",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/corpora": {
+      "get": {
+        "description": "Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).",
+        "operationId": "list_corpora",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusListView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Corpora",
+        "tags": [
+          "corpora"
+        ]
+      }
+    },
+    "/api/v1/corpora/{corpus_id}/refresh": {
+      "post": {
+        "description": "Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã\nghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).",
+        "operationId": "refresh_corpus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "corpus_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Corpus Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusRefreshReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Refresh Corpus",
+        "tags": [
+          "corpora"
+        ]
+      }
+    },
     "/api/v1/files/{file_id}": {
       "delete": {
         "description": "Xóa mềm (người tải lên hoặc quản trị org có `admin.view`); gọi lại trả trạng thái hiện tại. Tin nhắn cũ hiện \"file\nđã xóa\", tải về trả 410, agent không còn thấy file. Audit `file.deleted`.",
@@ -11912,6 +14406,136 @@
           }
         },
         "summary": "Cancel Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/cancel-waiting": {
+      "post": {
+        "description": "Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, phiếu duyệt đang chờ hết hạn, slot hội\nthoại được giải phóng để tin nhắn đang xếp hàng chạy tiếp. `request.cancel` trên requester (requester, hoặc người\nđược Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.",
+        "operationId": "cancel_waiting_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Cancel Waiting Request",
         "tags": [
           "requests"
         ]
@@ -13028,6 +15652,338 @@
         "summary": "List Run Sandbox Executions",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/settings/model": {
+      "get": {
+        "description": "Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục \"Cài đặt\".",
+        "operationId": "get_model_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Model Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên.",
+        "operationId": "update_model_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModelSettingsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update Model Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/model/revisions": {
+      "get": {
+        "description": "Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. \"Dùng lại\" = PUT với giá trị cũ.",
+        "operationId": "list_model_settings_revisions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettingsRevisionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Model Settings Revisions",
+        "tags": [
+          "settings"
         ]
       }
     },

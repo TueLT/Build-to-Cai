@@ -13,6 +13,10 @@ tool sinh từ `agent.execute` trên agent bind tool, nên gắn thêm tool (tro
 `connector.manage` hoặc Template author đưa vào) cho agent qua editor là cho mọi người chạy được agent đó dùng
 tool này; người giám sát agent quyết định việc đó. Scope exception này chỉ
 cho môi trường `local`/`test`/`demo` (demo sau access gate); `production` cần policy riêng trước khi bật.
+
+Spec 039: editor sửa được `connector_scopes` của agent nhưng không mở rộng quyền ngoài những gì Template đã khai — đọc
+chỉ chọn trong các tham chiếu Template đã dùng cho connector (như chọn tool trong `tools.yaml` trước đây), ghi chỉ thu
+hẹp được phạm vi ghi hiện có (editor không sửa effect); tham chiếu mới chỉ qua Template author (seed).
 """
 import hashlib
 import json
@@ -36,10 +40,61 @@ from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateError
 from template.loader import check_template
+from integrations.tool_scopes import scoped_connectors
 from template.model import AgentMember, Template
 from template.repository import agent_revisions, current_pin, load_template
 from template.runtime import agent_config
 from template.store import TemplateStore, lock_org
+from template.validate import agent_connectors
+
+
+def scope_views(member: AgentMember) -> dict:
+    return {connector: {"read": list(scope.read), "write": list(scope.write)}
+            for connector, scope in member.connector_scopes.items()}
+
+
+def _unique(items) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+def scope_options(template: Template, member: AgentMember) -> list[dict]:
+    """Connector agent dùng mà Template đã khai phạm vi (Spec 039): tham chiếu đọc chọn được và phạm vi ghi hiện có."""
+    from integrations.mcp_directory import DirectoryError, load_directory
+    from template.validate import binding_connector
+
+    try:
+        directory = load_directory()
+    except DirectoryError:
+        directory = None
+    connectors = sorted((agent_connectors(template, member) | set(member.connector_scopes))
+                        & scoped_connectors(template))
+    options = []
+    for connector in connectors:
+        reads = [ref for agent in template.agents if connector in agent.connector_scopes
+                 for ref in agent.connector_scopes[connector].read]
+        reads += [ref for binding in template.tools if binding_connector(binding) == connector
+                  and binding.params.get("risk_tier") in ("R", "RX") for ref in binding.params.get("allowed_folders") or ()]
+        own = member.connector_scopes.get(connector)
+        entry = directory.get(connector) if directory is not None else None
+        kind = entry.resource_scope.kind if entry is not None and entry.resource_scope is not None else None
+        options.append({"connector_id": connector, "kind": kind, "read_refs": _unique(reads),
+                        "write_refs": list(own.write) if own else []})
+    return options
+
+
+def check_scope_edit(template: Template, member: AgentMember, requested: dict) -> None:
+    """Phạm vi mới phải nằm trong lựa chọn của editor; vượt → ValueError (422 invalid_configuration)."""
+    options = {option["connector_id"]: option for option in scope_options(template, member)}
+    for connector, scope in requested.items():
+        option = options.get(connector)
+        if option is None:
+            raise ValueError(f"connector '{connector}' chưa có phạm vi nào trong Template; khai trong Template (seed)")
+        extra_read = [ref for ref in scope.read if ref not in option["read_refs"]]
+        extra_write = [ref for ref in scope.write if ref not in option["write_refs"]]
+        if extra_read:
+            raise ValueError(f"phạm vi đọc {', '.join(extra_read)} không có trong Template cho connector '{connector}'")
+        if extra_write:
+            raise ValueError(f"editor chỉ thu hẹp phạm vi ghi; {', '.join(extra_write)} chưa thuộc phạm vi ghi của agent")
 
 
 def config_directory():
@@ -89,7 +144,10 @@ class AgentConfigurationServices:
         # Skill catalog = skill trong `skills/` của Template hiện hành (id, tên, khi nào dùng); thân skill
         # không trả ở đây.
         skills = registry.skill_catalog
-        return self._fields(agent) | dict(model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
+        member = next(m for m in registry.template.agents if m.member_id == agent_id)
+        return self._fields(agent) | dict(connector_scopes=scope_views(member),
+            scope_options=scope_options(registry.template, member),
+            model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
@@ -101,7 +159,9 @@ class AgentConfigurationServices:
         registry = self._registry(context.org_id)
         if agent_id not in registry.agents():
             raise NotFound(agent_id)
-        digest = hashlib.sha256(canonical_json({"agent_id":agent_id, **body.model_dump(mode="json")}).encode()).hexdigest()
+        # Spec 039: không gửi `connector_scopes` thì digest như trước.
+        dumped = body.model_dump(mode="json", exclude={"connector_scopes"} if body.connector_scopes is None else None)
+        digest = hashlib.sha256(canonical_json({"agent_id":agent_id, **dumped}).encode()).hexdigest()
         return self._save_template_version(context, caller, agent_id, body, idempotency_key, digest)
 
     def _save_template_version(self, context, caller, agent_id, body, idempotency_key, digest):
@@ -133,10 +193,15 @@ class AgentConfigurationServices:
                     raise ValueError("Tool không được chọn trùng.")
                 # Graph hợp nhất (Spec 015): agent vừa có tool vừa giao việc được; validator Template
                 # kiểm tham chiếu, vòng và độ sâu delegate.
+                scopes = {}
+                if body.connector_scopes is not None:
+                    check_scope_edit(template, members[agent_id], body.connector_scopes)
+                    scopes = {"connector_scopes": {connector: scope.model_dump(mode="json")
+                                                   for connector, scope in body.connector_scopes.items()}}
                 edited = AgentMember.model_validate(members[agent_id].model_dump() | dict(
                     display_name=body.name, position=body.role, responsibilities=body.description,
                     instructions=body.instructions, model_ref=body.model_ref, tools=tuple(body.tool_ids),
-                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids),
+                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids), **scopes,
                 ))
                 updated = Template.model_validate(template.model_dump() | {"agents": [
                     (edited if member.member_id == agent_id else member).model_dump() for member in template.agents]})
@@ -147,7 +212,8 @@ class AgentConfigurationServices:
                 raise ApiError(422, "invalid_configuration", str(exc)) from exc
             new_pin = TemplateStore.append_edited_version(conn, updated, base_version=pin.version, created_by=caller)
             new = agent_config(edited, revision=revision + 1)
-            response = self._fields(new) | dict(revision=new.config_revision, status="applied",
+            response = self._fields(new) | dict(connector_scopes=scope_views(edited),
+                revision=new.config_revision, status="applied",
                 created_at=datetime.now(UTC).isoformat(), version=new.config_revision)
             conn.execute(insert(agent_config_revisions).values(org_id=org, agent_id=agent_id,
                 revision=new.config_revision, actor_id=caller, idempotency_key=idempotency_key,

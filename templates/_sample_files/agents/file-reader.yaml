@@ -1,5 +1,5 @@
 member_id: file-reader
-display_name: Đọc tài liệu (mẫu)
+display_name: Đọc tài liệu
 position: Agent đọc tài liệu văn bản
 responsibilities: Đọc file văn bản được giao và tóm tắt có trích nguồn
 supervisor_role: file-owner

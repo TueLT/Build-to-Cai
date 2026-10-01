@@ -11,7 +11,8 @@ import pytest
 from agents.snapshot import TemplatePin
 from domain.sources import file_source_id, parse_file_source_id
 from domain.uploads import UploadRejected, inspect_upload, sanitize_name
-from harness.coordination.graphs import _model_step, known_source_ids
+from harness.coordination.graphs import Budgets, _model_step, known_source_ids
+from harness.runtime.budget import RunLimits
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.openai_model import OpenAIModelPort, _Decision, _to_outcome
 from harness.runtime.scripted_model import ModelScript, ScriptedModelPort
@@ -34,6 +35,14 @@ JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 CSV = b"kho,so_luong,ngay\nkho-a,10,2026-01-01\nkho-b,7,2026-01-02\nkho-a,3,2026-01-03\n"
 
 
+class _FixedTimeZip:
+    def __init__(self, archive: zipfile.ZipFile) -> None:
+        self._archive = archive
+
+    def writestr(self, name: str, content) -> None:
+        self._archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), content)
+
+
 def xlsx(rows: list[list[str]], *, sheet: str = "Ton kho", extra_entries: dict[str, bytes] | None = None) -> bytes:
     """XLSX tổng hợp tối thiểu (inline string) dựng bằng zipfile."""
     cells = []
@@ -44,7 +53,9 @@ def xlsx(rows: list[list[str]], *, sheet: str = "Ton kho", extra_entries: dict[s
     main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
+    # Thời điểm cố định: nội dung (và ID tham số test) giống nhau giữa các lần dựng, cần cho pytest-xdist.
+    with zipfile.ZipFile(buffer, "w") as zipped:
+        archive = _FixedTimeZip(zipped)
         archive.writestr("[Content_Types].xml", "<Types/>")
         archive.writestr("xl/workbook.xml", f'<workbook xmlns="{main}" xmlns:r="{rel}"><sheets>'
                                             f'<sheet name="{sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>')
@@ -252,7 +263,7 @@ def test_context_lists_metadata_preview_only_without_sandbox_and_publishes_citab
     inner = Capture()
     model = AttachmentContextModel(inner, MemoryAttachments(ROWS), registry, sandbox_enabled=True, preview_rows=2)
     state = {"run_id": "run-1", "agent_id": "file-summarizer", "objective": "x", "scope_ref": "s", "tool_results": []}
-    update = _model_step(model, state, context_for("file-summarizer"), max_model_steps=4)
+    update = _model_step(model, state, context_for("file-summarizer"), Budgets(run=RunLimits(steps=4)))
     (seen,) = inner.contexts
     by_id = {item.file_id: item for item in seen.attachments}
     table = by_id[FILE_TABLE]
@@ -266,7 +277,8 @@ def test_context_lists_metadata_preview_only_without_sandbox_and_publishes_citab
     assert [item["call_id"] for item in update["tool_results"]] == [FILE_TEXT, FILE_TABLE, FILE_IMAGE]
     assert file_source_id(FILE_TABLE) in known_source_ids({**state, **update})
     again = _model_step(model, {**state, **update}, ModelContext.model_validate(
-        {**context_for("file-summarizer").model_dump(), "tool_results": update["tool_results"]}), max_model_steps=4)
+        {**context_for("file-summarizer").model_dump(), "tool_results": update["tool_results"]}),
+        Budgets(run=RunLimits(steps=4)))
     assert "tool_results" not in again  # đã có trong state: không gộp lại
 
 

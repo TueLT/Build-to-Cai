@@ -53,6 +53,7 @@ class PgApprovalStore:
         content_digest: str,
         expires_at: datetime,
         recipient_candidates: list[str] | None = None,
+        preview: dict[str, Any] | None = None,
     ) -> ProposalRecord:
         """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction."""
         with self._engine.begin() as conn:
@@ -81,6 +82,7 @@ class PgApprovalStore:
                     content_digest=content_digest,
                     expires_at=expires_at,
                     recipient_candidates=list(recipient_candidates or []),
+                    preview=preview,
                 )
                 .on_conflict_do_nothing(index_elements=["proposal_id", "revision"])
                 .returning(proposals)
@@ -196,13 +198,21 @@ class PgProposalRecorder:
         *,
         approval_ttl: timedelta,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        preview: Callable[[Any, dict[str, Any]], dict[str, Any] | None] | None = None,
     ) -> None:
+        """`preview(run, proposal)` (Spec 032 §3): bản xem trước của effect `kind: tool` lưu cùng proposal (ngoài
+        digest); None với effect khác. Chỉ gọi khi revision chưa được ghi (ghi lại cùng revision không gọi lại)."""
         self._store = store
         self._ttl = approval_ttl
         self._clock = clock
+        self._preview = preview
 
     def record_proposal(self, run: Any, proposal: dict[str, Any]) -> None:
         payload = proposal["payload"]
+        preview = None
+        if self._preview is not None and self._store.get_proposal(
+                run.org_id, proposal["proposal_id"], proposal["revision"]) is None:
+            preview = self._preview(run, proposal)
         self._store.create_proposal(
             org_id=run.org_id,
             proposal_id=proposal["proposal_id"],
@@ -217,4 +227,5 @@ class PgProposalRecorder:
             ),
             expires_at=self._clock() + self._ttl,
             recipient_candidates=proposal.get("candidates", []),
+            preview=preview,
         )

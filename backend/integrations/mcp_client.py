@@ -20,6 +20,9 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
   log hay kết quả.
 - Org của lời gọi đi trong header `X-Cai-Org-Id` (Spec 018 §2) khi caller biết org: server dùng chung cho nhiều org
   (ví dụ MCP server Google giữ token OAuth theo org) chọn credential theo org. Org ID không phải secret.
+- Binding khai `allowed_folders` (Spec 032 §2): id thư mục đã resolve đi trong header `X-Cai-Allowed-Folders` của mọi
+  request của phiên; server Google tự kiểm. Biến `env:` chưa đặt → `config_error`, không gọi (`resolve_drive_refs`).
+  Spec 039: phạm vi hiệu lực (agent ∩ binding) do `integrations.tool_scopes` tính, gửi trong header của mục danh mục.
 
 Giới hạn đã biết: kiểm IP là resolve-rồi-kiểm, không ghim kết nối vào IP đã kiểm (còn khe DNS rebinding
 giữa hai lần resolve); cần egress proxy nếu triển khai ngoài mạng tin cậy.
@@ -63,6 +66,8 @@ MAX_LIST_PAGES = 20
 CLIENT_NAME = "cai-platform"
 # Header mang org của lời gọi (Spec 018 §2).
 ORG_HEADER = "X-Cai-Org-Id"
+# Header mang thư mục được phép của binding (Spec 032 §2); do cAI đặt, model không điều khiển được.
+ALLOWED_FOLDERS_HEADER = "X-Cai-Allowed-Folders"
 # Khóa trong `_meta` của `tools/call` mang `effect_key` của effect tool ghi (Spec 022 §2).
 IDEMPOTENCY_META_KEY = "cai/idempotency_key"
 
@@ -207,11 +212,35 @@ def _env_name(ref: str) -> str:
     return ref[len("env:"):]
 
 
+_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+
+
+def resolve_drive_refs(refs: tuple[str, ...] | list[str], *, field: str = "allowed_folders") -> tuple[str, ...]:
+    """Id thư mục/file Drive từ tham số binding (`env:NAME` đọc lúc gọi, Spec 032). Biến chưa đặt/rỗng hoặc giá trị sai
+    dạng → `config_error` (fail closed: không bao giờ bỏ giới hạn vì thiếu cấu hình)."""
+    resolved: list[str] = []
+    for ref in refs:
+        if ref.startswith("env:"):
+            name = _env_name(ref)
+            value = os.environ.get(name, "").strip()
+            if not value:
+                raise McpCallError("config_error", f"chưa đặt biến môi trường {name} ({field})", field=field)
+        else:
+            value = ref
+        if not _DRIVE_ID.match(value):
+            raise McpCallError("config_error", f"giá trị {field} không phải id Drive hợp lệ", field=field)
+        resolved.append(value)
+    return tuple(dict.fromkeys(resolved))
+
+
 def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True,
-                   org_id: str | None = None) -> McpTarget:
+                   org_id: str | None = None, allowed_folders: tuple[str, ...] | None = None,
+                   scope_header: str = ALLOWED_FOLDERS_HEADER) -> McpTarget:
     """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì.
 
-    `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên.
+    `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên. `allowed_folders` (Spec 032 §2, id đã
+    resolve) đi trong header `scope_header` (mặc định `X-Cai-Allowed-Folders`; Spec 039: header do mục danh mục khai
+    trong `resource_scope`); None = không gửi (không giới hạn).
     """
     environment = environment or deployment_environment()
     url, name = _server_url(params.server_ref)
@@ -238,6 +267,8 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
         headers["Authorization"] = f"Bearer {token}"
     if org_id:
         headers[ORG_HEADER] = org_id
+    if allowed_folders is not None:
+        headers[scope_header] = ",".join(allowed_folders)
     port = parts.port or (443 if scheme == "https" else 80)
     return McpTarget(url=url, origin=origin, host=host, port=port, headers=headers)
 

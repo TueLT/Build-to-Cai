@@ -50,6 +50,19 @@ class PgRunStore:
 
     def update(self, run_id: str, *, expected_status: set[str] | None = None, expected_wait: tuple[str, int] | None = None, **changes: Any) -> RunRecord | None:
         """Compare-and-set trong một câu UPDATE; trả None nếu status không nằm trong expected_status."""
+        with self._engine.begin() as conn:
+            row = self.update_in(conn, run_id, expected_status=expected_status, expected_wait=expected_wait, **changes)
+        if row is None:
+            if expected_status is None:
+                raise KeyError(run_id)
+            return None
+        return _run_record(row)
+
+    @classmethod
+    def update_in(cls, conn, run_id: str, *, expected_status: set[str] | None = None,
+                  expected_wait: tuple[str, int] | None = None, **changes: Any) -> Any:
+        """CAS như `update` trong transaction của caller (ví dụ hủy request giữ khóa request, Spec 030 B1); trả dòng
+        run đã cập nhật hoặc None. Message/event/task/human task đi cùng transaction đó."""
         statement = (
             update(runs)
             .where(runs.c.run_id == run_id)
@@ -59,28 +72,22 @@ class PgRunStore:
             statement = statement.where(runs.c.status.in_(sorted(expected_status)))
         if expected_wait is not None:
             statement = statement.where(runs.c.wait_id == expected_wait[0], runs.c.wait_revision == expected_wait[1])
-        with self._engine.begin() as conn:
-            row = conn.execute(statement.returning(runs)).one_or_none()
-            if row is not None and row.conversation_id and (row.parent_run_id is None or (row.output or {}).get("publish_to_conversation") is True or (row.status == "waiting_human" and row.wait_reason == "access")):
-                self._publish_message(conn, row)
-                append_event(
-                    conn, org_id=row.org_id, aggregate_type="run", aggregate_id=row.run_id,
-                    aggregate_version=row.version, event_type="run.status_changed",
-                    payload={"run_id": row.run_id, "version": row.version, "status": row.status,
-                             "wait_reason": row.wait_reason if row.status == "waiting_human" else None},
-                    audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id,
-                )
-            if row is not None:
-                # Root workflow owner tổng hợp task; no-op với run không gắn task/child run.
-                transition_task_for_run(conn, row)
-                # Run dừng (failed/cancelled): human task nó giao không còn ai chờ kết quả.
-                close_for_ended_parent(conn, row)
-        if row is None:
-            if expected_status is None:
-                raise KeyError(run_id)
-            return None
-        return _run_record(row)
-
+        row = conn.execute(statement.returning(runs)).one_or_none()
+        if row is not None and row.conversation_id and (row.parent_run_id is None or (row.output or {}).get("publish_to_conversation") is True or (row.status == "waiting_human" and row.wait_reason == "access")):
+            cls._publish_message(conn, row)
+            append_event(
+                conn, org_id=row.org_id, aggregate_type="run", aggregate_id=row.run_id,
+                aggregate_version=row.version, event_type="run.status_changed",
+                payload={"run_id": row.run_id, "version": row.version, "status": row.status,
+                         "wait_reason": row.wait_reason if row.status == "waiting_human" else None},
+                audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id,
+            )
+        if row is not None:
+            # Root workflow owner tổng hợp task; no-op với run không gắn task/child run.
+            transition_task_for_run(conn, row)
+            # Run dừng (failed/cancelled): human task nó giao không còn ai chờ kết quả.
+            close_for_ended_parent(conn, row)
+        return row
 
     @staticmethod
     def _publish_message(conn, row) -> None:
@@ -163,10 +170,16 @@ class PgRunStore:
             parent = conn.execute(select(runs.c.request_id, runs.c.parent_run_id).where(
                 runs.c.org_id == row.org_id, runs.c.run_id == parent_id)).one()
             request_id, parent_id = parent.request_id, parent.parent_run_id
+        # Spec 037: kết quả cuối của run con chỉ hiện trong trao đổi giữa agent (assignment của nó); câu hỏi/duyệt của
+        # run con vẫn ở hội thoại chính để người trả lời. Message vẫn trong dãy của hội thoại này; history của model lọc bỏ.
+        thread_id = None
+        if row.parent_run_id is not None and key == "final":
+            thread_id = conn.execute(select(assignments.c.assignment_id).where(
+                assignments.c.org_id == row.org_id, assignments.c.child_run_id == row.run_id)).scalar_one_or_none()
         conn.execute(insert(messages).values(
             message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
             sequence=sequence, author_ref=row.agent_id, request_id=request_id,
-            run_id=row.run_id, text=body, source_refs=list(source_refs.values()),
+            run_id=row.run_id, text=body, source_refs=list(source_refs.values()), thread_id=thread_id,
         ))
         append_event(conn, org_id=row.org_id, aggregate_type="message", aggregate_id=message_id,
             event_type="message.created",

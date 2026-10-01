@@ -1,9 +1,9 @@
 /** Chat dùng history bền; khi đổi conversation, bỏ mọi response của lựa chọn cũ. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ApiError, createConversation, postMessage, postRunReply, listMessages, listRequests, loadRunTree,
-  uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
-  type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
+  ApiError, cancelWaitingRequest, createConversation, postMessage, postRunReply, listAgentThreads, listMessages, listRequests,
+  loadRunTree, uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
+  type AgentThreadSummary, type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
   type RunView,
 } from './client';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
@@ -51,6 +51,8 @@ export function useConversation(
   const [outbox, setOutbox] = useState<SentMessage[]>([]);
   const [requests, setRequests] = useState<RequestView[]>([]);
   const [runs, setRuns] = useState<Record<string, RunView>>({});
+  // Spec 037: trao đổi giữa agent của hội thoại (thẻ giao việc trong khối hoạt động).
+  const [threads, setThreads] = useState<AgentThreadSummary[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [polling, setPolling] = useState(false);
@@ -89,7 +91,7 @@ export function useConversation(
     setTargetAgentId(next?.target_agent_id ?? '');
     setPendingWait(null);
     setAttachments([]);
-    setHistory([]); setOutbox([]); setRequests([]); setRuns({}); setError(null);
+    setHistory([]); setOutbox([]); setRequests([]); setRuns({}); setThreads([]); setError(null);
     setPollAttempt(0); setPollExhausted(false); setPolling(Boolean(next));
   }, []);
 
@@ -112,8 +114,14 @@ export function useConversation(
         const page = await listRequests(conversation!.conversation_id, options);
         const views = await loadRunTree(page.items.flatMap(request => request.run_id ? [request.run_id] : []), options);
         const messages = await listMessages(conversation!.conversation_id, options);
+        // Trao đổi giữa agent chỉ để hiển thị thẻ giao việc: đọc lỗi thì giữ danh sách cũ, không làm hỏng hội thoại.
+        const threadPage = await listAgentThreads(conversation!.conversation_id, options).catch((cause: unknown) => {
+          if (controller.signal.aborted) throw cause;
+          return null;
+        });
         if (!valid()) return;
         setRequests(page.items);
+        if (threadPage) setThreads(threadPage.items);
         setRuns(Object.fromEntries(views.map(run => [run.run_id, run])));
         setHistory(messages.items);
         setError(null);
@@ -134,7 +142,7 @@ export function useConversation(
         setError(failure);
         // Chỉ khi quyền bị thu hồi (401/403/404) mới bỏ nội dung đang giữ; lỗi mạng/5xx tạm thời giữ
         // nguyên history/request/run đã đọc, người dùng thử lại từ banner hoặc SSE kích hoạt lần đọc sau.
-        if (revokesAccess(failure)) { setHistory([]); setRequests([]); setRuns({}); }
+        if (revokesAccess(failure)) { setHistory([]); setRequests([]); setRuns({}); setThreads([]); }
         setPolling(false);
         return;
       }
@@ -239,7 +247,7 @@ export function useConversation(
       if (!valid()) return;
       if (target.conversation_id !== conversation?.conversation_id) {
         // Hội thoại khác đang mở: dọn state cũ để view không trộn history/request.
-        setHistory([]); setRequests([]); setRuns({}); setPendingWait(null);
+        setHistory([]); setRequests([]); setRuns({}); setThreads([]); setPendingWait(null);
       }
       setConversation(target);
       setTargetAgentId(target.target_agent_id);
@@ -285,14 +293,31 @@ export function useConversation(
     }
   }, [devUser, startPolling, uploading, readyRefs.join(',')]);
 
+  /** Spec 030 B1: hủy request đang chờ người; tin đang xếp hàng phía sau chạy tiếp. */
+  const cancelWaiting = useCallback(async (request: RequestView) => {
+    if (busy.current) return;
+    busy.current = true;
+    const current = generation.current;
+    setSending(true); setError(null);
+    try {
+      await cancelWaitingRequest(request.request_id, request.version, { devUser });
+      if (current === generation.current) { setPendingWait(null); changed.current(); startPolling(); }
+    } catch (cause) {
+      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      if (current === generation.current) { busy.current = false; setSending(false); }
+    }
+  }, [devUser, startPolling]);
+
   const followDecision = useCallback((runId: string, revision: number) => {
     const run = runs[runId];
     setPendingWait({ runId, waitId: run?.wait_id ?? null, revision });
     startPolling();
   }, [runs, startPolling]);
 
-  return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
+  return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs, threads,
     sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
+    cancelWaiting,
     attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }
 

@@ -1,7 +1,8 @@
 """Graph hợp nhất (Spec 015) trên PostgreSQL + HTTP + runner thật, với Template test mới.
 
 Template test = `_sample` nhưng `stock-analyst` vừa có tool `read_metrics` vừa được giao việc cho
-`policy-reader` (acceptance 2). Budget cây bền qua `run_tree_budgets` (acceptance 8). Model scripted,
+`policy-reader` (acceptance 2). Budget cây (acceptance 8) nay kết thúc mềm với kết quả một phần: xem
+`test_run_budgets_flow.py` (Spec 036). Model scripted,
 dữ liệu tổng hợp của Template; không gọi model/network thật.
 """
 
@@ -15,9 +16,7 @@ from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, FinalOutcome, MetricQuery, Observation, Report, ToolRequestOutcome,
 )
 from persistence.checkpoint import postgres_checkpointer
-from persistence.harness_stores import PgRunStore
-from persistence.run_configs import PgTreeBudget
-from persistence.schema import runs, turn_requests
+from persistence.schema import runs
 from template.loader import load_template_dir
 from test_effect_routing import start_chat
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, READER, REPO, sample, seed  # noqa: F401
@@ -130,25 +129,6 @@ def test_agent_calls_tool_and_delegates_in_same_run_with_narrowed_scope(sample, 
     analyst_scope, reader_scope = scope(analyst), scope(reader)
     assert reader_scope <= analyst_scope
     assert ("source.read", "read_metrics") in analyst_scope and ("source.read", "read_metrics") not in reader_scope
-
-
-def test_tree_budget_stops_whole_tree_with_clear_code(sample, engine, database_url, monkeypatch):
-    client, services, headers = sample
-    # Lượt 1: ORCH giao việc; 2–3: ANALYST đọc số liệu rồi giao việc; READER không còn budget cây.
-    processed = run_flow(client, headers, engine, database_url, monkeypatch, settings_for(tree_max_model_steps=3))
-
-    assert processed.status == "failed"
-    root = PgRunStore(engine).get(processed.run_id)
-    assert root.failure["code"] == "tree_budget_exceeded"
-    children = tree(engine, processed.run_id)
-    assert {agent: row.status for agent, row in children.items()} == {ANALYST: "failed", READER: "failed"}
-    assert PgRunStore(engine).get(children[READER].run_id).failure["code"] == "tree_budget_exceeded"
-    assert PgTreeBudget(engine, 3).used(processed.run_id) == 3
-    assert [c.agent_id for c in UnifiedFlowModel.contexts] == [ORCH, ANALYST, ANALYST]
-    with engine.connect() as conn:
-        status = conn.execute(select(turn_requests.c.status).where(
-            turn_requests.c.request_id == processed.request_id)).scalar_one()
-    assert status == "finished"  # slot conversation được giải phóng
 
 
 def test_tree_budget_setting_is_validated(monkeypatch):

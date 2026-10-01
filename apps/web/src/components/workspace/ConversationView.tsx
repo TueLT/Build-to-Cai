@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
+  AgentThreadSummary,
   ApiError,
   ConversationFileView,
   DebateJudgmentCommand,
   Message,
   ConversationView as ConversationResource,
+  RequestQueueView,
   RequestView,
   RunView,
   TaskView,
@@ -30,6 +32,7 @@ import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
+import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import {
@@ -73,6 +76,8 @@ interface ConversationViewProps {
   onOpenApproval: (proposalId: string) => void;
   /** `judgment`: phân xử có cấu trúc cho wait phân xử tranh luận (Spec 019). */
   onReply: (run: RunView, text: string, judgment?: DebateJudgmentCommand) => void;
+  /** Spec 030 B1: hủy request đang chờ người (chỉ hiện cho requester); không truyền thì ẩn nút. */
+  onCancelWaiting?: (request: RequestView) => void;
   currentPersona: Persona;
   /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
   loadSkills?: LoadSkills;
@@ -87,6 +92,9 @@ interface ConversationViewProps {
   onRemoveAttachment?: (localId: string) => void;
   onAttachExisting?: (file: ConversationFileView) => void;
   uploading?: boolean;
+  /** Spec 037: trao đổi giữa agent của hội thoại (thẻ giao việc) và mở trang trao đổi. */
+  threads?: AgentThreadSummary[];
+  onOpenThread?: (conversationId: string, threadId: string) => void;
 }
 
 /** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
@@ -128,6 +136,96 @@ function RequestNotices({ requests }: { requests: RequestView[] }) {
   );
 }
 
+/** Cây run (gốc + mọi cấp con) của request; rỗng khi chưa có run. */
+function requestTree(request: RequestView, runs: Record<string, RunView>): RunView[] {
+  const root = request.run_id ? runs[request.run_id] : undefined;
+  return root ? [root, ...descendantRuns(root, runs).map((item) => item.run)] : [];
+}
+
+/** Request active đứng chờ người (Spec 030 B1): run gốc chưa kết thúc, không run nào đang chạy, có run chờ người. */
+export function isWaitingRequest(request: RequestView, runs: Record<string, RunView>): boolean {
+  const tree = requestTree(request, runs);
+  return request.status === 'active' && tree.length > 0 && !TERMINAL_RUN_STATUSES.includes(tree[0].status)
+    && !tree.some((run) => run.status === 'running' || run.status === 'queued')
+    && tree.some((run) => run.status === 'waiting_human');
+}
+
+/** Run chờ `input`/`access` của request active do chính viewer gửi (Spec 030 B3): tin trong khung soạn thành câu trả lời. */
+export function replyableWait(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RunView | undefined {
+  for (const request of requests) {
+    if (request.status !== 'active' || request.requester_id !== viewerId) continue;
+    const waiting = requestTree(request, runs).find(
+      (run) => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? ''));
+    if (waiting) return waiting;
+  }
+  return undefined;
+}
+
+/** Spec 029 §2: dòng mờ dưới tin nhắn đang xếp hàng — vì sao chưa chạy, kèm link tới phiếu duyệt/câu hỏi đang chờ. */
+function QueueStatusLine({ queue, onOpenApproval }: {
+  queue: RequestQueueView;
+  onOpenApproval: (proposalId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const position = queue.position > 1 ? t('conversation.queue.position', { position: queue.position }) : '';
+  const reason = !queue.ahead_request_id ? ''
+    : queue.ahead_status === 'running' ? t('conversation.queue.running')
+      : queue.wait_reason === 'approval'
+        ? t(queue.waiting_on_viewer ? 'conversation.queue.approvalYou' : 'conversation.queue.approval')
+        : queue.wait_reason === 'input'
+          ? t(queue.waiting_on_viewer ? 'conversation.queue.inputYou' : 'conversation.queue.input')
+          : queue.wait_reason === 'access' ? t('conversation.queue.access')
+            : t('conversation.queue.humanTask');
+  const scrollToQuestion = () => {
+    const target = queue.question_message_id ? document.getElementById(`message-${queue.question_message_id}`) : null;
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  };
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-end gap-x-2 text-[11px] text-[var(--muted-foreground)]">
+      <span>{t('conversation.queue.label', { position })}{reason ? ` — ${reason}` : ''}</span>
+      {queue.proposal_id && (
+        <button type="button" className="underline underline-offset-2 hover:text-[var(--foreground)]"
+          onClick={() => onOpenApproval(queue.proposal_id!)}>
+          {t('conversation.queue.openApproval')}
+        </button>
+      )}
+      {queue.question_message_id && (
+        <button type="button" className="underline underline-offset-2 hover:text-[var(--foreground)]" onClick={scrollToQuestion}>
+          {t('conversation.queue.openQuestion')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Spec 030 B1: nút hủy request đang chờ người, xác nhận một bước trước khi hủy. */
+function CancelWaitingControl({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => void }) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <div className="flex">
+        <button type="button" className="btn ghost !h-7 text-xs" disabled={disabled} onClick={() => setConfirming(true)}>
+          {t('conversation.cancelWaiting.action')}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div role="group" aria-label={t('conversation.cancelWaiting.action')}
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] p-2 text-xs text-[var(--foreground)]">
+      <span>{t('conversation.cancelWaiting.confirm')}</span>
+      <button type="button" className="btn primary !h-7 text-xs" disabled={disabled}
+        onClick={() => { setConfirming(false); onConfirm(); }}>
+        {t('conversation.cancelWaiting.yes')}
+      </button>
+      <button type="button" className="btn ghost !h-7 text-xs" onClick={() => setConfirming(false)}>
+        {t('conversation.cancelWaiting.no')}
+      </button>
+    </div>
+  );
+}
+
 /** Thẻ gợi ý khi hội thoại trống; tiêu đề/mô tả/prompt lấy theo ngôn ngữ (conversation.starters.<key>). */
 const starterCards = [
   { key: 'ask', icon: FileText },
@@ -135,6 +233,15 @@ const starterCards = [
   { key: 'analyze', icon: BarChart3 },
   { key: 'tools', icon: Zap },
 ] as const;
+
+/* Bong bóng chat: bo tròn rộng, góc phía người nói bo hẹp làm "đuôi". Nhận: nền trung tính nhạt, bên trái;
+   gửi: nền trung tính đậm hơn, bên phải. */
+const BUBBLE_SHAPE = 'rounded-[18px]';
+const RECEIVED_FILL = 'rounded-bl-md bg-[var(--secondary)] text-[var(--foreground)]';
+const BUBBLE_TEXT = 'whitespace-pre-wrap break-words px-4 py-2.5 text-sm leading-6';
+// Tin nhận được (agent viết) render markdown: không dùng whitespace-pre-wrap của BUBBLE_TEXT, <Markdown> tự giữ xuống dòng.
+const RECEIVED_BUBBLE = `${BUBBLE_SHAPE} ${RECEIVED_FILL} break-words px-4 py-2.5 text-sm leading-6`;
+const SENT_BUBBLE = `${BUBBLE_SHAPE} rounded-br-md bg-[var(--sidebar-accent)] text-[var(--foreground)] ${BUBBLE_TEXT}`;
 
 /** Bảng tiến độ đặt cạnh khung chat từ độ rộng này; hẹp hơn thì thành lớp phủ trong vùng tin nhắn. */
 const SIDE_PANEL_WIDE_QUERY = '(min-width: 1280px)';
@@ -170,6 +277,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onResumePolling,
   onSendMessage,
   onReply,
+  onCancelWaiting,
   currentPersona,
   loadSkills,
   agentOptions = [],
@@ -180,6 +288,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onRemoveAttachment,
   onAttachExisting,
   uploading = false,
+  threads = [],
+  onOpenThread,
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -219,8 +329,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const messageByRunId = React.useMemo(() => {
     const map = new Map<string, Message>();
+    // Spec 037: câu hỏi/duyệt của run con và câu người trả lời (có `thread_id`) không phải đầu ra của run.
     for (const message of history) {
-      if (message.run_id) map.set(message.run_id, message);
+      if (message.run_id && !message.thread_id) map.set(message.run_id, message);
     }
     return map;
   }, [history]);
@@ -230,21 +341,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     [requests]
   );
 
-  /* Run con (mọi cấp) của các request: kết quả của chúng chỉ hiện trong ActivityBlock, không thành
-     tin nhắn riêng trong chat. */
-  const childRunIds = React.useMemo(() => {
-    const set = new Set<string>();
-    for (const request of requests) {
-      const root = request.run_id ? runs[request.run_id] : undefined;
-      if (root) for (const { run } of descendantRuns(root, runs)) set.add(run.run_id);
-    }
-    return set;
-  }, [requests, runs]);
-
-  const visibleHistory = React.useMemo(
-    () => history.filter((message) => !message.run_id || !childRunIds.has(message.run_id)),
-    [history, childRunIds]
-  );
+  /* Spec 037: kết quả cuối của run con nằm trong trao đổi giữa agent (API không trả ở hội thoại chính); câu agent con
+     hỏi người / xin duyệt và câu người trả lời vẫn ở đây, gắn `thread_id` của trao đổi. */
+  const visibleHistory = history;
+  const threadById = React.useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
 
   /* ActivityBlock đặt ngay sau tin nhắn giao việc của người dùng (cùng request_id); request chưa có
      tin nhắn người dùng trong history (vừa gửi) thì vẽ ở cuối luồng. */
@@ -263,16 +363,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const renderTimeline = (run: RunView) => (
     <RunTimeline key={`timeline-${run.run_id}`} rootRun={run} runs={runs} devUser={currentPersona.id} />
   );
-  const renderActivity = (run: RunView) => (
+  const renderActivity = (run: RunView) => {
+    const request = requests.find((item) => item.run_id === run.run_id);
+    const cancellable = !!onCancelWaiting && !!request && request.requester_id === currentPersona.id
+      && isWaitingRequest(request, runs);
+    return (
     <React.Fragment key={`activity-${run.run_id}`}>
       <ActivityBlock
         rootRun={run}
         runs={runs}
-        messageByRunId={messageByRunId}
         devUser={currentPersona.id}
         onOpenApproval={onOpenApproval}
         tasks={tasks}
         onOpenTask={onOpenTask}
+        threads={threads}
+        onOpenThread={onOpenThread}
       />
       {!timelineUnderAnswer(run) && renderTimeline(run)}
       {/* Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester. */}
@@ -288,8 +393,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         .map((item) => (
           <SandboxPanel key={`sandbox-${item.run_id}`} run={item} devUser={currentPersona.id} />
         ))}
+      {cancellable && (
+        <CancelWaitingControl disabled={sending || replyPending} onConfirm={() => onCancelWaiting!(request!)} />
+      )}
     </React.Fragment>
-  );
+    );
+  };
   const hasActiveRootRun = requests.some((request) =>
     request.run_id && runs[request.run_id] && !TERMINAL_RUN_STATUSES.includes(runs[request.run_id].status)
   );
@@ -303,9 +412,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (draftLength) feedEndRef.current?.scrollIntoView?.({ block: 'end' });
   }, [draftLength]);
 
-  const inputWait = Object.values(runs).find(
-    run => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
-  );
+  // Spec 030 B3: chỉ khi chính viewer là người được hỏi (requester của request đang chờ) thì khung soạn thành câu trả lời;
+  // còn lại tin gửi đi vẫn xếp hàng như tin mới. Chờ duyệt (approval) không bao giờ thành câu trả lời.
+  const inputWait = replyableWait(requests, runs, currentPersona.id);
+  /* Chỉ báo "đang viết": agent đang chạy (hoặc vừa nhận tin), chưa stream chữ và không chờ người. */
+  const agentTyping = answerDrafts.length === 0
+    && !Object.values(runs).some((run) => run.status === 'waiting_human')
+    && (hasActiveRootRun || (polling && outbox.length > 0));
 
   /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
   const latestRootRun = React.useMemo(() => {
@@ -345,7 +458,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         ? 'no-scrollbar max-h-full w-[300px] flex-none self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)]'
         : 'no-scrollbar absolute bottom-2 right-2 top-12 z-20 w-[min(300px,calc(100%-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg'}
     >
-      <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId} />
+      <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId}
+        threads={threads.filter((thread) => thread.root_run_id === latestRootRun.run_id)} viewer={currentPersona.id}
+        onOpenThread={onOpenThread} />
     </aside>
   ) : null;
 
@@ -418,56 +533,66 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         )}
 
         {!isEmpty && (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-7">
+          <div role="log" aria-label={t('conversation.log')} className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             {visibleHistory.map(message => {
               const isOwnMessage = message.author_ref === currentPersona.id;
               const messageText = message.text ?? t('conversation.attachment');
               const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
+              const queued = isOwnMessage && message.request_id
+                ? requests.find((item) => item.request_id === message.request_id && item.status === 'queued')
+                : undefined;
+              // Spec 037: câu hỏi/phiếu duyệt của agent con ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai.
+              const thread = message.thread_id ? threadById.get(message.thread_id) : undefined;
+              const askedLabel = !isOwnMessage && message.thread_id && (message.kind === 'question' || message.kind === 'approval')
+                ? t(message.kind === 'question' ? 'threads.askedBy' : 'threads.approvalBy', { name: refDisplay(message.author_ref).label })
+                : null;
+              const replyLabel = isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
+              const threadLink = thread && onOpenThread ? (
+                <button type="button" className="px-1 text-[11px] text-[var(--blue)] hover:underline"
+                  onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
+                  {t('threads.open')} →
+                </button>
+              ) : null;
 
               return (
                 <React.Fragment key={message.message_id}>
                 <article
-                  className={isOwnMessage ? 'flex justify-end' : 'flex items-start gap-3'}
+                  id={`message-${message.message_id}`}
+                  className={isOwnMessage ? 'flex justify-end' : 'flex justify-start'}
                   aria-label={t('conversation.messageFrom', { name: refDisplay(message.author_ref).label })}
                 >
                   {isOwnMessage ? (
-                    <div className="flex max-w-[76%] flex-col items-end">
-                      <div className="py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
-                        {messageText}
-                      </div>
+                    <div className="flex max-w-[75%] flex-col items-end gap-1">
+                      {replyLabel && (
+                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{replyLabel}</div>
+                      )}
+                      <div className={SENT_BUBBLE}>{messageText}</div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
                   ) : (
-                    <>
-                      <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
-                        AI
-                      </div>
-                      <div className="min-w-0 flex-1 pt-1">
-                        <div className="mb-1 text-xs font-semibold text-[var(--foreground)]" title={message.author_ref}>
-                          {refDisplay(message.author_ref).label}
+                    <div className="flex min-w-0 max-w-[75%] flex-col items-start gap-1">
+                      {isConclusion && (
+                        <div className="px-1 text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
+                          {t('conversation.conclusion')}
                         </div>
-                        {isConclusion ? (
-                          <div>
-                            <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
-                              {t('conversation.conclusion')}
-                            </div>
-                            <div className="mt-1 whitespace-pre-wrap break-words text-sm font-medium leading-7 text-[var(--foreground)]">
-                              {messageText}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]">
-                            {messageText}
-                          </div>
-                        )}
-                        <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
-                        <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
-                      </div>
-                    </>
+                      )}
+                      {askedLabel && (
+                        <div className="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--amber)]"
+                          data-testid="asked-by">
+                          <span>{askedLabel}</span>{threadLink}
+                        </div>
+                      )}
+                      <div className={RECEIVED_BUBBLE}><Markdown>{messageText}</Markdown></div>
+                      <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
+                      <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
+                    </div>
                   )}
                 </article>
+                {queued?.queue && (queued.queue.ahead_active || queued.queue.position > 1) && (
+                  <QueueStatusLine queue={queued.queue} onOpenApproval={onOpenApproval} />
+                )}
                 {activityRun && renderActivity(activityRun)}
                 {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
                   && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderTimeline(tiedRun)}
@@ -477,11 +602,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
             {outbox.map((message) => (
               <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>
-                <div className="flex max-w-[76%] flex-col items-end gap-1">
-                  <div className="py-1 text-left text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">
-                    {message.text}
-                  </div>
-                  <span className="px-2 text-[10px] text-[var(--muted-foreground)]">{t('conversation.sendingStatus')}</span>
+                <div className="flex max-w-[75%] flex-col items-end gap-1">
+                  <div className={`${SENT_BUBBLE} opacity-70`}>{message.text}</div>
+                  <span className="px-1 text-[11px] text-[var(--muted-foreground)]">{t('conversation.sendingStatus')}</span>
                   {message.error && (
                     <div className="mt-1 w-full text-left">
                       <ApiErrorBanner error={message.error} />
@@ -502,38 +625,31 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               return (
                 <article
                   key={`draft-${draft.runId}`}
-                  className="flex items-start gap-3"
+                  className="flex justify-start"
                   aria-label={t('conversation.streamingFrom', { name: refDisplay(author).label })}
                   aria-busy="true"
                 >
-                  <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
-                    AI
-                  </div>
-                  <div className="min-w-0 flex-1 pt-1">
-                    <div className="mb-1 text-xs font-semibold text-[var(--foreground)]" title={author}>
-                      {refDisplay(author).label}
-                    </div>
-                    <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[var(--foreground)]" data-testid="answer-draft">
-                      {draft.text}
-                      <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
-                    </div>
+                  {/* Phần tạm khi stream: chữ thô + con trỏ, giữ xuống dòng; tin nhắn thật thay vào sẽ render markdown. */}
+                  <div className={`${RECEIVED_BUBBLE} max-w-[75%] whitespace-pre-wrap`} data-testid="answer-draft">
+                    {draft.text}
+                    <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
                   </div>
                 </article>
               );
             })}
 
-            <RequestNotices requests={requests} />
-            {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
-            {polling && !hasActiveRootRun && (
-              <div className="flex items-start gap-3">
-                <div className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold">
-                  AI
-                </div>
-                <div className="pt-2 text-sm text-[var(--muted-foreground)]">
-                  {t('conversation.thinking')}
+            {agentTyping && (
+              <div role="status" aria-label={t('conversation.thinking')} className="flex justify-start" data-testid="typing-indicator">
+                <div className={`${BUBBLE_SHAPE} ${RECEIVED_FILL} flex items-center gap-1 px-4 py-3.5`}>
+                  {[0, 1, 2].map((dot) => (
+                    <span key={dot} aria-hidden="true" className="typing-dot h-1.5 w-1.5 rounded-full bg-[var(--muted-foreground)]" />
+                  ))}
                 </div>
               </div>
             )}
+
+            <RequestNotices requests={requests} />
+            {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
             {pollExhausted && (
               <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[11px] text-[var(--amber)]">
                 <span>{t('conversation.pollExhausted')}</span>
@@ -609,21 +725,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           value={inputValue}
           onChange={setInputValue}
           onSubmit={handleSubmit}
-          ariaLabel={t('conversation.placeholder')}
-          placeholder={t('conversation.composerPlaceholder')}
+          ariaLabel={inputWait ? t('conversation.replyToQuestion') : t('conversation.placeholder')}
+          placeholder={inputWait ? t('conversation.replyToQuestion') : t('conversation.composerPlaceholder')}
           leading={
             <div ref={composerMenuRef} className="relative flex-none">
-              {canAttach && (
-                <button
-                  type="button"
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                  aria-label={t('files.attachFiles')}
-                  title={t('files.attachFiles')}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <MorphIcon icon={Paperclip} size={15} />
-                </button>
-              )}
               <button
                 ref={composerMenuButtonRef}
                 type="button"

@@ -39,6 +39,8 @@ interface TasksViewProps {
   onSelectTask: (task: TaskView) => void;
   onOpenNewTask: () => void;
   selectedTaskId?: string | null;
+  /** Tab mở ban đầu; mặc định "Giao cho tôi". "Xem tất cả công việc" mở "Tất cả được xem". */
+  initialScope?: TaskScope;
 }
 
 /** Lọc phía FE trên danh sách API đã lọc quyền: API chưa có tham số lọc cho /tasks. */
@@ -93,10 +95,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
   onSelectTask,
   onOpenNewTask,
   selectedTaskId = null,
+  initialScope = 'mine',
 }) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const [scope, setScope] = useState<TaskScope>('mine');
+  const [scope, setScope] = useState<TaskScope>(initialScope);
   const [kind, setKind] = useState<KindFilter>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -202,8 +205,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-[var(--sidebar)]">
-                  <th className={`${th} pl-4`}>{t('tasks.columns.id')}</th>
-                  <th className={th}>{t('tasks.columns.objective')}</th>
+                  <th className={`${th} pl-4`}>{t('tasks.columns.objective')}</th>
                   <th className={th}>{t('tasks.columns.requester')}</th>
                   <th className={th}>{t('tasks.columns.assignee')}</th>
                   <th className={th}>{t('tasks.columns.kind')}</th>
@@ -222,9 +224,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       className={`border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors ${
                         selectedTaskId === task.task_id ? 'bg-[var(--secondary)]/60' : ''}`}
                     >
-                      <td className="py-2.5 pl-3 pr-3 font-mono text-[11px] text-[var(--muted-foreground)] whitespace-nowrap" title={task.task_id}>{shortTaskId(task.task_id)}</td>
-                      <td className="py-2.5 px-3 max-w-xs">
-                        <button type="button" className="font-semibold text-xs text-left text-[var(--foreground)] hover:text-[var(--blue)] line-clamp-1"
+                      <td className="py-2.5 pl-3 pr-3 max-w-xs">
+                        {/* Mã task (task_ + hex) không hiện cho người dùng; rê chuột vào mục tiêu để xem khi cần tra log. */}
+                        <button type="button" title={task.task_id} className="font-semibold text-xs text-left text-[var(--foreground)] hover:text-[var(--blue)] line-clamp-1"
                           onClick={(event) => { event.stopPropagation(); onSelectTask(task); }}>
                           {task.objective}
                         </button>

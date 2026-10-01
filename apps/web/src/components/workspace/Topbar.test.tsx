@@ -36,11 +36,19 @@ describe('Topbar notifications', () => {
     expect(label('task.cancelled')).toHaveTextContent('Việc đã bị hủy');
     expect(label('routine.alert')).toHaveTextContent('Routine có kết quả');
     expect(label('request.failed')).toHaveTextContent('Yêu cầu không hoàn tất');
-    expect(label('approval.requested')).toHaveTextContent('Chờ bạn duyệt');
+    expect(label('approval.requested')).toHaveTextContent('Yêu cầu phê duyệt');
     expect(label('something.new')).toHaveTextContent('Thông báo');
     expect(within(panel).getByText('5 chưa đọc')).toBeInTheDocument();
-    expect(within(panel).getByText('1 phê duyệt đang chờ')).toBeInTheDocument();
+    expect(within(panel).getByText('1 yêu cầu phê duyệt chưa đọc')).toBeInTheDocument();
     expect(notificationKindKey('request.failed')).toBe('notifications.kinds.request_failed');
+  });
+
+  it('không hiện id đích, số thứ tự và nút tải lại', () => {
+    renderTopbar();
+    const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    expect(within(panel).queryByText('target-task.assigned')).toBeNull();
+    expect(within(panel).queryByText('#1')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Tải lại' })).toBeNull();
   });
 
   it('bấm notification mở đích; đánh dấu đã đọc không mở đích', () => {

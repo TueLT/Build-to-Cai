@@ -1,258 +1,275 @@
-"""Template green_sm_fleet end-to-end trên PostgreSQL + HTTP + runner thật + MCP server fleet thật (bản seed đóng băng).
+"""Template green_sm_fleet end-to-end (Spec 028 acceptance 4) trên PostgreSQL + HTTP + runner thật + MCP server fleet-db
+thật + DB mock đội xe (slice nhỏ, đồng hồ đóng băng).
 
-Model scripted (không gọi OpenAI) chỉ để đi đúng đường của platform; không chứng minh chất lượng suy luận của agent:
+Model port OpenAI thật + backend Code Interpreter thật, nhưng client OpenAI là bản giả trong bộ nhớ
+(`tests.sandbox_support`): không gọi OpenAI. Kịch bản lượt model chỉ để đi đúng đường của platform; không chứng minh
+chất lượng suy luận của agent (cần quan sát với model thật):
 
-1. Luồng phân tích (hình dạng K1): quản lý hỏi A01 → A01 giao SONG SONG A02 + A03 trong một lượt → mỗi agent gọi đúng
-   tool của mình qua gate `tool.execute` → A01 nhận contract JSON trong kết quả con (nguyên tắc 3) → câu trả lời cite
-   nguồn MCP của cả hai tool. Kiểm cô lập: tool/corpus/delegate trong context của từng agent.
-2. A01 gọi tool của chính mình (`run_scenario`) chỉ với phương án; tool tự đọc dữ liệu, input chứa số liệu bị từ chối
-   trong payload (platform status vẫn ok).
-3. Luồng cảnh báo: routine đầu ca của A05 → evaluate_alert_rules → effect canh_bao_doi_xe chờ quản lý duyệt → duyệt →
-   task + notification tới role quan-ly-doi-xe.
+1. Luồng phân tích (hình dạng câu hỏi tỷ lệ sẵn sàng thấp ở một khu vực tại mốc đóng băng): quản lý hỏi A01 → A01 giao
+   SONG SONG A02 + A03 → mỗi agent export đúng miền của mình (`result: file`, model chỉ thấy tóm tắt + meta sim_now) →
+   chạy code trong sandbox → trả báo cáo có công thức, cite `sandbox:` → A01 tổng hợp (chạy code trên số con trả) và
+   trả lời cite nguồn sandbox của con. Kiểm cô lập tool/corpus theo agent, file trong container theo run.
+2. Luồng cảnh báo: routine đầu ca của A05 → export_kpi → sandbox đánh giá quy tắc → effect canh_bao_doi_xe chờ quản lý
+   duyệt → duyệt → task + notification tới role quan-ly-doi-xe.
 """
 
 import json
 import uuid
-from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from api.main import create_app
 from harness.coordination import runner
-from harness.runtime.types import (
-    DelegateOutcome, DelegationRequest, EffectPayload, FinalOutcome, HumanRequestOutcome, Observation, ProposalDraft,
-    Report, ToolCallOutcome,
-)
+from harness.runtime.openai_model import _Decision
+from harness.runtime.types import DelegationRequest
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import assignments, audit_events, runs, template_current
-from task_services.platform import PlatformServices
-from template.loader import load_template_dir
-from template.people import bind_people, load_people_file
-from template.repository import policy_repository
-from template.store import TemplateStore
-from tests.fleet_support import FLEET_TEMPLATE, REPO, fleet_session
+from persistence.schema import assignments, audit_events, run_files, runs
+from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, set_clock
+from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context
+from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
-CONFIG = REPO / "configs"
-PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
 ORG = "org-green-sm"
 MANAGER = "user-fleet-manager"
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
-VEHICLE_ARGS = {"scope": "KV02", "at": "2026-12-28T06:00"}
-CHARGING_ARGS = {"stations": "KV02", "window": "2026-12-28T05:00/2026-12-28T08:00"}
-PLAN = [{"option_id": "A", "actions": [{"vehicle_id": "V002", "action": "bao_duong", "ngay": "2026-12-28",
-                                        "xuong_id": "X01"}]}]
-SCENARIO_ARGS = {"scenario_id": "test", "plan_version": 1, "scope": "ALL", "time_window": "2026-12-28/2027-01-03",
-                 "options": json.dumps(PLAN)}
+FROZEN = "2026-09-29T06:10:00+07:00"  # sau mốc tình huống MVP 06:05 của bộ sinh v3 (Spec 035)
+KPI_TS = "2026-09-29T06:05:00+07:00"
+KV02_POINTS = ["D05", "D06", "D07", "D08"]  # khu vực thử (dữ liệu tổng hợp): 4 điểm của KV02 trong geo
+STATUS_ARGS = {"view": "vehicle_status_log", "time_from": "2026-09-28 06:10", "time_to": "2026-09-29 06:10",
+               "filters": json.dumps({"diem_id": KV02_POINTS})}
+CHARGING_ARGS = {"view": "phien_sac", "time_from": "2026-09-29 04:10", "time_to": "2026-09-29 06:10"}
+KPI_ARGS = {"view": "kpi_snapshot", "time_from": "2026-09-21 06:10", "time_to": "2026-09-29 06:10"}
+
+
+def decision(**overrides) -> _Decision:
+    body = dict.fromkeys(_Decision.model_fields)
+    body.update(outcome_kind="final", summary="xong")
+    return _Decision.model_validate({**body, **overrides})
+
+
+def report(statement: str, refs: list[str], claim_type: str = "observation") -> dict:
+    return {"observations": [{"statement": statement, "claim_type": claim_type, "source_refs": refs,
+                              "metric_id": None, "formula_ref": None}],
+            "hypotheses": [], "limitations": ["Phân tích thăm dò trong sandbox trên dữ liệu mock."],
+            "recommended_action": None, "source_refs": refs}
+
+
+def summaries(context: dict, tool_id: str) -> list[dict]:
+    """Tóm tắt file (JSON trong evidence) của các lần gọi `tool_id` mà context thấy."""
+    return [json.loads(item["excerpt"]) for result in context.get("tool_results", []) if result["tool_id"] == tool_id
+            for item in result["evidence"]]
+
+
+class Script:
+    """Lượt model theo agent + trạng thái context; ghi lại request của từng lượt."""
+
+    def __init__(self, client: FakeOpenAI) -> None:
+        self.client = client
+        self.requests: list[tuple[str, dict]] = []
+        tag = uuid.uuid4().hex[:8]
+        self.calls = {agent: f"ci_{agent}_{tag}" for agent in (A01, A02, A03, A05)}
+
+    def __call__(self, request):
+        context = request_context(request)
+        agent = context["agent_id"]
+        self.requests.append((agent, request))
+        container = container_of(request)
+        own = {result["tool_id"] for result in context.get("tool_results", [])}
+        if agent == A01:
+            if not context.get("child_results"):
+                return FakeResponse(output_parsed=decision(outcome_kind="delegate", summary=None, delegations=[
+                    DelegationRequest(delegation_key="xe", target_agent_id=A02, allowed_scope_ref="ignored",
+                                      objective=f"Tỷ lệ sẵn sàng khu vực thử tại {FROZEN}: tử số, mẫu số, phân rã "
+                                                "nguyên nhân tổng 100%, sim_now/data_as_of (test)"),
+                    DelegationRequest(delegation_key="sac", target_agent_id=A03, allowed_scope_ref="ignored",
+                                      objective=f"Trạm sạc khu vực thử, khung 2 giờ trước {FROZEN}: cổng lỗi, chờ TB/P90 "
+                                                "(test)")]))
+            child_refs = sorted({item["source_ref"]["source_id"] for child in context["child_results"].values()
+                                 for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
+                                 for item in result["evidence"]})
+            return FakeResponse(
+                output_parsed=decision(summary="FleetAssessment (test)", report=report(
+                    "Tỷ lệ sẵn sàng khu vực thử = xe sẵn sàng / (tổng − ngừng khai thác) theo A02; nguyên nhân chính "
+                    "theo phân rã của A02, hạ tầng sạc theo A03 (thăm dò, test)", child_refs + ["sandbox:turn-1"])),
+                output=[code_call(self.calls[A01], container, "sum([san_sang]) / sum([mau_so])", logs="0.6")])
+        if agent in (A02, A03):
+            tool, args = ("export_tinh_trang_xe", STATUS_ARGS) if agent == A02 else ("export_ha_tang_sac",
+                                                                                      CHARGING_ARGS)
+            if tool not in own:
+                return FakeResponse(output_parsed=decision(outcome_kind="tool_call", tool_id=tool,
+                                                           tool_args_json=json.dumps(args), summary=None))
+            meta = summaries(context, tool)[0]["meta"]
+            statement = (f"Tỷ lệ sẵn sàng = (SAN_SANG + DANG_CHAY + DANG_SAC) / (tổng xe − NGUNG_KHAI_THAC), tại "
+                         f"sim_now {meta['sim_now']}, data_as_of {meta['data_as_of']} (test)") if agent == A02 else (
+                f"Chờ = ts_bat_dau − ts_den, sim_now {meta['sim_now']} (test)")
+            return FakeResponse(output_parsed=decision(summary="Đã tính (test).", report=report(
+                statement, ["sandbox:turn-1"], claim_type="metric")),
+                output=[code_call(self.calls[agent], container, "df = pd.read_csv(glob.glob('/mnt/data/*.csv')[0])",
+                                  logs="ok")])
+        if agent == A05:
+            if "export_kpi" not in own:
+                return FakeResponse(output_parsed=decision(outcome_kind="tool_call", tool_id="export_kpi",
+                                                           tool_args_json=json.dumps(KPI_ARGS), summary=None))
+            meta = summaries(context, "export_kpi")[0]["meta"]
+            (effect,) = context["effects"]
+            refs = ["sandbox:turn-1"]
+            return FakeResponse(
+                output_parsed=decision(outcome_kind="human_request", wait_reason="approval", summary=None, proposal={
+                    "action": effect["effect_type"], "recipient_ref": effect["candidates"][0]["principal_id"],
+                    "payload": {
+                        "title": "Cảnh báo đầu ca (test)", "summary": "R01 điểm thử 55 < 60 (test)",
+                        "observations": [{"statement": "R01 điểm thử 55 < 60 (test)", "claim_type": "metric",
+                                          "source_refs": refs, "metric_id": None, "formula_ref": None}],
+                        "hypotheses": [], "limitations": [], "requested_followup": "", "source_refs": refs,
+                        "fields": [{"name": "kpi_snapshot_ts", "value": meta["data_as_of"]},
+                                   {"name": "muc_do", "value": "canh_bao"}, {"name": "rule_ids", "value": "R01"}]}}),
+                output=[code_call(self.calls[A05], container, "danh_gia(kpi)", logs="alerts: R01")])
+        raise AssertionError(f"agent không mong đợi: {agent}")
 
 
 @pytest.fixture(scope="module")
-def fleet(tmp_path_factory):
+def fleet(tmp_path_factory, fleet_test_db):
     directory = tmp_path_factory.mktemp("gsm-flow")
-    with fleet_session(directory, call_log=directory / "calls.jsonl") as server:
-        yield server, directory / "calls.jsonl"
-
-
-def seed(engine) -> None:
-    template = load_template_dir(FLEET_TEMPLATE)
-    with engine.connect() as conn:
-        seeded = conn.execute(select(template_current.c.version).where(
-            template_current.c.org_id == ORG)).scalar_one_or_none()
-    profiles = bind_people(load_people_file(PEOPLE), template)
-    TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=seeded is not None)
-
-
-def tool_sources(context) -> list[str]:
-    """Source MCP ok trong kết quả con và kết quả tool của chính run (để cite)."""
-    results = [r for child in context.child_results.values() for r in child.tool_results] + list(context.tool_results)
-    return sorted(e.source_ref.source_id for r in results if r.status == "ok" for e in r.evidence)
-
-
-def contracts_seen(context) -> dict[str, dict]:
-    """Contract JSON mà context thấy được qua kết quả tool (của chính run hoặc của run con)."""
-    results = [r for child in context.child_results.values() for r in child.tool_results] + list(context.tool_results)
-    return {r.tool_id: json.loads(r.evidence[0].excerpt) for r in results if r.status == "ok" and r.evidence}
-
-
-class FleetModel:
-    """Model scripted: chỉ quyết định theo agent + context để đi hết đường platform (dữ liệu tổng hợp)."""
-
-    contexts: list = []
-
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def decide(self, c):
-        type(self).contexts.append(c)
-        if c.agent_id == A01 and "mô phỏng" in c.objective:
-            if not c.tool_results:
-                return ToolCallOutcome(tool_id="run_scenario", args=SCENARIO_ARGS)
-            if len(c.tool_results) == 1:
-                bad = dict(SCENARIO_ARGS, options=json.dumps([{"option_id": "A", "actions": [
-                    PLAN[0]["actions"][0] | {"odo_km": 239700}]}]))
-                return ToolCallOutcome(tool_id="run_scenario", args=bad)
-            return FinalOutcome(summary="Đã mô phỏng (test)")
-        if c.agent_id == A01:
-            if not c.child_results:
-                return DelegateOutcome(assignments=[
-                    DelegationRequest(delegation_key="xe", target_agent_id=A02, allowed_scope_ref="ignored",
-                                      objective="get_vehicle_snapshot scope KV02 tại 2026-12-28T06:00 (test)"),
-                    DelegationRequest(delegation_key="sac", target_agent_id=A03, allowed_scope_ref="ignored",
-                                      objective="get_charging_snapshot trạm KV02, 05:00–08:00 ngày 28/12 (test)")])
-            sources = tool_sources(c)
-            vehicle = contracts_seen(c)["get_vehicle_snapshot"]
-            ratio = vehicle["readiness_ratio"]
-            return FinalOutcome(summary="FleetAssessment (test)", report=Report(observations=[Observation(
-                statement=f"Tỷ lệ sẵn sàng {ratio['numerator']}/{ratio['denominator']} (test)", claim_type="observation",
-                source_refs=sources)], source_refs=sources))
-        if c.agent_id in (A02, A03):
-            tool, args = ("get_vehicle_snapshot", VEHICLE_ARGS) if c.agent_id == A02 else \
-                ("get_charging_snapshot", CHARGING_ARGS)
-            if not c.tool_results:
-                return ToolCallOutcome(tool_id=tool, args=args)
-            return FinalOutcome(summary=f"Đã gọi {tool} (test)")
-        if c.agent_id == A05:
-            if not c.tool_results:
-                return ToolCallOutcome(tool_id="evaluate_alert_rules", args={"kpi_snapshot_ts": "latest"})
-            sources = tool_sources(c)
-            evaluation = contracts_seen(c)["evaluate_alert_rules"]
-            (effect,) = c.effects
-            listing = "; ".join(f"{a['rule_id']} {a['scope']} {a['kpi']}={a['value']}" for a in evaluation["alerts"])
-            return HumanRequestOutcome(wait_reason="approval", proposal=ProposalDraft(
-                action=effect.effect_type, recipient_ref=effect.candidates[0].principal_id, payload=EffectPayload(
-                    title="Cảnh báo đầu ca (test)", summary=listing or "không có cảnh báo",
-                    observations=[Observation(statement=listing, claim_type="observation", source_refs=sources)],
-                    source_refs=sources,
-                    fields={"kpi_snapshot_ts": evaluation["kpi_snapshot_ts"], "muc_do": "canh_bao",
-                            "rule_ids": ",".join(sorted({a["rule_id"] for a in evaluation["alerts"]}))})))
-        raise AssertionError(f"agent không mong đợi: {c.agent_id}")
+    with fleet_db_session(directory, urls=fleet_test_db["urls"], call_log=directory / "calls.jsonl") as server:
+        yield server, fleet_test_db, directory / "calls.jsonl"
 
 
 @pytest.fixture
-def stack(engine, database_url, monkeypatch, fleet):
-    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
-    monkeypatch.setenv("CAI_ENV", "test")
-    monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
-    seed(engine)
-    FleetModel.contexts = []
-    monkeypatch.setattr(runner, "OpenAIModelPort", FleetModel)
-    app = create_app()
-    app.state.services = PlatformServices(engine, policies=policy_repository(engine))
-    settings = runner.RunnerSettings(CONFIG, ORG, .1, 10, 1000, timedelta(hours=1), 100)
-    with postgres_checkpointer(database_url) as cp, TestClient(app) as client:
-        def headers(user=MANAGER):
-            return {"X-Dev-User": user, "Idempotency-Key": uuid.uuid4().hex}
-        yield client, headers, runner.build_worker(engine, cp, settings), fleet[1]
+def flow(api, engine, database_url, monkeypatch, fleet):  # noqa: F811
+    client_api, headers = api
+    _, built, call_log = fleet
+    set_clock(built["admin_url"], mode="frozen", at=FROZEN)
+    monkeypatch.setenv("CAI_SANDBOX_BACKEND", "openai_code_interpreter")
+    monkeypatch.setenv("CAI_SANDBOX_FILE_RETENTION_HOURS", "0")
+    seed_template(engine, FLEET_TEMPLATE.name, ORG)
+    fake = FakeOpenAI()
+    script = Script(fake)
+    fake.responses.handler = script
+    monkeypatch.setattr(runner, "OpenAI", lambda **kwargs: fake)
+    with postgres_checkpointer(database_url) as cp:
+        yield client_api, headers, worker_for(engine, cp, ORG), fake, script, call_log
 
 
-def test_manager_asks_a01_parallel_delegation_to_a02_a03_and_cited_answer(stack, engine):
-    client, headers, worker, call_log = stack
+# Tool Google đọc (Spec 032), khai một lần cho mọi agent; thư mục theo `connector_scopes` của agent (Spec 039).
+DRIVE = {"drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered"}
+
+
+def by_agent(script: Script) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for agent, request in script.requests:
+        grouped.setdefault(agent, []).append(request)
+    return grouped
+
+
+def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine):
+    client, headers, worker, fake, script, call_log = flow
     before = len(call_log.read_text(encoding="utf-8").splitlines()) if call_log.exists() else 0
-    conversation = client.post("/api/v1/conversations", json={"target_agent_id": A01}, headers=headers())
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": A01}, headers=headers(MANAGER))
     assert conversation.status_code == 201, conversation.text
     cid = conversation.json()["conversation_id"]
-    posted = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),
-                         json={"target_agent_id": A01, "text": "Vì sao tỷ lệ sẵn sàng đầu ca sáng ở KV02 thấp? (test)"})
+    posted = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(MANAGER), json={
+        "target_agent_id": A01, "text": "Vì sao tỷ lệ sẵn sàng đầu ca sáng nay ở Hà Đông thấp? (test)"})
     assert posted.status_code == 202, posted.text
     processed = worker.poll_once()
+    if processed.status == "waiting_children":
+        processed = worker.resume_completed_assignments()[0]
     assert processed.status == "succeeded", processed
+    root = processed.run_id
 
     with engine.connect() as conn:
-        children = conn.execute(select(assignments.c.target_agent_id, assignments.c.child_run_id).where(
-            assignments.c.parent_run_id == processed.run_id)).all()
-        child_runs = conn.execute(select(runs.c.agent_id, runs.c.status).where(
-            runs.c.parent_run_id == processed.run_id)).all()
+        children = dict(conn.execute(select(assignments.c.target_agent_id, assignments.c.child_run_id).where(
+            assignments.c.parent_run_id == root)).all())
+        statuses = dict(conn.execute(select(runs.c.agent_id, runs.c.status).where(runs.c.parent_run_id == root)).all())
         audit = conn.execute(select(audit_events.c.agent_id, audit_events.c.resource_id, audit_events.c.reason_code,
                                     audit_events.c.actor_id).where(
             audit_events.c.event == "tool_call", audit_events.c.org_id == ORG,
-            audit_events.c.run_id.in_([c.child_run_id for c in children]))).all()
-    # Một lượt delegate hai đích → hai assignment của cùng run cha, dispatch song song.
-    assert sorted(c.target_agent_id for c in children) == sorted([A02, A03])
-    assert sorted(child_runs) == sorted([(A02, "succeeded"), (A03, "succeeded")])
+            audit_events.c.run_id.in_(list(children.values())))).all()
+        files = conn.execute(select(run_files.c.run_id, run_files.c.tool_id, run_files.c.name, run_files.c.row_count,
+                                    run_files.c.columns, run_files.c.content).where(
+            run_files.c.root_run_id == root)).all()
+    assert set(children) == {A02, A03} and statuses == {A02: "succeeded", A03: "succeeded"}
     assert sorted((a.agent_id, a.resource_id, a.reason_code, a.actor_id) for a in audit) == sorted([
-        (A02, "get_vehicle_snapshot", "ok", MANAGER), (A03, "get_charging_snapshot", "ok", MANAGER)])
+        (A02, "export_tinh_trang_xe", "ok", MANAGER), (A03, "export_ha_tang_sac", "ok", MANAGER)])
 
-    by_agent = {}
-    for context in FleetModel.contexts:
-        by_agent.setdefault(context.agent_id, []).append(context)
-    # Cô lập: mỗi agent chỉ thấy tool của mình; A01 chỉ giao được cho A02–A04 và không nạp corpus quy tắc của họ.
-    assert [t.tool_id for t in by_agent[A01][0].tools] == ["run_scenario"]
-    assert sorted(d.agent_id for d in by_agent[A01][0].delegates) == sorted([A02, A03, A04])
-    assert {t.tool_id for t in by_agent[A02][0].tools} == {"get_vehicle_snapshot", "get_maintenance_snapshot",
-                                                           "validate_plan_vehicle"}
-    assert {t.tool_id for t in by_agent[A03][0].tools} == {"get_charging_snapshot", "validate_plan_charging"}
-    a01_corpora = {ref for k in by_agent[A01][0].knowledge_results for ref in k.corpus_refs}
-    assert a01_corpora == {"dinh-nghia-trang-thai-xe", "dinh-nghia-kpi", "tham-so-mo-phong"}
-    assert {ref for k in by_agent[A03][0].knowledge_results for ref in k.corpus_refs} == {
-        "dinh-nghia-trang-thai-xe", "dinh-nghia-kpi", "quy-dinh-tram-sac"}
-    assert all(not c.delegates for agent in (A02, A03) for c in by_agent[agent])
+    # File của run: CSV đầy đủ của export, mỗi agent file của mình; dữ liệu tới mốc đóng băng.
+    exported = {row.tool_id: row for row in files}
+    status_file = exported["export_tinh_trang_xe"]
+    assert status_file.run_id == children[A02] and status_file.columns[:3] == ["event_id", "vehicle_id", "ts"]
+    text = bytes(status_file.content).decode()
+    lines = [line.split(",") for line in text.splitlines()[1:]]
+    assert status_file.row_count > 0 and max(line[2] for line in lines) <= FROZEN
+    assert {line[5] for line in lines} <= set(KV02_POINTS)
+    assert exported["export_ha_tang_sac"].run_id == children[A03]
 
-    # A01 thấy contract JSON do tool của A02/A03 trả về qua kết quả giao việc (không tự đọc dữ liệu).
-    synth = by_agent[A01][-1]
-    seen = contracts_seen(synth)
-    assert seen["get_vehicle_snapshot"]["contract"] == "VehicleSnapshot"
-    assert seen["get_vehicle_snapshot"]["readiness_ratio"]["numerator"] == 3
-    assert seen["get_charging_snapshot"]["contract"] == "ChargingSnapshot"
-    assert all(len(r.evidence[0].excerpt) <= 8000 and not r.truncated
-               for child in synth.child_results.values() for r in child.tool_results)
+    grouped = by_agent(script)
+    # Cô lập: tool và corpus theo agent; A01 không có tool xuất dữ liệu.
+    tools = {agent: {tool["tool_id"] for tool in request_context(requests[0]).get("tools", [])}
+             for agent, requests in grouped.items()}
+    # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
+    # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
+    assert tools[A01] == DRIVE
+    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | DRIVE
+    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | DRIVE
+    # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1).
+    corpora = {tuple(item["corpus_refs"]): item for item in request_context(grouped[A02][0]).get("knowledge_results", [])}
+    assert set(corpora) == {("gsm-quy-dinh-chung",), ("gsm-doi-xe",), ("gsm-ky-thuat",)}
+    assert all(item["status"] == "error" and "chưa nạp (pending)" in item["limitations"][0] for item in corpora.values())
+    assert all(container_of(requests[-1]) for requests in grouped.values())  # mọi agent có sandbox
+    # Model của A02 chỉ thấy tóm tắt + meta (sim_now, data_as_of), không thấy nội dung CSV.
+    second = request_context(grouped[A02][1])
+    (summary,) = summaries(second, "export_tinh_trang_xe")
+    assert summary["meta"]["sim_now"] == FROZEN and summary["meta"]["clock_mode"] == "frozen"
+    assert summary["meta"]["view"] == "api_tinh_trang_xe.vehicle_status_log" and summary["meta"]["truncated"] is False
+    assert summary["meta"]["data_as_of"] <= FROZEN and summary["rows"] == status_file.row_count
+    assert "TX0" not in grouped[A02][1]["input"] + grouped[A02][1]["instructions"]
+    # Container của A02 chỉ có file của A02; A01 (tổng hợp) thấy file con đã trả về (Spec 024 §2).
+    a02_files = fake.container_file_names(container_of(grouped[A02][-1]))
+    assert a02_files == {status_file.name}
+    assert fake.container_file_names(container_of(grouped[A01][-1])) == {row.name for row in files}
 
-    history = client.get(f"/api/v1/conversations/{cid}/messages", headers=headers()).json()["items"]
-    final = [m for m in history if m["run_id"] == processed.run_id][-1]
-    cited = {ref["source_id"].split(":")[1] for ref in final["source_refs"] if ref["provider"] == "mcp"}
-    assert cited == {"get_vehicle_snapshot", "get_charging_snapshot"}
-    calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()[before:]]
-    assert sorted((c["tool"], c["status"]) for c in calls) == [("get_charging_snapshot", "OK"),
-                                                              ("get_vehicle_snapshot", "OK")]
-
-
-def test_a01_runs_scenario_with_plan_only(stack, engine):
-    client, headers, worker, _ = stack
-    conversation = client.post("/api/v1/conversations", json={"target_agent_id": A01}, headers=headers())
-    cid = conversation.json()["conversation_id"]
-    posted = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),
-                         json={"target_agent_id": A01, "text": "Chạy mô phỏng một phương án (test)"})
-    assert posted.status_code == 202, posted.text
-    processed = worker.poll_once()
-    assert processed.status == "succeeded", processed
-    last = [c for c in FleetModel.contexts if c.agent_id == A01][-1]
-    first, rejected = (json.loads(r.evidence[0].excerpt) for r in last.tool_results)
-    assert first["contract"] == "ScenarioComparison" and first["status"] == "OK"
-    assert first["options"][0]["option_id"] == "A" and first["baseline"]["tong_thieu_so_voi_can"] > 0
-    assert (rejected["status"], rejected["errors"][0]["code"]) == ("NEEDS_INPUT", "business_data_rejected")
-    assert [r.status for r in last.tool_results] == ["ok", "ok"]  # lỗi nghiệp vụ nằm trong payload
+    # Câu trả lời cite nguồn sandbox của con + lần chạy code của A01; có công thức.
+    history = client.get(f"/api/v1/conversations/{cid}/messages", headers=headers(MANAGER)).json()["items"]
+    final = [m for m in history if m["run_id"] == root][-1]
+    cited = {ref["source_id"] for ref in final["source_refs"] if ref["provider"] == "sandbox"}
+    assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}"}
     with engine.connect() as conn:
-        audit = conn.execute(select(audit_events.c.resource_id, audit_events.c.reason_code).where(
-            audit_events.c.event == "tool_call", audit_events.c.run_id == processed.run_id)).all()
-    assert sorted(audit) == [("run_scenario", "ok"), ("run_scenario", "ok")]
+        output = conn.execute(select(runs.c.output).where(runs.c.run_id == root)).scalar_one()
+    observation = output["report"]["observations"][0]
+    assert "tổng − ngừng khai thác" in observation["statement"]
+    assert f"sandbox:{script.calls[A01]}" in observation["source_refs"]
+    calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()[before:]]
+    assert sorted((c["tool"], c["status"], c["sim_now"]) for c in calls) == [
+        ("export_ha_tang_sac", "ok", FROZEN), ("export_tinh_trang_xe", "ok", FROZEN)]
 
 
-def test_shift_start_routine_a05_alert_effect_needs_manager_approval(stack):
-    client, headers, worker, _ = stack
+def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval(flow):
+    client, headers, worker, fake, script, _ = flow
     routine_id = f"routine_tpl_{ORG}__canh-bao-dau-ca-sang"
-    triggered = client.post(f"/api/v1/routines/{routine_id}/trigger", headers=headers())
+    triggered = client.post(f"/api/v1/routines/{routine_id}/trigger", headers=headers(MANAGER))
     assert triggered.status_code == 202, triggered.text
     processed = worker.poll_once()
     assert processed.status == "waiting_human", processed
-    run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers()).json()
+    run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
     assert (run["agent_ref"], run["wait_reason"]) == (A05, "approval")
-    proposal = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers()).json()
-    assert (proposal["action"], proposal["recipient_ref"], proposal["approver_ref"], proposal["candidates"]) == (
-        "canh_bao_doi_xe", MANAGER, MANAGER, [MANAGER])
+    proposal = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(MANAGER)).json()
+    assert (proposal["action"], proposal["recipient_ref"], proposal["approver_ref"]) == (
+        "canh_bao_doi_xe", MANAGER, MANAGER)
     fields = proposal["canonical_payload"]["fields"]
-    assert fields["kpi_snapshot_ts"] == "2026-12-28T22:00:00+07:00" and fields["rule_ids"] == "R04"
-    a05 = [c for c in FleetModel.contexts if c.agent_id == A05]
-    assert [t.tool_id for t in a05[0].tools] == ["evaluate_alert_rules"] and not a05[0].delegates
-    assert not a05[0].knowledge_results  # A05 không bind corpus: chỉ thấy kpi_snapshot qua tool
+    assert fields["kpi_snapshot_ts"] == KPI_TS and fields["rule_ids"] == "R01"
+    a05 = by_agent(script)[A05]
+    first = request_context(a05[0])
+    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"describe_kpi", "export_kpi"} | DRIVE
+    assert not first.get("delegates")
+    (summary,) = summaries(request_context(a05[1]), "export_kpi")
+    assert summary["meta"]["view"] == "api_noti_bot.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]
+    assert summary["rows"] == 8 * 15 * 8  # snapshot 06:05 từ 22/9 tới 29/9: (12 điểm + 3 khu vực) × 8 KPI
 
-    decided = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(), json={
+    decided = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(MANAGER), json={
         "proposal_revision": proposal["revision"], "expected_version": proposal["version"], "choice": "approve"})
     assert decided.status_code == 202, decided.text
     assert worker.resume_decided_runs()[0].status == "succeeded"
     effect = client.get(f"/api/v1/approvals/{run['proposal_id']}/effect", params={"revision": proposal["revision"]},
-                        headers=headers()).json()
+                        headers=headers(MANAGER)).json()
     assert effect["status"] == "succeeded" and effect["task_ref"] and effect["effect_type"] == "canh_bao_doi_xe"
-    inbox = client.get("/api/v1/notifications", headers=headers()).json()["items"]
+    inbox = client.get("/api/v1/notifications", headers=headers(MANAGER)).json()["items"]
     assert any(n["kind"] == "task.assigned" and n["target_ref"] == effect["task_ref"] for n in inbox)

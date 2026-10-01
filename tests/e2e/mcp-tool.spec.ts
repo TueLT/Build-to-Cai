@@ -31,11 +31,17 @@ test('agent gọi tool MCP qua gate → trích dẫn và xem kết quả tool', 
   const tool = template.tools.find((item: { tool_id: string }) => item.tool_id === 'ticket_lookup');
   expect(tool).toMatchObject({ connector: 'mcp', remote_tool: 'lookup_ticket', risk_tier: 'R', builtin: false });
 
-  // Tab Template (trang Thành viên) liệt kê tool và risk tier.
+  // Tab Template (trang Thành viên): tool gộp theo nhóm (thẻ "MCP", TemplateCatalog từ commit 71c10d8); mở thẻ thấy
+  // tool của Template kèm mô tả. Risk tier và tool phía server kiểm ở API bên trên (UI mới không hiện hai trường này).
   await page.getByRole('button', { name: 'Thành viên', exact: true }).click();
   await page.getByRole('tab', { name: 'Template' }).click();
   const tools = page.getByRole('region', { name: 'Tool', exact: true });
-  await expect(tools.getByText('ticket_lookup', { exact: true })).toBeVisible();
-  await expect(tools).toContainText('Mức rủi ro: R');
-  await expect(tools).toContainText('lookup_ticket');
+  const mcp = tools.getByRole('button', { name: /^MCP/ });
+  await expect(mcp).toContainText('ticket_lookup');
+  await mcp.click();
+  // Pop-up gộp theo connector: `ticket_lookup` khai `server_ref: env:…` (không thuộc mục danh mục) nằm ở "Connector khác".
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /Connector khác/ }).click();
+  await expect(dialog.getByText('ticket_lookup', { exact: true })).toBeVisible();
+  await expect(dialog).toContainText('Tra một ticket bàn dịch vụ theo mã');
 });

@@ -10,8 +10,9 @@ import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
-import { HumanTaskActions } from './HumanTaskActions';
-import { AssigneeKindBadge, shortTaskId } from './TasksView';
+import { HumanResult, HumanTaskActions } from './HumanTaskActions';
+import { Disclosure } from '../common/Disclosure';
+import { AssigneeKindBadge } from './TasksView';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
 
 interface InspectorProps {
@@ -41,11 +42,12 @@ interface InspectorProps {
   onSelectRegistryAgent?: (id: string) => void;
 }
 
-function Header({ title, tooltip, onClose }: { title: string; tooltip?: string; onClose: () => void }) {
+function Header({ title, tooltip, onClose, actions }: { title: string; tooltip?: string; onClose: () => void; actions?: React.ReactNode }) {
   const { t } = useTranslation();
   return (
     <div className="inspect-header flex items-center justify-between gap-2 border-b border-[var(--border)] mb-4">
       <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]" title={tooltip ?? title}>{title}</span>
+      {actions}
       <button type="button" onClick={onClose} className="icon-button flex-none" title={t('common.close')} aria-label={t('common.close')}>
         <MorphIcon icon={X} size={16} />
       </button>
@@ -58,67 +60,94 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
   onOpenConversation: (id: string) => void; onClose: () => void; onSelectMember: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const personLabel = 'mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
+  // Bố cục: header (mở hội thoại gốc, đóng) · tiêu đề + trạng thái · kết quả đã ghi · người giao/nhận (nhãn trên,
+  // tên dưới để tên dài đọc trọn trong 320px) · nội dung bàn giao · chi tiết kỹ thuật thu gọn (mã task, version) ·
+  // form gửi kết quả · thanh "Hủy việc…" dính đáy (HumanTaskActions trả fragment để thanh đó là con của khối dưới).
   return (
-    <aside className="inspector" aria-label={`Task ${task.task_id}`}>
-      <Header title={shortTaskId(task.task_id)} tooltip={task.task_id} onClose={onClose} />
-      <div className="space-y-4">
-        <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
+    // flex dọc + mt-auto ở thanh "Hủy việc…": nội dung ngắn thì thanh vẫn nằm sát đáy panel thay vì lơ lửng giữa.
+    <aside className="inspector flex flex-col" aria-label={`Task ${task.task_id}`}>
+      <Header
+        title={t('tasks.title')}
+        tooltip={task.task_id}
+        onClose={onClose}
+        actions={task.conversation_id && (
+          <button type="button" className="icon-button flex-none" title="Mở hội thoại gốc của task này" aria-label="Mở hội thoại gốc"
+            onClick={() => onOpenConversation(task.conversation_id!)}>
+            <MorphIcon icon={MessageSquare} size={16} />
+          </button>
+        )}
+      />
+      <div className="flex flex-1 flex-col gap-5">
+        <div className="space-y-2">
+          <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
+            <AssigneeKindBadge kind={task.assignee_kind} />
+          </div>
+        </div>
         {loading && <ApiLoading label="Đang đọc chi tiết task…" />}
         {error && <ApiErrorBanner error={error} onRetry={onReload} />}
 
-        <dl className="grid grid-cols-[88px,1fr] gap-x-3 gap-y-2.5 text-xs items-center">
-          <dt className="text-[var(--muted-foreground)]">{t('tasks.columns.status')}</dt>
-          <dd><span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span></dd>
+        {task.human_result && <HumanResult result={task.human_result} />}
 
-          <dt className="text-[var(--muted-foreground)]">{t('tasks.columns.requester')}</dt>
-          <dd className="min-w-0">
-            <button type="button" className="max-w-full hover:underline" onClick={() => onSelectMember(task.requester_ref)}>
+        <div className="space-y-3 text-xs">
+          <div>
+            <p className={personLabel}>{t('tasks.columns.requester')}</p>
+            <button type="button" className="max-w-full text-left hover:underline" onClick={() => onSelectMember(task.requester_ref)}>
               <RefName refId={task.requester_ref} />
             </button>
-          </dd>
-
-          <dt className="text-[var(--muted-foreground)]">{t('tasks.columns.assignee')}</dt>
-          <dd className="flex min-w-0 items-center gap-1.5">
-            <button type="button" className="min-w-0 max-w-full flex-1 hover:underline" onClick={() => onSelectMember(task.assignee_ref)}>
+          </div>
+          <div>
+            <p className={personLabel}>{t('tasks.columns.assignee')}</p>
+            <button type="button" className="max-w-full text-left hover:underline" onClick={() => onSelectMember(task.assignee_ref)}>
               <RefName refId={task.assignee_ref} />
             </button>
-            <AssigneeKindBadge kind={task.assignee_kind} />
-          </dd>
-
-          <dt className="text-[var(--muted-foreground)]">Hội thoại</dt>
-          <dd className="min-w-0 truncate">
-            {task.conversation_id ? (
-              <button
-                type="button"
-                className="mono inline-flex max-w-full items-center gap-1 truncate text-[var(--blue)] hover:underline"
-                onClick={() => onOpenConversation(task.conversation_id!)}
-                title="Mở hội thoại gốc của task này"
-              >
-                <MorphIcon icon={MessageSquare} size={12} className="flex-none" />
-                <span className="truncate">{task.conversation_id}</span>
-              </button>
-            ) : t('common.none')}
-          </dd>
-
-          <dt className="text-[var(--muted-foreground)]">Version</dt>
-          <dd className="mono">v{task.version}</dd>
-
-          {task.result_ref && (
-            <>
-              <dt className="text-[var(--muted-foreground)]">Kết quả</dt>
-              <dd className="mono break-all">{task.result_ref}</dd>
-            </>
-          )}
-        </dl>
-
-        <HumanTaskActions key={`${task.task_id}:${task.version}`} task={task} devUser={devUser} onChanged={onChanged} />
+          </div>
+        </div>
 
         {/* Nội dung bàn giao đã duyệt + bằng chứng nguồn (GET /tasks/{id}/detail); BE kiểm lại quyền mỗi lần đọc. */}
-        <div className="border-t border-[var(--border)] pt-3">
+        <div className="border-t border-[var(--border)] pt-4">
           <TaskEvidenceSection taskId={task.task_id} devUser={devUser} />
         </div>
+
+        <Disclosure label="Chi tiết kỹ thuật">
+          <dl className="grid grid-cols-[64px,1fr] items-start gap-x-3 gap-y-2 text-xs">
+            <dt className="text-[var(--muted-foreground)]">Mã task</dt>
+            <dd className="flex min-w-0 items-start gap-2">
+              <span className="mono min-w-0 break-all">{task.task_id}</span>
+              <CopyButton value={task.task_id} />
+            </dd>
+            <dt className="text-[var(--muted-foreground)]">Version</dt>
+            <dd className="mono">v{task.version}</dd>
+            {task.result_ref && (
+              <>
+                <dt className="text-[var(--muted-foreground)]">Kết quả</dt>
+                <dd className="mono break-all">{task.result_ref}</dd>
+              </>
+            )}
+          </dl>
+        </Disclosure>
+
+        <HumanTaskActions key={`${task.task_id}:${task.version}`} task={task} devUser={devUser} onChanged={onChanged} showResult={false} />
       </div>
     </aside>
+  );
+}
+
+/** Sao chép mã (task id…) để gửi người hỗ trợ tra log; clipboard bị chặn thì vẫn bôi đen chọn được ở cạnh. */
+function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {});
+  };
+  return (
+    <button type="button" onClick={copy} className="flex-none text-[11px] font-medium text-[var(--blue)] hover:underline">
+      {copied ? 'Đã sao chép' : 'Sao chép'}
+    </button>
   );
 }
 
@@ -131,7 +160,9 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const [tab, setTab] = useState<'profile' | 'work' | 'routines'>('profile');
-  const member = useApiResource((signal) => getMember(memberId, { devUser, signal }), [memberId, devUser]);
+  const member = useApiResource(
+    (signal) => getMember(memberId, { devUser, signal }), [memberId, devUser], undefined, `member:${devUser}:${memberId}`
+  );
   const view = member.data?.member_id === memberId ? member.data : null;
   const memberTasks = allTasks.filter((task) => task.assignee_ref === memberId);
   const display = refDisplay(memberId);
@@ -236,12 +267,11 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
         <div className="space-y-3">
           <h3 className="text-xs font-semibold text-[var(--muted-foreground)] uppercase tracking-wider">{t('inspector.tasksOf')}</h3>
           {memberTasks.length > 0 ? memberTasks.map((task) => (
-            <button key={task.task_id} type="button" onClick={() => onSelectTask(task)} className="inspect-task text-left">
-              <div className="flex items-center justify-between">
-                <span className="mono" title={task.task_id}>{shortTaskId(task.task_id)}</span>
-                <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
+            <button key={task.task_id} type="button" title={task.task_id} onClick={() => onSelectTask(task)} className="inspect-task text-left">
+              <div className="flex items-start justify-between gap-2">
+                <strong className="min-w-0 text-xs">{task.objective}</strong>
+                <span className={`status flex-none ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
               </div>
-              <strong className="text-xs">{task.objective}</strong>
             </button>
           )) : (
             <p className="text-xs text-[var(--muted-foreground)]">{t('inspector.noTasks')}</p>

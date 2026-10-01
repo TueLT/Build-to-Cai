@@ -52,7 +52,8 @@ class AdminRunView(ContractModel):
     created_at: UtcDatetime
     updated_at: UtcDatetime
     sequence: Sequence
-    # trace_id ổn định của run (= run_id); trace_url chỉ có khi cấu hình CAI_TRACE_URL_TEMPLATE.
+    # trace_id ổn định của run (UUID suy từ run_id, Spec 038; run gốc = trace id); trace_url chỉ có khi cấu hình
+    # CAI_TRACE_URL_TEMPLATE.
     trace_id: OpaqueId
     trace_url: str | None = None
 

@@ -6,9 +6,13 @@ import { MultiSelect } from '../common/MultiSelect';
 
 /** Phần dùng chung giữa form sửa agent (AgentsView) và form tạo agent (AgentCreateForm). */
 
-export const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]';
+// Cỡ chữ theo thang chung của app (styles.css: --text-sm 12px cho control, nhãn 12px/500, tiêu đề mục 14px/600),
+// không dùng text-sm/text-base mặc định của Tailwind (14px/16px) vốn to hơn các màn khác.
+export const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-xs font-normal text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]';
 export const sectionClass = 'space-y-4';
-export const sectionHeadingClass = 'text-base font-semibold';
+export const sectionHeadingClass = 'text-sm font-semibold';
+/** Nhãn + control của một trường form (label bọc input, hoặc div bọc Dropdown). */
+export const fieldClass = 'block space-y-1 text-xs font-medium';
 
 export interface ChipOption {
   id: string;
@@ -58,8 +62,8 @@ export function ChipPicker({ label, placeholder, empty, options, values, onChang
 
 /** Nhãn + dropdown chọn nhiều có chip, xếp như một ô trong form. */
 export function ChipField(props: React.ComponentProps<typeof ChipPicker>) {
-  return <fieldset className="min-w-0 space-y-1 text-sm">
-    <legend className="mb-1">{props.label}</legend>
+  return <fieldset className="min-w-0 space-y-1 text-xs">
+    <legend className="mb-1 font-medium">{props.label}</legend>
     <ChipPicker {...props} />
   </fieldset>;
 }

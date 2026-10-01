@@ -29,3 +29,11 @@ Thiết kế resume giữ cùng `thread_id` và tách side effect khỏi node ch
 ## Wiring đã bổ sung
 
 Runner dựng nested coordinators từ config. Coordinator con công bố report và approval/input đúng conversation; message gắn root request để context lượt sau đọc lại được. Root relay không tạo report trùng. FE tải cây child_refs, mở đúng proposal của child và tiếp tục theo dõi sau decision/reply. Tool fixture vẫn qua evaluator hiện hành; cấp quyền chạy target agent cũng được kiểm trước delegation.
+
+## Cập nhật Spec 037
+
+Mỗi assignment giao cho agent là một trao đổi giữa agent (chỉ xem với con người), lồng theo cây run. Kết quả cuối của run
+con chỉ hiện trong trao đổi; approval/input của run con vẫn ở hội thoại chính (approval vẫn thuộc run con, root vẫn
+`waiting_children`, không copy proposal ID lên root). Không đổi payload/history của child; message của trao đổi không
+vào history của agent gốc. Chi tiết:
+[Spec 037](../specs/037-agent-threads.md), [platform-core §33](platform-core.md#33-trao-đổi-giữa-agent-chỉ-xem-với-con-người-spec-037).

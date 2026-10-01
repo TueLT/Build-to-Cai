@@ -37,6 +37,31 @@ export function formatElapsed(ms: number): string {
   return hours ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${pad(minutes)}:${pad(total % 60)}`;
 }
 
+/** Số token gọn cho dòng thu gọn: 950, 12k, 1.2M. */
+export function formatTokens(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+  return String(value);
+}
+
+type RunPartial = NonNullable<RunView['partial']>;
+
+/** Nhãn kết quả một phần (Spec 036): lý do dừng sớm (ngân sách bước/token/thời gian, lặp lỗi tool, output sai). */
+export function partialLabel(partial: RunPartial, t: TFunction): string {
+  const key = partial.reason === 'budget_exhausted' && partial.budget ? partial.budget : partial.reason;
+  const label = t(`timeline.partial.${key}`);
+  return partial.finished_by === 'platform' ? `${label} ${t('timeline.partialPlatform')}` : label;
+}
+
+function PartialBadge({ partial, testId }: { partial: RunPartial; testId: string }) {
+  const { t } = useTranslation();
+  return (
+    <span data-testid={testId} className="inline-flex max-w-full items-center rounded-full border border-[var(--amber)] px-2 py-0.5 text-[11px] text-[var(--amber)]">
+      {partialLabel(partial, t)}
+    </span>
+  );
+}
+
 function formatSeconds(ms: number, language: string): string {
   return (ms / 1000).toLocaleString(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
@@ -100,8 +125,9 @@ function SandboxCallDetail({ item, devUser }: { item: RunActivityItem; devUser: 
   );
 }
 
-function StepRow({ node, drafts, devUser, name }: {
+function StepRow({ node, drafts, devUser, name, runs }: {
   node: TimelineNode; drafts: ReasoningDrafts; devUser: string; name: (ref: string) => string;
+  runs: Record<string, RunView>;
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -173,6 +199,7 @@ function StepRow({ node, drafts, devUser, name }: {
   }
 
   // delegation
+  const childPartial = item.child_run_id ? runs[item.child_run_id]?.partial : null;
   return (
     <li data-testid="timeline-delegation" className="py-0.5 text-xs">
       <div className="flex min-w-0 items-baseline gap-1.5">
@@ -184,11 +211,12 @@ function StepRow({ node, drafts, devUser, name }: {
             {item.objective_preview}
           </span>
         )}
+        {childPartial && <PartialBadge partial={childPartial} testId="timeline-child-partial" />}
       </div>
       {node.children.length > 0 && (
         <ul aria-label={name(item.target_agent_ref ?? '')} className="ml-1.5 mt-0.5 border-l border-[var(--border)] pl-3">
           {node.children.map((child) => (
-            <StepRow key={child.item.step_id} node={child} drafts={drafts} devUser={devUser} name={name} />
+            <StepRow key={child.item.step_id} node={child} drafts={drafts} devUser={devUser} name={name} runs={runs} />
           ))}
         </ul>
       )}
@@ -198,7 +226,8 @@ function StepRow({ node, drafts, devUser, name }: {
 
 /**
  * Dòng hoạt động của một yêu cầu (Spec 025): khi run đang chạy là một dòng thu gọn ("A01 · đang giao việc cho A02,
- * A03 · 00:23 · 6/48 bước"), bấm để mở cây đầy đủ; run xong thì thu lại thành "Xem các bước". Mỗi bước model hiện
+ * A03 · 00:23 · 6/48 bước · 120k/1.2M token", Spec 036), bấm để mở cây đầy đủ; run kết thúc với kết quả một phần (Spec
+ * 036) có nhãn lý do dừng sớm dưới dòng thu gọn và cạnh việc giao cho run con dừng sớm; run xong thì thu lại thành "Xem các bước". Mỗi bước model hiện
  * "Đang suy nghĩ…"/"Đã suy nghĩ x giây", bấm mở tóm tắt suy nghĩ (đang stream hoặc bản đã lưu). Không có bước nào
  * (run chưa chạy, không đọc được) thì không vẽ gì.
  */
@@ -229,11 +258,16 @@ export function RunTimeline({ rootRun, runs, devUser }: { rootRun: RunView; runs
   const lastStep = [...items].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);
   const budget = lastStep?.tree_budget
     ? t('timeline.budget', { used: lastStep.tree_steps_used, total: lastStep.tree_budget }) : null;
+  // Spec 036: token của cả cây (lúc bắt đầu bước gần nhất) / trần token của cây.
+  const tokens = lastStep?.tree_token_budget && lastStep.tree_tokens_used != null
+    ? t('timeline.tokens', { used: formatTokens(lastStep.tree_tokens_used), total: formatTokens(lastStep.tree_token_budget) })
+    : null;
   const action = currentAction(items, runs, name, t);
   const stepCount = items.filter((item) => item.kind === 'model_step').length;
   const summary = terminal
-    ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), t('timeline.stepCount', { count: stepCount }), elapsed]
-    : [name(action.agentRef ?? rootRun.agent_ref), action.text, elapsed, budget];
+    ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), t('timeline.stepCount', { count: stepCount }), elapsed,
+      budget, tokens]
+    : [name(action.agentRef ?? rootRun.agent_ref), action.text, elapsed, budget, tokens];
 
   return (
     <section aria-label={t('timeline.region', { name: name(rootRun.agent_ref) })} className="text-[13px]">
@@ -244,10 +278,13 @@ export function RunTimeline({ rootRun, runs, devUser }: { rootRun: RunView; runs
         <span className="min-w-0 truncate">{summary.filter(Boolean).join(' · ')}</span>
         <MorphIcon icon={ChevronDown} size={13} className={`flex-none opacity-60 transition-transform ${expanded ? '' : '-rotate-90'}`} />
       </button>
+      {rootRun.status === 'succeeded' && rootRun.partial && (
+        <div className="mt-0.5"><PartialBadge partial={rootRun.partial} testId="timeline-partial" /></div>
+      )}
       {expanded && (
         <ul aria-label={t('timeline.tree')} className="ml-[5px] mt-1 border-l border-[var(--border)] pl-3">
           {tree.map((node) => (
-            <StepRow key={node.item.step_id} node={node} drafts={drafts} devUser={devUser} name={name} />
+            <StepRow key={node.item.step_id} node={node} drafts={drafts} devUser={devUser} name={name} runs={runs} />
           ))}
         </ul>
       )}

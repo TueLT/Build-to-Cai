@@ -173,6 +173,41 @@ describe('RunTimeline', () => {
     expect(screen.getByTestId('timeline-tool')).toBeInTheDocument();
   });
 
+  it('dòng thu gọn có token của cả cây cạnh số bước (Spec 036)', async () => {
+    const view = runningView();
+    view.items = view.items.map((entry) => entry.kind === 'model_step'
+      ? { ...entry, tree_tokens_used: 123_400, tree_token_budget: 1_200_000 } : entry);
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
+    renderTimeline(RUNS[ROOT], RUNS);
+    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent(/ · 6\/48 bước · 123k\/1\.2M token$/);
+  });
+
+  it('kết quả một phần: nhãn lý do dưới dòng thu gọn và cạnh việc giao cho run con dừng sớm (Spec 036)', async () => {
+    const view = runningView();
+    view.items = view.items.map((entry) => entry.status === 'running'
+      ? { ...entry, status: 'ok', outcome_kind: 'final', finished_at: at(62), duration_ms: 3000 } : entry);
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
+    const done = {
+      [ROOT]: run({ run_id: ROOT, status: 'succeeded', child_refs: [CHILD],
+        partial: { reason: 'budget_exhausted', budget: 'tree_tokens', finished_by: 'model' } }),
+      [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'succeeded',
+        partial: { reason: 'budget_exhausted', budget: 'tree_steps', finished_by: 'platform' } }),
+    };
+    renderTimeline(done[ROOT], done);
+    expect(await screen.findByTestId('timeline-partial'))
+      .toHaveTextContent('Dừng sớm do hết ngân sách token — kết quả một phần');
+    fireEvent.click(screen.getByTestId('timeline-summary'));
+    expect(screen.getByTestId('timeline-child-partial'))
+      .toHaveTextContent('Dừng sớm do hết ngân sách bước — kết quả một phần (platform tổng hợp)');
+  });
+
+  it('kết quả đầy đủ hoặc run chưa xong: không có nhãn một phần', async () => {
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(runningView()) : undefined);
+    renderTimeline(RUNS[ROOT], RUNS);
+    await screen.findByTestId('timeline-summary');
+    expect(screen.queryByTestId('timeline-partial')).not.toBeInTheDocument();
+  });
+
   it('tool có quality_flag xấu hiện ⚠ và cờ; lỗi hiện ✗; sandbox bấm mở code', async () => {
     const view = runningView();
     view.items = [

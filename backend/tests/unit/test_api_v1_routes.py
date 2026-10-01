@@ -7,6 +7,10 @@ READ_ROUTES = [
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
+    # Trao đổi giữa agent (Spec 037): chỉ đọc; POST luôn 409 `agent_thread_read_only` sau kiểm quyền đọc.
+    ("get", "/api/v1/conversations/{conversation_id}/threads"),
+    ("get", "/api/v1/conversations/{conversation_id}/threads/{thread_id}"),
+    ("post", "/api/v1/conversations/{conversation_id}/threads/{thread_id}/messages"),
     ("get", "/api/v1/tasks"),
     ("get", "/api/v1/tasks/{task_id}"),
     ("get", "/api/v1/tasks/{task_id}/detail"),
@@ -44,6 +48,13 @@ READ_ROUTES = [
     ("post", "/api/v1/connectors/{connector_id}/account-link"),
     ("post", "/api/v1/connectors/{connector_id}/enable"),
     ("post", "/api/v1/connectors/{connector_id}/disable"),
+    # Thiết lập model của org (Spec 033).
+    ("get", "/api/v1/settings/model"),
+    ("get", "/api/v1/settings/model/revisions"),
+    ("put", "/api/v1/settings/model"),
+    # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
+    ("get", "/api/v1/corpora"),
+    ("post", "/api/v1/corpora/{corpus_id}/refresh"),
     # Telegram gateway (Spec 027).
     ("get", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
@@ -62,6 +73,12 @@ MUTATIONS = [
         "post",
         "/api/v1/requests/{request_id}/cancel",
         "/api/v1/requests/r1/cancel",
+        {"expected_version": 1},
+    ),
+    (
+        "post",
+        "/api/v1/requests/{request_id}/cancel-waiting",
+        "/api/v1/requests/r1/cancel-waiting",
         {"expected_version": 1},
     ),
     (
@@ -158,6 +175,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
+    ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/runs/{run_id}/debate"),
     ("get", "/api/v1/runs/{run_id}/sandbox-executions"),

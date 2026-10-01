@@ -10,6 +10,10 @@ Credential (`auth_ref`) chỉ dùng cho header HTTP của phiên discover, khôn
 
 Tool ghi (tier W/X, Spec 022 §1): binding phải trỏ `directory:<id>` của mục danh mục `allow_write: true`; không thì
 lỗi ở `tools[i].params.risk_tier` (trần của deployment, Template không vượt được) và không discover.
+
+Phạm vi tài nguyên (Spec 039, `scope_issues`): agent khai `connector_scopes` cho connector mà nó dùng thì mục danh mục
+phải khai `resource_scope`; binding khai `allowed_folders` trỏ mục có `resource_scope` thì header của mục phải là header
+thư mục (`X-Cai-Allowed-Folders`). Kiểm cùng lúc với discover vì cần danh mục của deployment.
 """
 
 from typing import Any
@@ -18,13 +22,13 @@ from pydantic import ValidationError
 
 from domain.canonical import content_digest
 from integrations.mcp_client import (
-    McpCallError, McpSettings, check_egress, check_write_allowed, connector_settings, list_tools, resolve_server,
+    ALLOWED_FOLDERS_HEADER, McpCallError, McpSettings, check_egress, check_write_allowed, connector_settings, list_tools, resolve_server,
     tool_annotations,
 )
 from template.connectors import McpParams
 from template.errors import Issue, field_path
 from template.model import BUILTIN_TOOLS, Template, ToolManifest
-from template.validate import TOOLS_FILE
+from template.validate import TOOLS_FILE, agent_connectors, agent_file, binding_connector
 
 
 def discover_manifest(tool_id: str, params: McpParams, *, environment: str | None = None,
@@ -70,3 +74,36 @@ def discover_tool_manifests(template: Template, *, environment: str | None = Non
         except McpCallError as error:
             issues.append(Issue(TOOLS_FILE, field_path(("tools", index, "params", error.field)), error.message))
     return template.model_copy(update={"tool_manifests": tuple(manifests)}), issues
+
+
+def scope_issues(template: Template) -> list[Issue]:
+    """Phạm vi tài nguyên khớp danh mục connector của deployment (Spec 039); danh mục sai → lỗi ở trường liên quan."""
+    from integrations.mcp_directory import DirectoryError, load_directory
+
+    connectors = {connector for agent in template.agents for connector in agent.connector_scopes}
+    connectors |= {binding_connector(b) for b in template.tools if b.params.get("allowed_folders")} - {None}
+    if not connectors:
+        return []
+    try:
+        directory = load_directory()
+    except DirectoryError as error:
+        return [Issue(TOOLS_FILE, "tools", str(error))]
+    issues: list[Issue] = []
+    for agent in template.agents:
+        used = agent_connectors(template, agent)
+        for connector in agent.connector_scopes:
+            entry = directory.get(connector)
+            if connector in used and (entry is None or entry.resource_scope is None):
+                issues.append(Issue(agent_file(agent.member_id), f"connector_scopes.{connector}",
+                                    f"connector '{connector}' không khai resource_scope trong danh mục connector của "
+                                    "deployment: không giới hạn phạm vi được"))
+    for index, binding in enumerate(template.tools):
+        connector = binding_connector(binding)
+        entry = directory.get(connector) if connector else None
+        declaration = entry.resource_scope if entry is not None else None
+        if binding.params.get("allowed_folders") and declaration is not None \
+                and declaration.header != ALLOWED_FOLDERS_HEADER:
+            issues.append(Issue(TOOLS_FILE, field_path(("tools", index, "params", "allowed_folders")),
+                                f"connector '{connector}' giới hạn phạm vi {entry.resource_scope.kind}, không phải thư "
+                                "mục: khai phạm vi ở connector_scopes của agent"))
+    return issues

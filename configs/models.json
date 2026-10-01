@@ -13,17 +13,17 @@
     "model-gsm-orchestrator": {
       "provider": "openai",
       "model": "gpt-5.6-terra",
-      "note": "Template green_sm_fleet: A01 QUAN_LY_DOI_XE (điều phối, lập/mô phỏng phương án). Project Lead chọn (D16)."
+      "note": "Template green_sm_fleet: A01 QUAN_LY_DOI_XE (điều phối, tổng hợp, so sánh phương án). Project Lead chọn (D16)."
     },
     "model-gsm-specialist": {
       "provider": "openai",
       "model": "gpt-5.6-luna",
-      "note": "Template green_sm_fleet: A02–A04 (agent chuyên môn gọi tool fleet). Project Lead chọn."
+      "note": "Template green_sm_fleet: A02–A04 (agent chuyên môn: export dữ liệu miền + sandbox). Project Lead chọn."
     },
     "model-gsm-notify": {
       "provider": "openai",
       "model": "gpt-5.6-luna",
-      "note": "Template green_sm_fleet: A05 NOTI_BOT (soạn cảnh báo từ evaluate_alert_rules). Project Lead chọn."
+      "note": "Template green_sm_fleet: A05 NOTI_BOT (đánh giá quy tắc cảnh báo trong sandbox, soạn cảnh báo). Project Lead chọn."
     }
   },
   "embeddings": {

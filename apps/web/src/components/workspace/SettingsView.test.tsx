@@ -1,0 +1,196 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { ModelSettingsPanel, SettingsView } from './SettingsView';
+import { Sidebar } from './Sidebar';
+import { DEV_PERSONAS } from '../../api/identities';
+import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+
+/** Dữ liệu tổng hợp theo contract `/api/v1/settings/model` (Spec 033); không phải dữ liệu thật. */
+const MANAGER = 'user-sample-manager';
+const T0 = '2026-09-30T08:00:00Z';
+
+const CLEARED = { max_output_tokens: null, model_ref: null, max_model_steps: null, tree_max_model_steps: null, reasoning_summary: null,
+  max_tokens: null, tree_max_tokens: null, tree_max_seconds: null };
+
+const VIEW = {
+  ...CLEARED,
+  effective_max_output_tokens: 4000, max_output_tokens_ceiling: 4000,
+  effective_max_model_steps: 16, max_model_steps_ceiling: 16,
+  effective_tree_max_model_steps: 48, tree_max_model_steps_ceiling: 48,
+  effective_max_tokens: 400000, max_tokens_ceiling: 400000,
+  effective_tree_max_tokens: 1200000, tree_max_tokens_ceiling: 1200000,
+  effective_tree_max_seconds: 900, tree_max_seconds_ceiling: 900,
+  effective_reasoning_summary: 'auto', default_reasoning_summary: 'auto', reasoning_summary_available: true,
+  model_catalog: ['model-coordinator', 'model-specialist'],
+  model_labels: { 'model-coordinator': 'gpt-5.6-luna', 'model-specialist': 'gpt-5.6-luna' },
+  version: 2, updated_by: MANAGER, updated_at: T0,
+};
+
+const HISTORY = {
+  items: [
+    { ...CLEARED, version: 2, updated_by: MANAGER, updated_at: T0 },
+    { ...CLEARED, max_output_tokens: 1200, model_ref: 'model-specialist', max_model_steps: 8, reasoning_summary: 'detailed',
+      tree_max_seconds: 600, version: 1, updated_by: MANAGER, updated_at: T0 },
+  ],
+  next_cursor: null,
+};
+
+function settingsHandler(view: typeof VIEW, onPut?: (body: Record<string, unknown>) => Response) {
+  return (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/v1/settings/model/revisions')) return jsonResponse(HISTORY);
+    if (!url.endsWith('/api/v1/settings/model')) return undefined;
+    if (init?.method === 'PUT' && onPut) return onPut(JSON.parse(String(init.body)));
+    return jsonResponse(view);
+  };
+}
+
+describe('SettingsView (Spec 033)', () => {
+  it('lưu token, model, budget và tóm tắt suy nghĩ kèm expected_version', async () => {
+    let current = VIEW;
+    const stub = stubFetch(settingsHandler(VIEW, (body) => {
+      const { expected_version: _ignored, ...values } = body;
+      current = { ...current, ...values, version: 3 } as typeof VIEW;
+      return jsonResponse(current);
+    }));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    const tokens = await screen.findByRole('spinbutton', { name: /token đầu ra/ });
+    const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(tokens, { target: { value: '5000' } });
+    expect(screen.getByText('Nhập số nguyên từ 1 đến 4000.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    fireEvent.change(tokens, { target: { value: '1500' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /của một run/ }), { target: { value: '8' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '6' } });
+    expect(screen.getByText('Ngân sách cả cây không được nhỏ hơn ngân sách một run.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '24' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Model áp dụng cho các agent' }));
+    fireEvent.click(screen.getByRole('option', { name: /model-specialist/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chế độ tóm tắt suy nghĩ' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Tắt' }));
+    fireEvent.click(save);
+
+    expect(await screen.findByText('Đã lưu (phiên bản 3).')).toBeInTheDocument();
+    const put = stub.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toEqual({ expected_version: 2, max_output_tokens: 1500, model_ref: 'model-specialist',
+      max_model_steps: 8, tree_max_model_steps: 24, reasoning_summary: 'off', max_tokens: null, tree_max_tokens: null,
+      tree_max_seconds: null });
+    expect(put?.headers['Idempotency-Key']).toBeTruthy();
+    // Sau khi lưu tải lại cả thiết lập lẫn lịch sử.
+    await waitFor(() => expect(stub.callsTo('/settings/model/revisions')).toHaveLength(2));
+  });
+
+  it('lịch sử: "Dùng lại" điền giá trị bản cũ vào form, bấm Lưu mới áp dụng', async () => {
+    const stub = stubFetch(settingsHandler(VIEW, () => jsonResponse({ ...VIEW, version: 3 })));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    const history = await screen.findByRole('region', { name: 'Lịch sử thay đổi' });
+    const items = await within(history).findAllByRole('listitem');
+    expect(within(items[0]).getByText('Đang dùng')).toBeInTheDocument();
+    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt\/run: 8 · Lượt\/cây: mặc định · Token\/run: mặc định · Token\/cây: mặc định · Giây\/cây: 600 · Tóm tắt: Chi tiết/))
+      .toBeInTheDocument();
+
+    fireEvent.click(within(history).getByRole('button', { name: 'Dùng lại phiên bản 1' }));
+    expect(screen.getByText(/Đã điền giá trị của phiên bản 1/)).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: /token đầu ra/ })).toHaveValue(1200);
+    expect(stub.calls.some((call) => call.method === 'PUT')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
+    await screen.findByText('Đã lưu (phiên bản 3).');
+    expect(stub.calls.find((call) => call.method === 'PUT')?.body).toEqual({
+      expected_version: 2, max_output_tokens: 1200, model_ref: 'model-specialist', max_model_steps: 8,
+      tree_max_model_steps: null, reasoning_summary: 'detailed', max_tokens: null, tree_max_tokens: null,
+      tree_max_seconds: 600 });
+  });
+
+  it('budget token và thời gian chạy (Spec 036): trần env, token cây không nhỏ hơn token một run', async () => {
+    const stub = stubFetch(settingsHandler(VIEW, (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi run (vào + ra)' });
+    const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi cây run (vào + ra)' });
+    const seconds = screen.getByRole('spinbutton', { name: /Thời gian chạy tối đa của cây run/ });
+    const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
+    expect(runTokens).toHaveAttribute('placeholder', '400000');
+
+    fireEvent.change(seconds, { target: { value: '1000' } });
+    expect(screen.getByText('Nhập số nguyên từ 1 đến 900.')).toBeInTheDocument();
+    fireEvent.change(seconds, { target: { value: '300' } });
+    fireEvent.change(runTokens, { target: { value: '200000' } });
+    fireEvent.change(treeTokens, { target: { value: '100000' } });
+    expect(screen.getByText('Token của cả cây không được nhỏ hơn token của một run.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.change(treeTokens, { target: { value: '600000' } });
+    fireEvent.click(save);
+
+    await screen.findByText('Đã lưu (phiên bản 3).');
+    expect(stub.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+      max_tokens: 200000, tree_max_tokens: 600000, tree_max_seconds: 300 });
+  });
+
+  it('deployment tắt tóm tắt suy nghĩ: chỉ chọn được "Tắt"', async () => {
+    stubFetch(settingsHandler({ ...VIEW, default_reasoning_summary: 'off', effective_reasoning_summary: 'off',
+      reasoning_summary_available: false }));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Chế độ tóm tắt suy nghĩ' }));
+    expect(screen.getByRole('option', { name: 'Chi tiết' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: 'Tắt' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('tranh chấp version (409) tải lại và báo', async () => {
+    const stub = stubFetch(settingsHandler(VIEW, () => errorResponse(409, 'conflict', 'Thiết lập đã được sửa.')));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    fireEvent.change(await screen.findByRole('spinbutton', { name: /token đầu ra/ }), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
+
+    expect(await screen.findByText(/vừa được người khác sửa/)).toBeInTheDocument();
+    await waitFor(() => expect(stub.callsTo('/settings/model').filter((call) => call.method === 'GET'
+      && !call.url.includes('revisions'))).toHaveLength(2));
+  });
+
+  it('menu con: Model và Kết nối theo quyền; chỉ có quyền Kết nối thì vào thẳng mục Kết nối', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse({ template_version: 1, items: [] }) : settingsHandler(VIEW)(url, init));
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} canEditModel canManageConnections />} /></Routes>
+      </MemoryRouter>);
+    const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối']);
+    expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
+    expect(await screen.findByRole('heading', { name: 'Kết nối' })).toBeInTheDocument();
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} canEditModel={false} canManageConnections />} /></Routes>
+      </MemoryRouter>);
+    expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
+      .toEqual(['Kết nối']);
+    expect(await screen.findByRole('heading', { name: 'Kết nối' })).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  });
+
+  it('Sidebar chỉ có "Cài đặt" khi showSettings', () => {
+    const props = {
+      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[MANAGER], onSelectPersona: vi.fn(),
+      onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
+      conversationsError: null, onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(),
+      isMobileOpen: false, onCloseMobile: vi.fn(),
+    };
+    const { rerender } = render(<MemoryRouter><Sidebar {...props} /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Cài đặt' })).not.toBeInTheDocument();
+    rerender(<MemoryRouter><Sidebar {...props} showSettings /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
+    expect(props.onSelectPage).toHaveBeenCalledWith('settings');
+  });
+});

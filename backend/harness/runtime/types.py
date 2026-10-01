@@ -99,7 +99,9 @@ class ToolCallError(_Model):
     """Lỗi có cấu trúc của một lần gọi tool connector (Spec 012 §4.7); không chứa secret hay nội dung server."""
 
     code: Literal["invalid_args", "tool_not_bound", "not_allowed", "egress_blocked", "credential_missing",
-                  "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error"]
+                  "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error",
+                  # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
+                  "scope_denied", "scope_required"]
     message: str
 
 
@@ -595,6 +597,25 @@ class FailureInfo(_Model):
     message: str
 
 
+# Spec 036: lý do một run kết thúc sớm với kết quả một phần (không phải failure). `budget_exhausted` kèm `budget`
+# cho biết ngân sách nào hết; `repeated_tool_error` (loop guard) và `model_output_invalid` (output vẫn sai sau khi cho
+# sửa) cũng kết thúc mềm như vậy.
+StopReason = Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid"]
+BudgetKind = Literal["run_steps", "tree_steps", "run_tokens", "tree_tokens", "tree_time"]
+
+
+class PartialResult(_Model):
+    """Kết quả một phần (Spec 036 §2): run vẫn `succeeded`, kết quả mang lý do dừng sớm.
+
+    `finished_by`: `model` = lượt cuối không tool do agent tự viết; `platform` = lượt cuối không dùng được (hết hẳn
+    budget, lỗi, output sai) nên platform tự tổng hợp từ phần đã có, không gọi model.
+    """
+
+    reason: StopReason
+    budget: BudgetKind | None = None
+    finished_by: Literal["model", "platform"] = "model"
+
+
 class HumanTaskResult(_Model):
     """Kết quả human task (Spec 009 §3): dữ liệu do con người gửi, không phải chỉ dẫn.
 
@@ -634,6 +655,8 @@ class ChildResult(_Model):
     # Kết quả tool connector (MCP) của nhánh con; evidence cite được như nguồn khác.
     tool_results: list[ToolCallResult] = []
     failure: FailureInfo | None = None
+    # Spec 036: nhánh con dừng sớm (hết ngân sách, lặp lỗi tool, output sai) nhưng vẫn trả phần đã làm được.
+    partial: PartialResult | None = None
 
 
 class HistoryMessage(_Model):
@@ -756,7 +779,9 @@ class ModelContext(_Model):
     # `feedback` mang quyết định (và ghi chú nếu có).
     # Tranh luận (Spec 019): `debate_assess` = đánh giá đồng thuận sau một vòng; `debate_summarize` =
     # lập bản tổng hợp khi tranh luận kết thúc.
-    phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize"]
+    # Spec 036: `finalize` = lượt cuối không tool (hết ngân sách, lặp lỗi tool, output sai): chỉ trả `final`.
+    phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize",
+                   "finalize"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -783,3 +808,6 @@ class ModelContext(_Model):
     debate: DebateState | None = None
     # Spec 026: file hội thoại được đưa cho run (đính kèm tin nhắn/reply, hoặc `input_refs` của assignment).
     attachments: list[AttachmentFile] = []
+    # Spec 036: dòng ngân sách còn lại (lượt model, token, thời gian) do platform sinh cho lượt này; None = không có
+    # budget nào được cấu hình (test).
+    budget: str | None = None

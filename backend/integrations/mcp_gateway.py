@@ -6,7 +6,9 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
    validate theo `inputSchema` đã pin (`domain.payload_schema`). Sai → lỗi `invalid_args`, không gọi.
 2. **Quyền.** `tool.execute` trên `tool:<tool_id>` = requester ∩ agent ∩ scope (fail closed), và
    `source.read` trên nguồn của tool để kết quả được vào context (kiểm access trước context, addendum
-   P-A2); deny → `status="denied"` để run chờ quyền.
+   P-A2); deny → `status="denied"` để run chờ quyền. Sau đó phạm vi tài nguyên hiệu lực (Spec 039,
+   `integrations.tool_scopes`: phạm vi của agent gọi tool theo đọc/ghi ∩ `allowed_folders` của binding); rỗng hoặc
+   thiếu khi connector bắt buộc → lỗi `scope_denied`/`scope_required`, không gọi, có audit.
 3. **Drift.** Lần gọi đầu mỗi run (`verify_manifest`): origin hiện hành phải trùng origin đã pin và
    `tools/list` phải còn tool với đúng digest `inputSchema`, không tự khai `destructiveHint`. Lệch →
    `ToolDrift` (run dừng, không gọi).
@@ -23,8 +25,9 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
 Binding `result: file` (Spec 024 §2): cùng gate như trên; kết quả **không** vào context mà lưu đầy đủ thành file của
 run (`PgRunFiles`, trần `CAI_SANDBOX_MAX_FILE_BYTES` thay cho trần ký tự output; trần byte response nới theo trần
 file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt (tên, loại, số dòng, cột, digest, `file_id`); agent có
-`code_sandbox` đọc file trong sandbox. File vượt trần → lỗi `response_too_large`, vượt số file của cây run →
-`not_allowed`.
+`code_sandbox` đọc file trong sandbox. Server trả kèm `structuredContent` (object JSON nhỏ, ≤ `FILE_META_MAX_CHARS`
+ký tự) thì object đó vào tóm tắt dưới khóa `meta` (ví dụ mốc dữ liệu, số dòng bị cắt — Spec 028 §3); nội dung file vẫn
+chỉ là phần văn bản. File vượt trần → lỗi `response_too_large`, vượt số file của cây run → `not_allowed`.
 
 Tool ghi (tier W/X, Spec 022) không nằm trong danh sách tool gọi trực tiếp (`bound_tools`, `tool_options`);
 chỉ `call_write_tool` gọi được, và chỉ do effect `kind: tool` đã được con người duyệt (`persistence.effect`). Gate
@@ -53,8 +56,9 @@ from harness.runtime.types import (
 )
 from integrations.mcp_client import (
     IDEMPOTENCY_META_KEY, McpCallError, McpSettings, call_tool, check_egress, check_write_allowed,
-    connector_settings, remote_error_code, resolve_server, result_text, tool_annotations,
+    connector_settings, directory_entry, remote_error_code, resolve_server, result_text, tool_annotations,
 )
+from integrations.tool_scopes import EffectiveScope, ScopeDenied, effective_scope
 from template.connectors import McpParams
 from template.model import Template, ToolManifest
 from template.validate import destructive_hint
@@ -65,7 +69,54 @@ FILE_RESULT_NOTE = ("Kết quả tool được lưu thành file của run (resul
                     "context. Agent có code_sandbox đọc file trong sandbox theo tên/file_id.")
 # Kết quả `result: file` đi trong JSON-RPC (chuỗi đã escape): trần byte response = hệ số × trần file.
 FILE_RESPONSE_OVERHEAD = 3
+# `structuredContent` của kết quả `result: file` vào tóm tắt model thấy (`meta`) khi JSON không quá trần này.
+FILE_META_MAX_CHARS = 2000
+# Bản xem trước tool ghi (Spec 032 §3) lưu vào proposal: trần ký tự JSON của server trả về.
+PREVIEW_MAX_CHARS = 60_000
 AccessCheck = Callable[[str, str, str, str], bool]
+
+
+def normalize_args(schema: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any]:
+    """Sửa hai lỗi hình dạng đối số hay gặp của model trước khi validate (không đoán nghĩa, chỉ đổi dạng):
+
+    - `null` ở field không bắt buộc mà schema không nhận null → bỏ (tương đương không truyền). Envelope output của model
+      bắt field không dùng là null nên model hay gửi `{"view": null}`.
+    - object/array ở field kiểu `string` → chuỗi JSON (ví dụ `filters` khai là chuỗi JSON nhưng model gửi object).
+    Field bắt buộc mang `null` vẫn để validate báo lỗi.
+    """
+    cleaned = drop_optional_nulls(schema, args)
+    properties = (schema or {}).get("properties") or {} if isinstance(schema, dict) else {}
+    return {key: (json.dumps(value, ensure_ascii=False)
+                  if isinstance(value, (dict, list)) and isinstance(properties.get(key), dict)
+                  and properties[key].get("type") == "string" else value)
+            for key, value in cleaned.items()}
+
+
+def drop_optional_nulls(schema: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any]:
+    """Bỏ đối số `null` ở field không bắt buộc mà schema không nhận null."""
+    if not isinstance(schema, dict) or not isinstance(args, dict):
+        return args
+    properties = schema.get("properties") or {}
+    required = set(schema.get("required") or [])
+
+    def accepts_null(prop: Any) -> bool:
+        if not isinstance(prop, dict):
+            return True
+        kinds = prop.get("type")
+        if kinds == "null" or (isinstance(kinds, list) and "null" in kinds):
+            return True
+        return any(isinstance(item, dict) and item.get("type") == "null"
+                   for key in ("anyOf", "oneOf") for item in prop.get(key) or [])
+
+    return {key: value for key, value in args.items()
+            if not (value is None and key not in required and key in properties
+                    and not accepts_null(properties[key]))}
+
+
+def call_scope(template: Template, agent_id: str, params: McpParams) -> EffectiveScope:
+    """Phạm vi tài nguyên hiệu lực của lời gọi (Spec 039; Spec 032 §2 cho `allowed_folders` của binding): agent ∩
+    binding, theo chế độ đọc/ghi của tool. Từ chối → `ScopeDenied`; cấu hình sai → `McpCallError`."""
+    return effective_scope(template, agent_id, params, directory_entry(params))
 
 
 @dataclass(frozen=True)
@@ -199,13 +250,78 @@ class McpToolGateway:
         return self._invoke(request, run_id=run_id, agent_id=agent_id, scope_ref=scope_ref,
                             bound=self.write_tools(agent_id), verify_manifest=True, effect_key=effect_key)
 
+    def preview_write_tool(self, tool_id: str, args: dict[str, Any], *, run_id: str, agent_id: str,
+                           scope_ref: str) -> dict[str, Any] | None:
+        """Bản xem trước (dry-run) của tool ghi lúc đề xuất effect `kind: tool` (Spec 032 §3).
+
+        Chỉ khi mục danh mục của binding khai `preview_tool` (tool **chỉ đọc** của server, không thể ghi); gọi với
+        `{tool: <remote_tool>, args: <JSON>}` qua cùng egress/credential/org/thư mục được phép của binding ghi, quyền
+        hiện hành như tool đó, audit `tool_call` (`reason_code` `preview_*`). None = connector không có bản xem trước;
+        lỗi → `{"status": "unavailable", "code"}` (đề xuất vẫn tạo, thẻ duyệt báo không xem trước được).
+        """
+        manifest = self._manifests.get(tool_id)
+        params = self._params(tool_id)
+        if manifest is None or params is None or tool_id not in self.write_tools(agent_id):
+            return None
+        call_id = uuid4().hex
+        started = time.monotonic()
+
+        def audit(decision: str, result: str) -> None:
+            self._audit(ToolCallAudit(
+                run_id=run_id, agent_id=agent_id, tool_id=tool_id, call_id=call_id, connector="mcp",
+                server_origin=manifest.server_origin, args_digest=content_digest(args), decision=decision,
+                result=result, duration_ms=int((time.monotonic() - started) * 1000)))
+
+        def unavailable(code: str, *, decision: str = "allow") -> dict[str, Any]:
+            audit(decision, f"preview_{code}")
+            return {"status": "unavailable", "code": code}
+
+        try:
+            entry = directory_entry(params)
+        except McpCallError as error:
+            return unavailable(error.code, decision="deny")
+        if entry is None or not entry.preview_tool:
+            return None
+        if not self.allowed(scope_ref, tool_id):
+            return unavailable("denied", decision="deny")
+        try:
+            scope = call_scope(self._template, agent_id, params)
+        except ScopeDenied as denied:
+            return unavailable(denied.code, decision="deny")
+        except McpCallError as error:
+            return unavailable(error.code, decision="deny")
+        try:
+            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+                                    allowed_folders=scope.values, scope_header=scope.header)
+            if target.origin != manifest.server_origin:
+                return unavailable("tool_drift", decision="deny")
+            check_egress(target, environment=self._environment)
+            settings = connector_settings(params, self._settings)
+            result = call_tool(target, settings, entry.preview_tool,
+                               {"tool": manifest.remote_tool, "args": json.dumps(args, ensure_ascii=False)})
+        except McpCallError as error:
+            return unavailable(error.code)
+        if result.is_error:
+            return unavailable(remote_error_code(result) or "tool_error")
+        text, _ = result_text(result)
+        try:
+            body = json.loads(text)
+        except ValueError:
+            return unavailable("invalid_preview")
+        if not isinstance(body, dict) or len(text) > PREVIEW_MAX_CHARS:
+            return unavailable("invalid_preview")
+        audit("allow", "preview_ok")
+        # Dữ liệu từ server (không tin cậy): chỉ hiển thị cho người duyệt, không vào context của model.
+        return {"status": "ok", **body}
+
     def _invoke(self, request: ToolCallOutcome, *, run_id: str, agent_id: str, scope_ref: str, bound: list[str],
                 verify_manifest: bool, effect_key: str | None = None) -> GateOutcome:
         call_id = uuid4().hex
         started = time.monotonic()
         tool_id = request.tool_id
         manifest = self._manifests.get(tool_id)
-        args_digest = content_digest(request.args)
+        args = normalize_args(manifest.input_schema if manifest else None, request.args)
+        args_digest = content_digest(args)
 
         def audit(decision: str, result: str) -> None:
             self._audit(ToolCallAudit(
@@ -227,19 +343,27 @@ class McpToolGateway:
         # 1. Binding của agent + args theo inputSchema đã pin (chưa gọi gì ra ngoài).
         if tool_id not in bound or manifest is None:
             return failed("tool_not_bound", f"tool '{tool_id}' không được bind cho agent trong Template version của run")
-        problems = validate_instance(manifest.input_schema, request.args)
+        problems = validate_instance(manifest.input_schema, args)
         if problems:
             return failed("invalid_args", "args không đúng inputSchema đã pin: " + "; ".join(problems))
         # 2. Quyền requester ∩ agent ∩ scope: gọi tool và đọc kết quả trả về.
         if not self.allowed(scope_ref, tool_id):
             audit("deny", "denied")
             return GateOutcome(ToolCallResult(tool_id=tool_id, call_id=call_id, status="denied"))
-        # 4–5. Trần ghi, egress và credential (resolve trước drift vì drift cần kết nối server).
+        # 2b. Phạm vi tài nguyên hiệu lực (Spec 039): agent ∩ binding theo đọc/ghi; rỗng/thiếu → từ chối trước khi gọi.
         params = McpParams.model_validate(self._bindings[tool_id].params)
+        try:
+            scope = call_scope(self._template, agent_id, params)
+        except ScopeDenied as denied:
+            return failed(denied.code, denied.message)
+        except McpCallError as error:
+            return failed(error.code, error.message)
+        # 4–5. Trần ghi, egress và credential (resolve trước drift vì drift cần kết nối server).
         try:
             if effect_key is not None:
                 check_write_allowed(params)
-            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id)
+            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+                                    allowed_folders=scope.values, scope_header=scope.header)
             if target.origin != manifest.server_origin:
                 return drifted(f"server của '{tool_id}' đổi origin so với manifest đã pin")
             check_egress(target, environment=self._environment)
@@ -270,7 +394,7 @@ class McpToolGateway:
 
         meta = {IDEMPOTENCY_META_KEY: effect_key} if effect_key is not None else None
         try:
-            result = call_tool(target, settings, manifest.remote_tool, request.args,
+            result = call_tool(target, settings, manifest.remote_tool, args,
                                verify=verify if verify_manifest else None, meta=meta)
         except McpCallError as error:
             if drift:
@@ -300,10 +424,12 @@ class McpToolGateway:
                                                    source_id=source_id, content=text.encode("utf-8"))
         except RunFileRejected as error:
             return failed(error.code, error.message, decision="allow", dispatched=True).result
+        meta, meta_notes = file_meta(result)
         summary = json.dumps({
             "file_id": stored.file_id, "name": stored.name, "mime_type": stored.mime_type,
             "size_bytes": stored.size_bytes, "rows": stored.row_count, "columns": list(stored.columns),
-            "sha256": stored.digest}, ensure_ascii=False)
+            "sha256": stored.digest, **({"meta": meta} if meta is not None else {})}, ensure_ascii=False)
+        notes = [*notes, *meta_notes]
         evidence = [Evidence(
             evidence_id=f"{call_id}:0",
             source_ref=SourceRef(
@@ -345,3 +471,13 @@ class McpToolGateway:
         audit("allow", "ok")
         return ToolCallResult(tool_id=tool_id, call_id=call_id, status="ok", evidence=evidence, truncated=truncated,
                               limitations=[UNTRUSTED_NOTE, *notes])
+
+
+def file_meta(result: Any) -> tuple[dict[str, Any] | None, list[str]]:
+    """`structuredContent` (object JSON) của kết quả `result: file` để đưa vào tóm tắt; quá trần thì bỏ kèm ghi chú."""
+    data = getattr(result, "structured_content", None)
+    if not isinstance(data, dict) or not data:
+        return None, []
+    if len(json.dumps(data, ensure_ascii=False)) > FILE_META_MAX_CHARS:
+        return None, [f"Bỏ structuredContent của tool (quá {FILE_META_MAX_CHARS} ký tự)."]
+    return data, []

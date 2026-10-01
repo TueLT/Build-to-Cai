@@ -85,7 +85,7 @@ interface ConnectorEntry {
 // Không có logo thương hiệu: icon là chữ cái đầu của tên, màu cố định theo tên để các connector phân biệt được.
 const LETTER_COLORS = ['text-[var(--blue)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
 
-function ConnectorTile({ name, large = false }: { name: string; large?: boolean }) {
+export function ConnectorTile({ name, large = false }: { name: string; large?: boolean }) {
   const color = LETTER_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % LETTER_COLORS.length];
   return <span className={`grid flex-none place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold ${color} ${
     large ? 'h-14 w-14 text-xl' : 'h-12 w-12 text-lg'}`}>{name.trim().charAt(0).toUpperCase()}</span>;
@@ -107,11 +107,11 @@ function ConnectorCard({ entry, onOpen }: { entry: ConnectorEntry; onOpen: () =>
       <span className="sr-only">{t('connections.enabled')}</span>
     </button>;
   }
-  // Kết nối (OAuth, chọn tool bật cho org) diễn ra ở trang Kết nối.
+  // Kết nối (OAuth, chọn tool bật cho org) diễn ra ở mục Kết nối của Cài đặt.
   const connectLabel = t('members.template.connectAtPage', { name: entry.name });
   return <div className={cardClass}>
     {body}
-    <Link to="/connections" aria-label={connectLabel} title={connectLabel}
+    <Link to="/settings/connectors" aria-label={connectLabel} title={connectLabel}
       className="grid h-9 w-9 flex-none place-items-center rounded-lg border border-[var(--border)] bg-[var(--background)] transition-colors hover:bg-[var(--muted)]">
       <MorphIcon icon={Plus} size={16} />
     </Link>

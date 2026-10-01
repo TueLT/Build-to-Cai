@@ -36,12 +36,14 @@ from task_services.platform import ApprovalRequired, Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
+from task_services.model_settings import ModelSettingsServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
 from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
 from task_services.files import FileServices, too_large
+from task_services.agent_threads import AgentThreadServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -66,9 +68,12 @@ from api.schemas.configuration import (
     RoutineView,
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
+    ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
 )
 from api.schemas.views import (
     AcceptedRequest,
+    AgentThreadPage,
+    AgentThreadView,
     ApprovalView,
     ConversationFilePage,
     ConversationFileView,
@@ -253,6 +258,53 @@ def list_requests(
     return RequestPage(items=[mappers.request_view(row) for row in page.items], next_cursor=page.next_cursor)
 
 
+# --- Trao đổi giữa agent (Spec 037): chỉ đọc với con người ---
+
+
+@router.get(
+    "/conversations/{conversation_id}/threads",
+    response_model=AgentThreadPage,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def list_agent_threads(
+    conversation_id: OpaqueId, caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+) -> AgentThreadPage:
+    """Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại."""
+    rows = AgentThreadServices(services).list_for_conversation(caller, conversation_id)
+    page = paginate_authorized(rows, limit=limit, kind="agent_threads", cursor=cursor,
+                               key_of=lambda row: {"created_seq": row["created_seq"]})
+    return AgentThreadPage(items=[mappers.agent_thread_summary(row) for row in page.items],
+                           next_cursor=page.next_cursor)
+
+
+@router.get(
+    "/conversations/{conversation_id}/threads/{thread_id}",
+    response_model=AgentThreadView,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def get_agent_thread(conversation_id: OpaqueId, thread_id: OpaqueId, caller: Caller,
+                     services: Services) -> AgentThreadView:
+    """Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp."""
+    return mappers.agent_thread_view(AgentThreadServices(services).get(caller, conversation_id, thread_id))
+
+
+@router.post(
+    "/conversations/{conversation_id}/threads/{thread_id}/messages",
+    status_code=status.HTTP_409_CONFLICT,
+    response_model=ErrorBody,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def post_agent_thread_message(conversation_id: OpaqueId, thread_id: OpaqueId, caller: Caller,
+                              services: Services) -> ErrorBody:
+    """Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409
+    `agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính."""
+    AgentThreadServices(services).reject_post(caller, conversation_id, thread_id)
+    raise AssertionError("reject_post luôn raise")
+
+
 @router.post(
     "/requests/{request_id}/cancel",
     response_model=RequestView,
@@ -267,6 +319,27 @@ def cancel_request(
     services: Services,
 ) -> RequestView:
     row = services.cancel_request(caller, request_id=request_id, expected_version=body.expected_version)
+    return mappers.request_view(row)
+
+
+@router.post(
+    "/requests/{request_id}/cancel-waiting",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def cancel_waiting_request(
+    request_id: OpaqueId,
+    body: CancelRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    """Hủy request active đang chờ người (Spec 030 B1): cả cây run `cancelled`, phiếu duyệt đang chờ hết hạn, slot hội
+    thoại được giải phóng để tin nhắn đang xếp hàng chạy tiếp. `request.cancel` trên requester (requester, hoặc người
+    được Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.
+    """
+    row = services.cancel_waiting_request(caller, request_id=request_id, expected_version=body.expected_version)
     return mappers.request_view(row)
 
 
@@ -668,6 +741,31 @@ def open_stream(
     hành của viewer ở cả replay lẫn live (Spec 004 §5).
     """
     return stream.open_stream(request, services, caller, last_event_id)
+
+
+# --- Thiết lập model của org (Spec 033) ---
+
+
+@router.get("/settings/model", response_model=ModelSettingsView, responses=_READ_ERRORS, tags=["settings"])
+def get_model_settings(caller: Caller, services: Services) -> ModelSettingsView:
+    """Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục "Cài đặt"."""
+    return ModelSettingsView.model_validate(ModelSettingsServices(services).get(caller))
+
+
+@router.get("/settings/model/revisions", response_model=ModelSettingsRevisionPage, responses=_READ_ERRORS,
+            tags=["settings"])
+def list_model_settings_revisions(caller: Caller, services: Services, cursor: PageCursor = None,
+                                  limit: PageLimit = None) -> ModelSettingsRevisionPage:
+    """Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. "Dùng lại" = PUT với giá trị cũ."""
+    page = ModelSettingsServices(services).history(caller, cursor=cursor, limit=limit)
+    return ModelSettingsRevisionPage(items=page.items, next_cursor=page.next_cursor)
+
+
+@router.put("/settings/model", response_model=ModelSettingsView, responses=_MUTATION_ERRORS, tags=["settings"])
+def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                          services: Services) -> ModelSettingsView:
+    """Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên."""
+    return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
 
 
 # --- Agent configuration (Spec 007) ---

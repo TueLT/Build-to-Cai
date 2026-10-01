@@ -49,7 +49,7 @@ test('admin org: tổng quan → kết nối MCP → audit; người thường k
   // Người thường của cùng org: API 403, sidebar không có mục Quản trị.
   const deskHead = await apiAs('user-b-desk-head');
   expect((await deskHead.get('admin/overview')).status()).toBe(403);
-  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính (mẫu B)');
+  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính');
   await expect(page.getByRole('button', { name: 'Không gian làm việc', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Quản trị', exact: true })).toHaveCount(0);
 });

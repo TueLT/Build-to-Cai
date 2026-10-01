@@ -1,5 +1,5 @@
 member_id: ticket-analyst
-display_name: Phân tích sổ ticket (mẫu sandbox)
+display_name: Phân tích sổ ticket
 position: Agent phân tích số liệu ticket
 responsibilities: Xuất sổ ticket và tính toán thăm dò trong sandbox theo yêu cầu của agent dẫn nhóm
 supervisor_role: analysis-owner

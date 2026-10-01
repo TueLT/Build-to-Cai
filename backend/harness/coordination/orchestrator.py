@@ -26,6 +26,7 @@ vì dừng cả cây; trạng thái tranh luận được lưu bền qua `Debate
 import logging
 import uuid
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -49,8 +50,9 @@ _APPROVAL_SUFFIX = ":approval"
 
 logger = logging.getLogger("cai.coordination")
 
-RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed"]
-TERMINAL: frozenset[str] = frozenset({"succeeded", "failed"})
+# `cancelled`: cả cây run bị hủy từ ngoài harness khi request đang chờ người (Spec 030 B1); graph không tự đặt.
+RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled"]
+TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 
 
 class RunRecord(BaseModel):
@@ -246,6 +248,7 @@ class Coordinator:
         disabled_agent_ids: frozenset[str] = frozenset(),
         debates: DebateRecorder | None = None,
         activity: ActivityPort | None = None,
+        budget: Any = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -265,6 +268,9 @@ class Coordinator:
         self._debates = debates
         # Spec 025: dòng hoạt động (`assignment.dispatched` khi child run được tạo); None = không ghi.
         self._activity = activity
+        # Spec 036: `TreeBudgetPort` để tính thời gian chạy của cây (mỗi lượt `_advance` là một khoảng chạy; lúc chờ
+        # người hay nằm trong hàng chờ không tính). None = không đo.
+        self._budget = budget
 
     @property
     def agent_id(self) -> str:
@@ -576,10 +582,12 @@ class Coordinator:
 
     def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False) -> RunRecord:
         config = thread_config(run_id, self._recursion_limit)
-        graph = self._graph_of_run(run_id)
+        record = self._runs.get(run_id)
+        graph = self._graph(record.agent_id)
         try:
-            graph.invoke(graph_input, config, durability="sync")
-            snapshot = graph.get_state(config)
+            with self._segment(record):
+                graph.invoke(graph_input, config, durability="sync")
+                snapshot = graph.get_state(config)
         except Exception:
             if not fail_on_error:
                 raise
@@ -661,6 +669,11 @@ class Coordinator:
             self._deliver_to_parent(run, values)
         return run
 
+    def _segment(self, run: RunRecord):
+        if self._budget is None:
+            return nullcontext()
+        return self._budget.segment(run.run_id, agent_id=run.agent_id)
+
     def _deliver_to_parent(self, run: RunRecord, values: dict[str, Any]) -> None:
         """Kết quả con cho cha (Q15.12): summary + citation của con + evidence thô của cả nhánh con.
 
@@ -682,6 +695,8 @@ class Coordinator:
             tool_results=[*values.get("tool_results", []),
                           *(result for child in descendants for result in child.tool_results)],
             failure=FailureInfo.model_validate(run.failure) if run.failure else None,
+            # Spec 036: nhánh con dừng sớm vẫn trả phần đã có như kết quả thường, kèm lý do; cha làm tiếp.
+            partial=(run.output or {}).get("partial") if run.status == "succeeded" else None,
         ))
 
     def _debate_moderator_above(self, run: RunRecord) -> RunRecord | None:

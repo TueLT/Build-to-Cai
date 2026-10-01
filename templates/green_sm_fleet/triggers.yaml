@@ -1,23 +1,24 @@
-# A05 chạy đầu mỗi ca (spec v3 §5.2: sáng 06:00, chiều 14:00, đêm 22:00, giờ VN). Routine chạy bằng quyền hiện hành của
-# người giám sát A05 (role quan-ly-doi-xe) khi worker đang chạy; mỗi lần chạy gọi model thật. Tắt: tắt agent
+# A05 chạy đầu mỗi ca lúc 06:05, 14:05, 22:05 (giờ VN) (spec v3 §5.2; dữ liệu KPI tính sẵn trong DB mock đội xe, nhả
+# theo đồng hồ mô phỏng — Spec 028; bộ sinh v3 chỉ có snapshot 06:05 mỗi ngày — Spec 035). Routine chạy bằng
+# quyền hiện hành của người giám sát A05 (role quan-ly-doi-xe) khi worker đang chạy; mỗi lần chạy gọi model thật. Routine
+# theo giờ thật: khi tua nhanh đồng hồ mô phỏng (npm run fleet:clock -- --speed), kích A05 bằng tay. Tắt: tắt agent
 # gsm-noti-bot ở màn Tác tử hoặc bỏ trigger rồi seed version mới.
-# Giới hạn: mock data đứng yên ở ngày 28/12/2026, nên mọi lần chạy đánh giá cùng mốc kpi_snapshot mới nhất.
 triggers:
   - trigger_id: canh-bao-dau-ca-sang
     kind: routine
-    schedule: "06:00"
+    schedule: "06:05"
     timezone: Asia/Ho_Chi_Minh
     target: gsm-noti-bot
-    task_content: Đầu ca sáng. Đánh giá quy tắc cảnh báo trên kpi_snapshot mới nhất (kpi_snapshot_ts = latest).
+    task_content: Đầu ca sáng. Đánh giá quy tắc cảnh báo trên kpi_snapshot mới nhất tới sim_now (kpi_snapshot_ts = mới nhất).
   - trigger_id: canh-bao-dau-ca-chieu
     kind: routine
-    schedule: "14:00"
+    schedule: "14:05"
     timezone: Asia/Ho_Chi_Minh
     target: gsm-noti-bot
-    task_content: Đầu ca chiều. Đánh giá quy tắc cảnh báo trên kpi_snapshot mới nhất (kpi_snapshot_ts = latest).
+    task_content: Đầu ca chiều. Đánh giá quy tắc cảnh báo trên kpi_snapshot mới nhất tới sim_now (kpi_snapshot_ts = mới nhất).
   - trigger_id: canh-bao-dau-ca-dem
     kind: routine
-    schedule: "22:00"
+    schedule: "22:05"
     timezone: Asia/Ho_Chi_Minh
     target: gsm-noti-bot
-    task_content: Đầu ca đêm. Đánh giá quy tắc cảnh báo trên kpi_snapshot mới nhất (kpi_snapshot_ts = latest).
+    task_content: Đầu ca đêm. Đánh giá quy tắc cảnh báo trên kpi_snapshot mới nhất tới sim_now (kpi_snapshot_ts = mới nhất).

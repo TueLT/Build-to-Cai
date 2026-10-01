@@ -57,6 +57,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/messages"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
+    # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
+    # chối, nhưng quyền đọc được kiểm trước nên người ngoài nhận 403 (người đọc được nhận 409 agent_thread_read_only).
+    ("GET", f"{V1}/conversations/{{conversation_id}}/threads"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/threads"),
+    ("GET", f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}"),
+    ("POST", f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}/messages"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}/messages", {"text": "Xin chào"}),
     # Spec 026: file hội thoại. Tải lên kiểm thành viên + conversation.read trước khi đọc body (body JSON ở đây không
     # phải multipart nhưng bị từ chối vì quyền trước); tải về/liệt kê như đọc hội thoại; xóa: người tải lên hoặc admin.
     ("POST", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
@@ -67,6 +75,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
+    # Spec 030 B1: hủy request đang chờ người cần `request.cancel` trên requester (owner rule hoặc grant Template).
+    ("POST", f"{V1}/requests/{{request_id}}/cancel-waiting"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/cancel-waiting", {"expected_version": 1}),
     # --- Run / task ---
     ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
         403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),
@@ -120,8 +131,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions", _CONFIGURATION),
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions/0/apply", {"expected_version": 0}),
+    # --- Thiết lập model của org (Spec 033): `agent.configure` trên mọi agent của org ---
+    ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),
+    ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
+    ("PUT", f"{V1}/settings/model"): Expectation(
+        403, f"{V1}/settings/model", {"expected_version": 0, "max_output_tokens": 1000, "model_ref": None}),
     # --- Routine ---
-    ("GET", f"{V1}/routines"): Expectation(200, f"{V1}/routines", reason=OWN_ITEMS),
+    ("GET", f"{V1}/routines"):Expectation(200, f"{V1}/routines", reason=OWN_ITEMS),
     ("GET", f"{V1}/routines/{{routine_id}}"): Expectation(404, f"{V1}/routines/{{routine_id}}", reason=HIDDEN),
     ("POST", f"{V1}/routines"): Expectation(403, f"{V1}/routines", {
         "agent_id": "{agent_id}", "task_content": "Rà soát (tổng hợp)", "schedule": "08:00",
@@ -150,6 +166,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
+    # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
+    ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
+    ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
     # --- Telegram gateway (Spec 027, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
     ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
         "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "

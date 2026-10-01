@@ -1,11 +1,16 @@
 # Template Green SM Fleet Intelligence (spec v3 của team AI): nhóm agent đầu tiên cho Ban Quản lý đội xe & phương tiện.
-# Dữ liệu hoàn toàn là mock data tổng hợp; số liệu đi qua MCP server fleet (tools/mcp_fleet), không qua corpus.
+# Template chỉ chứa cấu hình (Spec 032): hai nguồn nội dung nằm ngoài Template —
+# (1) số liệu mock tổng hợp trong DB mock đội xe `fleet_mock` (tools/fleet_db), kéo bằng connector fleet-db
+#     (tools/mcp_fleet_db, kèm từ điển dữ liệu theo miền) và tính trong sandbox chạy code (Spec 024, Spec 028);
+# (2) tài liệu nghiệp vụ và Sheet cấu hình/làm việc trên Google Drive của org (thư mục theo miền, eval/README.md), đọc qua
+#     kết nối Google của org; ghi Sheet qua effect có duyệt.
 # Mục đích vòng đầu: quan sát hành vi agent để hiểu và tinh chỉnh, không ép theo kịch bản mẫu. Xem eval/README.md.
 format_version: 2
 template_id: green_sm_fleet
 org_id: org-green-sm
 name: Green SM Fleet Intelligence (mock data)
 description: >-
-  Quản lý đội xe hỏi A01 QUAN_LY_DOI_XE; A01 giao song song cho A02 TINH_TRANG_XE, A03 HA_TANG_SAC, A04 NHU_CAU_KHU_VUC
-  (mỗi agent chỉ dùng tool của mình trên MCP server fleet), đối chiếu contract, mô phỏng phương án bằng run_scenario và
-  trình quản lý phê duyệt. A05 NOTI_BOT đánh giá quy tắc cảnh báo đầu ca và đề xuất cảnh báo tới quản lý (cần duyệt).
+  Quản lý đội xe hỏi A01 QUAN_LY_DOI_XE; A01 giao song song cho A02 TINH_TRANG_XE, A03 HA_TANG_SAC, A04 NHU_CAU_KHU_VUC.
+  Mỗi agent chuyên môn chỉ xuất được dữ liệu miền của mình từ DB mock (connector fleet-db, cô lập bằng role PostgreSQL)
+  và tính chỉ số trong sandbox; A01 đối chiếu kết quả, so sánh phương án và trình quản lý phê duyệt. A05 NOTI_BOT đánh
+  giá quy tắc cảnh báo đầu ca trên bảng KPI chung trong sandbox và đề xuất cảnh báo tới quản lý (cần duyệt).

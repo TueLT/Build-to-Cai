@@ -3,6 +3,11 @@
 Worker cũng là nơi chạy outbox dispatcher: mỗi lượt gán delivery_seq cho event đã commit để
 SSE replay có thứ tự bền (Spec 003 §6).
 
+Nhiều process worker chạy song song được (Spec 029 §1, `CAI_WORKER_COUNT` của `npm run dev:all`): claim/reclaim/
+resume dùng khóa hàng + lease, routine tick khóa hàng routine (`SKIP LOCKED`), outbox khóa advisory theo
+transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version) chỉ chạy ở
+worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
+
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
 """
@@ -23,12 +28,16 @@ from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs, principals
 
 from runtime_config import (
-    ConfigurationError, answer_streaming_enabled, apply_tracing_policy, deployment_environment, positive_number,
+    DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_MODEL_STEPS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS,
+    DEFAULT_RUN_TREE_RESERVE_STEPS, DEFAULT_RUN_TREE_RESERVE_TOKENS, ConfigurationError, answer_streaming_enabled,
+    apply_tracing_policy, deployment_environment, positive_number, run_budgets_from_env, token_time_budgets_from_env,
+    tree_reserve_from_env,
     reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows,
 )
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
+from agents.registry import UnknownModelRef
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
@@ -37,6 +46,7 @@ from harness.coordination.graphs import build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
 from harness.runtime.attachments import AttachmentContextModel, FileReader
+from harness.runtime.budget import TreeLimits
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
@@ -52,6 +62,8 @@ from integrations.mcp_client import McpSettings
 from integrations.mcp_gateway import McpToolGateway
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
+from observability.factory import tracer_from_env
+from observability.tracing import NOOP_TRACER, AnyTracer
 from persistence.answer_stream import PgAnswerStream
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import PgToolCallAudit
@@ -61,7 +73,9 @@ from persistence.debates import PgDebateStore
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
+from persistence.leader import WorkerLeader
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
+from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
 from persistence.sandbox import PgSandboxStore, SandboxCleaner
@@ -94,22 +108,6 @@ def dispatch_concurrency_from_env() -> int:
     if value > MAX_DISPATCH_CONCURRENCY:
         raise ConfigurationError(f"CAI_DISPATCH_MAX_CONCURRENCY không được vượt {MAX_DISPATCH_CONCURRENCY}")
     return value
-
-
-# Trần độ sâu delegate và budget cây (Spec 015): validate từ env như các budget khác.
-DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
-
-
-def run_budgets_from_env() -> tuple[int, int]:
-    """`CAI_RUN_MAX_MODEL_STEPS` (mặc định 16, theo run) và `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48,
-    cho cả cây run, Spec 015 §2). Budget cây không nhỏ hơn budget một run: run gốc phải chạy được hết
-    budget của chính nó."""
-    per_run = positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16")
-    per_tree = positive_number("CAI_RUN_TREE_MAX_MODEL_STEPS", integer=True,
-                               default=str(DEFAULT_RUN_TREE_MAX_MODEL_STEPS))
-    if per_tree < per_run:
-        raise ConfigurationError("CAI_RUN_TREE_MAX_MODEL_STEPS không được nhỏ hơn CAI_RUN_MAX_MODEL_STEPS")
-    return per_run, per_tree
 
 
 def worker_lease_from_env() -> tuple[float, int]:
@@ -201,6 +199,12 @@ class RunnerSettings:
     max_model_steps: int = 16
     # Spec 015 §2: budget lượt model của cả cây run (CAI_RUN_TREE_MAX_MODEL_STEPS).
     tree_max_model_steps: int = DEFAULT_RUN_TREE_MAX_MODEL_STEPS
+    # Spec 036: budget token một run / cả cây, thời gian chạy của cây và phần dự trữ cho run gốc.
+    max_tokens: int = DEFAULT_RUN_MAX_TOKENS
+    tree_max_tokens: int = DEFAULT_RUN_TREE_MAX_TOKENS
+    tree_max_seconds: int = DEFAULT_RUN_TREE_MAX_SECONDS
+    tree_reserve_steps: int = DEFAULT_RUN_TREE_RESERVE_STEPS
+    tree_reserve_tokens: int = DEFAULT_RUN_TREE_RESERVE_TOKENS
     # B3/B5: lease của lượt xử lý (heartbeat 1/3 lease) và số lượt tối đa trước dead letter.
     lease_seconds: float = 600
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
@@ -228,6 +232,8 @@ class RunnerSettings:
             raise ConfigurationError("CAI_WORKER_LEASE_SECONDS phải lớn hơn CAI_WORKER_POLL_SECONDS")
         model_provider, model_script = model_provider_from_env()
         max_model_steps, tree_max_model_steps = run_budgets_from_env()
+        max_tokens, tree_max_tokens, tree_max_seconds = token_time_budgets_from_env()
+        reserve_steps, reserve_tokens = tree_reserve_from_env()
         debate_max_rounds()  # Spec 019 (D3): trần số vòng tranh luận sai/thiếu thì dừng khởi động
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
@@ -240,6 +246,11 @@ class RunnerSettings:
             dispatch_max_concurrency=dispatch_concurrency_from_env(),
             max_model_steps=max_model_steps,
             tree_max_model_steps=tree_max_model_steps,
+            max_tokens=max_tokens,
+            tree_max_tokens=tree_max_tokens,
+            tree_max_seconds=tree_max_seconds,
+            tree_reserve_steps=reserve_steps,
+            tree_reserve_tokens=reserve_tokens,
             lease_seconds=lease_seconds,
             max_attempts=max_attempts,
             retry_backoff_seconds=worker_retry_backoff_from_env(),
@@ -350,9 +361,32 @@ def unavailable_embedder():
     raise ConfigurationError("model scripted (E2E) không có embedding cho corpus indexed")
 
 
-def template_sources(engine, template, guard, embedder) -> TemplateSources:
+def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, str] | None = None) -> TemplateSources:
+    """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1)."""
     return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
-                           drive_loader=drive_loader_from_env())
+                           drive_loader=drive_loader_from_env(), corpus_pins=dict(corpus_pins or {}))
+
+
+def tool_effect_previewer(engine, guard):
+    """Bản xem trước (dry-run) của effect `kind: tool` lúc ghi proposal (Spec 032 §3): theo Template version run đã pin,
+    qua `McpToolGateway.preview_write_tool` (tool chỉ đọc do mục danh mục khai `preview_tool`). Lỗi không chặn đề xuất."""
+    from template.effects import pinned_effect
+
+    def preview(run, proposal: dict[str, Any]) -> dict[str, Any] | None:
+        with engine.connect() as conn:
+            pinned = pinned_effect(conn, run.run_id, proposal.get("action", ""))
+        if pinned is None or pinned[1].kind != "tool" or pinned[1].tool is None:
+            return None
+        template, effect = pinned
+        args = dict((proposal.get("payload") or {}).get("fields") or {})
+        try:
+            return tool_gateway(engine, template, guard).preview_write_tool(
+                effect.tool, args, run_id=run.run_id, agent_id=run.agent_id, scope_ref=run.scope_ref)
+        except Exception:  # noqa: BLE001 — xem trước là phụ; thiếu thì thẻ duyệt báo không có bản xem trước
+            logger.exception("không lấy được bản xem trước của effect tool")
+            return {"status": "unavailable", "code": "preview_failed"}
+
+    return preview
 
 
 def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
@@ -424,18 +458,40 @@ def tool_effect_permits(engine, guard):
     return permits
 
 
-def run_activity(engine, settings: RunnerSettings) -> PgRunActivity:
+def run_activity(engine, settings: RunnerSettings, *, tree_budget: int | None = None,
+                 tree_token_budget: int | None = None) -> PgRunActivity:
     """Dòng hoạt động của run (Spec 025): ghi `run_steps` + event outbox và phát ngay (`dispatch_once`) để người xem
-    thấy từng bước trong lúc run còn chạy. Tóm tắt suy nghĩ chỉ bật khi `CAI_REASONING_SUMMARY` khác `off`."""
+    thấy từng bước trong lúc run còn chạy. Tóm tắt suy nghĩ chỉ bật khi `CAI_REASONING_SUMMARY` khác `off`.
+    `tree_budget` / `tree_token_budget`: budget lượt / token của cây org ghi đè đã pin trong snapshot (Spec 033, 036);
+    None = env."""
     mode = settings.reasoning_summary or reasoning_summary_mode()
     max_chars = settings.reasoning_summary_max_chars or reasoning_summary_max_chars()
     dispatcher = OutboxDispatcher(engine)
-    return PgRunActivity(engine, tree_budget=settings.tree_max_model_steps,
+    return PgRunActivity(engine, tree_budget=tree_budget or settings.tree_max_model_steps,
+                         tree_token_budget=tree_token_budget or settings.tree_max_tokens,
                          reasoning_max_chars=None if mode == "off" else max_chars,
                          after_commit=lambda: dispatcher.dispatch_once(batch_size=settings.outbox_batch_size))
 
 
-def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
+def tree_limits(settings: RunnerSettings, snapshot: RuntimeSnapshot) -> TreeLimits:
+    """Ngân sách cây của run (Spec 036): giá trị org đã pin trong snapshot, thiếu thì env của worker; phần dự trữ cho run
+    gốc lấy từ env (không pin)."""
+    return TreeLimits(steps=snapshot.tree_max_model_steps or settings.tree_max_model_steps,
+                      tokens=snapshot.tree_max_tokens or settings.tree_max_tokens,
+                      seconds=snapshot.tree_max_seconds or settings.tree_max_seconds,
+                      reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens)
+
+
+def agent_run_limits(config, steps: int, tokens: int) -> tuple[int, int]:
+    """Trần một run của agent (Spec 036): min(env/org đã pin, `budget` Template của agent)."""
+    budget = getattr(config, "budget", None)
+    if budget is None:
+        return steps, tokens
+    return (min(steps, budget.max_model_steps or steps), min(tokens, budget.max_tokens or tokens))
+
+
+def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTracer = NOOP_TRACER) -> Worker:
+    """`tracer` (Spec 038): bọc graph, client model, port tool và tool ghi của effect; mặc định tắt (không đổi gì)."""
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
     services = PlatformServices(engine, policies=policies)
@@ -452,22 +508,22 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         client = OpenAI(api_key=_required("OPENAI_API_KEY"))
         embedder = make_embedder(settings, client)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
-                          tool_calls=tool_effect_caller(engine, guard))
+                          tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard)))
     sandbox_config = settings.sandbox or sandbox_settings()
     run_files = sandbox_store(engine, sandbox_config)
     sandbox = sandbox_runtime(engine, guard, client, sandbox_config, run_files)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
+    previewer = tool_effect_previewer(engine, guard)
     human_tasks = PgHumanAssignmentPort(services)
-    steps = settings.max_model_steps
-    recursion_limit = recursion_limit_for(steps)
-
-    tree_budget = PgTreeBudget(engine, settings.tree_max_model_steps)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
     answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
-    activity = run_activity(engine, settings)
-    reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
+    default_activity = run_activity(engine, settings)
+    default_limits = TreeLimits(steps=settings.tree_max_model_steps, tokens=settings.tree_max_tokens,
+                                seconds=settings.tree_max_seconds, reserve_steps=settings.tree_reserve_steps,
+                                reserve_tokens=settings.tree_reserve_tokens)
+    env_reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
     # Spec 026: file người dùng đính kèm hội thoại (context, ảnh vào request model, read_file, sandbox).
     attachments = PgRunAttachments(engine)
     preview_rows = upload_table_preview_rows()
@@ -497,12 +553,24 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         if snapshot.template is None:
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
+        # Ngân sách (lượt model, token, thời gian) và tóm tắt suy nghĩ: giá trị org đã pin (Spec 033, 036), thiếu thì env
+        # của worker; Template có thể hạ trần một run theo agent (`budget`).
+        steps = snapshot.max_model_steps or settings.max_model_steps
+        run_tokens = snapshot.max_tokens or settings.max_tokens
+        recursion_limit = recursion_limit_for(steps)
+        limits = tree_limits(settings, snapshot)
+        tree_budget = PgTreeBudget(engine, limits)
+        if limits == default_limits:
+            activity = default_activity
+        else:
+            activity = run_activity(engine, settings, tree_budget=limits.steps, tree_token_budget=limits.tokens)
+        reasoning_mode = "off" if env_reasoning_mode == "off" else (snapshot.reasoning_summary or env_reasoning_mode)
         if script is not None:
             model = ScriptedModelPort(script, registry)
         else:
             # Sandbox (Spec 024) chỉ truyền khi bật, để port không có sandbox giữ đúng chữ ký cũ.
             # Tóm tắt suy nghĩ (Spec 025) chỉ truyền khi bật, như sandbox.
-            model = OpenAIModelPort(client, registry, max_output_tokens=snapshot.max_output_tokens,
+            model = OpenAIModelPort(tracer.wrap_openai(client), registry, max_output_tokens=snapshot.max_output_tokens,
                 request_timeout_seconds=snapshot.model_timeout_seconds,
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
@@ -510,7 +578,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
-        sources = template_sources(engine, template, guard, embedder)
+        sources = template_sources(engine, template, guard, embedder, corpus_pins=snapshot.corpus_snapshots)
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
         model = ToolContextModel(model, tools.tool_options)
@@ -532,18 +600,23 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
             # Một graph cho mọi agent (Spec 015); port theo binding của agent. Router corpus vừa là
             # KnowledgePort vừa mang luật duyệt truy xuất của Template (Phase H).
             bound = effective_tools(config)
-            knowledge = sources.knowledge_port(config.agent_id) if "retrieve_evidence" in bound else None
-            return build_agent_graph(
+            # Spec 038: port tool bọc span tracing (tracer tắt trả nguyên port).
+            traced = tracer.wrap_tool_port
+            knowledge = traced(sources.knowledge_port(config.agent_id)) if "retrieve_evidence" in bound else None
+            agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens)
+            return tracer.wrap_graph(build_agent_graph(
                 model=model, checkpointer=checkpointer, effect=effect, effect_catalog=effect_catalog,
-                evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=steps,
-                metrics=sources.metrics_port() if "read_metrics" in bound else None,
+                evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=agent_steps,
+                max_tokens=agent_tokens,
+                metrics=traced(sources.metrics_port()) if "read_metrics" in bound else None,
                 knowledge=knowledge, retrieval_approvals=knowledge,
-                tools=tools if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
+                tools=traced(tools) if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
                 answer_stream=answer_stream, activity=activity,
-                files=reader if "read_file" in bound else None)
+                files=traced(reader) if "read_file" in bound else None), metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
+        trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
 
         agents = registry.agents()
         graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
@@ -551,11 +624,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
         return {agent_id: Coordinator(
             coordinator_agent_id=agent_id, graphs=graphs, delegates=delegates, runs=run_store,
             assignments=PgAssignmentStore(engine),
-            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl),
+            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer),
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
-            activity=activity) for agent_id in agents}
+            activity=activity, budget=tree_budget) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
@@ -564,8 +637,32 @@ def build_worker(engine, checkpointer, settings: RunnerSettings) -> Worker:
                 principals.c.principal_id == agent_id, principals.c.kind == "agent",
                 principals.c.status == "active")).scalar_one()
         registry = effective_registry(engine, settings.config_dir, org)
-        snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=settings.max_output_tokens,
-            model_timeout_seconds=settings.model_timeout_seconds)
+        # Thiết lập model của org (Spec 033): trần token không vượt env; model org chọn áp cho mọi agent của run. Model
+        # đã rời catalog `models.json` sau khi lưu thì bỏ qua (dùng model riêng của agent), không làm hỏng request.
+        with engine.connect() as conn:
+            org_settings = current_model_settings(conn, org)
+        env = EnvDefaults(max_output_tokens=settings.max_output_tokens, max_model_steps=settings.max_model_steps,
+                          tree_max_model_steps=settings.tree_max_model_steps, reasoning_summary=env_reasoning_mode,
+                          max_tokens=settings.max_tokens, tree_max_tokens=settings.tree_max_tokens,
+                          tree_max_seconds=settings.tree_max_seconds)
+        effective = org_settings.effective(env)
+        model_override = org_settings.model_ref
+        if model_override is not None:
+            try:
+                registry.model_binding(model_override)
+            except UnknownModelRef:
+                logger.warning("org %s chọn model_ref không còn trong catalog; dùng model của từng agent", org)
+                model_override = None
+        # Chỉ pin giá trị khác env: snapshot của org không ghi đè giữ nguyên như trước Spec 033.
+        differs = lambda value, default: value if value != default else None  # noqa: E731
+        snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=effective.max_output_tokens,
+            model_timeout_seconds=settings.model_timeout_seconds, model_override=model_override,
+            max_model_steps=differs(effective.max_model_steps, env.max_model_steps),
+            tree_max_model_steps=differs(effective.tree_max_model_steps, env.tree_max_model_steps),
+            reasoning_summary=differs(effective.reasoning_summary, env.reasoning_summary),
+            max_tokens=differs(effective.max_tokens, env.max_tokens),
+            tree_max_tokens=differs(effective.tree_max_tokens, env.tree_max_tokens),
+            tree_max_seconds=differs(effective.tree_max_seconds, env.tree_max_seconds))
         coordinators = family(snapshot)
         if agent_id not in coordinators:
             raise MissingSetting(f"agent {agent_id} không có trong Template hiện hành của org")
@@ -598,7 +695,7 @@ def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = RunnerSettings.from_env()
-    # Spec 013 §4: tracing tắt mặc định; worker không gửi trace ra ngoài (kể cả tracing tự động của LangSmith).
+    # Spec 013 §4/Spec 038: validate tracing; tracing tự động của LangSmith luôn tắt (cAI tự phát span).
     apply_tracing_policy()
     stopping = False
 
@@ -617,11 +714,17 @@ def main() -> None:
     if settings.model_provider == "openai" and settings.sandbox is not None and settings.sandbox.enabled:
         cleaner = sandbox_cleaner(engine, settings.sandbox, OpenAI(api_key=_required("OPENAI_API_KEY")))
     last_cleanup = 0.0
+    leader = WorkerLeader(engine)
+    # Spec 038: tracing LangSmith khi CAI_TRACING_ENABLED=true (gửi nền, lỗi chỉ log); tắt = không gửi gì.
+    tracer = tracer_from_env(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
-        worker = build_worker(engine, checkpointer, settings)
+        worker = build_worker(engine, checkpointer, settings, tracer=tracer)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
         while not stopping:
-            if cleaner is not None and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
+            # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
+            leading = run_stage("leader lock", leader.is_leader, False)
+            if (leading and cleaner is not None
+                    and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS):
                 last_cleanup = time.monotonic()
                 removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
                 if removed:
@@ -634,10 +737,11 @@ def main() -> None:
             processed = run_stage("claim request", worker.poll_once)
             if processed is not None:
                 logger.info("request %s -> run %s (%s)", processed.request_id, processed.run_id, processed.status)
-            for expired in run_stage("expire approvals", worker.expire_approvals, []):
-                logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
-            for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
-                logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
+            if leading:
+                for expired in run_stage("expire approvals", worker.expire_approvals, []):
+                    logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
+                for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
+                    logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
             for name, resume in (("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
@@ -652,6 +756,8 @@ def main() -> None:
                 logger.info("đã gán delivery_seq cho %s event", dispatched)
             if processed is None and not dispatched:
                 time.sleep(settings.poll_seconds)
+    leader.release()
+    tracer.shutdown()
     engine.dispose()
 
 

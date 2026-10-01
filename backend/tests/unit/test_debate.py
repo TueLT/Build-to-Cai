@@ -13,11 +13,11 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 import test_harness_topology as topo
-from harness.coordination.graphs import TREE_BUDGET_EXCEEDED, build_agent_graph, thread_config
+from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.coordination.orchestrator import Coordinator
 from harness.runtime.debate import is_debate_judgment_wait, parse_judgment, round_key
 from harness.runtime.types import (
-    DebateAssessmentOutcome, DebateConfig, DebatePosition, DebateState, DebateSummaryOutcome, DelegateOutcome,
+    ChildResult, DebateAssessmentOutcome, DebateConfig, DebatePosition, DebateState, DebateSummaryOutcome, DelegateOutcome,
     DelegationRequest, DisputedPoint, Evidence, EffectPayload, FinalOutcome, HumanRequestOutcome, KnowledgeQuery,
     KnowledgeResult, ModelContext, Observation, OpenDebateOutcome, ProposalDraft, Report, SourceRef,
     ToolRequestOutcome,
@@ -351,9 +351,17 @@ def budget_harness(limit: int, config=CONSENSUS):
     return make({}, config=config, tree_budget=budget, pro=no_tool, con=no_tool), budget
 
 
+def round_partials(h: DebateHarness, run_id: str, round_number: int) -> dict[str, Any]:
+    """Lý do dừng sớm (Spec 036) của từng bên trong một vòng, theo kết quả con đã giao cho moderator."""
+    results = [ChildResult.model_validate(item.result) for item in h.assignments.list_for_parent(run_id)
+               if item.delegation_key.startswith(f"debate:r{round_number}:")]
+    return {item.agent_id: item.partial.model_dump() if item.partial else None for item in results}
+
+
 @pytest.mark.parametrize("limit, stopped_in", [(5, "participant"), (3, "assessment")])
 def test_tree_budget_mid_debate_ends_with_summary_and_limitation(limit, stopped_in):
-    # Lượt: moderator mở (1), vòng 1: PRO (2), CON (3), đánh giá (4), vòng 2: PRO (5), CON hết budget.
+    # Lượt: moderator mở (1), vòng 1: PRO (2), CON (3), đánh giá (4), vòng 2: PRO (5) là lượt cuối của cây, CON hết
+    # budget. Spec 036: bên hết budget trả kết quả một phần (không failed); tranh luận vẫn dừng với phần đã có.
     h, budget = budget_harness(limit)
     run = start(h)
 
@@ -362,17 +370,22 @@ def test_tree_budget_mid_debate_ends_with_summary_and_limitation(limit, stopped_
     assert debate.end_reason == "tree_budget" and debate.status == "concluded"
     assert debate.summary.platform_generated and "CAI_RUN_TREE_MAX_MODEL_STEPS" in debate.summary.limitations[0]
     assert "CAI_RUN_TREE_MAX_MODEL_STEPS" in run.output["summary"]
-    assert all(r.status in {"succeeded", "failed"} for r in h.runs.rows.values())  # không treo
+    assert run.output["partial"]["reason"] == "budget_exhausted"
+    assert all(r.status == "succeeded" for r in h.runs.rows.values())  # không treo, không failed
     assert budget.used[run.run_id] == limit
     if stopped_in == "participant":
-        failed = [a for a in debate.rounds[-1].arguments if a.status == "failed"]
-        assert [a.failure_code for a in failed] == [TREE_BUDGET_EXCEEDED]
+        partials = round_partials(h, run.run_id, 2)
+        assert partials[PRO] == {"reason": "budget_exhausted", "budget": "tree_steps", "finished_by": "model"}
+        assert partials[CON] == {"reason": "budget_exhausted", "budget": "tree_steps", "finished_by": "platform"}
     else:
+        # CON dùng lượt cuối của cây ở vòng 1: không còn lượt cho đánh giá; tranh luận dừng sau vòng 1.
         assert debate.rounds_completed == 1
+        assert round_partials(h, run.run_id, 1)[CON]["finished_by"] == "model"
 
 
-def test_tree_budget_waiting_participant_is_stopped_and_moderator_concludes():
-    """Participant đang chờ (human input) khi bên kia làm hết budget: bị dừng, moderator vẫn kết thúc."""
+def test_tree_budget_last_step_of_participant_answers_instead_of_asking():
+    """Lượt cuối của cây rơi vào participant định hỏi requester: lượt cuối không hỏi thêm, trả phần đã có; bên kia
+    không còn lượt (platform tự lập kết quả một phần); moderator vẫn kết thúc, không run nào treo."""
     runs = topo.FakeRunStore([])
     budget = MemoryTreeBudget(runs, limit=2)
     asks = lambda ctx: HumanRequestOutcome(wait_reason="input", question="FIXTURE cần thêm?")
@@ -383,8 +396,10 @@ def test_tree_budget_waiting_participant_is_stopped_and_moderator_concludes():
     assert run.status == "succeeded"
     debate = debate_of(h, run.run_id)
     assert debate.end_reason == "tree_budget"
-    assert {a.participant_id: a.status for a in debate.rounds[0].arguments} == {PRO: "failed", CON: "failed"}
-    assert all(r.status in {"succeeded", "failed"} for r in h.runs.rows.values())
+    assert {a.participant_id: a.status for a in debate.rounds[0].arguments} == {PRO: "succeeded", CON: "succeeded"}
+    partials = round_partials(h, run.run_id, 1)
+    assert partials[PRO]["finished_by"] == "model" and partials[CON]["finished_by"] == "platform"
+    assert not any(r.status == "waiting_human" for r in h.runs.rows.values())
 
 
 # --- Acceptance 7: evidence rule cho lập luận participant; effect sau tranh luận cần duyệt ---

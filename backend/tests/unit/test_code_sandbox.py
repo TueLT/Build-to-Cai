@@ -18,7 +18,8 @@ from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 from domain.sources import parse_sandbox_source_id, sandbox_locator_inputs, sandbox_source_id, source_resource_id
 from governance.auth.actions import Action
-from harness.coordination.graphs import _model_step, known_source_ids
+from harness.coordination.graphs import Budgets, _model_step, known_source_ids
+from harness.runtime.budget import RunLimits
 from harness.runtime.openai_model import OpenAIModelPort, _Decision
 from harness.runtime.sandbox import (
     ProducedFile, RunFile, SandboxExecution, SandboxHandle, describe_table, publish_results, sandbox_results,
@@ -518,7 +519,7 @@ class PublishingModel:
 def test_model_step_merges_sandbox_results_so_the_same_turn_can_cite_them():
     state = {"run_id": "run-1", "agent_id": ANALYST, "objective": "x", "scope_ref": "s", "tool_results": []}
     context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="x", scope_ref="s")
-    update = _model_step(PublishingModel(), state, context, max_model_steps=4)
+    update = _model_step(PublishingModel(), state, context, Budgets(run=RunLimits(steps=4)))
     assert update["model_steps"] == 1  # nhiều lần chạy code trong một lượt vẫn là một bước model
     assert [item["tool_id"] for item in update["tool_results"]] == ["code_sandbox"]
     assert "sandbox:ci_g" in known_source_ids({**state, **update})
@@ -565,6 +566,31 @@ def test_result_file_stores_full_output_and_model_sees_only_summary(template):
         ToolCallOutcome(tool_id="ticket_lookup", args={"ticket_id": "TCK-1001"}), run_id="run-1", agent_id=ANALYST,
         scope_ref="s", verify_manifest=True)
     assert "TCK-1001" in lookup.evidence[0].excerpt and len(files.stored) == 1
+
+
+def test_result_file_summary_carries_small_structured_content_as_meta(template, monkeypatch):
+    """Spec 028 §3: server trả CSV + structuredContent (mốc dữ liệu, số dòng bị cắt) → file chỉ có CSV, model thấy
+    structuredContent trong tóm tắt (`meta`); structuredContent quá trần bị bỏ kèm ghi chú."""
+    import integrations.mcp_gateway as gateway_module
+    from mcp.types import CallToolResult, TextContent
+
+    meta = {"sim_now": "2026-09-29T06:00:00+07:00", "rows": 2, "truncated": False}
+    responses = [CallToolResult(content=[TextContent(type="text", text="a,b\n1,2\n3,4\n")], structuredContent=meta),
+                 CallToolResult(content=[TextContent(type="text", text="a\n1\n")],
+                                structuredContent={"x": "y" * (gateway_module.FILE_META_MAX_CHARS + 1)})]
+    monkeypatch.setattr(gateway_module, "call_tool", lambda *args, **kwargs: responses.pop(0))
+    files, audits = MemoryFiles(), []
+    result = gateway(template, files, audits).call_tool(
+        ToolCallOutcome(tool_id="ticket_export", args={}), run_id="run-1", agent_id=ANALYST, scope_ref="s",
+        verify_manifest=False)
+    summary = json.loads(result.evidence[0].excerpt)
+    assert summary["meta"] == meta and summary["rows"] == 2
+    assert files.stored[0]["content"] == b"a,b\n1,2\n3,4\n"  # file chỉ có phần văn bản
+    big = gateway(template, files, audits).call_tool(
+        ToolCallOutcome(tool_id="ticket_export", args={}), run_id="run-1", agent_id=ANALYST, scope_ref="s",
+        verify_manifest=False)
+    assert "meta" not in json.loads(big.evidence[0].excerpt)
+    assert any("structuredContent" in note for note in big.limitations)
 
 
 def test_result_file_errors_when_file_too_large_or_no_store(template):

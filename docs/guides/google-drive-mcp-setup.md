@@ -75,7 +75,7 @@ Trong `.env` của cAI đặt **cùng** `CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia
 | `CAI_GOOGLE_MCP_STORE_KEY` | Khóa Fernet mã hóa file token; mất khóa = phải kết nối lại mọi org |
 | `CAI_GOOGLE_MCP_STORE_FILE` | File token mã hóa (mặc định `.local/mcp_google/tokens.enc`) |
 | `CAI_GOOGLE_MCP_REDIRECT_URI` | Phải trùng redirect URI đã khai ở A3 |
-| `CAI_GOOGLE_MCP_RETURN_URL` | Trang Kết nối của cAI mà server đưa trình duyệt về sau khi đăng nhập. Mặc định `http://localhost:5173/connections`; phải cùng origin với địa chỉ bạn mở web (localhost khác 127.0.0.1: persona đăng nhập tạm lưu theo origin) |
+| `CAI_GOOGLE_MCP_RETURN_URL` | Trang Kết nối của cAI mà server đưa trình duyệt về sau khi đăng nhập. Mặc định `http://localhost:5173/connections` (web tự chuyển sang Cài đặt → Kết nối, giữ tham số kết quả); phải cùng origin với địa chỉ bạn mở web (localhost khác 127.0.0.1: persona đăng nhập tạm lưu theo origin) |
 | `CAI_GOOGLE_MCP_ENV_FILE` | Đổi đường dẫn file env riêng của server (hoặc `--env-file`) |
 
 Chạy:
@@ -85,10 +85,10 @@ npm run mcp:google     # http://127.0.0.1:8766/mcp, chỉ lắng nghe loopback
 npm run dev:all        # hoặc chạy cả platform; tự chạy mcp:google khi có token chia sẻ + CAI_GOOGLE_MCP_CLIENT_ID
 ```
 
-### A5. Kết nối trên trang Kết nối
+### A5. Kết nối trong Cài đặt → Kết nối
 
-1. Đăng nhập cAI bằng người có `connector.manage` (Template mẫu: `org-admin`, ví dụ `user-b-admin`) → **Kết nối** → thẻ **Google Drive và Sheets** hiện *Chưa kết nối tài khoản*.
-2. **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập**. Trình duyệt sang màn đăng nhập Google: chọn **tài khoản agent** (test user) → *Continue* qua cảnh báo app chưa xác minh → tick đủ các quyền (xem Drive, xem/sửa Sheets, tạo file Drive) → **Allow**. Bỏ tick quyền **đọc** Drive/Sheets thì server từ chối lưu (`insufficient_scope`); bỏ tick quyền **ghi** thì vẫn kết nối (đọc được) nhưng tool ghi bị từ chối và thẻ báo cần kết nối lại để cấp quyền ghi.
+1. Đăng nhập cAI bằng người có `connector.manage` (Template mẫu: `org-admin`, ví dụ `user-b-admin`) → **Cài đặt** → **Kết nối** → tab **Khám phá** → bấm thẻ **Google Drive và Sheets**, chi tiết hiện *Chưa kết nối tài khoản*.
+2. **Kết nối** (nút ＋ trên thẻ hoặc nút trong chi tiết) → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập**. Trình duyệt sang màn đăng nhập Google: chọn **tài khoản agent** (test user) → *Continue* qua cảnh báo app chưa xác minh → tick đủ các quyền (xem Drive, xem/sửa Sheets, tạo file Drive) → **Allow**. Bỏ tick quyền **đọc** Drive/Sheets thì server từ chối lưu (`insufficient_scope`); bỏ tick quyền **ghi** thì vẫn kết nối (đọc được) nhưng tool ghi bị từ chối và thẻ báo cần kết nối lại để cấp quyền ghi.
 3. Google chuyển về callback của server; server lưu refresh token (mã hóa) cho org rồi đưa trình duyệt về trang Kết nối: thông báo *Đã kết nối tài khoản*, thẻ hiện *Đã kết nối với <email>*, hộp thoại chọn tool mở sẵn → **Xác nhận kết nối**. Template có version mới chứa binding; audit `connector.enabled` và `connector.account_linked` (email, không token).
 4. Người giám sát agent mở **Tác tử** → chọn agent → tick `drive_search` / `drive_read` / `sheets_read` → **Lưu và áp dụng**.
 5. Share folder/sheet dành cho agent cho **email tài khoản agent** (quyền Viewer; **Editor** cho sheet mà tool ghi được sửa), hoặc tạo tài liệu tổng hợp bằng chính tài khoản đó.

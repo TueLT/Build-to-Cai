@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, approveFromConversation, loginAs, startConversation, switchPersona } from './support/workspace';
+import { apiAs, approveFromConversation, loginAs, openConnections, startConversation, switchPersona } from './support/workspace';
 
 /**
  * Spec 022 (`_sample_b`): kb-researcher đề xuất effect `update_ticket_status` (tool MCP ghi, tier W) → phiếu duyệt
@@ -45,10 +45,12 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', a
   expect(writeTool).toMatchObject({ risk_tier: 'W', allow_write: true, bound_agents: ['kb-researcher'] });
   expect(writeTool.limits).toMatchObject({ max_output_chars: 20000, custom: ['max_output_chars'] });
 
-  // Trang Kết nối: mục servicedesk cho ghi, tool ghi đi qua effect, giới hạn riêng của connector.
-  await switchPersona(page, 'user-b-admin', 'Quản trị org mẫu B (mẫu B)');
-  await page.getByRole('button', { name: 'Kết nối', exact: true }).click();
-  const desk = page.getByRole('region', { name: 'Bàn dịch vụ (fixture)' });
+  // Mục Kết nối (Cài đặt), chi tiết servicedesk: cho ghi, tool ghi đi qua effect, giới hạn riêng của connector.
+  await switchPersona(page, 'user-b-admin', 'Quản trị org mẫu B');
+  await openConnections(page);
+  await page.getByRole('region', { name: 'Bàn dịch vụ (fixture)' })
+    .getByRole('button', { name: 'Xem chi tiết Bàn dịch vụ (fixture)' }).click();
+  const desk = page.getByRole('dialog', { name: 'Bàn dịch vụ (fixture)', exact: true });
   await expect(desk).toContainText('Cho phép tool ghi');
   await expect(desk).toContainText('qua effect update_ticket_status');
   await expect(desk.getByTestId('connector-limits')).toContainText('20000 ký tự kết quả');

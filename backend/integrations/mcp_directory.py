@@ -19,10 +19,19 @@ connectors:
     risk_tier: RX                         # tier ghi vào binding khi bật (R | RX, mặc định RX)
     org_oauth: true                       # tùy chọn (Spec 018): server có luồng kết nối tài khoản theo org
     allow_write: false                    # tùy chọn (Spec 022): cho Template bind tool ghi W/X (mặc định false)
+    preview_tool: sheets_preview_write    # tùy chọn (Spec 032): tool xem trước (dry-run) cho thẻ duyệt tool ghi
     max_output_chars: 20000               # tùy chọn (Spec 022 §3): giới hạn riêng của connector
     max_response_bytes: 2000000           #   (không khai = env chung CAI_MCP_MAX_OUTPUT_CHARS,
     timeout_seconds: 30                   #   CAI_MCP_MAX_RESPONSE_BYTES, CAI_MCP_TIMEOUT_SECONDS)
+    resource_scope:                       # tùy chọn (Spec 039): loại phạm vi tài nguyên server tự kiểm
+      kind: folders                       #   tên loại (hiển thị, kiểm cấu hình)
+      header: X-Cai-Allowed-Folders       #   header mang id đã resolve (bắt đầu X-Cai-)
+      required: false                     #   true: lời gọi không có phạm vi bị từ chối (fail closed)
 ```
+
+`resource_scope` (Spec 039): agent khai `connector_scopes.<connector_id>.read|write` trong Template; gateway tính phạm vi
+hiệu lực mỗi lần gọi (`integrations.tool_scopes`) và gửi trong `header`. Mục không khai thì agent không khai phạm vi cho
+mục đó được (seed/validate báo lỗi, lời gọi bị từ chối).
 
 `allow_write` (Spec 022 §1) là trần của deployment: mục không khai `allow_write: true` thì seed/validate Template
 bind tool tier W/X trỏ tới mục đó bị từ chối, và gate lúc gọi cũng từ chối (fail closed) nếu mục bị đổi về `false`.
@@ -71,6 +80,33 @@ class DirectoryError(ValueError):
     """Danh mục sai cấu hình; message không chứa giá trị secret."""
 
 
+# Header do platform tự đặt (Spec 018): phạm vi tài nguyên không được dùng trùng.
+RESERVED_SCOPE_HEADERS = frozenset({"x-cai-org-id"})
+
+
+class ResourceScopeDecl(BaseModel):
+    """Loại phạm vi tài nguyên connector hỗ trợ (Spec 039) và cách cAI truyền phạm vi hiệu lực cho server.
+
+    `kind`: tên loại (ví dụ `folders` của Google, sau này `domains` của fleet-db) để hiển thị và kiểm cấu hình.
+    `header`: header HTTP mang danh sách id đã resolve, nối bằng dấu phẩy (bắt đầu `X-Cai-`, không trùng header platform);
+    server tự kiểm tài nguyên của lời gọi nằm trong phạm vi. `required: true`: lời gọi không có phạm vi (agent không khai,
+    binding không khai) bị từ chối thay vì gọi không giới hạn.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+    header: Annotated[str, StringConstraints(pattern=r"^X-Cai-[A-Za-z0-9-]{1,60}$")]
+    required: bool = False
+
+    @field_validator("header")
+    @classmethod
+    def _not_reserved(cls, value: str) -> str:
+        if value.lower() in RESERVED_SCOPE_HEADERS:
+            raise ValueError(f"header {value} do platform đặt, không dùng cho phạm vi tài nguyên")
+        return value
+
+
 class DirectoryEntry(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -83,10 +119,15 @@ class DirectoryEntry(BaseModel):
     org_oauth: bool = False
     # Spec 022: trần ghi của deployment; Template không vượt được.
     allow_write: bool = False
+    # Spec 032 §3: tool chỉ đọc của server trả bản xem trước (dry-run) của một lời gọi tool ghi, đối số
+    # `{tool: <tên tool ghi>, args: <chuỗi JSON>}`; cAI gọi lúc tạo đề xuất effect `kind: tool` để thẻ duyệt có diff.
+    preview_tool: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")] | None = None
     # Spec 022 §3: giới hạn riêng; None = env chung. Trần kiểm ở `parse_directory`.
     max_output_chars: int | None = Field(default=None, gt=0)
     max_response_bytes: int | None = Field(default=None, gt=0)
     timeout_seconds: float | None = Field(default=None, gt=0)
+    # Spec 039: loại phạm vi tài nguyên server hỗ trợ (agent khai `connector_scopes` cho mục này); None = không hỗ trợ.
+    resource_scope: ResourceScopeDecl | None = None
 
     @model_validator(mode="after")
     def _oauth_needs_auth(self) -> "DirectoryEntry":

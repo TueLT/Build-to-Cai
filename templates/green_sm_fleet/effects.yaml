@@ -1,10 +1,13 @@
 # Việc có tác động tới người (spec v3 §3.2: effect → role thay cho send_alert/resolve_recipients). Mọi effect cần con
 # người duyệt trước (platform). Cảnh báo không cần duyệt là spec sau.
+# Effect `kind: tool` (Spec 022/032/034/039): ghi Sheet làm việc trên Drive trong thư mục phòng ban agent được ghi (tool
+# trong tools.yaml; thư mục ghi theo `connector_scopes.google-workspace.write` của agent đề xuất, tách khỏi thư mục
+# đọc). Đối số tool = input_schema của tool; thẻ duyệt hiện diff trước → sau do server xem trước; ô công thức không bị ghi đè/xóa trừ khi đối số khai allow_formula_overwrite: true.
 effects:
   - effect_type: canh_bao_doi_xe
     recipient_role: quan-ly-doi-xe
     requires_approval: true
-    description: A05 gửi cảnh báo KPI đầu ca (từ evaluate_alert_rules) tới quản lý phụ trách đội xe
+    description: A05 gửi cảnh báo KPI đầu ca (quy tắc cảnh báo đánh giá trong sandbox trên kpi_snapshot) tới quản lý phụ trách đội xe
     payload_schema:
       type: object
       required: [title, summary, kpi_snapshot_ts, muc_do]
@@ -36,3 +39,37 @@ effects:
         expected_impacts: {type: string, maxLength: 2000}
         assumptions: {type: string, maxLength: 2000}
         risks: {type: string, maxLength: 2000}
+
+  # Ghi Sheet (Spec 039): mỗi tool ghi một effect, dùng chung cho A01–A04. Thư mục được ghi theo
+  # `connector_scopes.google-workspace.write` của agent đề xuất effect (A01: 07 › Phương án đã trình + 08. Báo cáo;
+  # A02: 02, 03, 08; A03: 04, 08; A04: 05, 08); A05 không khai effect ghi.
+  - effect_type: sheet_ghi_de_o
+    kind: tool
+    tool: sheets_update_values
+    requires_approval: true
+    description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_them_dong_cuoi
+    kind: tool
+    tool: sheets_append_values
+    requires_approval: true
+    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_chen_dong
+    kind: tool
+    tool: sheets_insert_rows
+    requires_approval: true
+    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_xoa_dong
+    kind: tool
+    tool: sheets_delete_rows
+    requires_approval: true
+    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_dinh_dang
+    kind: tool
+    tool: sheets_format_range
+    requires_approval: true
+    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+  - effect_type: sheet_ghi_chu
+    kind: tool
+    tool: sheets_set_note
+    requires_approval: true
+    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)

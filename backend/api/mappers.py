@@ -3,6 +3,8 @@
 from typing import Any
 
 from api.schemas.views import (
+    AgentThreadSummary,
+    AgentThreadView,
     ApprovalView,
     StepApprovalView,
     ConversationFileView,
@@ -15,6 +17,7 @@ from api.schemas.views import (
     RunView,
     TaskView,
 )
+from persistence.message_kinds import published_message_kind
 
 
 CONVERSATION_TITLE_MAX = 80
@@ -38,6 +41,7 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         created_at=row["created_at"],
         version=row["version"],
         title=conversation_title(row.get("first_message_text")),
+        thread_count=row.get("thread_count") or 0,
     )
 
 
@@ -55,6 +59,8 @@ def message_view(row: dict[str, Any]) -> Message:
         source_refs=row["source_refs"],
         created_at=row["created_at"],
         attachments=row.get("attachments") or [],
+        kind=published_message_kind(row["message_id"], row["run_id"]),
+        thread_id=row.get("thread_id"),
     )
 
 
@@ -82,6 +88,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         version=row["version"],
         failure_code=row.get("failure_code"),
         next_attempt_at=row.get("next_attempt_at"),
+        queue=row.get("queue"),
     )
 
 
@@ -102,6 +109,7 @@ def run_view(row: dict[str, Any]) -> RunView:
         version=row["version"],
         has_debate=bool(row.get("has_debate")),
         has_sandbox=bool(row.get("has_sandbox")),
+        partial=output.get("partial") if row["status"] == "succeeded" else None,
     )
 
 
@@ -173,3 +181,12 @@ def notification_view(row: dict[str, Any]) -> NotificationView:
         summary=row["summary"],
         read_at=row["read_at"],
     )
+
+
+def agent_thread_summary(row: dict[str, Any]) -> AgentThreadSummary:
+    """Trao đổi giữa agent (Spec 037); bỏ field nội bộ (`created_seq`)."""
+    return AgentThreadSummary.model_validate({key: row[key] for key in AgentThreadSummary.model_fields})
+
+
+def agent_thread_view(row: dict[str, Any]) -> AgentThreadView:
+    return AgentThreadView.model_validate({key: row[key] for key in AgentThreadView.model_fields})

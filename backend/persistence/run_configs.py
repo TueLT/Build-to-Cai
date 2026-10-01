@@ -4,13 +4,20 @@ Snapshot pin cả phiên bản graph (Spec 015 §3): run có `graph_version` kh�
 (kể cả snapshot tạo trước Spec 015, không có field) không chạy tiếp được, worker kết thúc run với
 `graph_version_retired` như tiền lệ `missing_run_configuration`.
 """
-from sqlalchemy import func, insert, select, text
+import logging
+import time
+from contextlib import contextmanager
+
+from sqlalchemy import BigInteger, case, cast, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from pydantic import ValidationError
 
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot
+from harness.runtime.budget import TreeLimits, TreeUsage
 from persistence.harness_stores import PgRunStore, _run_record, _run_values
-from persistence.schema import run_config_snapshots, run_tree_budgets, runs
+from persistence.schema import run_config_snapshots, run_tree_budgets, run_usage, runs
+
+logger = logging.getLogger("cai.budget")
 
 
 class MissingRunConfiguration(RuntimeError):
@@ -83,32 +90,134 @@ _ROOT_OF = text(
 )
 
 
-class PgTreeBudget:
-    """TreeBudgetPort bền: đếm lượt model của cả cây theo run gốc (Spec 015 §2).
+_TREE_USAGE = text(
+    """
+    SELECT model_steps, input_tokens + output_tokens AS tokens,
+           active_ms + CASE WHEN active_count > 0 AND active_since IS NOT NULL
+                            THEN (EXTRACT(EPOCH FROM clock_timestamp() - active_since) * 1000)::bigint
+                            ELSE 0 END AS active_ms
+    FROM run_tree_budgets WHERE root_run_id = :root
+    """
+)
 
-    `consume` tăng bộ đếm trong một câu lệnh có điều kiện `model_steps < limit`, nên các nhánh chạy
-    song song không vượt trần. Lượt bị cắt giữa chừng (crash) vẫn được tính: đếm dư, không đếm thiếu.
+
+class PgTreeBudget:
+    """TreeBudgetPort bền (Spec 015 §2, Spec 036): ngân sách của cả cây theo run gốc + sổ usage từng run (`run_usage`).
+
+    `consume` tăng bộ đếm trong một câu lệnh có điều kiện `model_steps < limit`, nên các nhánh chạy song song không
+    vượt trần. Lượt bị cắt giữa chừng (crash) vẫn được tính: đếm dư, không đếm thiếu. Thời gian chạy của cây là hợp các
+    khoảng `segment` (đếm khoảng đang mở); worker chết giữa khoảng thì khoảng đó còn mở và thời gian tiếp tục tăng — cũng
+    đếm dư. Lỗi ghi token/thời gian chỉ log: sổ usage không được làm hỏng run.
     """
 
-    def __init__(self, engine, limit: int) -> None:
-        if limit < 1:
+    def __init__(self, engine, limits: TreeLimits | int) -> None:
+        limits = TreeLimits(steps=limits) if isinstance(limits, int) else limits
+        if limits.steps < 1:
             raise ValueError("limit phải >= 1")
         self._engine = engine
-        self.limit = limit
+        self.limits = limits
 
-    def consume(self, run_id: str) -> bool:
+    @property
+    def limit(self) -> int:
+        return self.limits.steps
+
+    @staticmethod
+    def _root(conn, run_id: str):
+        return conn.execute(_ROOT_OF, {"run_id": run_id}).first()
+
+    @staticmethod
+    def _tree_usage(conn, root_run_id: str) -> TreeUsage:
+        row = conn.execute(_TREE_USAGE, {"root": root_run_id}).first()
+        if row is None:
+            return TreeUsage()
+        return TreeUsage(steps=int(row.model_steps), tokens=int(row.tokens), active_seconds=int(row.active_ms) / 1000)
+
+    @staticmethod
+    def _bump_run(conn, root, run_id: str, agent_id: str, **increments: int) -> None:
+        statement = pg_insert(run_usage).values(run_id=run_id, org_id=root.org_id, root_run_id=root.run_id,
+                                                agent_id=agent_id, **increments)
+        conn.execute(statement.on_conflict_do_update(
+            index_elements=[run_usage.c.run_id],
+            set_={**{key: run_usage.c[key] + value for key, value in increments.items()}, "updated_at": func.now()}))
+
+    def consume(self, run_id: str, *, agent_id: str = "", limit: int | None = None) -> TreeUsage | None:
+        limit = self.limits.steps if limit is None else limit
         with self._engine.begin() as conn:
-            root = conn.execute(_ROOT_OF, {"run_id": run_id}).first()
-            if root is None:
-                return False  # run không nối được về run gốc: fail closed
+            root = self._root(conn, run_id)
+            if root is None or limit < 1:
+                return None  # run không nối được về run gốc: fail closed
             statement = pg_insert(run_tree_budgets).values(root_run_id=root.run_id, org_id=root.org_id,
                                                            model_steps=1)
             statement = statement.on_conflict_do_update(
                 index_elements=[run_tree_budgets.c.root_run_id],
                 set_={"model_steps": run_tree_budgets.c.model_steps + 1, "updated_at": func.now()},
-                where=run_tree_budgets.c.model_steps < self.limit,
+                where=run_tree_budgets.c.model_steps < limit,
             ).returning(run_tree_budgets.c.model_steps)
-            return conn.execute(statement).first() is not None
+            if conn.execute(statement).first() is None:
+                return None
+            if agent_id:
+                self._bump_run(conn, root, run_id, agent_id, model_steps=1)
+            return self._tree_usage(conn, root.run_id)
+
+    def usage(self, run_id: str) -> TreeUsage:
+        with self._engine.connect() as conn:
+            root = self._root(conn, run_id)
+            return TreeUsage() if root is None else self._tree_usage(conn, root.run_id)
+
+    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int) -> None:
+        with self._engine.begin() as conn:
+            root = self._root(conn, run_id)
+            if root is None:
+                return
+            statement = pg_insert(run_tree_budgets).values(root_run_id=root.run_id, org_id=root.org_id,
+                                                           input_tokens=input_tokens, output_tokens=output_tokens)
+            conn.execute(statement.on_conflict_do_update(
+                index_elements=[run_tree_budgets.c.root_run_id],
+                set_={"input_tokens": run_tree_budgets.c.input_tokens + input_tokens,
+                      "output_tokens": run_tree_budgets.c.output_tokens + output_tokens, "updated_at": func.now()}))
+            self._bump_run(conn, root, run_id, agent_id, input_tokens=input_tokens, output_tokens=output_tokens)
+
+    @contextmanager
+    def segment(self, run_id: str, *, agent_id: str):
+        root = None
+        try:
+            with self._engine.begin() as conn:
+                root = self._root(conn, run_id)
+                if root is not None:
+                    statement = pg_insert(run_tree_budgets).values(
+                        root_run_id=root.run_id, org_id=root.org_id, active_count=1, active_since=func.clock_timestamp())
+                    conn.execute(statement.on_conflict_do_update(
+                        index_elements=[run_tree_budgets.c.root_run_id],
+                        set_={"active_count": run_tree_budgets.c.active_count + 1,
+                              "active_since": case((run_tree_budgets.c.active_count == 0, func.clock_timestamp()),
+                                                   else_=run_tree_budgets.c.active_since),
+                              "updated_at": func.now()}))
+        except Exception:
+            logger.warning("run %s: không mở được khoảng tính thời gian của cây", run_id, exc_info=True)
+            root = None
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            if root is not None:
+                self._close_segment(root, run_id, agent_id, int((time.monotonic() - started) * 1000))
+
+    def _close_segment(self, root, run_id: str, agent_id: str, elapsed_ms: int) -> None:
+        closing = run_tree_budgets.c.active_count == 1
+        try:
+            with self._engine.begin() as conn:
+                conn.execute(update(run_tree_budgets).where(run_tree_budgets.c.root_run_id == root.run_id).values(
+                    active_count=func.greatest(run_tree_budgets.c.active_count - 1, 0),
+                    active_ms=run_tree_budgets.c.active_ms + case(
+                        (closing & run_tree_budgets.c.active_since.isnot(None),
+                         cast(func.extract("epoch", func.clock_timestamp() - run_tree_budgets.c.active_since) * 1000,
+                              BigInteger)),
+                        else_=0),
+                    active_since=case((closing, None), else_=run_tree_budgets.c.active_since),
+                    updated_at=func.now()))
+                self._bump_run(conn, root, run_id, agent_id, active_ms=max(0, elapsed_ms))
+        except Exception:
+            logger.warning("run %s: không đóng được khoảng tính thời gian của cây", run_id, exc_info=True)
 
     def used(self, root_run_id: str) -> int:
         with self._engine.connect() as conn:
