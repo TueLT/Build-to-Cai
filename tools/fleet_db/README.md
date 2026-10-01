@@ -58,6 +58,18 @@ npm run fleet:clock -- --real                          # theo giờ thật (mặ
   `npm run fleet:db:observe -- --trigger canh-bao-dau-ca-sang`).
 - CLI đăng nhập bằng `fleet_login_test` (role `fleet_test`, role duy nhất được sửa đồng hồ).
 
+## Nhật ký gọi tool và tracing
+
+MCP server ghi nhật ký gọi tool (JSONL `CAI_FLEET_DB_CALL_LOG`, mặc định `.local/observations/fleet_db_calls.jsonl`) để
+`npm run fleet:db:observe` có args và kích thước kết quả. Theo [Spec 038](../../docs/specs/038-langsmith-tracing.md):
+
+- `CAI_TRACING_ENABLED=false` (mặc định): nhật ký **bật** như trên; `CAI_FLEET_DB_CALL_LOG=off` tắt.
+- `CAI_TRACING_ENABLED=true`: nhật ký **tự tắt** (không có kho trace cục bộ mới; chi tiết lời gọi tool chỉ đi tới
+  LangSmith). Server in lý do lúc khởi động; `observe.py` ghi rõ trong `trace.md` rằng nhật ký tắt vì tracing đang bật,
+  kèm link trace LangSmith khi có `CAI_TRACE_URL_TEMPLATE`.
+- `npm run dev:all` chuyển `CAI_TRACING_ENABLED` (shell, không có thì `.env`) cho server; chạy riêng
+  `npm run mcp:fleet-db` thì đặt biến này trong shell.
+
 ## Miền, view, role
 
 | Miền (tool) | Role nhóm (NOLOGIN) | User đăng nhập local | View |
@@ -83,7 +95,7 @@ Không role tool nào có quyền trên bảng nguồn; view không bật `secur
 | `schema/002_smoke_test.sql` | platform | smoke test (transaction, ROLLBACK) |
 | `load_postgres.py` | platform | setup/verify/reset; nạp SQLite → PostgreSQL **theo tên cột**, lệch bảng/cột → dừng và liệt kê |
 | `clock.py` | platform | CLI đồng hồ |
-| `observe.py` | platform | `npm run fleet:db:observe`: gửi câu hỏi/kích routine qua API, ghi trace vào `.local/observations/` |
+| `observe.py` | platform | `npm run fleet:db:observe`: gửi câu hỏi/kích routine qua API, ghi trace vào `.local/observations/` (nhật ký gọi tool: xem dưới) |
 | `dictionary/*.md` | platform (nháp cho team AI) | từ điển dữ liệu theo miền |
 | `expected_dataset.json` | sinh bởi verify | số dòng + checksum bộ đủ |
 | `docs/025-green-sm-fleet-mock-data.md` | team AI | bản Draft "Spec 025" cũ, **chỉ tham khảo** |

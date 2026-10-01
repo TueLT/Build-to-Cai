@@ -138,11 +138,15 @@ class ConnectorServices:
                            "risk_tier": _binding_tier(template, tool_id),
                            "bound_agents": tool_users(template, tool_id),
                            "bound_effects": sorted(e.effect_type for e in template.effects
-                                                   if e.kind == "tool" and e.tool == tool_id)}
+                                                   if e.kind == "tool" and e.tool == tool_id),
+                           "binding_scope": _binding_scope(template, tool_id)}
                           for tool_id in bound],
                 "reachability": probe.reachability, "error_code": probe.error_code, "latency_ms": probe.latency_ms,
                 "checked_at": probe.checked_at, "account": _account_view(entry, context.org_id),
                 "allow_write": entry.allow_write, "limits": entry_limits(entry),
+                "scope_kind": entry.resource_scope.kind if entry.resource_scope else None,
+                "scope_required": bool(entry.resource_scope and entry.resource_scope.required),
+                "agent_scopes": agent_scopes(template, entry.connector_id),
             })
         return {"template_version": version, "items": items}
 
@@ -391,6 +395,18 @@ def tool_users(template: Template, tool_id: str) -> list[str]:
     """Agent dùng tool: bind trực tiếp trong `tools` hoặc qua effect `kind: tool` trong `effects` (Spec 022)."""
     via_effect = {e.effect_type for e in template.effects if e.kind == "tool" and e.tool == tool_id}
     return sorted(a.member_id for a in template.agents if tool_id in a.tools or via_effect & set(a.effects))
+
+
+def agent_scopes(template: Template, connector_id: str) -> list[dict[str, Any]]:
+    """Phạm vi tài nguyên từng agent khai cho connector (Spec 039), theo thứ tự agent_id."""
+    return [{"agent_id": agent.member_id, "read": list(agent.connector_scopes[connector_id].read),
+             "write": list(agent.connector_scopes[connector_id].write)}
+            for agent in sorted(template.agents, key=lambda a: a.member_id) if connector_id in agent.connector_scopes]
+
+
+def _binding_scope(template: Template, tool_id: str) -> list[str]:
+    binding = next((t for t in template.tools if t.tool_id == tool_id), None)
+    return [str(ref) for ref in (binding.params.get("allowed_folders") or [])] if binding is not None else []
 
 
 def _binding_tier(template: Template, tool_id: str) -> str | None:

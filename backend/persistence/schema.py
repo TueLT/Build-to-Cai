@@ -253,6 +253,12 @@ messages = Table(
 )
 # File đính kèm của tin nhắn/reply (Spec 026, migration 0026): `file_id` trong `conversation_files` của chính hội thoại.
 messages.append_column(Column("attachment_refs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")))
+# Trao đổi giữa agent (Spec 037, migration 0031): `assignment_id` của trao đổi mà message CHỈ hiện trong đó (kết quả cuối
+# của run con); NULL = hội thoại chính. History của model lọc `thread_id IS NULL` (không bao giờ vào model). Không FK
+# (assignments không có unique (org_id, assignment_id)); service kiểm cùng org.
+messages.append_column(Column("thread_id", Text))
+Index("ix_messages_org_id_thread_id", messages.c.org_id, messages.c.thread_id,
+      postgresql_where=text("thread_id IS NOT NULL"))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -401,7 +407,33 @@ run_tree_budgets = Table(
     Column("model_steps", Integer, nullable=False, server_default=text("0")),
     _created(),
     _updated(),
+    # Spec 036 (migration 0030): token vào/ra của cả cây và thời gian chạy (hợp các khoảng worker chạy graph của một
+    # run trong cây; `active_count` khoảng đang mở, `active_since` lúc khoảng hợp hiện tại bắt đầu).
+    Column("input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("output_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("active_ms", BigInteger, nullable=False, server_default=text("0")),
+    Column("active_since", TIMESTAMP(timezone=True)),
+    Column("active_count", Integer, nullable=False, server_default=text("0")),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+)
+
+# Usage của từng run (Spec 036, migration 0030): lượt model, token vào/ra, thời gian worker chạy graph của run. Kết
+# quả (succeeded/failed, kết quả một phần và lý do) đọc ở `runs`; báo cáo `npm run usage:report` gộp theo agent/cây.
+run_usage = Table(
+    "run_usage", metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("model_steps", Integer, nullable=False, server_default=text("0")),
+    Column("input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("output_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("active_ms", BigInteger, nullable=False, server_default=text("0")),
+    _created(),
+    _updated(),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_run_usage_org_id_root_run_id", "org_id", "root_run_id"),
 )
 Index("ix_runs_parent", runs.c.parent_run_id)
 # Thứ tự tạo cho dashboard quản trị (Spec 013 §2, migration 0020): list theo sequence, không theo created_at.
@@ -1035,7 +1067,14 @@ org_model_settings = Table(
     Column("idempotency_key", Text, nullable=False),
     Column("request_digest", Text, nullable=False),
     _created(),
+    # Spec 036 (migration 0030): budget token của một run / cả cây và thời gian chạy của cây; NULL = env.
+    Column("max_tokens", Integer),
+    Column("tree_max_tokens", Integer),
+    Column("tree_max_seconds", Integer),
     UniqueConstraint("org_id", "actor_id", "idempotency_key"),
+    CheckConstraint("max_tokens IS NULL OR max_tokens > 0", name="max_tokens_positive"),
+    CheckConstraint("tree_max_tokens IS NULL OR tree_max_tokens > 0", name="tree_max_tokens_positive"),
+    CheckConstraint("tree_max_seconds IS NULL OR tree_max_seconds > 0", name="tree_max_seconds_positive"),
     CheckConstraint("revision >= 1", name="revision_positive"),
     CheckConstraint("max_output_tokens IS NULL OR max_output_tokens > 0", name="max_output_tokens_positive"),
     CheckConstraint("max_model_steps IS NULL OR max_model_steps > 0", name="max_model_steps_positive"),

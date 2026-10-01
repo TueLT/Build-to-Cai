@@ -61,6 +61,36 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "run.tree_budget_exceeded": (
         "Cây run (run gốc và mọi run được giao việc) đã dùng hết {limit} lượt gọi model; cả cây đã dừng."
     ),
+    # Spec 036: ngân sách hiển thị cho model và kết thúc mềm. Câu chữ do platform sinh, không lấy từ Template.
+    "budget.line": "Ngân sách còn lại (platform tính): {parts}.",
+    "budget.part.run_steps": "run này còn {left}/{total} lượt model sau lượt này",
+    "budget.part.tree_steps": "cả yêu cầu còn {left}/{total} lượt",
+    "budget.part.run_tokens": "run này còn ~{left}/{total} token",
+    "budget.part.tree_tokens": "cả yêu cầu còn ~{left}/{total} token",
+    "budget.part.tree_time": "còn ~{left}/{total} giây chạy",
+    "budget.low": "Sắp hết ngân sách: ưu tiên tổng hợp và trả kết quả sớm.",
+    "budget.final_step": (
+        "ĐÂY LÀ LƯỢT CUỐI ({reason}). Không gọi tool, không giao việc, không hỏi thêm. Trả outcome_kind=final với kết "
+        "quả tốt nhất từ dữ liệu đã có; ghi rõ phần còn thiếu hoặc chưa xác minh trong report.limitations."
+    ),
+    "budget.reason.run_steps": "run đã dùng hết lượt model được phép",
+    "budget.reason.tree_steps": "cả yêu cầu đã dùng hết lượt model được phép",
+    "budget.reason.run_tokens": "run đã dùng gần hết token được phép",
+    "budget.reason.tree_tokens": "cả yêu cầu đã dùng gần hết token được phép",
+    "budget.reason.tree_time": "cả yêu cầu đã dùng gần hết thời gian chạy được phép",
+    "budget.reason.repeated_tool_error": "agent lặp lại một lời gọi tool lỗi",
+    "budget.reason.model_output_invalid": "output model không hợp lệ sau khi đã cho sửa",
+    "budget.partial_limitation": "Dừng sớm vì {reason} — đây là kết quả một phần.",
+    "budget.platform_summary": (
+        "Dừng sớm vì {reason} — kết quả một phần do platform tổng hợp (agent không kịp tự viết kết quả)."
+    ),
+    "budget.platform_child": "Kết quả từ {agent}: {summary}",
+    "budget.platform_tools": "Đã có {count} kết quả tool/nguồn trong phần việc này (xem nguồn kèm theo).",
+    "budget.unverified_removed": "Đã bỏ claim trỏ tới nguồn không có trong kết quả: {details}",
+    "tool.repeated_error": (
+        "Platform: lời gọi này lặp lại đúng lời gọi tool lỗi ngay trước (cùng tool, đối số và lỗi). Đổi cách làm hoặc "
+        "trả kết quả; lặp lại thêm lần nữa thì phần việc kết thúc với kết quả một phần."
+    ),
     # Run pin phiên bản graph cũ (Spec 015 §3): không chạy tiếp, cần tạo request mới.
     "run.graph_version_retired": (
         "Run này chạy trên phiên bản graph đã ngừng dùng nên không tiếp tục được. Hãy gửi lại yêu cầu."

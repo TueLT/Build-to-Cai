@@ -403,7 +403,8 @@ class Metrics:
                              window=MetricWindow(start=query.window_start, end=query.window_end))
 
 
-def test_specialist_exceeding_loop_budget_fails_with_clear_reason():
+def test_specialist_exhausting_loop_budget_ends_with_partial_result():
+    # Spec 036: lượt cuối là lượt `finalize` không tool; model vẫn đòi tool thì platform tự lập kết quả một phần.
     calls = []
 
     class Looping:
@@ -415,24 +416,29 @@ def test_specialist_exceeding_loop_budget_fails_with_clear_reason():
     config = thread_config("run-loop", recursion_limit_for(3))
     graph.invoke({"run_id": "run-loop", "agent_id": "spec", "objective": "o", "scope_ref": "s"}, config)
     values = graph.get_state(config).values
-    assert len(calls) == 3
-    assert values["status"] == "failed" and values["failure"]["code"] == "loop_budget_exceeded"
-    assert "3" in values["failure"]["message"]
+    assert calls == ["act", "act", "finalize"]
+    assert values["status"] == "succeeded" and values.get("failure") is None
+    assert values["result"]["partial"] == {"reason": "budget_exhausted", "budget": "run_steps",
+                                           "finished_by": "platform"}
+    assert "kết quả một phần" in values["result"]["summary"]
 
 
-def test_coordinator_loop_budget_marks_run_failed():
+def test_coordinator_loop_budget_last_step_answers_instead_of_asking_again():
     class Stubborn:
-        """Coordinator luôn hỏi lại requester: mỗi lượt reply tốn một lượt model."""
+        """Coordinator luôn hỏi lại requester; lượt cuối (finalize) mới trả kết quả."""
 
         def decide(self, context):
-            from harness.runtime.types import HumanRequestOutcome
+            from harness.runtime.types import FinalOutcome, HumanRequestOutcome
+            if context.phase == "finalize":
+                return FinalOutcome(summary="Kết quả với phần đã có")
             return HumanRequestOutcome(wait_reason="input", question="Bạn cần gì thêm?")
 
     coord, runs, _, _, _ = coordinator(Stubborn(), max_steps=2)
     run_id = start(coord)
-    reply(coord, runs, run_id, "thêm 1")
-    done = reply(coord, runs, run_id, "thêm 2")
-    assert done.status == "failed" and done.failure["code"] == "loop_budget_exceeded"
+    done = reply(coord, runs, run_id, "thêm 1")
+    assert done.status == "succeeded" and done.failure is None
+    assert done.output["summary"] == "Kết quả với phần đã có"
+    assert done.output["partial"] == {"reason": "budget_exhausted", "budget": "run_steps", "finished_by": "model"}
 
 
 def test_recursion_limit_leaves_room_for_budget():
@@ -441,7 +447,8 @@ def test_recursion_limit_leaves_room_for_budget():
                                    checkpointer=InMemorySaver(), metrics=Metrics(), max_model_steps=20)
     config = thread_config("run-deep", recursion_limit_for(20))
     graph.invoke({"run_id": "run-deep", "agent_id": "spec", "objective": "o", "scope_ref": "s"}, config)
-    assert graph.get_state(config).values["failure"]["code"] == "loop_budget_exceeded"
+    values = graph.get_state(config).values
+    assert values["model_steps"] == 20 and values["result"]["partial"]["budget"] == "run_steps"
 
 
 # --- Thông số env (T08) ---

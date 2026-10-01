@@ -19,7 +19,9 @@ GOOGLE_SERVER = Path(__file__).resolve().parents[2] / "tools" / "mcp_google" / "
 NAMES = {"servicedesk": "Bàn dịch vụ (fixture)", "google-workspace": "Google Drive và Sheets"}
 GOOGLE_TOKEN_ENV = "CAI_GOOGLE_MCP_SHARED_TOKEN"
 GOOGLE_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "org_oauth": True, "allow_write": True,
-                "preview_tool": "sheets_preview_write", "max_output_chars": 30000}
+                "preview_tool": "sheets_preview_write", "max_output_chars": 30000,
+                # Spec 039: phạm vi thư mục theo agent (`connector_scopes`) đi trong header server Google tự kiểm.
+                "resource_scope": {"kind": "folders", "header": "X-Cai-Allowed-Folders"}}
 SERVICEDESK_ENTRY = {"allow_write": True}
 
 

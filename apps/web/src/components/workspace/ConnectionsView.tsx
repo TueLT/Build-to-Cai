@@ -334,10 +334,29 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
                       ? t('connections.boundAgents', { agents: tool.bound_agents.join(', ') })
                       : t('connections.noAgents')}
                     {(tool.bound_effects ?? []).length > 0 && ` ${t('connections.boundEffects', { effects: (tool.bound_effects ?? []).join(', ') })}`}
+                    {(tool.binding_scope ?? []).length > 0 && ` · ${t('connections.bindingScope', { refs: (tool.binding_scope ?? []).join(', ') })}`}
                   </li>
                 ))}
               </ul>
             )}
+          </div>
+        )}
+        {/* Spec 039: phạm vi tài nguyên theo agent (tool khai một lần, quyền theo agent). */}
+        {item.scope_kind && (item.agent_scopes ?? []).length > 0 && (
+          <div className="text-xs space-y-1" aria-label={t('connections.scopes', { kind: item.scope_kind })}>
+            <div className="text-[var(--muted-foreground)]">
+              {t('connections.scopes', { kind: item.scope_kind })}
+              {item.scope_required && <> <span className="badge amber">{t('connections.scopesRequired')}</span></>}
+            </div>
+            <ul className="space-y-0.5">
+              {(item.agent_scopes ?? []).map((scope) => (
+                <li key={scope.agent_id} className="mono break-all">
+                  {t('connections.agentScope', { agent: scope.agent_id,
+                    read: (scope.read ?? []).join(', ') || t('connections.scopeNone'),
+                    write: (scope.write ?? []).join(', ') || t('connections.scopeNone') })}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>

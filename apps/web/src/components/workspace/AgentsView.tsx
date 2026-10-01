@@ -14,10 +14,19 @@ import { Modal } from '../common/Modal';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 function command(view: AgentConfigurationView): CreateConfigurationRevisionCommand {
-  return { expected_version: view.version, name: view.name, description: view.description,
-    role: view.role, instructions: view.instructions, model_ref: view.model_ref,
+  const base: CreateConfigurationRevisionCommand = { expected_version: view.version, name: view.name,
+    description: view.description, role: view.role, instructions: view.instructions, model_ref: view.model_ref,
     delegate_agent_ids: [...view.delegate_agent_ids],
     skill_ids: [...view.skill_ids], tool_ids: [...view.tool_ids] };
+  // Spec 039: chỉ gửi phạm vi khi Template có phạm vi sửa được cho agent (không có thì body như trước).
+  const options = view.scope_options ?? [];
+  if (!options.length) return base;
+  const scopes: Record<string, { read: string[]; write: string[] }> = {};
+  for (const option of options) {
+    const current = view.connector_scopes?.[option.connector_id];
+    if (current) scopes[option.connector_id] = { read: [...(current.read ?? [])], write: [...(current.write ?? [])] };
+  }
+  return { ...base, connector_scopes: scopes };
 }
 
 /** Lỗi đọc cấu hình: 403 thường (thiếu agent.read) và `demo_configuration_only` nói rõ lý do. */
@@ -260,6 +269,28 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
               values={draft.skill_ids} onChange={v => set('skill_ids', v)} options={skillOptions} />
           </div>
         </section>
+        {(view.scope_options ?? []).length > 0 && <section className={sectionClass} aria-label={t('agents.scopes')}>
+          <h3 className={sectionHeadingClass}>{t('agents.scopes')}</h3>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('agents.scopesHint')}</p>
+          {(view.scope_options ?? []).map(option => {
+            const scope = draft.connector_scopes?.[option.connector_id] ?? { read: [], write: [] };
+            const kind = option.kind ?? '—';
+            const update = (key: 'read' | 'write', values: string[]) => set('connector_scopes', {
+              ...(draft.connector_scopes ?? {}), [option.connector_id]: { ...scope, [key]: values } });
+            const refs = (items: string[]) => items.map(ref => ({ id: ref, name: ref }));
+            return <div key={option.connector_id} className="space-y-2">
+              <div className="text-sm font-medium">{t('agents.scopeConnector', { connector: option.connector_id })}</div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <ChipField label={t('agents.scopeRead', { kind })} placeholder={t('agents.pickScope')}
+                  empty={t('agents.noScopeOptions')} values={scope.read ?? []} onChange={v => update('read', v)}
+                  options={refs(option.read_refs ?? [])} />
+                <ChipField label={t('agents.scopeWrite', { kind })} placeholder={t('agents.pickScope')}
+                  empty={t('agents.noScopeOptions')} values={scope.write ?? []} onChange={v => update('write', v)}
+                  options={refs(option.write_refs ?? [])} />
+              </div>
+            </div>;
+          })}
+        </section>}
       </fieldset>
       <StickyActionBar highlight={dirty}>
         <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">

@@ -57,6 +57,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/messages"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
+    # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
+    # chối, nhưng quyền đọc được kiểm trước nên người ngoài nhận 403 (người đọc được nhận 409 agent_thread_read_only).
+    ("GET", f"{V1}/conversations/{{conversation_id}}/threads"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/threads"),
+    ("GET", f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}"),
+    ("POST", f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}/messages"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}/messages", {"text": "Xin chào"}),
     # Spec 026: file hội thoại. Tải lên kiểm thành viên + conversation.read trước khi đọc body (body JSON ở đây không
     # phải multipart nhưng bị từ chối vì quyền trước); tải về/liệt kê như đọc hội thoại; xóa: người tải lên hoặc admin.
     ("POST", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(

@@ -28,6 +28,8 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
+import { AgentThreadView } from './components/workspace/AgentThreadView';
+import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
@@ -176,6 +178,8 @@ function WorkspaceApp({
   const conversationIdParam = location.pathname.startsWith('/conversations/')
     ? decodeURIComponent(location.pathname.slice('/conversations/'.length).split('/')[0] ?? '')
     : null;
+  // Spec 037: `/conversations/<id>/threads/<thread>` mở trao đổi giữa agent (chỉ xem) của hội thoại đó.
+  const activeThreadId = threadIdFromPath(location.pathname);
   // URL hiện hành cho callback async: kết quả tải về sau khi URL đã đổi thì bỏ, không mở lại hội thoại cũ.
   const conversationIdParamRef = useRef(conversationIdParam);
   conversationIdParamRef.current = conversationIdParam;
@@ -300,6 +304,12 @@ function WorkspaceApp({
     setIsInspectorOpen(false);
     setIsMobileSidebarOpen(false);
     navigate(`/conversations/${conversationId}`);
+  }, [navigate]);
+
+  const openThread = useCallback((conversationId: string, threadId: string) => {
+    setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
+    navigate(threadPath(conversationId, threadId));
   }, [navigate]);
 
   // Đóng drawer sidebar mobile bằng phím Escape.
@@ -500,6 +510,8 @@ function WorkspaceApp({
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
         showSettings={canEditModelSettings || canManageConnections}
+        activeThreadId={activeThreadId}
+        onOpenThread={openThread}
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
 
@@ -610,7 +622,25 @@ function WorkspaceApp({
                     onRemoveAttachment={chat.removeAttachment}
                     onAttachExisting={chat.attachExisting}
                     uploading={chat.uploading}
+                    threads={chat.threads}
+                    onOpenThread={openThread}
                   />
+                }
+              />
+
+              <Route
+                path="/conversations/:conversationId/threads/:threadId"
+                element={
+                  conversationIdParam && activeThreadId ? (
+                    <AgentThreadView
+                      key={`${conversationIdParam}:${activeThreadId}`}
+                      conversationId={conversationIdParam}
+                      threadId={activeThreadId}
+                      devUser={devUser}
+                      onOpenThread={openThread}
+                      onOpenConversation={goToConversation}
+                    />
+                  ) : <Navigate to="/conversations/new" replace />
                 }
               />
 

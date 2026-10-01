@@ -9,17 +9,22 @@ from datetime import datetime
 from sqlalchemy import select
 
 from persistence.schema import org_model_settings
+from runtime_config import DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS
 
 
 @dataclass(frozen=True)
 class EnvDefaults:
     """Giá trị env của platform (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS,
-    CAI_REASONING_SUMMARY): mặc định khi org không ghi đè và trần của giá trị org."""
+    CAI_REASONING_SUMMARY; Spec 036: CAI_RUN_MAX_TOKENS, CAI_RUN_TREE_MAX_TOKENS, CAI_RUN_TREE_MAX_SECONDS): mặc định khi
+    org không ghi đè và trần của giá trị org. Giá trị mặc định của ba field Spec 036 khớp `runtime_config`."""
 
     max_output_tokens: int
     max_model_steps: int
     tree_max_model_steps: int
     reasoning_summary: str
+    max_tokens: int = DEFAULT_RUN_MAX_TOKENS
+    tree_max_tokens: int = DEFAULT_RUN_TREE_MAX_TOKENS
+    tree_max_seconds: int = DEFAULT_RUN_TREE_MAX_SECONDS
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,9 @@ class Effective:
     max_model_steps: int
     tree_max_model_steps: int
     reasoning_summary: str
+    max_tokens: int = DEFAULT_RUN_MAX_TOKENS
+    tree_max_tokens: int = DEFAULT_RUN_TREE_MAX_TOKENS
+    tree_max_seconds: int = DEFAULT_RUN_TREE_MAX_SECONDS
 
 
 @dataclass(frozen=True)
@@ -39,6 +47,9 @@ class OrgModelSettings:
     max_model_steps: int | None = None
     tree_max_model_steps: int | None = None
     reasoning_summary: str | None = None
+    max_tokens: int | None = None
+    tree_max_tokens: int | None = None
+    tree_max_seconds: int | None = None
     updated_by: str | None = None
     updated_at: datetime | None = None
 
@@ -52,14 +63,21 @@ class OrgModelSettings:
         tree = min(self.tree_max_model_steps or env.tree_max_model_steps, env.tree_max_model_steps)
         per_run = min(self.max_model_steps or env.max_model_steps, env.max_model_steps, tree)
         reasoning = "off" if env.reasoning_summary == "off" else (self.reasoning_summary or env.reasoning_summary)
+        # Spec 036: cùng luật cho token (cây không nhỏ hơn một run) và thời gian của cây.
+        tree_tokens = min(self.tree_max_tokens or env.tree_max_tokens, env.tree_max_tokens)
+        run_tokens = min(self.max_tokens or env.max_tokens, env.max_tokens, tree_tokens)
+        seconds = min(self.tree_max_seconds or env.tree_max_seconds, env.tree_max_seconds)
         return Effective(max_output_tokens=self.effective_max_output_tokens(env.max_output_tokens),
-                         max_model_steps=per_run, tree_max_model_steps=tree, reasoning_summary=reasoning)
+                         max_model_steps=per_run, tree_max_model_steps=tree, reasoning_summary=reasoning,
+                         max_tokens=run_tokens, tree_max_tokens=tree_tokens, tree_max_seconds=seconds)
 
 
 def _settings(row) -> OrgModelSettings:
     return OrgModelSettings(revision=row.revision, max_output_tokens=row.max_output_tokens, model_ref=row.model_ref,
                             max_model_steps=row.max_model_steps, tree_max_model_steps=row.tree_max_model_steps,
-                            reasoning_summary=row.reasoning_summary, updated_by=row.actor_id, updated_at=row.created_at)
+                            reasoning_summary=row.reasoning_summary, max_tokens=row.max_tokens,
+                            tree_max_tokens=row.tree_max_tokens, tree_max_seconds=row.tree_max_seconds,
+                            updated_by=row.actor_id, updated_at=row.created_at)
 
 
 def current_model_settings(conn, org_id: str) -> OrgModelSettings:

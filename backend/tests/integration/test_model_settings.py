@@ -14,7 +14,8 @@ from test_agent_lifecycle import LifecycleModel, audits, send, worker
 from test_template_platform import ANALYST, MANAGER, REVIEWER, sample  # noqa: F401
 
 URL = "/api/v1/settings/model"
-FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary")
+FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary",
+          "max_tokens", "tree_max_tokens", "tree_max_seconds")
 CLEARED = dict.fromkeys(FIELDS)
 
 
@@ -24,6 +25,10 @@ def settings_api(sample, monkeypatch):
     monkeypatch.setenv("CAI_RUN_MAX_MODEL_STEPS", "16")
     monkeypatch.setenv("CAI_RUN_TREE_MAX_MODEL_STEPS", "48")
     monkeypatch.setenv("CAI_REASONING_SUMMARY", "auto")
+    # Spec 036: trần token một run / cả cây và thời gian chạy của cây (giá trị mặc định của runtime_config).
+    monkeypatch.setenv("CAI_RUN_MAX_TOKENS", "400000")
+    monkeypatch.setenv("CAI_RUN_TREE_MAX_TOKENS", "1200000")
+    monkeypatch.setenv("CAI_RUN_TREE_MAX_SECONDS", "900")
     client, services, headers = sample
     yield client, services, headers
     # DB test dùng chung: trả org về trạng thái không ghi đè để test khác pin giá trị env như cũ.
@@ -46,6 +51,9 @@ def test_only_supervisor_of_every_agent_reads_and_saves(settings_api):
     data = view.json()
     assert data["max_output_tokens_ceiling"] == 4000
     assert (data["max_model_steps_ceiling"], data["tree_max_model_steps_ceiling"]) == (16, 48)
+    assert (data["max_tokens_ceiling"], data["tree_max_tokens_ceiling"], data["tree_max_seconds_ceiling"]) == (
+        400_000, 1_200_000, 900)
+    assert data["effective_max_tokens"] == 400_000
     assert (data["default_reasoning_summary"], data["reasoning_summary_available"]) == ("auto", True)
     assert "model-coordinator" in data["model_catalog"]
     assert put(client, headers, data["version"], user=REVIEWER, max_output_tokens=100).status_code == 403
@@ -147,9 +155,10 @@ def test_new_run_pins_budgets_and_reasoning_only_when_org_overrides(settings_api
         with engine.connect() as conn:
             return load_snapshot(conn, finished.run_id)
 
-    # Không ghi đè: snapshot không có field mới (giữ digest như trước Spec 033).
+    # Không ghi đè: snapshot không có field mới (giữ digest như trước Spec 033 / 036).
     plain = run_snapshot().model_dump(mode="json")
-    assert not {"max_model_steps", "tree_max_model_steps", "reasoning_summary"} & plain.keys()
+    assert not {"max_model_steps", "tree_max_model_steps", "reasoning_summary", "max_tokens", "tree_max_tokens",
+                "tree_max_seconds"} & plain.keys()
 
     version = client.get(URL, headers=headers(MANAGER)).json()["version"]
     assert put(client, headers, version, max_model_steps=6, tree_max_model_steps=12,
@@ -157,3 +166,32 @@ def test_new_run_pins_budgets_and_reasoning_only_when_org_overrides(settings_api
     snapshot = run_snapshot()
     # Worker của test chạy với budget env 16/48 (RunnerSettings mặc định) và CAI_REASONING_SUMMARY=auto.
     assert (snapshot.max_model_steps, snapshot.tree_max_model_steps, snapshot.reasoning_summary) == (6, 12, "off")
+
+
+def test_token_and_time_budgets_are_validated_and_pinned_only_when_lower(settings_api, engine, database_url,
+                                                                        monkeypatch):
+    # Spec 036: org chỉ hạ được trần token/thời gian; token cây không nhỏ hơn token một run; run mới pin giá trị khác env.
+    client, _, headers = settings_api
+    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    for fields in ({"max_tokens": 400_001}, {"tree_max_tokens": 1_200_001}, {"tree_max_seconds": 901},
+                   {"max_tokens": 300_000, "tree_max_tokens": 200_000}, {"tree_max_tokens": 300_000}):
+        response = put(client, headers, version, **fields)
+        assert (response.status_code, response.json()["code"]) == (422, "invalid_configuration"), fields
+    saved = put(client, headers, version, max_tokens=100_000, tree_max_tokens=300_000, tree_max_seconds=600)
+    assert saved.status_code == 200, saved.text
+    view = saved.json()
+    assert (view["effective_max_tokens"], view["effective_tree_max_tokens"], view["effective_tree_max_seconds"]) == (
+        100_000, 300_000, 600)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
+    monkeypatch.setattr(runner, "OpenAIModelPort", LifecycleModel)
+    LifecycleModel.contexts = []
+    LifecycleModel.script = lambda c: FinalOutcome(summary="Xong")
+    send(client, headers, ANALYST, "Đọc số liệu")
+    with postgres_checkpointer(database_url) as cp:
+        finished = worker(engine, cp).poll_once()
+    with engine.connect() as conn:
+        snapshot = load_snapshot(conn, finished.run_id)
+    assert (snapshot.max_tokens, snapshot.tree_max_tokens, snapshot.tree_max_seconds) == (100_000, 300_000, 600)
+    # Lượt model của run thấy dòng ngân sách theo giá trị đã pin.
+    assert "~100000/100000 token" in LifecycleModel.contexts[-1].budget

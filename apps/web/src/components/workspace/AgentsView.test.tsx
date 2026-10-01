@@ -77,6 +77,54 @@ describe('AgentsView', () => {
     expect(save.body).toMatchObject({ tool_ids: ['ticket_lookup'] });
   });
 
+  it('Spec 039: phạm vi theo connector — đọc chọn trong phạm vi Template, ghi chỉ thu hẹp; gửi connector_scopes', async () => {
+    const config = { ...CONFIG, tool_ids: ['drive_read'], tool_catalog: ['drive_read'],
+      connector_scopes: { 'google-workspace': { read: ['env:GSM_DRIVE_TRAM_SAC'], write: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_BAO_CAO'] } },
+      scope_options: [{ connector_id: 'google-workspace', kind: 'folders',
+        read_refs: ['env:GSM_DRIVE_ROOT', 'env:GSM_DRIVE_QUY_DINH_CHUNG', 'env:GSM_DRIVE_TRAM_SAC'],
+        write_refs: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_BAO_CAO'] }] };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...config, ...body, revision: 1, version: 1, status: 'applied', created_at: new Date().toISOString() }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    expect(await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
+    fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_QUY_DINH_CHUNG/ }));
+    const writes = screen.getByRole('list', { name: 'Ghi (folders) đã chọn' });
+    fireEvent.click(within(writes).getByRole('button', { name: 'Bỏ env:GSM_DRIVE_BAO_CAO' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).toMatchObject({ connector_scopes: { 'google-workspace': {
+      read: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_QUY_DINH_CHUNG'], write: ['env:GSM_DRIVE_TRAM_SAC'] } } });
+  });
+
+  it('Spec 039: Template không có phạm vi thì không hiện mục phạm vi và body không có connector_scopes', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...CONFIG, ...body, revision: 1, version: 1, status: 'applied', created_at: new Date().toISOString() }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    const instructions = await screen.findByDisplayValue('Dùng tool để đọc số liệu.', {}, { timeout: 3000 });
+    expect(screen.queryByRole('region', { name: 'Phạm vi tài nguyên' })).not.toBeInTheDocument();
+    fireEvent.change(instructions, { target: { value: 'Dùng tool.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).not.toHaveProperty('connector_scopes');
+  });
+
   it('403 khi đọc cấu hình: nói rõ thiếu agent.read', async () => {
     stubFetch((url) => url.includes('/configuration') ? errorResponse(403, 'forbidden', 'Không đủ quyền')
       : url.includes('/api/v1/agents') ? jsonResponse({ items: [AGENT], next_cursor: null }) : undefined);

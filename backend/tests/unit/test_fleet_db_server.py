@@ -85,6 +85,8 @@ def test_errors_are_structured_and_arguments_checked_before_db(server):
 def test_filters_parse_to_equality_lists_only():
     parse = server_module.parse_filters
     assert parse("") == {}
+    assert parse(None) == {}
+    assert parse({"diem_id": ["D01"]}) == {"diem_id": ["D01"]}  # gọi trực tiếp với object (không qua cAI)
     assert parse('{"diem_id": ["D01", "D02"], "gio": 7, "bat": true, "trang_thai_con": null}') == {
         "diem_id": ["D01", "D02"], "gio": ["7"], "bat": ["true"], "trang_thai_con": None}
     for bad in ('["D01"]', '{"a": []}', '{"a": [[1]]}', '{"a": {"b": 1}}', "không phải json"):

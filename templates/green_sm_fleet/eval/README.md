@@ -31,18 +31,18 @@ Không có code riêng của kịch bản trong core: connector `mcp` + `result:
 
 | Agent | Tool | Corpus | Skill |
 | --- | --- | --- | --- |
-| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export); Drive `*_a01` (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach` | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
-| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`; Drive `*_a02` | `gsm-quy-dinh-chung`, `gsm-doi-xe`, `gsm-ky-thuat` | `chi-so-tinh-trang-xe` |
-| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`; Drive `*_a03` | `gsm-quy-dinh-chung`, `gsm-tram-sac` | `chi-so-ha-tang-sac` |
-| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`; Drive `*_a04` | `gsm-quy-dinh-chung`, `gsm-dieu-phoi` | `chi-so-nhu-cau` |
-| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`; Drive `*_a05` (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao` |
+| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export); tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach` | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
+| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`, `gsm-ky-thuat` | `chi-so-tinh-trang-xe` |
+| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac` | `chi-so-ha-tang-sac` |
+| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi` | `chi-so-nhu-cau` |
+| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao` |
 
 Spec 032/034: corpus là các Google Docs quy định của một thư mục phòng ban trên Drive (nguồn `workspace_drive`,
 `file_types: [document]`, nạp thành snapshot); từ điển dữ liệu theo miền trả kèm `describe_<miền>` của fleet-db
-(`tools/fleet_db/dictionary/`). Tool Drive: `drive_search_`, `drive_list_folder_`, `drive_read_`, `sheets_outline_`,
-`sheets_read_rendered_` + hậu tố agent, giới hạn thư mục bằng `allowed_folders` (tool đọc và tool ghi có danh sách riêng).
-A01–A04 sửa Sheet trong thư mục được ghi qua effect `sheet_*_<agent>` (con người duyệt, thẻ duyệt có diff). Thiết lập:
-mục "Google Drive" bên dưới.
+(`tools/fleet_db/dictionary/`). Tool Drive (Spec 039, khai một lần, mọi agent dùng chung): `drive_search`,
+`drive_list_folder`, `drive_read`, `sheets_outline`, `sheets_read_rendered`; thư mục mỗi agent được đọc/ghi khai ở
+`connector_scopes.google-workspace.read|write` trong `agents/<id>.yaml`. A01–A04 sửa Sheet trong thư mục được ghi qua
+effect `sheet_*` dùng chung (con người duyệt, thẻ duyệt có diff). Thiết lập: mục "Google Drive" bên dưới.
 
 - `export_*` bind với `result: file`: CSV đầy đủ thành file của run, model chỉ thấy tóm tắt (file_id, tên, cột, số
   dòng) + `meta` (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc, `quality_flag`).
@@ -150,7 +150,7 @@ ban, tên người đặt, Google Docs quy định nằm cạnh Google Sheets m�
    còn sót (`tai_lieu`, `du_lieu`, `lam_viec`) không ảnh hưởng.
 2. **Chia sẻ.** Chia sẻ thư mục GSM cho tài khoản Google mà org dùng để kết nối (khuyến nghị tài khoản riêng cho agent) với
    quyền **Editor** nếu cần ghi Sheet, **Viewer** nếu chỉ đọc. Tài khoản đó thấy gì thì connector thấy nấy; giới hạn theo
-   agent do `allowed_folders` của từng binding.
+   agent do `connector_scopes` của từng agent (Spec 039).
 3. **Biến môi trường** (`.env` của API/worker; xem `.env.example`): đặt các biến ở bảng trên = id thư mục (phần cuối URL
    `drive.google.com/drive/folders/<id>`). Biến rỗng → corpus dùng biến đó `pending`, tool Google dùng biến đó bị từ chối
    (`config_error`). Các biến `GSM_DRIVE_FOLDER_*` cũ (Spec 032) không còn dùng.
@@ -164,7 +164,8 @@ ban, tên người đặt, Google Docs quy định nằm cạnh Google Sheets m�
    Mỗi lần làm mới lưu một snapshot; run mới dùng snapshot mới, run đang chạy giữ bản đã ghim. Sửa file trên Drive xong
    thì làm mới lại.
 
-Agent ↔ thư mục (tool đọc / tool ghi có `allowed_folders` riêng; thư mục con được phép theo cha):
+Agent ↔ thư mục (`connector_scopes.google-workspace`: `read` cho tool đọc, `write` cho effect ghi; thư mục con được
+phép theo cha):
 
 | Agent | Đọc | Ghi (qua effect có duyệt) | Corpus |
 | --- | --- | --- | --- |
@@ -174,9 +175,9 @@ Agent ↔ thư mục (tool đọc / tool ghi có `allowed_folders` riêng; thư 
 | A04 | 01, 05 | 05, 08 | 01, 05 |
 | A05 | 06 | — | 06 |
 
-Sheet làm cho người đọc: agent gọi `sheets_outline_*` (khối bảng,
-header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi `sheets_read_rendered_*`. Sửa Sheet (A01–A04) chỉ qua effect
-`sheet_*_<agent>` — người duyệt thấy diff trước → sau theo ô; ô công thức không bị ghi đè/xóa trừ khi đối số khai
+Sheet làm cho người đọc: agent gọi `sheets_outline` (khối bảng,
+header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi `sheets_read_rendered`. Sửa Sheet (A01–A04) chỉ qua effect
+`sheet_*` (thư mục ghi theo `write` của agent đề xuất) — người duyệt thấy diff trước → sau theo ô; ô công thức không bị ghi đè/xóa trừ khi đối số khai
 `allow_formula_overwrite: true`; kết quả ghi kèm dữ liệu hoàn tác.
 
 ## 6. Khoảng trống platform đã gặp (không sửa core; đi vòng trong Template)

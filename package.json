@@ -30,6 +30,7 @@
     "fleet:db:observe": "uv run --env-file ../.env --directory backend python ../tools/fleet_db/observe.py",
     "template:validate": "uv run --env-file ../.env --directory backend python -m template.cli validate",
     "template:export": "uv run --env-file ../.env --directory backend python -m template.cli export",
+    "usage:report": "uv run --env-file ../.env --directory backend python -m task_services.usage_report",
     "build": "npm run build --workspace @cai/web",
     "typecheck": "npm run typecheck --workspace @cai/web",
     "test": "npm run test --workspace @cai/web",

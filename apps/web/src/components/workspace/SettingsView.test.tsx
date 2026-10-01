@@ -10,13 +10,17 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 const MANAGER = 'user-sample-manager';
 const T0 = '2026-09-30T08:00:00Z';
 
-const CLEARED = { max_output_tokens: null, model_ref: null, max_model_steps: null, tree_max_model_steps: null, reasoning_summary: null };
+const CLEARED = { max_output_tokens: null, model_ref: null, max_model_steps: null, tree_max_model_steps: null, reasoning_summary: null,
+  max_tokens: null, tree_max_tokens: null, tree_max_seconds: null };
 
 const VIEW = {
   ...CLEARED,
   effective_max_output_tokens: 4000, max_output_tokens_ceiling: 4000,
   effective_max_model_steps: 16, max_model_steps_ceiling: 16,
   effective_tree_max_model_steps: 48, tree_max_model_steps_ceiling: 48,
+  effective_max_tokens: 400000, max_tokens_ceiling: 400000,
+  effective_tree_max_tokens: 1200000, tree_max_tokens_ceiling: 1200000,
+  effective_tree_max_seconds: 900, tree_max_seconds_ceiling: 900,
   effective_reasoning_summary: 'auto', default_reasoning_summary: 'auto', reasoning_summary_available: true,
   model_catalog: ['model-coordinator', 'model-specialist'],
   model_labels: { 'model-coordinator': 'gpt-5.6-luna', 'model-specialist': 'gpt-5.6-luna' },
@@ -27,7 +31,7 @@ const HISTORY = {
   items: [
     { ...CLEARED, version: 2, updated_by: MANAGER, updated_at: T0 },
     { ...CLEARED, max_output_tokens: 1200, model_ref: 'model-specialist', max_model_steps: 8, reasoning_summary: 'detailed',
-      version: 1, updated_by: MANAGER, updated_at: T0 },
+      tree_max_seconds: 600, version: 1, updated_by: MANAGER, updated_at: T0 },
   ],
   next_cursor: null,
 };
@@ -75,7 +79,8 @@ describe('SettingsView (Spec 033)', () => {
     expect(await screen.findByText('Đã lưu (phiên bản 3).')).toBeInTheDocument();
     const put = stub.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toEqual({ expected_version: 2, max_output_tokens: 1500, model_ref: 'model-specialist',
-      max_model_steps: 8, tree_max_model_steps: 24, reasoning_summary: 'off' });
+      max_model_steps: 8, tree_max_model_steps: 24, reasoning_summary: 'off', max_tokens: null, tree_max_tokens: null,
+      tree_max_seconds: null });
     expect(put?.headers['Idempotency-Key']).toBeTruthy();
     // Sau khi lưu tải lại cả thiết lập lẫn lịch sử.
     await waitFor(() => expect(stub.callsTo('/settings/model/revisions')).toHaveLength(2));
@@ -88,7 +93,7 @@ describe('SettingsView (Spec 033)', () => {
     const history = await screen.findByRole('region', { name: 'Lịch sử thay đổi' });
     const items = await within(history).findAllByRole('listitem');
     expect(within(items[0]).getByText('Đang dùng')).toBeInTheDocument();
-    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt\/run: 8 · Lượt\/cây: mặc định · Tóm tắt: Chi tiết/))
+    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt\/run: 8 · Lượt\/cây: mặc định · Token\/run: mặc định · Token\/cây: mặc định · Giây\/cây: 600 · Tóm tắt: Chi tiết/))
       .toBeInTheDocument();
 
     fireEvent.click(within(history).getByRole('button', { name: 'Dùng lại phiên bản 1' }));
@@ -100,7 +105,33 @@ describe('SettingsView (Spec 033)', () => {
     await screen.findByText('Đã lưu (phiên bản 3).');
     expect(stub.calls.find((call) => call.method === 'PUT')?.body).toEqual({
       expected_version: 2, max_output_tokens: 1200, model_ref: 'model-specialist', max_model_steps: 8,
-      tree_max_model_steps: null, reasoning_summary: 'detailed' });
+      tree_max_model_steps: null, reasoning_summary: 'detailed', max_tokens: null, tree_max_tokens: null,
+      tree_max_seconds: 600 });
+  });
+
+  it('budget token và thời gian chạy (Spec 036): trần env, token cây không nhỏ hơn token một run', async () => {
+    const stub = stubFetch(settingsHandler(VIEW, (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi run (vào + ra)' });
+    const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi cây run (vào + ra)' });
+    const seconds = screen.getByRole('spinbutton', { name: /Thời gian chạy tối đa của cây run/ });
+    const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
+    expect(runTokens).toHaveAttribute('placeholder', '400000');
+
+    fireEvent.change(seconds, { target: { value: '1000' } });
+    expect(screen.getByText('Nhập số nguyên từ 1 đến 900.')).toBeInTheDocument();
+    fireEvent.change(seconds, { target: { value: '300' } });
+    fireEvent.change(runTokens, { target: { value: '200000' } });
+    fireEvent.change(treeTokens, { target: { value: '100000' } });
+    expect(screen.getByText('Token của cả cây không được nhỏ hơn token của một run.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.change(treeTokens, { target: { value: '600000' } });
+    fireEvent.click(save);
+
+    await screen.findByText('Đã lưu (phiên bản 3).');
+    expect(stub.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+      max_tokens: 200000, tree_max_tokens: 600000, tree_max_seconds: 300 });
   });
 
   it('deployment tắt tóm tắt suy nghĩ: chỉ chọn được "Tắt"', async () => {

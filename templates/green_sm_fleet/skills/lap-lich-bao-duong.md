@@ -25,8 +25,8 @@ required_tools: [code_sandbox]
    - quá tải xưởng = số xe xếp vào ngày × xưởng vượt suất;
    - vi phạm ràng buộc cứng: xe quá hạn bảo dưỡng hoặc hết hạn đăng kiểm trong window mà không được xếp.
    Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ thư mục kế hoạch - phương án trên Drive: quy trình
-   (corpus gsm-ke-hoach) và Sheet tham số / tiêu chí đánh giá nằm cạnh (tìm theo tên bằng drive_search_a01, đọc bằng
-   sheets_outline_a01 rồi sheets_read_rendered_a01); nêu là giả định.
+   (corpus gsm-ke-hoach) và Sheet tham số / tiêu chí đánh giá nằm cạnh (tìm theo tên bằng drive_search, đọc bằng
+   sheets_outline rồi sheets_read_rendered); nêu là giả định.
 4. Vòng điều chỉnh: có thiếu xe dưới tối thiểu, quá tải xưởng hoặc nghẽn sạc → giao lại agent liên quan hỏi ràng buộc
    nào nới được, lập version mới và so sánh lại. Dừng khi có phương án không vi phạm ràng buộc cứng hoặc hết số vòng tối
    đa; hết vòng mà chưa khả thi → trình các phương án tốt nhất hiện có kèm vi phạm.

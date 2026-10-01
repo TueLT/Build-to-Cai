@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import i18n from '../../i18n';
-import type { Message, RunView } from '../../api/client';
+import type { AgentThreadSummary, Message, RunView } from '../../api/client';
 import { MorphIcon } from '../common/MorphIcon';
 import { Bot, ChevronDown, FileJson, FileSpreadsheet, FileText, Link } from 'lucide';
 import { Steps, type StepItem } from '../common/Steps';
 import { useRefDisplay } from './identityDisplay';
+import { ChildResultRows } from './AgentThreads';
 
 /** Run gốc và toàn bộ run con theo thứ tự duyệt cây; chặn vòng lặp child_refs. */
 export function collectRuns(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
@@ -72,10 +73,14 @@ function fileIcon(name: string) {
  * Panel bên phải kiểu Claude Desktop cho yêu cầu gần nhất: Progress (cây run), Outputs
  * (output_refs của từng run) và Context (agent tham gia + nguồn tham chiếu trong message).
  */
-export function RunSidePanel({ rootRun, runs, messageByRunId }: {
+export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], viewer = '', onOpenThread }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
   messageByRunId: Map<string, Message>;
+  /** Spec 037 Q37.4: trao đổi giữa agent của yêu cầu — mỗi kết quả con một dòng trỏ tới trao đổi, không chép toàn văn. */
+  threads?: AgentThreadSummary[];
+  viewer?: string;
+  onOpenThread?: (conversationId: string, threadId: string) => void;
 }) {
   const steps = collectRuns(rootRun, runs);
   const outputs = steps.flatMap((run) => run.output_refs.map((ref) => ({ ref, run })));
@@ -95,6 +100,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId }: {
       </Section>
 
       <Section title={t('conversation.sidePanel.outputs')}>
+        <ChildResultRows threads={threads} viewer={viewer} onOpenThread={onOpenThread} />
         {outputs.length ? (
           <ul className="space-y-1">
             {outputs.map(({ ref, run }) => (

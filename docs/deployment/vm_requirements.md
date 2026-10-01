@@ -48,6 +48,7 @@ Ví dụ cỡ khởi điểm để thử với ~5 cây run đồng thời có sa
 4. Giới hạn tài nguyên và thời gian cứng mỗi phiên; phiên treo bị hủy.
 5. Log: mỗi lần chạy code và mỗi URL browser mở phải truy vết được (platform ghi audit; hạ tầng ghi log container/runtime).
 6. Secret (token MCP, tài khoản dịch vụ web sau này) nằm trong secret store của môi trường, không trong image hay repo.
+7. Tracing ([Spec 038](../specs/038-langsmith-tracing.md)): khi `CAI_TRACING_ENABLED=true` (chỉ `local`/`test`/`demo`), process worker cần **outbound HTTPS (443)** tới endpoint LangSmith (`api.smith.langchain.com` cho region US, hoặc `LANGSMITH_ENDPOINT`). `LANGSMITH_API_KEY` là secret của môi trường. Tracing tắt thì không cần đường ra này.
 
 ## 5. Các lựa chọn đã biết (để DevOps đánh giá, chưa chọn)
 

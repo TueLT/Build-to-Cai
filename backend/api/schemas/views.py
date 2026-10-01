@@ -53,6 +53,8 @@ class ConversationView(ContractModel):
     version: Version
     # Spec 020: tin nhắn văn bản đầu tiên của người tạo, gộp khoảng trắng, cắt ≤ 80 ký tự; None khi chưa có.
     title: str | None = Field(max_length=80)
+    # Spec 037: số trao đổi giữa agent của hội thoại (chỉ có khi đọc qua danh sách; hội thoại vừa tạo là 0).
+    thread_count: int = Field(default=0, ge=0)
 
 
 class ConversationPage(ContractModel):
@@ -75,6 +77,9 @@ class MessageAttachment(ContractModel):
     deleted: bool = False
 
 
+MessageKind = Literal["message", "result", "question", "approval"]
+
+
 class Message(ContractModel):
     """Message có thể là progress/input request, không đồng nghĩa run completed."""
 
@@ -90,6 +95,11 @@ class Message(ContractModel):
     created_at: UtcDatetime
     # Spec 026: file đính kèm (thứ tự người gửi chọn); rỗng với tin không có file hoặc tin bị ẩn vì mất quyền nguồn.
     attachments: list[MessageAttachment] = []
+    # Spec 037: loại message (kết quả cuối / câu hỏi / chờ duyệt của agent; `message` = tin của người hoặc khác) và
+    # trao đổi giữa agent mà message thuộc về (câu hỏi/duyệt của agent con, câu người trả lời agent con); None = của
+    # hội thoại chính (agent gốc, người gửi yêu cầu).
+    kind: MessageKind = "message"
+    thread_id: OpaqueId | None = None
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":
@@ -101,6 +111,82 @@ class Message(ContractModel):
 class MessagePage(ContractModel):
     items: list[Message]
     next_cursor: Cursor | None = None
+
+
+AgentThreadStatus = Literal["working", "waiting_human", "done", "partial", "failed"]
+AgentThreadHolderState = Literal["working", "delegating", "answer", "approval", "synthesizing", "done", "stopped"]
+AgentThreadItemKind = Literal[
+    "handoff", "delegation", "human_task", "question", "approval", "reply", "result", "failure",
+]
+
+
+class AgentThreadSummary(ContractModel):
+    """Trao đổi giữa agent (Spec 037): một assignment giao cho agent, `thread_id` = `assignment_id`.
+
+    Chỉ đọc với con người. `parent_thread_id` (trao đổi của run cha khi run cha cũng là run con) cho phép lồng nhiều cấp;
+    `request_id`/`root_run_id` là lượt của hội thoại chính chứa trao đổi. `status`: `working` (đang làm), `waiting_human`
+    (chờ người, kèm `wait_reason`), `done`, `partial` (kết quả một phần, Spec 036), `failed` (lỗi/hủy).
+    `updated_at`: lần đổi cuối (assignment, run con hoặc message), để web đánh dấu có cập nhật.
+    """
+
+    thread_id: OpaqueId
+    conversation_id: OpaqueId
+    parent_thread_id: OpaqueId | None = None
+    depth: int = Field(ge=0)
+    root_run_id: OpaqueId
+    request_id: OpaqueId | None = None
+    parent_run_id: OpaqueId
+    child_run_id: OpaqueId | None = None
+    from_agent_ref: OpaqueId
+    to_agent_ref: OpaqueId
+    objective_preview: str
+    status: AgentThreadStatus
+    wait_reason: WaitReason | None = None
+    # Q37.2: trao đổi "đang ở chỗ ai", suy ra từ trạng thái run/assignment/wait (không phải trường lưu riêng).
+    # `working`/`delegating`: agent con (`with_ref`) đang làm / chờ việc nó giao tiếp; `answer`: chờ requester trả lời;
+    # `approval`: chờ người duyệt (`with_ref` có thể None); `synthesizing`: đã có kết quả, chờ agent cha tổng hợp;
+    # `done`; `stopped`: lỗi/hủy và agent cha đã xong.
+    with_state: AgentThreadHolderState
+    with_ref: OpaqueId | None = None
+    # Q37.4: đoạn đầu (≤ 160 ký tự) của kết quả cuối của agent con; None khi chưa có hoặc bị ẩn vì quyền nguồn.
+    result_preview: str | None = None
+    message_count: int = Field(ge=0)
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class AgentThreadPage(ContractModel):
+    items: list[AgentThreadSummary]
+    next_cursor: Cursor | None = None
+
+
+class AgentThreadItem(ContractModel):
+    """Một mục trong bản ghi trao đổi (chỉ xem).
+
+    `handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ
+    `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
+    chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);
+    `failure`: run con lỗi/bị hủy (`failure_code`).
+    """
+
+    item_id: OpaqueId
+    kind: AgentThreadItemKind
+    author_ref: OpaqueId
+    text: str | None = None
+    created_at: UtcDatetime
+    message_id: OpaqueId | None = None
+    source_refs: list[SourceRef] = []
+    attachments: list[MessageAttachment] = []
+    in_main_conversation: bool = False
+    to_agent_ref: OpaqueId | None = None
+    sub_thread_id: OpaqueId | None = None
+    task_id: OpaqueId | None = None
+    failure_code: str | None = None
+
+
+class AgentThreadView(AgentThreadSummary):
+    objective: str
+    items: list[AgentThreadItem]
 
 
 class AcceptedRequest(ContractModel):
@@ -208,6 +294,15 @@ class TaskPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
+class RunPartialView(ContractModel):
+    """Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là
+    `budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả."""
+
+    reason: Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid"]
+    budget: Literal["run_steps", "tree_steps", "run_tokens", "tree_tokens", "tree_time"] | None = None
+    finished_by: Literal["model", "platform"] = "model"
+
+
 class RunView(ContractModel):
     """Không chứa raw checkpoint."""
 
@@ -228,6 +323,8 @@ class RunView(ContractModel):
     has_debate: bool = False
     # Spec 024: run này có lần chạy code trong sandbox (đọc ở `GET /runs/{run_id}/sandbox-executions`).
     has_sandbox: bool = False
+    # Spec 036: run `succeeded` nhưng dừng sớm (hết ngân sách, lặp lỗi tool, output sai); None = kết quả đầy đủ.
+    partial: RunPartialView | None = None
 
     @model_validator(mode="after")
     def _wait_reason_only_when_waiting_human(self) -> "RunView":
@@ -402,7 +499,8 @@ class RunActivityItemView(ContractModel):
     """Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
 
     - `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt
-      model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
+      model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),
+      `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
       (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
     - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
       `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
@@ -420,6 +518,9 @@ class RunActivityItemView(ContractModel):
     outcome_kind: Literal["tool_call", "delegate", "ask", "effect", "final", "failed"] | None = None
     tree_steps_used: int | None = None
     tree_budget: int | None = None
+    # Spec 036: token cả cây đã dùng lúc bắt đầu bước / trần token của cây.
+    tree_tokens_used: int | None = None
+    tree_token_budget: int | None = None
     reasoning_requested: bool = False
     reasoning_summary: str | None = None
     tool_id: str | None = None

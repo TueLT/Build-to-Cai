@@ -8,6 +8,7 @@ import { CaiMascot } from '../common/CaiMascot';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { SidebarThreadList } from './AgentThreads';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
   LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
@@ -77,6 +78,9 @@ interface SidebarProps {
   showSettings?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
+  /** Spec 037: trao đổi giữa agent đang mở và mở một trao đổi (dưới hội thoại của nó). */
+  activeThreadId?: string | null;
+  onOpenThread?: (conversationId: string, threadId: string) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -91,10 +95,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
   isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, resizeHandle,
+  activeThreadId = null, onOpenThread,
 }) => {
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
+  // Hội thoại đang mở danh sách trao đổi giữa agent; hội thoại đang xem tự mở (trừ khi người dùng đã đóng).
+  const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
+  const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
+  const toggleThreads = (id: string) => setThreadToggles((prev) => ({ ...prev, [id]: !threadsOpen(id) }));
   const toggleAgent = (id: string) => {
     setExpandedAgentIds((prev) => {
       const next = new Set(prev);
@@ -220,20 +229,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {isOpen && (
                   <div className="agent-threads">
                     {agentConversations.length > 0 ? (
-                      agentConversations.map((c, index) => (
-                        <button
-                          type="button"
-                          key={c.conversation_id}
-                          aria-current={activeConversationId === c.conversation_id ? 'page' : undefined}
-                          onClick={() => onSelectConversation(c)}
-                          className={`conversation ${activeConversationId === c.conversation_id ? 'active' : ''}`}
-                        >
-                          <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
-                          <span className="title" title={c.title ?? undefined}>
-                            {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
-                          </span>
-                        </button>
-                      ))
+                      agentConversations.map((c, index) => {
+                        const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
+                        const open = hasThreads && threadsOpen(c.conversation_id);
+                        return (
+                          <div key={c.conversation_id}>
+                            <div className="flex items-center">
+                              <button
+                                type="button"
+                                aria-current={activeConversationId === c.conversation_id && !activeThreadId ? 'page' : undefined}
+                                onClick={() => onSelectConversation(c)}
+                                className={`conversation min-w-0 ${activeConversationId === c.conversation_id && !activeThreadId ? 'active' : ''}`}
+                              >
+                                <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
+                                <span className="title" title={c.title ?? undefined}>
+                                  {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
+                                </span>
+                              </button>
+                              {hasThreads && (
+                                <button
+                                  type="button"
+                                  className="icon-button flex-none"
+                                  aria-expanded={open}
+                                  aria-label={t('threads.sidebarToggle', { count: c.thread_count })}
+                                  title={t('threads.sidebarToggle', { count: c.thread_count })}
+                                  onClick={() => toggleThreads(c.conversation_id)}
+                                >
+                                  <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
+                                </button>
+                              )}
+                            </div>
+                            {open && (
+                              <SidebarThreadList conversationId={c.conversation_id} viewer={currentPersona.id}
+                                activeThreadId={activeThreadId} onOpenThread={onOpenThread!} />
+                            )}
+                          </div>
+                        );
+                      })
                     ) : null}
                     {agent.isAgent && (
                       <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>

@@ -25,6 +25,7 @@ from template.errors import TemplateError
 from template.loader import load_template_dir, template_digest
 from template.people import bind_people, load_people_file
 from template.store import NoCurrentTemplate, PrincipalConflict, TemplateAlreadySeeded, TemplateStore
+from template.validate import template_warnings
 
 PEOPLE_FILE_ENV = "CAI_PEOPLE_FILE"
 
@@ -34,12 +35,19 @@ def _path(value: str) -> Path:
     return path if path.is_absolute() else Path(os.environ.get("INIT_CWD", os.getcwd())) / path
 
 
+def _print_warnings(template) -> None:
+    """Cảnh báo không chặn (Spec 039: binding chỉ khác phạm vi, phạm vi agent thừa)."""
+    for issue in template_warnings(template):
+        print(f"Cảnh báo: {issue}")
+
+
 def _seed(args) -> int:
     people_arg = args.people or os.environ.get(PEOPLE_FILE_ENV)
     if not people_arg:
         print(f"Cần --people hoặc {PEOPLE_FILE_ENV} để gắn người vào role", file=sys.stderr)
         return 1
     template = load_template_dir(_path(args.directory))
+    _print_warnings(template)
     if template.org_id != args.org:
         print(f"Template thuộc org {template.org_id}, không seed vào {args.org}", file=sys.stderr)
         return 1
@@ -79,6 +87,7 @@ def _load_drive_corpora(engine, template, *, actor: str) -> None:
 
 def _validate(args) -> int:
     template = load_template_dir(_path(args.directory))
+    _print_warnings(template)
     manifests = ", ".join(f"{m.tool_id} → {m.remote_tool} @ {m.server_origin}" for m in template.tool_manifests)
     print(f"Template {template.template_id} hợp lệ, digest {template_digest(template)}"
           + (f"; manifest tool MCP: {manifests}" if manifests else ""))

@@ -335,7 +335,20 @@ class PlatformServices:
             .scalar_subquery()
             .label("first_message_text")
         )
-        statement = select(conversations, first_message_text).where(
+        # Spec 037: số trao đổi giữa agent (assignment giao agent của run trong hội thoại) để sidebar biết có gì mở.
+        thread_count = (
+            select(func.count())
+            .select_from(assignments.join(runs, (runs.c.org_id == assignments.c.org_id)
+                                          & (runs.c.run_id == assignments.c.parent_run_id)))
+            .where(
+                assignments.c.org_id == conversations.c.org_id,
+                assignments.c.assignee_kind == "agent",
+                runs.c.conversation_id == conversations.c.conversation_id,
+            )
+            .scalar_subquery()
+            .label("thread_count")
+        )
+        statement = select(conversations, first_message_text, thread_count).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
         limit = resolve_limit(limit)
@@ -382,8 +395,14 @@ class PlatformServices:
         limit = resolve_limit(limit)
         key = decode_cursor(self.MESSAGE_CURSOR, cursor)
         lower_bounds = [value for value in (after_sequence, key.get("sequence")) if value is not None]
-        statement = select(messages).where(
-            messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id
+        # Spec 037: message chỉ thuộc trao đổi giữa agent (kết quả cuối của run con) không hiện ở hội thoại chính;
+        # câu hỏi/duyệt của run con và câu người trả lời vẫn ở đây, kèm `thread_id` của trao đổi chứa run con đó.
+        statement = select(messages, assignments.c.assignment_id.label("run_thread_id")).select_from(
+            messages.outerjoin(assignments, (assignments.c.org_id == messages.c.org_id)
+                               & (assignments.c.child_run_id == messages.c.run_id))
+        ).where(
+            messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id,
+            messages.c.thread_id.is_(None),
         )
         if lower_bounds:
             statement = statement.where(messages.c.sequence > max(lower_bounds))
@@ -392,6 +411,20 @@ class PlatformServices:
             statement = statement.limit(limit + 1)
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+        for row in rows:
+            row["thread_id"] = row.pop("run_thread_id")
+        self.redact_unreadable_sources(context, rows)
+        from task_services.files import FileServices, attachment_views
+        attachment_views(FileServices(self).files, context.org_id, rows)
+        return paginate(
+            rows,
+            limit=limit,
+            kind=self.MESSAGE_CURSOR,
+            key_of=lambda row: {"sequence": row["sequence"]},
+        )
+
+    def redact_unreadable_sources(self, context: ExecutionContext, rows: list[dict[str, Any]]) -> None:
+        """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence."""
         for row in rows:
             try:
                 for source in row.get("source_refs") or []:
@@ -403,14 +436,6 @@ class PlatformServices:
                 row["source_refs"] = []
                 if "attachment_refs" in row:
                     row["attachment_refs"] = []
-        from task_services.files import FileServices, attachment_views
-        attachment_views(FileServices(self).files, context.org_id, rows)
-        return paginate(
-            rows,
-            limit=limit,
-            kind=self.MESSAGE_CURSOR,
-            key_of=lambda row: {"sequence": row["sequence"]},
-        )
 
     def create_conversation(
         self, verified_user_id: str, *, target_agent_id: str, idempotency_key: str | None = None
@@ -498,6 +523,9 @@ class PlatformServices:
 
         History là dữ liệu tham khảo, không phải quyền/instructions. Budget cấu hình riêng,
         không thay summary/compaction. Không truyền history này sang child run.
+
+        Spec 037: message của trao đổi giữa agent (`thread_id` khác NULL, ví dụ kết quả cuối của run con) KHÔNG BAO GIỜ
+        vào history; agent gốc chỉ nhận kết quả con qua kênh kết quả con (`ChildResult`) trong run đã giao việc.
         """
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
@@ -512,6 +540,7 @@ class PlatformServices:
         ).where(
             messages.c.org_id == context.org_id,
             messages.c.conversation_id == request["conversation_id"],
+            messages.c.thread_id.is_(None),
             turn_requests.c.status == "finished",
             turn_requests.c.enqueue_sequence < request["enqueue_sequence"],
             turn_requests.c.target_agent_id == request["target_agent_id"],

@@ -18,7 +18,8 @@ from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 from domain.sources import parse_sandbox_source_id, sandbox_locator_inputs, sandbox_source_id, source_resource_id
 from governance.auth.actions import Action
-from harness.coordination.graphs import _model_step, known_source_ids
+from harness.coordination.graphs import Budgets, _model_step, known_source_ids
+from harness.runtime.budget import RunLimits
 from harness.runtime.openai_model import OpenAIModelPort, _Decision
 from harness.runtime.sandbox import (
     ProducedFile, RunFile, SandboxExecution, SandboxHandle, describe_table, publish_results, sandbox_results,
@@ -518,7 +519,7 @@ class PublishingModel:
 def test_model_step_merges_sandbox_results_so_the_same_turn_can_cite_them():
     state = {"run_id": "run-1", "agent_id": ANALYST, "objective": "x", "scope_ref": "s", "tool_results": []}
     context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="x", scope_ref="s")
-    update = _model_step(PublishingModel(), state, context, max_model_steps=4)
+    update = _model_step(PublishingModel(), state, context, Budgets(run=RunLimits(steps=4)))
     assert update["model_steps"] == 1  # nhiều lần chạy code trong một lượt vẫn là một bước model
     assert [item["tool_id"] for item in update["tool_results"]] == ["code_sandbox"]
     assert "sandbox:ci_g" in known_source_ids({**state, **update})

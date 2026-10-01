@@ -224,9 +224,10 @@ def test_judgment_is_rejected_for_a_normal_input_wait(debate_api, engine, databa
 
 def test_tree_budget_mid_debate_ends_with_limitation_and_frees_request(debate_api, engine, database_url):
     client, headers = debate_api
-    # Lượt: moderator mở (1), vòng 1: A (2), B (3), đánh giá (4), vòng 2: A (5), B hết budget cây.
+    # Lượt: moderator mở (1), vòng 1: A (2), B (3), đánh giá (4), vòng 2: A (5, lượt cuối của cây), B hết budget cây.
+    # Không dự trữ cho run gốc để giữ đúng thứ tự lượt này (Spec 036 §2).
     worker, processed, cp_context = start_debate(client, headers, engine, database_url,
-                                                 settings_for(tree_max_model_steps=5))
+                                                 settings_for(tree_max_model_steps=5, tree_reserve_steps=0))
     try:
         root = PgRunStore(engine).get(processed.run_id)
         assert root.status == "succeeded", root.failure
@@ -234,8 +235,11 @@ def test_tree_budget_mid_debate_ends_with_limitation_and_frees_request(debate_ap
         debate = client.get(f"/api/v1/runs/{processed.run_id}/debate", headers=headers(OWNER)).json()
         assert debate["end_reason"] == "tree_budget" and debate["status"] == "concluded"
         assert debate["summary"]["platform_generated"] is True and debate["pending_judgment"] is None
-        failed = [a for a in debate["rounds"][-1]["arguments"] if a["status"] == "failed"]
-        assert [a["failure_code"] for a in failed] == ["tree_budget_exceeded"]
+        # Spec 036: bên hết budget trả kết quả một phần (không failed); B không còn lượt nên platform tự lập.
+        last = {a["participant_id"]: a for a in debate["rounds"][-1]["arguments"]}
+        assert {a["status"] for a in last.values()} == {"succeeded"}
+        assert "kết quả một phần" in last[B]["argument"]
+        assert root.output["partial"]["reason"] == "budget_exhausted"
         with engine.connect() as conn:
             status = conn.execute(select(turn_requests.c.status).where(
                 turn_requests.c.request_id == processed.request_id)).scalar_one()

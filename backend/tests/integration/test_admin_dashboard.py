@@ -22,6 +22,7 @@ from sqlalchemy import delete, insert, select, text
 
 from api.main import create_app
 from harness.coordination import runner
+from observability.ids import trace_id_for
 from persistence.audit import append_audit
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, proposals, runs, turn_requests
@@ -203,7 +204,8 @@ def test_runs_list_metadata_only_with_trace_id(dashboard):
     client, ids = dashboard
     response = get(client, "runs", agent_id=ORCH)
     item = next(item for item in response.json()["items"] if item["run_id"] == ids["run_id"])
-    assert item["trace_id"] == ids["run_id"] and item["trace_url"] is None
+    # Spec 038: trace_id = id của run trong hệ tracing (UUID suy từ run_id; run gốc = trace id LangSmith).
+    assert item["trace_id"] == trace_id_for(ids["run_id"]) and item["trace_url"] is None
     assert item["initiator_id"] == MANAGER and item["request_id"] == ids["request_id"]
     assert "objective" not in item and OBJECTIVE not in response.text
     assert all(entry["status"] == "failed" for entry in get(client, "runs", status="failed").json()["items"])
@@ -214,7 +216,7 @@ def test_trace_link_only_when_template_configured(dashboard, monkeypatch):
     client, ids = dashboard
     monkeypatch.setenv("CAI_TRACE_URL_TEMPLATE", "https://trace.example.test/runs/{trace_id}?view=tree")
     item = next(item for item in get(client, "runs").json()["items"] if item["run_id"] == ids["run_id"])
-    assert item["trace_url"] == f"https://trace.example.test/runs/{ids['run_id']}?view=tree"
+    assert item["trace_url"] == f"https://trace.example.test/runs/{trace_id_for(ids['run_id'])}?view=tree"
     assert get(client, "overview").json()["trace_links_enabled"] is True
     monkeypatch.setenv("CAI_TRACE_URL_TEMPLATE", "")
     item = next(item for item in get(client, "runs").json()["items"] if item["run_id"] == ids["run_id"])

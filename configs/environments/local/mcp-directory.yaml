@@ -5,6 +5,7 @@
 # `allow_write: true` (Spec 022): Template được bind tool ghi (tier W/X) của mục này; không khai = không ghi được.
 # `max_output_chars` / `max_response_bytes` / `timeout_seconds` (Spec 022 §3): giới hạn riêng của mục, không khai thì
 # dùng env chung (CAI_MCP_*); không được vượt trần CAI_MCP_*_CEILING.
+# `resource_scope` (Spec 039): loại phạm vi tài nguyên server tự kiểm và header cAI gửi phạm vi hiệu lực của agent.
 # Môi trường thật dùng file riêng ngoài git, chỉ HTTPS.
 connectors:
   - connector_id: servicedesk
@@ -33,6 +34,10 @@ connectors:
     preview_tool: sheets_preview_write
     # Bảng HTML của sheets_read_rendered (tối đa 2000 ô) dài hơn trần chung 8000 ký tự.
     max_output_chars: 30000
+    # Spec 039: server tự giới hạn theo cây thư mục; agent khai connector_scopes.google-workspace.read|write (id thư mục
+    # hoặc env:NAME), cAI gửi phạm vi hiệu lực trong header này. required: false = agent/binding không khai phạm vi thì
+    # gọi không giới hạn như trước (Template đã khai phạm vi cho connector ở một agent thì agent khác không khai bị từ chối).
+    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
 
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
