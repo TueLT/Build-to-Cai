@@ -40,7 +40,7 @@ describe('MembersView', () => {
   it('Danh bạ: người + agent từ GET /members, lọc kind/role do API làm', async () => {
     const stub = stubFetch(membersHandler);
     const onSelect = renderMembers();
-    expect(await screen.findByText('Chuyên viên rà soát 2 (mẫu)')).toBeInTheDocument();
+    expect(await screen.findByText('Chuyên viên rà soát 2')).toBeInTheDocument();
     expect(screen.getByText('Điều phối mẫu')).toBeInTheDocument();
     const unavailable = screen.getAllByRole('row').find((row) => row.textContent?.includes('rà soát 2'))!;
     expect(within(unavailable).getByText('Không khả dụng')).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('MembersView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Loại member' }));
     fireEvent.click(await screen.findByRole('option', { name: /^Agent/ }));
     await screen.findByText('Điều phối mẫu');
-    expect(screen.queryByText('Chuyên viên rà soát 2 (mẫu)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Chuyên viên rà soát 2')).not.toBeInTheDocument();
     expect(stub.callsTo('/api/v1/members').some((call) => call.url.includes('kind=agent'))).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Điều phối mẫu' }));

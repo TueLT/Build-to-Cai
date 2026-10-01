@@ -21,10 +21,10 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
   const activity = page.getByRole('region', { name: 'Hoạt động của Điều phối bàn dịch vụ' });
   await expect(activity).toContainText('Dẫn nhóm phân loại sự cố');
   await expect(activity).toContainText('Việc giao cho người');
-  await expect(activity.getByRole('button', { name: /Kỹ thuật viên 1 \(mẫu B\)/ })).toContainText('Kiểm tra máy in mạng tại chỗ (E2E)');
+  await expect(activity.getByRole('button', { name: /Kỹ thuật viên 1/ })).toContainText('Kiểm tra máy in mạng tại chỗ (E2E)');
 
   // Kỹ thuật viên: notification task.assigned → mở task → gửi kết quả.
-  await switchPersona(page, 'user-b-tech-1', 'Kỹ thuật viên 1 (mẫu B)');
+  await switchPersona(page, 'user-b-tech-1', 'Kỹ thuật viên 1');
   const notifications = await openNotifications(page);
   await notifications.getByRole('button', { name: /^Được giao việc: / }).first().click();
   const inspector = page.getByRole('complementary', { name: /^Task task_/ });
@@ -47,19 +47,19 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
   await techApi.dispose();
 
   // Requester: run tiếp tục tới effect request_follow_up, phiếu duyệt mang kết quả hiện trường.
-  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính (mẫu B)');
+  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính');
   await page.goto(conversationUrl);
   const dialog = await approveFromConversation(page);
   await expect(dialog.getByTestId('approval-kind')).toHaveText('Effect của Template');
   await expect(dialog).toContainText('request_follow_up');
   await expect(dialog).toContainText(`Kết quả hiện trường: done - ${summary}`);
-  await expect(dialog.getByRole('region', { name: 'Ứng viên người nhận' })).toContainText('Trưởng nhóm vận hành (mẫu B)');
+  await expect(dialog.getByRole('region', { name: 'Ứng viên người nhận' })).toContainText('Trưởng nhóm vận hành');
   await submitApproval(dialog);
   await expect(page.getByText('Đã chuyển việc và gửi thông báo cho người nhận.')).toBeVisible();
   await expect(activity).toContainText(/Đã điều phối \d+ việc/);
 
   // Người nhận effect (ops-lead) có task mới.
-  await switchPersona(page, 'user-b-ops-lead', 'Trưởng nhóm vận hành (mẫu B)');
+  await switchPersona(page, 'user-b-ops-lead', 'Trưởng nhóm vận hành');
   await page.getByRole('button', { name: /^Nhiệm vụ/ }).click();
   await expect(page.getByRole('row', { name: /Khắc phục máy in mạng \(E2E\)/ })).toBeVisible();
 });

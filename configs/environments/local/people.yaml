@@ -5,35 +5,35 @@
 people:
   # --- org-sample (templates/_sample) ---
   - principal_id: user-sample-director
-    display_name: Giám đốc khu vực (mẫu)
+    display_name: Giám đốc khu vực
     org_id: org-sample
     role_ids: [area-director]
     reports_to: null
     availability: available
 
   - principal_id: user-sample-manager
-    display_name: Trưởng vận hành kho (mẫu)
+    display_name: Trưởng vận hành kho
     org_id: org-sample
     role_ids: [ops-manager]
     reports_to: user-sample-director
     availability: available
 
   - principal_id: user-sample-reviewer-1
-    display_name: Chuyên viên rà soát 1 (mẫu)
+    display_name: Chuyên viên rà soát 1
     org_id: org-sample
     role_ids: [reviewer]
     reports_to: user-sample-manager
     availability: available
 
   - principal_id: user-sample-reviewer-2
-    display_name: Chuyên viên rà soát 2 (mẫu)
+    display_name: Chuyên viên rà soát 2
     org_id: org-sample
     role_ids: [reviewer]
     reports_to: user-sample-manager
     availability: unavailable
 
   - principal_id: user-sample-no-role
-    display_name: Tài khoản kiểm thử không có role (mẫu)
+    display_name: Tài khoản kiểm thử không có role
     org_id: org-sample
     role_ids: []
     reports_to: null
@@ -41,7 +41,7 @@ people:
     position: Tài khoản kiểm thử không có role
 
   - principal_id: user-sample-admin
-    display_name: Quản trị org mẫu (mẫu)
+    display_name: Quản trị org mẫu
     org_id: org-sample
     role_ids: [org-admin]
     reports_to: null
@@ -50,7 +50,7 @@ people:
   # Principal hệ thống của Telegram gateway (Spec 027, ADR 012): gateway gọi API với danh tính này
   # cho linking/resolve; không phải người thật, không đăng nhập web.
   - principal_id: user-telegram-gateway
-    display_name: Telegram Gateway (tài khoản hệ thống mẫu)
+    display_name: Telegram Gateway
     org_id: org-sample
     role_ids: [org-admin]
     reports_to: null
@@ -58,42 +58,42 @@ people:
 
   # --- org-sample-b (templates/_sample_b) ---
   - principal_id: user-b-desk-head
-    display_name: Quản lý bàn dịch vụ chính (mẫu B)
+    display_name: Quản lý bàn dịch vụ chính
     org_id: org-sample-b
     role_ids: [desk-manager]
     reports_to: null
     availability: available
 
   - principal_id: user-b-desk-deputy
-    display_name: Quản lý bàn dịch vụ phó (mẫu B)
+    display_name: Quản lý bàn dịch vụ phó
     org_id: org-sample-b
     role_ids: [desk-manager]
     reports_to: user-b-desk-head
     availability: available
 
   - principal_id: user-b-ops-lead
-    display_name: Trưởng nhóm vận hành (mẫu B)
+    display_name: Trưởng nhóm vận hành
     org_id: org-sample-b
     role_ids: [ops-lead]
     reports_to: user-b-desk-head
     availability: available
 
   - principal_id: user-b-tech-1
-    display_name: Kỹ thuật viên 1 (mẫu B)
+    display_name: Kỹ thuật viên 1
     org_id: org-sample-b
     role_ids: [field-tech]
     reports_to: user-b-ops-lead
     availability: available
 
   - principal_id: user-b-tech-2
-    display_name: Kỹ thuật viên 2 (mẫu B)
+    display_name: Kỹ thuật viên 2
     org_id: org-sample-b
     role_ids: [field-tech]
     reports_to: user-b-ops-lead
     availability: unavailable
 
   - principal_id: user-b-no-role
-    display_name: Tài khoản kiểm thử không có role (mẫu B)
+    display_name: Tài khoản kiểm thử không có role
     org_id: org-sample-b
     role_ids: []
     reports_to: null
@@ -101,7 +101,7 @@ people:
     position: Tài khoản kiểm thử không có role
 
   - principal_id: user-b-admin
-    display_name: Quản trị org mẫu B (mẫu B)
+    display_name: Quản trị org mẫu B
     org_id: org-sample-b
     role_ids: [org-admin]
     reports_to: null
@@ -109,14 +109,14 @@ people:
 
   # --- org-sample-debate (templates/_sample_debate, Spec 019) ---
   - principal_id: user-debate-owner
-    display_name: Người ra quyết định (mẫu tranh luận)
+    display_name: Người ra quyết định
     org_id: org-sample-debate
     role_ids: [decision-owner]
     reports_to: null
     availability: available
 
   - principal_id: user-debate-follow-up
-    display_name: Người theo dõi quyết định (mẫu tranh luận)
+    display_name: Người theo dõi quyết định
     org_id: org-sample-debate
     role_ids: [follow-up-owner]
     reports_to: user-debate-owner
@@ -124,14 +124,14 @@ people:
 
   # --- org-sample-sandbox (templates/_sample_sandbox, Spec 024) ---
   - principal_id: user-sandbox-owner
-    display_name: Người đặt câu hỏi phân tích (mẫu sandbox)
+    display_name: Người đặt câu hỏi phân tích
     org_id: org-sample-sandbox
     role_ids: [analysis-owner]
     reports_to: null
     availability: available
 
   - principal_id: user-sandbox-lead-only
-    display_name: Người chỉ dùng agent dẫn nhóm (mẫu sandbox)
+    display_name: Người chỉ dùng agent dẫn nhóm
     org_id: org-sample-sandbox
     role_ids: [lead-only]
     reports_to: user-sandbox-owner
@@ -139,21 +139,21 @@ people:
 
   # --- org-sample-files (templates/_sample_files, Spec 026) ---
   - principal_id: user-files-owner
-    display_name: Người gửi file (mẫu file)
+    display_name: Người gửi file
     org_id: org-sample-files
     role_ids: [file-owner]
     reports_to: null
     availability: available
 
   - principal_id: user-files-other
-    display_name: Người dùng khác (mẫu file)
+    display_name: Người dùng khác
     org_id: org-sample-files
     role_ids: [file-guest]
     reports_to: null
     availability: available
 
   - principal_id: user-files-admin
-    display_name: Quản trị org (mẫu file)
+    display_name: Quản trị org
     org_id: org-sample-files
     role_ids: [file-admin]
     reports_to: null
@@ -161,28 +161,28 @@ people:
 
   # --- org-green-sm (templates/green_sm_fleet, mock data Green SM) ---
   - principal_id: user-fleet-director
-    display_name: Tổng giám đốc vận hành (mẫu Green SM)
+    display_name: Tổng giám đốc vận hành
     org_id: org-green-sm
     role_ids: [giam-doc-van-hanh]
     reports_to: null
     availability: available
 
   - principal_id: user-fleet-manager
-    display_name: Quản lý phụ trách đội xe (mẫu Green SM)
+    display_name: Quản lý phụ trách đội xe
     org_id: org-green-sm
     role_ids: [quan-ly-doi-xe]
     reports_to: user-fleet-director
     availability: available
 
   - principal_id: user-fleet-admin
-    display_name: Quản trị org Green SM (mẫu Green SM)
+    display_name: Quản trị org Green SM
     org_id: org-green-sm
     role_ids: [org-admin]
     reports_to: null
     availability: available
 
   - principal_id: user-fleet-no-role
-    display_name: Tài khoản kiểm thử không có role (mẫu Green SM)
+    display_name: Tài khoản kiểm thử không có role
     org_id: org-green-sm
     role_ids: []
     reports_to: null
@@ -192,7 +192,7 @@ people:
   # Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027, ADR 012 D9: một bot một org —
   # bot phục vụ Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).
   - principal_id: user-telegram-gateway-fleet
-    display_name: Telegram Gateway (tài khoản hệ thống mẫu Green SM)
+    display_name: Telegram Gateway
     org_id: org-green-sm
     role_ids: [org-admin]
     reports_to: null

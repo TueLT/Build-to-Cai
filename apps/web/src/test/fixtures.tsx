@@ -22,9 +22,9 @@ export function task(overrides: Partial<TaskView> & Pick<TaskView, 'task_id'>): 
 }
 
 export const MEMBERS: MemberView[] = [
-  member({ member_id: MANAGER, display_name: 'Trưởng vận hành kho (mẫu)', role_ids: ['ops-manager'], reports_to: 'user-sample-director' }),
-  member({ member_id: REVIEWER, display_name: 'Chuyên viên rà soát 1 (mẫu)', role_ids: ['reviewer'], reports_to: MANAGER }),
-  member({ member_id: 'user-sample-reviewer-2', display_name: 'Chuyên viên rà soát 2 (mẫu)', role_ids: ['reviewer'],
+  member({ member_id: MANAGER, display_name: 'Trưởng vận hành kho', role_ids: ['ops-manager'], reports_to: 'user-sample-director' }),
+  member({ member_id: REVIEWER, display_name: 'Chuyên viên rà soát 1', role_ids: ['reviewer'], reports_to: MANAGER }),
+  member({ member_id: 'user-sample-reviewer-2', display_name: 'Chuyên viên rà soát 2', role_ids: ['reviewer'],
     reports_to: MANAGER, availability: 'unavailable' }),
   member({ member_id: 'sample-orchestrator', kind: 'agent', display_name: 'Điều phối mẫu', supervisor_ref: MANAGER }),
 ];
