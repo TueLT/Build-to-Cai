@@ -25,6 +25,9 @@ class ResourceType(StrEnum):
     # Liên kết định danh ngoài của một principal (ADR 012 D4, Spec 027): resource_id = principal_id
     # chủ sở hữu; owner rule S2 cấp cho chính mình, Template không khai action này.
     IDENTITY = "identity"
+    # Tùy chọn cá nhân của một principal (Spec 040: agent ghim): resource_id = principal_id chủ sở hữu; owner rule S2
+    # cấp cho chính mình, Template không khai action này.
+    PREFERENCE = "preference"
 
 
 class ActionKind(StrEnum):
@@ -71,6 +74,9 @@ class Action(StrEnum):
     IDENTITY_READ = "identity.read"
     # Tạo code liên kết / xác nhận / gỡ liên kết định danh ngoài (ADR 012 D3–D4, Spec 027).
     IDENTITY_LINK = "identity.link"
+    # Đọc / ghi tùy chọn cá nhân của chính mình (Spec 040: agent ghim): resource_id = principal_id.
+    PREFERENCE_READ = "preference.read"
+    PREFERENCE_WRITE = "preference.write"
 
 
 @dataclass(frozen=True)
@@ -118,6 +124,8 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.CONNECTOR_MANAGE: ActionSpec(ResourceType.CONNECTOR, _EFFECT),
     Action.IDENTITY_READ: ActionSpec(ResourceType.IDENTITY, _READ),
     Action.IDENTITY_LINK: ActionSpec(ResourceType.IDENTITY, _EFFECT),
+    Action.PREFERENCE_READ: ActionSpec(ResourceType.PREFERENCE, _READ),
+    Action.PREFERENCE_WRITE: ActionSpec(ResourceType.PREFERENCE, _EFFECT),
 }
 
 

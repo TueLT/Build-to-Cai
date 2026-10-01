@@ -13,19 +13,19 @@ function clamp(width: number, min: number): number {
 
 /**
  * Độ rộng panel do người dùng kéo (sidebar trái, Inspector phải): `min` là độ rộng mặc định trong
- * styles.css, tối đa ~1/3 màn hình. Nhớ theo trình duyệt, tự thu lại khi cửa sổ hẹp đi.
+ * styles.css, tối đa ~1/3 màn hình, tự thu lại khi cửa sổ hẹp đi. Chỉ giữ trong phiên trang đang mở:
+ * tải lại trang thì về độ rộng mặc định (không lưu vào trình duyệt).
+ * `legacyStorageKey`: khóa localStorage bản cũ từng lưu độ rộng; xóa đi để giá trị cũ không còn sót lại.
  */
-export function usePanelWidth(storageKey: string, min: number) {
-  const [width, setWidthState] = useState(() => {
-    try { return clamp(Number(window.localStorage.getItem(storageKey)) || min, min); } catch { return min; }
-  });
+export function usePanelWidth(legacyStorageKey: string, min: number) {
+  const [width, setWidthState] = useState(min);
   const [resizing, setResizing] = useState(false);
 
-  const setWidth = useCallback((next: number) => {
-    const value = clamp(next, min);
-    setWidthState(value);
-    try { window.localStorage.setItem(storageKey, String(value)); } catch { /* chỉ là tiện ích */ }
-  }, [storageKey, min]);
+  useEffect(() => {
+    try { window.localStorage.removeItem(legacyStorageKey); } catch { /* storage bị chặn: không có gì để dọn */ }
+  }, [legacyStorageKey]);
+
+  const setWidth = useCallback((next: number) => setWidthState(clamp(next, min)), [min]);
 
   useEffect(() => {
     const onResize = () => setWidthState((value) => clamp(value, min));

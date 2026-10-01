@@ -49,6 +49,8 @@ READ_ROUTES = [
     ("post", "/api/v1/connectors/{connector_id}/enable"),
     ("post", "/api/v1/connectors/{connector_id}/disable"),
     # Thiết lập model của org (Spec 033).
+    ("get", "/api/v1/agent-pins"),
+    ("put", "/api/v1/agent-pins"),
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),

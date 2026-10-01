@@ -37,6 +37,7 @@ from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
+from task_services.agent_pins import AgentPinServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
@@ -69,6 +70,7 @@ from api.schemas.configuration import (
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
+    AgentPinsView, UpdateAgentPinsCommand,
 )
 from api.schemas.views import (
     AcceptedRequest,
@@ -766,6 +768,24 @@ def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: Ide
                           services: Services) -> ModelSettingsView:
     """Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên."""
     return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
+
+
+# --- Agent ghim của người dùng (Spec 040) ---
+
+
+@router.get("/agent-pins", response_model=AgentPinsView, responses=_READ_ERRORS, tags=["agents"])
+def get_agent_pins(caller: Caller, services: Services) -> AgentPinsView:
+    """Agent đã ghim của chính viewer (owner rule S2 `preference.read`); agent không còn `agent.execute` bị bỏ khỏi
+    danh sách và xóa khỏi DB khi đọc."""
+    return AgentPinsView.model_validate(AgentPinServices(services).get(caller))
+
+
+@router.put("/agent-pins", response_model=AgentPinsView, responses=_MUTATION_ERRORS, tags=["agents"])
+def update_agent_pins(body: UpdateAgentPinsCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                      services: Services) -> AgentPinsView:
+    """Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
+    Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả."""
+    return AgentPinsView.model_validate(AgentPinServices(services).save(caller, body.agent_ids))
 
 
 # --- Agent configuration (Spec 007) ---

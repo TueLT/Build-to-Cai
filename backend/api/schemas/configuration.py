@@ -403,3 +403,28 @@ class UpdateModelSettingsCommand(CommandModel):
     max_tokens: int | None = Field(default=None, gt=0)
     tree_max_tokens: int | None = Field(default=None, gt=0)
     tree_max_seconds: int | None = Field(default=None, gt=0)
+
+
+# --- Agent ghim của người dùng (Spec 040) ---
+
+MAX_AGENT_PINS = 5
+
+
+class AgentPinsView(ContractModel):
+    """Agent đã ghim của chính viewer, theo thứ tự hiển thị; chỉ gồm agent viewer còn `agent.execute`."""
+
+    agent_ids: list[OpaqueId]
+    max_pins: int
+
+
+class UpdateAgentPinsCommand(CommandModel):
+    """PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết."""
+
+    agent_ids: list[OpaqueId] = Field(max_length=MAX_AGENT_PINS)
+
+    @field_validator("agent_ids")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("agent_ids không được trùng")
+        return value
