@@ -330,7 +330,8 @@ def test_image_is_sent_as_input_image_with_context_text(registry):
     model = AttachmentContextModel(port, store, registry, sandbox_enabled=False, preview_rows=2)
     assert isinstance(model.decide(context_for("file-lead")), FinalOutcome)
     (request,) = client.responses.calls
-    (message,) = request["input"]
+    message, step = request["input"]  # Spec 041 §3: context (user) + chỉ dẫn của bước (developer)
+    assert step["role"] == "developer"
     parts = message["content"]
     assert message["role"] == "user" and parts[0]["type"] == "input_text"
     assert [part["type"] for part in parts[1:]] == ["input_image"]

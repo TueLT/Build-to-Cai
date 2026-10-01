@@ -36,13 +36,14 @@ class BudgetFlowModel:
     """ORCH giao ANALYST; ANALYST đọc số liệu rồi định giao READER. Lượt cuối (`finalize`) trả phần đã có."""
 
     contexts: list = []
+    cached = 0  # Spec 041: phần token vào báo là đọc từ prompt cache
 
     def __init__(self, client, registry, **settings):
         pass
 
     def decide(self, c):
         type(self).contexts.append(c)
-        report_usage(input_tokens=TOKENS_IN, output_tokens=TOKENS_OUT)
+        report_usage(input_tokens=TOKENS_IN, output_tokens=TOKENS_OUT, cached_input_tokens=type(self).cached)
         if c.agent_id == ORCH:
             if not c.child_results:
                 return delegate(ANALYST, "metrics")
@@ -146,3 +147,28 @@ def test_tree_budget_fully_spent_root_ends_with_platform_partial_answer(sample, 
     assert any("kết quả một phần" in body for body in published)
     view = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER))
     assert view.status_code == 200 and view.json()["partial"]["finished_by"] == "platform"
+
+
+def test_cached_input_tokens_are_stored_and_weighted_in_budgets_and_report(sample, engine, database_url, monkeypatch):
+    """Spec 041 §4: token vào đọc từ prompt cache lưu riêng (`run_usage`, `run_tree_budgets`), tính ngân sách với trọng
+    số `CAI_BUDGET_CACHED_INPUT_WEIGHT` (dòng hoạt động, báo cáo); `input_tokens` vẫn là token vào đủ."""
+    client, _, headers = sample
+    since = db_now(engine)
+    monkeypatch.setattr(BudgetFlowModel, "cached", 800)
+    processed = run_budget_flow(client, headers, engine, database_url, monkeypatch,
+                                settings_for(tree_max_model_steps=5, tree_reserve_steps=2, cached_input_weight=0.1))
+    assert processed.status == "succeeded"
+    weighted = TOKENS_IN - 800 + 80 + TOKENS_OUT  # 380 mỗi lượt
+    with engine.connect() as conn:
+        usage = {row.agent_id: row for row in conn.execute(select(run_usage).where(
+            run_usage.c.root_run_id == processed.run_id))}
+        budget = conn.execute(select(run_tree_budgets).where(
+            run_tree_budgets.c.root_run_id == processed.run_id)).one()
+        step = conn.execute(select(run_steps.c.detail).where(
+            run_steps.c.step_id == f"{processed.run_id}:step:2")).scalar_one()
+        report = load_report(conn, ORG, since, cached_weight=0.1)
+    assert (usage[ANALYST].input_tokens, usage[ANALYST].cached_input_tokens) == (2 * TOKENS_IN, 2 * 800)
+    assert (budget.input_tokens, budget.cached_input_tokens) == (4 * TOKENS_IN, 4 * 800)
+    assert step["tree_tokens_used"] == 3 * weighted  # dòng hoạt động dùng token tính ngân sách
+    assert report["trees"]["tokens"]["max"] == 4 * weighted and report["trees"]["cache_ratio"] == 0.8
+    assert "80%" in render(report, org_id=ORG, since=since.date())

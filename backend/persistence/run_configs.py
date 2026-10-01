@@ -92,7 +92,9 @@ _ROOT_OF = text(
 
 _TREE_USAGE = text(
     """
-    SELECT model_steps, input_tokens + output_tokens AS tokens,
+    SELECT model_steps,
+           input_tokens - cached_input_tokens + ROUND(cached_input_tokens * CAST(:cached_weight AS double precision))
+           + output_tokens AS tokens,
            active_ms + CASE WHEN active_count > 0 AND active_since IS NOT NULL
                             THEN (EXTRACT(EPOCH FROM clock_timestamp() - active_since) * 1000)::bigint
                             ELSE 0 END AS active_ms
@@ -126,8 +128,8 @@ class PgTreeBudget:
         return conn.execute(_ROOT_OF, {"run_id": run_id}).first()
 
     @staticmethod
-    def _tree_usage(conn, root_run_id: str) -> TreeUsage:
-        row = conn.execute(_TREE_USAGE, {"root": root_run_id}).first()
+    def _tree_usage(conn, root_run_id: str, weight: float = 1.0) -> TreeUsage:
+        row = conn.execute(_TREE_USAGE, {"root": root_run_id, "cached_weight": weight}).first()
         if row is None:
             return TreeUsage()
         return TreeUsage(steps=int(row.model_steps), tokens=int(row.tokens), active_seconds=int(row.active_ms) / 1000)
@@ -157,25 +159,32 @@ class PgTreeBudget:
                 return None
             if agent_id:
                 self._bump_run(conn, root, run_id, agent_id, model_steps=1)
-            return self._tree_usage(conn, root.run_id)
+            return self._tree_usage(conn, root.run_id, self.limits.cached_input_weight)
 
     def usage(self, run_id: str) -> TreeUsage:
         with self._engine.connect() as conn:
             root = self._root(conn, run_id)
-            return TreeUsage() if root is None else self._tree_usage(conn, root.run_id)
+            return TreeUsage() if root is None else self._tree_usage(conn, root.run_id, self.limits.cached_input_weight)
 
-    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int) -> None:
+    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int,
+                      cached_input_tokens: int = 0) -> None:
+        """Lưu số thô (token vào gồm phần cache, phần cache riêng — Spec 041); trọng số áp lúc đọc ngân sách."""
+        cached = min(max(0, cached_input_tokens), max(0, input_tokens))
         with self._engine.begin() as conn:
             root = self._root(conn, run_id)
             if root is None:
                 return
             statement = pg_insert(run_tree_budgets).values(root_run_id=root.run_id, org_id=root.org_id,
-                                                           input_tokens=input_tokens, output_tokens=output_tokens)
+                                                           input_tokens=input_tokens, output_tokens=output_tokens,
+                                                           cached_input_tokens=cached)
             conn.execute(statement.on_conflict_do_update(
                 index_elements=[run_tree_budgets.c.root_run_id],
                 set_={"input_tokens": run_tree_budgets.c.input_tokens + input_tokens,
-                      "output_tokens": run_tree_budgets.c.output_tokens + output_tokens, "updated_at": func.now()}))
-            self._bump_run(conn, root, run_id, agent_id, input_tokens=input_tokens, output_tokens=output_tokens)
+                      "output_tokens": run_tree_budgets.c.output_tokens + output_tokens,
+                      "cached_input_tokens": run_tree_budgets.c.cached_input_tokens + cached,
+                      "updated_at": func.now()}))
+            self._bump_run(conn, root, run_id, agent_id, input_tokens=input_tokens, output_tokens=output_tokens,
+                           cached_input_tokens=cached)
 
     @contextmanager
     def segment(self, run_id: str, *, agent_id: str):

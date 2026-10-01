@@ -38,7 +38,7 @@ import glob, pandas as pd
 def f(name): return pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
 t = pd.Timestamp("<mốc ISO +07:00>")
 log = f("<file vehicle_status_log>")
-diem = ["<mã điểm>"]                     # điểm của phạm vi (từ Sheet geo)
+diem = ["<mã điểm>"]                     # điểm của phạm vi (từ objective; thiếu thì Sheet geo)
 uu_tien = {"NGUNG_KHAI_THAC": 1, "KHOA_PHAP_LY": 2, "SUA_CHUA": 3, "BAO_DUONG": 4, "CHO_SAC": 5,
            "DANG_SAC": 6, "DIEU_CHUYEN": 7, "SAN_SANG": 8, "DANG_CHAY": 8}
 log["ts"] = pd.to_datetime(log.ts, utc=True); log = log[log.ts <= t]

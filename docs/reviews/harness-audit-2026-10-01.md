@@ -231,13 +231,16 @@ phạm vi theo danh mục) bị các spec sửa.
 | D-2 | **Đã xử lý (036)** | Run con dừng ở `trần cây − dự trữ`, run gốc giữ phần dự trữ để tổng hợp; hết ngân sách → lượt cuối không tool, kết quả một phần. `tree_budget_exceeded` chỉ còn cho lượt model của moderator tranh luận (Q36.3). |
 | A-8 | **Đã xử lý theo quyết định (036 + 038)** | Token vào/ra mỗi lượt vào `run_usage` (số liệu cho ngân sách và `usage:report`); usage chi tiết từng lời gọi đi vào span LangSmith. `UsageSink` vẫn không được nối; theo quyết định "không lưu trace cục bộ" thì không cần nối — có thể gỡ code chết. |
 | B-2 | **Còn, đã ghi nhận ở 037** | 037 lọc trả lời của người cho câu hỏi của run con khỏi history (đúng quyết định), nhưng câu hỏi của con vẫn vào history lượt sau của run gốc → bất đối xứng. Đề xuất: lọc cả câu hỏi của run con (thuộc trao đổi giữa agent). |
-| A-2 | **Còn, thêm hệ quả (036)** | Mất lease không dừng lượt. Thêm: worker chết giữa lượt thì khoảng đo thời gian của cây không đóng → thời gian cây bị tính dư (Q36.5). |
+| A-2 | **Còn — spec để sau: [Spec 044](../specs/044-lease-fencing.md)** | Mất lease không dừng lượt. Thêm: worker chết giữa lượt thì khoảng đo thời gian của cây không đóng → thời gian cây bị tính dư (Q36.5). |
 | A-7 | **Còn, phạm vi rộng hơn (036)** | 036 dùng cùng cách "chỉ pin khi khác env" cho token/thời gian. |
 | A-4 | **Còn** | 036 kết thúc mềm cho `model_output_invalid`, nhưng delegate tới target không hợp lệ vẫn làm run `failed` ngay. |
 | C-2 | **Còn** | `sandbox.open` vẫn chạy mỗi lượt trước điều kiện `turn.files`; no-op khi đã có file vẫn xảy ra (Spec 039 không đổi phần này; giải pháp gốc là function calling native). |
 | C-3 | **Còn** | Gateway normalize args (null tùy chọn, object → chuỗi JSON) sau khi `action_key` đã so khớp args thô. |
 | C-4 | **Còn** | 039 tính phạm vi lúc gọi tool; `tool_options` vẫn authorize (có audit) cho mỗi tool mỗi lượt. Số tool GSM giảm 58 → 20 nên lượng audit giảm theo. |
-| C-1, D-1, B-1, A-1, A-3, D-3, B-3, B-4, B-5, C-5, C-6, C-7, C-8, D-4, A-5, A-6 | **Còn (code không đổi)** | Các spec đã gộp không chạm vào luồng liên quan. |
+| C-1 | **Đã sửa** | Lượt lỗi/worker chết giữa chừng resume cùng run, cùng cây từ checkpoint (`Worker.resume_interrupted_runs`); effect tool bị cắt giữa lời gọi thành `unconfirmed`, không gọi lại, không đề xuất lại; reply/decision đã nhận giữ nguyên; attempts/backoff/dead letter giữ (platform core §19 mục 6). |
+| D-1 | **Đã sửa** | `await_children` dựng key lưu theo lượt (`<key>#<n>` khi key đã có kết quả trong run): lượt delegate mới luôn tạo con mới, cha nhận đúng kết quả lượt mới; ghi lại cùng lượt vẫn idempotent; cùng key khác nội dung → `delegation_key_conflict` (§19 mục 7). |
+| B-1 | **Đã sửa** | Nguồn `file:` trong history kiểm ở mức hội thoại (chủ + `conversation.read`, có audit, file chưa xóa, đúng hội thoại); message history có nguồn bị deny được thay bằng ghi chú thay vì làm run chờ quyền (§19 mục 8). |
+| A-1, A-3, D-3, B-3, B-4, B-5, C-5, C-6, C-7, C-8, D-4, A-5, A-6 | **Còn (code không đổi)** | Các spec đã gộp không chạm vào luồng liên quan. |
 
 Mới phát sinh từ merge cần lưu ý: không thấy lỗi mới qua test (xem kết quả bộ test sau merge); 039 thêm điều kiện
 `resource_scope` trong danh mục connector — thiếu mục này ở môi trường nào thì seed và lời gọi Drive bị từ chối.

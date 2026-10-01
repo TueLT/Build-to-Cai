@@ -68,7 +68,7 @@ class ScriptRule(BaseModel):
     stream_delay_ms: int = Field(default=0, ge=0, le=2000)
     reasoning_summary: str | None = Field(default=None, min_length=1, max_length=4000)
     # Spec 036: token giả của lượt (`{"input_tokens": n, "output_tokens": m}`) báo vào ngân sách như usage thật.
-    usage: dict[Literal["input_tokens", "output_tokens"], int] | None = None
+    usage: dict[Literal["input_tokens", "output_tokens", "cached_input_tokens"], int] | None = None
     when: list[ContextField] = []
     unless: list[ContextField] = []
     outcome: dict[str, Any]
@@ -117,7 +117,8 @@ class ScriptedModelPort:
             outcome = _fill_defaults(outcome, context)
             _stream_reasoning(rule.reasoning_summary, rule.stream_delay_ms)
             if rule.usage:
-                report_usage(input_tokens=rule.usage.get("input_tokens"), output_tokens=rule.usage.get("output_tokens"))
+                report_usage(input_tokens=rule.usage.get("input_tokens"), output_tokens=rule.usage.get("output_tokens"),
+                             cached_input_tokens=rule.usage.get("cached_input_tokens"))
             _stream_final(outcome, rule.stream_delay_ms)
             return OUTCOME_ADAPTER.validate_python(outcome)
         except Exception as exc:

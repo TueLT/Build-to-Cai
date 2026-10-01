@@ -1,13 +1,18 @@
 """Kiểm lại context bền trước mỗi model call; checkpoint không phải quyền truy cập."""
+import logging
+
 from sqlalchemy import select
 
 from domain.sources import sandbox_locator_inputs
 from governance.auth.actions import Action, ResourceType
-from harness.runtime.types import HumanRequestOutcome
+from harness.runtime.messages import platform_message
+from harness.runtime.types import HistoryMessage, HumanRequestOutcome
 from persistence.schema import runs
 from task_services.platform import Denied
 
 ACCESS_QUESTION = "Công việc đang thiếu quyền truy cập. Hãy xử lý quyền rồi trả lời để kiểm tra lại; câu trả lời không tự cấp quyền."
+
+logger = logging.getLogger("cai.context")
 
 
 class AuthorizedContextModel:
@@ -17,14 +22,20 @@ class AuthorizedContextModel:
 
     def decide(self, context):
         try:
-            self.check(context)
+            context = self.check(context)
         except Denied:
             return HumanRequestOutcome(wait_reason="access", question=ACCESS_QUESTION)
         return self.model.decide(context)
 
     def check(self, context):
+        """Kiểm quyền mọi nội dung lấy từ nguồn trong context; trả context được đưa cho model.
+
+        Message history (lượt trước của hội thoại) có nguồn không còn đọc được bị thay bằng một ghi chú ngắn thay vì
+        làm run chờ quyền: history là tham khảo, reply không gỡ được deny đó (B-1, audit 01/10/2026). Nội dung của
+        chính run (kết quả tool/con, corpus, đính kèm) bị deny vẫn dừng run chờ quyền như trước.
+        """
         with self.services.engine.connect() as conn:
-            row = conn.execute(select(runs.c.org_id, runs.c.agent_id).where(
+            row = conn.execute(select(runs.c.org_id, runs.c.agent_id, runs.c.conversation_id).where(
                 runs.c.run_id == context.run_id)).one_or_none()
         if row is None or row.agent_id != context.agent_id:
             raise Denied("context_invalid")
@@ -48,7 +59,7 @@ class AuthorizedContextModel:
             elif isinstance(value, list):
                 for child in value:
                     collect(child)
-        collect(context.model_dump(mode="json"))
+        collect(context.model_dump(mode="json", exclude={"history"}))
         for source_id in sorted(source_ids):
             self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
 
@@ -77,6 +88,23 @@ class AuthorizedContextModel:
                 raise Denied("context_provenance_missing")
             for corpus in result.corpus_refs:
                 self.services.authorize(execution, Action.KNOWLEDGE_RETRIEVE, ResourceType.KNOWLEDGE, corpus)
+        return self._readable_history(context, execution, row.conversation_id)
+
+    def _readable_history(self, context, execution, conversation_id):
+        """History với nguồn kiểm ở mức hội thoại (`PlatformServices.authorize_history_source`, có audit); message có
+        nguồn bị deny (file đã xóa, mất `conversation.read`, mất quyền nguồn) được thay bằng ghi chú, không có nội dung."""
+        history, dropped = [], 0
         for message in context.history:
-            for ref in message.source_refs:
-                self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, ref.source_id)
+            try:
+                for ref in message.source_refs:
+                    self.services.authorize_history_source(execution, ref.source_id, conversation_id=conversation_id)
+            except Denied:
+                dropped += 1
+                history.append(HistoryMessage(author_ref=message.author_ref,
+                                              text=platform_message("history.source_unavailable")))
+                continue
+            history.append(message)
+        if not dropped:
+            return context
+        logger.info("run %s: lược %s message history có nguồn không còn đọc được", context.run_id, dropped)
+        return context.model_copy(update={"history": history})

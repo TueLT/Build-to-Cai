@@ -16,7 +16,7 @@ from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, FinalOutcome, MetricQuery, Observation, Report, ToolRequestOutcome,
 )
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import runs
+from persistence.schema import assignments, runs
 from template.loader import load_template_dir
 from test_effect_routing import start_chat
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, READER, REPO, sample, seed  # noqa: F401
@@ -116,12 +116,17 @@ def test_agent_calls_tool_and_delegates_in_same_run_with_narrowed_scope(sample, 
     orch_first = next(c for c in UnifiedFlowModel.contexts if c.agent_id == ORCH)
     assert [d.agent_id for d in orch_first.delegates] == [ANALYST, READER]
 
-    # Kết quả con cho cha: citation đã lọc về ID có trong cây + evidence thô của cả nhánh.
+    # Kết quả con cho cha: citation đã lọc về ID có trong cây; context của cha cô đọng (Spec 041): corpus full_context
+    # của READER (cháu) không được cite nên không vào context ORCH, còn kết quả lưu bền (lineage, kiểm nguồn) giữ đủ.
     synth = [c for c in UnifiedFlowModel.contexts if c.agent_id == ORCH and c.phase == "synthesize"][0]
     (branch,) = synth.child_results.values()
     metric_sources = metric_ids(branch.metrics_results)
     assert metric_sources and branch.citations == metric_sources
-    assert [r.strategy for r in branch.knowledge_results] == ["full_context"]  # corpus của READER (cháu)
+    assert branch.knowledge_results == [] and "nguon-khong-co-trong-cay" not in branch.report.source_refs
+    with engine.connect() as conn:
+        stored = conn.execute(select(assignments.c.result).where(
+            assignments.c.parent_run_id == processed.run_id)).scalar_one()
+    assert [r["strategy"] for r in stored["knowledge_results"]] == ["full_context"]  # corpus của READER (cháu)
 
     # Quyền con = requester ∩ agent ∩ task: scope chỉ hẹp dần theo cây.
     scope = lambda row: {(e.action.value if hasattr(e.action, "value") else e.action, e.resource_id)

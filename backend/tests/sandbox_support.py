@@ -198,6 +198,16 @@ def request_context(request: dict[str, Any]) -> dict[str, Any]:
     return json.loads(body)
 
 
+def request_text(request: dict[str, Any]) -> str:
+    """Toàn bộ chữ model nhận: system instructions + mọi `input_text` của input (context JSON và message developer của
+    bước, Spec 041 §3)."""
+    body = request["input"]
+    if isinstance(body, str):
+        return request["instructions"] + body
+    texts = [part["text"] for message in body for part in message["content"] if part["type"] == "input_text"]
+    return "\n".join([request["instructions"], *texts])
+
+
 def request_images(request: dict[str, Any]) -> list[str]:
     """Data URL của ảnh gửi kèm request (Spec 026); rỗng khi input chỉ là chuỗi context."""
     body = request["input"]

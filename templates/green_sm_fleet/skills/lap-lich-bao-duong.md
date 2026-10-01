@@ -11,7 +11,8 @@ required_tools: [code_sandbox]
 1. Xác định scope (toàn đội hoặc khu vực) và window (từ ngày hiện tại của dữ liệu — `sim_now` — đến hết giai đoạn,
    tối đa 14 ngày). Thiếu thì hỏi lại requester.
 2. Giao việc song song trước khi lập phương án (mỗi agent tính trong sandbox trên dữ liệu miền mình, trả bảng gọn +
-   công thức + `sim_now`/`data_as_of`):
+   công thức + `sim_now`/`data_as_of`). Objective ghi mã phạm vi đã xác nhận (khu vực kèm danh sách điểm/trạm) để agent
+   không phải tra lại danh mục:
    - gsm-tinh-trang-xe: xe đến hạn trong window (bảng tính sẵn `maintenance_due`: hạn, muộn nhất phải vào xưởng, số giờ
      nằm xưởng, xưởng, dời được hay không; bổ sung từ Sheet lịch bảo dưỡng/hồ sơ pháp lý trên Drive khi cần), xe đang
      nằm xưởng (`lenh_sua_chua`), suất xưởng theo ngày (Sheet năng lực xưởng: ngày làm việc, `cong_suat_xe_ngay` trừ xe

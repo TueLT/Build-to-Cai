@@ -24,7 +24,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.sandbox import SandboxCleaner
 from persistence.schema import audit_events, run_files, runs, sandbox_containers, sandbox_executions
 from template.errors import TemplateError
-from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context
+from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context, request_text
 from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
 ORG = "org-sample-sandbox"
@@ -149,8 +149,8 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     # Model thấy tóm tắt + file_id, không thấy nội dung (acceptance 2).
     lead_requests = [r for agent, r in script.requests if agent == LEAD]
     second = lead_requests[1]
-    assert f"file_id {lead_file.file_id}, text/csv, 48 dòng" in second["instructions"]
-    assert "TCK-2001" not in second["instructions"] + second["input"]
+    assert f"file_id {lead_file.file_id}, text/csv, 48 dòng" in request_text(second)
+    assert "TCK-2001" not in request_text(second)
     assert second["include"] == ["code_interpreter_call.outputs"]
 
     # Cô lập (acceptance 4): container của con chỉ có file của con; cha thấy file của mình + file con trả về.

@@ -18,6 +18,8 @@ Effect `kind: tool` (Spec 022 §2) gọi tool MCP ghi ra ngoài nên không nằ
 Gọi lại `apply` cho cùng `effect_key` **không bao giờ gọi tool lần hai**: `succeeded` → receipt đã commit;
 `failed` → thất bại cũ; `executing` (crash giữa bước 1 và 3) hoặc `unconfirmed` → `unconfirmed`
 (`effect_outcome_unconfirmed`, Spec 017), cần con người đối soát. Chỉ `pending`/`waiting_access` (chưa gửi) mới chạy.
+Worker resume run bị gián đoạn từ checkpoint (C-1) nên crash giữa bước 1 và 3 đi đúng đường này; run bị đóng mà không
+resume thì `mark_interrupted_effects` đổi `executing` thành `unconfirmed`.
 
 DB giữ bảng/cột `effects.handoff_id` và giá trị status (S6); code/API gọi là effect_id.
 """
@@ -374,3 +376,32 @@ class PgEffectPort:
             .values(status=status, failure_code=failure_code, updated_at=func.now(), version=effects.c.version + 1)
             .returning(effects.c.version)
         ).scalar_one()
+
+
+def mark_interrupted_effects(conn: Connection, run_ids: list[str]) -> list[str]:
+    """Effect tool còn `executing` của run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, hủy
+    request) → `unconfirmed` (`effect_outcome_unconfirmed`, Spec 017) + audit `effect.result` + event, trong
+    transaction của caller. Lời gọi có thể đã gửi nên không bao giờ gọi lại; con người đối soát như mọi effect
+    `unconfirmed` (C-1, audit 01/10/2026). Run được resume thì không cần hàm này: chạy lại `apply_effect` cùng
+    `effect_key` tự đổi `executing` thành `unconfirmed` (`PgEffectPort._prepare_tool`). Trả effect_key đã đổi.
+    """
+    if not run_ids:
+        return []
+    rows = conn.execute(
+        select(effects, runs.c.initiator_id, runs.c.agent_id)
+        .join(runs, runs.c.run_id == effects.c.run_id)
+        .where(effects.c.run_id.in_(run_ids), effects.c.status == "executing")
+        .with_for_update(of=effects)
+    ).all()
+    for effect in rows:
+        version = PgEffectPort._set_status(conn, effect, "unconfirmed", failure_code=EFFECT_OUTCOME_UNCONFIRMED)
+        append_audit(conn, org_id=effect.org_id, actor_id=effect.initiator_id, event="effect.result",
+                     resource_type="effect", resource_id=effect.effect_key, decision="deny", run_id=effect.run_id,
+                     agent_id=effect.agent_id, reason_code=EFFECT_OUTCOME_UNCONFIRMED,
+                     payload_digest=effect.payload_digest, connector="mcp")
+        request = EffectRequest.model_construct(run_id=effect.run_id, proposal_id=effect.proposal_id,
+                                                proposal_revision=effect.proposal_revision)
+        PgEffectPort._status_event(conn, effect, effect, request, "unconfirmed", version)
+        logger.warning("effect %s của run %s đóng khi đang executing: unconfirmed, cần đối soát",
+                       effect.effect_key, effect.run_id)
+    return [effect.effect_key for effect in rows]

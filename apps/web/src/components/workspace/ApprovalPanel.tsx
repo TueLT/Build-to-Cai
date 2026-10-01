@@ -541,7 +541,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 </Disclosure>
               )}
 
-              <MessageSources sources={view.source_refs} devUser={devUser} />
+              <MessageSources sources={view.source_refs} devUser={devUser} collapsed={false} />
 
               <Disclosure label="Chi tiết kỹ thuật">
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2">

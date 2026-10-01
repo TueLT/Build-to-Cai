@@ -69,4 +69,27 @@ describe('AgentThreadView (Spec 037)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Về hội thoại chính/ }));
     expect(onOpenConversation).toHaveBeenCalledTimes(2);
   });
+
+  it('Spec 040: lần chạy code của agent con và nguồn nó thu thập (chip) hiện trong trao đổi', async () => {
+    const SOURCE = { source_id: 'kho-quy-dinh', connection_ref: 'workspace_drive', provider: 'google', locator: 'google-drive://kho-quy-dinh',
+      source_version: 'v1', content_hash: 'h', citation_ref: 'kho-quy-dinh', synthetic: true, access_ref: 'kho-quy-dinh' };
+    const view = { ...THREAD, items: [THREAD.items[0], item('result', CHILD, 'So lieu kho a on dinh', { source_refs: [SOURCE] })] };
+    stubFetch((url) => {
+      if (url.includes('/conversations/conv-1/threads/asg-1')) return jsonResponse(view);
+      if (url.includes('/runs/run-child/sandbox-executions')) return jsonResponse({ run_id: 'run-child', items: [
+        { call_id: 'ci_1', source_id: 'sandbox:ci_1', agent_ref: CHILD, status: 'completed', code: 'print(1)',
+          outputs: [{ type: 'logs', logs: '1' }], files: [], produced_files: [], duration_ms: 900, created_at: AT, withheld: false }] });
+      if (url.includes('/runs/run-child')) return jsonResponse({ run_id: 'run-child', status: 'succeeded', wait_reason: null,
+        wait_id: null, wait_revision: null, proposal_id: null, agent_ref: CHILD, child_refs: [], output_refs: [], version: 2,
+        has_debate: false, has_sandbox: true });
+      return undefined;
+    });
+    render(<WithDirectory><AgentThreadView conversationId="conv-1" threadId="asg-1" devUser={MANAGER} onOpenThread={vi.fn()}
+      onOpenConversation={vi.fn()} /></WithDirectory>);
+    const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
+    expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
+    const result = (await screen.findAllByTestId('thread-item'))[1];
+    fireEvent.click(within(result).getByRole('button', { name: '1 nguồn' }));
+    expect(within(result).getByText('Nguồn: kho-quy-dinh · Mô phỏng')).toBeInTheDocument();
+  });
 });

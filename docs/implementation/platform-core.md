@@ -174,7 +174,8 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 - **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright ba flow Spec 011 §5 chạy với model scripted (§13). E2E không chứng minh chất lượng model thật, truy xuất corpus `indexed` hay nguồn Google; workflow CI chưa chạy E2E (không đầu tư CI theo quyết định 21/09).
 - Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6).
-- Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang (kể cả duyệt một bước, §12); effect đã áp dụng vẫn idempotent theo `effect_key`. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
+- Lượt lỗi/crash giữa chừng resume cùng run từ checkpoint (§19 mục 6); chỉ request chết trước khi tạo run gốc mới được xếp lại. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
+- Mất lease khi worker cũ vẫn sống (DB không gia hạn được quá 2/3 lease) chưa dừng lượt cũ (audit A-2): worker khác có thể resume cùng run trong lúc lượt cũ còn chạy.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
@@ -199,7 +200,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, status mới `failed`; `created_seq` cho `turn_requests`, `routine_occurrences`, `assignments`, `outbox_events`, `decisions`.
 
 - **Lượt xử lý + lease (B3)** (`backend/persistence/queue.py`, `backend/harness/coordination/worker.py`): mỗi lượt — claim request mới hoặc resume sau decision/reply/kết quả human task — giữ lease trên request gốc (`CAI_WORKER_LEASE_SECONDS`, mặc định 600 s) và thread heartbeat gia hạn mỗi 1/3 lease. Lượt tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) thì nhả lease (NULL) và đặt `attempts = 0`. Resume chỉ mở lượt trên request không ai giữ lease, nên hai worker không cùng xử lý một request.
-- **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Còn lại (kể cả `waiting_children` có child còn `running` — dispatch bị cắt giữa chừng) → đóng run dở với `worker_interrupted` và đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`, `run_id` về NULL); lượt sau chạy lại bằng run mới.
+- **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Chưa có run gốc (lượt chết trước khi tạo run) → đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`). Còn lại (run dở, kể cả `waiting_children` có child còn `running` hoặc dispatch bị cắt giữa chừng) → **resume cùng run từ checkpoint** (§19 mục 6): request giữ slot, nhả lease, giữ attempts, chờ backoff. Trước audit 01/10/2026 nhánh này đóng cây `worker_interrupted` và chạy lại bằng run mới.
 - **Attempts + dead letter (B5):** lỗi trong lượt không lan ra vòng worker: worker xử lý như lease hết hạn, riêng lượt resume lỗi khi run còn chờ (chưa đổi trạng thái) thì nhả lease và giữ attempts để thử lại vòng sau. Hết `CAI_WORKER_MAX_ATTEMPTS` (mặc định 3) lượt liên tiếp → request `failed` (`failure_code = attempts_exhausted`, `RequestView.failure_code`), mọi run chưa kết thúc của request `failed` cùng code, audit `worker.request_failed`, notification `request.failed` cho requester (target = conversation), occurrence routine `failed`, slot conversation được giải phóng. Vòng worker (`runner.py`) chạy từng bước độc lập (routine tick, reclaim, claim, quét lost wake-up và ba loại resume — §18, outbox): lỗi một bước chỉ log. Routine tick dùng savepoint mỗi routine: một routine lỗi không chặn routine khác.
 - **Idempotency (B2):** `POST /conversations` dùng `Idempotency-Key` (operation `conversation.create`, digest theo `target_agent_id`): cùng key + payload trả lại conversation cũ (201), khác payload → 409; quyền `agent.execute` vẫn kiểm khi replay. Các mutation khác: `POST .../messages`, `/runs/{id}/replies`, `/tasks/{id}/result`, `/tasks/{id}/cancel`, routine create/update/trigger, config editor đã replay theo key. `POST /requests/{id}/cancel` và `POST /approvals/{id}/decisions` dựa vào `expected_version`: gửi lại sau khi thành công nhận 409 nhưng không tạo hủy/decision thứ hai; `POST /notifications/{id}/read` idempotent tự nhiên (giữ `read_at` đầu). Các route này không thêm key replay vì retry không tạo side effect trùng.
 - **Event rơi (B7):** stream không bỏ im lặng: event thiếu luật quyền (`no_access_rule`), thiếu wire model (`no_wire_model`) hoặc sai contract (`wire_validation_failed`) được log (`cai.stream`) và audit `stream.event_dropped` (chỉ event_id + loại, không payload). `routine.changed` có wire model và luật quyền (`routine.read`, audience creator). `tests/unit/test_emitted_events.py` quét mọi lời gọi `append_event` trong backend: event_type phải có wire model và luật quyền khớp dạng audience.
@@ -566,6 +567,9 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | 3 | **Định danh khi resume approval:** worker chỉ resume run chờ approval khi decision thuộc đúng wait đang mở (`proposal_id = runs.wait_id`, `revision = runs.wait_revision`) và `decisions.actor_id = proposals.approver_ref`. Phòng thủ nhiều lớp; API đã kiểm approver ở `PlatformServices.decide` | `Worker._decided_waits` | `test_worker_hardening::test_worker_resumes_approval_only_when_wait_identity_and_approver_match` |
 | 4 | **Kết quả con xung đột:** assignment đã có kết quả thì bản trùng giống hệt (so sau khi chuẩn hóa `ChildResult`) là idempotent (`deliver_child_result` trả False, không resume lại); bản khác nội dung raise `ChildResultConflict`, kết quả đầu giữ nguyên, log warning (`cai.coordination`) và worker ghi audit `worker.child_result_conflict` (resource `assignment`, `decision = deny`, chỉ ID, không nội dung). Lượt đó xử lý như lượt lỗi (B5) | `Coordinator.deliver_child_result`, `Worker._audit_child_result_conflict` | `test_harness_topology::test_duplicate_child_result_does_not_trigger_second_synthesis`, `::test_conflicting_child_result_is_rejected_and_first_result_kept`, `test_worker_hardening::test_conflicting_child_result_in_a_pass_is_audited` |
 | 5 | **Race unique composite:** insert `effects` dùng `ON CONFLICT DO NOTHING` không chỉ định target, vì `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`; conflict qua arbiter nào cũng đi vào nhánh đọc effect đã commit, không `IntegrityError` | `persistence/effect.py` | `test_approvals_and_effect::test_concurrent_effect_inserts_all_get_the_committed_receipt` |
+| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi trong tiến trình ở lượt resume sau reply/kết quả con giữ hành vi cũ (`execution_failed`, `fail_on_error`). Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
+| 7 | **Key delegate theo lượt (D-1).** `delegation_key` do model đặt có thể trùng key của lượt delegate trước trong cùng run; trước đây assignment idempotent theo key trả lại assignment cũ và cha nhận kết quả vòng trước. Nay `await_children` dựng key lưu theo lượt (`delegate_round`): key mới giữ nguyên, key đã có kết quả trong run thành `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); tất định theo state tại node chờ nên ghi lại cùng lượt (retry sau wait access, resume sau crash) cho đúng key cũ và vẫn idempotent; `expected` của `await_children` dùng cùng key nên cha nhận đúng kết quả lượt mới. Chọn cách platform dựng key thay vì trả lỗi cho model sửa: không tốn lượt model, không phụ thuộc model sửa đúng, key model thấy vẫn đọc được (`ask#2`), không đổi node/edge nên không tăng `GRAPH_VERSION` và run đang dở giữ key cũ. Chốt chặn: cùng key mà khác người nhận/objective/input → `DelegationKeyConflict`, run `failed` với `delegation_key_conflict` (Spec 003 §2). Key vòng tranh luận (`debate:`) không đi qua đây | `graphs.delegate_round`, `Coordinator._create_assignment` | `test_harness_topology::test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result`, `::test_rerecording_the_same_delegate_round_stays_idempotent`, `::test_delegate_round_keeps_new_keys_and_renames_only_reused_ones`, `::test_same_key_different_payload_is_a_conflict_not_a_silent_reuse`, `test_harness_recovery::test_reused_delegation_key_on_postgres_creates_a_new_child_per_round` |
+| 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `read_file`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
 
 ### Giới hạn
 
@@ -881,6 +885,7 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 ### Nguồn `file:<file_id>` và quyền
 
 - `PlatformServices.authorize(..., SOURCE, "file:<file_id>")` không đi qua grant Template (`_authorize_file_source`): file chưa xóa, requester (người khởi tạo run, hoặc viewer) là thành viên hội thoại chứa file + `conversation.read` (có audit), và với context của run: file phải được đưa cho run đó hoặc một run con của nó (`visible_in_tree`). Deny nào cũng ghi audit `authorization:source.read` kèm lý do (`file_unavailable`, `conversation_not_member`, `file_not_offered`).
+- **History lượt sau (B-1, audit 01/10/2026):** nguồn `file:` của message history (lượt trước cùng hội thoại) kiểm ở mức hội thoại (`authorize_history_source`): file thuộc chính hội thoại của run (khác → `file_not_in_conversation`), chưa xóa, chủ hội thoại + `conversation.read`; không đòi file được đưa cho cây run mới. Message có nguồn không còn đọc được được thay bằng ghi chú, run không chờ quyền (§19 mục 8).
 - **File run thấy** (`visible_file_ids`): run gốc thấy file đính kèm tin nhắn tạo request của nó; mọi run thấy file đính kèm reply gửi cho chính nó; run con chỉ thấy file cha truyền trong `input_refs` của assignment (`file:<file_id>`, hoặc `cf_…` trần) **mà cha cũng thấy**. File đã xóa không còn được thấy. Tin nhắn sau không tự thấy file của tin trước: người dùng đính kèm lại (panel file).
 - Source viewer `GET /sources/file:<file_id>?expected_hash=<sha256>`: kind `file`, body = mô tả + ≤ 8000 ký tự đầu (văn bản), `rows` = dòng đầu (bảng).
 
@@ -1421,3 +1426,77 @@ route-coverage; web `Sidebar.test.tsx`, `AgentThreadView.test.tsx`, `Conversatio
 - Chấm "có cập nhật" theo trình duyệt, không đồng bộ giữa các máy.
 - Telegram chỉ nhận tin của hội thoại chính, nên không còn nhận kết quả của agent con.
 - Bảng "Tiến độ/Đầu ra" chỉ có trích đoạn kết quả con, toàn văn ở trao đổi.
+
+## 34. Dùng context hiệu quả: kết quả con cô đọng, lược kết quả tool, prefix ổn định, token cache (Spec 041)
+
+[Spec 041](../specs/041-context-efficiency.md). Số liệu đo trước/sau, chuẩn ngành và câu hỏi mở ở spec.
+
+### Harness (`harness/runtime/context_window.py`, `harness/coordination/graphs.py`)
+
+- `ContextPolicy(keep_tool_results, child_evidence_chars, clear_trigger_chars)`; `build_agent_graph(context_policy=…,
+  cached_input_weight=…)`. `_base_context(state, phase, policy=…)` dựng **view** cho lượt model; state/checkpoint giữ
+  nguyên evidence thô (kiểm citation, luật evidence, `platform_final`, kết quả trả cha không đổi). Không có policy = context
+  đủ như trước (test).
+- Kết quả con: `condense_children` → `condense_child`: summary, `report` (mới trên `ChildResult`), citation, evidence nguồn
+  đã cite cắt `child_evidence_chars`, nguồn khác chỉ `source_ref`, corpus `full_context` của con bỏ (trừ corpus được
+  cite: một evidence, không trích), metrics giữ.
+- Kết quả tool của run: `view_state` → `clear_consumed`/`cleared_keys`: vượt ngưỡng ký tự thì lược một đợt mọi kết quả cũ
+  (giữ `keep_tool_results` gần nhất và kết quả mới từ lượt trước), `excerpt` thay bằng dòng tóm tắt (catalog
+  `context.cleared_result`), `source_ref` giữ. Tất định: phát lại từ `result_notes` (state mới: bước, thứ tự, args rút
+  gọn, tool; ghi ở `run_tool`, kết quả sandbox của `_model_step`, effect tool). Không lược corpus `full_context`, metrics,
+  đính kèm, lỗi. Lượt `finalize` thấy đủ (`restore_own_results`).
+- Ngân sách: `StepUsage.cached_input_tokens`, `weighted_tokens`; `_Meter` cộng token tính trọng số vào ngân sách run, ghi
+  token thô + cache vào cây (`TreeBudgetPort.record_tokens(cached_input_tokens=…)`); `TreeLimits.cached_input_weight`.
+
+### Orchestrator, OpenAI port, runner
+
+- `_deliver_to_parent`: `ChildResult.report` = report của con với `source_refs` lọc về citation (`scoped_report`); mọi field
+  khác (evidence thô) giữ như trước nên `assignments.result` và lineage nguồn không đổi.
+- `OpenAIModelPort`: instructions chỉ phần ổn định trong run; `_step_instructions` (phase + chỉ dẫn, khối sandbox) là
+  message `developer` cuối input; input = `[user: context JSON (+ ảnh), developer: bước]`; `_PAYLOAD_ORDER` xếp key ổn định
+  trước, động sau; corpus nạp sẵn ở `knowledge_results`, kết quả `retrieve_evidence` ở `retrieved_knowledge`;
+  `context_breakdown` đếm ký tự theo thành phần. Usage đọc `input_tokens_details.cached_tokens`.
+- `RunnerSettings`: `cached_input_weight`, `context_keep_tool_results`, `context_clear_trigger_chars`,
+  `context_child_evidence_chars` (`runtime_config.cached_input_weight`, `context_policy_from_env`); `PgRunActivity` tính
+  `tree_tokens_used` theo trọng số. Model scripted khai `usage.cached_input_tokens`.
+
+### Lưu trữ (migration 0033)
+
+`run_usage.cached_input_tokens`, `run_tree_budgets.cached_input_tokens` (số, mặc định 0). `PgTreeBudget` lưu số thô, áp
+trọng số lúc đọc (`_TREE_USAGE`). `usage:report`: `tokens` = token tính ngân sách, thêm cột `cache`. Đánh số 0033 vì 0032
+có thể thuộc nhánh sửa finding High; gộp sau 0032 thì đổi `down_revision`.
+
+### Template
+
+`green_sm_fleet`: A02–A04 dùng mã phạm vi đã xác nhận trong objective, chỉ tra Sheet danh mục khi thiếu mã/trường; skill
+`chi-so-*` và `lap-lich-bao-duong` theo đó. Hướng dẫn: [template guide §9](../guides/template-guide.md).
+
+### Test
+
+`tests/unit/test_context_window.py`; cập nhật `test_model_port.py`, `test_run_budgets.py`, `test_code_sandbox.py`,
+`test_file_upload.py` (bố cục input mới, `tests/sandbox_support.request_text`); integration `test_green_sm_flow.py`,
+`test_run_budgets_flow.py`, `test_unified_graph_flow.py`, `test_code_sandbox_flow.py`.
+
+### Giới hạn
+
+- Kết quả đã lược mất khỏi tầm nhìn của model tới khi gọi lại tool (không có ghi chú/bộ nhớ giữa các lượt).
+- Thông số đọc từ env, không pin theo run. Trọng số không tách phần ghi cache (1,25× ở GPT-5.6).
+- Tool hosted `code_interpreter` bật khi có file đầu tiên và mang container id của run: prefix vẫn đổi ở lượt đó.
+- Số cache thật chỉ có sau khi chạy model thật (`usage:report`, cột `cache`); số trong spec là ước lượng dựng lại.
+
+## 35. Hội thoại chính gọn: việc của agent con chỉ ở trao đổi (Spec 040)
+
+[Spec 040](../specs/040-clean-main-conversation.md). Hội thoại chính chỉ còn tin của người, tin của agent gốc, câu
+hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; bước, tool, code và nguồn của agent con xem trong trao đổi.
+
+- **Nguồn** (`task_services/message_sources.py`): `messages.source_refs` vẫn là lineage để kiểm quyền. `list_messages`
+  gắn `Message.child_source_ids` lúc đọc = source_id trong `assignments.result` của run con trực tiếp mà run của message
+  không tự dẫn trong `runs.output` (`source_refs`/`citations`/SourceRef). `AgentThreadServices.get` thêm lineage của kết
+  quả con vào mục `result` (hoặc `failure` khi không có kết quả cuối, lọc theo `source.read`).
+- **Web:** `MessageSources` là một chip "N nguồn" (nguồn khác nhau, thu gọn; `hiddenIds` = `child_source_ids`;
+  `collapsed={false}` ở phiếu duyệt và chi tiết task). `ActivityBlock` chỉ thẻ giao việc của run con trực tiếp (chờ
+  người/phiếu duyệt vẫn tính cả cây). `RunTimeline ownStepsOnly` ở hội thoại chính: chỉ bước của run gốc, dòng giao việc
+  có "Xem trao đổi →", ngân sách vẫn của cả cây. `SandboxPanel` ở hội thoại chính chỉ của run gốc; trang trao đổi hiện
+  `SandboxPanel` của run con.
+- Test: `tests/unit/test_message_sources.py`, `tests/integration/test_root_and_child_sources.py`; web
+  `MessageSources.test.tsx`, `ConversationView.test.tsx`, `RunTimeline.test.tsx`, `AgentThreadView.test.tsx`.

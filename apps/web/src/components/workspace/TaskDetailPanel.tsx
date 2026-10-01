@@ -34,7 +34,7 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
       {!!payload.limitations?.length && <section><h4 className="font-medium">Giới hạn</h4><ul className="list-disc pl-4">{payload.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
       {payload.requested_followup && <section><h4 className="font-medium">Việc cần làm tiếp</h4><p className="whitespace-pre-wrap">{payload.requested_followup}</p></section>}
     </>}
-    {!!data.source_refs.length && <section className="space-y-2 border-t border-[var(--border)] pt-3"><h4 className="font-medium">Bằng chứng đã sử dụng</h4><MessageSources sources={data.source_refs} devUser={devUser} /></section>}
+    {!!data.source_refs.length && <section className="space-y-2 border-t border-[var(--border)] pt-3"><h4 className="font-medium">Bằng chứng đã sử dụng</h4><MessageSources sources={data.source_refs} devUser={devUser} collapsed={false} /></section>}
     <button type="button" className="btn ghost text-xs" onClick={detail.reload}>Tải lại nội dung</button>
   </div>;
 }

@@ -11,6 +11,10 @@ Trần gợi ý = max(⌈1,5 × p95⌉, max của các run thành công đầy �
 cần. Run chạm trần là số liệu bị cắt (nhu cầu thật có thể lớn hơn), nên báo cáo đếm riêng; nhiều run chạm trần thì nâng
 trần rồi đo lại thay vì tin p95. Operator tự đặt env/thiết lập org/`budget` của Template; lệnh này chỉ đọc, không ghi.
 Run tạo trước migration 0030 không có số liệu và không nằm trong báo cáo.
+
+Spec 041: `tokens` là **token tính ngân sách** = vào chưa cache + vào đã cache × `CAI_BUDGET_CACHED_INPUT_WEIGHT` + ra
+(cùng công thức worker dùng để so với trần), nên trần gợi ý đúng đơn vị của env. Cột `cache` = tỷ lệ token vào đọc từ
+prompt cache (`cached_input_tokens` / `input_tokens`, migration 0033; run trước đó tính là 0).
 """
 
 import argparse
@@ -24,11 +28,14 @@ from typing import Any
 
 from sqlalchemy import text
 
+from harness.runtime.budget import weighted_tokens
+
 SUGGEST_FACTOR = 1.5
 
 _RUN_ROWS = text(
     """
-    SELECT u.run_id, u.root_run_id, u.agent_id, u.model_steps, u.input_tokens + u.output_tokens AS tokens,
+    SELECT u.run_id, u.root_run_id, u.agent_id, u.model_steps, u.input_tokens, u.output_tokens,
+           u.cached_input_tokens,
            u.active_ms, r.status, r.parent_run_id IS NULL AS is_root, r.output -> 'partial' AS partial,
            r.failure ->> 'code' AS failure_code, (s.snapshot -> 'template' ->> 'version')::int AS template_version
     FROM run_usage u
@@ -40,7 +47,7 @@ _RUN_ROWS = text(
 
 _TREE_ROWS = text(
     """
-    SELECT b.root_run_id, b.model_steps, b.input_tokens + b.output_tokens AS tokens, b.active_ms, r.status,
+    SELECT b.root_run_id, b.model_steps, b.input_tokens, b.output_tokens, b.cached_input_tokens, b.active_ms, r.status,
            r.agent_id, r.output -> 'partial' AS partial, r.failure ->> 'code' AS failure_code
     FROM run_tree_budgets b
     JOIN runs r ON r.org_id = b.org_id AND r.run_id = b.root_run_id
@@ -60,6 +67,9 @@ class UsageRow:
     status: str
     partial: dict[str, Any] | None = None
     template_version: int | None = None
+    # Spec 041: token vào (gồm phần cache) và phần đọc từ prompt cache; `tokens` là token tính ngân sách.
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
 
     @property
     def budget_exhausted(self) -> bool:
@@ -110,7 +120,15 @@ class Group:
             "partial_reasons": dict(sorted(reasons.items())),
             "template_versions": sorted({row.template_version for row in self.rows if row.template_version}),
             "steps": self.stats("steps"), "tokens": self.stats("tokens"), "seconds": self.stats("seconds"),
+            "input_tokens": sum(row.input_tokens for row in self.rows),
+            "cached_input_tokens": sum(row.cached_input_tokens for row in self.rows),
+            "cache_ratio": _ratio(sum(row.cached_input_tokens for row in self.rows),
+                                  sum(row.input_tokens for row in self.rows)),
         }
+
+
+def _ratio(part: int, whole: int) -> float:
+    return round(part / whole, 4) if whole else 0.0
 
 
 def aggregate(runs: Iterable[tuple[str, UsageRow]], trees: Iterable[UsageRow]) -> dict[str, Any]:
@@ -138,20 +156,33 @@ def aggregate(runs: Iterable[tuple[str, UsageRow]], trees: Iterable[UsageRow]) -
     }
 
 
-def load(conn, org_id: str, since: datetime) -> dict[str, Any]:
+def _tokens(row, weight: float) -> dict[str, int]:
+    inputs, cached = int(row["input_tokens"]), int(row["cached_input_tokens"])
+    return {"tokens": weighted_tokens(inputs, int(row["output_tokens"]), cached, weight), "input_tokens": inputs,
+            "cached_input_tokens": cached}
+
+
+def load(conn, org_id: str, since: datetime, cached_weight: float | None = None) -> dict[str, Any]:
+    """`cached_weight` None = `CAI_BUDGET_CACHED_INPUT_WEIGHT` hiện hành (như worker)."""
+    if cached_weight is None:
+        from runtime_config import cached_input_weight
+
+        cached_weight = cached_input_weight()
     params = {"org": org_id, "since": since}
     runs = []
     for row in conn.execute(_RUN_ROWS, params).mappings():
         if row["status"] not in {"succeeded", "failed", "cancelled"}:
             continue  # run chưa kết thúc: số liệu còn tăng
         runs.append((row["agent_id"], UsageRow(
-            key=row["run_id"], steps=int(row["model_steps"]), tokens=int(row["tokens"]),
-            seconds=int(row["active_ms"]) / 1000, status=row["status"], partial=row["partial"],
-            template_version=row["template_version"])))
-    trees = [UsageRow(key=row["root_run_id"], steps=int(row["model_steps"]), tokens=int(row["tokens"]),
-                      seconds=int(row["active_ms"]) / 1000, status=row["status"], partial=row["partial"])
+            key=row["run_id"], steps=int(row["model_steps"]), seconds=int(row["active_ms"]) / 1000,
+            status=row["status"], partial=row["partial"], template_version=row["template_version"],
+            **_tokens(row, cached_weight))))
+    trees = [UsageRow(key=row["root_run_id"], steps=int(row["model_steps"]), seconds=int(row["active_ms"]) / 1000,
+                      status=row["status"], partial=row["partial"], **_tokens(row, cached_weight))
              for row in conn.execute(_TREE_ROWS, params).mappings()]
-    return aggregate(runs, trees)
+    report = aggregate(runs, trees)
+    report["cached_input_weight"] = cached_weight
+    return report
 
 
 def _fmt(stats: dict[str, float], *, seconds: bool = False) -> str:
@@ -164,26 +195,36 @@ def render(report: dict[str, Any], *, org_id: str, since: date) -> str:
              f"{report['trees']['runs']} cây", ""]
     header = (f"{'agent':<28} {'runs':>5} {'steps p50/p95/max':>18} {'tokens p50/p95/max':>26} "
               f"{'giây p50/p95/max':>20} {'hết NS':>6} {'1 phần':>6} {'failed':>6} {'gợi ý steps':>11} "
-              f"{'gợi ý tokens':>12}")
+              f"{'gợi ý tokens':>12} {'cache':>6}")
     lines += ["Theo agent (một run)", header]
     for group in [*report["agents"], {**report["runs"], "name": "(mọi agent)"}]:
         lines.append(f"{group['name'][:28]:<28} {group['runs']:>5} {_fmt(group['steps']):>18} "
                      f"{_fmt(group['tokens']):>26} {_fmt(group['seconds'], seconds=True):>20} "
                      f"{group['budget_exhausted']:>6} {group['partial']:>6} {group['failed']:>6} "
-                     f"{group['steps']['suggested']:>11} {group['tokens']['suggested']:>12}")
+                     f"{group['steps']['suggested']:>11} {group['tokens']['suggested']:>12} "
+                     f"{_pct(group.get('cache_ratio', 0)):>6}")
     tree = report["trees"]
     lines += ["", "Theo cây (run gốc + mọi run được giao việc)",
               f"{'cây':<28} {tree['runs']:>5} {_fmt(tree['steps']):>18} {_fmt(tree['tokens']):>26} "
               f"{_fmt(tree['seconds'], seconds=True):>20} {tree['budget_exhausted']:>6} {tree['partial']:>6} "
-              f"{tree['failed']:>6} {tree['steps']['suggested']:>11} {tree['tokens']['suggested']:>12}"]
+              f"{tree['failed']:>6} {tree['steps']['suggested']:>11} {tree['tokens']['suggested']:>12} "
+              f"{_pct(tree.get('cache_ratio', 0)):>6}"]
     reasons = report["runs"]["partial_reasons"]
     if reasons:
         lines += ["", "Lý do kết quả một phần (run): " + ", ".join(f"{key}={value}" for key, value in reasons.items())]
+    weight = report.get("cached_input_weight")
+    if weight is not None:
+        lines += ["", f"tokens = token tính ngân sách: vào chưa cache + vào đã cache × {weight:g} "
+                      "(CAI_BUDGET_CACHED_INPUT_WEIGHT) + ra; cache = tỷ lệ token vào đọc từ prompt cache."]
     lines += ["", "Trần gợi ý = max(⌈1,5 × p95⌉, max của run thành công đầy đủ). Run hết ngân sách là số liệu bị cắt.",
               "Gợi ý env (operator tự đặt; trang Cài đặt chỉ hạ được, Template `budget` hạ theo agent):"]
     for name, value in report["suggested_env"].items():
         lines.append(f"  {name}={value}" if value else f"  {name}=(chưa đủ số liệu)")
     return "\n".join(lines)
+
+
+def _pct(value: float) -> str:
+    return f"{value * 100:.0f}%"
 
 
 def main(argv: list[str] | None = None) -> int:

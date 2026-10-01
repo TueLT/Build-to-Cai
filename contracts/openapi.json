@@ -5459,6 +5459,15 @@
             "title": "Author Ref",
             "type": "string"
           },
+          "child_source_ids": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Child Source Ids",
+            "type": "array"
+          },
           "content_ref": {
             "anyOf": [
               {

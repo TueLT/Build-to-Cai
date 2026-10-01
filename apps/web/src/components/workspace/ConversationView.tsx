@@ -359,7 +359,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const timelineUnderAnswer = (run: RunView) =>
     TERMINAL_RUN_STATUSES.includes(run.status) && messageByRunId.has(run.run_id);
   const renderTimeline = (run: RunView) => (
-    <RunTimeline key={`timeline-${run.run_id}`} rootRun={run} runs={runs} devUser={currentPersona.id} />
+    <RunTimeline key={`timeline-${run.run_id}`} rootRun={run} runs={runs} devUser={currentPersona.id} ownStepsOnly
+      threads={threads} onOpenThread={onOpenThread} />
   );
   const renderActivity = (run: RunView) => {
     const request = requests.find((item) => item.run_id === run.run_id);
@@ -385,12 +386,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <DebatePanel key={`debate-${item.run_id}`} run={item} devUser={currentPersona.id}
             busy={sending || replyPending} onJudge={onReply} />
         ))}
-      {/* Sandbox chạy code (Spec 024): code + output theo run, thu gọn mặc định. */}
-      {[run, ...descendantRuns(run, runs).map((item) => item.run)]
-        .filter((item) => item.has_sandbox)
-        .map((item) => (
-          <SandboxPanel key={`sandbox-${item.run_id}`} run={item} devUser={currentPersona.id} />
-        ))}
+      {/* Sandbox chạy code (Spec 024): code + output, thu gọn mặc định. Spec 040: chỉ lần chạy của agent gốc; lần chạy
+          của agent con nằm trong trao đổi của nó. */}
+      {run.has_sandbox && <SandboxPanel key={`sandbox-${run.run_id}`} run={run} devUser={currentPersona.id} />}
       {cancellable && (
         <CancelWaitingControl disabled={sending || replyPending} onConfirm={() => onCancelWaiting!(request!)} />
       )}
@@ -584,7 +582,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       )}
                       <div className={RECEIVED_BUBBLE}>{messageText}</div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
-                      <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
+                      {/* Spec 040: một chip "N nguồn"; nguồn agent con thu thập (agent gốc không tự dẫn) xem trong trao đổi. */}
+                      <MessageSources sources={message.source_refs} devUser={currentPersona.id}
+                        hiddenIds={message.child_source_ids ?? []} />
                     </div>
                   )}
                 </article>

@@ -15,6 +15,7 @@ import { ArrowLeft, Eye } from 'lucide';
 import { MessageAttachments } from './FileAttachments';
 import { MessageSources } from './MessageSources';
 import { RunTimeline } from './RunTimeline';
+import { SandboxPanel } from './SandboxPanel';
 import { markThreadSeen, ThreadHolder, ThreadStatusBadge } from './AgentThreads';
 import { useRefDisplay } from './identityDisplay';
 
@@ -48,9 +49,10 @@ export function AgentThreadView({ conversationId, threadId, devUser, onOpenThrea
   }, [devUser, thread?.thread_id, thread?.updated_at]);
 
   const [stepsOpen, setStepsOpen] = React.useState(false);
+  // Run con: các bước (khi mở) và lần chạy code trong sandbox của agent con (Spec 040: không còn ở hội thoại chính).
   const childRun = useApiResource<RunView | null>(
-    (signal) => (stepsOpen && thread?.child_run_id ? getRun(thread.child_run_id, { devUser, signal }) : Promise.resolve(null)),
-    [stepsOpen, thread?.child_run_id, devUser, stream.revision],
+    (signal) => (thread?.child_run_id ? getRun(thread.child_run_id, { devUser, signal }) : Promise.resolve(null)),
+    [thread?.child_run_id, devUser, stream.revision],
   );
 
   if (!thread) {
@@ -93,6 +95,7 @@ export function AgentThreadView({ conversationId, threadId, devUser, onOpenThrea
             onOpenMain={() => onOpenConversation(conversationId)} />
         ))}
         {resource.error && <ApiErrorBanner error={resource.error} onRetry={resource.reload} />}
+        {childRun.data?.has_sandbox && <SandboxPanel run={childRun.data} devUser={devUser} />}
         {thread.child_run_id && (
           <div className="space-y-2">
             <button type="button" className="btn ghost !h-7 text-xs" aria-expanded={stepsOpen} onClick={() => setStepsOpen((value) => !value)}>

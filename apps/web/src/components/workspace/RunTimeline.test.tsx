@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RunActivityItem, RunActivityView, RunView } from '../../api/client';
+import type { AgentThreadSummary, RunActivityItem, RunActivityView, RunView } from '../../api/client';
 import {
   WorkspaceStreamContext, type ActivityListener, type ReasoningDelta, type ReasoningDeltaListener, type WorkspaceStream,
 } from '../../api/useWorkspaceStream';
@@ -87,6 +87,30 @@ const RUNS = { [ROOT]: run({ run_id: ROOT, status: 'waiting_children', child_ref
 
 describe('RunTimeline', () => {
   afterEach(async () => { vi.useRealTimers(); await changeLanguage('vi'); });
+
+  it('Spec 040 (hội thoại chính): chỉ bước của agent gốc; giao việc là một dòng có "Xem trao đổi →", bước của agent con không hiện', async () => {
+    stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
+    const onOpenThread = vi.fn();
+    const thread = { thread_id: 'asg_1', conversation_id: 'conv-1', child_run_id: CHILD } as AgentThreadSummary;
+    render(
+      <WorkspaceStreamContext.Provider value={fakeStream().value}>
+        <WithDirectory value={directory}>
+          <RunTimeline rootRun={RUNS[ROOT]} runs={RUNS} devUser={USER} ownStepsOnly threads={[thread]} onOpenThread={onOpenThread} />
+        </WithDirectory>
+      </WorkspaceStreamContext.Provider>,
+    );
+    const summary = await screen.findByTestId('timeline-summary');
+    // Agent gốc đang chờ agent con (không phải "Phân tích mẫu · đang suy nghĩ…"); budget vẫn là của cả cây.
+    expect(summary).toHaveTextContent(/^Điều phối mẫu · đang giao việc cho Phân tích mẫu · [\d:]+ · 6\/48 bước$/);
+    fireEvent.click(summary);
+    const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
+    expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
+    expect(within(tree).getByText('Giao việc cho Phân tích mẫu')).toBeInTheDocument();
+    expect(within(tree).queryByRole('list', { name: 'Phân tích mẫu' })).toBeNull();
+    expect(within(tree).queryByTestId('timeline-tool')).toBeNull();
+    fireEvent.click(within(tree).getByTestId('timeline-thread-link'));
+    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg_1');
+  });
 
   it('thu gọn một dòng: agent, việc đang làm, thời gian, budget cây; bấm mở cây đầy đủ', async () => {
     const stub = stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);

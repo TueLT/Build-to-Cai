@@ -31,7 +31,8 @@ from runtime_config import (
     DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_MODEL_STEPS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS,
     DEFAULT_RUN_TREE_RESERVE_STEPS, DEFAULT_RUN_TREE_RESERVE_TOKENS, ConfigurationError, answer_streaming_enabled,
     apply_tracing_policy, deployment_environment, positive_number, run_budgets_from_env, token_time_budgets_from_env,
-    tree_reserve_from_env,
+    tree_reserve_from_env, cached_input_weight, context_policy_from_env, DEFAULT_BUDGET_CACHED_INPUT_WEIGHT,
+    DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows,
 )
 
@@ -47,6 +48,7 @@ from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.budget import TreeLimits
+from harness.runtime.context_window import ContextPolicy
 from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
@@ -205,6 +207,11 @@ class RunnerSettings:
     tree_max_seconds: int = DEFAULT_RUN_TREE_MAX_SECONDS
     tree_reserve_steps: int = DEFAULT_RUN_TREE_RESERVE_STEPS
     tree_reserve_tokens: int = DEFAULT_RUN_TREE_RESERVE_TOKENS
+    # Spec 041: trọng số token vào đã cache trong ngân sách; context gọn (kết quả tool giữ nguyên, trích evidence con).
+    cached_input_weight: float = DEFAULT_BUDGET_CACHED_INPUT_WEIGHT
+    context_keep_tool_results: int = DEFAULT_CONTEXT_KEEP_TOOL_RESULTS
+    context_child_evidence_chars: int = DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS
+    context_clear_trigger_chars: int = DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS
     # B3/B5: lease của lượt xử lý (heartbeat 1/3 lease) và số lượt tối đa trước dead letter.
     lease_seconds: float = 600
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
@@ -234,6 +241,7 @@ class RunnerSettings:
         max_model_steps, tree_max_model_steps = run_budgets_from_env()
         max_tokens, tree_max_tokens, tree_max_seconds = token_time_budgets_from_env()
         reserve_steps, reserve_tokens = tree_reserve_from_env()
+        keep_results, child_chars, clear_trigger = context_policy_from_env()
         debate_max_rounds()  # Spec 019 (D3): trần số vòng tranh luận sai/thiếu thì dừng khởi động
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
@@ -251,6 +259,10 @@ class RunnerSettings:
             tree_max_seconds=tree_max_seconds,
             tree_reserve_steps=reserve_steps,
             tree_reserve_tokens=reserve_tokens,
+            cached_input_weight=cached_input_weight(),
+            context_keep_tool_results=keep_results,
+            context_child_evidence_chars=child_chars,
+            context_clear_trigger_chars=clear_trigger,
             lease_seconds=lease_seconds,
             max_attempts=max_attempts,
             retry_backoff_seconds=worker_retry_backoff_from_env(),
@@ -469,6 +481,7 @@ def run_activity(engine, settings: RunnerSettings, *, tree_budget: int | None = 
     dispatcher = OutboxDispatcher(engine)
     return PgRunActivity(engine, tree_budget=tree_budget or settings.tree_max_model_steps,
                          tree_token_budget=tree_token_budget or settings.tree_max_tokens,
+                         cached_input_weight=settings.cached_input_weight,
                          reasoning_max_chars=None if mode == "off" else max_chars,
                          after_commit=lambda: dispatcher.dispatch_once(batch_size=settings.outbox_batch_size))
 
@@ -479,7 +492,8 @@ def tree_limits(settings: RunnerSettings, snapshot: RuntimeSnapshot) -> TreeLimi
     return TreeLimits(steps=snapshot.tree_max_model_steps or settings.tree_max_model_steps,
                       tokens=snapshot.tree_max_tokens or settings.tree_max_tokens,
                       seconds=snapshot.tree_max_seconds or settings.tree_max_seconds,
-                      reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens)
+                      reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens,
+                      cached_input_weight=settings.cached_input_weight)
 
 
 def agent_run_limits(config, steps: int, tokens: int) -> tuple[int, int]:
@@ -522,7 +536,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     default_activity = run_activity(engine, settings)
     default_limits = TreeLimits(steps=settings.tree_max_model_steps, tokens=settings.tree_max_tokens,
                                 seconds=settings.tree_max_seconds, reserve_steps=settings.tree_reserve_steps,
-                                reserve_tokens=settings.tree_reserve_tokens)
+                                reserve_tokens=settings.tree_reserve_tokens,
+                                cached_input_weight=settings.cached_input_weight)
+    context_policy = ContextPolicy(keep_tool_results=settings.context_keep_tool_results,
+                                   child_evidence_chars=settings.context_child_evidence_chars,
+                                   clear_trigger_chars=settings.context_clear_trigger_chars)
     env_reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
     # Spec 026: file người dùng đính kèm hội thoại (context, ảnh vào request model, read_file, sandbox).
     attachments = PgRunAttachments(engine)
@@ -613,7 +631,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 tools=traced(tools) if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
                 answer_stream=answer_stream, activity=activity,
-                files=traced(reader) if "read_file" in bound else None), metadata=trace_metadata)
+                files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
+                cached_input_weight=settings.cached_input_weight), metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
         trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
@@ -742,7 +761,9 @@ def main() -> None:
                     logger.warning("proposal hết hạn: run %s -> %s", expired.run_id, expired.status)
                 for retired in run_stage("retire graph versions", worker.retire_graph_versions, []):
                     logger.warning("run %s pin phiên bản graph cũ -> %s", retired.run_id, retired.status)
-            for name, resume in (("resume completed assignments", worker.resume_completed_assignments),
+            # C-1: lượt bị gián đoạn (lỗi/worker chết giữa chừng) resume cùng run từ checkpoint, trước các resume khác.
+            for name, resume in (("resume interrupted", worker.resume_interrupted_runs),
+                                 ("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume human task", worker.resume_human_results)):

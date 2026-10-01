@@ -19,6 +19,8 @@ test('agent gọi tool MCP qua gate → trích dẫn và xem kết quả tool', 
   await expect(conclusion).toContainText('Ticket TCK-1001 đang mở, ưu tiên cao (theo ticket_lookup)');
 
   // Citation MCP: mở đúng đoạn kết quả tool đã lưu (dữ liệu không tin cậy), kiểm quyền ở server.
+  // Spec 040: nguồn của tin nhắn gom trong một chip "N nguồn"; bấm mới mở danh sách.
+  await conclusion.getByTestId('sources-chip').click();
   await conclusion.getByRole('button', { name: 'Xem kết quả tool: ticket_lookup' }).click();
   const source = conclusion.getByRole('region', { name: /^Nội dung nguồn mcp:ticket_lookup:/ });
   await expect(source).toContainText('Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy');

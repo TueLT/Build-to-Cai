@@ -38,7 +38,7 @@ from template.loader import check_template, load_template_dir, template_content,
 from template.model import Template, ToolBinding
 from template.policy import agent_read_resources
 from template.runtime import TemplateAgentRegistry
-from tests.sandbox_support import FakeApiError, FakeOpenAI, FakeResponse, code_call, container_of
+from tests.sandbox_support import FakeApiError, FakeOpenAI, FakeResponse, code_call, container_of, request_text
 
 REPO = Path(__file__).resolve().parents[3]
 SANDBOX_TEMPLATE = REPO / "templates" / "_sample_sandbox"
@@ -428,10 +428,11 @@ def test_model_port_adds_hosted_tool_include_and_file_list_and_resolves_turn_ref
     (request,) = client.responses.calls
     assert request["tools"] == [{"type": "code_interpreter", "container": container_of(request)}]
     assert request["include"] == ["code_interpreter_call.outputs"]
-    assert "- rf_a.csv (file_id rf_a, text/csv, 3 dòng" in request["instructions"]
-    assert "glob('/mnt/data/*<tên>')" in request["instructions"]
-    assert "phân tích thăm dò" in request["instructions"] and "sandbox:turn-<n>" in request["instructions"]
-    assert CSV.decode() not in request["instructions"] + request["input"]  # nội dung file không vào context
+    text = request_text(request)  # Spec 041 §3: khối sandbox (file đổi theo lượt) ở message developer cuối input
+    assert "- rf_a.csv (file_id rf_a, text/csv, 3 dòng" in text and "rf_a.csv" not in request["instructions"]
+    assert "glob('/mnt/data/*<tên>')" in text
+    assert "phân tích thăm dò" in text and "sandbox:turn-<n>" in text
+    assert CSV.decode() not in text  # nội dung file không vào context
     assert isinstance(outcome, FinalOutcome)
     assert outcome.report.observations[0].source_refs == ["sandbox:ci_mean"]
     assert outcome.report.source_refs == ["sandbox:ci_read"]
@@ -450,7 +451,7 @@ def test_model_port_without_code_sandbox_binding_sends_no_hosted_tool(registry, 
     port = model_port(other, client, runtime_for(MemoryStore([]), client))
     assert isinstance(port.decide(CONTEXT), FinalOutcome)
     (request,) = client.responses.calls
-    assert "tools" not in request and "include" not in request and "code_sandbox:" not in request["instructions"]
+    assert "tools" not in request and "include" not in request and "code_sandbox:" not in request_text(request)
 
 
 def test_model_port_reports_sandbox_disabled_when_runtime_missing(registry):
@@ -459,7 +460,7 @@ def test_model_port_reports_sandbox_disabled_when_runtime_missing(registry):
     port = model_port(registry, client, None)
     port.decide(CONTEXT)
     (request,) = client.responses.calls
-    assert "tools" not in request and "code_sandbox chưa bật" in request["instructions"]
+    assert "tools" not in request and "code_sandbox chưa bật" in request_text(request)
 
 
 def test_model_port_recreates_expired_container_and_retries_once(registry):

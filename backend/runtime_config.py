@@ -236,6 +236,49 @@ def tree_reserve_from_env() -> tuple[int, int]:
     return steps, tokens
 
 
+# --- Context gọn và trọng số token cache (Spec 041) ---
+
+# Giá đọc cache / giá token vào thường của model trong `configs/models.json` (GPT-5.6: 0,1×, tài liệu prompt caching
+# của OpenAI). Operator đổi khi đổi model/bảng giá.
+DEFAULT_BUDGET_CACHED_INPUT_WEIGHT = 0.1
+DEFAULT_CONTEXT_KEEP_TOOL_RESULTS = 3
+DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS = 800
+DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS = 40_000
+CONTEXT_CLEAR_TRIGGER_CHARS_CEILING = 1_000_000
+CONTEXT_KEEP_TOOL_RESULTS_CEILING = 50
+CONTEXT_CHILD_EVIDENCE_CHARS_CEILING = 20_000
+
+
+def cached_input_weight() -> float:
+    """`CAI_BUDGET_CACHED_INPUT_WEIGHT` (0..1, mặc định 0.1): token vào đọc từ prompt cache tính vào ngân sách token với
+    trọng số này (1 = như token thường, Spec 036)."""
+    name = "CAI_BUDGET_CACHED_INPUT_WEIGHT"
+    raw = os.environ.get(name, str(DEFAULT_BUDGET_CACHED_INPUT_WEIGHT)).strip()
+    try:
+        value = float(raw)
+        if not math.isfinite(value) or not 0 <= value <= 1:
+            raise ValueError
+    except ValueError:
+        raise ConfigurationError(f"{name} phải là số trong [0, 1]") from None
+    return value
+
+
+def context_policy_from_env() -> tuple[int, int, int]:
+    """`CAI_CONTEXT_KEEP_TOOL_RESULTS` (1..50, mặc định 3): số kết quả tool gần nhất của run luôn giữ nguyên trong
+    context; cũ hơn thành dòng tóm tắt. `CAI_CONTEXT_CHILD_EVIDENCE_CHARS` (0..20000, mặc định 800): trần ký tự trích mỗi
+    evidence của nguồn run con đã cite trong context run cha (0 = chỉ nguồn). `CAI_CONTEXT_CLEAR_TRIGGER_CHARS`
+    (0..1000000, mặc định 40000): chỉ lược kết quả tool cũ khi tổng ký tự kết quả còn nguyên vượt ngưỡng (0 = mọi lượt)."""
+    keep = _bounded_int("CAI_CONTEXT_KEEP_TOOL_RESULTS", DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
+                        CONTEXT_KEEP_TOOL_RESULTS_CEILING)
+    chars = _non_negative_int("CAI_CONTEXT_CHILD_EVIDENCE_CHARS", DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS)
+    if chars > CONTEXT_CHILD_EVIDENCE_CHARS_CEILING:
+        raise ConfigurationError(f"CAI_CONTEXT_CHILD_EVIDENCE_CHARS không được vượt {CONTEXT_CHILD_EVIDENCE_CHARS_CEILING}")
+    trigger = _non_negative_int("CAI_CONTEXT_CLEAR_TRIGGER_CHARS", DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS)
+    if trigger > CONTEXT_CLEAR_TRIGGER_CHARS_CEILING:
+        raise ConfigurationError(f"CAI_CONTEXT_CLEAR_TRIGGER_CHARS không được vượt {CONTEXT_CLEAR_TRIGGER_CHARS_CEILING}")
+    return keep, chars, trigger
+
+
 def _non_negative_int(name: str, default: int) -> int:
     raw = os.environ.get(name, str(default)).strip()
     try:
