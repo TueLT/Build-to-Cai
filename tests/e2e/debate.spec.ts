@@ -12,6 +12,8 @@ test('tranh luận có điều phối tới lúc requester phân xử', async ({
 
   const debate = page.getByRole('region', { name: /^Tranh luận: Nên chọn phương án A hay B/ });
   await expect(debate.getByTestId('debate-status')).toHaveText('Chờ bạn phân xử');
+  // Đang chờ phân xử thì tranh luận luôn hiện; mở khối hoạt động để vẫn thấy tranh luận sau khi phân xử xong.
+  await page.getByTestId('activity-summary').first().click();
   // Tổng hợp của moderator hiện mặc định; lập luận theo vòng ẩn cho tới khi mở rộng (D5).
   await expect(debate).toContainText('Chạy thử phương án A trước, đánh giá lại khi khối lượng tăng (E2E)');
   await expect(debate).toContainText('Các bên đã đồng thuận');

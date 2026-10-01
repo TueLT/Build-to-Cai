@@ -287,11 +287,22 @@ describe('ConversationView — bong bóng chat', () => {
     expect(notice.compareDocumentPosition(laterMessage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('agent đang chạy: hiện chỉ báo ba chấm; chờ người thì ẩn', () => {
-    const { update } = view(RUNNING);
+  it('vừa gửi, chưa có run: hiện ba chấm; có run thì chỉ còn dòng tóm tắt của khối hoạt động', () => {
+    const { update } = view({ history: [USER_MESSAGE], requests: [{ ...REQUEST, run_id: null }] });
     expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
-    update({ ...RUNNING, runs: { 'run-1': run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'w', wait_revision: 1 }) } });
+    update(RUNNING);
     expect(screen.queryByTestId('typing-indicator')).toBeNull();
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('Điều phối mẫu đang xử lý…');
+  });
+
+  it('run chờ người ở request khác không chặn ba chấm của request vừa gửi', () => {
+    const waiting = run({ run_id: 'run-0', status: 'waiting_human', wait_reason: 'approval', wait_id: 'p', wait_revision: 1,
+      proposal_id: 'p' });
+    view({ history: [USER_MESSAGE], runs: { 'run-0': waiting }, requests: [
+      { ...REQUEST, request_id: 'req-0', run_id: 'run-0', requester_id: 'user-khac' } as RequestView,
+      { ...REQUEST, run_id: null },
+    ] });
+    expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
   });
 });
 
@@ -331,6 +342,9 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done },
       threads: [{ ...thread, status: 'done', wait_reason: null, with_state: 'synthesizing', with_ref: AGENT }], onOpenThread });
+    // Khối hoạt động mặc định thu gọn: mở ra mới thấy thẻ giao việc.
+    expect(screen.queryByTestId('handoff-card')).toBeNull();
+    fireEvent.click(screen.getByTestId('activity-summary'));
     const card = screen.getByTestId('handoff-card');
     expect(card).toHaveTextContent('Điều phối mẫu giao việc cho sample-analyst');
     expect(within(card).getByTestId('thread-status')).toHaveTextContent('xong');
@@ -343,6 +357,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
       wait_id: 'run-child:input:1', wait_revision: 1 });
     view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread: vi.fn() });
+    fireEvent.click(screen.getByTestId('activity-summary'));
     expect(within(screen.getByTestId('handoff-card')).getByTestId('thread-holder')).toHaveTextContent('chờ bạn trả lời');
   });
 
@@ -406,6 +421,7 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
   it('sandbox của agent con không hiện ở hội thoại chính (không gọi API); chỉ có thẻ giao việc cho agent con trực tiếp', () => {
     const stub = stubFetch(() => undefined);
     view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
+    fireEvent.click(screen.getByTestId('activity-summary'));
     expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
     expect(screen.queryByRole('region', { name: /Chạy code trong sandbox/ })).toBeNull();
     const cards = screen.getAllByTestId('handoff-card');
@@ -436,6 +452,7 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
       runs: { 'run-1': waitingRoot, 'run-child': waitingChild, 'run-grand': asking }, threads: THREADS, onOpenThread: vi.fn() });
     expect(screen.getByText('Kho nao can doc?')).toBeInTheDocument();
     expect(screen.getByTestId('asked-by')).toHaveTextContent(`${GRANDCHILD} hỏi`);
+    fireEvent.click(screen.getByTestId('activity-summary'));
     fireEvent.click(await screen.findByTestId('timeline-summary'));
     const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
     expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
@@ -459,12 +476,49 @@ describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
     expect(within(panel).getByText('Tiến độ')).toBeInTheDocument();
   });
 
-  it('màn rộng: bảng mở sẵn cạnh khung chat', () => {
+  it('màn rộng: bảng cũng đóng mặc định; mở thì nằm cạnh khung chat, ngoài vùng tin nhắn', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
-    expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
+    const panel = screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
+    expect(screen.getByRole('log').parentElement!.contains(panel)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Ẩn bảng tiến độ' })).toHaveAttribute('aria-pressed', 'true');
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('ConversationView — một khối hoạt động thu gọn cho mỗi request', () => {
+  it('mặc định chỉ một dòng tóm tắt, không tải bước chạy; mục cần hành động (duyệt, hủy) vẫn hiện', () => {
+    const stub = stubFetch(() => undefined);
+    const approval = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'prop-1', wait_revision: 1,
+      proposal_id: 'prop-1' });
+    const onOpenApproval = vi.fn();
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': approval }, onOpenApproval, onCancelWaiting: vi.fn() });
+    expect(screen.getAllByRole('region', { name: /^Hoạt động của / })).toHaveLength(1);
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('Chờ bạn duyệt đề xuất');
+    expect(stub.callsTo('/activity')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt' }));
+    expect(onOpenApproval).toHaveBeenCalledWith('prop-1');
+
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
+    expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1);
+  });
+
+  it('run xong có câu trả lời: khối chuyển xuống dưới câu trả lời, giữ trạng thái mở', () => {
+    stubFetch(() => undefined);
+    const { update } = view(RUNNING);
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 2 }) } });
+    const block = screen.getByRole('region', { name: /^Hoạt động của / });
+    const answer = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+    expect(answer.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
@@ -476,11 +530,15 @@ describe('ConversationView — sandbox chạy code (Spec 024)', () => {
         created_at: '2026-09-29T08:00:00Z', withheld: false }],
     }) : undefined));
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded', has_sandbox: true }) } });
+    // Sandbox là chi tiết kỹ thuật: nằm trong khối hoạt động, chỉ tải khi mở khối.
+    expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('activity-summary'));
     const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
     expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
     expect(within(region).queryByText('print(1)')).toBeNull();
     stub.calls.length = 0;
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    fireEvent.click(screen.getAllByTestId('activity-summary')[1]);
     expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
     vi.unstubAllGlobals();
   });
