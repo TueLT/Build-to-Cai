@@ -31,7 +31,7 @@ describe('ApprovalPanel', () => {
     const candidates = screen.getByRole('region', { name: 'Ứng viên người nhận' });
     const items = within(candidates).getAllByRole('listitem');
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent('Chuyên viên rà soát 1 (mẫu)');
+    expect(items[0]).toHaveTextContent('Chuyên viên rà soát 1');
     expect(items[0]).toHaveTextContent('Được đề xuất');
     expect(items[1]).toHaveTextContent('Không khả dụng');
     expect(screen.getByText('Kiểm tra thực tế kho A')).toBeInTheDocument();

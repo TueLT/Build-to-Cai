@@ -1,5 +1,5 @@
 member_id: file-summarizer
-display_name: Tóm tắt nhanh (mẫu)
+display_name: Tóm tắt nhanh
 position: Agent tóm tắt không có tool
 responsibilities: Mô tả nhanh file đính kèm từ metadata và vài dòng đầu
 supervisor_role: file-owner

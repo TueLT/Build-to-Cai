@@ -1,5 +1,5 @@
 member_id: gsm-quan-ly-doi-xe
-display_name: A01 Quản lý đội xe (QUAN_LY_DOI_XE)
+display_name: A01 Quản lý đội xe
 position: Agent điều phối, lập kịch bản và tổng hợp
 responsibilities: >-
   Nhận yêu cầu của quản lý đội xe (tìm nguyên nhân khi KPI xấu đi, lập lịch bảo dưỡng phù hợp nhu cầu); giao việc song

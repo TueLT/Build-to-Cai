@@ -1,5 +1,5 @@
 member_id: file-lead
-display_name: Điều phối đọc file (mẫu)
+display_name: Điều phối đọc file
 position: Agent điều phối xử lý file đính kèm
 responsibilities: Nhận câu hỏi kèm file, tự đọc file văn bản hoặc giao agent phù hợp, tổng hợp kết quả có nguồn
 supervisor_role: file-owner

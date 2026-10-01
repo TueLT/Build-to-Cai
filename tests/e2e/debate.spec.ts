@@ -17,16 +17,16 @@ test('tranh luận có điều phối tới lúc requester phân xử', async ({
   await expect(debate).toContainText('Các bên đã đồng thuận');
   await expect(debate).not.toContainText('Bên A: phương án A triển khai nhanh (E2E vòng 1)');
   await debate.getByRole('button', { name: 'Xem tranh luận (2 vòng)' }).click();
-  await expect(debate.getByRole('listitem', { name: /Bên ủng hộ phương án A \(mẫu\) — Vòng 1/ }))
+  await expect(debate.getByRole('listitem', { name: /Bên ủng hộ phương án A — Vòng 1/ }))
     .toContainText('Bên A: phương án A triển khai nhanh (E2E vòng 1)');
-  await expect(debate.getByRole('listitem', { name: /Bên ủng hộ phương án B \(mẫu\) — Vòng 2/ }))
+  await expect(debate.getByRole('listitem', { name: /Bên ủng hộ phương án B — Vòng 2/ }))
     .toContainText('Bên B: đồng ý A cho giai đoạn đầu (E2E vòng 2)');
   await expect(debate).toContainText('Moderator đánh giá: còn bất đồng · Còn bất đồng: Chi phí dài hạn (E2E)');
 
   // Đồng thuận ở vòng 2/3 nên còn được thêm vòng; requester chọn một bên.
   const judge = debate.getByRole('group', { name: 'Phân xử tranh luận' });
   await expect(judge.getByRole('button', { name: 'Thêm một vòng' })).toBeEnabled();
-  await judge.getByRole('button', { name: 'Chọn lập luận của Bên ủng hộ phương án A (mẫu)' }).click();
+  await judge.getByRole('button', { name: 'Chọn lập luận của Bên ủng hộ phương án A' }).click();
 
   await expect(page.getByText(/Đã ghi nhận phân xử của bạn: side option-a-advocate/)).toBeVisible();
   await expect(debate.getByTestId('debate-status')).toHaveText('Đã kết thúc');

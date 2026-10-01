@@ -1,5 +1,5 @@
 member_id: data-lead
-display_name: Dẫn nhóm phân tích (mẫu sandbox)
+display_name: Dẫn nhóm phân tích
 position: Agent dẫn nhóm phân tích
 responsibilities: Nhận câu hỏi phân tích, tự xuất sổ ticket hoặc giao agent phân tích, tổng hợp kết quả có nguồn
 supervisor_role: analysis-owner

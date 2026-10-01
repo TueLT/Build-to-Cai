@@ -17,12 +17,12 @@ test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua re
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   expect((await taskRequest).headers()['x-dev-user']).toBe('user-sample-manager');
   await expect(page).toHaveURL(/\/workspace$/);
-  await expect(personaButton(page)).toContainText('Trưởng vận hành kho (mẫu)');
+  await expect(personaButton(page)).toContainText('Trưởng vận hành kho');
   // Agent đích lấy từ API (Template _sample), không hardcode.
   await expect(sidebarAgent(page, 'sample-orchestrator')).toBeVisible();
 
   await page.reload();
-  await expect(personaButton(page)).toContainText('Trưởng vận hành kho (mẫu)');
+  await expect(personaButton(page)).toContainText('Trưởng vận hành kho');
   expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBe('user-sample-manager');
 
   // Phiên chỉ sống trong tab: tab mới (hay mở lại trình duyệt) phải đăng nhập lại.
@@ -52,7 +52,7 @@ test('chuyển persona sang người của org khác: header và danh bạ đổ
 
   const nextTasks = page.waitForRequest((item) =>
     item.url().includes('/api/v1/tasks') && item.headers()['x-dev-user'] === 'user-b-desk-head');
-  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính (mẫu B)');
+  await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính');
   await nextTasks;
   expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBe('user-b-desk-head');
   // Agent của org-sample-b thay cho agent của org-sample.
@@ -62,7 +62,7 @@ test('chuyển persona sang người của org khác: header và danh bạ đổ
 
 test('người không có role thấy UI bị giới hạn theo phản hồi API', async ({ page }) => {
   await loginAs(page, 'user-sample-no-role');
-  await expect(personaButton(page)).toContainText('Tài khoản kiểm thử không có role (mẫu)');
+  await expect(personaButton(page)).toContainText('Tài khoản kiểm thử không có role');
 
   // Danh sách agent là trường danh bạ (200), cấu hình agent cần agent.read → 403 hiển thị rõ.
   await page.getByRole('button', { name: 'Tác tử', exact: true }).click();

@@ -55,7 +55,7 @@ describe('TasksView', () => {
     expect(within(agentRow).getByText('Điều phối mẫu')).toBeInTheDocument();
     const userRow = screen.getAllByRole('row').find((row) => row.textContent?.includes('task-i-requested'))!;
     expect(within(userRow).getByText('Người')).toBeInTheDocument();
-    expect(within(userRow).getByText('Chuyên viên rà soát 1 (mẫu)')).toBeInTheDocument();
+    expect(within(userRow).getByText('Chuyên viên rà soát 1')).toBeInTheDocument();
   });
 
   it('lọc theo loại người nhận và chọn task mở Inspector', () => {
