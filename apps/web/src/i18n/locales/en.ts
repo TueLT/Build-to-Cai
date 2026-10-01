@@ -844,7 +844,7 @@ export const en: Translations = {
     composerPlaceholder: 'Type your message',
     composerTools: 'Open composer tools',
     attach: 'Attach',
-    tools: 'Tools',
+    scrollToBottom: 'Scroll to latest message',
     replyToAgent: 'Reply to agent',
     replyToQuestion: "Answer the agent's question",
     queue: {

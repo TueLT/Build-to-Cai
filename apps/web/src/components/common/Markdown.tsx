@@ -46,12 +46,16 @@ const components: Components = {
   td: ({ children }) => <td className="border-b border-[var(--border)] px-2 py-1.5 align-top">{children}</td>,
 };
 
-export function Markdown({ children, className = '' }: { children: string; className?: string }) {
+/** `trailing`: phần tử nối ngay sau chữ cuối (con trỏ khi stream); đoạn văn cuối thành inline để nó nằm cùng dòng. */
+export function Markdown({ children, className = '', trailing }: {
+  children: string; className?: string; trailing?: React.ReactNode;
+}) {
   return (
-    <div className={`min-w-0 break-words ${className}`}>
+    <div className={`min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${className}`}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
         {children}
       </ReactMarkdown>
+      {trailing}
     </div>
   );
 }
