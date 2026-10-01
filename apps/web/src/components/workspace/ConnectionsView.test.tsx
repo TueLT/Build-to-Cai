@@ -167,6 +167,29 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     expect(stub.callsTo('/account-link')[0].headers['X-Dev-User']).toBe(ADMIN);
   });
 
+  it('connector đã bật (Template bind tool) nhưng org chưa có tài khoản: nút Kết nối tài khoản mở đăng nhập, không mở chọn tool', async () => {
+    const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s2';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) {
+        return jsonResponse(listingWith(googleWith({ status: 'not_connected', email: null }, true)));
+      }
+      if (requested.includes('/connectors/google-workspace/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    render(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(google).toHaveTextContent('Chưa kết nối tài khoản');
+    expect(within(google).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+    fireEvent.click(within(google).getByRole('button', { name: 'Kết nối tài khoản' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/tools')).toHaveLength(0);
+  });
+
   it('quay về từ màn đăng nhập: báo đã kết nối, tự mở hộp thoại chọn tool, xóa tham số khỏi URL', async () => {
     window.history.replaceState(null, '', '/connections?connector=google-workspace&oauth=connected');
     stubFetch((url, init) => url.endsWith('/api/v1/connectors')

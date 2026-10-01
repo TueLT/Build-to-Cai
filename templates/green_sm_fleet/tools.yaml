@@ -1,10 +1,13 @@
 # Tool của Template: hai nguồn (Spec 032).
-# 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028) — mô phỏng nền tảng ngoài
-#    stream dữ liệu GSM; tính số trong sandbox chạy code (Spec 024). Mục `fleet-db` của danh mục connector (local:
+# 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028; bộ sinh v3, Spec 033) —
+#    mô phỏng nền tảng ngoài stream dữ liệu GSM, chỉ dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch);
+#    tính số trong sandbox chạy code (Spec 024). Danh mục ổn định (điểm, lịch ngày, xe, trạm, cổng, quy tắc…) là Google
+#    Sheet trên Drive (nguồn 2), không qua fleet-db. Mục `fleet-db` của danh mục connector (local:
 #    configs/environments/local/mcp-directory.yaml, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`).
 # 2. Google Drive (Docs + Sheets) qua kết nối Google của org (connector `google-workspace`, tools/mcp_google, Spec 018):
-#    mỗi binding khai `allowed_folders` = thư mục miền của agent (id lấy từ env `GSM_DRIVE_FOLDER_<MIỀN>`, xem .env.example
-#    và eval/README.md); server Google chỉ cho tìm/đọc/ghi file nằm trong cây thư mục đó (lỗi `folder_not_allowed`). Biến
+#    Drive giữ bố cục phòng ban của con người (Spec 034); mỗi binding khai `allowed_folders` = thư mục phòng ban agent được
+#    dùng (id lấy từ env `GSM_DRIVE_<PHÒNG BAN>`, xem .env.example và eval/README.md), tool đọc và tool ghi của cùng agent
+#    có danh sách riêng; server Google chỉ cho tìm/đọc/ghi file nằm trong cây thư mục đó (lỗi `folder_not_allowed`). Biến
 #    thư mục chưa đặt → lời gọi bị từ chối (`config_error`), không mở rộng quyền.
 # Validate/seed discover manifest nên cả hai server phải đang chạy (`npm run mcp:fleet-db`, `npm run mcp:google`). Kết quả
 # tool là dữ liệu không tin cậy (P-A4).
@@ -28,26 +31,26 @@ tools:
     params: {server_ref: "directory:fleet-db", remote_tool: describe_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
   - tool_id: export_tinh_trang_xe
-    description: A02 — xuất một view miền tình trạng xe (trạng thái, telematics, sửa chữa, phụ tùng, pháp lý) dạng CSV
+    description: A02 — xuất một view miền tình trạng xe (trạng thái, telematics, giao nhận, sửa chữa, phụ tùng, bảo dưỡng đến hạn) dạng CSV
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
   # A03 HA_TANG_SAC — role fleet_tool_a03
   - tool_id: describe_ha_tang_sac
-    description: A03 — danh mục view miền hạ tầng sạc (trạm, cổng, phiên sạc, tổng hợp theo giờ)
+    description: A03 — danh mục view miền hạ tầng sạc (tình trạng cổng, phiên sạc, tổng hợp trạm theo giờ, kế hoạch năng lực sạc)
     connector: mcp
     params: {server_ref: "directory:fleet-db", remote_tool: describe_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
   - tool_id: export_ha_tang_sac
-    description: A03 — xuất một view miền hạ tầng sạc dạng CSV (phía cung, không có xe/pin)
+    description: A03 — xuất một view miền hạ tầng sạc dạng CSV (phía cung, không có mức pin)
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
   # A04 NHU_CAU_KHU_VUC — role fleet_tool_a04
   - tool_id: describe_nhu_cau_khu_vuc
-    description: A04 — danh mục view miền nhu cầu khu vực (nhu cầu theo giờ, tài xế theo ca, kế hoạch phân bổ, hệ số)
+    description: A04 — danh mục view miền nhu cầu khu vực (nhu cầu theo giờ, tài xế theo ca, kế hoạch phân bổ, cung–cầu theo ca)
     connector: mcp
     params: {server_ref: "directory:fleet-db", remote_tool: describe_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
@@ -64,274 +67,262 @@ tools:
     params: {server_ref: "directory:fleet-db", remote_tool: describe_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
   - tool_id: export_kpi
-    description: A05 — xuất bảng KPI chung kpi_snapshot (06:00, 14:00, 22:00; cấp điểm và khu vực) dạng CSV
+    description: A05 — xuất bảng KPI chung kpi_snapshot (snapshot đầu ca; cấp điểm và khu vực) dạng CSV
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
 
-  # Dùng chung A02–A04 — role fleet_tool_shared (geo, calendar)
-  - tool_id: describe_shared
-    description: A02–A04 — danh mục dữ liệu dùng chung (điểm/khu vực, lịch ngày)
-    connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: describe_shared, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
-
-  - tool_id: export_shared
-    description: A02–A04 — xuất dữ liệu dùng chung (geo điểm ↔ khu vực, calendar loại ngày/sự kiện) dạng CSV
-    connector: mcp
-    result: file
-    params: {server_ref: "directory:fleet-db", remote_tool: export_shared, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
-
-  # A01 — Google Drive, chỉ thư mục orchestrator + 00_chung
+  # A01 — Google Drive: đọc toàn bộ thư mục GSM; ghi chỉ vào 07 › Phương án đã trình và 08. Báo cáo
   - tool_id: drive_search_a01
     description: A01 — tìm file (tên/nội dung) trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_ROOT"]}
   - tool_id: drive_list_folder_a01
     description: A01 — liệt kê file trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_ROOT"]}
   - tool_id: drive_read_a01
     description: A01 — đọc Google Docs / giá trị Sheets / file text trong thư mục được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_ROOT"]}
   - tool_id: sheets_outline_a01
     description: A01 — bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_ROOT"]}
   - tool_id: sheets_read_rendered_a01
     description: A01 — đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_ROOT"]}
   - tool_id: sheets_update_values_a01
     description: A01 — ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_append_values_a01
     description: A01 — thêm dòng vào cuối bảng
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_insert_rows_a01
     description: A01 — chèn dòng (kế thừa định dạng dòng trên)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_delete_rows_a01
     description: A01 — xóa dòng (trả dữ liệu hoàn tác)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_format_range_a01
     description: A01 — đổi màu nền / đậm / định dạng số
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_range, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_set_note_a01
     description: A01 — đặt/xóa ghi chú ô
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_ORCHESTRATOR", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]}
 
-  # A02 — Google Drive, chỉ thư mục tinh_trang_xe + 00_chung
+  # A02 — Google Drive: đọc 01. Quy định chung, 02. Đội xe (gồm Pháp lý), 03. Kỹ thuật - Bảo dưỡng; ghi vào 02, 03 và 08. Báo cáo
   - tool_id: drive_search_a02
     description: A02 — tìm file (tên/nội dung) trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT"]}
   - tool_id: drive_list_folder_a02
     description: A02 — liệt kê file trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT"]}
   - tool_id: drive_read_a02
     description: A02 — đọc Google Docs / giá trị Sheets / file text trong thư mục được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT"]}
   - tool_id: sheets_outline_a02
     description: A02 — bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT"]}
   - tool_id: sheets_read_rendered_a02
     description: A02 — đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT"]}
   - tool_id: sheets_update_values_a02
     description: A02 — ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_append_values_a02
     description: A02 — thêm dòng vào cuối bảng
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_insert_rows_a02
     description: A02 — chèn dòng (kế thừa định dạng dòng trên)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_delete_rows_a02
     description: A02 — xóa dòng (trả dữ liệu hoàn tác)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_format_range_a02
     description: A02 — đổi màu nền / đậm / định dạng số
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_range, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_set_note_a02
     description: A02 — đặt/xóa ghi chú ô
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_TINH_TRANG_XE", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]}
 
-  # A03 — Google Drive, chỉ thư mục ha_tang_sac + 00_chung
+  # A03 — Google Drive: đọc 01. Quy định chung, 04. Trạm sạc; ghi vào 04 và 08. Báo cáo
   - tool_id: drive_search_a03
     description: A03 — tìm file (tên/nội dung) trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_TRAM_SAC"]}
   - tool_id: drive_list_folder_a03
     description: A03 — liệt kê file trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_TRAM_SAC"]}
   - tool_id: drive_read_a03
     description: A03 — đọc Google Docs / giá trị Sheets / file text trong thư mục được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_TRAM_SAC"]}
   - tool_id: sheets_outline_a03
     description: A03 — bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_TRAM_SAC"]}
   - tool_id: sheets_read_rendered_a03
     description: A03 — đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_TRAM_SAC"]}
   - tool_id: sheets_update_values_a03
     description: A03 — ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_append_values_a03
     description: A03 — thêm dòng vào cuối bảng
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_insert_rows_a03
     description: A03 — chèn dòng (kế thừa định dạng dòng trên)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_delete_rows_a03
     description: A03 — xóa dòng (trả dữ liệu hoàn tác)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_format_range_a03
     description: A03 — đổi màu nền / đậm / định dạng số
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_range, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_set_note_a03
     description: A03 — đặt/xóa ghi chú ô
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_HA_TANG_SAC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]}
 
-  # A04 — Google Drive, chỉ thư mục nhu_cau_khu_vuc + 00_chung
+  # A04 — Google Drive: đọc 01. Quy định chung, 05. Điều phối; ghi vào 05 và 08. Báo cáo
   - tool_id: drive_search_a04
     description: A04 — tìm file (tên/nội dung) trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DIEU_PHOI"]}
   - tool_id: drive_list_folder_a04
     description: A04 — liệt kê file trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DIEU_PHOI"]}
   - tool_id: drive_read_a04
     description: A04 — đọc Google Docs / giá trị Sheets / file text trong thư mục được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DIEU_PHOI"]}
   - tool_id: sheets_outline_a04
     description: A04 — bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DIEU_PHOI"]}
   - tool_id: sheets_read_rendered_a04
     description: A04 — đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DIEU_PHOI"]}
   - tool_id: sheets_update_values_a04
     description: A04 — ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DIEU_PHOI", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_append_values_a04
     description: A04 — thêm dòng vào cuối bảng
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DIEU_PHOI", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_insert_rows_a04
     description: A04 — chèn dòng (kế thừa định dạng dòng trên)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DIEU_PHOI", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_delete_rows_a04
     description: A04 — xóa dòng (trả dữ liệu hoàn tác)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DIEU_PHOI", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_format_range_a04
     description: A04 — đổi màu nền / đậm / định dạng số
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_range, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DIEU_PHOI", "env:GSM_DRIVE_BAO_CAO"]}
   - tool_id: sheets_set_note_a04
     description: A04 — đặt/xóa ghi chú ô
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NHU_CAU_KHU_VUC", "env:GSM_DRIVE_FOLDER_00_CHUNG"]}
+             allowed_folders: ["env:GSM_DRIVE_DIEU_PHOI", "env:GSM_DRIVE_BAO_CAO"]}
 
-  # A05 — Google Drive, chỉ thư mục noti_bot
+  # A05 — Google Drive: chỉ đọc 06. Cảnh báo vận hành
   - tool_id: drive_search_a05
     description: A05 — tìm file (tên/nội dung) trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NOTI_BOT"]}
+             allowed_folders: ["env:GSM_DRIVE_CANH_BAO"]}
   - tool_id: drive_list_folder_a05
     description: A05 — liệt kê file trong thư mục Drive được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NOTI_BOT"]}
+             allowed_folders: ["env:GSM_DRIVE_CANH_BAO"]}
   - tool_id: drive_read_a05
     description: A05 — đọc Google Docs / giá trị Sheets / file text trong thư mục được phép
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NOTI_BOT"]}
+             allowed_folders: ["env:GSM_DRIVE_CANH_BAO"]}
   - tool_id: sheets_outline_a05
     description: A05 — bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NOTI_BOT"]}
+             allowed_folders: ["env:GSM_DRIVE_CANH_BAO"]}
   - tool_id: sheets_read_rendered_a05
     description: A05 — đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX,
-             allowed_folders: ["env:GSM_DRIVE_FOLDER_NOTI_BOT"]}
+             allowed_folders: ["env:GSM_DRIVE_CANH_BAO"]}

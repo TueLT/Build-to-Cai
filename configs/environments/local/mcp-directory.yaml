@@ -37,8 +37,8 @@ connectors:
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
     description: >-
-      MCP server fleet-db trong repo (tools/mcp_fleet_db, `npm run mcp:fleet-db`): xuất dữ liệu mock tổng hợp của Template
-      green_sm_fleet theo miền (tình trạng xe, hạ tầng sạc, nhu cầu khu vực, KPI, dùng chung) từ DB fleet_mock, nhả theo
+      MCP server fleet-db trong repo (tools/mcp_fleet_db, `npm run mcp:fleet-db`): xuất dữ liệu động mock tổng hợp của
+      Template green_sm_fleet theo miền (tình trạng xe, hạ tầng sạc, nhu cầu khu vực, KPI) từ DB fleet_mock, nhả theo
       đồng hồ mô phỏng; mỗi miền đọc DB bằng role PostgreSQL riêng. Chỉ đọc. DB dựng bằng `npm run fleet:db:setup`.
     url: http://127.0.0.1:8768/mcp
     # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.

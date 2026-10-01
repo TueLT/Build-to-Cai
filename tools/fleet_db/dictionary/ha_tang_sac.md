@@ -1,33 +1,35 @@
-<!-- Từ điển dữ liệu miền hạ tầng sạc (A03) của DB mock đội xe fleet_mock (Spec 028), soạn từ chú thích cột của
-tools/fleet_db/schema/001_schema.sql (team AI) và quy tắc nhả dữ liệu của connector fleet-db. Dữ liệu tổng hợp. Bản nháp
-để team AI tinh chỉnh; tool describe_ha_tang_sac trả cùng thông tin từ DB lúc chạy. -->
+<!-- Từ điển dữ liệu miền hạ tầng sạc (A03) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 033), soạn từ
+tools/fleet_db/schema/001_schema.sql và quy tắc nhả dữ liệu ở 011_platform_access.sql. Dữ liệu tổng hợp. Bản nháp để team
+AI tinh chỉnh; tool describe_ha_tang_sac trả cùng thông tin từ DB lúc chạy. -->
 
 # Từ điển dữ liệu — miền hạ tầng sạc (tool export_ha_tang_sac)
 
 Quy ước chung: thời gian xuất CSV dạng ISO giờ Việt Nam; ngày/giờ theo giờ Việt Nam. View chỉ trả dữ liệu đã biết tới
-`sim_now`. Ô trống = chưa biết. Miền này là phía cung: không có xe, không có mức pin.
+`sim_now`. Ô trống = chưa biết.
+
+Miền này chỉ có **dữ liệu động**. Danh mục ổn định liên quan là Google Sheet trên Drive (đọc bằng tool Drive, không qua
+fleet-db): `raw__tram_sac` (trạm, khu vực, giờ mở), `raw__cong_sac` (cổng, trạm, công suất), `raw__geo` (điểm ↔ khu vực).
 
 | View | Cột thời gian (lọc) | Bắt buộc khung | Nhả dữ liệu | Nội dung |
 | --- | --- | --- | --- | --- |
-| tram_sac | — | không | tĩnh | 1 dòng = 1 trạm (8 trạm) |
-| cong_sac | — | không | tĩnh | 1 dòng = 1 cổng sạc ô tô (khoảng 60) |
 | cong_sac_status_log | ts | không | available_at ≤ sim_now | 1 dòng = 1 lần cổng đổi tình trạng |
 | phien_sac | ts_den | có | xe đã đến (ts_den ≤ sim_now); mốc sau sim_now để trống | 1 dòng = 1 phiên sạc |
 | summary_tram_theo_gio | ngay | có | chỉ giờ đã kết thúc | 1 dòng = 1 trạm × 1 giờ |
+| planning_capacity | ngay | không | kế hoạch, luôn thấy | 1 dòng = 1 trạm × 1 giờ của các ngày tới |
 
 ## Cột
 
-- **tram_sac**: `station_id`; `ten`; `khu_vuc_id`; `gio_mo`, `gio_dong` (trạm 24/7: 00:00–24:00).
-- **cong_sac**: `port_id`; `station_id`; `cong_suat_kw` (60 hoặc 120).
 - **cong_sac_status_log**: `port_id`; `ts`; `trang_thai` (hoat_dong | loi). Cổng chưa có dòng nào = hoạt động. Chỉ ghi
-  khi đổi tình trạng (không phải nhịp báo sống).
-- **phien_sac**: `session_id`; `port_id`; `ts_den` (xe đến); `ts_bat_dau`; `ts_ket_thuc`; `ts_roi_tram`. Chờ =
-  ts_bat_dau − ts_den; đỗ quá giờ = ts_roi_tram − ts_ket_thuc (miễn phí 10 phút). Phiên đang diễn ra có mốc sau
-  `sim_now` để trống.
-- **summary_tram_theo_gio** (job ghi mỗi giờ): `station_id`; `ngay`; `gio` (0–23); `so_cong_hoat_dong`; `ty_le_lap_day`
-  (%, 0–100); `so_xe_cho`; `phut_cho_tb`. Thiếu dòng của giờ trước = trạm dữ liệu cũ (nhịp báo sống).
+  khi đổi tình trạng.
+- **phien_sac**: `session_id`; `vehicle_id`; `station_id`; `port_id`; `ts_den` (xe đến); `ts_bat_dau`; `ts_ket_thuc`;
+  `ts_roi_tram`; `kwh`. Chờ = ts_bat_dau − ts_den; đỗ quá giờ = ts_roi_tram − ts_ket_thuc. Phiên đang diễn ra có mốc sau
+  `sim_now` (và `kwh` khi chưa kết thúc) để trống.
+- **summary_tram_theo_gio**: `station_id`; `ngay`; `gio` (0–23); `so_cong_hoat_dong`; `ty_le_lap_day` (%, 0–100);
+  `so_xe_cho`; `phut_cho_tb` (trống = không có phiên).
+- **planning_capacity**: `station_id`; `ngay`; `gio`; `so_cong_san_sang`; `luot_den_nen` (lượt đến nền, chưa tính tải
+  thêm của phương án); `phut_phuc_vu` (phút phục vụ một lượt).
 
 ## Thời điểm công bố
 
 Phiên sạc hiện khi xe đến trạm; mốc bắt đầu/kết thúc/rời trạm hiện khi tới mốc. Summary của giờ h ngày d hiện lúc
-d h+1:00. Log cổng hiện lúc available_at.
+d h+1:00. Log cổng hiện lúc available_at. Kế hoạch năng lực sạc biết trước.

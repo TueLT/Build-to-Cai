@@ -32,12 +32,13 @@ ORG = "org-green-sm"
 MANAGER = "user-fleet-manager"
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
-FROZEN = "2026-09-29T06:00:00+07:00"
+FROZEN = "2026-09-29T06:10:00+07:00"  # sau mốc tình huống MVP 06:05 của bộ sinh v3 (Spec 033)
+KPI_TS = "2026-09-29T06:05:00+07:00"
 KV02_POINTS = ["D05", "D06", "D07", "D08"]  # khu vực thử (dữ liệu tổng hợp): 4 điểm của KV02 trong geo
-STATUS_ARGS = {"view": "vehicle_status_log", "time_from": "2026-09-28 06:00", "time_to": "2026-09-29 06:00",
+STATUS_ARGS = {"view": "vehicle_status_log", "time_from": "2026-09-28 06:10", "time_to": "2026-09-29 06:10",
                "filters": json.dumps({"diem_id": KV02_POINTS})}
-CHARGING_ARGS = {"view": "phien_sac", "time_from": "2026-09-29 04:00", "time_to": "2026-09-29 06:00"}
-KPI_ARGS = {"view": "kpi_snapshot", "time_from": "2026-09-21 06:00", "time_to": "2026-09-29 06:00"}
+CHARGING_ARGS = {"view": "phien_sac", "time_from": "2026-09-29 04:10", "time_to": "2026-09-29 06:10"}
+KPI_ARGS = {"view": "kpi_snapshot", "time_from": "2026-09-21 06:10", "time_to": "2026-09-29 06:10"}
 
 
 def decision(**overrides) -> _Decision:
@@ -197,8 +198,9 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     status_file = exported["export_tinh_trang_xe"]
     assert status_file.run_id == children[A02] and status_file.columns[:3] == ["event_id", "vehicle_id", "ts"]
     text = bytes(status_file.content).decode()
-    assert status_file.row_count > 0 and "2026-09-29T06:10" not in text
-    assert {line.split(",")[5] for line in text.splitlines()[1:]} <= set(KV02_POINTS)
+    lines = [line.split(",") for line in text.splitlines()[1:]]
+    assert status_file.row_count > 0 and max(line[2] for line in lines) <= FROZEN
+    assert {line[5] for line in lines} <= set(KV02_POINTS)
     assert exported["export_ha_tang_sac"].run_id == children[A03]
 
     grouped = by_agent(script)
@@ -208,11 +210,11 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
     # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
     assert tools[A01] == drive("a01")
-    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe", "describe_shared", "export_shared"} | drive("a02")
-    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac", "describe_shared", "export_shared"} | drive("a03")
+    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | drive("a02")
+    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | drive("a03")
     # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1).
     corpora = {tuple(item["corpus_refs"]): item for item in request_context(grouped[A02][0]).get("knowledge_results", [])}
-    assert set(corpora) == {("gsm-tinh-trang-xe",), ("gsm-chung",)}
+    assert set(corpora) == {("gsm-quy-dinh-chung",), ("gsm-doi-xe",), ("gsm-ky-thuat",)}
     assert all(item["status"] == "error" and "chưa nạp (pending)" in item["limitations"][0] for item in corpora.values())
     assert all(container_of(requests[-1]) for requests in grouped.values())  # mọi agent có sandbox
     # Model của A02 chỉ thấy tóm tắt + meta (sim_now, data_as_of), không thấy nội dung CSV.
@@ -255,14 +257,14 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert (proposal["action"], proposal["recipient_ref"], proposal["approver_ref"]) == (
         "canh_bao_doi_xe", MANAGER, MANAGER)
     fields = proposal["canonical_payload"]["fields"]
-    assert fields["kpi_snapshot_ts"] == FROZEN and fields["rule_ids"] == "R01"
+    assert fields["kpi_snapshot_ts"] == KPI_TS and fields["rule_ids"] == "R01"
     a05 = by_agent(script)[A05]
     first = request_context(a05[0])
     assert {tool["tool_id"] for tool in first.get("tools", [])} == {"describe_kpi", "export_kpi"} | drive("a05")
     assert not first.get("delegates")
     (summary,) = summaries(request_context(a05[1]), "export_kpi")
-    assert summary["meta"]["view"] == "api_shared.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]
-    assert summary["rows"] == 9 * 3 * 15 * 5 - 2 * 15 * 5  # 21/9 06:00 → 29/9 06:00 (bỏ 14:00, 22:00 ngày 29)
+    assert summary["meta"]["view"] == "api_noti_bot.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]
+    assert summary["rows"] == 8 * 15 * 8  # snapshot 06:05 từ 22/9 tới 29/9: (12 điểm + 3 khu vực) × 8 KPI
 
     decided = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(MANAGER), json={
         "proposal_revision": proposal["revision"], "expected_version": proposal["version"], "choice": "approve"})

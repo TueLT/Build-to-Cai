@@ -331,7 +331,9 @@ corpora:
 ```
 
 - Đọc mọi Google Docs / Google Sheets (thành bảng Markdown) / file text trực tiếp trong thư mục (`recursive: true` để
-  gồm thư mục con); PDF, ảnh, Office nhị phân bị bỏ qua (màn Kết nối liệt kê). Đọc bằng tài khoản Google admin org đã
+  gồm thư mục con); PDF, ảnh, Office nhị phân bị bỏ qua (màn Kết nối liệt kê). Thư mục của phòng ban để Doc quy định cạnh
+  Sheet dữ liệu thì khai `file_types: [document]` (chọn trong `document`, `spreadsheet`, `text`; chỉ với `folder_id`) để
+  corpus chỉ lấy Doc — Sheet lớn không vào `full_context`, agent đọc Sheet bằng tool (Spec 034). Đọc bằng tài khoản Google admin org đã
   kết nối ở trang Kết nối — không dùng refresh token riêng.
 - Nội dung nạp lúc seed và khi **Làm mới** (trang Kết nối → Corpus, hoặc `POST /api/v1/corpora/{corpus_id}/refresh`)
   thành snapshot; run ghim snapshot lúc tạo request (run cũ giữ bản cũ). Org chưa kết nối Google / biến thư mục chưa

@@ -4,7 +4,8 @@
   của mục, header org — token OAuth của org nằm phía server, Spec 018) bằng `drive_list_folder` + `drive_export_text`;
   không dùng refresh token ingestion riêng (`CAI_GOOGLE_INGESTION_*`, cách cũ của connector `google_drive`). Thư mục/
   file của corpus đi trong header thư mục được phép (Spec 032 §2) nên server chỉ trả file trong đó. File loại không
-  hỗ trợ (PDF, ảnh…) bị bỏ qua kèm ghi chú; lỗi khác làm lần nạp thất bại trọn vẹn (không lưu nửa chừng).
+  hỗ trợ (PDF, ảnh…) bị bỏ qua kèm ghi chú; `file_types` (Spec 034) lọc danh sách theo loại trước khi đọc (thư mục phòng
+  ban để Docs cạnh Sheets → corpus chỉ lấy Docs); lỗi khác làm lần nạp thất bại trọn vẹn (không lưu nửa chừng).
 - **Snapshot** (`CorpusSnapshotStore`, bảng `corpus_snapshots` + `corpus_states`): nội dung đã nạp lưu bất biến theo
   `snapshot_id` (băm nguồn + nội dung: nạp lại không đổi gì thì cùng snapshot). Trạng thái `pending` khi chưa có
   snapshot dùng được (org chưa kết nối Google, thiếu biến thư mục, thư mục trống…) — seed vẫn thành công, agent chạy
@@ -45,7 +46,8 @@ WORKSPACE_DRIVE = "workspace_drive"
 LIST_TOOL = "drive_list_folder"
 EXPORT_TOOL = "drive_export_text"
 FOLDER_MIME = "application/vnd.google-apps.folder"
-SUPPORTED_MIME = ("application/vnd.google-apps.document", "application/vnd.google-apps.spreadsheet")
+DOC_MIME = "application/vnd.google-apps.document"
+SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 TEXT_MIME_PREFIX = "text/"
 # Trần (hằng số, đề xuất khởi điểm): số file mỗi corpus, byte response mỗi lời gọi export (toàn văn một file).
 MAX_CORPUS_FILES = 100
@@ -55,7 +57,8 @@ HINTS = {
     "google_not_connected": "Org chưa kết nối Google: admin vào trang Kết nối, kết nối tài khoản Google rồi làm mới.",
     "google_reauth_required": "Kết nối Google của org hết hạn: admin kết nối lại ở trang Kết nối rồi làm mới.",
     "config_error": "Thiếu cấu hình (biến id thư mục/file hoặc danh mục connector).",
-    "empty": "Thư mục/file của corpus chưa có tài liệu đọc được (Google Docs, Google Sheets, file text).",
+    "empty": ("Thư mục/file của corpus chưa có tài liệu đọc được (Google Docs, Google Sheets, file text; chỉ các loại "
+              "trong file_types nếu corpus khai)."),
     "folder_not_allowed": "File không nằm trong thư mục của corpus.",
     "not_found": "Không thấy thư mục/file, hoặc tài khoản Google của org chưa được chia sẻ.",
     "unavailable": "Không kết nối được MCP server Google.",
@@ -76,6 +79,17 @@ class LoadedCorpus:
     documents: list[Document]
     entries: list[dict[str, Any]]  # theo documents: name, mime_type, source_id, link, truncated
     skipped: list[dict[str, Any]]
+
+
+def file_type(mime: Any) -> str | None:
+    """Loại file đọc được (`document` | `spreadsheet` | `text`) theo mime; None = loại không hỗ trợ."""
+    if mime == DOC_MIME:
+        return "document"
+    if mime == SHEET_MIME:
+        return "spreadsheet"
+    if str(mime).startswith(TEXT_MIME_PREFIX):
+        return "text"
+    return None
 
 
 def pending_message(corpus_id: str) -> str:
@@ -134,6 +148,10 @@ class WorkspaceDriveLoader:
         if folder is not None:
             listing = call(LIST_TOOL, {"folder_id": folder, "recursive": params.recursive})
             items = [item for item in listing.get("files", []) if item.get("mime_type") != FOLDER_MIME]
+            if params.file_types is not None:
+                # Spec 034: chỉ giữ loại đã khai (ví dụ Docs, bỏ Sheets cạnh bên). Loại file không đọc được vẫn đi
+                # tiếp để được ghi là bị bỏ qua như trước; bị lọc theo file_types thì không phải lỗi, không ghi chú.
+                items = [item for item in items if file_type(item.get("mime_type")) in (*params.file_types, None)]
             if listing.get("truncated"):
                 skipped.append({"file_id": None, "name": None, "mime_type": None, "reason": "listing_truncated"})
         else:
@@ -141,7 +159,7 @@ class WorkspaceDriveLoader:
         documents, entries = [], []
         for item in items:
             mime = item.get("mime_type")
-            if mime is not None and not (mime in SUPPORTED_MIME or str(mime).startswith(TEXT_MIME_PREFIX)):
+            if mime is not None and file_type(mime) is None:
                 skipped.append({"file_id": item["file_id"], "name": item.get("name"), "mime_type": mime,
                                 "reason": "unsupported_file_type"})
                 continue

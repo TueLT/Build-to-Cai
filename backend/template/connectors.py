@@ -62,6 +62,8 @@ DriveRef = Annotated[str, StringConstraints(pattern=DRIVE_REF_PATTERN)]
 DirectoryRef = Annotated[str, StringConstraints(pattern=r"^directory:[a-z][a-z0-9-]{0,62}$")]
 MAX_FOLDER_REFS = 20
 MAX_FILE_REFS = 50
+# Loại file đọc được của corpus Drive (Spec 034): Google Docs, Google Sheets, file text (`text/*`).
+DriveFileType = Literal["document", "spreadsheet", "text"]
 
 
 class WorkspaceDriveParams(_Params):
@@ -70,6 +72,8 @@ class WorkspaceDriveParams(_Params):
     Đọc bằng kết nối Google của org (trang Kết nối, Spec 018) — không dùng refresh token ingestion riêng. `server_ref`
     là mục danh mục connector (`directory:<id>`, bearer lấy từ `auth_ref` của mục). Nguồn là `folder_id` (mọi Docs/
     Sheets/text trực tiếp trong thư mục; `recursive: true` thì cả thư mục con) hoặc `file_ids`; nhận `env:NAME`.
+    `file_types` (Spec 034, tùy chọn, chỉ với `folder_id`): chỉ nạp các loại khai (`document`, `spreadsheet`, `text`) —
+    thư mục của phòng ban để Docs cạnh Sheets thì corpus chỉ lấy Docs; không khai = mọi loại đọc được (hành vi cũ).
     Nội dung nạp lúc seed và khi làm mới (`POST /corpora/{id}/refresh`) thành snapshot trong DB; run ghim snapshot.
     """
 
@@ -77,6 +81,7 @@ class WorkspaceDriveParams(_Params):
     folder_id: DriveRef | None = None
     file_ids: tuple[DriveRef, ...] | None = Field(default=None, min_length=1, max_length=MAX_FILE_REFS)
     recursive: bool = False
+    file_types: tuple[DriveFileType, ...] | None = Field(default=None, min_length=1, max_length=3)
 
     @model_validator(mode="after")
     def _one_source(self) -> "WorkspaceDriveParams":
@@ -84,6 +89,11 @@ class WorkspaceDriveParams(_Params):
             raise ValueError("khai đúng một trong folder_id hoặc file_ids")
         if self.recursive and self.folder_id is None:
             raise ValueError("recursive chỉ dùng với folder_id")
+        if self.file_types is not None:
+            if self.folder_id is None:
+                raise ValueError("file_types chỉ dùng với folder_id (file_ids đã chọn đúng file)")
+            if len(set(self.file_types)) != len(self.file_types):
+                raise ValueError("file_types không được trùng")
         return self
 
     @property

@@ -509,6 +509,7 @@ export const vi = {
       linkTitle: 'Kết nối tài khoản cho {{name}}',
       linkBody: 'Bấm tiếp tục để mở màn đăng nhập và cấp quyền cho cAI. Tool đọc bật ở trang này; tool ghi (nếu connector cho phép) chỉ chạy sau khi con người duyệt từng lần. Sau khi cho phép, bạn quay về trang này để chọn tool sẽ bật cho org.',
       proceed: 'Tiếp tục đăng nhập',
+      link: 'Kết nối tài khoản',
       reconnect: 'Kết nối lại',
       writeMissing: 'Tài khoản chưa cấp quyền ghi: tool ghi sẽ bị từ chối. Bấm Kết nối lại và cho phép quyền ghi (tool đọc vẫn chạy).',
       reconnectForWrite: 'Kết nối lại để cấp quyền ghi',

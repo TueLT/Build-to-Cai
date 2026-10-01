@@ -23,7 +23,7 @@ Theo `infra/environments/production/compose.yaml`, `Dockerfile.api`, `Dockerfile
 
 - PostgreSQL (image `pgvector/pgvector` pg17) — DB platform.
 - API FastAPI (uvicorn), worker (`python -m harness.coordination.runner`; Spec 029 cho phép nhiều process worker), web tĩnh (Vite build).
-- MCP server của repo (process Python): Google Drive/Sheets (`tools/mcp_google`), fixture service desk; Spec 028 thêm `fleet-db` và DB mock `fleet_mock` (Postgres, bộ dữ liệu sinh ra ~750 MB dạng SQLite, lớn hơn khi nạp Postgres).
+- MCP server của repo (process Python): Google Drive/Sheets (`tools/mcp_google`), fixture service desk; Spec 028 thêm `fleet-db` và DB mock `fleet_mock` (Postgres; bộ sinh v3 của Spec 033 sinh ~585 MB SQLite tạm, lớn hơn khi nạp Postgres).
 - Telegram gateway (`npm run dev:telegram`, process riêng).
 - Python 3.12, Node 24.
 

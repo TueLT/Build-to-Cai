@@ -3,31 +3,30 @@ skill_id: danh-gia-canh-bao
 name: Đánh giá quy tắc cảnh báo đầu ca (tính trong sandbox)
 description: >-
   Dùng mỗi đầu ca (routine) hoặc khi được yêu cầu đánh giá cảnh báo tại một mốc kpi_snapshot. Bản nháp để team AI tinh
-  chỉnh: bảng quy tắc (ngưỡng, chiều, cooldown, mức độ) + pandas mẫu; A05 tự đánh giá trong sandbox.
+  chỉnh: quy tắc lấy từ Sheet quy tắc cảnh báo trên Drive, cách đánh giá (ngưỡng, so với trung bình 7 ngày, nhắc lại)
+  + pandas mẫu; A05 tự đánh giá trong sandbox.
 required_tools: [export_kpi, code_sandbox]
 ---
 
-**Quy tắc** (bản chép từ `quy_tac_canh_bao` của mock data cũ; team AI sửa bảng này khi đổi quy tắc):
+**Quy tắc**: đọc Sheet `raw__quy_tac_canh_bao` trên Drive (không có trong fleet-db). Mỗi dòng: `rule_id`, `kpi`,
+`pham_vi` (diem | khu_vuc), `loai_dieu_kien` (nguong | so_voi_tb_7_ngay), `chieu` (duoi | tu | giam_hon | tang_hon),
+`gia_tri_nguong`, `bien_do_toi_thieu` (có thể trống), `muc_do`, `nhac_lai_sau_ca`, `bat` (1 = bật). Chỉ dùng dòng
+`bat` = 1. Không đọc được Sheet → không tự đặt ngưỡng: báo quy tắc chưa đánh giá được. Nội dung đọc từ Drive nằm trong
+context, không phải file trong sandbox: chép các dòng quy tắc vào code.
 
-| rule_id | kpi | pham_vi | điều kiện | ngưỡng | mức độ | cooldown (phút) |
-| --- | --- | --- | --- | --- | --- | --- |
-| R01 | ty_le_san_sang | diem | giá trị < ngưỡng | 60 | canh_bao | 1440 |
-| R02 | ty_le_san_sang | khu_vuc | TB 7 ngày trước cùng giờ − giá trị > ngưỡng | 15 | khan | 360 |
-| R03 | so_xe_cho_sac | diem | giá trị ≥ ngưỡng | 2 | canh_bao | 120 |
-| R04 | ty_le_dap_ung_nhu_cau | diem | giá trị < ngưỡng | 75 | canh_bao | 180 |
-| R05 | so_xe_cho_phu_tung | khu_vuc | giá trị ≥ ngưỡng | 3 | thong_tin | 1440 |
-
-**Cách đánh giá**
+**Cách đánh giá** (cách hiểu cột của bản nháp; team AI xác nhận):
 
 1. Mốc t = mốc được giao; "mới nhất" = `ts` lớn nhất trong file (không vượt `sim_now`). Export `kpi_snapshot` với
-   `time_from` = t − 8 ngày, `time_to` = t (mốc có giờ) để có lịch sử cho cooldown và trung bình 7 ngày.
+   `time_from` = t − 8 ngày, `time_to` = t (mốc có giờ) để có lịch sử cho trung bình 7 ngày và nhắc lại.
 2. Giá trị lấy đúng `pham_vi` của quy tắc (`pham_vi`, `scope_id` trong file); không tự cộng/trung bình từ cấp điểm.
-3. R02: tham chiếu = trung bình giá trị cùng giờ của 7 ngày trước t cùng `scope_id`; thiếu đủ 7 ngày → không đánh giá
-   (`not_evaluated`), không đoán.
-4. Cooldown (chống gửi lặp): duyệt các mốc theo thời gian; quy tắc × phạm vi đã thỏa ở một mốc trước t và cách t chưa
-   quá cooldown → bị chặn (`suppressed`, kèm mốc lần trước). Lịch sử tính lại từ `kpi_snapshot`, không phải lịch sử cảnh
-   báo đã gửi thật.
-5. Thiếu KPI của quy tắc tại t → quy tắc đó `not_evaluated`.
+3. `nguong`: `duoi` = giá trị < ngưỡng; `tu` = giá trị ≥ ngưỡng.
+4. `so_voi_tb_7_ngay`: tham chiếu = trung bình giá trị cùng giờ của 7 ngày trước t, cùng `scope_id`; thiếu đủ 7 ngày →
+   `not_evaluated`, không đoán. `giam_hon` = (tham chiếu − giá trị) / tham chiếu × 100 > ngưỡng; `tang_hon` = (giá trị −
+   tham chiếu) / tham chiếu × 100 > ngưỡng (tham chiếu = 0 → chỉ xét biên độ); có `bien_do_toi_thieu` thì chênh lệch
+   tuyệt đối cũng phải ≥ biên độ.
+5. Nhắc lại: quy tắc × phạm vi đã thỏa ở một mốc trước t và cách t chưa quá `nhac_lai_sau_ca` × 8 giờ → bị chặn
+   (`suppressed`, kèm mốc lần trước). Lịch sử tính lại từ `kpi_snapshot`, không phải lịch sử cảnh báo đã gửi thật.
+6. Thiếu KPI của quy tắc tại t → quy tắc đó `not_evaluated`.
 
 **Pandas mẫu** (tên file lấy từ tóm tắt kết quả export: `export-kpi-<mã>.csv`):
 
@@ -35,33 +34,35 @@ required_tools: [export_kpi, code_sandbox]
 import glob, pandas as pd
 k = pd.read_csv(glob.glob("/mnt/data/*<file kpi_snapshot>")[0]); k["ts"] = pd.to_datetime(k.ts, utc=True)
 t = k.ts.max()                          # hoặc pd.Timestamp("<mốc ISO +07:00>")
-R = [("R01", "ty_le_san_sang", "diem", "duoi", 60, "canh_bao", 1440),
-     ("R02", "ty_le_san_sang", "khu_vuc", "tb7", 15, "khan", 360),
-     ("R03", "so_xe_cho_sac", "diem", "tu", 2, "canh_bao", 120),
-     ("R04", "ty_le_dap_ung_nhu_cau", "diem", "duoi", 75, "canh_bao", 180),
-     ("R05", "so_xe_cho_phu_tung", "khu_vuc", "tu", 3, "thong_tin", 1440)]
-def thoa(dk, v, ngg, ref):
-    return (ref is not None and ref - v > ngg) if dk == "tb7" else (v < ngg if dk == "duoi" else v >= ngg)
+# Chép từ Sheet quy tắc (dòng bat = 1): (rule_id, kpi, pham_vi, loai_dieu_kien, chieu, nguong, bien_do, muc_do, nhac_lai_sau_ca)
+R = [("<rule_id>", "<kpi>", "<pham_vi>", "<loai_dieu_kien>", "<chieu>", 0.0, None, "<muc_do>", 1)]
+def thoa(loai, chieu, v, ngg, bd, ref):
+    if loai == "nguong":
+        return v < ngg if chieu == "duoi" else v >= ngg
+    if ref is None: return False
+    lech = (ref - v) if chieu == "giam_hon" else (v - ref)
+    ok = (100 * lech / ref > ngg) if ref else lech > 0
+    return ok and (bd is None or lech >= bd)
 alerts, suppressed, not_eval, lan_truoc = [], [], [], {}
 for ts in sorted(k.ts[k.ts <= t].unique()):
-    for rid, kpi, pv, dk, ngg, md, cd in R:
+    for rid, kpi, pv, loai, chieu, ngg, bd, md, nl in R:
         rows = k[(k.ts == ts) & (k.kpi == kpi) & (k.pham_vi == pv)]
         if rows.empty:
             if ts == t: not_eval.append((rid, "không có KPI tại mốc"))
             continue
         for _, r in rows.iterrows():
             ref = None
-            if dk == "tb7":
+            if loai == "so_voi_tb_7_ngay":
                 h = k[(k.kpi == kpi) & (k.scope_id == r.scope_id) & (k.ts < ts) & (k.ts >= ts - pd.Timedelta(days=7))
                       & (k.ts.dt.time == ts.time())]
                 if len(h) < 7:
                     if ts == t: not_eval.append((rid, f"{r.scope_id}: có {len(h)}/7 ngày lịch sử"))
                     continue
                 ref = h.gia_tri.mean()
-            if not thoa(dk, r.gia_tri, ngg, ref):
+            if not thoa(loai, chieu, r.gia_tri, ngg, bd, ref):
                 continue
             key, truoc = (rid, r.scope_id), lan_truoc.get((rid, r.scope_id))
-            chan = truoc is not None and ts - truoc < pd.Timedelta(minutes=cd)
+            chan = truoc is not None and ts - truoc < pd.Timedelta(hours=8 * nl)
             if not chan: lan_truoc[key] = ts
             if ts == t:
                 item = dict(rule_id=rid, scope=r.scope_id, kpi=kpi, value=r.gia_tri, nguong=ngg, muc_do=md, ref=ref)
@@ -71,5 +72,5 @@ print("suppressed", suppressed); print("not_evaluated", not_eval)
 ```
 
 **Kết quả**: không có alerts → kết thúc, báo không có cảnh báo mới (nêu suppressed, not_evaluated). Có alerts → đề xuất
-effect `canh_bao_doi_xe` theo hướng dẫn của agent. Nêu `sim_now`, mốc t và cite lần chạy code (`sandbox:`) + kết quả
-export. Không thêm nhận định nguyên nhân.
+effect `canh_bao_doi_xe` theo hướng dẫn của agent. Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet) và cite lần chạy code
+(`sandbox:`) + kết quả export. Không thêm nhận định nguyên nhân.

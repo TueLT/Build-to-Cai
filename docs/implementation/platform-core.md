@@ -920,33 +920,37 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 - Sandbox giữ bản chép file (`run_files`) theo cây run; xóa file hội thoại không xóa bản chép đó (không còn vào container vì kiểm quyền nguồn mỗi lượt).
 - Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).
 
-## 27. DB mock đội xe và connector fleet-db (Spec 028)
+## 27. DB mock đội xe và connector fleet-db (Spec 028, Spec 033)
 
-[Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md). Template `green_sm_fleet` kéo dữ liệu mock từ
-PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số,
-đồng bộ Drive) đã bỏ. Core chỉ thêm `meta` cho kết quả `result: file` (§24); còn lại nằm ngoài core (`tools/`, Template).
+[Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md); bộ sinh v3 của team AI:
+[Spec 033](../specs/033-fleet-db-generator-v3.md). Template `green_sm_fleet` kéo dữ liệu **động** mock từ PostgreSQL qua
+MCP server trong repo và tính trong sandbox (§24); 13 danh mục ổn định là Google Sheet trên Drive (connector Google).
+MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số, đồng bộ Drive) đã bỏ. Core chỉ thêm `meta` cho kết quả
+`result: file` (§24); còn lại nằm ngoài core (`tools/`, Template).
 
 ### DB `fleet_mock` (`tools/fleet_db/`, [README](../../tools/fleet_db/README.md))
 
-- Database riêng trên cluster docker local (không dùng DB platform). Schema của team AI giữ nguyên (`schema/001_schema.sql`,
-  smoke test `002_smoke_test.sql`); platform thêm `010_platform_clock.sql` (đồng hồ) và `011_platform_access.sql` (role
-  `fleet_tool_shared` cho miền dùng chung, chú thích cột của view `api_*` chép từ bảng nguồn, `sim.dataset_info`).
-- `npm run fleet:db:setup` (`load_postgres.py setup`): tạo database, chạy 001 + 010 + 011, sinh SQLite tạm bằng bộ sinh của
-  team AI (`generate_fleet_sqlite.py`, seed 250929), nạp vào PostgreSQL **theo tên cột** (thời gian UTC → `timestamptz`,
-  mảng JSON → `smallint[]`), bảng/cột lệch giữa hai bên → dừng và liệt kê mọi chỗ lệch; tạo user đăng nhập local cho từng
-  role (mật khẩu ngẫu nhiên → `.local/fleet_db/credentials.env`). Chạy lại = xóa và dựng lại (hỏi xác nhận; có kết nối
-  đang mở thì dừng). `fleet:db:verify`: 002 trong transaction (ROLLBACK), số dòng + checksum từng bảng so với
-  `expected_dataset.json`, đăng nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database,
-  user đăng nhập, file credentials. `--slice-from/--slice-to`: chỉ sinh khoảng ngày (test).
-- Đo 30/09/2026 (máy dev): bộ đủ 6.462.886 dòng raw/derived, SQLite tạm 752 MiB, setup 4 phút 28 giây, database 773 MB,
-  verify 10 giây.
+- Database riêng trên cluster docker local (không dùng DB platform). Bộ sinh v3 của team AI giữ nguyên
+  (`generate_fleet_sqlite.py`, `fleet_schema.sql` — SQLite); platform viết bản PostgreSQL: `001_schema.sql` (15 bảng động
+  `raw`/`derived`/`planning`, cùng tên bảng/cột với v3), `010_platform_clock.sql` (đồng hồ), `011_platform_access.sql` (view
+  `api_*` nhả theo đồng hồ, role/quyền, chú thích view chép từ bảng nguồn, `sim.dataset_info`), `002_smoke_test.sql`.
+  Danh mục ổn định không nạp (view v3 không join danh mục); CSV của bộ đủ chép vào `.local/fleet_db/reference/`.
+- `npm run fleet:db:setup` (`load_postgres.py setup`): tạo database, chạy 001 + 010 + 011, sinh SQLite tạm bằng bộ sinh
+  (seed 250929), nạp vào PostgreSQL **theo tên cột** (thời gian UTC → `timestamptz`, cờ 0/1 → `boolean`), bảng/cột lệch
+  giữa hai bên → dừng và liệt kê mọi chỗ lệch; tạo user đăng nhập local cho từng role (mật khẩu ngẫu nhiên →
+  `.local/fleet_db/credentials.env`). Chạy lại = xóa và dựng lại (hỏi xác nhận; có kết nối đang mở thì dừng).
+  `fleet:db:verify`: 002 trong transaction (ROLLBACK), số dòng + checksum từng bảng so với `expected_dataset.json`, đăng
+  nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database, user đăng nhập, file
+  credentials. `--slice-from/--slice-to`: chỉ nạp khoảng ngày lịch sử (test); bộ sinh vẫn chạy mọi ngày để giữ chuỗi ngẫu
+  nhiên (tập con đúng của bộ đủ), SQLite của slice cache ở `.local/fleet_db/cache/`.
+- Số đo bộ đủ: Spec 033 §Kiểm chứng.
 
 ### Đồng hồ mô phỏng (`010_platform_clock.sql`, `clock.py`)
 
 `sim.clock_control` (một dòng): `mode` real | frozen | accelerated, `frozen_at`, `anchor_sim`, `anchor_wall`, `speed`,
-`data_end`. `sim.sim_now()` định nghĩa lại (một truy vấn, không gọi lồng — view lọc theo giờ/ca gọi hàm cho từng dòng):
-`sim.sim_clock.frozen_at` của 001 nếu có, không thì real → `now()`, frozen → `frozen_at`, accelerated →
-`anchor_sim + (now() − anchor_wall) × speed`; luôn ≤ `data_end` (0:00 giờ VN sau ngày cuối của calendar, D+92).
+`data_end`. `sim.sim_now()` (một truy vấn, không gọi lồng — view lọc theo giờ/ca gọi hàm cho từng dòng): real →
+`now()`, frozen → `frozen_at`, accelerated → `anchor_sim + (now() − anchor_wall) × speed`; luôn ≤ `data_end` (0:00 giờ VN
+sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sau vẫn thấy).
 `sim.clock_status()` trả mode, giờ mô phỏng, `clamped`. CLI `npm run fleet:clock -- --real | --freeze "…" | --speed N
 [--from "…"] | --status` (giờ VN; mốc quá `data_end` bị từ chối) đăng nhập bằng user của role `fleet_test`.
 
@@ -955,8 +959,8 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
 - Streamable HTTP stateless, loopback, cổng 8768 (`npm run mcp:fleet-db`), bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`; mục
   `fleet-db` trong danh mục local (tier R, `timeout_seconds: 60`). `dev:all` chạy server khi có token (`--no-fleet-db` để bỏ).
 - Miền → role: `tinh_trang_xe` → `fleet_tool_a02`, `ha_tang_sac` → `a03`, `nhu_cau_khu_vuc` → `a04`, `kpi` → `a05` (chỉ
-  `api_shared.kpi_snapshot`), `shared` → `fleet_tool_shared` (geo, calendar). URL theo miền: `CAI_FLEET_DB_URL_*` hoặc file
-  credentials. Mỗi lượt gọi một transaction REPEATABLE READ READ ONLY, `statement_timeout` 25 giây.
+  `api_noti_bot.kpi_snapshot`); danh sách view: Spec 033 §4. Miền `shared` (geo, calendar) đã bỏ ở Spec 033. URL theo
+  miền: `CAI_FLEET_DB_URL_A02..A05` hoặc file credentials. Mỗi lượt gọi một transaction REPEATABLE READ READ ONLY, `statement_timeout` 25 giây.
 - `describe_<miền>(view)` (context): view, chú thích, quy tắc nhả dữ liệu, cột thời gian, bắt buộc khung, số dòng thấy được
   tới `sim_now`, cột (kiểu + chú thích khi xem một view), `sim_now`, `data_end`, `quality_flag`.
 - `export_<miền>(view, time_from, time_to, filters, columns, limit)`: CSV (timestamp ISO giờ VN) + `structuredContent`
@@ -975,14 +979,17 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
   AI sửa, điều cần biết khi quan sát). `npm run fleet:db:observe` (`tools/fleet_db/observe.py`) thay `fleet:observe`.
 - Test: `tests/unit/test_fleet_db_server.py`, `tests/unit/test_green_sm_template.py`, `tests/unit/test_code_sandbox.py`
   (`meta`), `tests/integration/test_fleet_db.py`, `tests/integration/test_green_sm_flow.py`; fixture phiên
-  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21–29/09/2026, server
+  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21–29/09/2026 (+ dự
+  báo, tình huống MVP; lần đầu khoảng 50 giây, sau đó dùng cache), server
   kết nối bằng user của database test + `options=-c role=<role miền>` (không tạo user đăng nhập trên cluster).
 
 ### Giới hạn
 
-- Không có simulator gia hạn sau D+92, không job KPI theo lịch (dữ liệu `derived` tính sẵn), không đẩy sự kiện vào cAI.
+- Không có simulator gia hạn sau ngày cuối của bộ sinh, không job KPI theo lịch (dữ liệu `derived` tính sẵn; v3 chỉ có
+  snapshot 06:05), không đẩy sự kiện vào cAI.
 - Routine A05 theo giờ thật; tua nhanh thì kích A05 bằng tay.
-- 001 cấp A02–A04 đọc mọi `api_shared` (gồm `kpi_snapshot`); server chỉ mở `kpi_snapshot` qua miền `kpi`.
+- Danh mục ổn định trên Drive không nhả theo đồng hồ (kể cả `raw__ho_so_phap_ly` có `available_at`) và đọc vào context,
+  không thành file trong sandbox.
 - Sandbox của A01 thấy file export của agent con (quy tắc §24); Spec 028 giữ `code_sandbox` cho A01.
 - Chỉ số tính trong sandbox là phân tích thăm dò (không có tool tất định cho chỉ số chính thức).
 
@@ -1056,8 +1063,11 @@ Template `green_sm_fleet` bỏ `fixtures/`.
 ### Corpus nguồn Drive (`workspace_drive`, §1)
 
 - Connector corpus mới (`template/connectors.py` `WorkspaceDriveParams`): `server_ref: directory:<id>` (bearer = `auth_ref`
-  của mục danh mục), `folder_id` **hoặc** `file_ids` (id hoặc `env:NAME`), `recursive` (chỉ với `folder_id`). `google_drive`
-  cũ (ADR 008, refresh token `CAI_GOOGLE_INGESTION_*`) giữ nguyên, ghi là cách cũ.
+  của mục danh mục), `folder_id` **hoặc** `file_ids` (id hoặc `env:NAME`), `recursive` (chỉ với `folder_id`), `file_types`
+  (Spec 034, tùy chọn, chỉ với `folder_id`: tập con của `document | spreadsheet | text`, không trùng; loader lọc danh sách
+  `drive_list_folder` theo loại trước khi `drive_export_text`, file bị lọc không ghi vào `skipped`, loại không hỗ trợ vẫn
+  ghi `unsupported_file_type`; không khai = hành vi cũ, nguồn/snapshot của corpus cũ không đổi). `google_drive` cũ (ADR 008,
+  refresh token `CAI_GOOGLE_INGESTION_*`) giữ nguyên, ghi là cách cũ.
 - Nạp (`knowledge/drive_corpus.py` `WorkspaceDriveLoader`): `drive_list_folder` + `drive_export_text` qua `mcp_client` (egress
   guard, header org, header thư mục = thư mục/file của corpus). Docs → Markdown (fallback text), Sheets → bảng Markdown theo
   sheet (hàng ẩn đánh dấu), `text/*` → nguyên văn; loại khác bỏ qua kèm ghi chú; tối đa 100 file/corpus. Lỗi khác (chưa kết
@@ -1116,10 +1126,14 @@ Template `green_sm_fleet` bỏ `fixtures/`.
 - Từ điển dữ liệu chuyển từ `templates/green_sm_fleet/fixtures/tu_dien_*.md` sang `tools/fleet_db/dictionary/<miền>.md`;
   `describe_<miền>` trả thêm `dictionary`. Danh mục local khai `max_output_chars: 20000` cho `fleet-db`, `30000` +
   `preview_tool` cho `google-workspace`.
-- Template: 6 corpus `workspace_drive` theo thư mục miền (`env:GSM_DRIVE_FOLDER_<MIỀN>`), tool Google đọc theo agent
-  (`drive_search_`, `drive_list_folder_`, `drive_read_`, `sheets_outline_`, `sheets_read_rendered_` + `a01`…`a05`) có
-  `allowed_folders`, tool ghi Sheet + effect `sheet_*_<agent>` cho A01–A04; A05 thêm `describe_kpi`. Thiết lập:
-  `templates/green_sm_fleet/eval/README.md` (mục Google Drive), biến trong `.env.example`.
+- Template: tool Google đọc theo agent (`drive_search_`, `drive_list_folder_`, `drive_read_`, `sheets_outline_`,
+  `sheets_read_rendered_` + `a01`…`a05`) có `allowed_folders`, tool ghi Sheet + effect `sheet_*_<agent>` cho A01–A04; A05
+  thêm `describe_kpi`. Thiết lập: `templates/green_sm_fleet/eval/README.md` (mục Google Drive), biến trong `.env.example`.
+- [Spec 034](../specs/034-green-sm-human-drive-layout.md) thay bố cục thư mục theo agent/miền bằng bố cục phòng ban của
+  con người: 7 corpus `workspace_drive` = Doc của từng thư mục phòng ban (`env:GSM_DRIVE_<PHÒNG BAN>`,
+  `file_types: [document]`, `02. Đội xe` đệ quy), tool đọc và tool ghi của cùng agent có `allowed_folders` riêng (A01 đọc
+  `GSM_DRIVE_ROOT`, ghi `GSM_DRIVE_PHUONG_AN` + `GSM_DRIVE_BAO_CAO`; A02–A04 đọc quy định chung + phòng ban, ghi phòng ban +
+  báo cáo; A05 chỉ đọc cảnh báo vận hành). Core chỉ thêm `file_types` (chung cho mọi Template).
 
 ### Test
 

@@ -508,6 +508,7 @@ export const en: Translations = {
       linkTitle: 'Connect an account for {{name}}',
       linkBody: 'Continue to open the sign-in screen and grant access to cAI. Read tools are enabled on this page; write tools (if the connector allows them) only run after a human approves each call. After allowing, you come back here to choose the tools to enable for the org.',
       proceed: 'Continue to sign in',
+      link: 'Connect account',
       reconnect: 'Reconnect',
       writeMissing: 'The account has not granted write access: write tools will be refused. Reconnect and allow write access (read tools keep working).',
       reconnectForWrite: 'Reconnect to grant write access',

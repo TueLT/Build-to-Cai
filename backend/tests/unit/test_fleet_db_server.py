@@ -1,8 +1,8 @@
-"""MCP server fleet-db (Spec 028 §3) và bộ nạp DB mock đội xe (§1) — phần không cần PostgreSQL.
+"""MCP server fleet-db (Spec 028 §3, Spec 033) và bộ nạp DB mock đội xe (§1) — phần không cần PostgreSQL.
 
 Server chạy trong thread không có kết nối DB (như khi chưa `fleet:db:setup`): kiểm danh sách tool qua client MCP của cAI
 (bearer, chỉ đọc, inputSchema phẳng), lỗi có cấu trúc, kiểm tham số trước khi chạm DB (view ngoài miền, bắt buộc khung
-thời gian, filters JSON), điều kiện thời gian, danh mục view khớp 001_schema.sql, phát hiện schema SQLite ↔ PostgreSQL
+thời gian, filters JSON), điều kiện thời gian, danh mục view khớp 011 và bộ sinh v3, phát hiện schema SQLite ↔ PostgreSQL
 lệch. Phần chạy trên PostgreSQL thật: tests/integration/test_fleet_db.py.
 """
 
@@ -20,7 +20,7 @@ from tests.fleet_support import FLEET_DB_DIR, load_fleet_db_server, load_fleet_d
 server_module = load_fleet_db_server()
 lp = load_fleet_db_tools()
 VN = timezone(timedelta(hours=7))
-DOMAINS = ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi", "shared")
+DOMAINS = ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi")
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +45,7 @@ def test_tools_are_per_domain_read_only_and_flat(server):
     export = tools["export_tinh_trang_xe"].input_schema
     assert export["required"] == ["view"]
     assert set(export["properties"]) == {"view", "time_from", "time_to", "filters", "columns", "limit"}
-    assert "required" not in tools["describe_shared"].input_schema or not tools["describe_shared"].input_schema["required"]
+    assert "required" not in tools["describe_kpi"].input_schema or not tools["describe_kpi"].input_schema["required"]
 
 
 def test_bearer_required(server):
@@ -63,7 +63,7 @@ def test_errors_are_structured_and_arguments_checked_before_db(server):
         return remote_error_code(result)
 
     # Không có URL DB (chưa setup) → database_unavailable, server không chết.
-    assert code("export_shared", {"view": "geo"}) == "database_unavailable"
+    assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo"}) == "database_unavailable"
     assert code("describe_kpi", {}) == "database_unavailable"
     # Kiểm tham số không cần DB.
     assert code("export_tinh_trang_xe", {"view": "phien_sac"}) == "unknown_view"
@@ -75,8 +75,11 @@ def test_errors_are_structured_and_arguments_checked_before_db(server):
         "invalid_time"
     assert code("export_kpi", {"view": "kpi_snapshot", "time_from": "2026-09-29", "time_to": "2026-09-28"}) == \
         "invalid_time"
-    assert code("export_shared", {"view": "geo", "filters": "diem_id=D01"}) == "invalid_filters"
-    assert code("export_shared", {"view": "geo", "filters": '{"diem_id": {"$ne": 1}}'}) == "invalid_filters"
+    assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo", "filters": "diem_id=D01"}) == "invalid_filters"
+    assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo", "filters": '{"diem_id": {"$ne": 1}}'}) == \
+        "invalid_filters"
+    # Danh mục ổn định (geo, calendar…) là Google Sheet trên Drive, không còn là view của fleet-db (Spec 033).
+    assert code("export_tinh_trang_xe", {"view": "vehicle_master"}) == "unknown_view"
 
 
 def test_filters_parse_to_equality_lists_only():
@@ -99,7 +102,7 @@ def test_time_window_semantics():
     assert moment("2026-09-29 06:00", "x").value == datetime(2026, 9, 29, 6, tzinfo=VN)
     assert moment("2026-09-28T23:00:00Z", "x").value == datetime(2026, 9, 29, 6, tzinfo=VN)
     assert moment("  ", "x") is None
-    spec = server_module.DOMAINS["tinh_trang_xe"].views[4]
+    spec = server_module.DOMAINS["tinh_trang_xe"].views[0]
     assert spec.short == "vehicle_status_log"
     # Ngày trọn vẹn: mốc cuối chỉ có ngày → < 0:00 hôm sau; mốc có giờ → tính cả mốc.
     _, params, applied = server_module.time_conditions(spec, moment("2026-09-28", "a"), day)
@@ -107,24 +110,31 @@ def test_time_window_semantics():
     assert applied["to_exclusive"] == "2026-09-30T00:00:00+07:00"
     _, params, applied = server_module.time_conditions(spec, None, moment("2026-09-29 06:00", "b"))
     assert params == [datetime(2026, 9, 29, 6, tzinfo=VN)] and applied["to"] == "2026-09-29T06:00:00+07:00"
-    daily = server_module.DOMAINS["nhu_cau_khu_vuc"].views[2]
+    daily = server_module.DOMAINS["nhu_cau_khu_vuc"].views[0]
+    assert daily.short == "nhu_cau_theo_gio"
     _, params, _ = server_module.time_conditions(daily, moment("2026-09-28 23:00", "a"), day)
     assert params == [date(2026, 9, 28), date(2026, 9, 29)]
 
 
-def test_view_catalog_covers_every_api_view_of_team_schema_once():
-    sql = (FLEET_DB_DIR / "schema" / "001_schema.sql").read_text(encoding="utf-8")
-    team_views = set(re.findall(r"CREATE VIEW (api_\w+\.\w+)", sql))
+def test_view_catalog_covers_every_api_view_once_and_matches_generator_views():
+    """Danh mục view của server = view api_* của 011 = view `api_<miền>__<bảng>` của fleet_schema.sql v3 (Spec 033)."""
+    sql = (FLEET_DB_DIR / "schema" / "011_platform_access.sql").read_text(encoding="utf-8")
+    platform_views = set(re.findall(r"CREATE VIEW (api_\w+\.\w+)", sql))
+    lite = (FLEET_DB_DIR / "fleet_schema.sql").read_text(encoding="utf-8-sig")
+    generator_views = {name.replace("__", ".", 1) for name in re.findall(r"CREATE VIEW (api_\w+)", lite)}
     catalog = [spec.name for domain in server_module.DOMAINS.values() for spec in domain.views]
-    assert len(catalog) == len(set(catalog)) == 22
-    assert set(catalog) == team_views
-    # Mỗi miền chỉ có view trong schema của role miền đó (kpi/shared: api_shared).
+    assert len(catalog) == len(set(catalog)) == 15
+    assert set(catalog) == platform_views == generator_views
+    # Mỗi miền chỉ có view trong schema của role miền đó.
     schemas = {key: {spec.name.split(".")[0] for spec in domain.views} for key, domain in server_module.DOMAINS.items()}
     assert schemas == {"tinh_trang_xe": {"api_tinh_trang_xe"}, "ha_tang_sac": {"api_ha_tang_sac"},
-                       "nhu_cau_khu_vuc": {"api_nhu_cau_khu_vuc"}, "kpi": {"api_shared"}, "shared": {"api_shared"}}
+                       "nhu_cau_khu_vuc": {"api_nhu_cau_khu_vuc"}, "kpi": {"api_noti_bot"}}
     roles = {domain.role for domain in server_module.DOMAINS.values()}
-    assert roles == {"fleet_tool_a02", "fleet_tool_a03", "fleet_tool_a04", "fleet_tool_a05", "fleet_tool_shared"}
+    assert roles == {"fleet_tool_a02", "fleet_tool_a03", "fleet_tool_a04", "fleet_tool_a05"}
     assert {role for role in roles} <= set(lp.LOGINS)
+    # Mọi view có cột thời gian thì có quy tắc nhả dữ liệu; view tĩnh duy nhất là kế hoạch phân bổ.
+    static = [spec.short for domain in server_module.DOMAINS.values() for spec in domain.views if spec.time_column is None]
+    assert static == ["ke_hoach_phan_bo"]
 
 
 def test_schema_mismatches_are_listed_not_guessed():

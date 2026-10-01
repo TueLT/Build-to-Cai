@@ -227,6 +227,10 @@ function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
         {item.enabled && account?.status === 'reauth_required' && (
           <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.reconnect')}</button>
         )}
+        {/* Template đã bind tool của connector (đã bật) nhưng org chưa có tài khoản: chỉ liên kết tài khoản, giữ binding. */}
+        {item.enabled && account?.status === 'not_connected' && (
+          <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.link')}</button>
+        )}
         {writeMissing && (
           <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
         )}
