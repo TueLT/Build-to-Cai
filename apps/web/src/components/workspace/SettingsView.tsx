@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { Cpu, Plug } from 'lucide';
@@ -16,7 +16,7 @@ import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ConnectionsView } from './ConnectionsView';
-import { inputClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
+import { fieldClass, inputClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
 
 /**
  * Trang "Cài đặt": menu con bên trái, mỗi mục một route.
@@ -103,14 +103,23 @@ export function SettingsView({ devUser, canEditModel, canManageConnections }: {
 
 export function ModelSettingsPanel({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
-  const settings = useApiResource((signal) => getModelSettings({ devUser, signal }), [devUser]);
-  const history = useApiResource((signal) => listModelSettingsRevisions({ devUser, signal }), [devUser]);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const settings = useApiResource((signal) => getModelSettings({ devUser, signal }), [devUser], undefined, `settings:model:${devUser}`);
+  const history = useApiResource(
+    (signal) => listModelSettingsRevisions({ devUser, signal }), [devUser], undefined, `settings:model-history:${devUser}`
+  );
+  // Có bản đệm (quay lại trang) thì dựng form ngay, không qua một khung hình "đang tải".
+  const [draft, setDraft] = useState<Draft | null>(() => (settings.data ? draftOf(settings.data) : null));
   const [notice, setNotice] = useState<Notice | null>(null);
+  const appliedRef = useRef(settings.data ? JSON.stringify(settings.data) : null);
 
-  // Tải (lại) bản của server → form theo bản mới.
+  // Tải (lại) bản của server → form theo bản mới. Bản đọc ngầm giống hệt bản đang có (mở lại trang
+  // từ bản đệm) thì giữ nguyên form, không xóa thứ người dùng vừa gõ.
   useEffect(() => {
-    if (settings.data) setDraft(draftOf(settings.data));
+    if (!settings.data) return;
+    const serialized = JSON.stringify(settings.data);
+    if (serialized === appliedRef.current) return;
+    appliedRef.current = serialized;
+    setDraft(draftOf(settings.data));
   }, [settings.data]);
 
   if (settings.error) return <ApiErrorBanner error={settings.error} onRetry={settings.reload} />;
@@ -195,12 +204,12 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
     const message = !ok ? t('settings.countInvalid', { ceiling }) : extraInvalid;
     const errorId = `settings-${field}-error`;
     return (
-      <label className="text-sm space-y-1 block">
+      <label className={fieldClass}>
         <span className="block">{t(`settings.fields.${field}`)}</span>
         <input className={inputClass} type="number" inputMode="numeric" min={1} max={ceiling} step={1}
           placeholder={String(ceiling)} value={draft[field]} aria-invalid={Boolean(message)}
           aria-describedby={message ? errorId : undefined} onChange={(e) => set(field, e.target.value)} />
-        {message && <span id={errorId} className="block text-xs text-[var(--red,inherit)]">{message}</span>}
+        {message && <span id={errorId} className="block font-normal text-[var(--red,inherit)]">{message}</span>}
       </label>
     );
   };
@@ -231,7 +240,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
 
       <section className={sectionClass} aria-label={t('settings.sections.model')}>
         <h3 className={sectionHeadingClass}>{t('settings.sections.model')}</h3>
-        <div className="text-sm space-y-1">
+        <div className={fieldClass}>
           <span className="block">{t('settings.model')}</span>
           <Dropdown width="full" aria-label={t('settings.model')} value={draft.model_ref} onChange={(v) => set('model_ref', v)}
             options={modelOptions} />
@@ -249,7 +258,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
 
       <section className={sectionClass} aria-label={t('settings.sections.reasoning')}>
         <h3 className={sectionHeadingClass}>{t('settings.sections.reasoning')}</h3>
-        <div className="text-sm space-y-1">
+        <div className={fieldClass}>
           <span className="block">{t('settings.reasoning.label')}</span>
           <Dropdown width="full" aria-label={t('settings.reasoning.label')} value={draft.reasoning_summary}
             onChange={(v) => set('reasoning_summary', v)} options={reasoningOptions} />
@@ -291,14 +300,14 @@ function SettingsHistory({ view, history, onReuse }: {
       {history.error && <ApiErrorBanner error={history.error} onRetry={history.reload} />}
       {!history.error && !history.data && <ApiLoading label={t('settings.history.loading')} />}
       {history.data && history.data.items.length === 0 && (
-        <p className="text-sm text-[var(--muted-foreground)]">{t('settings.history.empty')}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('settings.history.empty')}</p>
       )}
       {history.data && history.data.items.length > 0 && (
         <ol className="space-y-2">
           {history.data.items.map((item) => {
             const current = item.version === view.version;
             return (
-              <li key={item.version} className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-sm">
+              <li key={item.version} className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-xs">
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="font-medium">
                     {t('settings.history.version', { version: item.version })}

@@ -48,7 +48,7 @@ export function useAgentHierarchy(devUser: string): AgentHierarchy {
     .join('|');
   const configs = useApiResource(
     (signal) => loadCoordinatorConfigs(coordinatorKey ? coordinatorKey.split('|') : [], devUser, signal),
-    [devUser, coordinatorKey]
+    [devUser, coordinatorKey], undefined, `agent-configs:${devUser}:${coordinatorKey}`
   );
 
   return useMemo(() => {

@@ -13,7 +13,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
   const stream = useStreamUpdates();
   const { agents, members } = useDirectory();
   const agentLabel = (id: string) => agents.find(agent => agent.agent_id === id)?.name ?? id;
-  const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined);
+  const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `routines:${devUser}`);
   const [editing, setEditing] = useState<RoutineView | null | undefined>(undefined);
   const [draft, setDraft] = useState<CreateRoutineCommand>(() => emptyDraft(defaultTargetAgent(agents, members)));
   const [busy, setBusy] = useState(false);

@@ -131,7 +131,9 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const [tab, setTab] = useState<'profile' | 'work' | 'routines'>('profile');
-  const member = useApiResource((signal) => getMember(memberId, { devUser, signal }), [memberId, devUser]);
+  const member = useApiResource(
+    (signal) => getMember(memberId, { devUser, signal }), [memberId, devUser], undefined, `member:${devUser}:${memberId}`
+  );
   const view = member.data?.member_id === memberId ? member.data : null;
   const memberTasks = allTasks.filter((task) => task.assignee_ref === memberId);
   const display = refDisplay(memberId);

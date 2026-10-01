@@ -44,7 +44,7 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
   // Lọc kind/role do API làm (GET /members?kind=&role=).
   const page = useApiResource(
     (signal) => listMembers({ devUser, signal, kind: kind === 'all' ? undefined : kind, role: role === 'all' ? undefined : role }),
-    [devUser, kind, role]
+    [devUser, kind, role], undefined, `members:${devUser}:${kind}:${role}`
   );
   const roles = useMemo(() => [...new Set([...all.values()].flatMap((member) => member.role_ids))].sort(), [all]);
   const kindOptions: DropdownOption<KindFilter>[] = [
@@ -133,7 +133,7 @@ function ChartTab({ selectedMemberId, onSelectMember }: Omit<MembersViewProps, '
 
 function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUser' | 'onSelectMember'>) {
   const { t } = useTranslation();
-  const template = useApiResource((signal) => getCurrentTemplate({ devUser, signal }), [devUser]);
+  const template = useApiResource((signal) => getCurrentTemplate({ devUser, signal }), [devUser], undefined, `template:${devUser}`);
   if (template.loading) return <ApiLoading label={t('members.template.loading')} />;
   if (template.error) return <ApiErrorBanner error={template.error} onRetry={template.reload} />;
   const view: TemplateSummaryView | null = template.data;

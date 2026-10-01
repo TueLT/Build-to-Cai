@@ -46,7 +46,9 @@ export function RegistryAgentProfile({
   const [tab, setTab] = useState<'profile' | 'work' | 'routines'>('profile');
   const directory = useDirectory();
   const hierarchy = useAgentHierarchy(devUser);
-  const config = useApiResource((signal) => getAgentConfiguration(agentId, { devUser, signal }), [agentId, devUser]);
+  const config = useApiResource(
+    (signal) => getAgentConfiguration(agentId, { devUser, signal }), [agentId, devUser], undefined, `agent-config:${devUser}:${agentId}`
+  );
   const configDenied = config.error instanceof ApiError && ['forbidden', 'not_found'].includes(config.error.kind);
 
   const summary = hierarchy.agents.find((agent) => agent.agent_id === agentId);

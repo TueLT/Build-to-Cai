@@ -15,7 +15,7 @@ import { useRefDisplay } from './identityDisplay';
 export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUser: string }) {
   const stream = useStreamUpdates();
   const refDisplay = useRefDisplay();
-  const detail = useApiResource(signal => getTaskDetail(taskId, { devUser, signal }), [taskId, devUser, stream.revision]);
+  const detail = useApiResource(signal => getTaskDetail(taskId, { devUser, signal }), [taskId, devUser, stream.revision], undefined, `task-detail:${devUser}:${taskId}`);
   const data = detail.loading || detail.error ? null : detail.data;
   const payload = data?.canonical_payload;
 

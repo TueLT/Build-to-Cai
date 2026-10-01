@@ -33,7 +33,7 @@ function formatTime(value: string): string {
 
 export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
   const { t } = useTranslation();
-  const status = useApiResource((signal) => getTelegramLinkStatus({ devUser, signal }), [devUser]);
+  const status = useApiResource((signal) => getTelegramLinkStatus({ devUser, signal }), [devUser], undefined, `telegram:${devUser}`);
   const [code, setCode] = useState<LinkCodeView | null>(null);
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -90,7 +90,7 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
   return (
     <div className="max-w-4xl space-y-4">
       <header className="space-y-1">
-        <p className="text-sm text-[var(--muted-foreground)]">{t('telegram.intro')}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('telegram.intro')}</p>
         <p className="text-xs text-[var(--muted-foreground)]">{t('telegram.privateNote')}</p>
       </header>
       {notice && (
@@ -102,9 +102,9 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
       <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={t('telegram.statusTitle')}>
         <h3 className="text-sm font-semibold">{t('telegram.statusTitle')}</h3>
         {items.length === 0 ? (
-          <p className="text-sm text-[var(--muted-foreground)]">{t('telegram.notLinked')}</p>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('telegram.notLinked')}</p>
         ) : (
-          <ul className="space-y-1 text-sm" data-testid="telegram-links">
+          <ul className="space-y-1 text-xs" data-testid="telegram-links">
             {items.map((item) => (
               <li key={item.external_id}>
                 {t('telegram.linkedItem', { name: item.display_name || '—', id: item.external_id, at: formatTime(item.linked_at) })}
@@ -124,7 +124,7 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
         <p className="text-xs text-[var(--muted-foreground)]">{t('telegram.codeIntro')}</p>
         {code && secondsLeft > 0 ? (
           <div className="space-y-1" data-testid="telegram-code">
-            <p className="text-sm">{t('telegram.codeCreated')}</p>
+            <p className="text-xs">{t('telegram.codeCreated')}</p>
             <p className="mono text-lg font-semibold tracking-widest" aria-live="polite">{code.code}</p>
             <p className="text-xs text-[var(--muted-foreground)]">
               {t('telegram.codeExpiry', { at: formatTime(code.expires_at), seconds: secondsLeft })}
@@ -139,7 +139,7 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
 
       <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1" aria-label={t('telegram.howToTitle')}>
         <h3 className="text-sm font-semibold">{t('telegram.howToTitle')}</h3>
-        <ol className="list-decimal list-inside text-sm space-y-1">
+        <ol className="list-decimal list-inside text-xs space-y-1">
           <li>{t('telegram.step1')}</li>
           <li>{t('telegram.step2')}</li>
           <li>{t('telegram.step3')}</li>

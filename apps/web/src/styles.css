@@ -269,33 +269,54 @@ a:focus-visible,
   }
 }
 
+/* Inspector mở theo hai pha để không tính lại layout ở mọi khung hình:
+   1. `.open`: panel (neo tuyệt đối vào mép phải của wrap) trượt vào bằng transform, nổi đè lên nội dung;
+      wrap vẫn rộng 0 nên <main> không co lại trong lúc trượt.
+   2. `.docked` (App.tsx bật sau INSPECTOR_SLIDE_MS): wrap nhận độ rộng một lần, <main> co lại đúng một lần;
+      panel không di chuyển vì vẫn neo ở mép phải.
+   Đóng thì bỏ `.docked` trước (<main> giãn lại một lần) rồi panel trượt ra, đè lên nội dung. */
 .inspector-wrap {
-  position: relative;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
   flex: none;
   width: 0;
-  overflow-x: hidden;
-  transition: width var(--transition-panel);
+  height: calc(100vh - var(--topbar-height));
+  overflow: hidden;
+  /* Trên nội dung <main> (thanh sticky z-10) nhưng dưới .topbar (z-20) để popover thông báo không bị che. */
+  z-index: 15;
 }
 
+/* Đang trượt: cho panel tràn sang trái đè lên <main>. */
 .inspector-wrap.open {
+  overflow: visible;
+}
+
+.inspector-wrap.docked {
   width: var(--inspector-width);
 }
 
 .inspector {
+  position: absolute;
+  top: 0;
+  right: 0;
   width: var(--inspector-width);
   border-left: 1px solid var(--border);
   padding: var(--s5);
-  position: sticky;
-  top: var(--topbar-height);
   height: calc(100vh - var(--topbar-height));
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
-  transition: transform var(--transition-panel);
+  transition: transform var(--transition-panel), box-shadow var(--transition-panel);
 }
 
 .inspector-wrap.open .inspector {
   transform: translateX(0);
+}
+
+/* Bóng chỉ khi panel đang nổi đè lên nội dung (lúc trượt), để mép panel tách khỏi nội dung bên dưới. */
+.inspector-wrap.open:not(.docked) .inspector {
+  box-shadow: var(--shadow);
 }
 
 /* Tay kéo đổi độ rộng sidebar trái / Inspector phải (min = độ rộng mặc định, max ~1/3 màn hình —
@@ -339,8 +360,13 @@ a:focus-visible,
    SAU rule gốc của .inspector phía trên để thắng cascade (cùng specificity .inspector, rule đứng
    sau ghi đè position/width/height — animation trượt transform vẫn giữ nguyên từ rule gốc). */
 @media (max-width: 767px) {
-  .inspector-wrap.open {
+  /* Bỏ sticky/z-index của wrap: sticky luôn tạo stacking context, sẽ nhốt .inspector (fixed, z-45) dưới backdrop (z-40). */
+  .inspector-wrap,
+  .inspector-wrap.docked {
+    position: static;
     width: 0;
+    height: auto;
+    z-index: auto;
   }
   .panel-resize-handle {
     display: none;

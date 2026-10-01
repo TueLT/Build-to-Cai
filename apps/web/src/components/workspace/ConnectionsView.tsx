@@ -85,7 +85,7 @@ export function useConnectionsAccess(devUser: string): boolean {
 
 export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }: ConnectionsViewProps) {
   const { t } = useTranslation();
-  const listing = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser]);
+  const listing = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser], undefined, `connectors:${devUser}`);
   const [connecting, setConnecting] = useState<ConnectorView | null>(null);
   const [linking, setLinking] = useState<ConnectorView | null>(null);
   const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);

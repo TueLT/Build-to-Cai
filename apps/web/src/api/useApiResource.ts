@@ -1,6 +1,12 @@
 /**
  * Hook nhỏ cho một lần đọc API: giữ đủ ba trạng thái (đang tải / có dữ liệu / lỗi) để UI
  * không bao giờ đứng im ở "đang xử lý" mà không nói lý do.
+ *
+ * Có `cacheKey` (định danh của dữ liệu, gồm devUser và các bộ lọc — KHÔNG gồm revision) thì chạy theo
+ * stale-while-revalidate: dữ liệu đã đọc cho key đó hiện ngay (kể cả sau khi view unmount rồi mount lại
+ * khi đổi trang), request chạy ngầm, và `loading` chỉ bật khi chưa có gì để hiện. Nhờ vậy đổi tab/trang
+ * hay SSE bump revision không thay nội dung bằng "đang tải" rồi hiện lại (giật layout).
+ * Không có `cacheKey`: giữ hành vi cũ, `loading` bật mỗi lần đọc.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,19 +15,39 @@ import { ApiError } from './client';
 export interface ApiResource<T> {
   data: T | null;
   error: ApiError | null;
+  /** Chưa có dữ liệu để hiện và đang đọc (có `cacheKey`), hoặc đang đọc (không có `cacheKey`). */
   loading: boolean;
   /** Tải lại; dùng sau khi mutation đổi dữ liệu hoặc khi người dùng bấm "Thử lại". */
   reload: () => void;
 }
 
+// Bộ nhớ đệm trong phiên trình duyệt; xóa khi đăng xuất (clearApiResourceCache).
+const cache = new Map<string, unknown>();
+
+export function clearApiResourceCache(): void {
+  cache.clear();
+}
+
+interface Snapshot<T> {
+  key: string | undefined;
+  data: T | null;
+  error: ApiError | null;
+}
+
+const cachedSnapshot = <T,>(key: string | undefined): Snapshot<T> => ({
+  key,
+  data: key !== undefined && cache.has(key) ? (cache.get(key) as T) : null,
+  error: null,
+});
+
 export function useApiResource<T>(
   loader: (signal: AbortSignal) => Promise<T>,
   deps: readonly unknown[],
-  refreshIntervalMs?: number
+  refreshIntervalMs?: number,
+  cacheKey?: string
 ): ApiResource<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<Snapshot<T>>(() => cachedSnapshot<T>(cacheKey));
+  const [fetching, setFetching] = useState(true);
   const [attempt, setAttempt] = useState(0);
 
   const loaderRef = useRef(loader);
@@ -31,22 +57,25 @@ export function useApiResource<T>(
     const controller = new AbortController();
     let active = true;
     let timer = 0;
-    setLoading(true);
-    setError(null);
+    setFetching(true);
+    setSnapshot((current) => (current.key === cacheKey ? { ...current, error: null } : cachedSnapshot<T>(cacheKey)));
 
     const load = () => loaderRef
       .current(controller.signal)
       .then((result) => {
         if (!active) return;
-        setData(result);
-        setError(null);
-        setLoading(false);
+        if (cacheKey !== undefined) cache.set(cacheKey, result);
+        setSnapshot({ key: cacheKey, data: result, error: null });
+        setFetching(false);
       })
       .catch((cause: unknown) => {
         if (!active || controller.signal.aborted) return;
-        setData(null);
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
-        setLoading(false);
+        // Lỗi (vd. 403 sau khi đổi quyền) thì bỏ bản đệm, không hiện lại dữ liệu cũ ở lần mount sau.
+        if (cacheKey !== undefined) cache.delete(cacheKey);
+        setSnapshot({
+          key: cacheKey, data: null, error: cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }),
+        });
+        setFetching(false);
       })
       .finally(() => {
         // Chờ request hoàn tất rồi mới lên lịch; không chồng request khi API chậm.
@@ -59,8 +88,14 @@ export function useApiResource<T>(
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [...deps, attempt, refreshIntervalMs]);
+  }, [...deps, cacheKey, attempt, refreshIntervalMs]);
 
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
-  return { data, error, loading, reload };
+  // Key vừa đổi (effect chưa chạy): dùng bản đệm của key mới, chưa có thì coi như đang đọc —
+  // không để lọt một khung hình "rỗng" hay dữ liệu của key cũ.
+  const keyChanged = snapshot.key !== cacheKey;
+  const current = keyChanged ? cachedSnapshot<T>(cacheKey) : snapshot;
+  const inFlight = fetching || keyChanged;
+  const loading = cacheKey === undefined ? inFlight : inFlight && current.data === null && current.error === null;
+  return { data: current.data, error: current.error, loading, reload };
 }
