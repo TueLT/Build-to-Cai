@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RunActivityItem, RunActivityView, RunView } from '../../api/client';
+import type { AgentThreadSummary, RunActivityItem, RunActivityView, RunView } from '../../api/client';
 import {
   WorkspaceStreamContext, type ActivityListener, type ReasoningDelta, type ReasoningDeltaListener, type WorkspaceStream,
 } from '../../api/useWorkspaceStream';
@@ -88,6 +88,30 @@ const RUNS = { [ROOT]: run({ run_id: ROOT, status: 'waiting_children', child_ref
 describe('RunTimeline', () => {
   afterEach(async () => { vi.useRealTimers(); await changeLanguage('vi'); });
 
+  it('Spec 040 (hội thoại chính): chỉ bước của agent gốc; giao việc là một dòng có "Xem trao đổi →", bước của agent con không hiện', async () => {
+    stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
+    const onOpenThread = vi.fn();
+    const thread = { thread_id: 'asg_1', conversation_id: 'conv-1', child_run_id: CHILD } as AgentThreadSummary;
+    render(
+      <WorkspaceStreamContext.Provider value={fakeStream().value}>
+        <WithDirectory value={directory}>
+          <RunTimeline rootRun={RUNS[ROOT]} runs={RUNS} devUser={USER} ownStepsOnly threads={[thread]} onOpenThread={onOpenThread} />
+        </WithDirectory>
+      </WorkspaceStreamContext.Provider>,
+    );
+    const summary = await screen.findByTestId('timeline-summary');
+    // Agent gốc đang chờ agent con (không phải "Phân tích mẫu · đang suy nghĩ…"); budget vẫn là của cả cây.
+    expect(summary).toHaveTextContent(/^Điều phối mẫu · đang giao việc cho Phân tích mẫu · [\d:]+ · 6\/48 bước$/);
+    fireEvent.click(summary);
+    const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
+    expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
+    expect(within(tree).getByText('Giao việc cho Phân tích mẫu')).toBeInTheDocument();
+    expect(within(tree).queryByRole('list', { name: 'Phân tích mẫu' })).toBeNull();
+    expect(within(tree).queryByTestId('timeline-tool')).toBeNull();
+    fireEvent.click(within(tree).getByTestId('timeline-thread-link'));
+    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg_1');
+  });
+
   it('thu gọn một dòng: agent, việc đang làm, thời gian, budget cây; bấm mở cây đầy đủ', async () => {
     const stub = stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);
@@ -171,6 +195,41 @@ describe('RunTimeline', () => {
     expect(screen.getByTestId('timeline-summary')).toHaveTextContent('Ẩn các bước');
     expect(screen.getAllByTestId('timeline-step')).toHaveLength(3);
     expect(screen.getByTestId('timeline-tool')).toBeInTheDocument();
+  });
+
+  it('dòng thu gọn có token của cả cây cạnh số bước (Spec 036)', async () => {
+    const view = runningView();
+    view.items = view.items.map((entry) => entry.kind === 'model_step'
+      ? { ...entry, tree_tokens_used: 123_400, tree_token_budget: 1_200_000 } : entry);
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
+    renderTimeline(RUNS[ROOT], RUNS);
+    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent(/ · 6\/48 bước · 123k\/1\.2M token$/);
+  });
+
+  it('kết quả một phần: nhãn lý do dưới dòng thu gọn và cạnh việc giao cho run con dừng sớm (Spec 036)', async () => {
+    const view = runningView();
+    view.items = view.items.map((entry) => entry.status === 'running'
+      ? { ...entry, status: 'ok', outcome_kind: 'final', finished_at: at(62), duration_ms: 3000 } : entry);
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
+    const done = {
+      [ROOT]: run({ run_id: ROOT, status: 'succeeded', child_refs: [CHILD],
+        partial: { reason: 'budget_exhausted', budget: 'tree_tokens', finished_by: 'model' } }),
+      [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'succeeded',
+        partial: { reason: 'budget_exhausted', budget: 'tree_steps', finished_by: 'platform' } }),
+    };
+    renderTimeline(done[ROOT], done);
+    expect(await screen.findByTestId('timeline-partial'))
+      .toHaveTextContent('Dừng sớm do hết ngân sách token — kết quả một phần');
+    fireEvent.click(screen.getByTestId('timeline-summary'));
+    expect(screen.getByTestId('timeline-child-partial'))
+      .toHaveTextContent('Dừng sớm do hết ngân sách bước — kết quả một phần (platform tổng hợp)');
+  });
+
+  it('kết quả đầy đủ hoặc run chưa xong: không có nhãn một phần', async () => {
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(runningView()) : undefined);
+    renderTimeline(RUNS[ROOT], RUNS);
+    await screen.findByTestId('timeline-summary');
+    expect(screen.queryByTestId('timeline-partial')).not.toBeInTheDocument();
   });
 
   it('tool có quality_flag xấu hiện ⚠ và cờ; lỗi hiện ✗; sandbox bấm mở code', async () => {

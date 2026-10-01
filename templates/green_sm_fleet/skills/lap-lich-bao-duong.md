@@ -11,20 +11,23 @@ required_tools: [code_sandbox]
 1. Xác định scope (toàn đội hoặc khu vực) và window (từ ngày hiện tại của dữ liệu — `sim_now` — đến hết giai đoạn,
    tối đa 14 ngày). Thiếu thì hỏi lại requester.
 2. Giao việc song song trước khi lập phương án (mỗi agent tính trong sandbox trên dữ liệu miền mình, trả bảng gọn +
-   công thức + `sim_now`/`data_as_of`):
-   - gsm-tinh-trang-xe: xe đến hạn trong window (hạng mục theo `lich_bao_duong`: km theo odo mới nhất + km/ngày trung
-     bình 14 ngày; ngày theo lệnh gần nhất hoặc `ngay_khai_thac`; đăng kiểm theo `ho_so_phap_ly`), xe đang nằm xưởng,
-     suất xưởng theo ngày (`nang_luc_xuong`: ngày làm việc, `cong_suat_xe_ngay` trừ xe đang chiếm khoang), số ngày tối đa
-     dời được mà không quá hạn.
-   - gsm-nhu-cau-khu-vuc: xe cần theo điểm × ngày × ca sau hệ số (loại ngày/sự kiện), tối thiểu theo kế hoạch.
-   - gsm-ha-tang-sac: năng lực trạm theo giờ và cổng lỗi trong window.
+   công thức + `sim_now`/`data_as_of`). Objective ghi mã phạm vi đã xác nhận (khu vực kèm danh sách điểm/trạm) để agent
+   không phải tra lại danh mục:
+   - gsm-tinh-trang-xe: xe đến hạn trong window (bảng tính sẵn `maintenance_due`: hạn, muộn nhất phải vào xưởng, số giờ
+     nằm xưởng, xưởng, dời được hay không; bổ sung từ Sheet lịch bảo dưỡng/hồ sơ pháp lý trên Drive khi cần), xe đang
+     nằm xưởng (`lenh_sua_chua`), suất xưởng theo ngày (Sheet năng lực xưởng: ngày làm việc, `cong_suat_xe_ngay` trừ xe
+     đang chiếm khoang), số ngày tối đa dời được mà không quá hạn.
+   - gsm-nhu-cau-khu-vuc: xe cần theo điểm × ngày × ca (`so_xe_can` của các ngày dự báo), tối thiểu theo kế hoạch.
+   - gsm-ha-tang-sac: năng lực sạc kế hoạch theo giờ (`planning_capacity`) và cổng lỗi trong window.
 3. Lập 2–3 phương án (plan_id, version = 1): danh sách {vehicle_id, hành động (bao_duong | dang_kiem), ngày, xưởng}.
    Dùng `code_sandbox` của bạn để so sánh phương án trên bảng số các agent đã trả (được đọc file con đã export để kiểm
    lại khi cần):
    - thiếu xe theo điểm × ca = max(0, xe cần − (xe có − xe rút đi trong ca đó));
    - quá tải xưởng = số xe xếp vào ngày × xưởng vượt suất;
    - vi phạm ràng buộc cứng: xe quá hạn bảo dưỡng hoặc hết hạn đăng kiểm trong window mà không được xếp.
-   Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ corpus tham số mô phỏng; nêu là giả định.
+   Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ thư mục kế hoạch - phương án trên Drive: quy trình
+   (corpus gsm-ke-hoach) và Sheet tham số / tiêu chí đánh giá nằm cạnh (tìm theo tên bằng drive_search, đọc bằng
+   sheets_outline rồi sheets_read_rendered); nêu là giả định.
 4. Vòng điều chỉnh: có thiếu xe dưới tối thiểu, quá tải xưởng hoặc nghẽn sạc → giao lại agent liên quan hỏi ràng buộc
    nào nới được, lập version mới và so sánh lại. Dừng khi có phương án không vi phạm ràng buộc cứng hoặc hết số vòng tối
    đa; hết vòng mà chưa khả thi → trình các phương án tốt nhất hiện có kèm vi phạm.

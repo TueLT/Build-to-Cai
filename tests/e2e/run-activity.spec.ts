@@ -33,17 +33,25 @@ test('dòng hoạt động hiện từng bước khi đang chạy, mở được
   const answer = page.getByRole('article', { name: 'Tin nhắn từ Điều phối rà soát kho' }).filter({ hasText: ANSWER });
   await expect(answer).toBeVisible({ timeout: 60_000 });
   const done = page.getByRole('region', { name: 'Tiến trình của Điều phối rà soát kho' });
-  await expect(done.getByTestId('timeline-summary')).toContainText('Xem các bước · 4 bước suy nghĩ');
+  // Spec 040: hội thoại chính chỉ đếm bước của agent gốc; bước của agent con nằm trong trao đổi.
+  await expect(done.getByTestId('timeline-summary')).toContainText(/Xem các bước · \d+ bước suy nghĩ/);
 
   await page.reload();
   const rebuilt = page.getByRole('region', { name: 'Tiến trình của Điều phối rà soát kho' });
   await rebuilt.getByTestId('timeline-summary').click();
   await expect(rebuilt.getByText('Giao việc cho Phân tích số liệu kho')).toBeVisible();
-  const tool = rebuilt.getByTestId('timeline-tool');
-  await expect(tool).toContainText('read_metrics');
-  await expect(tool).toContainText('"metric_id":"don-xuat-tre"');
-  await expect(tool.getByRole('img', { name: 'Xong' })).toBeVisible();
+  await expect(rebuilt.getByTestId('timeline-tool')).toHaveCount(0);
   const first = rebuilt.getByRole('button', { name: /^Đã suy nghĩ/ }).first();
   await first.click();
   await expect(rebuilt.getByTestId('reasoning-summary').first()).toHaveText(THOUGHT);
+
+  // Tool của agent con: mở trao đổi giữa agent → "Xem các bước của …".
+  await rebuilt.getByTestId('timeline-thread-link').click();
+  await page.getByRole('button', { name: 'Xem các bước của Phân tích số liệu kho' }).click();
+  const child = page.getByRole('region', { name: 'Tiến trình của Phân tích số liệu kho' });
+  await child.getByTestId('timeline-summary').click();
+  const tool = child.getByTestId('timeline-tool');
+  await expect(tool).toContainText('read_metrics');
+  await expect(tool).toContainText('"metric_id":"don-xuat-tre"');
+  await expect(tool.getByRole('img', { name: 'Xong' })).toBeVisible();
 });

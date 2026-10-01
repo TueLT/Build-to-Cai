@@ -53,6 +53,33 @@ def tree_settled(conn: Connection, tree: list[dict[str, Any]]) -> bool:
     return True
 
 
+def interrupted_step(conn: Connection, root_run_id: str) -> tuple[str, str, str | None] | None:
+    """Phần dở kế tiếp của cây cần resume sau lượt bị gián đoạn (C-1); None khi cây đã ổn định.
+
+    - `("run", run_id, None)`: run `queued`/`running` sâu nhất (con trước cha, để kết quả con đánh thức cha như
+      đường thường);
+    - `("child", parent_run_id, assignment_id)`: assignment agent đã `dispatched` mà run con chưa được tạo;
+    - `("dispatch", parent_run_id, None)`: assignment `pending_dispatch` dưới run cha đang `waiting_children`.
+    """
+    tree = run_tree(conn, root_run_id)
+    running = [run for run in tree if run["status"] in IN_FLIGHT_RUN_STATUSES]
+    if running:
+        return "run", running[-1]["run_id"], None
+    status_of = {run["run_id"]: run["status"] for run in tree}
+    pending = conn.execute(select(
+        assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.status, assignments.c.assignee_kind,
+        assignments.c.child_run_id,
+    ).where(assignments.c.parent_run_id.in_(list(status_of)), assignments.c.result.is_(None))
+        .order_by(assignments.c.created_seq)).all()
+    for item in pending:
+        if item.status == "dispatched" and item.assignee_kind == "agent" and item.child_run_id not in status_of:
+            return "child", item.parent_run_id, item.assignment_id
+    for item in pending:
+        if item.status == "pending_dispatch" and status_of.get(item.parent_run_id) == "waiting_children":
+            return "dispatch", item.parent_run_id, None
+    return None
+
+
 def close_run_tree(conn: Connection, root_run_id: str, *, status: str, code: str, message: str) -> list[str]:
     """Đóng mọi run chưa kết thúc trong cây (con trước, cha sau) với `status` (`failed`/`cancelled`) và lý do,
     trong transaction của caller; trả run_id đã đóng.
@@ -71,4 +98,8 @@ def close_run_tree(conn: Connection, root_run_id: str, *, status: str, code: str
                                    failure={"code": code, "message": message})
         if row is not None:
             closed.append(row.run_id)
+    # Run đã đóng không resume nữa: effect tool còn `executing` của cây → `unconfirmed`, không gọi lại (C-1).
+    from persistence.effect import mark_interrupted_effects
+
+    mark_interrupted_effects(conn, [run["run_id"] for run in run_tree(conn, root_run_id)])
     return closed

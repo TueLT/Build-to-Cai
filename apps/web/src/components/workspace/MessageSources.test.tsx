@@ -18,6 +18,7 @@ describe('MessageSources', () => {
         rows: [], passage_locator: 'tool_result' })
       : undefined);
     render(<MessageSources sources={[MCP_SOURCE]} devUser={MANAGER} />);
+    fireEvent.click(screen.getByRole('button', { name: '1 nguồn' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: ticket_lookup' }));
     const region = await screen.findByRole('region', { name: `Nội dung nguồn ${MCP_SOURCE.source_id}` });
     expect(region).toHaveTextContent('dữ liệu không tin cậy');
@@ -38,6 +39,7 @@ describe('MessageSources', () => {
         body: 'Code: df.groupby(category).mean() / Output: mang 12.5', rows: [], passage_locator: 'sandbox_execution' })
       : undefined);
     render(<MessageSources sources={[SANDBOX]} devUser={MANAGER} />);
+    fireEvent.click(screen.getByRole('button', { name: '1 nguồn' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: code_sandbox' }));
     const region = await screen.findByRole('region', { name: 'Nội dung nguồn sandbox:ci_mean' });
     expect(region).toHaveTextContent('phân tích thăm dò');
@@ -46,7 +48,30 @@ describe('MessageSources', () => {
 
   it('nguồn MCP sai hình dạng không mở viewer', () => {
     render(<MessageSources sources={[{ ...MCP_SOURCE, source_id: 'mcp:ticket_lookup:khong-hop-le' }]} devUser={MANAGER} />);
-    expect(screen.queryByRole('button')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '1 nguồn' }));
+    expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.getByText(/Nguồn: mcp:ticket_lookup:khong-hop-le/)).toBeInTheDocument();
+  });
+
+  it('Spec 040: một chip "N nguồn" (đếm nguồn khác nhau), bấm mới mở danh sách; nguồn corpus cũng nằm trong chip', () => {
+    const CORPUS = { ...MCP_SOURCE, source_id: 'kho-quy-dinh', provider: 'google' as const, locator: 'google-drive://kho-quy-dinh',
+      connection_ref: 'workspace_drive', citation_ref: 'kho-quy-dinh', access_ref: 'kho-quy-dinh', synthetic: true };
+    render(<MessageSources sources={[MCP_SOURCE, CORPUS, MCP_SOURCE]} devUser={MANAGER} />);
+    const chip = screen.getByRole('button', { name: '2 nguồn' });
+    expect(chip).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/Nguồn: kho-quy-dinh/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Xem kết quả tool/ })).toBeNull();
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByRole('button', { name: 'Xem kết quả tool: ticket_lookup' })).toHaveLength(1);
+    expect(screen.getByText('Nguồn: kho-quy-dinh · Mô phỏng')).toBeInTheDocument();
+  });
+
+  it('Spec 040: hiddenIds bỏ nguồn của agent con; hết nguồn thì không vẽ gì; collapsed=false hiện thẳng danh sách', () => {
+    const { rerender } = render(<MessageSources sources={[MCP_SOURCE]} devUser={MANAGER} hiddenIds={[MCP_SOURCE.source_id]} />);
+    expect(screen.queryByRole('group', { name: 'Nguồn của tin nhắn' })).toBeNull();
+    rerender(<MessageSources sources={[MCP_SOURCE]} devUser={MANAGER} collapsed={false} />);
+    expect(screen.queryByTestId('sources-chip')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Xem kết quả tool: ticket_lookup' })).toBeInTheDocument();
   });
 });

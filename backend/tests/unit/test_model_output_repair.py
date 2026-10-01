@@ -57,19 +57,38 @@ def test_invalid_output_gets_one_repair_with_validation_error(caplog):
     assert any("tool_request: Value error, read_metrics cần đúng metric_query" in r.getMessage() for r in caplog.records)
 
 
-def test_still_invalid_after_repair_fails_with_readable_message():
-    values = _run(Scripted(INVALID, {"outcome_kind": "human_request", "wait_reason": "input", "question": " "}))
-    assert values["status"] == "failed" and values["model_steps"] == 2
-    failure = values["failure"]
-    assert failure["code"] == "model_output_invalid"
-    # Phần hữu ích (nhánh + lý do) nằm đầu message, không bị cắt sau danh sách nhánh union.
-    assert failure["message"].startswith("1 lỗi validate outcome: human_request: ")
-    assert "wait_reason=input cần câu hỏi" in failure["message"]
-    assert "tagged-union" not in failure["message"]
+STILL_INVALID = {"outcome_kind": "human_request", "wait_reason": "input", "question": " "}
+
+
+def test_still_invalid_after_repair_gets_final_no_tool_step(caplog):
+    # Spec 036: vẫn sai sau lần sửa → lượt cuối không tool; agent trả phần đã có, run không failed.
+    model = Scripted(INVALID, STILL_INVALID, FinalOutcome(summary="FIXTURE phần đã có"))
+    with caplog.at_level(logging.WARNING, logger="cai.worker"):
+        values = _run(model)
+    assert [context.phase for context in model.contexts] == ["act", "act", "finalize"]
+    assert values["status"] == "succeeded" and values["model_steps"] == 3
+    assert values["result"]["summary"] == "FIXTURE phần đã có"
+    assert values["result"]["partial"] == {"reason": "model_output_invalid", "budget": None, "finished_by": "model"}
+    # Lỗi validate vẫn đọc được trong worker log: phần hữu ích (nhánh + lý do) nằm đầu message.
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("1 lỗi validate outcome: human_request: " in item and "wait_reason=input cần câu hỏi" in item
+               and "tagged-union" not in item for item in messages)
+
+
+def test_final_step_also_invalid_ends_with_platform_partial_result():
+    model = Scripted(INVALID, STILL_INVALID, STILL_INVALID)
+    values = _run(model)
+    assert values["status"] == "succeeded" and values.get("failure") is None
+    assert values["result"]["partial"] == {"reason": "model_output_invalid", "budget": None,
+                                           "finished_by": "platform"}
+    assert "output model không hợp lệ" in values["result"]["summary"]
 
 
 def test_repair_is_skipped_when_step_budget_is_used_up():
+    # Một lượt duy nhất là lượt cuối (finalize); output sai → platform tự lập kết quả một phần, không sửa thêm.
     model = Scripted(INVALID, FinalOutcome(summary="không được gọi"))
     values = _run(model, max_steps=1)
-    assert len(model.contexts) == 1
-    assert values["status"] == "failed" and values["failure"]["code"] == "model_output_invalid"
+    assert len(model.contexts) == 1 and model.contexts[0].phase == "finalize"
+    assert values["status"] == "succeeded"
+    assert values["result"]["partial"] == {"reason": "budget_exhausted", "budget": "run_steps",
+                                           "finished_by": "platform"}

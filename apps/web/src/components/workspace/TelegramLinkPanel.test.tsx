@@ -10,7 +10,7 @@ const NOW = Date.now();
 const inMinutes = (minutes: number): string => new Date(NOW + minutes * 60_000).toISOString();
 const USER = 'user-sample-manager';
 
-const LINKED = { items: [{ channel: 'telegram', external_id: '700001', display_name: 'Trưởng (mẫu)', linked_at: inMinutes(-1) }] };
+const LINKED = { items: [{ channel: 'telegram', external_id: '700001', display_name: 'Trưởng', linked_at: inMinutes(-1) }] };
 const EMPTY = { items: [] };
 const CODE = { code: 'KQ2M-7XPD', expires_at: inMinutes(10) };
 

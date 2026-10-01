@@ -1,7 +1,9 @@
 """Port inject vào graph; adapter thật (OpenAI, source registry, Task Services) nằm ngoài harness."""
 
+from contextlib import AbstractContextManager
 from typing import Protocol
 
+from harness.runtime.budget import TreeLimits, TreeUsage
 from harness.runtime.types import (
     EffectReceipt,
     EffectRequest,
@@ -99,13 +101,25 @@ class FileReadPort(Protocol):
 
 
 class TreeBudgetPort(Protocol):
-    """Budget lượt model cho cả cây run (Spec 015 §2, Q15.13, `CAI_RUN_TREE_MAX_MODEL_STEPS`).
+    """Ngân sách của cả cây run và sổ usage theo run (Spec 015 §2, Spec 036). Adapter bền (PostgreSQL) vì một cây
+    chạy qua nhiều lượt worker; tính theo run gốc của cây chứa `run_id`.
 
-    `consume(run_id)` ghi thêm một lượt model cho cây chứa run (tính theo run gốc) và trả False khi
-    cây đã dùng hết `limit`; khi đó lượt model không được gọi. Adapter bền (PostgreSQL) vì một cây
-    chạy qua nhiều lượt worker.
+    - `consume`: ghi thêm một lượt model nếu cây đã dùng < `limit` lượt (run gốc: trần cây; run con: trần trừ phần
+      dự trữ) trong một thao tác nguyên tử, trả usage của cây sau lượt đó; None = cây từ chối (không gọi model).
+    - `record_tokens`: cộng token vào + ra của một lượt model vào run và cây; `cached_input_tokens` (Spec 041) là phần
+      token vào đọc từ prompt cache, lưu riêng và tính ngân sách với trọng số `limits.cached_input_weight`.
+    - `segment`: một khoảng worker chạy graph của run; thời gian chạy của cây là hợp các khoảng này (không tính lúc
+      chờ người hay nằm trong hàng chờ).
+    - `usage`: usage hiện tại của cây (đọc).
     """
 
-    limit: int
+    limits: TreeLimits
 
-    def consume(self, run_id: str) -> bool: ...
+    def consume(self, run_id: str, *, agent_id: str, limit: int) -> TreeUsage | None: ...
+
+    def usage(self, run_id: str) -> TreeUsage: ...
+
+    def record_tokens(self, run_id: str, *, agent_id: str, input_tokens: int, output_tokens: int,
+                      cached_input_tokens: int = 0) -> None: ...
+
+    def segment(self, run_id: str, *, agent_id: str) -> AbstractContextManager[None]: ...

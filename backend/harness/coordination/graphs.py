@@ -18,6 +18,7 @@ thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải 
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from functools import partial
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict
@@ -31,7 +32,14 @@ from harness.runtime.activity import (
 )
 from harness.runtime.answer_stream import AnswerSink, AnswerStreamPort, answer_sink
 from harness.runtime.attachments import dedupe_results
+from harness.runtime.budget import (
+    RunLimits, RunUsage, TreeUsage, budget_line, budget_partial, plan_run, plan_tree, reason_text, tool_error_key,
+    usage_capture,
+)
 from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
+from harness.runtime.context_window import (
+    ContextPolicy, condense_children, note_new_results, restore_own_results, view_state,
+)
 from harness.runtime.debate import (
     DEBATE_JUDGMENT_WAIT, DebateSourceAccessPort, argument_from_result, filter_summary_sources, judge_question, limitation_for,
     parse_judgment, parse_round_key, platform_summary, render_summary, round_delegations,
@@ -69,6 +77,7 @@ from harness.runtime.types import (
     HumanRequestOutcome,
     ModelContext,
     OpenDebateOutcome,
+    PartialResult,
     Proposal,
     Report,
     StepApprovalOutcome,
@@ -236,33 +245,121 @@ def _with_feedback(context: ModelContext, notice: str) -> ModelContext:
     return context.model_copy(update={"feedback": feedback})
 
 
-def _within_budget(state: dict[str, Any], used: int, max_model_steps: int | None,
-                   tree_budget: TreeBudgetPort | None) -> dict[str, Any] | None:
-    """None khi còn budget cho một lượt model; ngược lại outcome failure tương ứng.
+@dataclass(frozen=True)
+class Budgets:
+    """Ngân sách áp cho các lượt model của một agent (Spec 036): trần của run + port ngân sách cây (None = không có)."""
 
-    Budget của run kiểm trước (không tốn budget cây); budget cây ghi nhận lượt ngay khi được phép.
-    """
-    if max_model_steps is not None and used >= max_model_steps:
-        return budget_exceeded(max_model_steps)
-    if tree_budget is not None and not tree_budget.consume(state["run_id"]):
-        return tree_budget_exceeded(tree_budget.limit)
-    return None
+    run: RunLimits = RunLimits()
+    tree: TreeBudgetPort | None = None
+    # Spec 041: trọng số token vào đã cache khi tính ngân sách (1 = như token thường, Spec 036).
+    cached_input_weight: float = 1.0
 
 
-def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
-                max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
+_TREE_KINDS = frozenset({"tree_steps", "tree_tokens", "tree_time"})
+
+
+class _Meter:
+    """Đếm lượt/token/thời gian của run trong một node và hỏi ngân sách trước mỗi lượt model."""
+
+    def __init__(self, state: dict[str, Any], budgets: Budgets) -> None:
+        self.state = state
+        self.budgets = budgets
+        self.root = bool(state.get("is_root"))
+        self.steps = state.get("model_steps", 0)
+        self.tokens = state.get("model_tokens", 0)
+        self.last_tokens = state.get("last_step_tokens", 0)
+        self.last_seconds = state.get("last_step_seconds", 0.0)
+
+    def usage(self) -> RunUsage:
+        return RunUsage(steps=self.steps, tokens=self.tokens, last_step_tokens=self.last_tokens,
+                        last_step_seconds=self.last_seconds)
+
+    def admit(self) -> tuple[str, Any, TreeUsage | None]:
+        """("call" | "final" | "stop", loại ngân sách, usage cây sau lượt này). Ngân sách run kiểm trước (không tốn
+        lượt của cây); cây ghi nhận lượt ngay khi được phép, kể cả lượt cuối."""
+        decision = plan_run(self.budgets.run, self.usage())
+        if decision.stop:
+            return "stop", decision.stop, None
+        tree = self.budgets.tree
+        after = None
+        if tree is not None:
+            after = tree.consume(self.state["run_id"], agent_id=self.state["agent_id"],
+                                 limit=tree.limits.step_limit(root=self.root))
+            tree_decision = plan_tree(tree.limits, after, root=self.root, usage=self.usage())
+            if tree_decision.stop:
+                return "stop", tree_decision.stop, None
+            decision = decision if decision.final else tree_decision
+        return ("final" if decision.final else "call"), decision.final, after
+
+    def line(self, after: TreeUsage | None, final_reason: str | None = None) -> str | None:
+        tree = self.budgets.tree
+        return budget_line(self.budgets.run, self.usage(), tree.limits if tree else None, after, root=self.root,
+                           final_reason=final_reason)
+
+    def call(self, model: ModelPort, context: ModelContext, streams, activity) -> dict[str, Any]:
+        started = time.monotonic()
+        with usage_capture() as usage:
+            try:
+                return _call_model(model, context, streams, activity, self.steps + 1)
+            finally:
+                self.steps += 1
+                # Spec 041: token tính ngân sách = vào chưa cache + vào đã cache × trọng số + ra.
+                weighted = usage.weighted(self.budgets.cached_input_weight)
+                self.tokens += weighted
+                self.last_tokens = weighted
+                self.last_seconds = time.monotonic() - started
+                if self.budgets.tree is not None and usage.total:
+                    try:
+                        self.budgets.tree.record_tokens(self.state["run_id"], agent_id=self.state["agent_id"],
+                                                        input_tokens=usage.input_tokens,
+                                                        output_tokens=usage.output_tokens,
+                                                        cached_input_tokens=usage.cached_input_tokens)
+                    except Exception:  # sổ usage lỗi: không làm hỏng lượt model; ngân sách run vẫn đếm trong state
+                        logger.warning("run %s: không ghi được token vào ngân sách cây", self.state["run_id"],
+                                       exc_info=True)
+
+    def fields(self) -> dict[str, Any]:
+        return {"model_steps": self.steps, "model_tokens": self.tokens, "last_step_tokens": self.last_tokens,
+                "last_step_seconds": self.last_seconds}
+
+
+def _legacy_stop(kind: Any, budgets: Budgets) -> dict[str, Any]:
+    """Outcome failure cũ (Spec 015/019) cho lượt model của moderator tranh luận khi ngân sách hết."""
+    if kind in _TREE_KINDS:
+        return tree_budget_exceeded(budgets.tree.limits.steps if budgets.tree else 0)
+    return budget_exceeded(budgets.run.steps or 0)
+
+
+def platform_final(state: dict[str, Any], partial: PartialResult) -> dict[str, Any]:
+    """Kết quả một phần do platform tự lập (không gọi model): lý do + summary của các nhánh con + số kết quả tool.
+    Evidence thô của run vẫn nằm trong state và đi theo kết quả về run cha."""
+    lines = [platform_message("budget.platform_summary", reason=reason_text(partial))]
+    for result in _child_results(state).values():
+        summary = (result.summary or (result.human_result.summary if result.human_result else "") or "").strip()
+        if summary:
+            lines.append(platform_message("budget.platform_child", agent=result.agent_id, summary=summary))
+    own = (len(state.get("tool_results", [])) + len(state.get("metrics_results", []))
+           + len(state.get("knowledge_results", [])))
+    if own:
+        lines.append(platform_message("budget.platform_tools", count=str(own)))
+    return FinalOutcome(summary="\n".join(lines)).model_dump(mode="json")
+
+
+def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext, budgets: Budgets,
                 streams: Callable[[], AnswerSink | None] | None = None,
-                activity: ActivityPort | None = None) -> dict[str, Any]:
+                activity: ActivityPort | None = None, *, finalize: bool = True) -> dict[str, Any]:
     """Một lượt model; kết quả chạy code trong sandbox của các lượt (Spec 024) và file đính kèm mới đưa vào context
     (Spec 026, `tool_id = attachment`) gộp vào `tool_results` cùng update với outcome, để outcome cite được
     `sandbox:<call_id>`/`file:<file_id>` ngay (evidence của chính run). Kết quả trùng (lượt gọi lại model trong cùng
     bước) chỉ gộp một lần."""
     with sandbox_results() as published:
-        update = _guarded_model_step(model, state, context, max_model_steps, tree_budget, streams, activity)
+        update = _guarded_model_step(model, state, context, budgets, streams, activity, finalize=finalize)
     executed = dedupe_results(state.get("tool_results", []), published)
     if executed:
         update["tool_results"] = [*state.get("tool_results", []),
                                   *(result.model_dump(mode="json") for result in executed)]
+        # Spec 041: bước tạo ra kết quả (để lược khi cũ); kết quả chạy code đã được model xem ngay trong lượt.
+        update = note_new_results(state, update, step=update.get("model_steps", state.get("model_steps", 0)))
         if activity is not None:
             # Spec 025: mỗi lần chạy code là một dòng `sandbox.exec` (ghi sau bước model chứa nó).
             step_no = update.get("model_steps", state.get("model_steps", 0))
@@ -273,45 +370,99 @@ def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
     return update
 
 
-def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelContext,
-                        max_model_steps: int | None, tree_budget: TreeBudgetPort | None = None,
+def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelContext, budgets: Budgets,
                         streams: Callable[[], AnswerSink | None] | None = None,
-                        activity: ActivityPort | None = None) -> dict[str, Any]:
-    """Một lượt model trong budget của run (B4) và của cây (Spec 015), chặn làm lại hành động đã
-    bị từ chối (Phase H).
+                        activity: ActivityPort | None = None, *, finalize: bool = True) -> dict[str, Any]:
+    """Một lượt model trong ngân sách của run và của cây (Spec 036), chặn làm lại hành động đã bị từ chối (Phase H).
 
-    Model trả đúng tool/giao việc mà người duyệt đã từ chối (hoặc yêu cầu sửa) trong run → gọi lại
-    một lần kèm feedback; vẫn lặp lại thì outcome thành failure `step_rejected`, hành động không
-    chạy. Xin duyệt lại (`step_approval`) không bị chặn. Mỗi lần gọi model là một bước (`step_no` = số lượt model
-    đã dùng của run sau lượt đó) trong dòng hoạt động (Spec 025).
+    - Mỗi lượt mang dòng ngân sách còn lại (`context.budget`).
+    - Lượt cuối được phép (lượt model, token hoặc thời gian sắp hết; loop guard; output vẫn sai sau khi cho sửa) là
+      lượt `finalize` không tool: agent trả `final` với phần đã có, run kết thúc `succeeded` với kết quả một phần.
+      Lượt cuối không dùng được (cây từ chối lượt, lỗi, outcome khác `final`) → platform tự lập kết quả một phần.
+    - Output sai contract: gửi lỗi cho model sửa đúng một lần; vẫn sai thì vào lượt cuối (`model_output_invalid`).
+    - Model trả đúng tool/giao việc người duyệt đã từ chối trong run → gọi lại một lần kèm feedback; vẫn lặp thì
+      outcome thành failure `step_rejected`. Xin duyệt lại (`step_approval`) không bị chặn.
+
+    `finalize=False` (lượt đánh giá/tổng hợp của moderator tranh luận, Spec 019): không có lượt cuối riêng; hết ngân
+    sách thì trả failure cũ (`tree_budget_exceeded`/`loop_budget_exceeded`) để tranh luận tự kết thúc với phần đã có.
+    Mỗi lần gọi model là một bước (`step_no` = số lượt model đã dùng của run sau lượt đó) trong dòng hoạt động.
     """
-    def call(ctx: ModelContext, step_no: int) -> dict[str, Any]:
-        return _call_model(model, ctx, streams, activity, step_no)
+    meter = _Meter(state, budgets)
 
-    used = state.get("model_steps", 0)
-    stop = _within_budget(state, used, max_model_steps, tree_budget)
-    if stop is not None:
-        return {"last_outcome": stop}
-    outcome, used = call(context, used + 1), used + 1
+    def finish_by_platform(partial: PartialResult) -> dict[str, Any]:
+        partial = partial.model_copy(update={"finished_by": "platform"})
+        return {"last_outcome": platform_final(state, partial), "finishing": True,
+                "partial": partial.model_dump(mode="json"), **meter.fields()}
+
+    def final_step(after: TreeUsage | None, partial: PartialResult) -> dict[str, Any]:
+        ctx = restore_own_results(context, state).model_copy(update={
+            "phase": "finalize", "budget": meter.line(after, final_reason=reason_text(partial))})
+        try:
+            outcome = meter.call(model, ctx, streams, activity)
+        except Exception:  # lượt cuối lỗi: vẫn trả phần đã có
+            logger.warning("run %s: lượt cuối không tool lỗi; platform tự lập kết quả một phần", context.run_id,
+                           exc_info=True)
+            outcome = None
+        if outcome is None or outcome["outcome_kind"] != "final":
+            return finish_by_platform(partial)
+        return {"last_outcome": outcome, "finishing": True, "partial": partial.model_dump(mode="json"),
+                **meter.fields()}
+
+    def gate(default: PartialResult | None = None):
+        """None = được gọi lượt thường (kèm dòng ngân sách); ngược lại update kết thúc node ngay."""
+        if state.get("finishing"):
+            # Lượt cuối đã dùng mà graph còn xin lượt model: backstop, không gọi model nữa.
+            partial = PartialResult.model_validate(state["partial"]) if state.get("partial") else budget_partial(
+                "run_steps")
+            if not finalize:
+                return None, {"last_outcome": _legacy_stop(partial.budget, budgets), **meter.fields()}
+            return None, finish_by_platform(partial)
+        action, kind, after = meter.admit()
+        if not finalize:
+            if action == "stop" or (kind is not None and kind not in {"run_steps", "tree_steps"}):
+                return None, {"last_outcome": _legacy_stop(kind, budgets),
+                              "partial": budget_partial(kind).model_dump(mode="json"), **meter.fields()}
+            return meter.line(after), None
+        if action == "stop":
+            return None, finish_by_platform(default or budget_partial(kind))
+        forced = state.get("force_finish")
+        partial = (PartialResult.model_validate(forced) if forced else default
+                   or (budget_partial(kind) if kind is not None else None))
+        if partial is not None:
+            return None, final_step(after, partial)
+        return meter.line(after), None
+
+    line, done = gate()
+    if done is not None:
+        return done
+    outcome = meter.call(model, context.model_copy(update={"budget": line}), streams, activity)
     if _is_invalid_output(outcome):
-        # Output sai contract outcome: gửi lỗi validate cho model sửa đúng một lần, tính vào budget;
-        # vẫn sai thì run failed với lỗi của lần sửa.
-        stop = _within_budget(state, used, max_model_steps, tree_budget)
-        if stop is not None:
-            return {"last_outcome": outcome, "model_steps": used}
+        # Output sai contract outcome: gửi lỗi validate cho model sửa đúng một lần, tính vào ngân sách.
+        if not finalize:
+            return {"last_outcome": outcome, **meter.fields()}
+        line, done = gate()
+        if done is not None:
+            return done
         logger.warning("run %s: gửi lỗi validate cho model sửa output một lần", context.run_id)
         notice = platform_message("model.output_invalid_retry", error=outcome["message"])
-        outcome, used = call(_with_feedback(context, notice), used + 1), used + 1
+        outcome = meter.call(model, _with_feedback(context, notice).model_copy(update={"budget": line}), streams,
+                             activity)
+        if _is_invalid_output(outcome):
+            # Vẫn sai: lượt cuối không tool để agent trả phần đã có thay vì run failed (Spec 036).
+            logger.warning("run %s: output vẫn không hợp lệ sau khi sửa; chuyển lượt cuối", context.run_id)
+            _, done = gate(PartialResult(reason="model_output_invalid"))
+            return done if done is not None else {"last_outcome": outcome, **meter.fields()}
     rejected = state.get("rejected_actions", [])
     if rejected and is_rejected(outcome, rejected):
-        stop = _within_budget(state, used, max_model_steps, tree_budget)
-        if stop is not None:
-            return {"last_outcome": stop, "model_steps": used}
+        line, done = gate()
+        if done is not None:
+            return done
         notice = platform_message("step.rejected_retry")
-        outcome, used = call(_with_feedback(context, notice), used + 1), used + 1
+        outcome = meter.call(model, _with_feedback(context, notice).model_copy(update={"budget": line}), streams,
+                             activity)
         if is_rejected(outcome, rejected):
             outcome = FailureOutcome(code="step_rejected", message=notice).model_dump(mode="json")
-    return {"last_outcome": outcome, "model_steps": used}
+    return {"last_outcome": outcome, **meter.fields()}
 
 
 def _decided_step(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -379,6 +530,19 @@ class AgentState(TypedDict, total=False):
     investigate_confirmed: bool
     # Loop budget (B4): số lượt gọi model đã dùng trong run.
     model_steps: int
+    # Spec 036: token (vào + ra) đã dùng trong run, chi phí lượt model gần nhất (dự báo lượt tới), lượt cuối đã dùng
+    # (`finishing`), lý do kết quả một phần (`partial`, PartialResult JSON), lượt kế tiếp bắt buộc là lượt cuối
+    # (`force_finish`, loop guard) và chuỗi lời gọi tool lỗi giống hệt liên tiếp (`tool_error_streak`).
+    model_tokens: int
+    last_step_tokens: int
+    last_step_seconds: float
+    finishing: bool
+    partial: dict[str, Any] | None
+    force_finish: dict[str, Any] | None
+    tool_error_streak: dict[str, Any] | None
+    # Spec 041: `<field>:<index>` → {step, seq, args, tool} của kết quả tool/knowledge của run (bước tạo ra, thứ tự),
+    # để context lược kết quả cũ đã dùng thành một dòng tóm tắt. Thiếu = kết quả cũ hơn mọi kết quả có ghi chú.
+    result_notes: dict[str, dict[str, Any]]
     # Duyệt một bước (Phase H): proposal `step.approval`, decision, feedback cho lượt model kế tiếp.
     step_proposal: dict[str, Any] | None
     step_decision: dict[str, Any] | None
@@ -397,6 +561,31 @@ class AgentState(TypedDict, total=False):
     judgment_revision: int
     judgment_notice: str | None
     debate_participant: bool
+
+
+def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
+    """Delegation của một lượt `delegate`, với `delegation_key` lưu do platform dựng (D-1, audit 01/10/2026).
+
+    Assignment idempotent theo (run cha, delegation_key) để ghi lại đúng một lượt (retry sau wait access, chạy lại sau
+    crash) không tạo con trùng. Key do model đặt có thể trùng key của lượt delegate trước trong cùng run; nếu giữ nguyên,
+    lượt mới nhận lại assignment cũ và kết quả cũ. Vì vậy key đã có kết quả trong run (`child_results`) được đổi thành
+    `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); key mới giữ nguyên nên lượt đầu và mọi run đang dở không đổi. Hàm tất định
+    theo state tại node chờ, nên chạy lại node (resume, retry) cho đúng các key cũ. Key vòng tranh luận (`debate:`) do
+    `await_debate_round` dựng riêng, không đi qua đây.
+    """
+    used = {value.get("delegation_key") for value in previous_results.values()}
+    taken = used | {item.delegation_key for item in outcome.assignments}
+    delegations = []
+    for item in outcome.assignments:
+        key = item.delegation_key
+        if key in used:
+            number = 2
+            while f"{key}#{number}" in taken:
+                number += 1
+            key = f"{key}#{number}"
+            taken.add(key)
+        delegations.append({**item.model_dump(mode="json"), "delegation_key": key})
+    return delegations
 
 
 def _child_results(state: dict[str, Any]) -> dict[str, ChildResult]:
@@ -436,6 +625,18 @@ def cited_source_ids(report: Report | None, source_refs: Sequence[Any] = ()) -> 
     return list(dict.fromkeys(ids))
 
 
+def _drop_unverified(report: Report, known: set[str], violations: list[str]) -> Report:
+    """Lượt cuối (Spec 036): không còn lượt để model sửa, nên claim trỏ nguồn không có (hoặc observation không nguồn)
+    bị bỏ khỏi report kèm limitation liệt kê vi phạm; claim hợp lệ giữ nguyên."""
+    observations = [item for item in report.observations if item.source_refs and set(item.source_refs) <= known]
+    hypotheses = [item for item in report.hypotheses if set(item.source_refs) <= known]
+    note = platform_message("budget.unverified_removed", details="; ".join(violations))
+    return report.model_copy(update={
+        "observations": observations, "hypotheses": hypotheses,
+        "source_refs": [item for item in report.source_refs if item in known],
+        "limitations": list(dict.fromkeys([*report.limitations, note]))})
+
+
 def _unique(items: Sequence[Any]) -> list[Any]:
     seen: dict[str, Any] = {}
     for item in items:
@@ -445,14 +646,18 @@ def _unique(items: Sequence[Any]) -> list[Any]:
 
 def _base_context(state: dict[str, Any],
              phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize"],
-             feedback: str | None = None, debate_config: DebateConfig | None = None) -> ModelContext:
+             feedback: str | None = None, debate_config: DebateConfig | None = None,
+             policy: ContextPolicy | None = None) -> ModelContext:
+    """Context lượt model từ state. `policy` (Spec 041): kết quả tool cũ đã dùng thành dòng tóm tắt, kết quả con cô
+    đọng; state (evidence thô) không đổi."""
+    view = view_state(state, policy, phase)
     proposal = state.get("proposal")
     debate = state.get("debate")
     option = None
     if debate_config is not None and not debate:
         option = DebateOption(participants=list(debate_config.participants), max_rounds=debate_config.max_rounds,
                               stop=debate_config.stop, judge=debate_config.judge)
-    return ModelContext(
+    context = ModelContext(
         run_id=state["run_id"],
         agent_id=state["agent_id"],
         phase=phase,
@@ -462,13 +667,14 @@ def _base_context(state: dict[str, Any],
         history=state.get("history", []),
         child_results=_child_results(state),
         metrics_results=state.get("metrics_results", []),
-        knowledge_results=state.get("knowledge_results", []),
-        tool_results=state.get("tool_results", []),
+        knowledge_results=view.get("knowledge_results", []),
+        tool_results=view.get("tool_results", []),
         proposal=Proposal.model_validate(proposal) if proposal else None,
         feedback=feedback,
         debate_option=option,
         debate=DebateState.model_validate(debate) if debate else None,
     )
+    return condense_children(context, policy)
 
 
 def build_agent_graph(
@@ -480,6 +686,7 @@ def build_agent_graph(
     evidence_rules: Sequence[EvidenceRuleSpec] = (),
     context_loader: ContextKnowledgePort | None = None,
     max_model_steps: int | None = None,
+    max_tokens: int | None = None,
     metrics: MetricsPort | None = None,
     knowledge: KnowledgePort | None = None,
     retrieval_approvals: RetrievalApprovalPort | None = None,
@@ -490,12 +697,15 @@ def build_agent_graph(
     answer_stream: AnswerStreamPort | None = None,
     activity: ActivityPort | None = None,
     files: FileReadPort | None = None,
+    context_policy: ContextPolicy | None = None,
+    cached_input_weight: float = 1.0,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
-    - `max_model_steps` (B4): số lượt model tối đa mỗi run; vượt thì run `failed` với
-      `loop_budget_exceeded`. None = không giới hạn (test không cấu hình). `tree_budget` (Spec 015):
-      budget lượt model của cả cây run; hết thì run `failed` với `tree_budget_exceeded`.
+    - `max_model_steps` / `max_tokens` (B4, Spec 036): số lượt model / token tối đa mỗi run của agent này. None = không
+      giới hạn (test không cấu hình). `tree_budget` (Spec 015, Spec 036): ngân sách lượt model, token và thời gian của
+      cả cây run. Sắp hết ngân sách thì lượt cuối không tool và run `succeeded` với kết quả một phần (`partial`), không
+      còn `failed` với `loop_budget_exceeded`/`tree_budget_exceeded` (trừ lượt của moderator tranh luận).
     - `metrics`/`knowledge`/`tools`: None = agent không được bind tool đó; outcome gọi tool đó thành
       failure `tool_not_available`. `tools` là gate `tool.execute` (Spec 012): deny → chờ quyền; drift
       → run `failed` với `tool_drift`; lỗi khác là kết quả có cấu trúc trong `tool_results`.
@@ -516,16 +726,21 @@ def build_agent_graph(
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
     - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
       bind `read_file` (outcome gọi tool đó thành failure `tool_not_available`). Kết quả vào `tool_results`.
+    - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
+      = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
     """
 
-    def step(state: AgentState, context: ModelContext) -> dict[str, Any]:
+    budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
+                      cached_input_weight=cached_input_weight)
+
+    def step(state: AgentState, context: ModelContext, *, finalize: bool = True) -> dict[str, Any]:
         streams = None
         if answer_stream is not None and state.get("is_root"):
             streams = partial(answer_stream.open, state["run_id"])
-        return _model_step(model, state, context, max_model_steps, tree_budget, streams, activity)
+        return _model_step(model, state, context, budgets, streams, activity, finalize=finalize)
 
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
-        return _base_context(state, phase, feedback, debate_config=debate)
+        return _base_context(state, phase, feedback, debate_config=debate, policy=context_policy)
 
     # --- Lượt model ---
 
@@ -596,16 +811,18 @@ def build_agent_graph(
     def run_tool(state: AgentState) -> dict[str, Any]:
         """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
         (args rút gọn, trạng thái, cờ chất lượng, số ký tự kết quả; không kèm nội dung kết quả)."""
-        if activity is None:
-            return _run_tool(state)
         step_no = state.get("model_steps", 0)
         tool_id, preview = tool_args_preview(state["last_outcome"])
+        if activity is None:
+            return note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no, args=preview,
+                                    tool=tool_id)
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
         safely(lambda: activity.tool_started(**base, args_preview=preview), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
         try:
-            update = _run_tool(state)
+            update = note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no, args=preview,
+                                      tool=tool_id)
         finally:
             facts = _tool_facts(state, update)
             if facts is not None:
@@ -613,6 +830,29 @@ def build_agent_graph(
                 safely(lambda: activity.tool_finished(
                     **base, status=status, quality_flag=quality, business_status=business, result_chars=chars,
                     duration_ms=_elapsed_ms(started)), "tool_finished")
+        return update
+
+    def _guard_repeats(state: AgentState, update: dict[str, Any]) -> dict[str, Any]:
+        """Loop guard (Spec 036 §5): lời gọi tool lỗi lặp lại y hệt (tool + đối số + lỗi) liên tiếp. Lần lặp thứ nhất:
+        kết quả tool mang thêm ghi chú của platform; lần lặp thứ hai: lượt model kế tiếp là lượt cuối không tool với
+        lý do `repeated_tool_error`. Lời gọi khác hoặc thành công thì đếm lại."""
+        for field in ("tool_results", "metrics_results", "knowledge_results"):
+            if field in update and len(update[field]) > len(state.get(field, [])):
+                break
+        else:
+            return update  # tool chưa chạy (chờ quyền/duyệt) hoặc run dừng: không đổi chuỗi
+        result = update[field][-1]
+        key = tool_error_key(state["last_outcome"], result)
+        if key is None:
+            return {**update, "tool_error_streak": None}
+        streak = state.get("tool_error_streak") or {}
+        count = streak.get("count", 0) + 1 if streak.get("key") == key else 1
+        update = {**update, "tool_error_streak": {"key": key, "count": count}}
+        if count >= 2:
+            noted = {**result, "limitations": [*result.get("limitations", []), platform_message("tool.repeated_error")]}
+            update[field] = [*update[field][:-1], noted]
+        if count >= 3:
+            update["force_finish"] = PartialResult(reason="repeated_tool_error").model_dump(mode="json")
         return update
 
     def _tool_facts(state: AgentState, update: dict[str, Any]):
@@ -691,9 +931,11 @@ def build_agent_graph(
 
     def await_children(state: AgentState) -> dict[str, Any]:
         outcome = DelegateOutcome.model_validate(state["last_outcome"])
-        expected = {item.delegation_key for item in outcome.assignments}
-        resumed = interrupt({"wait": WAIT_CHILDREN,
-                             "delegations": [item.model_dump(mode="json") for item in outcome.assignments]})
+        # Key lưu của lượt delegate này (D-1): key model đã dùng ở lượt trước trong run được platform đổi thành key mới,
+        # để lượt mới luôn tạo assignment/run con mới và cha chỉ nhận kết quả của đúng lượt này.
+        delegations = delegate_round(outcome, state.get("child_results", {}))
+        expected = {item["delegation_key"] for item in delegations}
+        resumed = interrupt({"wait": WAIT_CHILDREN, "delegations": delegations})
         results = {key: ChildResult.model_validate(value) for key, value in resumed.items()}
         if any(key != result.assignment_id for key, result in results.items()):
             raise ValueError("kết quả con phải keyed theo assignment_id")
@@ -765,16 +1007,18 @@ def build_agent_graph(
                 "limitations": list(dict.fromkeys([*(report.limitations if report else []), *outcome.limitations]))})
         return payload, report, None
 
-    def final_rules(state: AgentState, report: Report) -> tuple[Report, dict[str, Any] | None]:
+    def final_rules(state: AgentState, report: Report, *,
+                    allow_repair: bool = True) -> tuple[Report, dict[str, Any] | None]:
         """Evidence rule cho report cuối/routine alert của run gốc.
 
         Không có bước duyệt để chặn: claim vi phạm rule `block` được trả model sửa một lần; còn vi
         phạm thì hạ thành limitation (message của rule) để người đọc thấy claim chưa được xác minh.
+        `allow_repair=False` (lượt cuối, Spec 036): hạ thành limitation ngay.
         """
         kwargs = {"observations": report.observations, "hypotheses": report.hypotheses,
                   "returned": returned_sources(_all_results(state))}
         outcome = evaluate_rules(evidence_rules, **kwargs)
-        if outcome.blocked:
+        if outcome.blocked and allow_repair:
             used = state.get("evidence_repairs", 0)
             if used < MAX_EVIDENCE_REPAIRS:
                 return report, {"repair_feedback": "; ".join(outcome.blocked), "evidence_repairs": used + 1}
@@ -854,7 +1098,8 @@ def build_agent_graph(
             # Effect tool (Spec 022 §2): kết quả tool (ok hoặc lỗi có cấu trúc do server trả) vào context để agent
             # làm tiếp; tool đã chạy đúng một lần, không gọi lại.
             result = receipt.tool_result.model_dump(mode="json")
-            return update | {"tool_results": [*state.get("tool_results", []), result], "access_pending": False}
+            update = update | {"tool_results": [*state.get("tool_results", []), result], "access_pending": False}
+            return note_new_results(state, update, step=state.get("model_steps", 0), tool=receipt.tool_result.tool_id)
         if receipt.status != "succeeded":
             if receipt.status == "waiting_access":
                 return update | {"access_retry": "effect"}
@@ -966,7 +1211,10 @@ def build_agent_graph(
         arguments = [argument_from_result(item["target_agent_id"], by_key[item["delegation_key"]])
                      for item in delegations]
         end_reason = None
-        if any(argument.failure_code == TREE_BUDGET_EXCEEDED for argument in arguments):
+        # Spec 036: bên tranh luận hết ngân sách cây giờ trả kết quả một phần thay vì failed; vẫn dừng tranh luận.
+        tree_spent = any(result.partial is not None and result.partial.budget in _TREE_KINDS
+                         for result in by_key.values())
+        if tree_spent or any(argument.failure_code == TREE_BUDGET_EXCEEDED for argument in arguments):
             end_reason = "tree_budget"
         elif all(argument.status == "failed" for argument in arguments):
             end_reason = "participants_failed"
@@ -978,7 +1226,7 @@ def build_agent_graph(
 
     def assess_debate(state: AgentState) -> dict[str, Any]:
         """Moderator đánh giá đồng thuận sau vòng (`stop: consensus_or_max_rounds`)."""
-        update = step(state, _context(state, "debate_assess"))
+        update = step(state, _context(state, "debate_assess"), finalize=False)
         outcome = update["last_outcome"]
         current = _debate(state)
         number = current.rounds_completed
@@ -1004,7 +1252,7 @@ def build_agent_graph(
         if current.end_reason in {"tree_budget", "run_budget", "participants_failed"}:
             summary = platform_summary(current, limitation_for(current))
         else:
-            update = step(state, _context(state, "debate_summarize"))
+            update = step(state, _context(state, "debate_summarize"), finalize=False)
             outcome = update["last_outcome"]
             if outcome["outcome_kind"] == "debate_summary":
                 drafted = DebateSummaryOutcome.model_validate(outcome)
@@ -1029,6 +1277,10 @@ def build_agent_graph(
         current = _debate(state)
         result: dict[str, Any] = {"summary": render_summary(current), "report": None, "source_refs": [],
                                   "debate": {"end_reason": current.end_reason}}
+        # Spec 036: tranh luận dừng vì hết ngân sách là kết quả một phần (lý do lấy từ lượt bị chặn nếu có).
+        stopped = state.get("partial") or budget_partial(
+            "tree_steps" if current.end_reason == "tree_budget" else "run_steps").model_dump(mode="json")
+        result["partial"] = {**stopped, "finished_by": "platform"}
         if not state.get("is_root"):
             known = known_source_ids(state)
             cited = [citation.source_id for argument in (current.rounds[-1].arguments if current.rounds else [])
@@ -1086,18 +1338,29 @@ def build_agent_graph(
         outcome = FinalOutcome.model_validate(state["last_outcome"])
         report = outcome.report
         known = known_source_ids(state)
+        # Spec 036: kết quả của lượt cuối (hoặc do platform lập) không còn ngân sách để sửa: claim trỏ nguồn không có
+        # bị bỏ kèm ghi chú, luật evidence `block` hạ thành limitation; kết quả mang lý do dừng sớm.
+        stopped = PartialResult.model_validate(state["partial"]) if state.get("partial") else None
         if report is not None and (state.get("is_root") or state.get("debate_participant")):
             # Report cuối chỉ kiểm ở run gốc; mọi run gốc đều bị kiểm (Q15.11). Lập luận của một bên tranh
             # luận cũng bị kiểm như vậy (Spec 019 §2).
             violations = report_violations(report, known)
-            if violations:
+            if violations and stopped is None:
                 return repair_or_fail(state, violations)
-            report, repair_update = final_rules(state, report)
+            if violations:
+                report = _drop_unverified(report, known, violations)
+            report, repair_update = final_rules(state, report, allow_repair=stopped is None)
             if repair_update is not None:
                 return repair_update
+        if stopped is not None:
+            note = platform_message("budget.partial_limitation", reason=reason_text(stopped))
+            base = report or Report()
+            report = base.model_copy(update={"limitations": list(dict.fromkeys([*base.limitations, note]))})
         report_json = report.model_dump(mode="json") if report else None
         result: dict[str, Any] = {"summary": outcome.summary, "report": report_json,
                                   "source_refs": [source.model_dump(mode="json") for source in outcome.source_refs]}
+        if stopped is not None:
+            result["partial"] = stopped.model_dump(mode="json")
         if not state.get("is_root"):
             # Kết quả trả cha (Q15.12): citation của con, chỉ giữ ID thật sự được trả về trong cây của con.
             result["citations"] = [item for item in cited_source_ids(report, outcome.source_refs) if item in known]

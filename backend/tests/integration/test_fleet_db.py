@@ -1,11 +1,12 @@
-"""DB mock đội xe + connector fleet-db trên PostgreSQL thật (Spec 028 acceptance 1–3), dữ liệu = slice nhỏ của bộ sinh.
+"""DB mock đội xe + connector fleet-db trên PostgreSQL thật (Spec 028 acceptance 1–3, Spec 035 bộ sinh v3), dữ liệu =
+slice nhỏ của bộ sinh (+ dự báo và tình huống MVP).
 
-1. Dựng lại: smoke test 002 của team AI đạt; cùng seed + cùng khoảng ngày → cùng digest; schema SQLite lệch → dừng và
-   liệt kê chỗ lệch.
+1. Dựng lại: smoke test 002 đạt; cùng seed + cùng khoảng ngày → cùng digest (lần hai sinh lại, không dùng cache); schema
+   SQLite lệch → dừng và liệt kê chỗ lệch.
 2. Đồng hồ: frozen → export đúng dữ liệu tới mốc (số thực tế của giờ chưa kết thúc để trống); accelerated → gọi cách
    nhau có thêm dữ liệu; real theo giờ thật, không vượt hết dữ liệu (báo quality_flag).
 3. Cô lập: role của miền tình trạng xe bị PostgreSQL từ chối khi đọc view miền khác và raw; tool không nhận view ngoài
-   miền; A05 không đọc được geo.
+   miền; A05 không đọc được view của A02.
 4. Tool qua MCP: describe có chú thích cột + sim_now; export CSV + structuredContent; trần dòng/byte → truncated + gợi ý;
    filters sai cột/kiểu → lỗi có cấu trúc.
 """
@@ -15,6 +16,7 @@ import io
 import json
 import sqlite3
 import time
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -58,24 +60,32 @@ def error_code(server, tool: str, **args) -> str:
     return remote_error_code(result)
 
 
-def test_rebuild_passes_team_smoke_test_and_is_deterministic(fleet, database_url, tmp_path):
+def test_rebuild_passes_smoke_test_and_is_deterministic(fleet, database_url, tmp_path):
     built, _, _ = fleet
     set_clock(built["admin_url"], mode="frozen", at="2026-09-29 09:30+07")
     with lp.connect(built["admin_url"], autocommit=True) as conn:
         notices = lp.run_smoke_test(conn)
         info = conn.execute("SELECT kind, first_day, last_day, digest FROM sim.dataset_info").fetchone()
-        clock = conn.execute("SELECT mode, frozen_at, data_end IS NOT NULL FROM sim.clock_control").fetchone()
-        smoke_rows = conn.execute("SELECT count(*) FROM raw.geo WHERE diem_id LIKE 'SMOKE%'").fetchone()[0]
+        clock = conn.execute("SELECT mode, frozen_at, data_end FROM sim.clock_control").fetchone()
+        smoke_rows = conn.execute("SELECT count(*) FROM raw.phien_sac WHERE session_id LIKE 'SMOKE%'").fetchone()[0]
     assert notices[-1] == "SMOKE TEST: TAT CA DAT" and len(notices) == 11
     assert info == ("slice", SLICE_FROM, SLICE_TO, built["result"]["digest"]["digest"])
     # 002 chạy trong transaction rồi ROLLBACK: đồng hồ, trần dữ liệu và dữ liệu giữ nguyên.
-    assert clock[0] == "frozen" and clock[1].isoformat().startswith("2026-09-29T09:30") and clock[2]
+    assert clock[0] == "frozen" and clock[1].isoformat().startswith("2026-09-29T09:30")
+    assert clock[2] == datetime(2026, 9, 30, tzinfo=timezone(timedelta(hours=7)))  # hết ngày cuối của slice (giờ VN)
     assert smoke_rows == 0
     counts = built["result"]["digest"]["tables"]
-    days = (SLICE_TO - SLICE_FROM).days + 1
-    assert counts["raw.vehicle_live_snapshot"]["rows"] == 400 * 24 * days
-    assert counts["raw.nhu_cau_theo_gio"]["rows"] == 12 * 24 * days
-    assert counts["derived.kpi_snapshot"]["rows"] == days * 3 * 15 * 5
+    days, forecast_days, mvp_moments = (SLICE_TO - SLICE_FROM).days + 1, 7, 2
+    # Telematics mỗi giờ + mốc cảnh báo MVP 06:05 của hai ngày cuối; nhu cầu có thêm 7 ngày dự báo; KPI 8 ngày × 15
+    # phạm vi (12 điểm + 3 khu vực) × 8 KPI (tình huống MVP, không phụ thuộc slice).
+    assert counts["raw.vehicle_live_snapshot"]["rows"] == 400 * (24 * days + mvp_moments)
+    assert counts["raw.nhu_cau_theo_gio"]["rows"] == 12 * 24 * (days + forecast_days)
+    assert counts["derived.kpi_snapshot"]["rows"] == 8 * 15 * 8
+    assert set(counts) == {f"raw.{name}" for name in (
+        "vehicle_status_log", "vehicle_live_snapshot", "bien_ban_giao_nhan", "ton_kho_phu_tung", "lenh_sua_chua",
+        "cong_sac_status_log", "phien_sac", "nhu_cau_theo_gio", "tai_xe_san_sang", "ke_hoach_phan_bo")} | {
+        "derived.maintenance_due", "derived.kpi_snapshot", "derived.summary_tram_theo_gio",
+        "derived.summary_cung_cau_ngay", "planning.charging_capacity"}
 
     # Dựng lần hai (database khác, cùng slice) → cùng digest; schema lệch → lỗi liệt kê chỗ lệch, không nạp.
     plain = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
@@ -89,16 +99,16 @@ def test_rebuild_passes_team_smoke_test_and_is_deterministic(fleet, database_url
         again = lp.build_database(url, first_day=SLICE_FROM, last_day=SLICE_TO, progress=lambda _m: None)
         assert again["digest"] == built["result"]["digest"]
         lite_path = tmp_path / "fleet-mismatch.sqlite"
-        lp.build_sqlite(lite_path, SLICE_TO, SLICE_TO, progress=lambda _m: None)
+        lp.build_sqlite(lite_path, SLICE_FROM, SLICE_TO, progress=lambda _m: None, cache_dir=lp.SLICE_CACHE)
         with sqlite3.connect(lite_path) as lite:
-            lite.execute("ALTER TABLE raw__geo ADD COLUMN thoi_tiet TEXT")
-            lite.execute("ALTER TABLE raw__tram_sac RENAME COLUMN gio_mo TO gio_mo_cua")
+            lite.execute("ALTER TABLE raw__phien_sac ADD COLUMN thoi_tiet TEXT")
+            lite.execute("ALTER TABLE raw__cong_sac_status_log RENAME COLUMN trang_thai TO tinh_trang")
         with lp.connect(url) as conn, pytest.raises(lp.FleetDbError) as error:
             lp.load_sqlite(lite_path, conn, progress=lambda _m: None)
         message = str(error.value)
-        assert "cột raw.geo.thoi_tiet: có trong SQLite, không có trong PostgreSQL" in message
-        assert "cột raw.tram_sac.gio_mo: có trong PostgreSQL, không có trong SQLite" in message
-        assert "cột raw.tram_sac.gio_mo_cua: có trong SQLite, không có trong PostgreSQL" in message
+        assert "cột raw.phien_sac.thoi_tiet: có trong SQLite, không có trong PostgreSQL" in message
+        assert "cột raw.cong_sac_status_log.trang_thai: có trong PostgreSQL, không có trong SQLite" in message
+        assert "cột raw.cong_sac_status_log.tinh_trang: có trong SQLite, không có trong PostgreSQL" in message
     finally:
         with lp.connect(plain, autocommit=True) as admin:
             lp.drop_database(admin, other)
@@ -127,28 +137,39 @@ def test_frozen_clock_releases_only_known_data(fleet):
     assert status and max(row["ts"] for row in status) <= "2026-09-29T09:30:00+07:00"
     assert meta["data_as_of"] == max(row["ts"] for row in status)
     kpi, meta = export(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-28", time_to="2026-09-29")
-    assert max(row["ts"] for row in kpi) == "2026-09-29T06:00:00+07:00" == meta["data_as_of"]
+    assert max(row["ts"] for row in kpi) == "2026-09-29T06:05:00+07:00" == meta["data_as_of"]
     assert {row["pham_vi"] for row in kpi} == {"diem", "khu_vuc"}
     assert "Khung thời gian vượt sim_now: phần sau sim_now chưa có dữ liệu." in meta["limitations"]
     sessions, _ = export(server, "export_ha_tang_sac", view="phien_sac", time_from="2026-09-29 09:00",
                          time_to="2026-09-29 09:30")
     running = [row for row in sessions if row["ts_ket_thuc"] == ""]
     assert all(row["ts_den"] <= "2026-09-29T09:30:00+07:00" for row in sessions)
-    assert all(row["ts_roi_tram"] == "" for row in running)
+    assert all(row["ts_roi_tram"] == "" and row["kwh"] == "" for row in running)
+    # Tình huống MVP (06:05): hàng chờ ở ST03 — xe đến 05:00, bắt đầu sạc 07:00+ → lúc 06:30 mốc bắt đầu còn trống.
+    set_clock(built["admin_url"], mode="frozen", at="2026-09-29 06:30+07")
+    queue, _ = export(server, "export_ha_tang_sac", view="phien_sac", time_from="2026-09-29 04:00",
+                      time_to="2026-09-29 06:30", filters='{"station_id": "ST03"}')
+    waiting = [row for row in queue if row["session_id"].startswith("MVP-")]
+    assert len(waiting) == 25 and all(row["ts_bat_dau"] == "" for row in waiting)
+    due, meta = export(server, "export_tinh_trang_xe", view="maintenance_due")
+    assert meta["rows"] == 42 and {row["hang_muc"] for row in due} == {"bao_duong_dinh_ky", "dang_kiem"}
+    set_clock(built["admin_url"], mode="frozen", at="2026-09-29 06:00+07")
+    _, meta = export(server, "export_tinh_trang_xe", view="maintenance_due")
+    assert meta["rows"] == 0  # as_of 06:05 chưa tới
 
 
 def test_accelerated_clock_adds_data_between_calls_and_real_clock_stops_at_data_end(fleet):
     built, server, _ = fleet
-    # 1 giây thật = 10 phút mô phỏng; snapshot KPI 06:00 "đến" sau khoảng 3 giây.
-    set_clock(built["admin_url"], mode="accelerated", at="2026-09-29 05:30+07", speed=600)
+    # 1 giây thật = 10 phút mô phỏng; snapshot KPI 06:05 "đến" sau khoảng 2,5 giây.
+    set_clock(built["admin_url"], mode="accelerated", at="2026-09-29 05:40+07", speed=600)
     first, meta_first = export(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29",
                                time_to="2026-09-29")
-    assert meta_first["clock_mode"] == "accelerated" and meta_first["sim_now"] < "2026-09-29T06:00:00+07:00"
+    assert meta_first["clock_mode"] == "accelerated" and meta_first["sim_now"] < "2026-09-29T06:05:00+07:00"
     time.sleep(3.6)
     second, meta_second = export(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29",
                                  time_to="2026-09-29")
-    assert meta_second["sim_now"] > "2026-09-29T06:00:00+07:00"
-    assert len(first) == 0 and len(second) == 15 * 5  # snapshot 06:00: 12 điểm + 3 khu vực × 5 KPI
+    assert meta_second["sim_now"] > "2026-09-29T06:05:00+07:00"
+    assert len(first) == 0 and len(second) == 15 * 8  # snapshot 06:05: (12 điểm + 3 khu vực) × 8 KPI
 
     # Real: giờ thật (sau hết dữ liệu của slice) → đồng hồ dừng ở data_end, báo quality_flag.
     set_clock(built["admin_url"], mode="real")
@@ -157,8 +178,8 @@ def test_accelerated_clock_adds_data_between_calls_and_real_clock_stops_at_data_
             "SELECT mode, sim_now, raw_now, data_end, clamped, now() FROM sim.clock_status()").fetchone()
     assert mode == "real" and abs((raw_now - now).total_seconds()) < 1
     assert clamped and sim_now == data_end
-    _, meta = export(server, "export_shared", view="calendar")
-    assert meta["quality_flag"] == "clock_at_data_end" and "D+92" in meta["limitations"][0]
+    _, meta = export(server, "export_nhu_cau_khu_vuc", view="ke_hoach_phan_bo")
+    assert meta["quality_flag"] == "clock_at_data_end" and "hết dữ liệu" in meta["limitations"][0]
 
 
 def test_isolation_is_enforced_by_postgres_roles(fleet):
@@ -174,8 +195,8 @@ def test_isolation_is_enforced_by_postgres_roles(fleet):
         with pytest.raises(server_module.ToolError) as error:
             server_module.export(db, forged, view, "2026-09-29", "2026-09-29")
         assert error.value.code == "permission_denied"
-    for domain, target in (("tinh_trang_xe", "raw.vehicle_status_log"), ("kpi", "api_shared.geo"),
-                           ("shared", "api_shared.kpi_snapshot"), ("nhu_cau_khu_vuc", "api_tinh_trang_xe.vehicle_master")):
+    for domain, target in (("tinh_trang_xe", "raw.vehicle_status_log"), ("kpi", "api_tinh_trang_xe.vehicle_status_log"),
+                           ("nhu_cau_khu_vuc", "api_noti_bot.kpi_snapshot"), ("ha_tang_sac", "planning.charging_capacity")):
         with psycopg.connect(built["urls"][domain]) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(sql.SQL("SELECT 1 FROM {} LIMIT 1").format(sql.Identifier(*target.split("."))))
     # Không role tool nào được đọc raw hay sửa đồng hồ.
@@ -194,8 +215,14 @@ def test_describe_filters_limits_and_truncation(fleet):
     body = json.loads(described.content[0].text)
     assert body["sim_now"] == "2026-09-29T09:30:00+07:00" and body["dataset"]["kind"] == "slice"
     views = {item["view"]: item for item in body["views"]}
-    assert len(views) == 9 and views["vehicle_status_log"]["window_required"] is True
-    assert views["vehicle_master"]["rows_visible"] == 400 and "hint" in body
+    assert len(views) == 6 and views["vehicle_status_log"]["window_required"] is True
+    assert views["maintenance_due"]["rows_visible"] == 42 and "hint" in body
+    assert views["bien_ban_giao_nhan"]["rows_visible"] == 10  # tình huống MVP: ts_du_kien 05:00
+    # Spec 032 §4: từ điển dữ liệu của miền đi theo connector (tools/fleet_db/dictionary), bỏ chú thích HTML đầu file.
+    assert body["dictionary"].startswith("# Từ điển dữ liệu") and "vehicle_status_log" in body["dictionary"]
+    assert "<!--" not in body["dictionary"]
+    kpi = json.loads(call(server, "describe_kpi").content[0].text)
+    assert "kpi_snapshot" in kpi["dictionary"] and "tinh_trang_xe" not in kpi["dictionary"].split("\n")[0]
     detail = json.loads(call(server, "describe_tinh_trang_xe", view="vehicle_live_snapshot").content[0].text)
     columns = {column["name"]: column for column in detail["views"][0]["columns"]}
     assert columns["soc_pct"]["type"] == "numeric(5,1)" and "pin" in columns["soc_pct"]["comment"]
@@ -204,7 +231,8 @@ def test_describe_filters_limits_and_truncation(fleet):
                         time_to="2026-09-29 09:00", filters='{"vehicle_id": ["TX0001", "TX0013"]}',
                         columns="vehicle_id,ts,soc_pct")
     assert set(rows[0]) == {"vehicle_id", "ts", "soc_pct"} and {row["vehicle_id"] for row in rows} == {"TX0001", "TX0013"}
-    assert meta["rows"] == 20 and meta["filters"] == {"vehicle_id": ["TX0001", "TX0013"]}
+    # 00:00…09:00 mỗi giờ (10 mốc) + mốc cảnh báo MVP 06:05 → 11 mốc mỗi xe.
+    assert meta["rows"] == 22 and meta["filters"] == {"vehicle_id": ["TX0001", "TX0013"]}
     rows, meta = export(server, "export_tinh_trang_xe", view="vehicle_live_snapshot", time_from="2026-09-29",
                         time_to="2026-09-29", limit=5)
     assert len(rows) == 5 and meta["truncated"] is True and meta["truncated_reason"] == "row_limit"
@@ -213,7 +241,9 @@ def test_describe_filters_limits_and_truncation(fleet):
     assert len(result.content[0].text.encode("utf-8")) <= 2000
     assert result.structured_content["truncated_reason"] == "byte_limit"
     assert "thu hẹp" in result.structured_content["limitations"][-1]
-    assert error_code(server, "export_shared", view="geo", filters='{"khong_co": 1}') == "unknown_column"
-    assert error_code(server, "export_shared", view="geo", columns="diem_id,khong_co") == "unknown_column"
+    assert error_code(server, "export_nhu_cau_khu_vuc", view="ke_hoach_phan_bo", filters='{"khong_co": 1}') == \
+        "unknown_column"
+    assert error_code(server, "export_nhu_cau_khu_vuc", view="ke_hoach_phan_bo", columns="diem_id,khong_co") == \
+        "unknown_column"
     assert error_code(server, "export_nhu_cau_khu_vuc", view="nhu_cau_theo_gio", time_from="2026-09-29",
                       time_to="2026-09-29", filters='{"gio": "abc"}') == "invalid_filters"

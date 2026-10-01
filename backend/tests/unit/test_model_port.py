@@ -4,6 +4,8 @@ Adapter dữ liệu nằm ở source registry của Template (`test_evidence_vie
 """
 
 import json
+
+from tests.sandbox_support import request_context, request_text
 from pathlib import Path
 
 import pytest
@@ -124,7 +126,10 @@ def test_model_call_uses_agent_instructions_and_pinned_model(registry):
     assert registry.get(ORCH).instructions.strip().splitlines()[0] in call["instructions"]
     assert ANALYST in call["instructions"]
     assert call["max_output_tokens"] == 1000 and call["timeout"] == 30
-    assert "scope_ref" not in json.loads(call["input"])  # scope là chuyện của policy
+    assert "scope_ref" not in request_context(call)  # scope là chuyện của policy
+    # Spec 041 §3: phase ở message developer cuối input, không ở system instructions (prefix ổn định).
+    assert call["input"][-1]["role"] == "developer" and "Bước hiện tại: act" in request_text(call)
+    assert "Bước hiện tại: act" not in call["instructions"]
 
 
 def test_provider_error_becomes_failure_outcome_not_exception(registry):

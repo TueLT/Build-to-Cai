@@ -1,5 +1,5 @@
 member_id: file-analyst
-display_name: Phân tích bảng (mẫu)
+display_name: Phân tích bảng
 position: Agent phân tích file bảng
 responsibilities: Tính toán thăm dò trên file bảng đính kèm trong sandbox
 supervisor_role: file-owner

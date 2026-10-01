@@ -6,11 +6,10 @@
                                    mô phỏng hiện tại.
 - `--status`                       in trạng thái (mặc định khi không có lệnh).
 
-Giờ nhập ở CLI là giờ Việt Nam, lưu `timestamptz`. Mốc không được vượt hết dữ liệu (D+92, `sim.clock_control.data_end`);
-khi real/tua nhanh chạy quá mốc đó, đồng hồ dừng ở `data_end` và `--status`/tool fleet-db báo đã chạm trần.
-Kết nối bằng user `fleet_login_test` (role `fleet_test`, được sửa đồng hồ) trong `.local/fleet_db/credentials.env`
-do `npm run fleet:db:setup` sinh. Đổi đồng hồ cũng xóa `sim.sim_clock.frozen_at` (mốc test của team AI) để không có hai
-nguồn đồng hồ cùng lúc.
+Giờ nhập ở CLI là giờ Việt Nam, lưu `timestamptz`. Mốc không được vượt hết dữ liệu quan sát
+(`sim.clock_control.data_end`, 0:00 giờ VN sau ngày cuối của bộ sinh); khi real/tua nhanh chạy quá mốc đó, đồng hồ dừng
+ở `data_end` và `--status`/tool fleet-db báo đã chạm trần. Kết nối bằng user `fleet_login_test` (role `fleet_test`,
+được sửa đồng hồ) trong `.local/fleet_db/credentials.env` do `npm run fleet:db:setup` sinh.
 """
 
 from __future__ import annotations
@@ -57,7 +56,7 @@ def check_within(conn, moment: datetime) -> None:
     end = data_end(conn)
     if end is not None and moment > end:
         raise FleetDbError(f"mốc {moment.astimezone(VN):%Y-%m-%d %H:%M} vượt hết dữ liệu "
-                           f"({end.astimezone(VN):%Y-%m-%d %H:%M} giờ VN, D+92)")
+                           f"({end.astimezone(VN):%Y-%m-%d %H:%M} giờ VN)")
 
 
 def apply(conn, args: argparse.Namespace) -> None:
@@ -78,7 +77,6 @@ def apply(conn, args: argparse.Namespace) -> None:
                      "anchor_wall = now(), speed = %s, updated_at = now() WHERE id", (start, args.speed))
     else:
         return
-    conn.execute("UPDATE sim.sim_clock SET frozen_at = NULL, updated_at = now() WHERE id AND frozen_at IS NOT NULL")
 
 
 def main(argv: list[str] | None = None) -> int:

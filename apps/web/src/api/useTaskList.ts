@@ -32,15 +32,21 @@ export function useTaskList(
   const cursorRef = useRef<string | null>(null);
   const generation = useRef(0);
   const moreController = useRef<AbortController | null>(null);
+  // Đã có danh sách để hiện: các lần đọc lại (SSE bump revision, reload) chạy ngầm, không bật `loading`
+  // để view không thay danh sách bằng "đang tải" rồi hiện lại (giật layout).
+  const loadedRef = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     let timer = 0;
-    setLoading(true);
+    if (!loadedRef.current) {
+      setLoading(true);
+      setHasMore(false);
+    }
     setError(null);
+    // Bỏ cursor cũ: "Tải thêm" không chạy trong lúc trang đầu đang được đọc lại.
     cursorRef.current = null;
-    setHasMore(false);
     moreController.current?.abort();
     moreController.current = null;
     setLoadingMore(false);
@@ -53,6 +59,7 @@ export function useTaskList(
       return listTasksPage({ devUser, signal: controller.signal })
       .then((page) => {
         if (!active) return;
+        loadedRef.current = true;
         setTasks(page.items);
         cursorRef.current = page.next_cursor ?? null;
         setHasMore(Boolean(page.next_cursor));
@@ -61,6 +68,7 @@ export function useTaskList(
       })
       .catch((cause: unknown) => {
         if (!active || controller.signal.aborted) return;
+        loadedRef.current = false;
         setTasks([]);
         cursorRef.current = null;
         setHasMore(false);

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from api import v1
 from api.admin import router as admin_router
 from api.connectors import router as connectors_router
+from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.telegram import router as telegram_router
@@ -37,6 +38,7 @@ def build_app() -> FastAPI:
     app.include_router(evidence_router)
     app.include_router(admin_router)
     app.include_router(connectors_router)
+    app.include_router(corpora_router)
     app.include_router(telegram_router)
     return app
 
@@ -45,7 +47,7 @@ def create_app() -> FastAPI:
     """App để chạy/phục vụ request: kiểm `CAI_ENV`, nhận diện tạm và tracing trước khi dựng route."""
     deployment_environment()
     assert_dev_identity_is_safe()
-    # Spec 013 §4: tracing tắt mặc định, không gửi gì ra ngoài (kể cả tracing tự động của LangSmith).
+    # Spec 013 §4, Spec 038: validate tracing (tắt mặc định); tracing tự động của LangSmith luôn bị ép tắt.
     apply_tracing_policy()
     # Spec 021: giá trị CAI_ANSWER_STREAMING sai thì từ chối khởi động (ADR 007).
     answer_streaming_enabled()

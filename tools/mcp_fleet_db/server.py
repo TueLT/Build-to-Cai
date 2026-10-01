@@ -1,4 +1,6 @@
-"""MCP server `fleet-db` (Spec 028 §3): đọc DB mock đội xe `fleet_mock` (PostgreSQL) theo miền, chỉ đọc view `api_*`.
+"""MCP server `fleet-db` (Spec 028 §3, Spec 035): đọc DB mock đội xe `fleet_mock` (PostgreSQL, bộ sinh v3) theo miền,
+chỉ đọc view `api_*` — dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch). Danh mục ổn định (điểm, lịch
+ngày, xe, trạm, cổng, quy tắc…) là Google Sheet trên Drive của org, không qua server này.
 
 Mỗi miền có hai tool, mỗi tool kết nối DB bằng **user đăng nhập của role miền đó** (cô lập do PostgreSQL bảo đảm, không
 chỉ do prompt hay code server):
@@ -8,11 +10,11 @@ chỉ do prompt hay code server):
 | `tinh_trang_xe` (A02) | `fleet_tool_a02` | `api_tinh_trang_xe.*` |
 | `ha_tang_sac` (A03) | `fleet_tool_a03` | `api_ha_tang_sac.*` |
 | `nhu_cau_khu_vuc` (A04) | `fleet_tool_a04` | `api_nhu_cau_khu_vuc.*` |
-| `kpi` (A05) | `fleet_tool_a05` | `api_shared.kpi_snapshot` |
-| `shared` (A02–A04) | `fleet_tool_shared` | `api_shared.geo`, `api_shared.calendar` |
+| `kpi` (A05) | `fleet_tool_a05` | `api_noti_bot.kpi_snapshot` |
 
 - `describe_<miền>(view)`: view của miền — cột, kiểu, ý nghĩa (chú thích cột), cột thời gian, quy tắc nhả dữ liệu, số dòng
-  thấy được tới `sim_now`, `sim_now` hiện tại. Kết quả JSON vào context.
+  thấy được tới `sim_now`, `sim_now` hiện tại, kèm `dictionary` = từ điển dữ liệu của miền (Markdown,
+  `tools/fleet_db/dictionary/<miền>.md`, Spec 032 §4). Kết quả JSON vào context.
 - `export_<miền>(view, time_from, time_to, filters, columns, limit)`: xuất CSV (dùng với binding `result: file`).
   `filters` là chuỗi JSON `{"cot": giá_trị | [giá_trị, …]}` (so sánh bằng / nằm trong, không SQL tự do). View lớn bắt buộc
   khung thời gian. Trần số dòng (`limit`, tối đa `MAX_ROWS`) và byte (`CAI_SANDBOX_MAX_FILE_BYTES`): vượt → cắt,
@@ -23,12 +25,13 @@ chỉ do prompt hay code server):
   `invalid_time`, `invalid_filters`, `unknown_column`, `permission_denied`, `database_unavailable`, `query_timeout`,
   `query_failed`).
 - Xác thực: mọi request phải có `Authorization: Bearer <CAI_FLEET_DB_MCP_SHARED_TOKEN>`; chỉ lắng nghe loopback.
-- Kết nối DB: `CAI_FLEET_DB_URL_A02|A03|A04|A05|SHARED` từ môi trường, không có thì từ file credentials do
+- Kết nối DB: `CAI_FLEET_DB_URL_A02|A03|A04|A05` từ môi trường, không có thì từ file credentials do
   `npm run fleet:db:setup` sinh (`CAI_FLEET_DB_CREDENTIALS_FILE`, mặc định `.local/fleet_db/credentials.env`). Server
   vẫn khởi động khi thiếu (liệt kê tool được); tool của miền thiếu URL trả `database_unavailable`.
 - Nhật ký gọi tool cho quan sát (`tools/fleet_db/observe.py`): JSONL `CAI_FLEET_DB_CALL_LOG` (mặc định
   `.local/observations/fleet_db_calls.jsonl`; `off` để tắt): thời điểm, tool, args, số dòng/byte, truncated, sim_now,
-  lỗi, thời lượng. Không ghi dữ liệu trả về.
+  lỗi, thời lượng. Không ghi dữ liệu trả về. Tự TẮT khi `CAI_TRACING_ENABLED=true` (Spec 038: chi tiết lời gọi tool chỉ
+  đi tới LangSmith, không có kho trace cục bộ mới); tracing tắt thì vẫn bật như trên.
 
 Chạy: `npm run mcp:fleet-db` (= `uv run --directory backend python ../tools/mcp_fleet_db/server.py --port 8768`),
 endpoint `http://127.0.0.1:8768/mcp`. Test gọi `start_in_thread()` / `stop()`.
@@ -59,12 +62,15 @@ from pydantic import Field
 from starlette.responses import JSONResponse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# Từ điển dữ liệu theo miền (Spec 032 §4): `describe_<miền>` trả kèm.
+DICTIONARY_DIR = REPO_ROOT / "tools" / "fleet_db" / "dictionary"
 MCP_PATH = "/mcp"
 DEFAULT_PORT = 8768
 SHARED_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
 CREDENTIALS_ENV = "CAI_FLEET_DB_CREDENTIALS_FILE"
 DEFAULT_CREDENTIALS = REPO_ROOT / ".local" / "fleet_db" / "credentials.env"
 CALL_LOG_ENV = "CAI_FLEET_DB_CALL_LOG"
+TRACING_ENABLED_ENV = "CAI_TRACING_ENABLED"
 DEFAULT_CALL_LOG = REPO_ROOT / ".local" / "observations" / "fleet_db_calls.jsonl"
 MAX_FILE_BYTES_ENV = "CAI_SANDBOX_MAX_FILE_BYTES"
 DEFAULT_MAX_FILE_BYTES = 5_000_000
@@ -108,43 +114,39 @@ EVENT = "Chỉ dòng có available_at ≤ sim_now (sự kiện hệ thống đã
 VERSIONED = "Mỗi khóa lấy phiên bản mới nhất có available_at ≤ sim_now (cột cap_nhat_luc)."
 DOMAINS: dict[str, Domain] = {domain.key: domain for domain in (
     Domain("tinh_trang_xe", "A02 TINH_TRANG_XE", "fleet_tool_a02", "CAI_FLEET_DB_URL_A02", (
-        ViewSpec("api_tinh_trang_xe.vehicle_master"),
-        ViewSpec("api_tinh_trang_xe.thong_so_model"),
-        ViewSpec("api_tinh_trang_xe.lich_bao_duong"),
-        ViewSpec("api_tinh_trang_xe.nang_luc_xuong"),
         ViewSpec("api_tinh_trang_xe.vehicle_status_log", "ts", window_required=True, release=EVENT),
         ViewSpec("api_tinh_trang_xe.vehicle_live_snapshot", "ts", window_required=True, release=EVENT),
+        ViewSpec("api_tinh_trang_xe.bien_ban_giao_nhan", "ts_du_kien", release=(
+            "Biên bản hiện khi tới ts_du_kien; ts_thuc_te, checklist_dat, loi_phat_hien sau sim_now để trống "
+            "(chưa giao nhận).")),
         ViewSpec("api_tinh_trang_xe.lenh_sua_chua", "ts_vao", release=VERSIONED),
         ViewSpec("api_tinh_trang_xe.ton_kho_phu_tung", "cap_nhat_luc", release=VERSIONED),
-        ViewSpec("api_tinh_trang_xe.ho_so_phap_ly", "cap_nhat_luc", release=VERSIONED),
+        ViewSpec("api_tinh_trang_xe.maintenance_due", "as_of", release="Chỉ dòng có as_of ≤ sim_now (bảng tính sẵn)."),
     )),
     Domain("ha_tang_sac", "A03 HA_TANG_SAC", "fleet_tool_a03", "CAI_FLEET_DB_URL_A03", (
-        ViewSpec("api_ha_tang_sac.tram_sac"),
-        ViewSpec("api_ha_tang_sac.cong_sac"),
         ViewSpec("api_ha_tang_sac.cong_sac_status_log", "ts", release=EVENT + " Cổng chưa có dòng nào = hoạt động."),
         ViewSpec("api_ha_tang_sac.phien_sac", "ts_den", window_required=True, release=(
-            "Phiên có ts_den ≤ sim_now; ts_bat_dau/ts_ket_thuc/ts_roi_tram sau sim_now để trống (phiên đang diễn ra).")),
+            "Phiên có ts_den ≤ sim_now; ts_bat_dau/ts_ket_thuc/ts_roi_tram sau sim_now và kwh khi chưa kết thúc để "
+            "trống (phiên đang diễn ra).")),
         ViewSpec("api_ha_tang_sac.summary_tram_theo_gio", "ngay", date_column=True, window_required=True,
-                 release="Chỉ giờ đã kết thúc (ngay + gio + 1 giờ ≤ sim_now). Thiếu dòng của giờ trước = trạm dữ liệu cũ."),
+                 release="Chỉ giờ đã kết thúc (ngay + gio + 1 giờ ≤ sim_now)."),
+        ViewSpec("api_ha_tang_sac.planning_capacity", "ngay", date_column=True,
+                 release="Kế hoạch biết trước: luôn thấy, gồm các ngày tới."),
     )),
     Domain("nhu_cau_khu_vuc", "A04 NHU_CAU_KHU_VUC", "fleet_tool_a04", "CAI_FLEET_DB_URL_A04", (
-        ViewSpec("api_nhu_cau_khu_vuc.ke_hoach_phan_bo"),
-        ViewSpec("api_nhu_cau_khu_vuc.he_so_nhu_cau"),
         ViewSpec("api_nhu_cau_khu_vuc.nhu_cau_theo_gio", "ngay", date_column=True, window_required=True, release=(
             "Dự báo luôn thấy (cả ngày tương lai); so_chuyen_thuc_te, so_yeu_cau_that_bai chỉ có khi giờ đã kết thúc "
             "(trống = chưa biết, không phải 0).")),
         ViewSpec("api_nhu_cau_khu_vuc.tai_xe_san_sang", "ngay", date_column=True, window_required=True, release=(
             "Số đăng ký luôn thấy; so_tai_xe_thuc_te chỉ có khi ca đã kết thúc (ca đêm kết thúc 06:00 hôm sau).")),
+        ViewSpec("api_nhu_cau_khu_vuc.ke_hoach_phan_bo"),
         ViewSpec("api_nhu_cau_khu_vuc.summary_cung_cau_ngay", "ngay", date_column=True, window_required=True,
-                 release="Chỉ ca đã kết thúc."),
+                 release=("so_xe_can luôn thấy (cả ngày tương lai); so_tai_xe, so_chuyen, so_yeu_cau_that_bai, "
+                          "ty_le_dap_ung chỉ có khi ca đã kết thúc.")),
     )),
     Domain("kpi", "A05 NOTI_BOT", "fleet_tool_a05", "CAI_FLEET_DB_URL_A05", (
-        ViewSpec("api_shared.kpi_snapshot", "ts", window_required=True,
-                 release="Chỉ snapshot có ts ≤ sim_now (job KPI ghi lúc 06:00, 14:00, 22:00)."),
-    )),
-    Domain("shared", "A02–A04 (dùng chung)", "fleet_tool_shared", "CAI_FLEET_DB_URL_SHARED", (
-        ViewSpec("api_shared.geo"),
-        ViewSpec("api_shared.calendar", "ngay", date_column=True, release="Tĩnh, có cả ngày tương lai (D+92)."),
+        ViewSpec("api_noti_bot.kpi_snapshot", "ts", window_required=True,
+                 release="Chỉ snapshot có ts ≤ sim_now (snapshot đầu ca sáng 06:05)."),
     )),
 )}
 
@@ -211,9 +213,14 @@ class CallLog:
                 handle.write(line + "\n")
 
 
+def tracing_enabled_from_env() -> bool:
+    """`CAI_TRACING_ENABLED` của cAI (Spec 038); `npm run dev:all` chuyển biến này cho server."""
+    return os.environ.get(TRACING_ENABLED_ENV, "").strip().lower() in {"true", "1"}
+
+
 def call_log_from_env() -> CallLog:
     raw = os.environ.get(CALL_LOG_ENV, "").strip()
-    if raw.lower() in {"off", "0", "false", "none"}:
+    if raw.lower() in {"off", "0", "false", "none"} or tracing_enabled_from_env():
         return CallLog(None)
     path = Path(raw) if raw else DEFAULT_CALL_LOG
     return CallLog(path if path.is_absolute() else REPO_ROOT / path)
@@ -256,14 +263,18 @@ def resolve_view(domain: Domain, view: str) -> ViewSpec:
     raise ToolError("unknown_view", f"view {wanted!r} không thuộc miền {domain.key}; view hợp lệ: {names}")
 
 
-def parse_filters(raw: str) -> dict[str, list[str] | None]:
-    """Chuỗi JSON `{"cot": giá_trị | [giá_trị, …] | null}` → cột → danh sách giá trị dạng chuỗi (None = IS NULL)."""
-    if not raw.strip():
+def parse_filters(raw: str | dict[str, Any] | None) -> dict[str, list[str] | None]:
+    """Object (hoặc chuỗi JSON) `{"cot": giá_trị | [giá_trị, …] | null}` → cột → danh sách giá trị dạng chuỗi
+    (None = IS NULL). Nhận cả object vì model hay gửi object thay cho chuỗi JSON lồng trong JSON."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
         return {}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise ToolError("invalid_filters", f"filters không phải JSON hợp lệ: {error.msg}") from None
+    if isinstance(raw, dict):
+        data: Any = raw
+    else:
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise ToolError("invalid_filters", f"filters không phải JSON hợp lệ: {error.msg}") from None
     if not isinstance(data, dict):
         raise ToolError("invalid_filters", 'filters phải là object JSON, ví dụ {"diem_id": ["D01", "D02"]}')
     if len(data) > MAX_FILTER_KEYS:
@@ -317,8 +328,8 @@ class Clock:
 
     def quality(self) -> tuple[str, list[str]]:
         if self.clamped:
-            return "clock_at_data_end", [f"Đồng hồ mô phỏng đã chạm hết dữ liệu ({iso(self.data_end)}, D+92): không có "
-                                         "dữ liệu mới sau mốc này."]
+            return "clock_at_data_end", [f"Đồng hồ mô phỏng đã chạm hết dữ liệu ({iso(self.data_end)}): không có dữ "
+                                         "liệu quan sát mới sau mốc này (dự báo/kế hoạch các ngày tới vẫn thấy)."]
         return "ok", []
 
 
@@ -477,9 +488,20 @@ def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
     quality, limitations = clock.quality()
     hint = None if view.strip() or len(specs) == 1 else (
         f"Ý nghĩa từng cột: describe_{domain.key}(view=...). Xuất dữ liệu: export_{domain.key}.")
+    dictionary = domain_dictionary(domain.key)
     return {"connector": "fleet-db", "domain": domain.key, **clock.meta(), "quality_flag": quality,
             "limitations": limitations, "dataset": clock.dataset, "views": items,
-            **({"hint": hint} if hint else {})}
+            **({"hint": hint} if hint else {}), **({"dictionary": dictionary} if dictionary else {})}
+
+
+def domain_dictionary(key: str) -> str | None:
+    """Từ điển dữ liệu của miền (Spec 032 §4, `tools/fleet_db/dictionary/<miền>.md`, bỏ chú thích HTML đầu file): view,
+    cột, cột thời gian, thời điểm công bố — đi theo connector, không nằm trong Template."""
+    path = DICTIONARY_DIR / f"{key}.md"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    return re.sub(r"^\s*<!--.*?-->\s*", "", text, count=1, flags=re.DOTALL).strip()
 
 
 @dataclass
@@ -488,7 +510,8 @@ class Export:
     meta: dict[str, Any]
 
 
-def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to: str = "", filters: str = "",
+def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to: str = "",
+           filters: str | dict[str, Any] | None = "",
            columns: str = "", limit: int = 0, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> Export:
     spec = resolve_view(domain, view)
     start, end = parse_moment(time_from, "time_from"), parse_moment(time_to, "time_to")
@@ -610,7 +633,7 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
                 "Tùy chọn: tên một view để xem đủ ý nghĩa từng cột; bỏ trống = mọi view của miền"))] = "",
                           ) -> CallToolResult:
             def call() -> CallToolResult:
-                payload = describe(db, domain, view)
+                payload = describe(db, domain, view or "")
                 return CallToolResult(content=[TextContent(type="text", text=json.dumps(
                     payload, ensure_ascii=False, default=str))])
             return run(f"describe_{domain.key}", {"view": view}, call)
@@ -641,7 +664,8 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
         server.tool(name=f"describe_{domain.key}", description=(
             f"{domain.agent}. Danh mục dữ liệu miền {domain.key} trong DB mock đội xe: mỗi view có cột, kiểu, ý nghĩa, "
             f"cột thời gian, quy tắc nhả dữ liệu theo đồng hồ mô phỏng, số dòng thấy được tới sim_now; kèm sim_now hiện "
-            f"tại. View: {views}."), annotations=READ_ONLY)(describe_tool)
+            f"tại và từ điển dữ liệu của miền (dictionary). Gọi trước khi export. View: {views}."),
+            annotations=READ_ONLY)(describe_tool)
         server.tool(name=f"export_{domain.key}", description=(
             f"{domain.agent}. Xuất một view của miền {domain.key} dạng CSV (dùng với result: file để tính trong sandbox; "
             f"timestamp ISO giờ VN). Chỉ dữ liệu đã có tới sim_now. View bắt buộc time_from/time_to: {required}. "
@@ -760,6 +784,9 @@ def main() -> None:
     log = call_log_from_env()
     if log.path:
         print(f"[mcp-fleet-db] nhật ký gọi tool: {log.path}", file=sys.stderr)
+    elif tracing_enabled_from_env():
+        print("[mcp-fleet-db] nhật ký gọi tool TẮT vì CAI_TRACING_ENABLED=true (lời gọi tool xem trong LangSmith)",
+              file=sys.stderr)
     print(f"[mcp-fleet-db] miền có kết nối: {', '.join(sorted(urls)) or 'không có'}; trần file {max_bytes} byte",
           file=sys.stderr)
     uvicorn.run(build_app(Database(urls), token, max_bytes=max_bytes, log=log), host=args.host, port=args.port,

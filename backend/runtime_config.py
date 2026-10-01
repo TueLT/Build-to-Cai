@@ -2,6 +2,7 @@
 
 import math
 import os
+from dataclasses import dataclass, field
 from urllib.parse import quote, urlsplit
 
 
@@ -55,26 +56,82 @@ def demo_features_allowed() -> bool:
     return deployment_environment() in DEMO_FEATURE_ENVIRONMENTS
 
 
-# --- Chỗ nối tracing (Spec 013 §4) ---
+# --- Tracing (Spec 013 §4 chỗ nối; Spec 038 LangSmith) ---
 
 TRACING_ENABLED_ENV = "CAI_TRACING_ENABLED"
 TRACE_URL_TEMPLATE_ENV = "CAI_TRACE_URL_TEMPLATE"
 TRACE_ID_PLACEHOLDER = "{trace_id}"
-# Biến môi trường tự bật tracing của LangChain/LangSmith. `langsmith` có sẵn qua dependency bắc cầu của
-# LangGraph, nên khi cAI tắt tracing thì các biến này bị ép `false` để không gì được gửi ra ngoài.
+TRACING_HIDE_INPUTS_ENV = "CAI_TRACING_HIDE_INPUTS"
+TRACING_HIDE_OUTPUTS_ENV = "CAI_TRACING_HIDE_OUTPUTS"
+# Tên biến chuẩn của LangSmith (https://docs.langchain.com/langsmith/trace-with-langgraph); cAI đọc và validate.
+LANGSMITH_API_KEY_ENV = "LANGSMITH_API_KEY"
+LANGSMITH_ENDPOINT_ENV = "LANGSMITH_ENDPOINT"
+LANGSMITH_PROJECT_ENV = "LANGSMITH_PROJECT"
+LANGSMITH_WORKSPACE_ID_ENV = "LANGSMITH_WORKSPACE_ID"
+# Region US (Project Lead chọn cho PoC/demo, Spec 038). EU: https://eu.api.smith.langchain.com.
+DEFAULT_LANGSMITH_ENDPOINT = "https://api.smith.langchain.com"
+# Spec 038: chỉ bật được ở môi trường PoC/demo; `production` chờ chính sách dữ liệu riêng.
+TRACING_ENVIRONMENTS = frozenset({"local", "test", "demo"})
+# Biến môi trường tự bật tracing của LangChain/LangSmith. Luôn ép `false` (kể cả khi cAI bật tracing): tracing tự
+# động của LangGraph tạo trace riêng cho mỗi lượt invoke (id ngẫu nhiên, không nối được cây run qua process/lượt chờ
+# người), gửi nguyên state graph và đi qua client toàn cục không có lớp che secret của cAI. cAI tự phát span (Spec 038).
 EXTERNAL_TRACING_ENVS = ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
 
 
-def tracing_enabled() -> bool:
-    """`CAI_TRACING_ENABLED` (mặc định `false`). `true` chưa được hỗ trợ: gửi trace ra ngoài cần spec và
-    chính sách dữ liệu riêng (Spec 013 §4), nên API/worker từ chối khởi động thay vì bật nửa vời."""
-    raw = os.environ.get(TRACING_ENABLED_ENV, "").strip().lower()
+def _flag(name: str) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
     if raw in {"", "false", "0"}:
         return False
     if raw in {"true", "1"}:
+        return True
+    raise ConfigurationError(f"{name} phải là true hoặc false")
+
+
+def tracing_enabled() -> bool:
+    """`CAI_TRACING_ENABLED` (mặc định `false` = không gửi gì ra ngoài). `true` chỉ nhận ở `CAI_ENV`
+    local/test/demo (Spec 038); `production` từ chối khởi động cho tới khi có chính sách dữ liệu."""
+    if not _flag(TRACING_ENABLED_ENV):
+        return False
+    if deployment_environment() not in TRACING_ENVIRONMENTS:
         raise ConfigurationError(
-            f"{TRACING_ENABLED_ENV}=true chưa được hỗ trợ: gửi trace ra ngoài cần spec và chính sách dữ liệu riêng")
-    raise ConfigurationError(f"{TRACING_ENABLED_ENV} phải là true hoặc false")
+            f"{TRACING_ENABLED_ENV}=true chưa được phép ở CAI_ENV=production: gửi trace ra ngoài cần chính sách dữ liệu")
+    return True
+
+
+@dataclass(frozen=True)
+class TracingSettings:
+    """Cấu hình gửi trace lên LangSmith (Spec 038). `api_key` là secret: không log, không đưa vào lỗi."""
+
+    api_key: str = field(repr=False)
+    endpoint: str
+    project: str
+    workspace_id: str | None
+    hide_inputs: bool
+    hide_outputs: bool
+    environment: str
+
+
+def tracing_settings() -> TracingSettings | None:
+    """None khi tracing tắt. Bật mà thiếu `LANGSMITH_API_KEY` hoặc endpoint/project sai thì API/worker từ chối khởi
+    động. Project mặc định `cai-<CAI_ENV>`, endpoint mặc định LangSmith US."""
+    if not tracing_enabled():
+        return None
+    api_key = os.environ.get(LANGSMITH_API_KEY_ENV, "").strip()
+    if not api_key:
+        raise ConfigurationError(f"{TRACING_ENABLED_ENV}=true cần {LANGSMITH_API_KEY_ENV} (xem .env.example)")
+    endpoint = os.environ.get(LANGSMITH_ENDPOINT_ENV, "").strip() or DEFAULT_LANGSMITH_ENDPOINT
+    parts = urlsplit(endpoint)
+    if parts.scheme != "https" or not parts.netloc:
+        # Không echo giá trị environment vào lỗi/log.
+        raise ConfigurationError(f"{LANGSMITH_ENDPOINT_ENV} phải là URL https")
+    environment = deployment_environment()
+    project = os.environ.get(LANGSMITH_PROJECT_ENV, "").strip() or f"cai-{environment}"
+    if len(project) > 200:
+        raise ConfigurationError(f"{LANGSMITH_PROJECT_ENV} không được dài quá 200 ký tự")
+    workspace = os.environ.get(LANGSMITH_WORKSPACE_ID_ENV, "").strip() or None
+    return TracingSettings(api_key=api_key, endpoint=endpoint.rstrip("/"), project=project, workspace_id=workspace,
+                           hide_inputs=_flag(TRACING_HIDE_INPUTS_ENV), hide_outputs=_flag(TRACING_HIDE_OUTPUTS_ENV),
+                           environment=environment)
 
 
 def trace_url_template() -> str | None:
@@ -90,14 +147,15 @@ def trace_url_template() -> str | None:
 
 
 def trace_url(trace_id: str) -> str | None:
-    """Link "Mở trace" của một run; None khi chưa cấu hình template."""
+    """Link "Mở trace" của một run; None khi chưa cấu hình template. `trace_id` là id của run trong hệ tracing
+    (`observability.ids.trace_id_for`, Spec 038)."""
     template = trace_url_template()
     return None if template is None else template.replace(TRACE_ID_PLACEHOLDER, quote(trace_id, safe=""))
 
 
 def apply_tracing_policy() -> None:
-    """Gọi lúc API/worker khởi động: validate hai biến tracing và tắt tracing tự động của LangSmith."""
-    tracing_enabled()
+    """Gọi lúc API/worker khởi động: validate cấu hình tracing (Spec 038) và tắt tracing tự động của LangSmith."""
+    tracing_settings()
     trace_url_template()
     for name in EXTERNAL_TRACING_ENVS:
         os.environ[name] = "false"
@@ -122,6 +180,114 @@ def answer_streaming_enabled() -> bool:
     if raw:
         raise ConfigurationError(f"{ANSWER_STREAMING_ENV} phải là true hoặc false")
     return deployment_environment() == "local"
+
+
+# --- Budget lượt model (Spec 015 §2); runner và trang Cài đặt (Spec 033, trần của org) dùng chung ---
+
+DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
+
+
+def run_budgets_from_env() -> tuple[int, int]:
+    """`CAI_RUN_MAX_MODEL_STEPS` (mặc định 16, theo run) và `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48,
+    cho cả cây run, Spec 015 §2). Budget cây không nhỏ hơn budget một run: run gốc phải chạy được hết
+    budget của chính nó."""
+    per_run = positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16")
+    per_tree = positive_number("CAI_RUN_TREE_MAX_MODEL_STEPS", integer=True,
+                               default=str(DEFAULT_RUN_TREE_MAX_MODEL_STEPS))
+    if per_tree < per_run:
+        raise ConfigurationError("CAI_RUN_TREE_MAX_MODEL_STEPS không được nhỏ hơn CAI_RUN_MAX_MODEL_STEPS")
+    return per_run, per_tree
+
+
+# --- Budget token, thời gian và phần dự trữ cho run gốc (Spec 036) ---
+
+# Giá trị khởi điểm bảo thủ khi chưa có số liệu: ~3 lần một run nặng đo được ở môi trường local. Operator thay bằng
+# số gợi ý của `npm run usage:report` (Spec 036 §4).
+DEFAULT_RUN_MAX_TOKENS = 400_000
+DEFAULT_RUN_TREE_MAX_TOKENS = 1_200_000
+DEFAULT_RUN_TREE_MAX_SECONDS = 900
+DEFAULT_RUN_TREE_RESERVE_STEPS = 2
+DEFAULT_RUN_TREE_RESERVE_TOKENS = 50_000
+
+
+def token_time_budgets_from_env() -> tuple[int, int, int]:
+    """`CAI_RUN_MAX_TOKENS` (token vào + ra của một run), `CAI_RUN_TREE_MAX_TOKENS` (cả cây run) và
+    `CAI_RUN_TREE_MAX_SECONDS` (thời gian chạy của cả cây, không tính lúc chờ người). Budget cây không nhỏ hơn
+    budget một run, như budget lượt model."""
+    per_run = positive_number("CAI_RUN_MAX_TOKENS", integer=True, default=str(DEFAULT_RUN_MAX_TOKENS))
+    per_tree = positive_number("CAI_RUN_TREE_MAX_TOKENS", integer=True, default=str(DEFAULT_RUN_TREE_MAX_TOKENS))
+    seconds = positive_number("CAI_RUN_TREE_MAX_SECONDS", integer=True, default=str(DEFAULT_RUN_TREE_MAX_SECONDS))
+    if per_tree < per_run:
+        raise ConfigurationError("CAI_RUN_TREE_MAX_TOKENS không được nhỏ hơn CAI_RUN_MAX_TOKENS")
+    return per_run, per_tree, seconds
+
+
+def tree_reserve_from_env() -> tuple[int, int]:
+    """`CAI_RUN_TREE_RESERVE_STEPS` / `CAI_RUN_TREE_RESERVE_TOKENS`: phần budget cây chỉ run gốc được dùng, để run gốc
+    luôn còn lượt tổng hợp kết quả của các run con. 0 = không dự trữ. Phải nhỏ hơn budget cây tương ứng."""
+    steps = _non_negative_int("CAI_RUN_TREE_RESERVE_STEPS", DEFAULT_RUN_TREE_RESERVE_STEPS)
+    tokens = _non_negative_int("CAI_RUN_TREE_RESERVE_TOKENS", DEFAULT_RUN_TREE_RESERVE_TOKENS)
+    _, tree_steps = run_budgets_from_env()
+    _, tree_tokens, _ = token_time_budgets_from_env()
+    if steps >= tree_steps:
+        raise ConfigurationError("CAI_RUN_TREE_RESERVE_STEPS phải nhỏ hơn CAI_RUN_TREE_MAX_MODEL_STEPS")
+    if tokens >= tree_tokens:
+        raise ConfigurationError("CAI_RUN_TREE_RESERVE_TOKENS phải nhỏ hơn CAI_RUN_TREE_MAX_TOKENS")
+    return steps, tokens
+
+
+# --- Context gọn và trọng số token cache (Spec 041) ---
+
+# Giá đọc cache / giá token vào thường của model trong `configs/models.json` (GPT-5.6: 0,1×, tài liệu prompt caching
+# của OpenAI). Operator đổi khi đổi model/bảng giá.
+DEFAULT_BUDGET_CACHED_INPUT_WEIGHT = 0.1
+DEFAULT_CONTEXT_KEEP_TOOL_RESULTS = 3
+DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS = 800
+DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS = 40_000
+CONTEXT_CLEAR_TRIGGER_CHARS_CEILING = 1_000_000
+CONTEXT_KEEP_TOOL_RESULTS_CEILING = 50
+CONTEXT_CHILD_EVIDENCE_CHARS_CEILING = 20_000
+
+
+def cached_input_weight() -> float:
+    """`CAI_BUDGET_CACHED_INPUT_WEIGHT` (0..1, mặc định 0.1): token vào đọc từ prompt cache tính vào ngân sách token với
+    trọng số này (1 = như token thường, Spec 036)."""
+    name = "CAI_BUDGET_CACHED_INPUT_WEIGHT"
+    raw = os.environ.get(name, str(DEFAULT_BUDGET_CACHED_INPUT_WEIGHT)).strip()
+    try:
+        value = float(raw)
+        if not math.isfinite(value) or not 0 <= value <= 1:
+            raise ValueError
+    except ValueError:
+        raise ConfigurationError(f"{name} phải là số trong [0, 1]") from None
+    return value
+
+
+def context_policy_from_env() -> tuple[int, int, int]:
+    """`CAI_CONTEXT_KEEP_TOOL_RESULTS` (1..50, mặc định 3): số kết quả tool gần nhất của run luôn giữ nguyên trong
+    context; cũ hơn thành dòng tóm tắt. `CAI_CONTEXT_CHILD_EVIDENCE_CHARS` (0..20000, mặc định 800): trần ký tự trích mỗi
+    evidence của nguồn run con đã cite trong context run cha (0 = chỉ nguồn). `CAI_CONTEXT_CLEAR_TRIGGER_CHARS`
+    (0..1000000, mặc định 40000): chỉ lược kết quả tool cũ khi tổng ký tự kết quả còn nguyên vượt ngưỡng (0 = mọi lượt)."""
+    keep = _bounded_int("CAI_CONTEXT_KEEP_TOOL_RESULTS", DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
+                        CONTEXT_KEEP_TOOL_RESULTS_CEILING)
+    chars = _non_negative_int("CAI_CONTEXT_CHILD_EVIDENCE_CHARS", DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS)
+    if chars > CONTEXT_CHILD_EVIDENCE_CHARS_CEILING:
+        raise ConfigurationError(f"CAI_CONTEXT_CHILD_EVIDENCE_CHARS không được vượt {CONTEXT_CHILD_EVIDENCE_CHARS_CEILING}")
+    trigger = _non_negative_int("CAI_CONTEXT_CLEAR_TRIGGER_CHARS", DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS)
+    if trigger > CONTEXT_CLEAR_TRIGGER_CHARS_CEILING:
+        raise ConfigurationError(f"CAI_CONTEXT_CLEAR_TRIGGER_CHARS không được vượt {CONTEXT_CLEAR_TRIGGER_CHARS_CEILING}")
+    return keep, chars, trigger
+
+
+def _non_negative_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, str(default)).strip()
+    try:
+        value = int(raw)
+        if value < 0:
+            raise ValueError
+    except ValueError:
+        raise ConfigurationError(f"{name} phải là số nguyên không âm") from None
+    return value
 
 
 # --- Dòng hoạt động của run: tóm tắt suy nghĩ (Spec 025) ---

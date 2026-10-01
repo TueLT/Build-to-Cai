@@ -1,16 +1,18 @@
-"""Dựng DB mock đội xe `fleet_mock` trên PostgreSQL local (Spec 028 §1).
+"""Dựng DB mock đội xe `fleet_mock` trên PostgreSQL local (Spec 028 §1, Spec 035: bộ sinh v3).
 
 Lệnh (chạy từ root repo qua npm):
 
-- `npm run fleet:db:setup`  — tạo database, chạy `schema/001_schema.sql` (của team AI, giữ nguyên) + phần platform
-  (`010_platform_clock.sql`, `011_platform_access.sql`), sinh SQLite tạm bằng bộ sinh của team AI
-  (`generate_fleet_sqlite.py`, seed cố định) rồi nạp vào PostgreSQL **theo tên cột**, tạo user đăng nhập local cho từng
-  role và ghi `.local/fleet_db/credentials.env` (gitignored). Database đã có → hỏi xác nhận rồi làm lại từ đầu
-  (`--yes` để bỏ hỏi). Schema SQLite và PostgreSQL lệch nhau (thiếu bảng/cột) → dừng, liệt kê mọi chỗ lệch.
+- `npm run fleet:db:setup`  — tạo database, chạy `schema/001_schema.sql` (bảng động, port của `fleet_schema.sql` v3) +
+  `010_platform_clock.sql` (đồng hồ) + `011_platform_access.sql` (view nhả dữ liệu, role, quyền), sinh SQLite tạm bằng
+  bộ sinh của team AI (`generate_fleet_sqlite.py` v3, seed cố định, không sửa) rồi nạp vào PostgreSQL **theo tên cột**,
+  tạo user đăng nhập local cho từng role và ghi `.local/fleet_db/credentials.env` (gitignored). 13 danh mục ổn định bộ
+  sinh ghi ra CSV (bản dùng là Google Sheet trên Drive, không nạp vào DB) được chép vào `.local/fleet_db/reference/`
+  để đối chiếu. Database đã có → hỏi xác nhận rồi làm lại từ đầu (`--yes` để bỏ hỏi). Schema SQLite và PostgreSQL lệch
+  nhau (thiếu bảng/cột) → dừng, liệt kê mọi chỗ lệch.
 - `npm run fleet:db:verify` — chạy `schema/002_smoke_test.sql` (trong transaction, ROLLBACK), đếm dòng + digest dữ liệu
   (so với `expected_dataset.json` khi là bộ đủ), thử quyền bằng user đăng nhập của từng role, in trạng thái đồng hồ.
 - `npm run fleet:db:reset`  — xóa database + user đăng nhập local + file credentials (có xác nhận). Role nhóm (NOLOGIN)
-  của 001/011 giữ lại vì là đối tượng cấp cluster (database test có thể còn dùng).
+  của 011 giữ lại vì là đối tượng cấp cluster (database test có thể còn dùng).
 
 Biến môi trường (ADR 007, đều có mặc định cho máy dev):
 
@@ -18,9 +20,12 @@ Biến môi trường (ADR 007, đều có mặc định cho máy dev):
   (`postgresql://cai:cai-local-only@127.0.0.1:5433/postgres`, xem infra/environments/local/compose.yaml).
 - `CAI_FLEET_DB_NAME`  tên database, mặc định `fleet_mock`.
 - `CAI_FLEET_DB_CREDENTIALS_FILE`  file credentials sinh ra, mặc định `.local/fleet_db/credentials.env`.
+- `CAI_FLEET_DB_REFERENCE_DIR`  nơi chép CSV danh mục ổn định của bộ đủ, mặc định `.local/fleet_db/reference`.
 
-`--slice-from/--slice-to YYYY-MM-DD` chỉ sinh các ngày trong khoảng (dữ liệu là tập con đúng của bộ đủ; dùng cho test
-và máy yếu). Không cần tải file lớn: dữ liệu sinh lại tất định từ seed.
+`--slice-from/--slice-to YYYY-MM-DD` chỉ nạp các ngày lịch sử trong khoảng (+ dự báo và tình huống MVP của bộ sinh);
+dữ liệu là tập con đúng của bộ đủ: bộ sinh v3 dùng một chuỗi ngẫu nhiên cho mọi ngày, nên ngày ngoài khoảng vẫn chạy
+(để chuỗi ngẫu nhiên giống bộ đủ) nhưng không ghi. Dùng cho test và máy yếu. Không cần tải file lớn: dữ liệu sinh lại
+tất định từ seed.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -49,9 +55,8 @@ from psycopg import sql
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parents[1]
 SCHEMA_DIR = ROOT / "schema"
-TEAM_SCHEMA = "001_schema.sql"
+SCHEMA_SQL = ("001_schema.sql", "010_platform_clock.sql", "011_platform_access.sql")
 SMOKE_TEST = "002_smoke_test.sql"
-PLATFORM_SQL = ("010_platform_clock.sql", "011_platform_access.sql")
 GENERATOR = ROOT / "generate_fleet_sqlite.py"
 EXPECTED_FILE = ROOT / "expected_dataset.json"
 
@@ -61,31 +66,33 @@ DB_NAME_ENV = "CAI_FLEET_DB_NAME"
 DEFAULT_DB_NAME = "fleet_mock"
 CREDENTIALS_ENV = "CAI_FLEET_DB_CREDENTIALS_FILE"
 DEFAULT_CREDENTIALS = REPO_ROOT / ".local" / "fleet_db" / "credentials.env"
+REFERENCE_ENV = "CAI_FLEET_DB_REFERENCE_DIR"
+DEFAULT_REFERENCE = REPO_ROOT / ".local" / "fleet_db" / "reference"
+SLICE_CACHE = REPO_ROOT / ".local" / "fleet_db" / "cache"
 DB_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
-# Role nhóm (NOLOGIN, 001 + 011) → user đăng nhập local + biến URL trong file credentials.
+# Role nhóm (NOLOGIN, 011) → user đăng nhập local + biến URL trong file credentials.
 LOGINS: dict[str, tuple[str, str]] = {
     "fleet_tool_a02": ("fleet_login_a02", "CAI_FLEET_DB_URL_A02"),
     "fleet_tool_a03": ("fleet_login_a03", "CAI_FLEET_DB_URL_A03"),
     "fleet_tool_a04": ("fleet_login_a04", "CAI_FLEET_DB_URL_A04"),
     "fleet_tool_a05": ("fleet_login_a05", "CAI_FLEET_DB_URL_A05"),
-    "fleet_tool_shared": ("fleet_login_shared", "CAI_FLEET_DB_URL_SHARED"),
-    "fleet_tool_scenario": ("fleet_login_scenario", "CAI_FLEET_DB_URL_SCENARIO"),
     "fleet_sim": ("fleet_login_sim", "CAI_FLEET_DB_URL_SIM"),
     "fleet_test": ("fleet_login_test", "CAI_FLEET_DB_URL_TEST"),
 }
-# Bảng của platform trong schema sim: không có trong bộ sinh SQLite nên không so sánh.
-PLATFORM_TABLES = {"sim.clock_control", "sim.dataset_info"}
-DATA_SCHEMAS = ("raw", "derived", "sim")
-DIGEST_SCHEMAS = ("raw", "derived")
-# Thử quyền trong verify: role → (view được đọc, view miền khác phải bị từ chối).
+# User đăng nhập của bản Spec 028 không còn dùng (miền `shared` và `run_scenario` đã bỏ): setup/reset xóa nếu còn.
+LEGACY_LOGINS = ("fleet_login_shared", "fleet_login_scenario")
+# Schema chứa bảng dữ liệu của bộ sinh (SQLite `schema__bang`); sim chỉ có bảng của platform.
+DATA_SCHEMAS = ("raw", "derived", "planning")
+DIGEST_SCHEMAS = DATA_SCHEMAS
+# Thử quyền trong verify: role → (view được đọc, view miền khác phải bị từ chối). Mọi role cũng bị từ chối ở raw.
 ACCESS_CHECKS = {
     "fleet_tool_a02": ("api_tinh_trang_xe.vehicle_status_log", "api_ha_tang_sac.phien_sac"),
     "fleet_tool_a03": ("api_ha_tang_sac.phien_sac", "api_nhu_cau_khu_vuc.nhu_cau_theo_gio"),
-    "fleet_tool_a04": ("api_nhu_cau_khu_vuc.nhu_cau_theo_gio", "api_tinh_trang_xe.vehicle_status_log"),
-    "fleet_tool_a05": ("api_shared.kpi_snapshot", "api_shared.geo"),
-    "fleet_tool_shared": ("api_shared.geo", "api_shared.kpi_snapshot"),
+    "fleet_tool_a04": ("api_nhu_cau_khu_vuc.nhu_cau_theo_gio", "api_noti_bot.kpi_snapshot"),
+    "fleet_tool_a05": ("api_noti_bot.kpi_snapshot", "api_tinh_trang_xe.vehicle_status_log"),
 }
+RAW_PROBE = "raw.vehicle_status_log"
 
 
 class FleetDbError(RuntimeError):
@@ -126,6 +133,11 @@ def db_name() -> str:
 def credentials_path() -> Path:
     raw = os.environ.get(CREDENTIALS_ENV, "").strip()
     return _resolve(raw) if raw else DEFAULT_CREDENTIALS
+
+
+def reference_path() -> Path:
+    raw = os.environ.get(REFERENCE_ENV, "").strip()
+    return _resolve(raw) if raw else DEFAULT_REFERENCE
 
 
 def with_database(url: str, database: str, *, user: str | None = None, password: str | None = None,
@@ -171,12 +183,27 @@ def generator_sha256() -> str:
 
 
 def day_range(generator) -> tuple[date, date]:
+    """Ngày lịch sử của bộ sinh (START…END); dự báo END+1…FORECAST_END và tình huống MVP luôn được sinh kèm."""
     return generator.START, generator.END
 
 
+class _Discard:
+    """DB giả cho ngày ngoài slice: bộ sinh chạy (giữ chuỗi ngẫu nhiên như bộ đủ) nhưng không ghi dòng nào."""
+
+    def executemany(self, *_args: Any) -> None:
+        return None
+
+    def execute(self, *_args: Any) -> None:
+        return None
+
+
 def build_sqlite(path: Path, first_day: date | None = None, last_day: date | None = None,
-                 progress: Callable[[str], None] = print) -> tuple[date, date, bool]:
-    """Sinh SQLite tạm; trả (ngày đầu, ngày cuối, là bộ đủ). Bộ đủ gọi nguyên `generate()` của team AI."""
+                 progress: Callable[[str], None] = print, reference_dir: Path | None = None,
+                 cache_dir: Path | None = None) -> tuple[date, date, bool]:
+    """Sinh SQLite tạm; trả (ngày đầu, ngày cuối, là bộ đủ). Bộ đủ gọi nguyên `generate()` của team AI (CSV danh mục
+    ổn định ghi vào `reference_dir`, không có thì thư mục `reference` cạnh `path`). Slice gọi đúng các hàm của bộ sinh
+    theo thứ tự của `generate()`, ngày ngoài khoảng ghi vào `_Discard`; không ghi CSV. Slice vẫn phải chạy mọi ngày
+    (khoảng 50 giây) nên có `cache_dir` thì giữ bản đã sinh theo digest bộ sinh + khoảng ngày (tất định)."""
     generator = load_generator()
     start, end = day_range(generator)
     first, last = first_day or start, last_day or end
@@ -185,26 +212,55 @@ def build_sqlite(path: Path, first_day: date | None = None, last_day: date | Non
     if first < start or last > end:
         raise FleetDbError(f"khoảng ngày phải nằm trong {start}…{end} của bộ sinh")
     if (first, last) == (start, end):
-        generator.generate(path)
+        generator.generate(path, reference_dir or path.parent / "reference")
         return first, last, True
-    # Slice: cùng hàm sinh theo ngày của team AI, chỉ các ngày trong khoảng (tập con đúng của bộ đủ).
+    cached = cache_dir / f"slice-{generator_sha256()[:16]}-{first}-{last}.sqlite" if cache_dir else None
+    if cached and cached.is_file():
+        shutil.copyfile(cached, path)
+        progress(f"[fleet-db] SQLite slice {first}…{last} từ cache {cached.name}")
+        return first, last, False
+    _generate_slice(generator, path, first, last)
+    if cached:
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        partial = cached.with_suffix(".partial")
+        shutil.copyfile(path, partial)
+        partial.replace(cached)
+    progress(f"[fleet-db] SQLite slice {first}…{last}: {path.stat().st_size / 1048576:.1f} MiB")
+    return first, last, False
+
+
+def _generate_slice(generator, path: Path, first: date, last: date) -> None:
+    start = day_range(generator)[0]
     schema_sql = (generator.ROOT / "fleet_schema.sql").read_text(encoding="utf-8-sig")
-    schema, _ = schema_sql.split("CREATE INDEX idx_status_available", 1)
+    schema, indexes = schema_sql.split("CREATE INDEX idx_status_vehicle_ts", 1)
+    references = generator.reference_data()
+    rng = generator.random.Random(generator.SEED)
+    discard = _Discard()
     db = sqlite3.connect(path)
     try:
         db.execute("PRAGMA journal_mode=OFF")
         db.execute("PRAGMA synchronous=OFF")
         db.executescript(schema)
-        generator.static_data(db)
         for day_no in range(generator.DAYS):
             day = start + timedelta(days=day_no)
-            if first <= day <= last:
-                generator.daily_data(db, day, day_no)
+            target = db if first <= day <= last else discard
+            generator.daily_data(target, references, day, day_no, rng)
+        generator.planning_data(db, references, rng)
+        generator.inject_mvp_cases(db, references)
+        db.commit()
+        db.executescript("CREATE INDEX idx_status_vehicle_ts" + indexes)
         db.commit()
     finally:
         db.close()
-    progress(f"[fleet-db] SQLite slice {first}…{last}: {path.stat().st_size / 1048576:.1f} MiB")
-    return first, last, False
+
+
+def copy_reference(source: Path, target: Path) -> list[str]:
+    """Chép CSV danh mục ổn định của bộ đủ sang `target` (ghi đè); trả tên file."""
+    target.mkdir(parents=True, exist_ok=True)
+    names = sorted(path.name for path in source.glob("*.csv"))
+    for name in names:
+        shutil.copyfile(source / name, target / name)
+    return names
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -234,8 +290,7 @@ def pg_tables(conn: psycopg.Connection) -> dict[str, list[PgColumn]]:
         "WHERE c.table_schema = ANY(%s) ORDER BY 1, c.ordinal_position", (list(DATA_SCHEMAS),)).fetchall()
     tables: dict[str, list[PgColumn]] = {}
     for table, column, data_type in rows:
-        if table not in PLATFORM_TABLES:
-            tables.setdefault(table, []).append(PgColumn(column, data_type))
+        tables.setdefault(table, []).append(PgColumn(column, data_type))
     return tables
 
 
@@ -313,7 +368,7 @@ def load_sqlite(lite_path: Path, conn: psycopg.Connection, progress: Callable[[s
         pg_side = pg_tables(conn)
         problems = schema_mismatches(sqlite_side, pg_side)
         if problems:
-            raise FleetDbError("schema SQLite (bộ sinh) và PostgreSQL (001_schema.sql) lệch nhau:\n  - "
+            raise FleetDbError("schema SQLite (bộ sinh v3) và PostgreSQL (001_schema.sql) lệch nhau:\n  - "
                                + "\n  - ".join(problems))
         conn.execute("SET TIME ZONE 'UTC'")
         counts = {}
@@ -330,7 +385,7 @@ def load_sqlite(lite_path: Path, conn: psycopg.Connection, progress: Callable[[s
 # Digest dữ liệu (hai người chạy phải ra cùng số)
 # ---------------------------------------------------------------------------------------------------------------------
 def dataset_digest(conn: psycopg.Connection) -> dict[str, Any]:
-    """Số dòng + checksum không phụ thuộc thứ tự của mọi bảng raw/derived; `digest` = sha256 của toàn bộ."""
+    """Số dòng + checksum không phụ thuộc thứ tự của mọi bảng raw/derived/planning; `digest` = sha256 của toàn bộ."""
     conn.execute("SET TIME ZONE 'UTC'")
     tables = [row[0] for row in conn.execute(
         "SELECT table_schema || '.' || table_name FROM information_schema.tables "
@@ -368,8 +423,7 @@ def run_sql_file(conn: psycopg.Connection, path: Path) -> None:
 
 def create_schema(url: str) -> None:
     with connect(url, autocommit=True) as conn:
-        run_sql_file(conn, SCHEMA_DIR / TEAM_SCHEMA)
-        for name in PLATFORM_SQL:
+        for name in SCHEMA_SQL:
             run_sql_file(conn, SCHEMA_DIR / name)
 
 
@@ -384,8 +438,11 @@ def finish_load(conn: psycopg.Connection, first: date, last: date, full: bool, d
 
 
 def build_database(url: str, *, first_day: date | None = None, last_day: date | None = None,
-                   sqlite_path: Path | None = None, progress: Callable[[str], None] = print) -> dict[str, Any]:
-    """Schema + dữ liệu vào database (đã tạo, rỗng) ở `url`. Trả số dòng, digest, thời lượng từng bước."""
+                   sqlite_path: Path | None = None, progress: Callable[[str], None] = print,
+                   reference_dir: Path | None = None, cache_dir: Path | None = None) -> dict[str, Any]:
+    """Schema + dữ liệu vào database (đã tạo, rỗng) ở `url`. Trả số dòng, digest, thời lượng từng bước. Bộ đủ và có
+    `reference_dir` → chép CSV danh mục ổn định vào đó (kết quả `reference_files`). `cache_dir`: cache SQLite của slice
+    (xem `build_sqlite`)."""
     timings = {}
     started = time.perf_counter()
     create_schema(url)
@@ -393,8 +450,11 @@ def build_database(url: str, *, first_day: date | None = None, last_day: date | 
     with tempfile.TemporaryDirectory(prefix="fleet-db-") as tmp:
         lite = sqlite_path or Path(tmp) / "fleet.sqlite"
         started = time.perf_counter()
-        first, last, full = build_sqlite(lite, first_day, last_day, progress)
+        csv_dir = Path(tmp) / "reference"
+        first, last, full = build_sqlite(lite, first_day, last_day, progress, reference_dir=csv_dir,
+                                         cache_dir=cache_dir)
         timings["generate_s"] = round(time.perf_counter() - started, 1)
+        reference_files = copy_reference(csv_dir, reference_dir) if full and reference_dir else []
         timings["sqlite_mib"] = round(lite.stat().st_size / 1048576, 1)
         started = time.perf_counter()
         with connect(url) as conn:
@@ -409,7 +469,18 @@ def build_database(url: str, *, first_day: date | None = None, last_day: date | 
         size = conn.execute("SELECT pg_size_pretty(pg_database_size(current_database()))").fetchone()[0]
     timings["analyze_digest_s"] = round(time.perf_counter() - started, 1)
     return {"counts": counts, "digest": digest, "first_day": first, "last_day": last, "full": full,
-            "timings": timings, "database_size": size}
+            "timings": timings, "database_size": size, "reference_files": reference_files}
+
+
+def drop_legacy_logins(admin: psycopg.Connection, progress: Callable[[str], None] = print) -> None:
+    """Xóa user đăng nhập của bản Spec 028 không còn dùng; không xóa được (còn quyền ở database khác) → chỉ cảnh báo."""
+    for login in LEGACY_LOGINS:
+        if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (login,)).fetchone():
+            try:
+                admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(login)))
+                progress(f"[fleet-db] đã xóa user cũ {login}")
+            except psycopg.Error as error:
+                progress(f"[fleet-db] cảnh báo: không xóa được user cũ {login}: {str(error).strip().splitlines()[0]}")
 
 
 def ensure_logins(admin: psycopg.Connection, database: str) -> dict[str, tuple[str, str]]:
@@ -463,8 +534,10 @@ def cmd_setup(args: argparse.Namespace) -> int:
             drop_database(admin, name)
         admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0 ENCODING 'UTF8'").format(sql.Identifier(name)))
     print(f"[fleet-db] đã tạo database {name}; sinh + nạp dữ liệu (bộ đủ mất vài phút)…")
-    result = build_database(with_database(base, name), first_day=args.slice_from, last_day=args.slice_to)
+    result = build_database(with_database(base, name), first_day=args.slice_from, last_day=args.slice_to,
+                            reference_dir=reference_path(), cache_dir=SLICE_CACHE)
     with connect(base, autocommit=True) as admin:
+        drop_legacy_logins(admin)
         logins = ensure_logins(admin, name)
     path = credentials_path()
     write_credentials(path, base, name, logins)
@@ -474,6 +547,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
           f"({json.dumps(result['timings'])})")
     print(f"[fleet-db] digest dữ liệu: {result['digest']['digest']}")
     print(f"[fleet-db] user đăng nhập: {', '.join(login for login, _ in logins.values())}; credentials: {path}")
+    if result["reference_files"]:
+        print(f"[fleet-db] {len(result['reference_files'])} CSV danh mục ổn định (bản dùng là Google Sheet trên Drive, "
+              f"không nạp vào DB): {reference_path()}")
     if result["full"]:
         mismatch = compare_expected(result["digest"])
         if mismatch:
@@ -511,13 +587,12 @@ def write_expected(digest: dict[str, Any]) -> None:
 
 
 def run_smoke_test(conn: psycopg.Connection) -> list[str]:
-    """Chạy 002 (team AI) trong một transaction của verify: đồng hồ về real, bỏ trần data_end; ROLLBACK của 002 hoàn
-    tác cả phần đặt lại này. Trả các NOTICE; lỗi kiểm tra → FleetDbError."""
+    """Chạy 002 (một transaction, ROLLBACK ở cuối: đồng hồ và dữ liệu giữ nguyên). Trả các NOTICE; lỗi kiểm tra →
+    FleetDbError."""
     notices: list[str] = []
     conn.add_notice_handler(lambda diag: notices.append(diag.message_primary or ""))
-    prelude = ("BEGIN; UPDATE sim.clock_control SET mode = 'real', data_end = NULL WHERE id; ")
     try:
-        conn.execute(prelude + (SCHEMA_DIR / SMOKE_TEST).read_text(encoding="utf-8-sig"))
+        conn.execute((SCHEMA_DIR / SMOKE_TEST).read_text(encoding="utf-8-sig"))
     except psycopg.Error as error:
         conn.execute("ROLLBACK")
         raise FleetDbError(f"002_smoke_test.sql hỏng: {str(error).strip().splitlines()[0]}") from None
@@ -536,27 +611,25 @@ def access_checks(urls: dict[str, str]) -> list[str]:
             continue
         with connect(url, autocommit=True) as conn:
             conn.execute(sql.SQL("SELECT 1 FROM {} LIMIT 1").format(sql.Identifier(*allowed.split("."))))
-            for target in (denied, "raw.geo"):
+            for target in (denied, RAW_PROBE):
                 try:
                     conn.execute(sql.SQL("SELECT 1 FROM {} LIMIT 1").format(sql.Identifier(*target.split("."))))
                 except psycopg.errors.InsufficientPrivilege:
                     continue
                 raise FleetDbError(f"{group} đọc được {target} — phân quyền hỏng")
-        lines.append(f"{group}: đọc {allowed}; bị từ chối {denied}, raw.geo")
+        lines.append(f"{group}: đọc {allowed}; bị từ chối {denied}, {RAW_PROBE}")
     return lines
 
 
 def clock_line(conn: psycopg.Connection) -> str:
-    mode, now, raw, end, clamped, legacy, speed = conn.execute(
+    mode, now, raw, end, clamped, speed = conn.execute(
         "SELECT mode, sim_now AT TIME ZONE 'Asia/Ho_Chi_Minh', raw_now AT TIME ZONE 'Asia/Ho_Chi_Minh', "
-        "data_end AT TIME ZONE 'Asia/Ho_Chi_Minh', clamped, legacy_frozen_at, speed FROM sim.clock_status()").fetchone()
+        "data_end AT TIME ZONE 'Asia/Ho_Chi_Minh', clamped, speed FROM sim.clock_status()").fetchone()
     text = f"đồng hồ {mode}: sim_now {now:%Y-%m-%d %H:%M:%S} (giờ VN), hết dữ liệu {end:%Y-%m-%d %H:%M}"
     if speed:
         text += f", tua ×{speed:g}"
     if clamped:
         text += f" — ĐÃ CHẠM TRẦN DỮ LIỆU (giờ mô phỏng {raw:%Y-%m-%d %H:%M})"
-    if legacy:
-        text += " — sim.sim_clock.frozen_at đang đặt (ưu tiên hơn clock_control)"
     return text
 
 
@@ -614,6 +687,7 @@ def cmd_reset(args: argparse.Namespace) -> int:
             if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (login,)).fetchone():
                 admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(login)))
                 print(f"[fleet-db] đã xóa user {login}")
+        drop_legacy_logins(admin)
     path = credentials_path()
     if path.is_file():
         path.unlink()
@@ -633,12 +707,12 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="DB mock đội xe Green SM trên PostgreSQL local (Spec 028)")
+    parser = argparse.ArgumentParser(description="DB mock đội xe Green SM trên PostgreSQL local (Spec 028/033)")
     commands = parser.add_subparsers(dest="command", required=True)
     setup = commands.add_parser("setup", help="tạo database, schema, dữ liệu, user đăng nhập local")
     setup.add_argument("--yes", action="store_true", help="không hỏi xác nhận khi database đã có")
-    setup.add_argument("--slice-from", type=_day, help="chỉ sinh từ ngày này (YYYY-MM-DD)")
-    setup.add_argument("--slice-to", type=_day, help="chỉ sinh tới ngày này (YYYY-MM-DD)")
+    setup.add_argument("--slice-from", type=_day, help="chỉ nạp ngày lịch sử từ ngày này (YYYY-MM-DD)")
+    setup.add_argument("--slice-to", type=_day, help="chỉ nạp ngày lịch sử tới ngày này (YYYY-MM-DD)")
     verify = commands.add_parser("verify", help="smoke test 002, digest, thử quyền, trạng thái đồng hồ")
     verify.add_argument("--write-expected", action="store_true",
                         help="ghi digest bộ đủ hiện tại vào expected_dataset.json (sau khi đổi bộ sinh)")

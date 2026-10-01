@@ -38,6 +38,21 @@ class ModelBinding(BaseModel):
         return value
 
 
+class AgentBudget(BaseModel):
+    """Budget riêng của agent do Template khai (Spec 036): chỉ hạ trần một run của agent này. Giá trị hiệu lực =
+    min(env, thiết lập org, giá trị này); không nâng được trần."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    max_model_steps: int | None = Field(default=None, gt=0)
+    max_tokens: int | None = Field(default=None, gt=0)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        return {key: item for key, item in value.items() if item is not None}
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -60,13 +75,15 @@ class AgentConfig(BaseModel):
     disabled: bool = False
     # Spec 019: `interaction` (tranh luận) của agent moderator, pin trong snapshot của run.
     interaction: DebateConfig | None = None
+    # Spec 036: budget một run riêng của agent (Template `budget`), chỉ hạ trần.
+    budget: AgentBudget | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         # Field không khai thì không ghi (snapshot gọn, digest ổn định).
         for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids",
-                      "disabled", "interaction"):
+                      "disabled", "interaction", "budget"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

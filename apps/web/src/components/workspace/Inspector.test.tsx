@@ -38,8 +38,9 @@ describe('Inspector hồ sơ member', () => {
 
     // Tab Công việc: task thật giao cho đúng member này.
     fireEvent.click(screen.getByRole('tab', { name: /Công việc \(1\)/ }));
-    expect(screen.getByText('task-of-agent')).toBeInTheDocument();
-    expect(screen.queryByText('task-of-reviewer')).not.toBeInTheDocument();
+    // Mã task không hiện thành chữ, chỉ nằm trong title của mục.
+    expect(screen.getByTitle('task-of-agent')).toBeInTheDocument();
+    expect(screen.queryByTitle('task-of-reviewer')).not.toBeInTheDocument();
   });
 
   it('không có agent.read: không hiện cấu hình, không có nút cấu hình', async () => {

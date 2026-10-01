@@ -5,6 +5,7 @@
 # `allow_write: true` (Spec 022): Template được bind tool ghi (tier W/X) của mục này; không khai = không ghi được.
 # `max_output_chars` / `max_response_bytes` / `timeout_seconds` (Spec 022 §3): giới hạn riêng của mục, không khai thì
 # dùng env chung (CAI_MCP_*); không được vượt trần CAI_MCP_*_CEILING.
+# `resource_scope` (Spec 039): loại phạm vi tài nguyên server tự kiểm và header cAI gửi phạm vi hiệu lực của agent.
 # Môi trường thật dùng file riêng ngoài git, chỉ HTTPS.
 connectors:
   - connector_id: servicedesk
@@ -29,6 +30,14 @@ connectors:
     # Spec 023: Template được bind tool ghi (sheets_append_values W, sheets_update_values X, drive_create_file W) qua
     # effect `kind: tool`; trang Kết nối vẫn chỉ bật tool đọc.
     allow_write: true
+    # Spec 032: tool chỉ đọc trả bản xem trước (diff theo ô) của tool ghi Sheets, hiện trên thẻ duyệt.
+    preview_tool: sheets_preview_write
+    # Bảng HTML của sheets_read_rendered (tối đa 2000 ô) dài hơn trần chung 8000 ký tự.
+    max_output_chars: 30000
+    # Spec 039: server tự giới hạn theo cây thư mục; agent khai connector_scopes.google-workspace.read|write (id thư mục
+    # hoặc env:NAME), cAI gửi phạm vi hiệu lực trong header này. required: false = agent/binding không khai phạm vi thì
+    # gọi không giới hạn như trước (Template đã khai phạm vi cho connector ở một agent thì agent khác không khai bị từ chối).
+    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
 
   - connector_id: google-personal
     name: Google Workspace cá nhân
@@ -47,8 +56,8 @@ connectors:
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
     description: >-
-      MCP server fleet-db trong repo (tools/mcp_fleet_db, `npm run mcp:fleet-db`): xuất dữ liệu mock tổng hợp của Template
-      green_sm_fleet theo miền (tình trạng xe, hạ tầng sạc, nhu cầu khu vực, KPI, dùng chung) từ DB fleet_mock, nhả theo
+      MCP server fleet-db trong repo (tools/mcp_fleet_db, `npm run mcp:fleet-db`): xuất dữ liệu động mock tổng hợp của
+      Template green_sm_fleet theo miền (tình trạng xe, hạ tầng sạc, nhu cầu khu vực, KPI) từ DB fleet_mock, nhả theo
       đồng hồ mô phỏng; mỗi miền đọc DB bằng role PostgreSQL riêng. Chỉ đọc. DB dựng bằng `npm run fleet:db:setup`.
     url: http://127.0.0.1:8768/mcp
     # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
@@ -56,3 +65,5 @@ connectors:
     risk_tier: R
     # Export lớn (vài MB CSV) cần hơn mặc định 20 giây; server tự cắt truy vấn sau 25 giây.
     timeout_seconds: 60
+    # Spec 032 §4: describe_<miền> trả kèm từ điển dữ liệu của miền (vài nghìn ký tự).
+    max_output_chars: 20000

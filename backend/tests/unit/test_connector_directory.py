@@ -77,7 +77,7 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
         ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766"),
-        ("fleet-db", "http://127.0.0.1:8768")]
+        ("google-personal", "http://127.0.0.1:8766"), ("fleet-db", "http://127.0.0.1:8768")]
     # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
     # cần timeout riêng.
     fleet = directory.get("fleet-db")
@@ -86,6 +86,9 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
     google = directory.get("google-workspace")
     assert (google.org_oauth, google.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
+    # Spec 032: cùng server, tài khoản cá nhân của từng người (user_oauth).
+    personal = directory.get("google-personal")
+    assert (personal.user_oauth, personal.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
     assert directory.get("servicedesk").org_oauth is False
 
 

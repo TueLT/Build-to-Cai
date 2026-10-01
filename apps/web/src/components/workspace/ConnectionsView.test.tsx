@@ -1,9 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectionsView, useConnectionsAccess } from './ConnectionsView';
-import { Sidebar } from './Sidebar';
-import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/connectors` (Spec 016); không phải dữ liệu thật. */
@@ -53,12 +50,47 @@ function handler(url: string, init?: RequestInit) {
   return undefined;
 }
 
+/** Tab "Khám phá" liệt kê mọi connector của danh mục; trả thẻ (region) của connector. */
+async function discover(name: string) {
+  fireEvent.click(await screen.findByRole('tab', { name: 'Khám phá' }));
+  return screen.findByRole('region', { name });
+}
+
+/** Bấm thẻ mở hộp thoại chi tiết của connector. */
+async function openDetails(card: HTMLElement, name: string) {
+  fireEvent.click(within(card).getByRole('button', { name: `Xem chi tiết ${name}` }));
+  return screen.findByRole('dialog', { name });
+}
+
 describe('ConnectionsView', () => {
-  it('liệt kê danh mục, trạng thái và tool đã bật; cảnh báo tài khoản chung', async () => {
+  it('lưới thẻ: tab Của org chỉ có connector đã kết nối, Khám phá có cả danh mục; tìm theo tên', async () => {
     stubFetch(handler);
     render(<ConnectionsView devUser={ADMIN} />);
-    const list = await screen.findByRole('list', { name: 'Danh mục connector' });
-    const desk = within(list).getByRole('region', { name: 'Bàn dịch vụ (fixture)' });
+    // Org đã có connector bật → mở tab "Của org" trước.
+    const yours = await screen.findByRole('list', { name: 'Danh mục connector' });
+    expect(screen.getByRole('tab', { name: 'Của org' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(yours).getAllByRole('region').map((card) => card.getAttribute('aria-label'))).toEqual(['Bàn dịch vụ (fixture)']);
+    const desk = within(yours).getByRole('region', { name: 'Bàn dịch vụ (fixture)' });
+    expect(desk).toHaveTextContent('Đã kết nối');
+    expect(desk).toHaveTextContent('127.0.0.1:8765');
+    expect(within(desk).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+
+    const google = await discover('Google Drive và Sheets');
+    expect(google).toHaveTextContent('Không truy cập được');
+    expect(within(google).getByRole('button', { name: 'Kết nối' })).toBeInTheDocument();
+    expect(screen.getAllByRole('region')).toHaveLength(2);
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm connector' }), { target: { value: 'drive' } });
+    expect(screen.getAllByRole('region').map((card) => card.getAttribute('aria-label'))).toEqual(['Google Drive và Sheets']);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm connector' }), { target: { value: 'không có' } });
+    expect(screen.getByText('Không tìm thấy connector phù hợp.')).toBeInTheDocument();
+  });
+
+  it('chi tiết: trạng thái, tool đã bật, agent đang dùng, giới hạn và mức rủi ro', async () => {
+    stubFetch(handler);
+    render(<ConnectionsView devUser={ADMIN} />);
+    const deskCard = await screen.findByRole('region', { name: 'Bàn dịch vụ (fixture)' });
+    const desk = await openDetails(deskCard, 'Bàn dịch vụ (fixture)');
     expect(desk).toHaveTextContent('Đã kết nối');
     expect(desk).toHaveTextContent('Truy cập được');
     expect(desk).toHaveTextContent('ticket_lookup');
@@ -69,17 +101,17 @@ describe('ConnectionsView', () => {
     expect(desk).toHaveTextContent('qua effect update_ticket_status (cần duyệt trước mỗi lần ghi)');
     expect(within(desk).getByTestId('connector-limits')).toHaveTextContent(
       'Giới hạn: 20000 ký tự kết quả · 1000000 byte response · timeout 20 giây (khai riêng: max_output_chars)');
-    const google = within(list).getByRole('region', { name: 'Google Drive và Sheets' });
+    fireEvent.click(within(desk).getByRole('button', { name: /Đóng|Close/ }));
+
+    const google = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
     expect(google).toHaveTextContent('Chưa kết nối');
-    expect(google).toHaveTextContent('Không truy cập được');
     expect(google).toHaveTextContent('Mức rủi ro: RX');
-    expect(screen.getByRole('note')).toHaveTextContent('service account');
   });
 
   it('Kết nối: xem trước tool, bỏ chọn một tool, tool không bind được bị khóa, xác nhận gửi digest + version', async () => {
     const stub = stubFetch(handler);
     render(<ConnectionsView devUser={ADMIN} />);
-    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    const google = await discover('Google Drive và Sheets');
     fireEvent.click(within(google).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog');
     const blocked = await within(dialog).findByRole('checkbox', { name: 'drive_delete' });
@@ -94,12 +126,12 @@ describe('ConnectionsView', () => {
     expect(call.headers['Idempotency-Key']).toBeTruthy();
   });
 
-  it('Ngắt kết nối: xác nhận rồi gửi expected_template_version', async () => {
+  it('Ngắt kết nối từ chi tiết: xác nhận rồi gửi expected_template_version', async () => {
     const stub = stubFetch(handler);
     render(<ConnectionsView devUser={ADMIN} />);
-    const desk = await screen.findByRole('region', { name: 'Bàn dịch vụ (fixture)' });
-    fireEvent.click(within(desk).getByRole('button', { name: 'Ngắt kết nối' }));
-    const dialog = await screen.findByRole('dialog');
+    const details = await openDetails(await screen.findByRole('region', { name: 'Bàn dịch vụ (fixture)' }), 'Bàn dịch vụ (fixture)');
+    fireEvent.click(within(details).getByRole('button', { name: 'Ngắt kết nối' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ngắt kết nối Bàn dịch vụ (fixture)?' });
     expect(dialog).toHaveTextContent('gỡ chúng khỏi mọi agent');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ngắt kết nối' }));
     await waitFor(() => expect(stub.callsTo('/connectors/servicedesk/disable')).toHaveLength(1));
@@ -110,12 +142,22 @@ describe('ConnectionsView', () => {
     stubFetch((url, init) => url.includes('/enable') ? errorResponse(409, 'conflict', 'Danh sách tool của server đã đổi')
       : handler(url, init));
     render(<ConnectionsView devUser={ADMIN} />);
-    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    const google = await discover('Google Drive và Sheets');
     fireEvent.click(within(google).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('checkbox', { name: 'drive_search' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận kết nối' }));
     expect(await within(dialog).findByText('Danh sách tool của server đã đổi')).toBeInTheDocument();
+  });
+
+  it('org chưa kết nối connector nào: mở tab Khám phá', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse({ ...LISTING, items: [{ ...LISTING.items[0], enabled: false, tools: [] }, LISTING.items[1]] })
+      : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    expect(await screen.findByRole('tab', { name: 'Khám phá' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Của org' }));
+    expect(screen.getByText(/Org chưa kết nối connector nào/)).toBeInTheDocument();
   });
 });
 
@@ -139,11 +181,13 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
       stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(googleWith(account, enabled)))
         : handler(url, init));
       const { unmount } = render(<ConnectionsView devUser={ADMIN} />);
-      const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
-      expect(google).toHaveTextContent(text);
+      const card = await discover('Google Drive và Sheets');
+      if (account.status === 'reauth_required') expect(card).toHaveTextContent('Cần kết nối lại');
+      const details = await openDetails(card, 'Google Drive và Sheets');
+      expect(details).toHaveTextContent(text);
       if (account.status === 'reauth_required') {
-        expect(within(google).getByRole('button', { name: 'Kết nối lại' })).toBeInTheDocument();
-        expect(within(google).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+        expect(within(details).getByRole('button', { name: 'Kết nối lại' })).toBeInTheDocument();
+        expect(within(details).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
       }
       unmount();
     }
@@ -160,8 +204,7 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     });
     const navigate = vi.fn();
     render(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
-    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
-    expect(google).toHaveTextContent('tài khoản Google riêng cho agent');
+    const google = await discover('Google Drive và Sheets');
     fireEvent.click(within(google).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('note')).toHaveTextContent('mọi người dùng được agent có tool này');
@@ -171,8 +214,32 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     expect(stub.callsTo('/account-link')[0].headers['X-Dev-User']).toBe(ADMIN);
   });
 
+  it('connector đã bật (Template bind tool) nhưng org chưa có tài khoản: nút Kết nối tài khoản mở đăng nhập, không mở chọn tool', async () => {
+    const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s2';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) {
+        return jsonResponse(listingWith(googleWith({ status: 'not_connected', email: null }, true)));
+      }
+      if (requested.includes('/connectors/google-workspace/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    render(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    const card = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(card).toHaveTextContent('Chưa kết nối tài khoản');
+    const details = await openDetails(card, 'Google Drive và Sheets');
+    expect(within(details).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối tài khoản' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kết nối tài khoản cho Google Drive và Sheets' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/tools')).toHaveLength(0);
+  });
+
   it('quay về từ màn đăng nhập: báo đã kết nối, tự mở hộp thoại chọn tool, xóa tham số khỏi URL', async () => {
-    window.history.replaceState(null, '', '/connections?connector=google-workspace&oauth=connected');
+    window.history.replaceState(null, '', '/settings/connectors?connector=google-workspace&oauth=connected');
     stubFetch((url, init) => url.endsWith('/api/v1/connectors')
       ? jsonResponse(listingWith(googleWith({ status: 'connected', email: EMAIL }))) : handler(url, init));
     render(<ConnectionsView devUser={ADMIN} />);
@@ -181,15 +248,16 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     expect(dialog).toHaveTextContent(`Đã kết nối với ${EMAIL}`);
     expect(await within(dialog).findByRole('checkbox', { name: 'drive_search' })).toBeChecked();
     expect(window.location.search).toBe('');
+    window.history.replaceState(null, '', '/');
   });
 
   it('quay về khi bị từ chối: báo lỗi, không mở hộp thoại', async () => {
-    window.history.replaceState(null, '', '/connections?connector=google-workspace&oauth=denied');
+    window.history.replaceState(null, '', '/settings/connectors?connector=google-workspace&oauth=denied');
     stubFetch((url, init) => url.endsWith('/api/v1/connectors')
       ? jsonResponse(listingWith(googleWith({ status: 'not_connected', email: null }))) : handler(url, init));
     render(<ConnectionsView devUser={ADMIN} />);
     expect(await screen.findByRole('status')).toHaveTextContent('quyền truy cập bị từ chối');
-    await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    await discover('Google Drive và Sheets');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     window.history.replaceState(null, '', '/');
   });
@@ -204,9 +272,9 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
       return handler(url, init);
     });
     render(<ConnectionsView devUser={ADMIN} />);
-    const google = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
-    fireEvent.click(within(google).getByRole('button', { name: 'Ngắt kết nối' }));
-    const dialog = await screen.findByRole('dialog');
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
+    fireEvent.click(within(details).getByRole('button', { name: 'Ngắt kết nối' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ngắt kết nối Google Drive và Sheets?' });
     expect(dialog).toHaveTextContent(`Tài khoản ${EMAIL} sẽ bị thu hồi quyền truy cập`);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ngắt kết nối' }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('chưa thu hồi được tài khoản'));
@@ -217,7 +285,7 @@ function AccessProbe({ devUser }: { devUser: string }) {
   return <p>{useConnectionsAccess(devUser) ? 'có quyền' : 'không quyền'}</p>;
 }
 
-describe('quyền trang Kết nối', () => {
+describe('quyền mục Kết nối', () => {
   it('useConnectionsAccess: 200 → hiện, 403 → ẩn', async () => {
     stubFetch(handler);
     const { unmount } = render(<AccessProbe devUser={ADMIN} />);
@@ -226,20 +294,6 @@ describe('quyền trang Kết nối', () => {
     stubFetch((url) => url.includes('/connectors') ? errorResponse(403, 'forbidden', 'viewer_denied') : undefined);
     render(<AccessProbe devUser="user-b-desk-head" />);
     await waitFor(() => expect(screen.getByText('không quyền')).toBeInTheDocument());
-  });
-
-  it('Sidebar chỉ có "Kết nối" khi showConnections', () => {
-    const props = {
-      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[ADMIN], onSelectPersona: vi.fn(),
-      onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
-      conversationsError: null, onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(),
-      isMobileOpen: false, onCloseMobile: vi.fn(),
-    };
-    const { rerender } = render(<MemoryRouter><Sidebar {...props} /></MemoryRouter>);
-    expect(screen.queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
-    rerender(<MemoryRouter><Sidebar {...props} showConnections /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: 'Kết nối' }));
-    expect(props.onSelectPage).toHaveBeenCalledWith('connections');
   });
 });
 
@@ -257,9 +311,9 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
       return handler(url, init);
     });
     render(<ConnectionsView devUser={ADMIN} />);
-    const card = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
-    expect(within(card).getByRole('note')).toHaveTextContent('Tài khoản chưa cấp quyền ghi');
-    fireEvent.click(within(card).getByRole('button', { name: 'Kết nối lại để cấp quyền ghi' }));
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
+    expect(within(details).getByRole('note')).toHaveTextContent('Tài khoản chưa cấp quyền ghi');
+    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối lại để cấp quyền ghi' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('tool ghi (nếu connector cho phép) chỉ chạy sau khi con người duyệt');
   });
 
@@ -276,7 +330,7 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
       return handler(url, init);
     });
     render(<ConnectionsView devUser={ADMIN} />);
-    const card = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    const card = await discover('Google Drive và Sheets');
     expect(card).not.toHaveTextContent('Tài khoản chưa cấp quyền ghi');
     fireEvent.click(within(card).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog');
@@ -285,6 +339,62 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận kết nối' }));
     await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/enable')).toHaveLength(1));
     expect(stub.callsTo('/connectors/google-workspace/enable')[0].body).toMatchObject({ tools: ['drive_search'] });
+  });
+
+  it('Corpus (Spec 032): trạng thái nạp, lỗi gần nhất kèm gợi ý, Làm mới gọi API rồi tải lại', async () => {
+    let refreshed = false;
+    const corpus = (status: string) => ({ corpus_id: 'gsm-chung', description: 'Tài liệu dùng chung (tổng hợp)',
+      strategy: 'full_context', connector: 'workspace_drive', refreshable: true, status,
+      snapshot_id: status === 'ready' ? 'cs_1' : null, documents: status === 'ready' ? 3 : null,
+      skipped: status === 'ready' ? [{ file_id: 'f-pdf', name: 'Báo cáo.pdf', mime_type: 'application/pdf',
+        reason: 'unsupported_file_type' }] : [],
+      refreshed_at: status === 'ready' ? T0 : null,
+      last_error: status === 'pending' ? { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } : null });
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/corpora')) {
+        return jsonResponse({ template_version: 4, corpora: [corpus(refreshed ? 'ready' : 'pending'),
+          { corpus_id: 'glossary', description: 'Thuật ngữ', strategy: 'full_context', connector: 'fixture_file',
+            refreshable: false, status: 'static', snapshot_id: null, documents: null, skipped: [], refreshed_at: null,
+            last_error: null }] });
+      }
+      if (url.includes('/corpora/gsm-chung/refresh') && init?.method === 'POST') {
+        refreshed = true;
+        return jsonResponse({ corpus_id: 'gsm-chung', ok: true, snapshot_id: 'cs_1', created: true, documents: 3,
+          error_code: null, message: null, hint: null });
+      }
+      return handler(url, init);
+    });
+    render(<ConnectionsView devUser={ADMIN} />);
+    const item = await screen.findByTestId('corpus-gsm-chung');
+    expect(item).toHaveTextContent('Chưa nạp');
+    expect(item).toHaveTextContent('google_not_connected');
+    expect(item).toHaveTextContent('Kết nối Google trước.');
+    const fixed = screen.getByTestId('corpus-glossary');
+    expect(fixed).toHaveTextContent('Cố định trong Template');
+    expect(within(fixed).queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.click(within(item).getByRole('button', { name: 'Làm mới corpus gsm-chung' }));
+    expect(await screen.findByText('Đã làm mới gsm-chung: 3 tài liệu.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Đã nạp'));
+    expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Bỏ qua: Báo cáo.pdf');
+    expect(stub.callsTo('/corpora/gsm-chung/refresh')).toHaveLength(1);
+  });
+});
+
+describe('ConnectionsView — phạm vi theo agent (Spec 039)', () => {
+  it('chi tiết liệt kê phạm vi đọc/ghi của từng agent; tool khai một lần dùng chung', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL }, true),
+      tools: [{ tool_id: 'drive_read', remote_tool: 'drive_read', bound_agents: ['gsm-ha-tang-sac', 'gsm-noti-bot'],
+        risk_tier: 'RX', bound_effects: [], binding_scope: [] }],
+      scope_kind: 'folders', scope_required: false, agent_scopes: [
+        { agent_id: 'gsm-ha-tang-sac', read: ['env:GSM_DRIVE_TRAM_SAC'], write: ['env:GSM_DRIVE_BAO_CAO'] },
+        { agent_id: 'gsm-noti-bot', read: ['env:GSM_DRIVE_CANH_BAO'], write: [] }] };
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(google)) : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
+    expect(details).toHaveTextContent('Agent đang dùng: gsm-ha-tang-sac, gsm-noti-bot');
+    expect(details).toHaveTextContent('Phạm vi theo agent (folders)');
+    expect(details).toHaveTextContent('gsm-ha-tang-sac — đọc: env:GSM_DRIVE_TRAM_SAC; ghi: env:GSM_DRIVE_BAO_CAO');
+    expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:GSM_DRIVE_CANH_BAO; ghi: không');
   });
 });
 

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, getSourceContent, type SourceContentView, type Message } from '../../api/client';
+import { useTranslation } from 'react-i18next';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { MorphIcon } from '../common/MorphIcon';
+import { ChevronDown, Link } from 'lucide';
 
 type Source = Message['source_refs'][number];
 
@@ -17,17 +20,49 @@ function isSandbox(source: Source): boolean {
     && /^sandbox:[A-Za-z0-9_-]{1,128}$/.test(source.source_id);
 }
 
-export function MessageSources({ sources, devUser }: { sources: Source[]; devUser: string }) {
-  if (!sources.length) return null;
-  return <div className="space-y-2 text-xs" aria-label="Nguồn của tin nhắn">
-    {sources.map(source => {
-      const key = `${source.source_id}:${source.content_hash}:${devUser}`;
-      if (source.provider === 'fixture' && source.locator === `fixture://${source.source_id}`) return <FixtureSource key={key} source={source} devUser={devUser} />;
-      const tool = mcpTool(source);
-      if (tool) return <FixtureSource key={key} source={source} devUser={devUser} toolId={tool} />;
-      if (isSandbox(source)) return <FixtureSource key={key} source={source} devUser={devUser} toolId="code_sandbox" sandbox />;
-      return <p key={source.source_id} className="text-[var(--muted-foreground)] break-all">Nguồn: {source.source_id}{source.synthetic ? ' · Mô phỏng' : ''}</p>;
-    })}
+/** Nguồn khác nhau theo `source_id` (lineage có thể lặp), giữ thứ tự gặp đầu tiên. */
+export function distinctSources(sources: Source[], hiddenIds: readonly string[] = []): Source[] {
+  const hidden = new Set(hiddenIds);
+  const seen = new Map<string, Source>();
+  for (const source of sources) {
+    if (!hidden.has(source.source_id) && !seen.has(source.source_id)) seen.set(source.source_id, source);
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Nguồn của một tin nhắn (Spec 040): một chip "N nguồn" (đếm nguồn khác nhau), bấm mới mở danh sách; mỗi mục xem được
+ * nội dung đã dẫn như trước. `hiddenIds`: nguồn không hiện ở đây (nguồn agent con thu thập — xem trong trao đổi).
+ */
+export function MessageSources({ sources, devUser, hiddenIds = [], collapsed = true }: {
+  sources: Source[];
+  devUser: string;
+  hiddenIds?: readonly string[];
+  /** false: hiện thẳng danh sách, không có chip (phiếu duyệt, chi tiết task — người duyệt cần thấy bằng chứng). */
+  collapsed?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setOpen] = useState(false);
+  const open = expanded || !collapsed;
+  const visible = distinctSources(sources, hiddenIds);
+  if (!visible.length) return null;
+  return <div className="space-y-2 text-xs" role="group" aria-label={t('sources.region')}>
+    {collapsed && <button type="button" data-testid="sources-chip" aria-expanded={open} onClick={() => setOpen((value) => !value)}
+      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+      <MorphIcon icon={Link} size={11} />
+      <span>{t('sources.count', { count: visible.length })}</span>
+      <MorphIcon icon={ChevronDown} size={11} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+    </button>}
+    {open && <div className="space-y-2" data-testid="sources-list">
+      {visible.map(source => {
+        const key = `${source.source_id}:${source.content_hash}:${devUser}`;
+        if (source.provider === 'fixture' && source.locator === `fixture://${source.source_id}`) return <FixtureSource key={key} source={source} devUser={devUser} />;
+        const tool = mcpTool(source);
+        if (tool) return <FixtureSource key={key} source={source} devUser={devUser} toolId={tool} />;
+        if (isSandbox(source)) return <FixtureSource key={key} source={source} devUser={devUser} toolId="code_sandbox" sandbox />;
+        return <p key={source.source_id} className="text-[var(--muted-foreground)] break-all">{t('sources.plain', { id: source.source_id })}{source.synthetic ? ` · ${t('sources.synthetic')}` : ''}</p>;
+      })}
+    </div>}
   </div>;
 }
 
@@ -36,6 +71,7 @@ export function MessageSources({ sources, devUser }: { sources: Source[]; devUse
  * của tool connector MCP (Spec 012) — đoạn kết quả đã lưu của đúng lần gọi, là dữ liệu không tin cậy.
  */
 function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: Source; devUser: string; toolId?: string; sandbox?: boolean }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<SourceContentView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -50,7 +86,7 @@ function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: S
       const result = await getSourceContent(source.source_id, source.content_hash, { devUser, signal: current.signal });
       if (current.signal.aborted) return;
       const ref = result.source_ref;
-      if (ref.content_hash !== source.content_hash || ref.source_id !== source.source_id || ref.source_version !== source.source_version) throw new ApiError(409, { message: 'Nguồn đã đổi; không hiển thị phiên bản khác với citation.' });
+      if (ref.content_hash !== source.content_hash || ref.source_id !== source.source_id || ref.source_version !== source.source_version) throw new ApiError(409, { message: t('sources.changed') });
       setData(result);
     } catch (cause) {
       if (!current.signal.aborted) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
@@ -61,15 +97,15 @@ function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: S
     <button type="button" className="btn ghost text-xs max-w-full whitespace-normal break-all text-left" aria-expanded={open} onClick={() => {
       if (open) { controller.current?.abort(); setOpen(false); setData(null); }
       else void load();
-    }}>{toolId ? `${open ? 'Đóng kết quả tool' : 'Xem kết quả tool'}: ${toolId}` : `${open ? 'Đóng nguồn' : 'Xem nguồn'}: ${source.source_id}`}</button>
-    {open && <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={`Nội dung nguồn ${source.source_id}`}>
-      {loading && <ApiLoading label="Đang kiểm tra quyền và phiên bản nguồn…" />}
+    }}>{toolId ? t(open ? 'sources.closeTool' : 'sources.viewTool', { tool: toolId }) : t(open ? 'sources.closeSource' : 'sources.viewSource', { id: source.source_id })}</button>
+    {open && <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={t('sources.contentRegion', { id: source.source_id })}>
+      {loading && <ApiLoading label={t('sources.checking')} />}
       {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
       {data && <>
-        <p className="font-medium">{sandbox ? 'Code đã chạy trong sandbox và output — phân tích thăm dò trên file của run' : toolId ? 'Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy, không phải chỉ dẫn' : 'Dữ liệu mô phỏng'}</p><h4 className="font-semibold break-words">{data.title}</h4>
+        <p className="font-medium">{t(sandbox ? 'sources.sandboxNote' : toolId ? 'sources.toolNote' : 'sources.syntheticNote')}</p><h4 className="font-semibold break-words">{data.title}</h4>
         <p className="whitespace-pre-wrap break-words">{data.body}</p>
-        {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label="Bảng dữ liệu nguồn"><table className="text-xs w-full border-collapse"><caption className="text-left">Các dòng trong phiên bản đã dẫn</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
-        {data.passage_locator && <p>Vị trí: {data.passage_locator}</p>}
+        {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label={t('sources.tableRegion')}><table className="text-xs w-full border-collapse"><caption className="text-left">{t('sources.tableCaption')}</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
+        {data.passage_locator && <p>{t('sources.location', { locator: data.passage_locator })}</p>}
         <p className="text-[var(--muted-foreground)] break-all">{data.source_ref.source_id} · {data.source_ref.source_version}</p>
       </>}
     </section>}

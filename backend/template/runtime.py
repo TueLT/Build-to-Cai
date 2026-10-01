@@ -25,7 +25,7 @@ from pathlib import Path
 
 from typing import Any
 
-from agents.registry import AgentConfig, AgentRegistry
+from agents.registry import AgentBudget, AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 from harness.runtime.types import DebateConfig
@@ -78,6 +78,7 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
         **({"interaction": DebateConfig(participants=member.interaction.participants,
                                         max_rounds=member.interaction.max_rounds, stop=member.interaction.stop,
                                         judge=member.interaction.judge)} if member.interaction else {}),
+        **({"budget": AgentBudget(**member.budget.model_dump())} if member.budget else {}),
     )
 
 
@@ -96,6 +97,7 @@ class TemplateAgentRegistry(AgentRegistry):
         *,
         revisions: dict[str, int],
         active_agent_ids: set[str],
+        corpus_pins: dict[str, str] | None = None,
     ) -> None:
         super().__init__(models_file, {
             member.member_id: agent_config(member, revision=revisions.get(member.member_id, 0))
@@ -104,6 +106,8 @@ class TemplateAgentRegistry(AgentRegistry):
         })
         self.template = template
         self.template_pin = pin
+        # Spec 032 §1: snapshot hiện hành của corpus Drive; RuntimeSnapshot.capture ghim vào run.
+        self.corpus_pins: dict[str, str] = dict(corpus_pins or {})
 
     def skill_instructions(self) -> dict[str, str]:
         """Skill mà agent trong registry đang bind; snapshot chỉ giữ phần cần cho run."""

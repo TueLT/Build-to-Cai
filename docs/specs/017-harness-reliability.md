@@ -51,6 +51,10 @@
 - Dự kiến: `npm run test:api`, `npm run test:db`, `npm test`, `npm run build`, `npm run test:e2e`; tham khảo test tương ứng trong PR #61 khi viết regression test.
 - Chưa chạy gì cho spec này.
 
+## Bổ sung sau audit harness 01/10/2026
+
+Ba finding High của [audit](../reviews/harness-audit-2026-10-01.md) sửa trên cùng khu vực, mô tả ở [platform core §19](../implementation/platform-core.md#19-độ-bền-harness-spec-017) mục 6–8: lượt bị gián đoạn resume cùng run từ checkpoint, effect `executing` thành `unconfirmed` (C-1; khớp Spec 003 §3 "Resume wait/crash dùng cùng run/thread"); key delegate theo lượt (D-1; Spec 003 §2); nguồn `file:` trong history kiểm ở mức hội thoại (B-1).
+
 ## Kết quả review
 
 Chưa có.

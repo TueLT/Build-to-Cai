@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "typing-bounce",
+        "createdAt": "2026-09-30T10:26:23.209Z",
+        "reason": "User's prompt requested a typing indicator with three dots that bounce in sequence; keyframe uses ease-in-out, not an elastic curve"
+      }
+    ]
+  }
+}

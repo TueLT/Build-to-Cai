@@ -1,108 +1,86 @@
-# Tài liệu định nghĩa/quy tắc (spec v3 §7.2) và từ điển dữ liệu theo miền (Spec 028 §4). Quyền của MODEL agent đi theo
-# binding trong agents/*.yaml:
-# - Định nghĩa trạng thái xe, KPI: A01–A04. Tham số giả định so sánh phương án: chỉ A01.
-# - tinh_trang_xe (pháp lý, quy định khai thác, từ điển miền xe): chỉ A02. ha_tang_sac (quy định trạm, từ điển miền sạc):
-#   chỉ A03. Từ điển miền nhu cầu: chỉ A04. Từ điển KPI: A05. Từ điển dùng chung (geo, calendar): A02–A04.
-# - Skill (định nghĩa chỉ số + pandas mẫu, quy tắc cảnh báo) nằm ở skills/, không ở corpus.
-# Số liệu không nằm trong corpus: lấy bằng export_* của connector fleet-db và tính trong sandbox (ADR 010: số liệu qua tool).
-# `readers` là role người: người hỏi A01 phải đọc được corpus của agent được giao việc (quyền run = requester ∩ agent).
+# Tài liệu nghiệp vụ (định nghĩa, quy định, quy trình) nằm trên Google Drive của đội vận hành, không nằm trong Template
+# (Spec 032: Template chỉ chứa cấu hình). Spec 034: Drive giữ bố cục của con người — thư mục theo phòng ban (tên người
+# đặt), Google Docs quy định nằm cạnh Google Sheets dữ liệu mà Doc giải thích. Mỗi corpus = các **Doc** của một thư mục
+# phòng ban (`file_types: [document]`: Sheet cạnh bên không vào context, agent đọc Sheet bằng tool khi cần). Id thư mục lấy
+# từ env `GSM_DRIVE_<PHÒNG BAN>` lúc nạp (xem .env.example và eval/README.md §Google Drive). Nguồn `workspace_drive` đọc
+# qua kết nối Google của org (trang Kết nối, Spec 018); `recursive: true` khi phòng ban có thư mục con chứa quy định
+# (02. Đội xe › Pháp lý). Nội dung nạp lúc seed và khi làm mới (trang Kết nối → Corpus → Làm mới, hoặc
+# `POST /api/v1/corpora/{corpus_id}/refresh`) thành snapshot; run ghim snapshot lúc tạo request. Org chưa kết nối Google
+# hoặc biến thư mục chưa đặt → corpus `pending` (agent vẫn chạy, context ghi rõ corpus chưa nạp).
+#
+# Không có corpus cho `07 › Phương án đã trình` và `08. Báo cáo`: đó là nơi agent/người ghi kết quả, không phải quy định
+# (corpus Kế hoạch - Phương án không đệ quy nên không lấy phương án đã trình).
+#
+# Từ điển dữ liệu theo miền đi theo connector fleet-db (describe_<miền>, Spec 032 §4), không còn là corpus.
+# Skill (định nghĩa chỉ số + pandas mẫu, quy tắc cảnh báo) nằm ở skills/. Số liệu không nằm trong corpus: lấy bằng
+# export_* của fleet-db và tính trong sandbox (ADR 010: số liệu qua tool).
+#
+# Quyền của MODEL agent đi theo binding trong agents/*.yaml: A01 → quy định chung + kế hoạch - phương án; A02 → quy định
+# chung + đội xe + kỹ thuật - bảo dưỡng; A03 → quy định chung + trạm sạc; A04 → quy định chung + điều phối; A05 → cảnh báo
+# vận hành. `readers` là role người: người hỏi A01 phải đọc được corpus của agent được giao việc (quyền run = requester ∩
+# agent). max_tokens là trần của từng corpus (ước lượng ~3 ký tự/token; mỗi Doc hiện ~2,5–3,8 KB): vượt thì corpus báo
+# lỗi trong context, không tự cắt.
 corpora:
-  - corpus_id: dinh-nghia-trang-thai-xe
-    description: Định nghĩa đã chốt về trạng thái xe và thứ tự ưu tiên; dùng để hiểu trạng thái/nguyên nhân
+  - corpus_id: gsm-quy-dinh-chung
+    description: Quy định chung (thư mục 01. Quy định chung) — định nghĩa trạng thái xe, định nghĩa KPI và ca vận hành
     source:
-      connector: fixture_file
-      params: {path: fixtures/dinh_nghia_trang_thai_xe.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_QUY_DINH_CHUNG", file_types: [document]}
     strategy: full_context
-    max_tokens: 1500
+    max_tokens: 6000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
-  - corpus_id: dinh-nghia-kpi
-    description: Định nghĩa KPI tỷ lệ sẵn sàng, tỷ lệ đáp ứng nhu cầu và các KPI số lượng; xe sẵn sàng khác xe khai thác được
+  - corpus_id: gsm-doi-xe
+    description: Đội xe (thư mục 02. Đội xe, gồm Pháp lý) — quy định pháp lý phương tiện
     source:
-      connector: fixture_file
-      params: {path: fixtures/dinh_nghia_kpi.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_DOI_XE", recursive: true,
+               file_types: [document]}
     strategy: full_context
-    max_tokens: 1500
+    max_tokens: 4000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
-  - corpus_id: quy-tac-phap-ly
-    description: Quy tắc pháp lý phương tiện (đăng kiểm, phù hiệu, bảo hiểm) và quy tắc khóa xe; nguồn research
+  - corpus_id: gsm-ky-thuat
+    description: Kỹ thuật - Bảo dưỡng (thư mục 03) — quy định khai thác, bảo dưỡng và giao nhận xe
     source:
-      connector: fixture_file
-      params: {path: fixtures/quy_tac_phap_ly.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_KY_THUAT", file_types: [document]}
     strategy: full_context
-    max_tokens: 2000
+    max_tokens: 4000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
-  - corpus_id: quy-dinh-khai-thac
-    description: Quy định khai thác xe (mức pin khi vào ca, lịch bảo dưỡng, checklist trước ca); giả định chờ xác nhận
+  - corpus_id: gsm-tram-sac
+    description: Trạm sạc (thư mục 04) — quy định vận hành trạm sạc
     source:
-      connector: fixture_file
-      params: {path: fixtures/quy_dinh_khai_thac.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_TRAM_SAC", file_types: [document]}
     strategy: full_context
-    max_tokens: 1500
+    max_tokens: 4000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
-  - corpus_id: quy-dinh-tram-sac
-    description: Quy định vận hành trạm sạc (phí đỗ quá giờ, giờ hoạt động, trạng thái cổng, chỉ số từ phiên sạc)
+  - corpus_id: gsm-dieu-phoi
+    description: Điều phối (thư mục 05) — quy định điều phối cung - cầu
     source:
-      connector: fixture_file
-      params: {path: fixtures/quy_dinh_tram_sac.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_DIEU_PHOI", file_types: [document]}
     strategy: full_context
-    max_tokens: 1500
+    max_tokens: 4000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
-  - corpus_id: tham-so-mo-phong
-    description: Tham số giả định khi A01 so sánh phương án (km/ngày, số vòng điều chỉnh tối đa); giả định chờ chốt
+  - corpus_id: gsm-canh-bao
+    description: Cảnh báo vận hành (thư mục 06) — chính sách cảnh báo vận hành
     source:
-      connector: fixture_file
-      params: {path: fixtures/tham_so_mo_phong.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_CANH_BAO", file_types: [document]}
     strategy: full_context
-    max_tokens: 1000
+    max_tokens: 4000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
-  # Từ điển dữ liệu theo miền (view, cột, cột thời gian, thời điểm công bố) — Spec 028 §4.
-  - corpus_id: tu-dien-tinh-trang-xe
-    description: Từ điển dữ liệu miền tình trạng xe (view export_tinh_trang_xe, cột, cột thời gian, thời điểm công bố)
+  - corpus_id: gsm-ke-hoach
+    description: Kế hoạch - Phương án (thư mục 07, không gồm Phương án đã trình) — quy trình phân tích nguyên nhân và lập phương án
     source:
-      connector: fixture_file
-      params: {path: fixtures/tu_dien_tinh_trang_xe.md}
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_KE_HOACH", file_types: [document]}
     strategy: full_context
-    max_tokens: 2000
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
-
-  - corpus_id: tu-dien-ha-tang-sac
-    description: Từ điển dữ liệu miền hạ tầng sạc (view export_ha_tang_sac, cột, cột thời gian, thời điểm công bố)
-    source:
-      connector: fixture_file
-      params: {path: fixtures/tu_dien_ha_tang_sac.md}
-    strategy: full_context
-    max_tokens: 1500
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
-
-  - corpus_id: tu-dien-nhu-cau-khu-vuc
-    description: Từ điển dữ liệu miền nhu cầu khu vực (view export_nhu_cau_khu_vuc, cột, cột thời gian, thời điểm công bố)
-    source:
-      connector: fixture_file
-      params: {path: fixtures/tu_dien_nhu_cau_khu_vuc.md}
-    strategy: full_context
-    max_tokens: 1500
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
-
-  - corpus_id: tu-dien-kpi
-    description: "Từ điển bảng KPI chung kpi_snapshot (export_kpi): cột, phạm vi, lịch ghi"
-    source:
-      connector: fixture_file
-      params: {path: fixtures/tu_dien_kpi.md}
-    strategy: full_context
-    max_tokens: 800
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
-
-  - corpus_id: tu-dien-dung-chung
-    description: "Từ điển dữ liệu dùng chung (export_shared): điểm ↔ khu vực, lịch ngày/sự kiện"
-    source:
-      connector: fixture_file
-      params: {path: fixtures/tu_dien_dung_chung.md}
-    strategy: full_context
-    max_tokens: 600
+    max_tokens: 4000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]

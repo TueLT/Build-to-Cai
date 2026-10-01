@@ -40,9 +40,13 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 ADMIN_B = "user-b-admin"
 NO_ROLE_B = "user-b-no-role"
 GOOGLE = "google-workspace"
-GOOGLE_TOOLS = ["drive_read", "drive_search", "sheets_export", "sheets_read"]
+# Tool đọc của server (Spec 016/024 + Spec 032: liệt kê thư mục, toàn văn, bố cục Sheet, xem trước tool ghi), theo tên.
+GOOGLE_TOOLS = ["drive_export_text", "drive_list_folder", "drive_read", "drive_search", "sheets_export", "sheets_outline",
+                "sheets_preview_write", "sheets_read", "sheets_read_rendered"]
 GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_values": "write_tool",
-                      "sheets_update_values": "destructive_hint"}
+                      "sheets_update_values": "destructive_hint", "sheets_insert_rows": "write_tool",
+                      "sheets_delete_rows": "destructive_hint", "sheets_format_range": "write_tool",
+                      "sheets_set_note": "write_tool"}
 
 
 class DriveModel:

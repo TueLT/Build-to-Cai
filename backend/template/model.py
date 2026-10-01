@@ -15,6 +15,7 @@ from agents.catalog import TOOL_IDS
 from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
 from harness.runtime.types import KnowledgeResult, MetricsResult
+from template.connectors import CONNECTOR_ID_PATTERN, MAX_SCOPE_REFS, SCOPE_REF_PATTERN
 
 # 2 = graph hợp nhất (Spec 015): agent khai `delegates` trực tiếp, không còn `delegation.role`.
 FORMAT_VERSION = 2
@@ -27,8 +28,9 @@ TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,6
 EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 NonEmpty = Annotated[str, StringConstraints(min_length=1)]
-# Giá trị tham số connector: scalar JSON; chuỗi có thể là `env:NAME` (giá trị lấy lúc chạy).
-ParamValue = str | int | float | bool
+# Giá trị tham số connector: scalar JSON hoặc danh sách chuỗi (Spec 032: `allowed_folders`, `file_ids`); chuỗi có thể
+# là `env:NAME` (giá trị lấy lúc chạy). Model tham số của từng connector quyết định field nào nhận danh sách.
+ParamValue = str | int | float | bool | list[str]
 
 # Status hợp lệ theo tool lấy từ contract kết quả của port, tránh lệch khi port đổi enum.
 TOOL_STATUSES: dict[str, frozenset[str]] = {
@@ -45,6 +47,9 @@ RESOURCE_PREFIXES = ("agent", "corpus", "role", "tool", "org")
 # `self` = chính principal; `org:<org_id>` chỉ nhận org của chính Template (Spec 013, `admin.view`).
 ResourceSpec = Annotated[str, StringConstraints(pattern=r"^(self|(agent|corpus|role|tool|org):[a-z0-9][a-z0-9_-]{0,62})$")]
 MemberRef = Annotated[str, StringConstraints(pattern=r"^(role|agent):[a-z0-9][a-z0-9-]{0,62}$")]
+# Spec 039: mục danh mục connector (`connector_id`) và tham chiếu tài nguyên (id hoặc `env:NAME`) của phạm vi agent.
+ConnectorId = Annotated[str, StringConstraints(pattern=CONNECTOR_ID_PATTERN)]
+ScopeRef = Annotated[str, StringConstraints(pattern=SCOPE_REF_PATTERN)]
 
 
 class _Model(BaseModel):
@@ -84,6 +89,45 @@ class Interaction(_Model):
     judge: Literal["requester", "moderator"] = "requester"
 
 
+class AgentBudget(_Model):
+    """Budget một run riêng của agent (Spec 036): `max_model_steps` / `max_tokens` (token vào + ra). Chỉ hạ trần:
+    giá trị hiệu lực = min(env, thiết lập org, giá trị này). Validator kiểm không vượt trần env để lỗi rõ ràng."""
+
+    max_model_steps: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _not_empty(self):
+        if self.max_model_steps is None and self.max_tokens is None:
+            raise ValueError("budget cần ít nhất một trong max_model_steps, max_tokens")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        return {key: item for key, item in value.items() if item is not None}
+
+
+class ConnectorScope(_Model):
+    """Phạm vi tài nguyên của agent trên một connector (Spec 039), tách đọc và ghi.
+
+    Giá trị là id tài nguyên (ví dụ id thư mục Drive) hoặc `env:NAME` (đọc lúc gọi). Loại tài nguyên và cách truyền cho
+    server do mục danh mục connector khai (`resource_scope`, `integrations.mcp_directory`), không nằm trong core. Agent
+    đã khai phạm vi cho connector thì mọi lời gọi tool của connector đó bị giới hạn: tool đọc (R/RX) dùng `read`, tool
+    ghi (W/X, qua effect đã duyệt) dùng `write`; danh sách rỗng = không được dùng (fail closed).
+    """
+
+    read: tuple[ScopeRef, ...] = Field(default=(), max_length=MAX_SCOPE_REFS)
+    write: tuple[ScopeRef, ...] = Field(default=(), max_length=MAX_SCOPE_REFS)
+
+    @field_validator("read", "write")
+    @classmethod
+    def _unique(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("phạm vi không được khai trùng")
+        return value
+
+
 class AgentMember(_Model):
     """Agent member: profile chung + instructions, model, tools và role giám sát là con người.
 
@@ -112,13 +156,22 @@ class AgentMember(_Model):
     disabled: bool = False
     # Spec 019: agent là moderator của tranh luận có điều phối; không khai = hoạt động như Spec 015.
     interaction: Interaction | None = None
+    # Spec 036: budget một run riêng của agent (chỉ hạ trần env/org); không khai = dùng trần chung.
+    budget: AgentBudget | None = None
+    # Spec 039: phạm vi tài nguyên theo connector (`connector_id` của danh mục → đọc/ghi). Tool khai một lần trong
+    # tools.yaml; quyền theo tài nguyên gắn với agent, platform tính phạm vi hiệu lực mỗi lần gọi.
+    connector_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         value = handler(self)
-        # Không khai `interaction` thì không ghi: Template cũ giữ nguyên nội dung/digest.
+        # Không khai `interaction`/`budget`/`connector_scopes` thì không ghi: Template cũ giữ nguyên nội dung/digest.
         if self.interaction is None:
             value.pop("interaction", None)
+        if self.budget is None:
+            value.pop("budget", None)
+        if not self.connector_scopes:
+            value.pop("connector_scopes", None)
         return value
 
 

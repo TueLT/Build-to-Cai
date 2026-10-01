@@ -11,7 +11,8 @@ import pytest
 from agents.snapshot import TemplatePin
 from domain.sources import file_source_id, parse_file_source_id
 from domain.uploads import UploadRejected, inspect_upload, sanitize_name
-from harness.coordination.graphs import _model_step, known_source_ids
+from harness.coordination.graphs import Budgets, _model_step, known_source_ids
+from harness.runtime.budget import RunLimits
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.openai_model import OpenAIModelPort, _Decision, _to_outcome
 from harness.runtime.scripted_model import ModelScript, ScriptedModelPort
@@ -262,7 +263,7 @@ def test_context_lists_metadata_preview_only_without_sandbox_and_publishes_citab
     inner = Capture()
     model = AttachmentContextModel(inner, MemoryAttachments(ROWS), registry, sandbox_enabled=True, preview_rows=2)
     state = {"run_id": "run-1", "agent_id": "file-summarizer", "objective": "x", "scope_ref": "s", "tool_results": []}
-    update = _model_step(model, state, context_for("file-summarizer"), max_model_steps=4)
+    update = _model_step(model, state, context_for("file-summarizer"), Budgets(run=RunLimits(steps=4)))
     (seen,) = inner.contexts
     by_id = {item.file_id: item for item in seen.attachments}
     table = by_id[FILE_TABLE]
@@ -276,7 +277,8 @@ def test_context_lists_metadata_preview_only_without_sandbox_and_publishes_citab
     assert [item["call_id"] for item in update["tool_results"]] == [FILE_TEXT, FILE_TABLE, FILE_IMAGE]
     assert file_source_id(FILE_TABLE) in known_source_ids({**state, **update})
     again = _model_step(model, {**state, **update}, ModelContext.model_validate(
-        {**context_for("file-summarizer").model_dump(), "tool_results": update["tool_results"]}), max_model_steps=4)
+        {**context_for("file-summarizer").model_dump(), "tool_results": update["tool_results"]}),
+        Budgets(run=RunLimits(steps=4)))
     assert "tool_results" not in again  # đã có trong state: không gộp lại
 
 
@@ -328,7 +330,8 @@ def test_image_is_sent_as_input_image_with_context_text(registry):
     model = AttachmentContextModel(port, store, registry, sandbox_enabled=False, preview_rows=2)
     assert isinstance(model.decide(context_for("file-lead")), FinalOutcome)
     (request,) = client.responses.calls
-    (message,) = request["input"]
+    message, step = request["input"]  # Spec 041 §3: context (user) + chỉ dẫn của bước (developer)
+    assert step["role"] == "developer"
     parts = message["content"]
     assert message["role"] == "user" and parts[0]["type"] == "input_text"
     assert [part["type"] for part in parts[1:]] == ["input_image"]

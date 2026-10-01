@@ -38,3 +38,11 @@ Message kết quả có ID ổn định theo run; câu hỏi theo run/wait/revis
 ## Căn cứ triển khai
 
 [React: Effect cleanup](https://react.dev/reference/react/useEffect#fetching-data-with-effects) hướng dẫn loại response cũ khi thay lựa chọn; [LangGraph interrupt](https://reference.langchain.com/python/langgraph/types/interrupt) yêu cầu resume đúng thread và tránh side effect trước interrupt. Áp dụng cơ chế hiện có, không thêm dependency.
+
+## Cập nhật Spec 037
+
+Kết quả cuối của run con không còn hiện ở hội thoại của người mà ở **trao đổi giữa agent** (chỉ xem), mở từ thẻ giao việc
+hoặc sidebar; câu hỏi/phiếu duyệt của run con vẫn ở hội thoại chính, có nhãn agent hỏi, trả lời như trên. Message kết quả
+vẫn nằm trong dãy message của hội thoại nhưng có `messages.thread_id` và **không vào history của model**
+(`history_for_request` lọc `thread_id IS NULL`); agent gốc nhận kết quả con qua `ChildResult` trong run đã giao việc. Chi tiết:
+[Spec 037](../specs/037-agent-threads.md), [platform-core §33](platform-core.md#33-trao-đổi-giữa-agent-chỉ-xem-với-con-người-spec-037).

@@ -5,7 +5,10 @@ Mọi nguồn dữ liệu của run (số liệu, corpus, source viewer) đi qua
 | Resource policy       | Source ID     | Binding                                   | Adapter                     |
 | --------------------- | ------------- | ----------------------------------------- | --------------------------- |
 | `tool:read_metrics`   | `read_metrics`| `tools.yaml` (fixture_file/google_sheets) | file source / Google Sheets |
-| `corpus:<corpus_id>`  | `<corpus_id>` | `corpora.yaml` (fixture_file/google_drive)| router theo chiến lược      |
+| `corpus:<corpus_id>`  | `<corpus_id>` | `corpora.yaml` (fixture_file/workspace_drive/google_drive) | router theo chiến lược |
+
+Corpus `workspace_drive` (Spec 032) đọc snapshot trong DB (`knowledge.drive_corpus`): trong run là snapshot run đã
+ghim, ở source viewer là snapshot có đúng hash đã trích dẫn.
 
 `read_source(id, hash)` phục vụ source viewer (`GET /sources/{id}`): chỉ tra ID có trong binding,
 không nhận đường dẫn; hash lệch nội dung hiện tại thì báo đổi phiên bản.
@@ -21,6 +24,7 @@ from harness.runtime.types import CorpusOption, MetricQuery, MetricsResult, Metr
 from integrations.file_source import FileSourceError, SourceChanged, TemplateFileMetricsPort
 from knowledge.chunking import corpus_content_hash
 from knowledge.documents import DriveLoader, SourceUnavailable, corpus_source_ref, load_documents, resolve_param
+from knowledge.drive_corpus import WORKSPACE_DRIVE, CorpusSnapshotStore, pinned_documents
 from knowledge.embedding import Embedder
 from knowledge.indexed import PgCorpusIndex
 from knowledge.router import AccessCheck, FullContextLoader, KnowledgeRouter, bound_corpora, corpus_permitted
@@ -58,13 +62,17 @@ class TemplateSources:
         embedder: Callable[[], Embedder] | None = None,
         drive_loader: DriveLoader | None = None,
         sheets_credentials: Callable[[], Any] | None = None,
+        corpus_pins: dict[str, str] | None = None,
     ) -> None:
+        """`corpus_pins` (Spec 032 §1): snapshot corpus Drive mà run đã ghim; None = ngoài run (source viewer) → snapshot
+        hiện hành. Corpus `workspace_drive` cần `engine` (snapshot nằm trong DB)."""
         self.template = template
         self._engine = engine
         self._access_check = access_check
         self._embedder = embedder
         self._drive_loader = drive_loader
         self._sheets_credentials = sheets_credentials
+        self._corpus_pins = corpus_pins
         self._corpora = {corpus.corpus_id: corpus for corpus in template.corpora}
         self._tools = {tool.tool_id: tool for tool in template.tools}
 
@@ -99,7 +107,14 @@ class TemplateSources:
 
     # --- Knowledge ---
 
+    def _snapshots(self) -> CorpusSnapshotStore:
+        if self._engine is None:
+            raise SourceUnavailable("Corpus nguồn Drive cần database (snapshot)")
+        return CorpusSnapshotStore(self._engine)
+
     def documents_for(self, corpus: Corpus):
+        if corpus.source.connector == WORKSPACE_DRIVE:
+            return pinned_documents(self._snapshots(), self.template, corpus, self._corpus_pins)
         return load_documents(corpus.source.model_dump(mode="json"), self.template.files, drive_loader=self._drive_loader)
 
     def knowledge_port(self, agent_id: str) -> KnowledgeRouter:
@@ -129,15 +144,16 @@ class TemplateSources:
                 if corpus_permitted(self._access_check, scope_ref, corpus.corpus_id)]
 
     def context_refs(self, agent_id: str) -> list[SourceRef]:
-        """SourceRef của corpus full_context `fixture_file` mà agent được nạp đầu run.
+        """SourceRef của corpus full_context `fixture_file` / `workspace_drive` mà agent được nạp đầu run.
 
-        Nội dung nằm trong Template version run đã pin nên tái lập được đúng SourceRef; dùng làm
-        lineage cho citation của chính agent đề xuất (không có assignment con mang kết quả này).
-        Corpus Drive đọc live nên không tái lập được: citation đó thiếu lineage (fail closed).
+        Nội dung nằm trong Template version run đã pin (fixture) hoặc snapshot run đã ghim (Drive qua kết nối của org,
+        Spec 032) nên tái lập được đúng SourceRef; dùng làm lineage cho citation của chính agent đề xuất (không có
+        assignment con mang kết quả này). Corpus `google_drive` cũ đọc live nên không tái lập được: citation đó thiếu
+        lineage (fail closed).
         """
         refs = []
         for corpus in bound_corpora(self.template, agent_id, "full_context"):
-            if corpus.source.connector != "fixture_file":
+            if corpus.source.connector not in {"fixture_file", WORKSPACE_DRIVE}:
                 continue
             try:
                 refs.append(corpus_source_ref(corpus.corpus_id, corpus.source.connector, self.documents_for(corpus)))
@@ -168,7 +184,14 @@ class TemplateSources:
         corpus = self._corpora.get(source_id)
         if corpus is None:
             raise UnknownSource(source_id)
-        documents = self.documents_for(corpus)
+        if corpus.source.connector == WORKSPACE_DRIVE:
+            # Snapshot bất biến: citation của run cũ xem đúng bản đã trích dù corpus đã làm mới (Spec 032 §1).
+            found = self._snapshots().snapshot_by_hash(self.template.org_id, corpus.corpus_id, expected_hash)
+            if found is None:
+                raise SourceChanged()
+            documents = found.documents
+        else:
+            documents = self.documents_for(corpus)
         if corpus_content_hash(documents) != expected_hash:
             raise SourceChanged()
         ref = corpus_source_ref(corpus.corpus_id, corpus.source.connector, documents)

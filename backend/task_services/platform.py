@@ -85,6 +85,39 @@ class Conflict(Exception):
     pass
 
 
+_PREVIEW_TEXT = ("summary", "name", "link", "sheet", "target", "modified_time")
+_CHANGE_TEXT = ("kind", "before_formula", "value_after")
+
+
+def tool_write_preview(raw: Any) -> dict[str, Any] | None:
+    """Bản xem trước lưu cùng proposal (Spec 032 §3) → dạng `ToolWritePreviewView`; dữ liệu server trả nên chỉ giữ
+    field đã biết, ép kiểu, cắt độ dài. Không có → None; sai dạng → `unavailable` (`invalid_preview`)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("status") not in {"ok", "unavailable"}:
+        return {"status": "unavailable", "code": "invalid_preview"}
+
+    def text(value: Any, limit: int = 2000) -> str | None:
+        return None if value is None else str(value)[:limit]
+
+    if raw["status"] == "unavailable":
+        return {"status": "unavailable", "code": text(raw.get("code"), 64) or "unavailable"}
+    changes = []
+    for item in raw.get("changes") or []:
+        if isinstance(item, dict) and item.get("cell") is not None:
+            changes.append({"cell": text(item["cell"], 40), "before": text(item.get("before")) or "",
+                            "after": text(item.get("after")) or "",
+                            **{key: text(item.get(key)) for key in _CHANGE_TEXT if item.get(key) is not None}})
+    blocked = raw.get("blocked")
+    return {"status": "ok", **{key: text(raw.get(key), 500) for key in _PREVIEW_TEXT},
+            "changes": changes[:200],
+            "changes_total": raw["changes_total"] if isinstance(raw.get("changes_total"), int) else len(changes),
+            "changes_truncated": bool(raw.get("changes_truncated")) or len(changes) > 200,
+            "warnings": [text(item, 500) for item in raw.get("warnings") or [] if item is not None][:20],
+            "blocked": {"code": text(blocked.get("code"), 64) or "blocked", "message": text(blocked.get("message")) or ""}
+            if isinstance(blocked, dict) else None}
+
+
 def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[str, Any] | None = None,
                   attachment_refs: list[str] | None = None) -> dict[str, Any]:
     """Nội dung canonical của reply để bind digest (Spec 005 §3); phân xử tranh luận (Spec 019) và file đính kèm
@@ -189,11 +222,26 @@ class PlatformServices:
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
         return self._enforce(decision, approval_handled=approval_handled)
 
+    def authorize_history_source(self, context: ExecutionContext, source_id: str, *,
+                                 conversation_id: str | None) -> Decision:
+        """Nguồn của một message history (lượt trước của hội thoại) đưa vào context model của run (B-1, audit 01/10).
+
+        Nguồn `file:` kiểm ở mức hội thoại: file thuộc chính hội thoại của run, chưa bị xóa, requester là chủ hội thoại
+        và còn `conversation.read` (có audit). Không đòi file được đưa cho cây run hiện tại (`visible_in_tree`): file đã
+        đính kèm trong hội thoại vẫn đọc được ở các lượt sau. File dùng làm input sống của run (đính kèm, `read_file`,
+        sandbox, evidence tool) vẫn theo luật cây run qua `authorize`. Nguồn khác: như `authorize`."""
+        file_id = parse_file_source_id(source_id)
+        if file_id is None:
+            return self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
+        return self._authorize_file_source(context, Action.SOURCE_READ, source_id, file_id,
+                                           conversation_id=conversation_id or "")
+
     def _authorize_file_source(self, context: ExecutionContext, action: Action, source_id: str,
-                               file_id: str) -> Decision:
+                               file_id: str, *, conversation_id: str | None = None) -> Decision:
         """Nguồn `file:<file_id>` (Spec 026): không qua grant của Template. Requester phải còn đọc được hội thoại chứa
         file (thành viên + `conversation.read`, có audit), file chưa bị xóa; với run, file phải được đưa cho run hoặc
-        một run con của nó (đính kèm tin nhắn/reply, `input_refs`). Deny nào cũng được audit."""
+        một run con của nó (đính kèm tin nhắn/reply, `input_refs`). `conversation_id` (history, B-1): thay điều kiện
+        cây run bằng điều kiện file thuộc đúng hội thoại đó. Deny nào cũng được audit."""
         from persistence.conversation_files import PgConversationFiles, visible_in_tree
 
         def deny(reason: str) -> Denied:
@@ -213,6 +261,10 @@ class PlatformServices:
         if owner is None or owner != context.initiator_user_id:
             raise deny("conversation_not_member")
         requester = self.viewer(context.initiator_user_id) if context.is_agent_execution else context
+        if conversation_id is not None:
+            if row["conversation_id"] != conversation_id:
+                raise deny("file_not_in_conversation")
+            return self.authorize(requester, Action.CONVERSATION_READ, ResourceType.CONVERSATION, owner)
         decision = self.authorize(requester, Action.CONVERSATION_READ, ResourceType.CONVERSATION, owner)
         if context.run_id is not None:
             with self._engine.connect() as conn:
@@ -302,7 +354,20 @@ class PlatformServices:
             .scalar_subquery()
             .label("first_message_text")
         )
-        statement = select(conversations, first_message_text).where(
+        # Spec 037: số trao đổi giữa agent (assignment giao agent của run trong hội thoại) để sidebar biết có gì mở.
+        thread_count = (
+            select(func.count())
+            .select_from(assignments.join(runs, (runs.c.org_id == assignments.c.org_id)
+                                          & (runs.c.run_id == assignments.c.parent_run_id)))
+            .where(
+                assignments.c.org_id == conversations.c.org_id,
+                assignments.c.assignee_kind == "agent",
+                runs.c.conversation_id == conversations.c.conversation_id,
+            )
+            .scalar_subquery()
+            .label("thread_count")
+        )
+        statement = select(conversations, first_message_text, thread_count).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
         )
         limit = resolve_limit(limit)
@@ -349,8 +414,14 @@ class PlatformServices:
         limit = resolve_limit(limit)
         key = decode_cursor(self.MESSAGE_CURSOR, cursor)
         lower_bounds = [value for value in (after_sequence, key.get("sequence")) if value is not None]
-        statement = select(messages).where(
-            messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id
+        # Spec 037: message chỉ thuộc trao đổi giữa agent (kết quả cuối của run con) không hiện ở hội thoại chính;
+        # câu hỏi/duyệt của run con và câu người trả lời vẫn ở đây, kèm `thread_id` của trao đổi chứa run con đó.
+        statement = select(messages, assignments.c.assignment_id.label("run_thread_id")).select_from(
+            messages.outerjoin(assignments, (assignments.c.org_id == messages.c.org_id)
+                               & (assignments.c.child_run_id == messages.c.run_id))
+        ).where(
+            messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id,
+            messages.c.thread_id.is_(None),
         )
         if lower_bounds:
             statement = statement.where(messages.c.sequence > max(lower_bounds))
@@ -359,6 +430,24 @@ class PlatformServices:
             statement = statement.limit(limit + 1)
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+        for row in rows:
+            row["thread_id"] = row.pop("run_thread_id")
+        self.redact_unreadable_sources(context, rows)
+        # Spec 040: nguồn do agent con thu thập (hiện trong trao đổi) tách khỏi nguồn agent của message tự dẫn.
+        from task_services.message_sources import mark_child_sources
+        with self._engine.connect() as conn:
+            mark_child_sources(conn, context.org_id, rows)
+        from task_services.files import FileServices, attachment_views
+        attachment_views(FileServices(self).files, context.org_id, rows)
+        return paginate(
+            rows,
+            limit=limit,
+            kind=self.MESSAGE_CURSOR,
+            key_of=lambda row: {"sequence": row["sequence"]},
+        )
+
+    def redact_unreadable_sources(self, context: ExecutionContext, rows: list[dict[str, Any]]) -> None:
+        """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence."""
         for row in rows:
             try:
                 for source in row.get("source_refs") or []:
@@ -370,14 +459,6 @@ class PlatformServices:
                 row["source_refs"] = []
                 if "attachment_refs" in row:
                     row["attachment_refs"] = []
-        from task_services.files import FileServices, attachment_views
-        attachment_views(FileServices(self).files, context.org_id, rows)
-        return paginate(
-            rows,
-            limit=limit,
-            kind=self.MESSAGE_CURSOR,
-            key_of=lambda row: {"sequence": row["sequence"]},
-        )
 
     def create_conversation(
         self, verified_user_id: str, *, target_agent_id: str, idempotency_key: str | None = None
@@ -465,6 +546,9 @@ class PlatformServices:
 
         History là dữ liệu tham khảo, không phải quyền/instructions. Budget cấu hình riêng,
         không thay summary/compaction. Không truyền history này sang child run.
+
+        Spec 037: message của trao đổi giữa agent (`thread_id` khác NULL, ví dụ kết quả cuối của run con) KHÔNG BAO GIỜ
+        vào history; agent gốc chỉ nhận kết quả con qua kênh kết quả con (`ChildResult`) trong run đã giao việc.
         """
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
@@ -479,6 +563,7 @@ class PlatformServices:
         ).where(
             messages.c.org_id == context.org_id,
             messages.c.conversation_id == request["conversation_id"],
+            messages.c.thread_id.is_(None),
             turn_requests.c.status == "finished",
             turn_requests.c.enqueue_sequence < request["enqueue_sequence"],
             turn_requests.c.target_agent_id == request["target_agent_id"],
@@ -874,6 +959,8 @@ class PlatformServices:
         effect = self._effect_for(context.org_id, proposal_id, proposal["revision"])
         proposal["effect_ref"] = effect["effect_key"] if effect else None
         proposal["tool_effect"] = self._tool_effect(proposal["run_id"], proposal["action"])
+        if proposal["tool_effect"] is not None:
+            proposal["tool_effect"]["preview"] = tool_write_preview(proposal.get("preview"))
         return proposal
 
     def _tool_effect(self, run_id: str, action: str) -> dict[str, Any] | None:

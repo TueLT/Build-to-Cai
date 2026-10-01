@@ -1,5 +1,5 @@
 {
-  "_note": "Dữ liệu Drive/Sheets hoàn toàn tổng hợp cho chế độ fake của tools/mcp_google (test, E2E, dev). Không chứa dữ liệu hay người thật. Ghi (Spec 023): \"access\": \"reader\" = tài khoản chỉ có quyền xem; \"app_access\": false = thư mục scope drive.file không thấy.",
+  "_note": "Dữ liệu Drive/Sheets hoàn toàn tổng hợp cho chế độ fake của tools/mcp_google (test, E2E, dev). Không chứa dữ liệu hay người thật. Ghi (Spec 023): \"access\": \"reader\" = tài khoản chỉ có quyền xem; \"app_access\": false = thư mục scope drive.file không thấy. Spec 032: \"parents\" = cây thư mục tổng hợp (fake-folder-gsm/...); sheet khai thêm formulas, notes, formats, number_formats, merges, hidden_rows, hidden_columns (Sheet làm cho người đọc).",
   "files": [
     {
       "file_id": "fake-sheet-nhat-ky-xu-ly",
@@ -90,6 +90,136 @@
         {
           "title": "Dữ liệu",
           "values_repeat": {"row": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], "times": 80}
+        }
+      ]
+    },
+    {
+      "file_id": "fake-folder-gsm",
+      "name": "GSM (thư mục tổng hợp)",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-28T00:00:00.000Z"
+    },
+    {
+      "file_id": "fake-folder-gsm-chung",
+      "name": "00_chung",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-28T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-tinh-trang-xe",
+      "name": "tinh_trang_xe",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-28T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-tinh-trang-xe-luu-tru",
+      "name": "luu_tru",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-28T00:00:00.000Z",
+      "parents": ["fake-folder-gsm-tinh-trang-xe"]
+    },
+    {
+      "file_id": "fake-folder-gsm-ha-tang-sac",
+      "name": "ha_tang_sac",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-28T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-trong",
+      "name": "thu_muc_trong",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-09-28T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-doc-gsm-dinh-nghia",
+      "name": "Định nghĩa trạng thái xe (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-09-28T01:00:00.000Z",
+      "parents": ["fake-folder-gsm-chung"],
+      "content": "# Định nghĩa trạng thái xe (tổng hợp)\n\n## Thứ tự ưu tiên\n\nMột xe chỉ có một trạng thái tại một thời điểm; khi trùng, lấy trạng thái đứng trước trong danh sách: KHOA_PHAP_LY, DANG_SUA, CHO_PHU_TUNG, DANG_SAC, SAN_SANG (dữ liệu tổng hợp).\n\n## Xe sẵn sàng\n\nXe sẵn sàng là xe không bị khóa, không sửa và pin từ mức tối thiểu trở lên (tổng hợp).\n"
+    },
+    {
+      "file_id": "fake-pdf-gsm-bao-cao",
+      "name": "Báo cáo quét (tổng hợp).pdf",
+      "mime_type": "application/pdf",
+      "modified_time": "2026-09-28T01:00:00.000Z",
+      "parents": ["fake-folder-gsm-chung"]
+    },
+    {
+      "file_id": "fake-doc-gsm-quy-dinh-khai-thac",
+      "name": "Quy định khai thác xe (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-09-28T02:00:00.000Z",
+      "parents": ["fake-folder-gsm-tinh-trang-xe"],
+      "content": "# Quy định khai thác xe (tổng hợp)\n\n## Mức pin khi vào ca\n\nXe vào ca cần pin từ 60% (giả định tổng hợp, chờ xác nhận).\n\n## Bảo dưỡng định kỳ\n\nBảo dưỡng theo số km hoặc số ngày, cái nào đến trước (tổng hợp).\n"
+    },
+    {
+      "file_id": "fake-doc-gsm-luu-tru",
+      "name": "Ghi chép lưu trữ bảo dưỡng (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-09-28T02:30:00.000Z",
+      "parents": ["fake-folder-gsm-tinh-trang-xe-luu-tru"],
+      "content": "# Ghi chép lưu trữ bảo dưỡng (tổng hợp)\n\nBản lưu trữ các tuần trước; chỉ để tham khảo (dữ liệu tổng hợp).\n"
+    },
+    {
+      "file_id": "fake-doc-gsm-quy-dinh-tram-sac",
+      "name": "Quy định trạm sạc (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-09-28T03:00:00.000Z",
+      "parents": ["fake-folder-gsm-ha-tang-sac"],
+      "content": "# Quy định trạm sạc (tổng hợp)\n\n## Phí đỗ quá giờ\n\nTính sau 15 phút kể từ khi sạc xong (giả định tổng hợp).\n"
+    },
+    {
+      "file_id": "fake-sheet-gsm-ke-hoach",
+      "name": "Kế hoạch bảo dưỡng tuần 40 (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.spreadsheet",
+      "modified_time": "2026-09-28T04:00:00.000Z",
+      "parents": ["fake-folder-gsm-tinh-trang-xe"],
+      "sheets": [
+        {
+          "title": "Tuần 40",
+          "sheet_id": 401,
+          "values": [
+            ["KẾ HOẠCH BẢO DƯỠNG TUẦN 40 — KHU VỰC THỬ (tổng hợp)"],
+            ["Điểm", "Xe", "Số xe", "", "Tổng", "Ghi chú", "Mã nội bộ"],
+            ["", "", "Sẵn sàng", "Bảo dưỡng", "", "", ""],
+            ["D05", "Model A", 12, 3, 15, "", "N-01"],
+            ["D06", "Model A", 1250, 40, 1290, "Kho lớn (tổng hợp)", "N-02"],
+            ["D07", "Model B", 7, 2, 9, "Tạm ẩn (tổng hợp)", "N-03"],
+            ["D08", "Model B", 9, 1, 10, "", "N-04"],
+            ["Tổng", "", 1278, 46, 1324, "", ""],
+            [],
+            ["Tham số", "Giá trị"],
+            ["Số xe dự phòng tối thiểu", 2],
+            ["Tỷ lệ mục tiêu", 0.9]
+          ],
+          "formulas": {
+            "E4": "=C4+D4", "E5": "=C5+D5", "E6": "=C6+D6", "E7": "=C7+D7",
+            "C8": "=SUM(C4:C7)", "D8": "=SUM(D4:D7)", "E8": "=SUM(E4:E7)"
+          },
+          "notes": {"C2": "Đếm lúc 06:00 (tổng hợp)", "B5": "Xe nhận thêm tuần 39 (tổng hợp)"},
+          "formats": [
+            {"range": "A1:G1", "bold": true, "background": "#1f4e78", "color": "#ffffff"},
+            {"range": "A2:G3", "bold": true, "background": "#d9ead3"},
+            {"range": "D6", "color": "#cc0000"},
+            {"range": "A8:G8", "bold": true, "background": "#fff2cc"},
+            {"range": "A10:B10", "bold": true, "background": "#d9ead3"},
+            {"range": "F5", "italic": true}
+          ],
+          "number_formats": [{"range": "C4:E8", "pattern": "#,##0"}, {"range": "B12", "pattern": "0.0%"}],
+          "merges": ["A1:G1", "A2:A3", "B2:B3", "C2:D2", "E2:E3", "F2:F3", "G2:G3", "A8:B8"],
+          "hidden_rows": [6],
+          "hidden_columns": ["G"]
+        },
+        {
+          "title": "Ghi chú",
+          "sheet_id": 402,
+          "values": [["muc", "noi_dung"], ["nguon", "Bảng tổng hợp cho test, không phải dữ liệu thật"]],
+          "formats": [{"range": "A1:B1", "bold": true}]
         }
       ]
     }

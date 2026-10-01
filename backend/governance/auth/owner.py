@@ -39,6 +39,9 @@ OWNER_ACTIONS: tuple[Action, ...] = (
     # không cần role; Template không khai action này.
     Action.IDENTITY_READ,
     Action.IDENTITY_LINK,
+    # Tùy chọn cá nhân (Spec 040: agent ghim): ai cũng tự đọc/ghi của chính mình; Template không khai action này.
+    Action.PREFERENCE_READ,
+    Action.PREFERENCE_WRITE,
 )
 
 OWNER_GRANT_PREFIX = "platform:owner"

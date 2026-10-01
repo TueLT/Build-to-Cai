@@ -99,6 +99,11 @@ writeFileSync(directoryPath, [
   '    org_oauth: true',
   // Spec 023: server có tool ghi (Sheets/Drive); Template chỉ dùng được qua effect đã duyệt.
   '    allow_write: true',
+  // Spec 032: bản xem trước (dry-run) của tool ghi cho thẻ duyệt; kết quả HTML của sheets_read_rendered dài hơn 8000.
+  '    preview_tool: sheets_preview_write',
+  '    max_output_chars: 30000',
+  // Spec 039: phạm vi thư mục theo agent (connector_scopes) gửi trong header của server Google.
+  '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;

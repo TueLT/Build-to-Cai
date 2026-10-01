@@ -253,6 +253,12 @@ messages = Table(
 )
 # File đính kèm của tin nhắn/reply (Spec 026, migration 0026): `file_id` trong `conversation_files` của chính hội thoại.
 messages.append_column(Column("attachment_refs", JSONB(), nullable=False, server_default=text("'[]'::jsonb")))
+# Trao đổi giữa agent (Spec 037, migration 0031): `assignment_id` của trao đổi mà message CHỈ hiện trong đó (kết quả cuối
+# của run con); NULL = hội thoại chính. History của model lọc `thread_id IS NULL` (không bao giờ vào model). Không FK
+# (assignments không có unique (org_id, assignment_id)); service kiểm cùng org.
+messages.append_column(Column("thread_id", Text))
+Index("ix_messages_org_id_thread_id", messages.c.org_id, messages.c.thread_id,
+      postgresql_where=text("thread_id IS NOT NULL"))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -401,7 +407,37 @@ run_tree_budgets = Table(
     Column("model_steps", Integer, nullable=False, server_default=text("0")),
     _created(),
     _updated(),
+    # Spec 036 (migration 0030): token vào/ra của cả cây và thời gian chạy (hợp các khoảng worker chạy graph của một
+    # run trong cây; `active_count` khoảng đang mở, `active_since` lúc khoảng hợp hiện tại bắt đầu).
+    Column("input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("output_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("active_ms", BigInteger, nullable=False, server_default=text("0")),
+    Column("active_since", TIMESTAMP(timezone=True)),
+    Column("active_count", Integer, nullable=False, server_default=text("0")),
+    # Spec 041 (migration 0033): phần token vào đọc từ prompt cache (đã nằm trong `input_tokens`).
+    Column("cached_input_tokens", BigInteger, nullable=False, server_default=text("0")),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+)
+
+# Usage của từng run (Spec 036, migration 0030): lượt model, token vào/ra, thời gian worker chạy graph của run. Kết
+# quả (succeeded/failed, kết quả một phần và lý do) đọc ở `runs`; báo cáo `npm run usage:report` gộp theo agent/cây.
+run_usage = Table(
+    "run_usage", metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("root_run_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("model_steps", Integer, nullable=False, server_default=text("0")),
+    Column("input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("output_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("active_ms", BigInteger, nullable=False, server_default=text("0")),
+    _created(),
+    _updated(),
+    # Spec 041 (migration 0033): phần token vào đọc từ prompt cache (đã nằm trong `input_tokens`).
+    Column("cached_input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
+    Index("ix_run_usage_org_id_root_run_id", "org_id", "root_run_id"),
 )
 Index("ix_runs_parent", runs.c.parent_run_id)
 # Thứ tự tạo cho dashboard quản trị (Spec 013 §2, migration 0020): list theo sequence, không theo created_at.
@@ -532,6 +568,9 @@ proposals = Table(
     Column("content_digest", Text, nullable=False),
     # Ứng viên người nhận platform giải từ role lúc đề xuất (Spec 009 §4); ngoài digest, chỉ để hiển thị.
     Column("recipient_candidates", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    # Bản xem trước (dry-run) của effect `kind: tool` lúc đề xuất (Spec 032 §3, migration 0028); ngoài digest,
+    # dữ liệu server trả (không tin cậy), chỉ để hiển thị trên thẻ duyệt.
+    Column("preview", JSONB()),
     Column("status", Text, nullable=False, server_default=text("'pending'")),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
     _created(),
@@ -792,6 +831,43 @@ knowledge_index_current = Table(
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
 )
 
+# Corpus nguồn Drive qua kết nối Google của org (Spec 032 §1, migration 0028): snapshot bất biến (run ghim
+# `snapshot_id`) + trạng thái nạp theo (org, corpus): `pending` = chưa có snapshot dùng được, `ready` = con trỏ.
+corpus_snapshots = Table(
+    "corpus_snapshots", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
+    Column("snapshot_id", Text, primary_key=True),
+    # Tham số nguồn của corpus (như trong Template) lúc nạp; nguồn đổi thì snapshot cũ không còn là bản hiện hành.
+    Column("source", JSONB(), nullable=False),
+    Column("content_hash", Text, nullable=False),
+    # [{document_id, title, text, version, name, mime_type, source_id, link}]
+    Column("documents", JSONB(), nullable=False),
+    # File trong thư mục không nạp được (loại không hỗ trợ, lỗi đọc): [{file_id, name, mime_type, reason}]
+    Column("skipped", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("created_by", Text, nullable=False),
+    _created(),
+)
+
+CORPUS_STATUSES = ("pending", "ready")
+corpus_states = Table(
+    "corpus_states", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("corpus_id", Text, primary_key=True),
+    Column("status", Text, nullable=False, server_default=text("'pending'")),
+    Column("snapshot_id", Text),
+    Column("last_error_code", Text),
+    Column("last_error_message", Text),
+    Column("last_attempt_at", TIMESTAMP(timezone=True)),
+    Column("refreshed_at", TIMESTAMP(timezone=True)),
+    _version(),
+    _created(),
+    CheckConstraint(_in("status", CORPUS_STATUSES), name="status"),
+    CheckConstraint("(status = 'ready') = (snapshot_id IS NOT NULL)", name="snapshot"),
+    ForeignKeyConstraint(["org_id", "corpus_id", "snapshot_id"],
+                         ["corpus_snapshots.org_id", "corpus_snapshots.corpus_id", "corpus_snapshots.snapshot_id"]),
+)
+
 # Liên kết định danh ngoài của principal (ADR 012, Spec 027, migration 0027). Unique (channel,
 # external_id) toàn cục: một tài khoản Telegram chỉ liên kết được một account = một org (D9).
 CHANNELS = ("telegram",)
@@ -979,4 +1055,51 @@ conversation_files = Table(
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
+)
+
+# Thiết lập model của org (Spec 033, migration 0029): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
+# đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
+# model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
+org_model_settings = Table(
+    "org_model_settings", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("max_output_tokens", Integer),
+    Column("model_ref", Text),
+    Column("max_model_steps", Integer),
+    Column("tree_max_model_steps", Integer),
+    Column("reasoning_summary", Text),
+    Column("actor_id", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_digest", Text, nullable=False),
+    _created(),
+    # Spec 036 (migration 0030): budget token của một run / cả cây và thời gian chạy của cây; NULL = env.
+    Column("max_tokens", Integer),
+    Column("tree_max_tokens", Integer),
+    Column("tree_max_seconds", Integer),
+    UniqueConstraint("org_id", "actor_id", "idempotency_key"),
+    CheckConstraint("max_tokens IS NULL OR max_tokens > 0", name="max_tokens_positive"),
+    CheckConstraint("tree_max_tokens IS NULL OR tree_max_tokens > 0", name="tree_max_tokens_positive"),
+    CheckConstraint("tree_max_seconds IS NULL OR tree_max_seconds > 0", name="tree_max_seconds_positive"),
+    CheckConstraint("revision >= 1", name="revision_positive"),
+    CheckConstraint("max_output_tokens IS NULL OR max_output_tokens > 0", name="max_output_tokens_positive"),
+    CheckConstraint("max_model_steps IS NULL OR max_model_steps > 0", name="max_model_steps_positive"),
+    CheckConstraint("tree_max_model_steps IS NULL OR tree_max_model_steps > 0", name="tree_max_model_steps_positive"),
+    CheckConstraint("reasoning_summary IS NULL OR " + _in("reasoning_summary", ("off", "auto", "detailed")),
+                    name="reasoning_summary"),
+)
+
+# --- Agent ghim của người dùng (Spec 040, migration 0032) ---
+
+# Tối đa 5 agent / người; `position` 0..4 là thứ tự hiển thị. Lưu đè cả danh sách, không lịch sử.
+agent_pins = Table(
+    "agent_pins", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    _created(),
+    CheckConstraint("position >= 0 AND position < 5", name="position_range"),
+    UniqueConstraint("org_id", "principal_id", "position"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )

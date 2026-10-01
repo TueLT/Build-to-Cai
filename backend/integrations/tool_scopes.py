@@ -1,0 +1,106 @@
+"""Phạm vi tài nguyên hiệu lực của một lời gọi tool connector (Spec 039).
+
+Tool khai **một lần** trong `tools.yaml`; phạm vi tài nguyên (ví dụ thư mục Drive) gắn với agent (`connector_scopes`)
+như policy, platform tính phạm vi hiệu lực **mỗi lần gọi** và chuyển cho server bằng header của mục danh mục — giống
+MCP gateway: danh mục tool dùng chung, quyền theo agent, đánh giá policy theo lời gọi, server nhận grant đã thu hẹp.
+
+Phạm vi hiệu lực = giao (theo id đã resolve) của các lớp có khai:
+
+1. Agent gọi tool: `connector_scopes[<connector_id>].read` cho tool đọc (R/RX), `.write` cho tool ghi (W/X, kể cả bản
+   xem trước của tool ghi). Agent đã khai connector nhưng danh sách của chế độ đó rỗng → từ chối.
+2. Binding (cách cũ, Spec 032): `allowed_folders` của binding vẫn áp như trước.
+
+Requester và task không mang phạm vi tài nguyên riêng: chúng là cổng quyền `tool.execute`/`source.read` (requester ∩
+agent ∩ scope, kiểm trước bước này). Delegation không tăng quyền vì agent con chỉ dùng phạm vi của chính nó và
+requester phải có `agent.execute` trên agent con; phạm vi của agent cha không được truyền xuống.
+
+Fail closed:
+- Không lớp nào khai mà connector bắt buộc phạm vi (danh mục `required: true`) hoặc Template đã khai phạm vi cho
+  connector ở bất kỳ agent nào → `scope_required` (agent mới tạo/chưa khai không được gọi không giới hạn).
+- Giao rỗng → `scope_denied`.
+- Agent khai phạm vi cho connector mà mục danh mục không khai `resource_scope`, hoặc biến `env:` chưa đặt →
+  `config_error`.
+Không lớp nào khai và connector không bắt buộc → không gửi header (hành vi trước Spec 039).
+"""
+
+from dataclasses import dataclass
+
+from integrations.mcp_client import ALLOWED_FOLDERS_HEADER, McpCallError, resolve_drive_refs
+from template.connectors import McpParams
+from template.model import AgentMember, Template
+
+READ, WRITE = "read", "write"
+
+
+@dataclass(frozen=True)
+class EffectiveScope:
+    """Phạm vi gửi cho server: `values` None = không gửi header (không giới hạn)."""
+
+    header: str
+    values: tuple[str, ...] | None
+    # Lớp đã áp (`agent`, `binding`) — cho audit/test; không chứa id tài nguyên.
+    layers: tuple[str, ...] = ()
+
+
+class ScopeDenied(Exception):
+    """Lời gọi bị từ chối trước khi gửi: `code` là `scope_required` hoặc `scope_denied` (mã ổn định)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def access_mode(params: McpParams) -> str:
+    """Tool ghi (W/X) dùng phạm vi ghi; tool đọc (R/RX) dùng phạm vi đọc. Theo tier Template khai, không theo server."""
+    return WRITE if params.writes else READ
+
+
+def scoped_connectors(template: Template) -> frozenset[str]:
+    """Connector mà Template đã khai phạm vi ở ít nhất một agent (opt-in theo Template)."""
+    return frozenset(connector for agent in template.agents for connector in agent.connector_scopes)
+
+
+def agent_scope_refs(agent: AgentMember | None, connector_id: str | None, mode: str) -> tuple[str, ...] | None:
+    """Tham chiếu (chưa resolve) agent khai cho connector + chế độ; None = agent không khai connector."""
+    if agent is None or connector_id is None:
+        return None
+    scope = agent.connector_scopes.get(connector_id)
+    if scope is None:
+        return None
+    return tuple(scope.write if mode == WRITE else scope.read)
+
+
+def effective_scope(template: Template, agent_id: str, params: McpParams, entry=None) -> EffectiveScope:
+    """Phạm vi hiệu lực của `agent_id` khi gọi tool có tham số `params`; `entry` là mục danh mục của binding (nếu có).
+
+    Raise `ScopeDenied` (từ chối có mã) hoặc `McpCallError("config_error")` (cấu hình sai/thiếu biến)."""
+    connector_id = params.directory_id
+    declaration = getattr(entry, "resource_scope", None)
+    header = declaration.header if declaration is not None else ALLOWED_FOLDERS_HEADER
+    mode = access_mode(params)
+    agent = next((member for member in template.agents if member.member_id == agent_id), None)
+    layers: list[tuple[str, tuple[str, ...]]] = []
+    if params.allowed_folders:
+        layers.append(("binding", resolve_drive_refs(params.allowed_folders)))
+    refs = agent_scope_refs(agent, connector_id, mode)
+    if refs is not None:
+        if declaration is None:
+            raise McpCallError("config_error", f"agent '{agent_id}' khai phạm vi cho connector '{connector_id}' nhưng mục "
+                                               "danh mục không khai resource_scope", field="connector_scopes")
+        if not refs:
+            raise ScopeDenied("scope_denied", f"agent '{agent_id}' không có phạm vi {mode} trên connector "
+                                              f"'{connector_id}'")
+        layers.append(("agent", resolve_drive_refs(refs, field=f"connector_scopes.{connector_id}.{mode}")))
+    if not layers:
+        if declaration is not None and (declaration.required or connector_id in scoped_connectors(template)):
+            raise ScopeDenied("scope_required", f"agent '{agent_id}' chưa khai phạm vi {declaration.kind} cho connector "
+                                                f"'{connector_id}' (connector này bắt buộc phạm vi)")
+        return EffectiveScope(header=header, values=None)
+    values = layers[0][1]
+    for _, other in layers[1:]:
+        allowed = set(other)
+        values = tuple(value for value in values if value in allowed)
+    if not values:
+        raise ScopeDenied("scope_denied", "phạm vi của agent và của binding không giao nhau (so theo id)")
+    return EffectiveScope(header=header, values=values, layers=tuple(name for name, _ in layers))

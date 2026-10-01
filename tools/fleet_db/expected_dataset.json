@@ -1,95 +1,67 @@
 {
   "note": "Số dòng + checksum của bộ dữ liệu đủ do fleet:db:setup sinh; verify so với file này.",
-  "generator_sha256": "e27f52e96bde28b97dc146b3f11d19fc000e14896a14731b1ef1ddf9dac81bec",
-  "digest": "9be18449e7fd05e7d683ef71e94d25e14750f9c4c37f0712122f1cf3da3b2005",
+  "generator_sha256": "505e4f4fcf3004bfb925717b1355c5116f7caf5bd9ef702cb24a834e190bb634",
+  "digest": "160e310f0e64850a90079aa757b5ebf9f28dfee41b629b6af5de229a74eb5c0f",
   "tables": {
     "derived.kpi_snapshot": {
-      "rows": 109800,
-      "checksum": "63265657019334662922585"
+      "rows": 960,
+      "checksum": "569869170557940885202"
+    },
+    "derived.maintenance_due": {
+      "rows": 42,
+      "checksum": "23670349252437023807"
     },
     "derived.summary_cung_cau_ngay": {
-      "rows": 17568,
-      "checksum": "10160313738888430940526"
+      "rows": 14508,
+      "checksum": "8376003689432350014174"
     },
     "derived.summary_tram_theo_gio": {
-      "rows": 93695,
-      "checksum": "53824651017831994069544"
+      "rows": 76032,
+      "checksum": "43731707965927700492706"
     },
-    "raw.calendar": {
-      "rows": 488,
-      "checksum": "284370832181364575744"
+    "planning.charging_capacity": {
+      "rows": 1344,
+      "checksum": "769276997793612718408"
     },
-    "raw.cong_sac": {
-      "rows": 60,
-      "checksum": "35482207686573974623"
+    "raw.bien_ban_giao_nhan": {
+      "rows": 10,
+      "checksum": "4165175692126778653"
     },
     "raw.cong_sac_status_log": {
-      "rows": 6,
-      "checksum": "1999747840544179461"
-    },
-    "raw.geo": {
       "rows": 12,
-      "checksum": "6098854007329085987"
-    },
-    "raw.he_so_nhu_cau": {
-      "rows": 6,
-      "checksum": "4326252744798933148"
-    },
-    "raw.ho_so_phap_ly": {
-      "rows": 1493,
-      "checksum": "855319552762329255546"
+      "checksum": "4050631527196969282"
     },
     "raw.ke_hoach_phan_bo": {
       "rows": 36,
-      "checksum": "17500421637058526799"
+      "checksum": "20092348097639836255"
     },
     "raw.lenh_sua_chua": {
-      "rows": 27888,
-      "checksum": "15986518171207717681082"
-    },
-    "raw.lich_bao_duong": {
-      "rows": 6,
-      "checksum": "4261813397831679460"
-    },
-    "raw.nang_luc_xuong": {
-      "rows": 4,
-      "checksum": "2269922625884009771"
+      "rows": 22697,
+      "checksum": "13107704238530001676645"
     },
     "raw.nhu_cau_theo_gio": {
-      "rows": 140544,
-      "checksum": "81167952225850516403859"
+      "rows": 116064,
+      "checksum": "66989958213264283598250"
     },
     "raw.phien_sac": {
-      "rows": 97600,
-      "checksum": "56172930886079927170543"
+      "rows": 79204,
+      "checksum": "45590377137145005081291"
     },
     "raw.tai_xe_san_sang": {
-      "rows": 17568,
-      "checksum": "10166190832491936578576"
-    },
-    "raw.thong_so_model": {
-      "rows": 4,
-      "checksum": "3253030489138163776"
+      "rows": 14508,
+      "checksum": "8347428056363558112944"
     },
     "raw.ton_kho_phu_tung": {
-      "rows": 2100,
-      "checksum": "1189639491018916896246"
-    },
-    "raw.tram_sac": {
-      "rows": 8,
-      "checksum": "6264172003586942082"
+      "rows": 1711,
+      "checksum": "994775727390336238376"
     },
     "raw.vehicle_live_snapshot": {
-      "rows": 4684800,
-      "checksum": "2699366242813701255089162"
-    },
-    "raw.vehicle_master": {
-      "rows": 400,
-      "checksum": "230539132841996943311"
+      "rows": 3802400,
+      "checksum": "2192120055867912220509476"
     },
     "raw.vehicle_status_log": {
-      "rows": 1268800,
-      "checksum": "731170121773012770568873"
+      "rows": 1030337,
+      "checksum": "593790811810393300230066"
     }
   }
 }

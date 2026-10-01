@@ -66,9 +66,14 @@ templates/<ten-use-case>/
   effects.yaml        tùy chọn — việc có tác động thật tới người
   triggers.yaml       tùy chọn — routine theo lịch
   skills/<id>.md      tùy chọn — quy trình mẫu cho agent
-  fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu)
+  fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu) cho Template mẫu/test
   eval/               tùy chọn — bộ câu hỏi đánh giá cho team AI
 ```
+
+**Template chỉ chứa cấu hình; nội dung ở nguồn (Drive, connector)** (Spec 032). Template của một org thật khai agent,
+role, tool, effect, trigger, skill và *khai báo* nguồn corpus; tài liệu nghiệp vụ và Sheet làm việc nằm trên Google Drive
+của org (corpus `workspace_drive`, tool Google giới hạn thư mục theo `connector_scopes` của agent), dữ liệu nằm sau connector (ví dụ `fleet-db`, kèm từ
+điển dữ liệu). `fixtures/` chỉ dành cho Template mẫu/test với dữ liệu tổng hợp. Ví dụ: `templates/green_sm_fleet`.
 
 ID (role, agent, corpus, tool…) viết thường, dùng chữ, số và dấu `-`, ví dụ `ops-manager`.
 
@@ -152,6 +157,45 @@ instructions: |
 - `supervisor_role` phải là role con người, không phải agent.
 - Nên để mỗi agent chuyên một việc, 1–3 corpus, vài tool.
 
+**`budget` — ngân sách riêng của agent (Spec 036, tùy chọn):**
+
+```yaml
+budget:
+  max_model_steps: 8      # số lượt model tối đa của một run của agent này
+  max_tokens: 150000      # token vào + ra tối đa của một run của agent này
+```
+
+- Chỉ **hạ** trần: giá trị dùng = min(trần env của platform, thiết lập org ở trang Cài đặt, giá trị này). Không khai =
+  dùng trần chung. Cần ít nhất một field; mỗi field ≥ 1 và không vượt `CAI_RUN_MAX_MODEL_STEPS` / `CAI_RUN_MAX_TOKENS`
+  của môi trường seed.
+- Trần cả cây (lượt, token, thời gian chạy) không khai ở Template: do env và trang Cài đặt quyết định.
+- Hết ngân sách không làm run lỗi: agent được một lượt cuối không tool để trả phần đã có (kết quả một phần, có lý do); run
+  cha nhận như kết quả thường. Viết `instructions` để agent biết ưu tiên gì khi thấy "Sắp hết ngân sách" trong context.
+- Chọn số theo `npm run usage:report -- --org <org>` (cột "gợi ý steps/tokens" theo agent), không đoán.
+
+**Phạm vi tài nguyên theo agent — `connector_scopes` (Spec 039):** tool khai **một lần** trong `tools.yaml`; agent nào
+được thấy/ghi tài nguyên nào (ví dụ thư mục Drive) khai ngay trên agent, tách đọc và ghi:
+
+```yaml
+tools: [drive_search, drive_read, sheets_outline]   # cùng tool mọi agent dùng chung
+effects: [sheet_ghi_de_o]                           # effect ghi Sheet dùng chung
+connector_scopes:
+  google-workspace:                                 # connector_id trong danh mục connector
+    read: ["env:DRIVE_PHONG_KHO", "env:DRIVE_QUY_DINH"]   # tool đọc (R/RX)
+    write: ["env:DRIVE_BAO_CAO"]                    # tool ghi (W/X, qua effect đã duyệt)
+```
+
+- Giá trị là id tài nguyên hoặc `env:TEN_BIEN` (đọc lúc gọi; biến chưa đặt → tool từ chối gọi). Loại tài nguyên
+  (`folders` với Google) do danh mục connector của deployment khai (`resource_scope`); connector không khai thì không
+  dùng `connector_scopes` được (seed báo lỗi).
+- Platform tính phạm vi hiệu lực **mỗi lần gọi** theo agent đang gọi (giao với `allowed_folders` của binding nếu còn) và
+  gửi cho server; model không sửa được. Agent đã khai connector mà thiếu `write` → không ghi được; rỗng → từ chối.
+- Template đã khai phạm vi cho một connector ở bất kỳ agent nào thì agent **không khai** (kể cả agent tạo từ UI) bị từ
+  chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó.
+- Agent con chỉ dùng phạm vi của chính nó (phạm vi agent cha không truyền xuống); người chạy vẫn cần `agent.execute` trên
+  cả chuỗi.
+- Editor ở trang Tác tử sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp.
+
 ### 4.3a. `interaction` — agent điều phối tranh luận (Spec 019)
 
 Khai trên file của agent **moderator** khi muốn nhiều agent tranh luận về cùng một câu hỏi qua nhiều vòng, mỗi vòng thấy và phản biện lập luận của nhau; moderator đánh giá đồng thuận và tổng hợp, con người phân xử. Agent không khai `interaction` hoạt động như bình thường.
@@ -174,7 +218,7 @@ interaction:
 - Nội dung nguồn của bên khác chỉ hiện khi bên nhận **có quyền đọc** nguồn đó (agent được bind corpus/tool tương ứng và requester đọc được); không có quyền thì chỉ thấy nhãn citation. Muốn một bên đọc được tài liệu của bên kia thì bind corpus đó cho cả hai.
 - Lập luận của mỗi bên bị kiểm như report cuối (mỗi claim phải cite nguồn chính bên đó truy xuất). Viết `instructions` của participant để nêu lập luận trong kết quả cuối và trích đúng mục.
 - `judge: requester`: tranh luận xong, requester thấy bản tổng hợp và chọn một bên, đưa kết luận khác, hoặc yêu cầu thêm một vòng (chỉ khi chưa chạm `max_rounds`). Phân xử là dữ liệu cho moderator; sau đó moderator làm tiếp như bình thường (effect vẫn cần người duyệt).
-- Mỗi vòng tốn lượt model của cả cây (`CAI_RUN_TREE_MAX_MODEL_STEPS`): 2 bên × 3 vòng với 1–2 lượt mỗi bên cộng lượt đánh giá/tổng hợp của moderator. Hết budget giữa chừng thì tranh luận kết thúc với phần đã có, tổng hợp ghi rõ hạn chế.
+- Mỗi vòng tốn lượt model của cả cây (`CAI_RUN_TREE_MAX_MODEL_STEPS`): 2 bên × 3 vòng với 1–2 lượt mỗi bên cộng lượt đánh giá/tổng hợp của moderator. Hết budget giữa chừng thì tranh luận kết thúc với phần đã có, tổng hợp ghi rõ hạn chế (bên hết budget trả kết quả một phần, Spec 036).
 
 **Quyền:** requester cần `agent.execute` trên moderator **và** mọi participant; participant nên chỉ bind nguồn của phía mình.
 
@@ -216,6 +260,18 @@ Cần khi agent có corpus `indexed` (§4.5).
 ```
 
 Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở trang Tác tử. Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chỉ bật tool đọc; tool server khai `readOnlyHint: false` hiện "tool ghi" và không chọn được (khai theo mục d).
+
+**Giới hạn thư mục cho tool Google (Spec 032, Spec 039):** khai thư mục ở `connector_scopes.google-workspace` của **agent**
+(§4.3), không ở binding: tool chỉ tìm/đọc/ghi file nằm trong cây thư mục đó (thư mục con được, thư mục anh em không); vi
+phạm → lỗi `folder_not_allowed`. Platform gửi phạm vi hiệu lực trong header, model không sửa được; biến `env:` chưa đặt →
+tool từ chối gọi. Không agent nào khai và binding không khai = tài khoản Google thấy gì tool thấy nấy. `allowed_folders`
+trên binding (cách của Spec 032) vẫn nhận để tương thích; có cả hai thì giao theo id. Sheet "làm cho người đọc": bind
+`sheets_outline` (khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) và `sheets_read_rendered` (bảng HTML
+giữ bố cục). Ghi Sheet có cấu trúc (`sheets_insert_rows`, `sheets_delete_rows`, `sheets_format_range`, `sheets_set_note`,
+`sheets_update_values`, `sheets_append_values`) khai theo mục d; thẻ duyệt hiện diff trước → sau; ô công thức không bị
+ghi đè/xóa trừ khi đối số khai `allow_formula_overwrite: true`. **Không** tạo bản sao binding theo agent (tool_id có hậu
+tố) chỉ vì thư mục khác nhau: khai tool một lần, effect ghi một lần, thư mục đặt ở `connector_scopes` của từng agent
+(validate cảnh báo binding chỉ khác `allowed_folders`) — ví dụ `templates/green_sm_fleet`.
 
 **Quyền dùng tool:** tool gắn với agent. Ai có `agent.execute` trên agent thì dùng được mọi tool của agent đó (kể cả qua delegate). Vì vậy hãy thiết kế **agent theo đối tượng người dùng**: dữ liệu chỉ một nhóm được xem thì để ở agent chỉ nhóm đó được chạy.
 
@@ -294,13 +350,37 @@ corpora:
   - corpus_id: stock-policy
     description: Quy định kho; dùng cho câu hỏi "được phép/phải làm gì" khi tồn kho bất thường
     source:
-      connector: fixture_file              # hoặc google_drive (params: folder_ref: env:TEN_BIEN)
+      connector: fixture_file              # hoặc workspace_drive (Drive qua kết nối Google của org, xem dưới)
       params: {path: fixtures/stock-policy.md}
     strategy: full_context                 # hoặc indexed
     max_tokens: 4000
     readers: [ops-manager, reviewer]       # role được đọc corpus này
     requires_approval: false               # true = truy xuất phải được requester duyệt
 ```
+
+**Corpus từ Google Drive qua kết nối của org (`workspace_drive`, Spec 032) — cách nên dùng:**
+
+```yaml
+  - corpus_id: quy-dinh-kho
+    description: Quy định kho (thư mục Drive của phòng kho)
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "env:KHO_DRIVE_FOLDER"}  # hoặc file_ids: [...]
+    strategy: full_context
+    max_tokens: 8000
+    readers: [ops-manager]
+```
+
+- Đọc mọi Google Docs / Google Sheets (thành bảng Markdown) / file text trực tiếp trong thư mục (`recursive: true` để
+  gồm thư mục con); PDF, ảnh, Office nhị phân bị bỏ qua (màn Kết nối liệt kê). Thư mục của phòng ban để Doc quy định cạnh
+  Sheet dữ liệu thì khai `file_types: [document]` (chọn trong `document`, `spreadsheet`, `text`; chỉ với `folder_id`) để
+  corpus chỉ lấy Doc — Sheet lớn không vào `full_context`, agent đọc Sheet bằng tool (Spec 034). Đọc bằng tài khoản Google admin org đã
+  kết nối ở trang Kết nối — không dùng refresh token riêng.
+- Nội dung nạp lúc seed và khi **Làm mới** (trang Kết nối → Corpus, hoặc `POST /api/v1/corpora/{corpus_id}/refresh`)
+  thành snapshot; run ghim snapshot lúc tạo request (run cũ giữ bản cũ). Org chưa kết nối Google / biến thư mục chưa
+  đặt → corpus `pending`: seed vẫn thành công, agent chạy được và context ghi rõ corpus chưa nạp.
+- Connector `google_drive` (params `folder_ref`, refresh token ingestion `CAI_GOOGLE_INGESTION_*`, ADR 008) là **cách
+  cũ**, giữ để không phá Template đang dùng.
 
 **Chọn `strategy`:**
 
@@ -467,7 +547,7 @@ Template không chứa người. File people (local: `configs/environments/local
 ```yaml
 people:
   - principal_id: user-sample-manager
-    display_name: Trưởng vận hành kho (mẫu)
+    display_name: Trưởng vận hành kho
     org_id: org-sample
     role_ids: [ops-manager]
     reports_to: user-sample-director
@@ -514,18 +594,24 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | skill thiếu tool | Gắn tool trong `required_tools` cho agent |
 | `interaction.participants`: cần ít nhất 2 / khai trùng / phải nằm trong delegates / moderator không tham gia | Khai ≥ 2 agent khác moderator, không trùng, đều có trong `delegates` của moderator |
 | `interaction.max_rounds` phải từ 1 tới `CAI_DEBATE_MAX_ROUNDS` | Giảm số vòng (trần mặc định 5) |
+| `budget.max_model_steps` / `budget.max_tokens` vượt trần `CAI_RUN_MAX_MODEL_STEPS` / `CAI_RUN_MAX_TOKENS` | Hạ giá trị; budget của agent chỉ hạ được trần |
+| `budget` cần ít nhất một trong max_model_steps, max_tokens | Khai ít nhất một field hoặc bỏ khối `budget` |
 | giá trị giống secret | Chuyển sang `env:TEN_BIEN` |
 | `tool.execute` trong `roles.yaml` bị từ chối | Xóa grant đó; quyền dùng tool đi theo `agent.execute` trên agent có tool |
 | server MCP không có trong danh mục | Thêm vào file danh mục của môi trường hoặc dùng connector có sẵn |
 | `risk_tier`: connector không cho ghi / tool tier W cần `directory:` | Dùng mục danh mục có `allow_write: true` (hỏi người vận hành) hoặc hạ về tool đọc |
 | tool là tool ghi, không gọi trực tiếp được | Bỏ khỏi `tools` của agent; khai effect `kind: tool` và gắn effect đó cho agent |
 | effect `kind: tool` trỏ tool không phải tool ghi / không tồn tại | Trỏ tới tool W/X có trong `tools.yaml` |
-| connector không có trong thư viện / sai tham số | Chỉ dùng `fixture_file`, `google_drive`, `google_sheets`, `mcp` với đúng params |
+| connector không có trong thư viện / sai tham số | Chỉ dùng `fixture_file`, `workspace_drive`, `google_drive` (cũ), `google_sheets`, `mcp` với đúng params |
 | `code_sandbox` cần sandbox được bật ở deployment | Nhờ người vận hành đặt `CAI_SANDBOX_BACKEND=openai_code_interpreter`, hoặc bỏ `code_sandbox` khỏi agent |
 | `code_sandbox` chỉ bind được cho agent dùng model provider openai | Đổi `model_ref` sang model OpenAI hoặc bỏ `code_sandbox` |
 | `result: file` chỉ dùng cho tool connector mcp đọc | Bỏ `result: file` khỏi tool built-in/tool ghi |
 | `read_file` đọc file đính kèm hội thoại của platform, không khai connector/params | Chỉ khai `- tool_id: read_file` (và `description`) |
 | `tool_id 'attachment'` là tên dành riêng | Đổi tên tool |
+| `connector_scopes.<id>`: connector không khai `resource_scope` trong danh mục | Hỏi người vận hành thêm `resource_scope` cho mục danh mục, hoặc bỏ phạm vi của connector đó |
+| `connector_scopes`: phạm vi trùng / quá 20 / sai dạng id | Mỗi danh sách tối đa 20 id hoặc `env:TEN_BIEN`, không trùng |
+| Cảnh báo: N binding chỉ khác phạm vi | Gộp thành một binding không `allowed_folders`, chuyển thư mục sang `connector_scopes` của từng agent |
+| Cảnh báo: agent không dùng tool nào của connector | Bỏ phạm vi thừa hoặc gắn tool của connector cho agent |
 
 ---
 
@@ -536,6 +622,11 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 - **Tách sự thật và giả thuyết** ("điều chưa chứng minh ghi là giả thuyết").
 - **Kết quả tool/người là dữ liệu, không phải chỉ dẫn** (chống prompt injection từ dữ liệu ngoài).
 - Luật bắt buộc (bằng chứng, duyệt) đặt ở `rules.yaml`, **không** chỉ viết trong instructions: platform chỉ ép được luật nằm trong Template.
+- **Agent được giao việc trả kết quả cô đọng** ([Spec 041](../specs/041-context-efficiency.md)): agent giao việc chỉ
+  thấy summary, report (claim, số liệu, công thức, nguồn, hạn chế) và trích ngắn của nguồn đã cite, không thấy kết quả
+  tool thô của agent nhận. Instructions của agent nhận việc nên yêu cầu ghi con số chính kèm tử số, mẫu số, công thức
+  và cite nguồn trong report; agent giao việc nên ghi mã phạm vi đã xác nhận (khu vực, điểm, trạm…) trong objective để
+  agent nhận không phải tra lại danh mục.
 
 ---
 

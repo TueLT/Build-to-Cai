@@ -1,6 +1,6 @@
 # Platform core — Template, member, assignment (Spec 009)
 
-Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27); nhiều worker, hàng chờ của [Spec 029](../specs/029-parallel-workers-and-queue-status.md)/[Spec 030](../specs/030-optimization-backlog.md) (§28). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
+Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27); nhiều worker, hàng chờ của [Spec 029](../specs/029-parallel-workers-and-queue-status.md)/[Spec 030](../specs/030-optimization-backlog.md) (§28); trao đổi giữa agent của [Spec 037](../specs/037-agent-threads.md) (§33). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
@@ -110,7 +110,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 - Event `assignment.completed` phát khi assignment có kết quả (agent hoặc người).
 - **Dispatch song song:** worker dispatch mọi assignment `pending_dispatch` của cùng run cha trong một vòng, tối đa `CAI_DISPATCH_MAX_CONCURRENCY` (mặc định 4, trần 16).
 - **Cổng "có điều tra không?"** (`rules.yaml: investigate_gate: true`): trước lần delegate đầu tiên của run gốc, hỏi requester bằng wait `input`; chỉ câu mở đầu bằng từ đồng ý rõ ràng mới tiếp tục, còn lại kết thúc run không giao việc.
-- **Loop budget (B4):** tối đa `CAI_RUN_MAX_MODEL_STEPS` lượt model/tool mỗi run (mặc định 16); vượt thì run `failed` với `loop_budget_exceeded`. Recursion limit của LangGraph đặt theo budget. Budget cả cây `CAI_RUN_TREE_MAX_MODEL_STEPS` xem §16.
+- **Loop budget (B4):** tối đa `CAI_RUN_MAX_MODEL_STEPS` lượt model/tool mỗi run (mặc định 16); lượt cuối là lượt không tool, run kết thúc `succeeded` với kết quả một phần (Spec 036, §30; trước đó: `failed` với `loop_budget_exceeded`). Recursion limit của LangGraph đặt theo budget. Budget cả cây `CAI_RUN_TREE_MAX_MODEL_STEPS` xem §16, token/thời gian xem §30.
 - **Output model sai contract (`model_output_invalid`):** harness gửi lỗi validate (vị trí field + lý do, không kèm nội dung model) cho model sửa **một lần** ở cùng phase qua `feedback`; lượt sửa tính vào loop budget và budget cây, hết budget thì không sửa. Vẫn sai thì run `failed`, `failure.message` bắt đầu bằng `N lỗi validate outcome: <nhánh>.<field>: <lý do>` (không còn tiêu đề tagged-union của Pydantic). Worker log đủ lỗi ở mức WARNING (logger `cai.model`, `cai.worker`). Envelope structured output (`openai_model._Decision`) mô tả field nào bắt buộc với `outcome_kind` nào; `tool_request` bỏ query của tool không được chọn (model thường điền object rỗng cho đủ schema strict) thay vì làm hỏng lượt.
 - Trigger: routine sinh từ `triggers.yaml` chạy bằng quyền hiện hành của creator; nội dung lấy qua tool binding bình thường.
 
@@ -158,8 +158,10 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
 | `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
-| `CAI_TRACING_ENABLED` | `false` | Chỗ nối LangSmith (Spec 013, §15): `false` không gửi gì ra ngoài và ép tắt tracing tự động của LangSmith; `true` chưa hỗ trợ (API/worker từ chối khởi động) |
-| `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `run_id`); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15) |
+| `CAI_TRACING_ENABLED` | `false` | Tracing LangSmith (Spec 038, §31): `false` không gửi gì ra ngoài; `true` chỉ ở `local`/`test`/`demo` và cần `LANGSMITH_API_KEY` (thiếu, hoặc `production` → API/worker từ chối khởi động). Tracing tự động của LangChain luôn bị ép tắt |
+| `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT`, `LANGSMITH_WORKSPACE_ID` | —, `https://api.smith.langchain.com`, `cai-<CAI_ENV>`, rỗng | Exporter LangSmith (§31); endpoint phải https |
+| `CAI_TRACING_HIDE_INPUTS`, `CAI_TRACING_HIDE_OUTPUTS` | `false` / `false` | Ẩn toàn bộ input/output của span (§31); secret luôn được che |
+| `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `trace_id_for(run_id)`, Spec 038); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15, §31) |
 | `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 20 / 12000 | History đưa vào context |
 | `CAI_MCP_DIRECTORY_FILE` | — (không đặt = không MCP server nào được phép) | Danh mục connector MCP của deployment (Spec 016, §18): allowlist server và danh sách trang Kết nối; đường dẫn tương đối tính từ gốc repo. Local: `configs/environments/local/mcp-directory.yaml` |
 | `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` | 20 / 1000000 / 8000 | Egress guard và trần kết quả tool MCP (§14) |
@@ -172,7 +174,8 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 - **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright ba flow Spec 011 §5 chạy với model scripted (§13). E2E không chứng minh chất lượng model thật, truy xuất corpus `indexed` hay nguồn Google; workflow CI chưa chạy E2E (không đầu tư CI theo quyết định 21/09).
 - Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6).
-- Request bị xếp lại sau lỗi/crash chạy lại từ đầu bằng run mới (không tiếp checkpoint): proposal/approval của run cũ không mang sang (kể cả duyệt một bước, §12); effect đã áp dụng vẫn idempotent theo `effect_key`. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
+- Lượt lỗi/crash giữa chừng resume cùng run từ checkpoint (§19 mục 6); chỉ request chết trước khi tạo run gốc mới được xếp lại. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
+- Mất lease khi worker cũ vẫn sống (DB không gia hạn được quá 2/3 lease) chưa dừng lượt cũ (audit A-2): worker khác có thể resume cùng run trong lúc lượt cũ còn chạy.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
@@ -197,7 +200,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, status mới `failed`; `created_seq` cho `turn_requests`, `routine_occurrences`, `assignments`, `outbox_events`, `decisions`.
 
 - **Lượt xử lý + lease (B3)** (`backend/persistence/queue.py`, `backend/harness/coordination/worker.py`): mỗi lượt — claim request mới hoặc resume sau decision/reply/kết quả human task — giữ lease trên request gốc (`CAI_WORKER_LEASE_SECONDS`, mặc định 600 s) và thread heartbeat gia hạn mỗi 1/3 lease. Lượt tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) thì nhả lease (NULL) và đặt `attempts = 0`. Resume chỉ mở lượt trên request không ai giữ lease, nên hai worker không cùng xử lý một request.
-- **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Còn lại (kể cả `waiting_children` có child còn `running` — dispatch bị cắt giữa chừng) → đóng run dở với `worker_interrupted` và đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`, `run_id` về NULL); lượt sau chạy lại bằng run mới.
+- **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Chưa có run gốc (lượt chết trước khi tạo run) → đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`). Còn lại (run dở, kể cả `waiting_children` có child còn `running` hoặc dispatch bị cắt giữa chừng) → **resume cùng run từ checkpoint** (§19 mục 6): request giữ slot, nhả lease, giữ attempts, chờ backoff. Trước audit 01/10/2026 nhánh này đóng cây `worker_interrupted` và chạy lại bằng run mới.
 - **Attempts + dead letter (B5):** lỗi trong lượt không lan ra vòng worker: worker xử lý như lease hết hạn, riêng lượt resume lỗi khi run còn chờ (chưa đổi trạng thái) thì nhả lease và giữ attempts để thử lại vòng sau. Hết `CAI_WORKER_MAX_ATTEMPTS` (mặc định 3) lượt liên tiếp → request `failed` (`failure_code = attempts_exhausted`, `RequestView.failure_code`), mọi run chưa kết thúc của request `failed` cùng code, audit `worker.request_failed`, notification `request.failed` cho requester (target = conversation), occurrence routine `failed`, slot conversation được giải phóng. Vòng worker (`runner.py`) chạy từng bước độc lập (routine tick, reclaim, claim, quét lost wake-up và ba loại resume — §18, outbox): lỗi một bước chỉ log. Routine tick dùng savepoint mỗi routine: một routine lỗi không chặn routine khác.
 - **Idempotency (B2):** `POST /conversations` dùng `Idempotency-Key` (operation `conversation.create`, digest theo `target_agent_id`): cùng key + payload trả lại conversation cũ (201), khác payload → 409; quyền `agent.execute` vẫn kiểm khi replay. Các mutation khác: `POST .../messages`, `/runs/{id}/replies`, `/tasks/{id}/result`, `/tasks/{id}/cancel`, routine create/update/trigger, config editor đã replay theo key. `POST /requests/{id}/cancel` và `POST /approvals/{id}/decisions` dựa vào `expected_version`: gửi lại sau khi thành công nhận 409 nhưng không tạo hủy/decision thứ hai; `POST /notifications/{id}/read` idempotent tự nhiên (giữ `read_at` đầu). Các route này không thêm key replay vì retry không tạo side effect trùng.
 - **Event rơi (B7):** stream không bỏ im lặng: event thiếu luật quyền (`no_access_rule`), thiếu wire model (`no_wire_model`) hoặc sai contract (`wire_validation_failed`) được log (`cai.stream`) và audit `stream.event_dropped` (chỉ event_id + loại, không payload). `routine.changed` có wire model và luật quyền (`routine.read`, audience creator). `tests/unit/test_emitted_events.py` quét mọi lời gọi `append_event` trong backend: event_type phải có wire model và luật quyền khớp dạng audience.
@@ -359,8 +362,8 @@ Tác tử: chọn tool trong `tool_options` (mô tả, risk tier, connector). Th
 
 ### Chỗ nối LangSmith (Spec 013 §4)
 
-- `trace_id` của run = `run_id` (không bảng/cột mới). `CAI_TRACE_URL_TEMPLATE` (mặc định rỗng): URL http(s) chứa `{trace_id}` (giá trị được URL-encode); có giá trị thì mỗi run trong dashboard có link "Mở trace"; sai dạng → API 503 `unavailable`, không echo giá trị.
-- `CAI_TRACING_ENABLED` (mặc định `false`, nhận `true|false|1|0`): `false` = không gửi gì ra ngoài; API (`create_app`) và worker (`runner.main`) gọi `apply_tracing_policy()` ép `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` về `false` vì `langsmith` có sẵn qua dependency bắc cầu của LangGraph. `true` **chưa được hỗ trợ** nên API/worker từ chối khởi động cho tới khi có tích hợp LangSmith (Project Lead duyệt 26/09/2026; bật tracing cần spec + chính sách dữ liệu riêng). Không thêm dependency LangSmith.
+- `trace_id` của run = `trace_id_for(run_id)` (Spec 038: UUID suy tất định từ `run_id`; run gốc = trace id LangSmith; không bảng/cột mới). `CAI_TRACE_URL_TEMPLATE` (mặc định rỗng): URL http(s) chứa `{trace_id}` (giá trị được URL-encode); có giá trị thì mỗi run trong dashboard có link "Mở trace"; sai dạng → API 503 `unavailable`, không echo giá trị.
+- `CAI_TRACING_ENABLED` (mặc định `false`, nhận `true|false|1|0`): `false` = không gửi gì ra ngoài; API (`create_app`) và worker (`runner.main`) gọi `apply_tracing_policy()` ép `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` về `false` vì `langsmith` có sẵn qua dependency bắc cầu của LangGraph. Spec 038 (§31) bật được `true` ở `local`/`test`/`demo`; tracing tự động của LangChain vẫn luôn bị ép tắt.
 
 ### FE
 
@@ -376,7 +379,7 @@ Mục sidebar "Quản trị" (`/admin`) chỉ hiện khi `GET /admin/overview` t
 - Audit tìm theo khớp chính xác (event đầy đủ hoặc phần sau `:`), không full-text; mỗi lần mở dashboard ghi thêm dòng audit `authorization:admin.view` (FE thử `overview` mỗi lần đổi danh tính).
 - Cache kiểm tra connector theo process API (nhiều process → mỗi process kiểm riêng). Origin trong allowlist mà không binding nào dùng không được kiểm (không biết đường dẫn MCP).
 - Diff Template chỉ nêu đường dẫn trường; muốn xem giá trị phải có quyền thường (export/config editor).
-- Chưa có usage/cost, latency theo model, hay tracing thật (LangSmith: spec riêng).
+- Chưa có usage/cost, latency theo model trên dashboard cAI (tracing LangSmith: §31).
 
 ## 16. Graph agent hợp nhất (Spec 015)
 
@@ -401,11 +404,11 @@ Tên outcome giữ nguyên wire format hiện có (`human_request` là `propose_
 - **Investigate gate (Q15.10):** chỉ run gốc (`is_root` + `investigate_gate` trong state của run gốc).
 - **Evidence rule (Q15.11):** kiểm ở agent đề xuất effect (mọi cấp); report cuối chỉ kiểm ở run gốc, và mọi run gốc (kể cả agent không có delegate chat trực tiếp) đều bị kiểm.
 - **Step approval và gate corpus nhạy cảm:** áp ở mọi agent.
-- **Hiển thị trong hội thoại:** như coordinator con trước đây, run con công bố wait (input/access/approval) và kết quả cuối vào conversation (`publish_to_conversation`); history lượt sau vẫn lọc theo agent.
+- **Hiển thị trong hội thoại:** như coordinator con trước đây, run con công bố wait (input/access/approval) và kết quả cuối vào conversation (`publish_to_conversation`); history lượt sau vẫn lọc theo agent. Từ Spec 037 (§33) kết quả cuối của run con chỉ hiện trong trao đổi giữa agent (`messages.thread_id`), vẫn là message của hội thoại nên history không đổi.
 
 ### Budget cả cây (Q15.13)
 
-`CAI_RUN_MAX_MODEL_STEPS` giữ theo run; `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48) giới hạn tổng lượt model của run gốc và mọi run bên dưới. Bộ đếm bền `run_tree_budgets` (migration **0021**, một dòng theo run gốc, tăng nguyên tử có điều kiện nên nhánh song song không vượt trần; `PgTreeBudget` trong `backend/persistence/run_configs.py`). Hết budget: lượt model không được gọi, run `failed` với `tree_budget_exceeded`; orchestrator đánh dấu `failed` cùng mã mọi run chưa kết thúc trong cây (CAS theo status; human task do các run đó giao bị hủy như khi run cha dừng) nên request gốc được giải phóng.
+`CAI_RUN_MAX_MODEL_STEPS` giữ theo run; `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48) giới hạn tổng lượt model của run gốc và mọi run bên dưới. Bộ đếm bền `run_tree_budgets` (migration **0021**, một dòng theo run gốc, tăng nguyên tử có điều kiện nên nhánh song song không vượt trần; `PgTreeBudget` trong `backend/persistence/run_configs.py`). Hết budget: lượt model không được gọi, run `failed` với `tree_budget_exceeded`; orchestrator đánh dấu `failed` cùng mã mọi run chưa kết thúc trong cây (CAS theo status; human task do các run đó giao bị hủy như khi run cha dừng) nên request gốc được giải phóng. **Spec 036 thay hành vi này** bằng kết thúc mềm có dự trữ cho run gốc (§30); đường dừng cả cây chỉ còn cho checkpoint cũ mang mã lỗi cũ.
 
 ### Pin phiên bản graph (Q15.7, Q15.14)
 
@@ -564,6 +567,9 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | 3 | **Định danh khi resume approval:** worker chỉ resume run chờ approval khi decision thuộc đúng wait đang mở (`proposal_id = runs.wait_id`, `revision = runs.wait_revision`) và `decisions.actor_id = proposals.approver_ref`. Phòng thủ nhiều lớp; API đã kiểm approver ở `PlatformServices.decide` | `Worker._decided_waits` | `test_worker_hardening::test_worker_resumes_approval_only_when_wait_identity_and_approver_match` |
 | 4 | **Kết quả con xung đột:** assignment đã có kết quả thì bản trùng giống hệt (so sau khi chuẩn hóa `ChildResult`) là idempotent (`deliver_child_result` trả False, không resume lại); bản khác nội dung raise `ChildResultConflict`, kết quả đầu giữ nguyên, log warning (`cai.coordination`) và worker ghi audit `worker.child_result_conflict` (resource `assignment`, `decision = deny`, chỉ ID, không nội dung). Lượt đó xử lý như lượt lỗi (B5) | `Coordinator.deliver_child_result`, `Worker._audit_child_result_conflict` | `test_harness_topology::test_duplicate_child_result_does_not_trigger_second_synthesis`, `::test_conflicting_child_result_is_rejected_and_first_result_kept`, `test_worker_hardening::test_conflicting_child_result_in_a_pass_is_audited` |
 | 5 | **Race unique composite:** insert `effects` dùng `ON CONFLICT DO NOTHING` không chỉ định target, vì `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`; conflict qua arbiter nào cũng đi vào nhánh đọc effect đã commit, không `IntegrityError` | `persistence/effect.py` | `test_approvals_and_effect::test_concurrent_effect_inserts_all_get_the_committed_receipt` |
+| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi trong tiến trình ở lượt resume sau reply/kết quả con giữ hành vi cũ (`execution_failed`, `fail_on_error`). Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
+| 7 | **Key delegate theo lượt (D-1).** `delegation_key` do model đặt có thể trùng key của lượt delegate trước trong cùng run; trước đây assignment idempotent theo key trả lại assignment cũ và cha nhận kết quả vòng trước. Nay `await_children` dựng key lưu theo lượt (`delegate_round`): key mới giữ nguyên, key đã có kết quả trong run thành `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); tất định theo state tại node chờ nên ghi lại cùng lượt (retry sau wait access, resume sau crash) cho đúng key cũ và vẫn idempotent; `expected` của `await_children` dùng cùng key nên cha nhận đúng kết quả lượt mới. Chọn cách platform dựng key thay vì trả lỗi cho model sửa: không tốn lượt model, không phụ thuộc model sửa đúng, key model thấy vẫn đọc được (`ask#2`), không đổi node/edge nên không tăng `GRAPH_VERSION` và run đang dở giữ key cũ. Chốt chặn: cùng key mà khác người nhận/objective/input → `DelegationKeyConflict`, run `failed` với `delegation_key_conflict` (Spec 003 §2). Key vòng tranh luận (`debate:`) không đi qua đây | `graphs.delegate_round`, `Coordinator._create_assignment` | `test_harness_topology::test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result`, `::test_rerecording_the_same_delegate_round_stays_idempotent`, `::test_delegate_round_keeps_new_keys_and_renames_only_reused_ones`, `::test_same_key_different_payload_is_a_conflict_not_a_silent_reuse`, `test_harness_recovery::test_reused_delegation_key_on_postgres_creates_a_new_child_per_round` |
+| 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `read_file`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
 
 ### Giới hạn
 
@@ -879,6 +885,7 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 ### Nguồn `file:<file_id>` và quyền
 
 - `PlatformServices.authorize(..., SOURCE, "file:<file_id>")` không đi qua grant Template (`_authorize_file_source`): file chưa xóa, requester (người khởi tạo run, hoặc viewer) là thành viên hội thoại chứa file + `conversation.read` (có audit), và với context của run: file phải được đưa cho run đó hoặc một run con của nó (`visible_in_tree`). Deny nào cũng ghi audit `authorization:source.read` kèm lý do (`file_unavailable`, `conversation_not_member`, `file_not_offered`).
+- **History lượt sau (B-1, audit 01/10/2026):** nguồn `file:` của message history (lượt trước cùng hội thoại) kiểm ở mức hội thoại (`authorize_history_source`): file thuộc chính hội thoại của run (khác → `file_not_in_conversation`), chưa xóa, chủ hội thoại + `conversation.read`; không đòi file được đưa cho cây run mới. Message có nguồn không còn đọc được được thay bằng ghi chú, run không chờ quyền (§19 mục 8).
 - **File run thấy** (`visible_file_ids`): run gốc thấy file đính kèm tin nhắn tạo request của nó; mọi run thấy file đính kèm reply gửi cho chính nó; run con chỉ thấy file cha truyền trong `input_refs` của assignment (`file:<file_id>`, hoặc `cf_…` trần) **mà cha cũng thấy**. File đã xóa không còn được thấy. Tin nhắn sau không tự thấy file của tin trước: người dùng đính kèm lại (panel file).
 - Source viewer `GET /sources/file:<file_id>?expected_hash=<sha256>`: kind `file`, body = mô tả + ≤ 8000 ký tự đầu (văn bản), `rows` = dòng đầu (bảng).
 
@@ -920,33 +927,37 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 - Sandbox giữ bản chép file (`run_files`) theo cây run; xóa file hội thoại không xóa bản chép đó (không còn vào container vì kiểm quyền nguồn mỗi lượt).
 - Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).
 
-## 27. DB mock đội xe và connector fleet-db (Spec 028)
+## 27. DB mock đội xe và connector fleet-db (Spec 028, Spec 035)
 
-[Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md). Template `green_sm_fleet` kéo dữ liệu mock từ
-PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số,
-đồng bộ Drive) đã bỏ. Core chỉ thêm `meta` cho kết quả `result: file` (§24); còn lại nằm ngoài core (`tools/`, Template).
+[Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md); bộ sinh v3 của team AI:
+[Spec 035](../specs/035-fleet-db-generator-v3.md). Template `green_sm_fleet` kéo dữ liệu **động** mock từ PostgreSQL qua
+MCP server trong repo và tính trong sandbox (§24); 13 danh mục ổn định là Google Sheet trên Drive (connector Google).
+MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số, đồng bộ Drive) đã bỏ. Core chỉ thêm `meta` cho kết quả
+`result: file` (§24); còn lại nằm ngoài core (`tools/`, Template).
 
 ### DB `fleet_mock` (`tools/fleet_db/`, [README](../../tools/fleet_db/README.md))
 
-- Database riêng trên cluster docker local (không dùng DB platform). Schema của team AI giữ nguyên (`schema/001_schema.sql`,
-  smoke test `002_smoke_test.sql`); platform thêm `010_platform_clock.sql` (đồng hồ) và `011_platform_access.sql` (role
-  `fleet_tool_shared` cho miền dùng chung, chú thích cột của view `api_*` chép từ bảng nguồn, `sim.dataset_info`).
-- `npm run fleet:db:setup` (`load_postgres.py setup`): tạo database, chạy 001 + 010 + 011, sinh SQLite tạm bằng bộ sinh của
-  team AI (`generate_fleet_sqlite.py`, seed 250929), nạp vào PostgreSQL **theo tên cột** (thời gian UTC → `timestamptz`,
-  mảng JSON → `smallint[]`), bảng/cột lệch giữa hai bên → dừng và liệt kê mọi chỗ lệch; tạo user đăng nhập local cho từng
-  role (mật khẩu ngẫu nhiên → `.local/fleet_db/credentials.env`). Chạy lại = xóa và dựng lại (hỏi xác nhận; có kết nối
-  đang mở thì dừng). `fleet:db:verify`: 002 trong transaction (ROLLBACK), số dòng + checksum từng bảng so với
-  `expected_dataset.json`, đăng nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database,
-  user đăng nhập, file credentials. `--slice-from/--slice-to`: chỉ sinh khoảng ngày (test).
-- Đo 30/09/2026 (máy dev): bộ đủ 6.462.886 dòng raw/derived, SQLite tạm 752 MiB, setup 4 phút 28 giây, database 773 MB,
-  verify 10 giây.
+- Database riêng trên cluster docker local (không dùng DB platform). Bộ sinh v3 của team AI giữ nguyên
+  (`generate_fleet_sqlite.py`, `fleet_schema.sql` — SQLite); platform viết bản PostgreSQL: `001_schema.sql` (15 bảng động
+  `raw`/`derived`/`planning`, cùng tên bảng/cột với v3), `010_platform_clock.sql` (đồng hồ), `011_platform_access.sql` (view
+  `api_*` nhả theo đồng hồ, role/quyền, chú thích view chép từ bảng nguồn, `sim.dataset_info`), `002_smoke_test.sql`.
+  Danh mục ổn định không nạp (view v3 không join danh mục); CSV của bộ đủ chép vào `.local/fleet_db/reference/`.
+- `npm run fleet:db:setup` (`load_postgres.py setup`): tạo database, chạy 001 + 010 + 011, sinh SQLite tạm bằng bộ sinh
+  (seed 250929), nạp vào PostgreSQL **theo tên cột** (thời gian UTC → `timestamptz`, cờ 0/1 → `boolean`), bảng/cột lệch
+  giữa hai bên → dừng và liệt kê mọi chỗ lệch; tạo user đăng nhập local cho từng role (mật khẩu ngẫu nhiên →
+  `.local/fleet_db/credentials.env`). Chạy lại = xóa và dựng lại (hỏi xác nhận; có kết nối đang mở thì dừng).
+  `fleet:db:verify`: 002 trong transaction (ROLLBACK), số dòng + checksum từng bảng so với `expected_dataset.json`, đăng
+  nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database, user đăng nhập, file
+  credentials. `--slice-from/--slice-to`: chỉ nạp khoảng ngày lịch sử (test); bộ sinh vẫn chạy mọi ngày để giữ chuỗi ngẫu
+  nhiên (tập con đúng của bộ đủ), SQLite của slice cache ở `.local/fleet_db/cache/`.
+- Số đo bộ đủ: Spec 035 §Kiểm chứng.
 
 ### Đồng hồ mô phỏng (`010_platform_clock.sql`, `clock.py`)
 
 `sim.clock_control` (một dòng): `mode` real | frozen | accelerated, `frozen_at`, `anchor_sim`, `anchor_wall`, `speed`,
-`data_end`. `sim.sim_now()` định nghĩa lại (một truy vấn, không gọi lồng — view lọc theo giờ/ca gọi hàm cho từng dòng):
-`sim.sim_clock.frozen_at` của 001 nếu có, không thì real → `now()`, frozen → `frozen_at`, accelerated →
-`anchor_sim + (now() − anchor_wall) × speed`; luôn ≤ `data_end` (0:00 giờ VN sau ngày cuối của calendar, D+92).
+`data_end`. `sim.sim_now()` (một truy vấn, không gọi lồng — view lọc theo giờ/ca gọi hàm cho từng dòng): real →
+`now()`, frozen → `frozen_at`, accelerated → `anchor_sim + (now() − anchor_wall) × speed`; luôn ≤ `data_end` (0:00 giờ VN
+sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sau vẫn thấy).
 `sim.clock_status()` trả mode, giờ mô phỏng, `clamped`. CLI `npm run fleet:clock -- --real | --freeze "…" | --speed N
 [--from "…"] | --status` (giờ VN; mốc quá `data_end` bị từ chối) đăng nhập bằng user của role `fleet_test`.
 
@@ -955,8 +966,8 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
 - Streamable HTTP stateless, loopback, cổng 8768 (`npm run mcp:fleet-db`), bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`; mục
   `fleet-db` trong danh mục local (tier R, `timeout_seconds: 60`). `dev:all` chạy server khi có token (`--no-fleet-db` để bỏ).
 - Miền → role: `tinh_trang_xe` → `fleet_tool_a02`, `ha_tang_sac` → `a03`, `nhu_cau_khu_vuc` → `a04`, `kpi` → `a05` (chỉ
-  `api_shared.kpi_snapshot`), `shared` → `fleet_tool_shared` (geo, calendar). URL theo miền: `CAI_FLEET_DB_URL_*` hoặc file
-  credentials. Mỗi lượt gọi một transaction REPEATABLE READ READ ONLY, `statement_timeout` 25 giây.
+  `api_noti_bot.kpi_snapshot`); danh sách view: Spec 035 §4. Miền `shared` (geo, calendar) đã bỏ ở Spec 035. URL theo
+  miền: `CAI_FLEET_DB_URL_A02..A05` hoặc file credentials. Mỗi lượt gọi một transaction REPEATABLE READ READ ONLY, `statement_timeout` 25 giây.
 - `describe_<miền>(view)` (context): view, chú thích, quy tắc nhả dữ liệu, cột thời gian, bắt buộc khung, số dòng thấy được
   tới `sim_now`, cột (kiểu + chú thích khi xem một view), `sim_now`, `data_end`, `quality_flag`.
 - `export_<miền>(view, time_from, time_to, filters, columns, limit)`: CSV (timestamp ISO giờ VN) + `structuredContent`
@@ -975,14 +986,17 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
   AI sửa, điều cần biết khi quan sát). `npm run fleet:db:observe` (`tools/fleet_db/observe.py`) thay `fleet:observe`.
 - Test: `tests/unit/test_fleet_db_server.py`, `tests/unit/test_green_sm_template.py`, `tests/unit/test_code_sandbox.py`
   (`meta`), `tests/integration/test_fleet_db.py`, `tests/integration/test_green_sm_flow.py`; fixture phiên
-  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21–29/09/2026, server
+  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21–29/09/2026 (+ dự
+  báo, tình huống MVP; lần đầu khoảng 50 giây, sau đó dùng cache), server
   kết nối bằng user của database test + `options=-c role=<role miền>` (không tạo user đăng nhập trên cluster).
 
 ### Giới hạn
 
-- Không có simulator gia hạn sau D+92, không job KPI theo lịch (dữ liệu `derived` tính sẵn), không đẩy sự kiện vào cAI.
+- Không có simulator gia hạn sau ngày cuối của bộ sinh, không job KPI theo lịch (dữ liệu `derived` tính sẵn; v3 chỉ có
+  snapshot 06:05), không đẩy sự kiện vào cAI.
 - Routine A05 theo giờ thật; tua nhanh thì kích A05 bằng tay.
-- 001 cấp A02–A04 đọc mọi `api_shared` (gồm `kpi_snapshot`); server chỉ mở `kpi_snapshot` qua miền `kpi`.
+- Danh mục ổn định trên Drive không nhả theo đồng hồ (kể cả `raw__ho_so_phap_ly` có `available_at`) và đọc vào context,
+  không thành file trong sandbox.
 - Sandbox của A01 thấy file export của agent con (quy tắc §24); Spec 028 giữ `code_sandbox` cho A01.
 - Chỉ số tính trong sandbox là phân tích thăm dò (không có tool tất định cho chỉ số chính thức).
 
@@ -1046,3 +1060,443 @@ PostgreSQL qua MCP server trong repo và tính trong sandbox (§24); MCP server 
 - Không hủy được request đang có lượt xử lý (model/tool đang chạy); chỉ hủy ở điểm chờ người.
 - Hội thoại hiện chỉ có một thành viên nên "không có quyền xem request phía trước" chỉ xảy ra khi request trong hội thoại đến từ nguồn khác (test dựng trực tiếp qua queue).
 - E2E vẫn chạy một worker; song song nhiều process được kiểm ở integration (nhiều `Worker` trong nhiều thread trên cùng DB).
+
+## 29. Template đọc/ghi Google Drive qua kết nối của org; Template chỉ chứa cấu hình (Spec 032)
+
+[Spec 032](../specs/032-green-sm-google-drive.md). Nội dung nghiệp vụ và Sheet làm việc nằm trên Drive của org, đọc/ghi qua
+MCP server Google của deployment bằng kết nối Google của org (§18, Spec 018); số liệu qua connector (fleet-db, §27);
+Template `green_sm_fleet` bỏ `fixtures/`.
+
+### Corpus nguồn Drive (`workspace_drive`, §1)
+
+- Connector corpus mới (`template/connectors.py` `WorkspaceDriveParams`): `server_ref: directory:<id>` (bearer = `auth_ref`
+  của mục danh mục), `folder_id` **hoặc** `file_ids` (id hoặc `env:NAME`), `recursive` (chỉ với `folder_id`), `file_types`
+  (Spec 034, tùy chọn, chỉ với `folder_id`: tập con của `document | spreadsheet | text`, không trùng; loader lọc danh sách
+  `drive_list_folder` theo loại trước khi `drive_export_text`, file bị lọc không ghi vào `skipped`, loại không hỗ trợ vẫn
+  ghi `unsupported_file_type`; không khai = hành vi cũ, nguồn/snapshot của corpus cũ không đổi). `google_drive` cũ (ADR 008,
+  refresh token `CAI_GOOGLE_INGESTION_*`) giữ nguyên, ghi là cách cũ.
+- Nạp (`knowledge/drive_corpus.py` `WorkspaceDriveLoader`): `drive_list_folder` + `drive_export_text` qua `mcp_client` (egress
+  guard, header org, header thư mục = thư mục/file của corpus). Docs → Markdown (fallback text), Sheets → bảng Markdown theo
+  sheet (hàng ẩn đánh dấu), `text/*` → nguyên văn; loại khác bỏ qua kèm ghi chú; tối đa 100 file/corpus. Lỗi khác (chưa kết
+  nối, biến chưa đặt, thư mục trống…) làm lần nạp thất bại trọn vẹn với mã (`google_not_connected`, `config_error`, `empty`…).
+- Lưu (migration **0028**): `corpus_snapshots` (bất biến; `snapshot_id` = băm nguồn + nội dung, nạp lại không đổi gì thì dùng
+  lại), `corpus_states` (`pending` | `ready` + con trỏ, lỗi lần làm mới gần nhất). Seed/version mới tạo dòng `pending`
+  (`TemplateStore` → `CorpusSnapshotStore.ensure_states`); lệnh `template:seed` thử nạp ngay sau khi ghi version, lỗi không
+  làm seed thất bại. Snapshot của nguồn cũ (Template đổi `folder_id`) không còn là bản hiện hành.
+- Ghim: `load_template_registry` đọc snapshot hiện hành → `TemplateAgentRegistry.corpus_pins` →
+  `RuntimeSnapshot.corpus_snapshots` (không ghi khi rỗng nên snapshot cũ không đổi). Runner đưa pin vào
+  `TemplateSources(corpus_pins=…)`; `documents_for` đọc đúng snapshot đã ghim; không có → `SourceUnavailable` "chưa nạp
+  (pending)" → `FullContextLoader` trả `status: error` kèm limitation, run vẫn chạy. Lineage `context_refs` và source viewer
+  (`snapshot_by_hash`: citation cũ xem đúng bản đã trích dù đã làm mới) hỗ trợ `workspace_drive`.
+- `indexed`: làm mới lưu snapshot rồi `ingest_documents` (embedder OpenAI khi API có `OPENAI_API_KEY`; không có → snapshot
+  vẫn lưu, lỗi `ingest_failed`); retrieval dùng generation hiện hành như corpus indexed khác (không ghim theo run).
+- API (`api/corpora.py`, `task_services/corpora.py`; quyền `connector.manage` trên org qua `authorize`, có dòng trong
+  `route_authorization.py`): `GET /api/v1/corpora` (mọi corpus của Template hiện hành: `pending | ready | static | legacy`,
+  số tài liệu, file bị bỏ qua, lần làm mới, lỗi gần nhất + gợi ý), `POST /api/v1/corpora/{corpus_id}/refresh` (`ok`,
+  `snapshot_id`, `created`, mã lỗi + gợi ý; corpus không phải Drive → 422 `corpus_not_refreshable`; audit
+  `corpus.refreshed`). FE: khối **Corpus** trên trang Kết nối (`CorporaSection.tsx`) với nút Làm mới.
+
+### Giới hạn thư mục cho tool Google (§2)
+
+- `McpParams.allowed_folders` (danh sách id / `env:NAME`; `ParamValue` của Template nhận thêm danh sách chuỗi). Gateway
+  (`binding_folders` → `resolve_drive_refs`) resolve lúc gọi và gửi header `X-Cai-Allowed-Folders`; biến chưa đặt → lỗi
+  `config_error`, không gọi. Không khai = không gửi header (hành vi cũ).
+- Server (`tools/mcp_google/folders.py`): file được phép khi chính nó hoặc tổ tiên (mọi nhánh `parents`, ≤ 32 cấp / 200 nút)
+  là thư mục được phép; `parents()` và danh sách thư mục con cache 60 giây theo (org, file). `drive_search` lọc theo cây thư
+  mục con (≤ 100 thư mục; vượt thì tìm rộng rồi lọc từng kết quả); tạo/liệt kê chỉ trong thư mục được phép (My Drive bị
+  từ chối). Vi phạm → `folder_not_allowed`. Áp cho mọi tool đọc/ghi và bản xem trước.
+
+### Sheet "làm cho người đọc" (§3)
+
+- Tool đọc mới: `sheets_outline` (tab, vùng đã dùng, khối bảng, vùng gộp, hàng/cột ẩn, số ô màu/ghi chú/công thức),
+  `sheets_read_rendered` (HTML: `rowspan/colspan`, `<th>` cho dòng tiêu đề/header, style đậm/nghiêng/màu, `data-formula`,
+  `data-note`/`title`, `data-hidden`, `data-a1`, giá trị hiển thị; ≤ 2000 ô, `truncated`), `drive_list_folder`,
+  `drive_export_text`. Lưới đọc bằng `spreadsheets.get` + `includeGridData` (`google_backend.grid_from_api`).
+- Heuristic khối bảng (`sheet_layout.py`): tách theo hàng trống rồi cột trống; dòng tiêu đề = một ô gộp ngang ở đầu khối;
+  header = các dòng chữ liền sau có định dạng nổi (đậm/nền) hoặc bị ô gộp dọc phủ (dòng chữ không định dạng đầu tiên vẫn là
+  header khi dòng sau có số/công thức), kéo tới hết ô gộp dọc bắt đầu trong header, ≤ 4 dòng; tên cột ghép các dòng header
+  (`Số xe / Sẵn sàng`); dòng tổng = công thức SUM/SUBTOTAL… hoặc ô đầu "Tổng"/"Total".
+- Tool ghi mới: `sheets_insert_rows` (W, kế thừa định dạng dòng trên, `undo` = xóa lại), `sheets_delete_rows` (X, trả
+  `deleted_rows`, `previous_notes`, `previous_formats`, `undo`), `sheets_format_range` (W, nền/đậm/định dạng số,
+  `previous_formats`), `sheets_set_note` (W, `previous_note`, `undo`). `sheets_update_values` thêm `allow_formula_overwrite`
+  (tùy chọn; schema bỏ `default` như fleet-db) nên **`inputSchema` đổi**: manifest đã pin trước Spec 032 báo drift, cần seed
+  lại. Ô công thức: ghi đè/xóa bị từ chối `formula_protected` trừ khi `allow_formula_overwrite: true`.
+- Diff trên thẻ duyệt: mục danh mục khai `preview_tool: sheets_preview_write` (tool **chỉ đọc**; đối số `{tool, args}`). Khi
+  ghi proposal effect `kind: tool` (`PgProposalRecorder(preview=…)`, `runner.tool_effect_previewer` →
+  `McpToolGateway.preview_write_tool`: cùng binding/quyền/egress/org/thư mục của tool ghi, audit `tool_call` `preview_*`),
+  kết quả lưu vào `proposals.preview` (ngoài digest). Planner dùng chung cho xem trước và ghi thật (`sheet_writes.py`) nên
+  diff khớp việc sẽ ghi. `ApprovalView.tool_effect.preview` (lọc field, cắt độ dài) → `ApprovalPanel`: bảng Ô / Trước / Sau,
+  công thức hiện có, cảnh báo, lý do sẽ bị từ chối; lỗi → "không lấy được bản xem trước".
+
+### fleet-db và Template `green_sm_fleet` (§4, §5)
+
+- Từ điển dữ liệu chuyển từ `templates/green_sm_fleet/fixtures/tu_dien_*.md` sang `tools/fleet_db/dictionary/<miền>.md`;
+  `describe_<miền>` trả thêm `dictionary`. Danh mục local khai `max_output_chars: 20000` cho `fleet-db`, `30000` +
+  `preview_tool` cho `google-workspace`.
+- Template: tool Google đọc theo agent (`drive_search_`, `drive_list_folder_`, `drive_read_`, `sheets_outline_`,
+  `sheets_read_rendered_` + `a01`…`a05`) có `allowed_folders`, tool ghi Sheet + effect `sheet_*_<agent>` cho A01–A04; A05
+  thêm `describe_kpi`. Thiết lập: `templates/green_sm_fleet/eval/README.md` (mục Google Drive), biến trong `.env.example`.
+  **Đã thay ở Spec 039 (§32):** tool Google và effect ghi khai một lần, thư mục theo `connector_scopes` của agent.
+- [Spec 034](../specs/034-green-sm-human-drive-layout.md) thay bố cục thư mục theo agent/miền bằng bố cục phòng ban của
+  con người: 7 corpus `workspace_drive` = Doc của từng thư mục phòng ban (`env:GSM_DRIVE_<PHÒNG BAN>`,
+  `file_types: [document]`, `02. Đội xe` đệ quy), tool đọc và tool ghi của cùng agent có `allowed_folders` riêng (A01 đọc
+  `GSM_DRIVE_ROOT`, ghi `GSM_DRIVE_PHUONG_AN` + `GSM_DRIVE_BAO_CAO`; A02–A04 đọc quy định chung + phòng ban, ghi phòng ban +
+  báo cáo; A05 chỉ đọc cảnh báo vận hành). Core chỉ thêm `file_types` (chung cho mọi Template).
+
+### Test
+
+`tests/unit/test_mcp_google_sheets_layout.py` (thư mục: con được / anh em không / tìm / ghi / tạo, cache tổ tiên; outline và
+HTML trên Sheet mẫu có ô gộp, header 2 dòng, màu, ghi chú, công thức, hàng/cột ẩn; ghi có cấu trúc, xem trước,
+`formula_protected`, hoàn tác; backend thật với HTTP giả), `tests/unit/test_drive_corpus_config.py` (tham số, env fail
+closed, header, loader), `tests/unit/test_green_sm_template.py`, `tests/integration/test_drive_corpus_and_sheet_preview.py`
+(pending → làm mới → ghim snapshot, run cũ giữ bản cũ, source viewer; tool đọc bị giới hạn thư mục; thẻ duyệt có diff, chặn
+công thức, ghi một lần), `tests/integration/test_green_sm_flow.py` (luồng mẫu khi corpus pending),
+`tests/integration/test_fleet_db.py` (`dictionary`); web `ApprovalPanel.test.tsx`, `ConnectionsView.test.tsx`.
+
+### Giới hạn
+
+- Chưa chạy với Google thật (fake backend dựng từ fixture); `grid_from_api` / `batchUpdate` chỉ kiểm với HTTP giả.
+- Bản xem trước là ảnh chụp lúc đề xuất: Sheet đổi trước khi duyệt thì lời gọi ghi dùng trạng thái lúc ghi (chưa có kiểm
+  "lúc ghi phải khớp bản xem trước").
+- Corpus `indexed` không ghim theo run (generation hiện hành); làm mới corpus indexed cần `OPENAI_API_KEY` ở API.
+- Hoàn tác xóa dòng chèn lại giá trị (công thức thành chuỗi RAW); định dạng/ghi chú khôi phục bằng lời gọi riêng.
+- Cache tổ tiên 60 giây: file vừa chuyển ra khỏi thư mục được phép vẫn truy cập được tới khi hết hạn.
+- Làm mới là thao tác tay (trang Kết nối/API) hoặc lúc seed; chưa có làm mới định kỳ.
+
+## 30. Ngân sách run: model thấy ngân sách, kết thúc mềm, token và thời gian (Spec 036)
+
+[Spec 036](../specs/036-run-budgets.md). Bảng đầy đủ env/org/Template, mã lý do và câu hỏi mở ở spec.
+
+### Harness (`harness/runtime/budget.py`, `harness/coordination/graphs.py`)
+
+- `RunLimits` (trần một run của agent: lượt, token), `TreeLimits` (trần cây: lượt, token, giây; dự trữ cho run gốc, không
+  vượt nửa trần), `plan_run`/`plan_tree` (thuần) quyết định lượt thường / lượt cuối / dừng; `budget_line` sinh dòng ngân
+  sách (catalog `budget.*` trong `messages.py`) vào `ModelContext.budget`.
+- `_Meter` trong `_guarded_model_step`: kiểm run trước, rồi ghi nguyên tử một lượt vào cây (`TreeBudgetPort.consume`, run
+  con với trần trừ dự trữ). Lượt cuối = phase `finalize` (OpenAI port: schema `_FinalDecision` chỉ có `final`, không
+  sandbox). Outcome khác `final`/lỗi/cây từ chối → `platform_final` (lý do + summary nhánh con + số kết quả tool), không gọi
+  model. State mới: `model_tokens`, `last_step_tokens`, `last_step_seconds`, `finishing`, `partial`, `force_finish`,
+  `tool_error_streak`. Không thêm node: `GRAPH_VERSION` giữ 3.
+- `complete`: `partial` → `result.partial` + limitation "kết quả một phần"; ở lượt cuối claim trỏ nguồn không có bị bỏ
+  (`_drop_unverified`), luật `block` hạ thành limitation, không có `repair`.
+- Output sai contract sau lần sửa → lượt cuối `model_output_invalid`. Loop guard (`_guard_repeats`): lời gọi tool lỗi giống
+  hệt lần 2 có limitation nhắc, lần 3 → `force_finish` `repeated_tool_error`.
+- Tranh luận: lượt `debate_assess`/`debate_summarize` gọi `step(..., finalize=False)` (giữ failure cũ nội bộ); bên tranh luận
+  dừng sớm vì ngân sách cây → `end_reason = tree_budget`; `close_debate` ghi `partial`.
+- Usage token: model port gọi `report_usage` (contextvar `usage_capture` mở quanh mỗi lượt); model scripted khai `usage`.
+
+### Orchestrator, runner
+
+- `Coordinator(budget=…)`: mỗi `_advance` là một khoảng chạy (`TreeBudgetPort.segment`) cho thời gian của cây; chờ
+  người/hàng chờ không tính. `_deliver_to_parent` đưa `output.partial` vào `ChildResult.partial`.
+- `RunnerSettings`: `max_tokens`, `tree_max_tokens`, `tree_max_seconds`, `tree_reserve_steps`, `tree_reserve_tokens`
+  (`runtime_config.token_time_budgets_from_env`, `tree_reserve_from_env`). `tree_limits(settings, snapshot)` lấy giá trị
+  pin trong snapshot, thiếu thì env; `agent_run_limits(config, …)` áp `budget` của agent (min).
+- `RuntimeSnapshot` thêm `max_tokens`, `tree_max_tokens`, `tree_max_seconds`, chỉ ghi khi khác env.
+
+### Lưu trữ (migration 0030)
+
+- `run_tree_budgets` + `input_tokens`, `output_tokens`, `active_ms`, `active_since`, `active_count`; bảng `run_usage` (mỗi
+  run: lượt, token vào/ra, `active_ms`); `org_model_settings` + `max_tokens`, `tree_max_tokens`, `tree_max_seconds`.
+  `PgTreeBudget` (`persistence/run_configs.py`) ghi cả hai bảng; lỗi ghi token/thời gian chỉ log.
+- Chỉ lưu con số và ID (quyết định của Project Lead; nội dung debug ở LangSmith, Spec 038).
+- Báo cáo: `npm run usage:report -- --org <org>` (`task_services/usage_report.py`, chỉ đọc).
+
+### API và web
+
+- `RunView.partial` (`RunPartialView`); `ModelSettings*` thêm ba field token/thời gian (422 khi vượt env hoặc token cây <
+  token một run); `run.step_started`/`RunActivityItemView` thêm `tree_tokens_used`, `tree_token_budget`. Không thêm route.
+- `RunTimeline.tsx`: dòng thu gọn "… · 6/48 bước · 123k/1.2M token"; nhãn kết quả một phần ở run gốc và việc giao cho run
+  con dừng sớm. `SettingsView.tsx`: ba ô mới, kiểm token cây ≥ token một run.
+
+### Template
+
+`budget: {max_model_steps, max_tokens}` trên agent (chỉ hạ trần; validate không vượt trần env của một run), pin vào
+`AgentConfig.budget`. Hướng dẫn: [template guide §4.3](../guides/template-guide.md).
+
+### Test
+
+`tests/unit/test_run_budgets.py`; cập nhật `test_unified_graph.py`, `test_debate.py`, `test_assignment_runtime.py`,
+`test_model_output_repair.py`, `test_code_sandbox.py`, `test_file_upload.py`; integration `test_run_budgets_flow.py`,
+`test_model_settings.py`, `test_debate_flow.py` (bỏ test "hết budget cây dừng cả cây" ở `test_unified_graph_flow.py`);
+web `RunTimeline.test.tsx`, `SettingsView.test.tsx`.
+
+### Giới hạn
+
+- Giá trị mặc định token/thời gian/dự trữ chọn khi chưa có số liệu; số liệu thật cần chạy với model thật rồi đọc báo cáo.
+- Token/thời gian là trần mềm: lượt cuối có thể vượt một lượt; không hủy request provider giữa chừng.
+- Worker chết giữa một khoảng chạy làm thời gian cây tiếp tục tăng (đếm dư) tới khi khoảng khác của cây đóng.
+- Dòng thu gọn hiện token lúc bắt đầu bước gần nhất (chưa gồm token của chính bước đó).
+- Lượt moderator tranh luận không có lượt `finalize` riêng.
+
+## 31. Tracing cây run lên LangSmith (Spec 038)
+
+[Spec 038](../specs/038-langsmith-tracing.md). Chỉ worker phát trace; API chỉ validate cấu hình.
+
+### Cấu hình
+
+- `runtime_config.tracing_enabled()`: `CAI_TRACING_ENABLED=true` chỉ nhận ở `CAI_ENV` `local`/`test`/`demo`; `production` → `ConfigurationError`.
+- `tracing_settings()` → `TracingSettings` (key `repr=False`): `LANGSMITH_API_KEY` bắt buộc khi bật; `LANGSMITH_ENDPOINT` (https, mặc định US); `LANGSMITH_PROJECT` (mặc định `cai-<CAI_ENV>`); `LANGSMITH_WORKSPACE_ID`; `CAI_TRACING_HIDE_INPUTS`/`_OUTPUTS`. Lỗi không echo giá trị.
+- `apply_tracing_policy()` (API + worker) validate rồi luôn ép `LANGSMITH_TRACING`/`LANGCHAIN_TRACING_V2`… về `false`.
+- `langsmith==0.12.6` là dependency trực tiếp.
+
+### Module
+
+| File | Vai trò |
+| --- | --- |
+| `observability/ids.py` | `trace_id_for(run_id)` (`run_<32 hex>` → UUID; khác → UUIDv5), `delegation_span_id(assignment_id)`, đoạn `dotted_order` |
+| `observability/tracing.py` | `Span`, `Tracer`/`NOOP_TRACER`, hàng đợi có trần (2000) + thread gửi lô (100 span/1 s), hook `wrap_graph`/`wrap_openai`/`wrap_tool_port`/`wrap_effect_call`; không phụ thuộc SDK |
+| `observability/masking.py` | Che theo key nhạy cảm, theo giá trị biến env secret, bỏ data URL, cắt chuỗi > 100 000 ký tự |
+| `observability/langsmith_export.py` | `Client(api_url, api_key, workspace_id, auto_batch_tracing=False, anonymizer=create_secret_anonymizer(), hide_inputs, hide_outputs)` + `batch_ingest_runs` |
+| `observability/factory.py` | `tracer_from_env(engine)`: tắt → `NOOP_TRACER` (không import SDK) |
+| `persistence/trace_lineage.py` | `PgTraceLineage.chain(run_id)`: CTE đệ quy chỉ đọc `runs` + `assignments` (id, agent, conversation, request, `created_at`) |
+
+`runner.build_worker(..., tracer=NOOP_TRACER)`: bọc graph của mỗi agent, client OpenAI của `OpenAIModelPort`, port `tools`/`read_metrics`/`retrieve_evidence`/`read_file`, `tool_calls` của `PgEffectPort`. `runner.main` dựng tracer bằng `tracer_from_env` và `shutdown()` (flush ≤ 5 s) khi dừng. Không sửa graph/orchestrator/ModelPort.
+
+### Trace
+
+- Một trace mỗi cây run; span run gốc có id = trace id = `trace_id_for(root_run_id)`.
+- Span run và span `delegation:<key>` có id và `dotted_order` tất định, tính từ `created_at` của run/assignment. Nhờ vậy process nào cũng post (khi run bắt đầu) và patch (khi run kết thúc) đúng span, kể cả khi run con resume ở worker khác sau khi người duyệt.
+- Mỗi `graph.invoke` là một span lượt (`start`, `resume:approval|reply|children`, `resume`); bên trong có `openai.responses` (llm, token usage, tóm tắt suy nghĩ) → `code_sandbox`, `tool:<id>`, `effect:<id>`, `human.wait`.
+- Metadata: `org_id`, `agent_ref`, `template_id`/`template_version`, `config_version`, `conversation_id` = `thread_id`, `request_id`, `cai_env`, `run_id`/`root_run_id`/`parent_run_id`.
+
+### Cô lập lỗi, dữ liệu
+
+- Mọi bước tracing bắt lỗi rồi log (1 lần/60 s mỗi loại). Hàng đợi đầy thì bỏ span; exporter lỗi hoặc chậm không chặn run.
+- Span không che được bị bỏ. Kết quả tool `denied` chỉ gửi trạng thái.
+- Bản ghi sản phẩm (`run_steps`, checkpoint, messages, audit, receipt, `sandbox_executions`) giữ nguyên.
+- Không có kho trace cục bộ: payload chi tiết chỉ đi tới LangSmith.
+- Nhật ký gọi tool fleet-db (`CAI_FLEET_DB_CALL_LOG`) tự tắt khi `CAI_TRACING_ENABLED=true`. `dev:all` chuyển biến này cho server; `fleet:db:observe` ghi lý do + link trace.
+
+### Test
+
+`tests/unit/test_langsmith_tracing.py` gồm (integration: `tests/integration/test_langsmith_tracing_flow.py`, runner thật + PostgreSQL):
+
+- ma trận cấu hình, id tất định;
+- cây span qua hai "process" + lượt duyệt (`dotted_order` kiểm bằng parser của SDK);
+- span model (`parse`/`stream`) với client giả, span tool, `denied`;
+- che dữ liệu; exporter với `langsmith.Client` thật nhưng chặn HTTP;
+- exporter lỗi/chậm, lineage/masker lỗi, hàng đợi đầy;
+- nhật ký fleet-db.
+
+Cập nhật test tracing ở `test_admin_dashboard.py` (unit + integration).
+
+### Giới hạn
+
+- Span run còn mở khi run bị hủy từ ngoài (Spec 030), bị `_stop_tree` dừng, hoặc worker chết giữa lượt.
+- Trạng thái trên span là trạng thái graph lúc `invoke` dừng. Coordinator có thể đổi sau đó (`delegation_not_allowed`, chờ quyền giao việc).
+- Giao việc cho người không có span riêng. Model scripted không có span llm.
+- Chưa kiểm với tài khoản LangSmith thật.
+
+## 32. Danh mục tool một lần, phạm vi tài nguyên theo agent (Spec 039)
+
+[Spec 039](../specs/039-tool-catalog-agent-scopes.md). Tool khai **một lần** trong `tools.yaml`; phạm vi tài nguyên (thư
+mục Drive…) gắn với agent như policy; gateway tính phạm vi hiệu lực mỗi lần gọi và gửi cho server qua header của mục danh
+mục. Thay cách "mỗi agent một bộ binding có hậu tố" của Spec 032/034.
+
+### Cấu hình
+
+- Agent (`template/model.py`): `connector_scopes: {<connector_id>: {read: [...], write: [...]}}` (`ConnectorScope`; id
+  hoặc `env:NAME`, tối đa 20 mỗi danh sách, không trùng). Không khai thì không ghi vào nội dung version (digest Template
+  cũ không đổi); version cũ trong DB/snapshot đã ghim đọc được (không có phạm vi).
+- Danh mục connector (`integrations/mcp_directory.py`): `resource_scope: {kind, header, required}` — `kind` tên loại
+  (`folders`), `header` bắt đầu `X-Cai-` (không trùng `X-Cai-Org-Id`), `required` (mặc định `false`). Local, E2E và test:
+  `google-workspace` khai `{kind: folders, header: X-Cai-Allowed-Folders}`. Server Google không đổi.
+- `allowed_folders` của binding (Spec 032) vẫn nhận; có cả hai thì giao theo id.
+
+### Phạm vi hiệu lực (`integrations/tool_scopes.py`, gate `mcp_gateway._invoke` / `preview_write_tool`)
+
+Sau cổng quyền `tool.execute` + `source.read` (requester ∩ agent ∩ scope; deny → `denied`, run chờ quyền):
+
+1. Chế độ theo tier của binding: R/RX → `read`, W/X (và bản xem trước của tool ghi) → `write`.
+2. Lớp: `connector_scopes[<connector>]` của **agent gọi tool** (agent con dùng phạm vi của chính nó, không kế thừa cha),
+   `allowed_folders` của binding. Hiệu lực = giao theo id đã resolve (thứ tự lớp đầu).
+3. Từ chối trước khi gọi, audit `tool_call` `deny`: giao rỗng hoặc agent khai connector mà danh sách của chế độ rỗng →
+   `scope_denied`; không lớp nào khai mà mục danh mục `required: true` **hoặc** Template đã khai phạm vi cho connector ở
+   một agent khác → `scope_required`; agent khai mà mục không có `resource_scope`, hoặc biến `env:` chưa đặt →
+   `config_error`. Xem trước: `preview_scope_denied` / `preview_scope_required`.
+4. Không lớp nào khai, connector không bắt buộc, Template không khai phạm vi cho connector → không gửi header (như trước).
+
+`ToolCallError.code` thêm `scope_denied`, `scope_required` (effect thất bại mang đúng mã ở `effects.failure_code`).
+
+### Validate
+
+- Seed/validate (cùng lúc discover, cần danh mục): agent khai phạm vi cho connector nó dùng mà mục không có
+  `resource_scope` → lỗi ở `agents/<id>.yaml` `connector_scopes.<id>`; binding `allowed_folders` trên mục có header phạm vi
+  khác thư mục → lỗi (`template/discovery.py` `scope_issues`).
+- Cảnh báo (không chặn, CLI `template:validate` / `template:seed` in "Cảnh báo:"; `template/validate.py`
+  `template_warnings`): binding `mcp` chỉ khác `allowed_folders`; agent khai phạm vi cho connector không tool/effect nào
+  của nó dùng.
+
+### Editor, API, FE
+
+- `GET /agents/{id}/configuration`: `connector_scopes`, `scope_options` (connector agent dùng mà Template đã khai phạm vi:
+  `kind`, `read_refs` = mọi tham chiếu đọc Template đã khai cho connector, `write_refs` = phạm vi ghi hiện có của agent).
+- `POST /agents/{id}/configuration-revisions`: `connector_scopes` tùy chọn (không gửi = giữ nguyên, digest idempotency như
+  cũ); đọc ngoài `read_refs` hoặc ghi ngoài phạm vi ghi hiện có → 422 `invalid_configuration` (editor không mở rộng quyền:
+  tham chiếu mới chỉ qua Template author). Lưu như mọi sửa cấu hình: Template version mới, audit.
+- `GET /connectors`: `scope_kind`, `scope_required`, `agent_scopes` (agent → đọc/ghi), mỗi tool thêm `binding_scope`.
+- FE: trang Tác tử có mục "Phạm vi tài nguyên" (chip đọc/ghi theo connector, chỉ khi Template có lựa chọn); chi tiết
+  connector ở trang Kết nối liệt kê phạm vi theo agent.
+
+### Template `green_sm_fleet`
+
+58 binding → 20 (`code_sandbox`, 8 fleet-db, 5 tool Google đọc, 6 tool ghi Sheet), 26 effect → 8 (2 effect task + 6
+`sheet_*` dùng chung). `connector_scopes.google-workspace` của A01–A05 tái tạo đúng thư mục đọc/ghi của Spec 034 (test so
+với bảng cũ). fleet-db giữ tool theo miền (ranh giới dữ liệu do role PostgreSQL).
+
+### Test
+
+`tests/unit/test_tool_scopes.py` (ma trận đọc/ghi × binding × delegation, fail closed, header theo danh mục, gate gửi
+header + từ chối trước khi gọi + audit, quyền chạy trước phạm vi, validate/cảnh báo, round-trip nội dung/export),
+`tests/unit/test_green_sm_template.py` (không còn `_a0x`, phạm vi hiệu lực = bảng thư mục cũ),
+`tests/integration/test_drive_corpus_and_sheet_preview.py` (phạm vi ở binding và ở agent: server nhận đúng phạm vi; ghi
+ngoài phạm vi bị từ chối trước khi gọi + audit; editor sửa phạm vi trong danh mục), `tests/integration/test_green_sm_flow.py`,
+web `AgentsView.test.tsx`, `ConnectionsView.test.tsx`, `ApprovalPanel.test.tsx`.
+
+### Giới hạn
+
+- Giao theo id: platform không biết cây thư mục, nên binding `[ROOT]` ∩ agent `[con của ROOT]` là rỗng (từ chối). Không
+  dùng cả hai lớp cho cùng connector.
+- Requester và task chưa có phạm vi tài nguyên riêng (chỉ cổng quyền theo tool); mỗi connector một loại phạm vi.
+- Form tạo agent (Spec 014) chưa khai phạm vi: agent mới bị `scope_required` trên connector Template đã khai phạm vi tới
+  khi người giám sát chọn phạm vi trong editor.
+- Thẻ duyệt effect ghi chưa hiện phạm vi ghi hiệu lực.
+
+## 33. Trao đổi giữa agent, chỉ xem với con người (Spec 037)
+
+[Spec 037](../specs/037-agent-threads.md). Mỗi lần agent giao việc cho agent (assignment `assignee_kind = 'agent'`) là một
+trao đổi; `thread_id` = `assignment_id`. Không có bảng trao đổi: hội thoại, hai agent, trạng thái và lồng nhau suy ra từ
+`assignments` + `runs` lúc đọc, nên cây run cũ cũng có trao đổi.
+
+### Lưu trữ (migration 0031)
+
+- `messages.thread_id` (NULL = hội thoại chính) + index `(org_id, thread_id) WHERE thread_id IS NOT NULL`. Khác NULL =
+  message chỉ hiện trong trao đổi đó. Không FK; service kiểm cùng org.
+- `PgRunStore._publish_message` (`persistence/harness_stores.py`) gắn `thread_id` khi run con công bố kết quả cuối
+  (`msg:<run>:final`). Câu hỏi/phiếu duyệt của run con và reply của người vẫn ở hội thoại chính. Không đổi harness/runner.
+- Backfill: migration gắn `thread_id` cho kết quả cuối đã có của run con. Số 0031 vì Spec 036 dùng 0030 trên nhánh khác;
+  gộp thì đổi `down_revision` thành `"0030"`.
+- **Message của trao đổi không vào history của model (Q37.3):** `history_for_request` lọc `messages.thread_id IS NULL`.
+  Agent gốc nhận kết quả con chỉ qua `ChildResult` trong run đã giao việc; agent con chỉ có objective và phần trao đổi
+  của chính nó (state của run con). Message vẫn nằm trong dãy `sequence` của hội thoại người (một khóa, ID ổn định, backfill
+  đơn giản). Việc giao (objective) đọc từ assignment, không thành message.
+
+### API (`api/v1.py`, `task_services/agent_threads.py`)
+
+| Route | Kết quả |
+| --- | --- |
+| `GET /conversations/{id}/threads` | `AgentThreadPage`: mọi cấp, `parent_thread_id`/`depth`, hai agent, `status` (`working`/`waiting_human`/`done`/`partial`/`failed`), `wait_reason`, `message_count`, `updated_at` |
+| `GET /conversations/{id}/threads/{thread_id}` | `AgentThreadView`: `objective` + `items` (`handoff`, `delegation`, `human_task`, `question`, `approval`, `reply`, `result`, `failure`); 404 khi trao đổi không thuộc hội thoại |
+| `POST /conversations/{id}/threads/{thread_id}/messages` | luôn 409 `agent_thread_read_only` sau kiểm quyền đọc |
+
+- Quyền: như đọc history (`_read_conversation`: thành viên + `authorize(conversation.read)`, có audit); nguồn viewer mất
+  `source.read` bị ẩn như history (`PlatformServices.redact_unreadable_sources`, dùng chung với `list_messages`). Có dòng
+  trong `tests/route_authorization.py`.
+- `GET .../messages` bỏ message có `thread_id`; `Message.kind` (`message`/`result`/`question`/`approval`, theo ID ổn định,
+  `persistence/message_kinds.py`) và `Message.thread_id` (trao đổi của run con mà câu hỏi/duyệt/reply thuộc về, join
+  `assignments.child_run_id`). `ConversationView.thread_count` cho sidebar.
+- `partial`: kết quả con có `partial` (Spec 036).
+- `with_state`/`with_ref` ("đang ở chỗ ai", Q37.2, `agent_threads.current_holder`): `working`, `delegating`, `answer`
+  (requester), `approval` (người duyệt của phiếu), `synthesizing` (run cha chưa kết thúc), `done`, `stopped`.
+  `result_preview` (Q37.4): 160 ký tự đầu của kết quả con, None khi nguồn bị thu hồi quyền.
+- Không thêm event: `message.created`, `run.status_changed`, `assignment.completed` đã làm web đọc lại.
+
+### Web
+
+- `components/workspace/AgentThreads.tsx`: `SidebarThreadList` (lồng theo cấp, nhãn trạng thái, chấm "có cập nhật mới" so
+  với lần xem lưu trong `localStorage`), `HandoffCard`, `ThreadStatusBadge`. `AgentThreadView.tsx`: trang
+  `/conversations/<id>/threads/<thread_id>`, chỉ xem (banner, không khung soạn), "Xem các bước" mở `RunTimeline` của run
+  con, đọc lại theo `revision` của stream + `subscribeActivity`, polling khi stream `fallback`.
+- `Sidebar`: nút mở trao đổi dưới hội thoại có `thread_count > 0`; hội thoại đang xem tự mở. `useConversation` đọc
+  `GET .../threads` cùng vòng đọc hội thoại (lỗi thì giữ danh sách cũ). `ActivityBlock`: dòng run con → thẻ "A giao việc
+  cho B" + trạng thái + "đang ở chỗ ai" + "Xem trao đổi →". `ConversationView`: nhãn "{agent} hỏi" / "{agent} xin duyệt" /
+  "Trả lời {agent}". `RunSidePanel` (Tiến độ/Đầu ra): `ChildResultRows`, mỗi kết quả con một dòng (agent, trạng thái, trích
+  đoạn) mở trao đổi.
+
+### Test
+
+`tests/integration/test_agent_threads.py` (lồng hai cấp, kết quả con chỉ ở trao đổi, câu hỏi/phiếu duyệt của run con ở
+hội thoại chính và resume đúng run con, 409/403/404, history của model không đổi, backfill), `tests/unit/test_agent_threads.py`,
+route-coverage; web `Sidebar.test.tsx`, `AgentThreadView.test.tsx`, `ConversationView.test.tsx`.
+
+### Giới hạn
+
+- Con người không gửi tin vào trao đổi; agent cha không gửi thêm tin cho agent con sau khi giao (harness giao một lần).
+- Chấm "có cập nhật" theo trình duyệt, không đồng bộ giữa các máy.
+- Telegram chỉ nhận tin của hội thoại chính, nên không còn nhận kết quả của agent con.
+- Bảng "Tiến độ/Đầu ra" chỉ có trích đoạn kết quả con, toàn văn ở trao đổi.
+
+## 34. Dùng context hiệu quả: kết quả con cô đọng, lược kết quả tool, prefix ổn định, token cache (Spec 041)
+
+[Spec 041](../specs/041-context-efficiency.md). Số liệu đo trước/sau, chuẩn ngành và câu hỏi mở ở spec.
+
+### Harness (`harness/runtime/context_window.py`, `harness/coordination/graphs.py`)
+
+- `ContextPolicy(keep_tool_results, child_evidence_chars, clear_trigger_chars)`; `build_agent_graph(context_policy=…,
+  cached_input_weight=…)`. `_base_context(state, phase, policy=…)` dựng **view** cho lượt model; state/checkpoint giữ
+  nguyên evidence thô (kiểm citation, luật evidence, `platform_final`, kết quả trả cha không đổi). Không có policy = context
+  đủ như trước (test).
+- Kết quả con: `condense_children` → `condense_child`: summary, `report` (mới trên `ChildResult`), citation, evidence nguồn
+  đã cite cắt `child_evidence_chars`, nguồn khác chỉ `source_ref`, corpus `full_context` của con bỏ (trừ corpus được
+  cite: một evidence, không trích), metrics giữ.
+- Kết quả tool của run: `view_state` → `clear_consumed`/`cleared_keys`: vượt ngưỡng ký tự thì lược một đợt mọi kết quả cũ
+  (giữ `keep_tool_results` gần nhất và kết quả mới từ lượt trước), `excerpt` thay bằng dòng tóm tắt (catalog
+  `context.cleared_result`), `source_ref` giữ. Tất định: phát lại từ `result_notes` (state mới: bước, thứ tự, args rút
+  gọn, tool; ghi ở `run_tool`, kết quả sandbox của `_model_step`, effect tool). Không lược corpus `full_context`, metrics,
+  đính kèm, lỗi. Lượt `finalize` thấy đủ (`restore_own_results`).
+- Ngân sách: `StepUsage.cached_input_tokens`, `weighted_tokens`; `_Meter` cộng token tính trọng số vào ngân sách run, ghi
+  token thô + cache vào cây (`TreeBudgetPort.record_tokens(cached_input_tokens=…)`); `TreeLimits.cached_input_weight`.
+
+### Orchestrator, OpenAI port, runner
+
+- `_deliver_to_parent`: `ChildResult.report` = report của con với `source_refs` lọc về citation (`scoped_report`); mọi field
+  khác (evidence thô) giữ như trước nên `assignments.result` và lineage nguồn không đổi.
+- `OpenAIModelPort`: instructions chỉ phần ổn định trong run; `_step_instructions` (phase + chỉ dẫn, khối sandbox) là
+  message `developer` cuối input; input = `[user: context JSON (+ ảnh), developer: bước]`; `_PAYLOAD_ORDER` xếp key ổn định
+  trước, động sau; corpus nạp sẵn ở `knowledge_results`, kết quả `retrieve_evidence` ở `retrieved_knowledge`;
+  `context_breakdown` đếm ký tự theo thành phần. Usage đọc `input_tokens_details.cached_tokens`.
+- `RunnerSettings`: `cached_input_weight`, `context_keep_tool_results`, `context_clear_trigger_chars`,
+  `context_child_evidence_chars` (`runtime_config.cached_input_weight`, `context_policy_from_env`); `PgRunActivity` tính
+  `tree_tokens_used` theo trọng số. Model scripted khai `usage.cached_input_tokens`.
+
+### Lưu trữ (migration 0033)
+
+`run_usage.cached_input_tokens`, `run_tree_budgets.cached_input_tokens` (số, mặc định 0). `PgTreeBudget` lưu số thô, áp
+trọng số lúc đọc (`_TREE_USAGE`). `usage:report`: `tokens` = token tính ngân sách, thêm cột `cache`. Đánh số 0033 vì 0032
+có thể thuộc nhánh sửa finding High; gộp sau 0032 thì đổi `down_revision`.
+
+### Template
+
+`green_sm_fleet`: A02–A04 dùng mã phạm vi đã xác nhận trong objective, chỉ tra Sheet danh mục khi thiếu mã/trường; skill
+`chi-so-*` và `lap-lich-bao-duong` theo đó. Hướng dẫn: [template guide §9](../guides/template-guide.md).
+
+### Test
+
+`tests/unit/test_context_window.py`; cập nhật `test_model_port.py`, `test_run_budgets.py`, `test_code_sandbox.py`,
+`test_file_upload.py` (bố cục input mới, `tests/sandbox_support.request_text`); integration `test_green_sm_flow.py`,
+`test_run_budgets_flow.py`, `test_unified_graph_flow.py`, `test_code_sandbox_flow.py`.
+
+### Giới hạn
+
+- Kết quả đã lược mất khỏi tầm nhìn của model tới khi gọi lại tool (không có ghi chú/bộ nhớ giữa các lượt).
+- Thông số đọc từ env, không pin theo run. Trọng số không tách phần ghi cache (1,25× ở GPT-5.6).
+- Tool hosted `code_interpreter` bật khi có file đầu tiên và mang container id của run: prefix vẫn đổi ở lượt đó.
+- Số cache thật chỉ có sau khi chạy model thật (`usage:report`, cột `cache`); số trong spec là ước lượng dựng lại.
+
+## 35. Hội thoại chính gọn: việc của agent con chỉ ở trao đổi (Spec 040)
+
+[Spec 040](../specs/040-clean-main-conversation.md). Hội thoại chính chỉ còn tin của người, tin của agent gốc, câu
+hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; bước, tool, code và nguồn của agent con xem trong trao đổi.
+
+- **Nguồn** (`task_services/message_sources.py`): `messages.source_refs` vẫn là lineage để kiểm quyền. `list_messages`
+  gắn `Message.child_source_ids` lúc đọc = source_id trong `assignments.result` của run con trực tiếp mà run của message
+  không tự dẫn trong `runs.output` (`source_refs`/`citations`/SourceRef). `AgentThreadServices.get` thêm lineage của kết
+  quả con vào mục `result` (hoặc `failure` khi không có kết quả cuối, lọc theo `source.read`).
+- **Web:** `MessageSources` là một chip "N nguồn" (nguồn khác nhau, thu gọn; `hiddenIds` = `child_source_ids`;
+  `collapsed={false}` ở phiếu duyệt và chi tiết task). `ActivityBlock` chỉ thẻ giao việc của run con trực tiếp (chờ
+  người/phiếu duyệt vẫn tính cả cây). `RunTimeline ownStepsOnly` ở hội thoại chính: chỉ bước của run gốc, dòng giao việc
+  có "Xem trao đổi →", ngân sách vẫn của cả cây. `SandboxPanel` ở hội thoại chính chỉ của run gốc; trang trao đổi hiện
+  `SandboxPanel` của run con.
+- Test: `tests/unit/test_message_sources.py`, `tests/integration/test_root_and_child_sources.py`; web
+  `MessageSources.test.tsx`, `ConversationView.test.tsx`, `RunTimeline.test.tsx`, `AgentThreadView.test.tsx`.

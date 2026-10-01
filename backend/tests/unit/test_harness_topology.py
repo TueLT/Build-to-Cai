@@ -178,6 +178,9 @@ class FakeModel:
         if key not in self.script and context.phase == "synthesize":
             # Graph hợp nhất: lượt sau kết quả delegate là `synthesize`; kịch bản không khai thì dùng `act`.
             key = (context.agent_id, "act")
+        if key not in self.script and context.phase == "finalize":
+            # Spec 036: lượt cuối không tool; kịch bản không khai thì trả kết quả một phần tổng hợp.
+            return FinalOutcome(summary=f"FIXTURE kết quả một phần của {context.agent_id}")
         return self.script[key](context)
 
     def phases(self, agent_id: str) -> list[str]:
@@ -727,6 +730,94 @@ def test_agent_with_tool_can_delegate_again_in_the_same_run():
     # Evidence thô của cả nhánh (tool của chính agent + nhánh con của nó) đi lên cha.
     assert metrics_branch["metrics_results"][0]["value"] == FIXTURE_METRICS_RESULT.value
     assert metrics_branch["knowledge_results"][0]["evidence"][0]["evidence_id"] == "FIXTURE_evidence"
+
+
+def _kb_round(objective: str, key: str = "ask") -> DelegateOutcome:
+    return DelegateOutcome(assignments=[DelegationRequest(
+        delegation_key=key, target_agent_id=KB, objective=objective, allowed_scope_ref="FIXTURE_scope")])
+
+
+def test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result():
+    """D-1 (audit 01/10): model dùng lại `delegation_key` ở lượt delegate sau trong cùng run → platform dựng key mới
+    (`ask#2`), con mới chạy với objective mới, cha chỉ nhận kết quả vòng 2 cho câu hỏi vòng 2."""
+    seen: list[list[str]] = []
+
+    def coordinator_act(ctx: ModelContext):
+        rounds = len(ctx.child_results)
+        seen.append(sorted(result.delegation_key for result in ctx.child_results.values()))
+        if rounds == 0:
+            return _kb_round("FIXTURE câu hỏi vòng 1")
+        if rounds == 1:
+            return _kb_round("FIXTURE câu hỏi vòng 2")
+        return FinalOutcome(summary="FIXTURE xong hai vòng")
+
+    def kb_answers(ctx: ModelContext):
+        return FinalOutcome(summary=f"FIXTURE trả lời: {ctx.objective}")
+
+    h = make_harness({(COORDINATOR, "act"): coordinator_act, (COORDINATOR, "synthesize"): coordinator_act,
+                      (KB, "act"): kb_answers})
+    done = run_to_approval(h)
+
+    assert done.status == "succeeded"
+    rows = sorted(h.assignments.list_for_parent(done.run_id), key=lambda row: row.delegation_key)
+    assert [(row.delegation_key, row.objective) for row in rows] == [
+        ("ask", "FIXTURE câu hỏi vòng 1"), ("ask#2", "FIXTURE câu hỏi vòng 2")]
+    assert len({row.child_run_id for row in rows}) == 2
+    kb_objectives = [ctx.objective for ctx in h.model.calls if ctx.agent_id == KB]
+    assert kb_objectives == ["FIXTURE câu hỏi vòng 1", "FIXTURE câu hỏi vòng 2"]
+    assert seen == [[], ["ask"], ["ask", "ask#2"]]
+    stored = h.coordinator_graph.get_state(thread_config(done.run_id)).values["child_results"]
+    round_two = next(value for value in stored.values() if value["delegation_key"] == "ask#2")
+    assert round_two["summary"] == "FIXTURE trả lời: FIXTURE câu hỏi vòng 2"
+
+
+def test_rerecording_the_same_delegate_round_stays_idempotent():
+    """Ghi lại đúng một lượt delegate (graph dừng lại ở cùng interrupt: resume sau crash, retry sau wait access) trả
+    assignment cũ, không tạo con thứ hai."""
+    h = make_harness()
+    parent = start(h)
+    before = {row.delegation_key: row.assignment_id for row in h.assignments.list_for_parent(parent.run_id)}
+    # Giả lập lượt bị cắt sau khi graph đã tới interrupt await_children nhưng trước khi run đổi trạng thái.
+    h.runs.update(parent.run_id, status="running")
+
+    again = h.coordinator.retry_from_checkpoint(parent.run_id)
+
+    assert again.status == "waiting_children"
+    after = {row.delegation_key: row.assignment_id for row in h.assignments.list_for_parent(parent.run_id)}
+    assert after == before
+    h.coordinator.dispatch_pending(parent.run_id)
+    assert h.runs.get(parent.run_id).status == "waiting_human"
+    assert h.model.phases(SHAREPOINT) == ["act", "act"] and h.model.phases(KB) == ["act", "act"]
+
+
+def test_delegate_round_keeps_new_keys_and_renames_only_reused_ones():
+    from harness.coordination.graphs import delegate_round
+
+    def outcome(*keys):
+        return DelegateOutcome(assignments=[DelegationRequest(
+            delegation_key=key, target_agent_id=KB, objective="FIXTURE", allowed_scope_ref="FIXTURE_scope")
+            for key in keys])
+
+    assert [item["delegation_key"] for item in delegate_round(outcome("ask", "new"), {})] == ["ask", "new"]
+    previous = {"a1": {"delegation_key": "ask"}, "a2": {"delegation_key": "ask#2"},
+                "a3": {"delegation_key": "debate:r1:FIXTURE_kb"}}
+    # Key đã dùng → `#n` nhỏ nhất chưa dùng (kể cả key khác trong cùng outcome); key vòng tranh luận không ảnh hưởng.
+    assert [item["delegation_key"] for item in delegate_round(outcome("ask", "new", "ask#3"), previous)] == [
+        "ask#4", "new", "ask#3"]
+    # Tất định: chạy lại cùng state cho cùng key.
+    assert delegate_round(outcome("ask"), previous) == delegate_round(outcome("ask"), previous)
+
+
+def test_same_key_different_payload_is_a_conflict_not_a_silent_reuse():
+    """Spec 003 §2: assignment cùng key khác nội dung (chỉ còn là chốt chặn sau khi graph dựng key theo lượt)."""
+    h = make_harness()
+    parent = start(h)
+    with pytest.raises(InvalidRunState) as raised:
+        h.coordinator._record_assignments(parent.run_id, [DelegationRequest(
+            delegation_key="metrics", target_agent_id=KB, objective="FIXTURE việc khác",
+            allowed_scope_ref="FIXTURE_scope").model_dump(mode="json")])
+    assert type(raised.value).__name__ == "DelegationKeyConflict"
+    assert len(h.assignments.list_for_parent(parent.run_id)) == 2
 
 
 def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():

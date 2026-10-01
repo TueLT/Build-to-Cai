@@ -38,11 +38,24 @@ class RuntimeSnapshot(BaseModel):
     template: TemplatePin | None = None
     # Phiên bản graph run pin (Spec 015 §3); khác GRAPH_VERSION hiện hành → `graph_version_retired`.
     graph_version: int | None = None
+    # Thiết lập của org (Spec 033), chỉ pin khi org ghi đè; thiếu = giá trị env của worker (run cũ giữ nguyên digest).
+    max_model_steps: int | None = Field(default=None, gt=0)
+    tree_max_model_steps: int | None = Field(default=None, gt=0)
+    reasoning_summary: Literal["off", "auto", "detailed"] | None = None
+    # Spec 036: budget token (vào + ra) của một run / cả cây và thời gian chạy (giây) của cây; như budget lượt model,
+    # chỉ pin khi khác env (thiếu = env của worker).
+    max_tokens: int | None = Field(default=None, gt=0)
+    tree_max_tokens: int | None = Field(default=None, gt=0)
+    tree_max_seconds: int | None = Field(default=None, gt=0)
+    # Spec 032 §1: snapshot nội dung corpus nguồn Drive (corpus_id → snapshot_id) run ghim lúc tạo request; corpus Drive
+    # không có trong map = chưa nạp (pending) lúc tạo request. Làm mới corpus không đổi nội dung của run đã ghim.
+    corpus_snapshots: dict[str, str] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
-        for field in ("skills", "template", "graph_version"):
+        for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
+                      "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -52,6 +65,12 @@ class RuntimeSnapshot(BaseModel):
         ids = {agent.agent_id for agent in self.agents}
         if len(ids) != len(self.agents):
             raise ValueError("agent_id trùng trong snapshot")
+        if (self.max_model_steps is not None and self.tree_max_model_steps is not None
+                and self.tree_max_model_steps < self.max_model_steps):
+            raise ValueError("budget cây nhỏ hơn budget một run")
+        if (self.max_tokens is not None and self.tree_max_tokens is not None
+                and self.tree_max_tokens < self.max_tokens):
+            raise ValueError("budget token của cây nhỏ hơn budget token một run")
         for agent in self.agents:
             if not set(agent.skill_ids) <= self.skills.keys():
                 raise ValueError("Skill đã chọn không có instructions trong snapshot")
@@ -66,12 +85,28 @@ class RuntimeSnapshot(BaseModel):
         return hashlib.sha256(canonical_json(self.model_dump(mode="json")).encode()).hexdigest()
 
     @classmethod
-    def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float):
+    def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float,
+                model_override: str | None = None, max_model_steps: int | None = None,
+                tree_max_model_steps: int | None = None, reasoning_summary: str | None = None,
+                max_tokens: int | None = None, tree_max_tokens: int | None = None,
+                tree_max_seconds: int | None = None):
+        """Thiết lập của org (Spec 033): `model_override` = model_ref áp cho mọi agent thay model riêng; budget lượt model
+        và chế độ tóm tắt suy nghĩ chỉ ghi vào snapshot khi khác None (None = worker dùng env)."""
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
+        if model_override is not None:
+            agents = tuple(agent.model_copy(update={"model_ref": model_override}) for agent in agents)
         extra = {"skills": registry.skill_instructions()} if hasattr(registry, "skill_instructions") else {}
         pin = getattr(registry, "template_pin", None)
         if pin is not None:
             extra["template"] = pin
+        for key, value in (("max_model_steps", max_model_steps), ("tree_max_model_steps", tree_max_model_steps),
+                           ("reasoning_summary", reasoning_summary), ("max_tokens", max_tokens),
+                           ("tree_max_tokens", tree_max_tokens), ("tree_max_seconds", tree_max_seconds)):
+            if value is not None:
+                extra[key] = value
+        corpus_pins = getattr(registry, "corpus_pins", None)
+        if corpus_pins:
+            extra["corpus_snapshots"] = dict(corpus_pins)
         return cls(**extra, graph_version=GRAPH_VERSION, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
@@ -102,6 +137,11 @@ class SnapshotAgentRegistry:
     @property
     def template_pin(self) -> TemplatePin | None:
         return self._snapshot.template
+
+    @property
+    def corpus_pins(self) -> dict[str, str]:
+        """Snapshot corpus Drive run đã ghim (Spec 032 §1)."""
+        return dict(self._snapshot.corpus_snapshots)
 
     def skills_for_agent(self, agent_id) -> list[tuple[str, str]]:
         """(skill_id, văn bản) theo thứ tự bind của agent, lấy từ snapshot đã pin của run."""

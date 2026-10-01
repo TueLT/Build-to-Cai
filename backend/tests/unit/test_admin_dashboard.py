@@ -127,15 +127,22 @@ def test_org_prefix_only_for_admin_view(tmp_path):
 # --- Tracing (Spec 013 §4) ---
 
 
-def test_tracing_disabled_by_default_and_true_is_rejected(monkeypatch):
+def test_tracing_disabled_by_default_and_true_needs_poc_env_and_key(monkeypatch):
     monkeypatch.delenv("CAI_TRACING_ENABLED", raising=False)
+    monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
     assert tracing_enabled() is False
     for value in ("false", "0", "FALSE"):
         monkeypatch.setenv("CAI_TRACING_ENABLED", value)
         assert tracing_enabled() is False
+    # Spec 038: `true` nhận ở local/test/demo (cần LANGSMITH_API_KEY khi khởi động); production từ chối.
     monkeypatch.setenv("CAI_TRACING_ENABLED", "true")
-    with pytest.raises(ConfigurationError, match="chưa được hỗ trợ"):
+    assert tracing_enabled() is True
+    with pytest.raises(ConfigurationError, match="LANGSMITH_API_KEY"):
+        apply_tracing_policy()
+    monkeypatch.setenv("CAI_ENV", "production")
+    with pytest.raises(ConfigurationError, match="production"):
         tracing_enabled()
+    monkeypatch.setenv("CAI_ENV", "test")
     monkeypatch.setenv("CAI_TRACING_ENABLED", "co")
     with pytest.raises(ConfigurationError, match="true hoặc false"):
         tracing_enabled()
@@ -160,16 +167,22 @@ def test_apply_tracing_policy_turns_off_langchain_auto_tracing(monkeypatch):
     monkeypatch.delenv("CAI_TRACING_ENABLED", raising=False)
     apply_tracing_policy()
     assert os.environ["LANGSMITH_TRACING"] == "false" and os.environ["LANGCHAIN_TRACING_V2"] == "false"
+    monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
     monkeypatch.setenv("CAI_TRACING_ENABLED", "true")
     with pytest.raises(ConfigurationError):
         apply_tracing_policy()
 
 
-def test_create_app_refuses_unsupported_tracing(monkeypatch):
+@pytest.mark.parametrize("environment,key", [("test", None), ("production", "lsv2_pt_fixture_key_value")])
+def test_create_app_refuses_unsupported_tracing(monkeypatch, environment, key):
     from api.main import create_app
 
-    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("CAI_ENV", environment)
     monkeypatch.setenv("CAI_TRACING_ENABLED", "true")
+    if key is None:
+        monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("LANGSMITH_API_KEY", key)
     with pytest.raises(ConfigurationError):
         create_app()
 

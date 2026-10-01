@@ -70,6 +70,20 @@ export interface paths {
      */
     get: operations["get_admin_template_diff"];
   };
+  "/api/v1/agent-pins": {
+    /**
+     * Get Agent Pins
+     * @description Agent đã ghim của chính viewer (owner rule S2 `preference.read`); agent không còn `agent.execute` bị bỏ khỏi
+     * danh sách và xóa khỏi DB khi đọc.
+     */
+    get: operations["get_agent_pins"];
+    /**
+     * Update Agent Pins
+     * @description Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
+     * Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.
+     */
+    put: operations["update_agent_pins"];
+  };
   "/api/v1/agents": {
     /** List Agents */
     get: operations["list_agents"];
@@ -232,6 +246,43 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/conversations/{conversation_id}/threads": {
+    /**
+     * List Agent Threads
+     * @description Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.
+     */
+    get: operations["list_agent_threads"];
+  };
+  "/api/v1/conversations/{conversation_id}/threads/{thread_id}": {
+    /**
+     * Get Agent Thread
+     * @description Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp.
+     */
+    get: operations["get_agent_thread"];
+  };
+  "/api/v1/conversations/{conversation_id}/threads/{thread_id}/messages": {
+    /**
+     * Post Agent Thread Message
+     * @description Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409
+     * `agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính.
+     */
+    post: operations["post_agent_thread_message"];
+  };
+  "/api/v1/corpora": {
+    /**
+     * List Corpora
+     * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
+     */
+    get: operations["list_corpora"];
+  };
+  "/api/v1/corpora/{corpus_id}/refresh": {
+    /**
+     * Refresh Corpus
+     * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
+     * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
+     */
+    post: operations["refresh_corpus"];
+  };
   "/api/v1/files/{file_id}": {
     /**
      * Delete File
@@ -345,6 +396,25 @@ export interface paths {
      * `sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.
      */
     get: operations["list_run_sandbox_executions"];
+  };
+  "/api/v1/settings/model": {
+    /**
+     * Get Model Settings
+     * @description Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục "Cài đặt".
+     */
+    get: operations["get_model_settings"];
+    /**
+     * Update Model Settings
+     * @description Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên.
+     */
+    put: operations["update_model_settings"];
+  };
+  "/api/v1/settings/model/revisions": {
+    /**
+     * List Model Settings Revisions
+     * @description Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. "Dùng lại" = PUT với giá trị cũ.
+     */
+    get: operations["list_model_settings_revisions"];
   };
   "/api/v1/sources/{source_id}": {
     /** Get Source Content */
@@ -932,6 +1002,10 @@ export interface components {
     AgentConfigurationRevisionView: {
       /** Agent Id */
       agent_id: string;
+      /** Connector Scopes */
+      connector_scopes?: {
+        [key: string]: components["schemas"]["ConnectorScopeView"];
+      };
       /**
        * Created At
        * Format: date-time
@@ -974,6 +1048,10 @@ export interface components {
       agent_id: string;
       /** Applied Revision */
       applied_revision?: number | null;
+      /** Connector Scopes */
+      connector_scopes?: {
+        [key: string]: components["schemas"]["ConnectorScopeView"];
+      };
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
       /** Description */
@@ -999,6 +1077,8 @@ export interface components {
       pending_revision?: number | null;
       /** Role */
       role: string;
+      /** Scope Options */
+      scope_options?: components["schemas"]["ConnectorScopeOption"][];
       /** Skill Catalog */
       skill_catalog: string[];
       /** Skill Ids */
@@ -1088,6 +1168,16 @@ export interface components {
       /** Next Cursor */
       next_cursor?: string | null;
     };
+    /**
+     * AgentPinsView
+     * @description Agent đã ghim của chính viewer, theo thứ tự hiển thị; chỉ gồm agent viewer còn `agent.execute`.
+     */
+    AgentPinsView: {
+      /** Agent Ids */
+      agent_ids: string[];
+      /** Max Pins */
+      max_pins: number;
+    };
     /** AgentRefOption */
     AgentRefOption: {
       /** Agent Id */
@@ -1099,6 +1189,24 @@ export interface components {
       description?: string;
       /** Name */
       name: string;
+    };
+    /**
+     * AgentScopeView
+     * @description Phạm vi tài nguyên một agent khai cho connector (Spec 039): tham chiếu như Template khai (id hoặc `env:NAME`).
+     */
+    AgentScopeView: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Read
+       * @default []
+       */
+      read?: string[];
+      /**
+       * Write
+       * @default []
+       */
+      write?: string[];
     };
     /** AgentSummary */
     AgentSummary: {
@@ -1119,6 +1227,181 @@ export interface components {
       pending_revision?: number | null;
       /** Role */
       role: string;
+    };
+    /**
+     * AgentThreadItem
+     * @description Một mục trong bản ghi trao đổi (chỉ xem).
+     *
+     * `handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ
+     * `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
+     * chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);
+     * `failure`: run con lỗi/bị hủy (`failure_code`).
+     */
+    AgentThreadItem: {
+      /**
+       * Attachments
+       * @default []
+       */
+      attachments?: components["schemas"]["MessageAttachment"][];
+      /** Author Ref */
+      author_ref: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Failure Code */
+      failure_code?: string | null;
+      /**
+       * In Main Conversation
+       * @default false
+       */
+      in_main_conversation?: boolean;
+      /** Item Id */
+      item_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "handoff" | "delegation" | "human_task" | "question" | "approval" | "reply" | "result" | "failure";
+      /** Message Id */
+      message_id?: string | null;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: components["schemas"]["SourceRef"][];
+      /** Sub Thread Id */
+      sub_thread_id?: string | null;
+      /** Task Id */
+      task_id?: string | null;
+      /** Text */
+      text?: string | null;
+      /** To Agent Ref */
+      to_agent_ref?: string | null;
+    };
+    /** AgentThreadPage */
+    AgentThreadPage: {
+      /** Items */
+      items: components["schemas"]["AgentThreadSummary"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * AgentThreadSummary
+     * @description Trao đổi giữa agent (Spec 037): một assignment giao cho agent, `thread_id` = `assignment_id`.
+     *
+     * Chỉ đọc với con người. `parent_thread_id` (trao đổi của run cha khi run cha cũng là run con) cho phép lồng nhiều cấp;
+     * `request_id`/`root_run_id` là lượt của hội thoại chính chứa trao đổi. `status`: `working` (đang làm), `waiting_human`
+     * (chờ người, kèm `wait_reason`), `done`, `partial` (kết quả một phần, Spec 036), `failed` (lỗi/hủy).
+     * `updated_at`: lần đổi cuối (assignment, run con hoặc message), để web đánh dấu có cập nhật.
+     */
+    AgentThreadSummary: {
+      /** Child Run Id */
+      child_run_id?: string | null;
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Depth */
+      depth: number;
+      /** From Agent Ref */
+      from_agent_ref: string;
+      /** Message Count */
+      message_count: number;
+      /** Objective Preview */
+      objective_preview: string;
+      /** Parent Run Id */
+      parent_run_id: string;
+      /** Parent Thread Id */
+      parent_thread_id?: string | null;
+      /** Request Id */
+      request_id?: string | null;
+      /** Result Preview */
+      result_preview?: string | null;
+      /** Root Run Id */
+      root_run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "working" | "waiting_human" | "done" | "partial" | "failed";
+      /** Thread Id */
+      thread_id: string;
+      /** To Agent Ref */
+      to_agent_ref: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      wait_reason?: components["schemas"]["WaitReason"] | null;
+      /** With Ref */
+      with_ref?: string | null;
+      /**
+       * With State
+       * @enum {string}
+       */
+      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped";
+    };
+    /** AgentThreadView */
+    AgentThreadView: {
+      /** Child Run Id */
+      child_run_id?: string | null;
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Depth */
+      depth: number;
+      /** From Agent Ref */
+      from_agent_ref: string;
+      /** Items */
+      items: components["schemas"]["AgentThreadItem"][];
+      /** Message Count */
+      message_count: number;
+      /** Objective */
+      objective: string;
+      /** Objective Preview */
+      objective_preview: string;
+      /** Parent Run Id */
+      parent_run_id: string;
+      /** Parent Thread Id */
+      parent_thread_id?: string | null;
+      /** Request Id */
+      request_id?: string | null;
+      /** Result Preview */
+      result_preview?: string | null;
+      /** Root Run Id */
+      root_run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "working" | "waiting_human" | "done" | "partial" | "failed";
+      /** Thread Id */
+      thread_id: string;
+      /** To Agent Ref */
+      to_agent_ref: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      wait_reason?: components["schemas"]["WaitReason"] | null;
+      /** With Ref */
+      with_ref?: string | null;
+      /**
+       * With State
+       * @enum {string}
+       */
+      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped";
     };
     /** ApplyConfigurationCommand */
     ApplyConfigurationCommand: {
@@ -1362,8 +1645,38 @@ export interface components {
       /** Tool Ids */
       tool_ids: string[];
     };
+    /**
+     * ConnectorScopeOption
+     * @description Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
+     * thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi).
+     */
+    ConnectorScopeOption: {
+      /** Connector Id */
+      connector_id: string;
+      /** Kind */
+      kind?: string | null;
+      /** Read Refs */
+      read_refs?: string[];
+      /** Write Refs */
+      write_refs?: string[];
+    };
+    /**
+     * ConnectorScopeView
+     * @description Phạm vi tài nguyên của agent trên một connector (Spec 039): đọc cho tool R/RX, ghi cho tool W/X qua effect.
+     */
+    ConnectorScopeView: {
+      /** Read */
+      read?: string[];
+      /** Write */
+      write?: string[];
+    };
     /** ConnectorToolView */
     ConnectorToolView: {
+      /**
+       * Binding Scope
+       * @default []
+       */
+      binding_scope?: string[];
       /** Bound Agents */
       bound_agents: string[];
       /**
@@ -1384,6 +1697,11 @@ export interface components {
      */
     ConnectorView: {
       account?: components["schemas"]["ConnectorAccountView"] | null;
+      /**
+       * Agent Scopes
+       * @default []
+       */
+      agent_scopes?: components["schemas"]["AgentScopeView"][];
       /**
        * Allow Write
        * @default false
@@ -1416,6 +1734,13 @@ export interface components {
        * @enum {string}
        */
       risk_tier: "R" | "RX";
+      /** Scope Kind */
+      scope_kind?: string | null;
+      /**
+       * Scope Required
+       * @default false
+       */
+      scope_required?: boolean;
       /** Tools */
       tools: components["schemas"]["ConnectorToolView"][];
     };
@@ -1479,10 +1804,33 @@ export interface components {
       created_at: string;
       /** Target Agent Id */
       target_agent_id: string;
+      /**
+       * Thread Count
+       * @default 0
+       */
+      thread_count?: number;
       /** Title */
       title: string | null;
       /** Version */
       version: number;
+    };
+    /** CorpusErrorView */
+    CorpusErrorView: {
+      /** At */
+      at?: string | null;
+      /** Code */
+      code: string;
+      /** Hint */
+      hint?: string | null;
+      /** Message */
+      message: string;
+    };
+    /** CorpusListView */
+    CorpusListView: {
+      /** Corpora */
+      corpora: components["schemas"]["CorpusView"][];
+      /** Template Version */
+      template_version: number;
     };
     /** CorpusOptionView */
     CorpusOptionView: {
@@ -1490,6 +1838,78 @@ export interface components {
       corpus_id: string;
       /** Description */
       description: string;
+      /**
+       * Strategy
+       * @enum {string}
+       */
+      strategy: "full_context" | "indexed";
+    };
+    /**
+     * CorpusRefreshReceipt
+     * @description Kết quả làm mới: `ok: false` = nguồn chưa đọc được (mã + gợi ý), trạng thái corpus giữ nguyên.
+     */
+    CorpusRefreshReceipt: {
+      /** Corpus Id */
+      corpus_id: string;
+      /**
+       * Created
+       * @default false
+       */
+      created?: boolean;
+      /** Documents */
+      documents?: number | null;
+      /** Error Code */
+      error_code?: string | null;
+      /** Hint */
+      hint?: string | null;
+      /** Message */
+      message?: string | null;
+      /** Ok */
+      ok: boolean;
+      /** Snapshot Id */
+      snapshot_id?: string | null;
+    };
+    /**
+     * CorpusSkippedView
+     * @description File trong thư mục không nạp được (`unsupported_file_type`, `too_many_files`, `listing_truncated`).
+     */
+    CorpusSkippedView: {
+      /** File Id */
+      file_id?: string | null;
+      /** Mime Type */
+      mime_type?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Reason */
+      reason: string;
+    };
+    /** CorpusView */
+    CorpusView: {
+      /** Connector */
+      connector: string;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /** Documents */
+      documents?: number | null;
+      last_error?: components["schemas"]["CorpusErrorView"] | null;
+      /** Refreshable */
+      refreshable: boolean;
+      /** Refreshed At */
+      refreshed_at?: string | null;
+      /**
+       * Skipped
+       * @default []
+       */
+      skipped?: components["schemas"]["CorpusSkippedView"][];
+      /** Snapshot Id */
+      snapshot_id?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "ready" | "static" | "legacy";
       /**
        * Strategy
        * @enum {string}
@@ -1535,6 +1955,10 @@ export interface components {
      * @description Lưu và apply version atomically; không draft/approval config trong demo.
      */
     CreateConfigurationRevisionCommand: {
+      /** Connector Scopes */
+      connector_scopes?: {
+        [key: string]: components["schemas"]["ConnectorScopeView"];
+      } | null;
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
       /** Description */
@@ -2104,6 +2528,11 @@ export interface components {
       attachments?: components["schemas"]["MessageAttachment"][];
       /** Author Ref */
       author_ref: string;
+      /**
+       * Child Source Ids
+       * @default []
+       */
+      child_source_ids?: string[];
       /** Content Ref */
       content_ref?: string | null;
       /** Conversation Id */
@@ -2113,6 +2542,12 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /**
+       * Kind
+       * @default message
+       * @enum {string}
+       */
+      kind?: "message" | "result" | "question" | "approval";
       /** Message Id */
       message_id: string;
       /** Request Id */
@@ -2125,6 +2560,8 @@ export interface components {
       source_refs: components["schemas"]["SourceRef"][];
       /** Text */
       text?: string | null;
+      /** Thread Id */
+      thread_id?: string | null;
     };
     /**
      * MessageAttachment
@@ -2157,6 +2594,114 @@ export interface components {
       items: components["schemas"]["Message"][];
       /** Next Cursor */
       next_cursor?: string | null;
+    };
+    /** ModelSettingsRevisionPage */
+    ModelSettingsRevisionPage: {
+      /** Items */
+      items: components["schemas"]["ModelSettingsRevisionView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * ModelSettingsRevisionView
+     * @description Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent).
+     */
+    ModelSettingsRevisionView: {
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Max Tokens */
+      max_tokens?: number | null;
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Reasoning Summary */
+      reasoning_summary?: ("off" | "auto" | "detailed") | null;
+      /** Tree Max Model Steps */
+      tree_max_model_steps?: number | null;
+      /** Tree Max Seconds */
+      tree_max_seconds?: number | null;
+      /** Tree Max Tokens */
+      tree_max_tokens?: number | null;
+      /** Updated At */
+      updated_at?: string | null;
+      /** Updated By */
+      updated_by?: string | null;
+      /** Version */
+      version: number;
+    };
+    /**
+     * ModelSettingsView
+     * @description Thiết lập hiện hành của org (Spec 033); cần `agent.configure` trên mọi agent của org.
+     *
+     * `effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`
+     * là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).
+     */
+    ModelSettingsView: {
+      /**
+       * Default Reasoning Summary
+       * @enum {string}
+       */
+      default_reasoning_summary: "off" | "auto" | "detailed";
+      /** Effective Max Model Steps */
+      effective_max_model_steps: number;
+      /** Effective Max Output Tokens */
+      effective_max_output_tokens: number;
+      /** Effective Max Tokens */
+      effective_max_tokens: number;
+      /**
+       * Effective Reasoning Summary
+       * @enum {string}
+       */
+      effective_reasoning_summary: "off" | "auto" | "detailed";
+      /** Effective Tree Max Model Steps */
+      effective_tree_max_model_steps: number;
+      /** Effective Tree Max Seconds */
+      effective_tree_max_seconds: number;
+      /** Effective Tree Max Tokens */
+      effective_tree_max_tokens: number;
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Model Steps Ceiling */
+      max_model_steps_ceiling: number;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Max Output Tokens Ceiling */
+      max_output_tokens_ceiling: number;
+      /** Max Tokens */
+      max_tokens?: number | null;
+      /** Max Tokens Ceiling */
+      max_tokens_ceiling: number;
+      /** Model Catalog */
+      model_catalog: string[];
+      /** Model Labels */
+      model_labels?: {
+        [key: string]: string;
+      };
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Reasoning Summary */
+      reasoning_summary?: ("off" | "auto" | "detailed") | null;
+      /** Reasoning Summary Available */
+      reasoning_summary_available: boolean;
+      /** Tree Max Model Steps */
+      tree_max_model_steps?: number | null;
+      /** Tree Max Model Steps Ceiling */
+      tree_max_model_steps_ceiling: number;
+      /** Tree Max Seconds */
+      tree_max_seconds?: number | null;
+      /** Tree Max Seconds Ceiling */
+      tree_max_seconds_ceiling: number;
+      /** Tree Max Tokens */
+      tree_max_tokens?: number | null;
+      /** Tree Max Tokens Ceiling */
+      tree_max_tokens_ceiling: number;
+      /** Updated At */
+      updated_at?: string | null;
+      /** Updated By */
+      updated_by?: string | null;
+      /** Version */
+      version: number;
     };
     /**
      * MyAccountLinkView
@@ -2481,7 +3026,8 @@ export interface components {
      * @description Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
      *
      * - `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt
-     *   model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
+     *   model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),
+     *   `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
      *   (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
      * - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
      *   `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
@@ -2552,6 +3098,10 @@ export interface components {
       tree_budget?: number | null;
       /** Tree Steps Used */
       tree_steps_used?: number | null;
+      /** Tree Token Budget */
+      tree_token_budget?: number | null;
+      /** Tree Tokens Used */
+      tree_tokens_used?: number | null;
     };
     /**
      * RunActivityView
@@ -2564,6 +3114,26 @@ export interface components {
       root_run_id: string;
       /** Run Id */
       run_id: string;
+    };
+    /**
+     * RunPartialView
+     * @description Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là
+     * `budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả.
+     */
+    RunPartialView: {
+      /** Budget */
+      budget?: ("run_steps" | "tree_steps" | "run_tokens" | "tree_tokens" | "tree_time") | null;
+      /**
+       * Finished By
+       * @default model
+       * @enum {string}
+       */
+      finished_by?: "model" | "platform";
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid";
     };
     /** RunReplyCommand */
     RunReplyCommand: {
@@ -2608,6 +3178,7 @@ export interface components {
       has_sandbox?: boolean;
       /** Output Refs */
       output_refs: string[];
+      partial?: components["schemas"]["RunPartialView"] | null;
       /** Proposal Id */
       proposal_id?: string | null;
       /** Run Id */
@@ -3031,6 +3602,7 @@ export interface components {
       input_schema: {
         [key: string]: unknown;
       };
+      preview?: components["schemas"]["ToolWritePreviewView"] | null;
       /** Remote Tool */
       remote_tool: string;
       /**
@@ -3059,6 +3631,112 @@ export interface components {
       risk_tier: "R" | "RX" | "W" | "X";
       /** Tool Id */
       tool_id: string;
+    };
+    /** ToolWriteBlockView */
+    ToolWriteBlockView: {
+      /** Code */
+      code: string;
+      /** Message */
+      message: string;
+    };
+    /**
+     * ToolWriteChangeView
+     * @description Một thay đổi trong bản xem trước (Spec 032 §3): ô (`B4`) hoặc dòng (`5:6`), giá trị trước → sau.
+     */
+    ToolWriteChangeView: {
+      /** After */
+      after: string;
+      /** Before */
+      before: string;
+      /** Before Formula */
+      before_formula?: string | null;
+      /** Cell */
+      cell: string;
+      /** Kind */
+      kind?: string | null;
+      /** Value After */
+      value_after?: string | null;
+    };
+    /**
+     * ToolWritePreviewView
+     * @description Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.
+     *
+     * `unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ
+     * `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.
+     */
+    ToolWritePreviewView: {
+      blocked?: components["schemas"]["ToolWriteBlockView"] | null;
+      /**
+       * Changes
+       * @default []
+       */
+      changes?: components["schemas"]["ToolWriteChangeView"][];
+      /**
+       * Changes Total
+       * @default 0
+       */
+      changes_total?: number;
+      /**
+       * Changes Truncated
+       * @default false
+       */
+      changes_truncated?: boolean;
+      /** Code */
+      code?: string | null;
+      /** Link */
+      link?: string | null;
+      /** Modified Time */
+      modified_time?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Sheet */
+      sheet?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "unavailable";
+      /** Summary */
+      summary?: string | null;
+      /** Target */
+      target?: string | null;
+      /**
+       * Warnings
+       * @default []
+       */
+      warnings?: string[];
+    };
+    /**
+     * UpdateAgentPinsCommand
+     * @description PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết.
+     */
+    UpdateAgentPinsCommand: {
+      /** Agent Ids */
+      agent_ids: string[];
+    };
+    /**
+     * UpdateModelSettingsCommand
+     * @description PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).
+     */
+    UpdateModelSettingsCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Max Tokens */
+      max_tokens?: number | null;
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Reasoning Summary */
+      reasoning_summary?: ("off" | "auto" | "detailed") | null;
+      /** Tree Max Model Steps */
+      tree_max_model_steps?: number | null;
+      /** Tree Max Seconds */
+      tree_max_seconds?: number | null;
+      /** Tree Max Tokens */
+      tree_max_tokens?: number | null;
     };
     /**
      * UpdateRoutineCommand
@@ -3610,6 +4288,118 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Pins
+   * @description Agent đã ghim của chính viewer (owner rule S2 `preference.read`); agent không còn `agent.execute` bị bỏ khỏi
+   * danh sách và xóa khỏi DB khi đọc.
+   */
+  get_agent_pins: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentPinsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Agent Pins
+   * @description Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
+   * Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.
+   */
+  update_agent_pins: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateAgentPinsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentPinsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -5092,6 +5882,283 @@ export interface operations {
     };
   };
   /**
+   * List Agent Threads
+   * @description Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.
+   */
+  list_agent_threads: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentThreadPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Thread
+   * @description Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp.
+   */
+  get_agent_thread: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+        thread_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentThreadView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Post Agent Thread Message
+   * @description Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409
+   * `agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính.
+   */
+  post_agent_thread_message: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+        thread_id: string;
+      };
+    };
+    responses: {
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Successful Response */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Corpora
+   * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
+   */
+  list_corpora: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CorpusListView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Refresh Corpus
+   * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
+   * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
+   */
+  refresh_corpus: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        corpus_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CorpusRefreshReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Delete File
    * @description Xóa mềm (người tải lên hoặc quản trị org có `admin.view`); gọi lại trả trạng thái hiện tại. Tin nhắn cũ hiện "file
    * đã xóa", tải về trả 410, agent không còn thấy file. Audit `file.deleted`.
@@ -6077,6 +7144,169 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["SandboxExecutionsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Model Settings
+   * @description Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục "Cài đặt".
+   */
+  get_model_settings: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ModelSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Model Settings
+   * @description Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên.
+   */
+  update_model_settings: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateModelSettingsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ModelSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Model Settings Revisions
+   * @description Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. "Dùng lại" = PUT với giá trị cũ.
+   */
+  list_model_settings_revisions: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ModelSettingsRevisionPage"];
         };
       };
       /** @description Unauthorized */

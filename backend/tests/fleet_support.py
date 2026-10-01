@@ -1,12 +1,13 @@
-"""Trợ giúp test cho connector fleet-db (Spec 028, Template green_sm_fleet): MCP server `tools/mcp_fleet_db` + DB mock
-đội xe (`tools/fleet_db`).
+"""Trợ giúp test cho connector fleet-db (Spec 028/033, Template green_sm_fleet): MCP server `tools/mcp_fleet_db` + DB
+mock đội xe (`tools/fleet_db`, bộ sinh v3).
 
 - `load_fleet_db_server()` / `load_fleet_db_tools()` nạp module server và bộ nạp DB (tên riêng, không trùng `server.py`
   của MCP server khác).
-- `build_fleet_test_db(database_url)` dựng database `<database test>_fleet` trên cùng cluster: schema 001 (team AI) +
-  010/011 (platform) + **slice nhỏ** `SLICE_FROM…SLICE_TO` của bộ sinh (vài giây, không cần bộ đủ 752 MiB). Không tạo
-  user đăng nhập: server kết nối bằng user của database test + `options=-c role=<role miền>` nên quyền đúng bằng role
-  miền (PostgreSQL vẫn là nơi từ chối đọc chéo miền/raw).
+- `build_fleet_test_db(database_url)` dựng database `<database test>_fleet` trên cùng cluster: schema 001 + 010 + 011 +
+  **slice nhỏ** `SLICE_FROM…SLICE_TO` của bộ sinh (+ dự báo và tình huống MVP; không cần bộ đủ ~585 MiB). Bộ sinh v3
+  vẫn phải chạy mọi ngày để giữ chuỗi ngẫu nhiên (~50 giây) nên SQLite của slice được cache ở `.local/fleet_db/cache/`
+  theo digest bộ sinh (lần sau vài giây). Không tạo user đăng nhập: server kết nối bằng user của database test +
+  `options=-c role=<role miền>` nên quyền đúng bằng role miền (PostgreSQL vẫn là nơi từ chối đọc chéo miền/raw).
 - `fleet_db_session()` chạy server trong thread trên cổng trống với token chia sẻ tổng hợp, trỏ `CAI_MCP_DIRECTORY_FILE`
   tới danh mục có mục `fleet-db` (kèm servicedesk/google của phiên test) và bật `CAI_SANDBOX_BACKEND` (Template bind
   `code_sandbox`; seed bị từ chối khi sandbox tắt). `urls=None` → server không có DB (đủ cho validate/discover).
@@ -32,7 +33,7 @@ FLEET_SERVER_DIR = REPO / "tools" / "mcp_fleet_db"
 FLEET_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
 SANDBOX_ENV = "CAI_SANDBOX_BACKEND"
 FLEET_TEMPLATE = REPO / "templates" / "green_sm_fleet"
-FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60}
+FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60, "max_output_chars": 20000}
 CONNECTOR_ID = "fleet-db"
 # Slice nhỏ của bộ sinh: đủ 8 ngày lịch sử KPI trước mốc thử (cooldown, trung bình 7 ngày) và vài ngày dữ liệu xe/sạc.
 SLICE_FROM, SLICE_TO = date(2026, 9, 21), date(2026, 9, 29)
@@ -75,7 +76,8 @@ def build_fleet_test_db(database_url: str, *, first_day: date = SLICE_FROM, last
             lp.drop_database(admin, name)
         admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0 ENCODING 'UTF8'").format(sql.Identifier(name)))
     url = lp.with_database(plain, name)
-    result = lp.build_database(url, first_day=first_day, last_day=last_day, progress=lambda _message: None)
+    result = lp.build_database(url, first_day=first_day, last_day=last_day, progress=lambda _message: None,
+                               cache_dir=lp.SLICE_CACHE)
     server = load_fleet_db_server()
     urls = {domain.key: lp.with_database(plain, name, role=domain.role) for domain in server.DOMAINS.values()}
     return {"name": name, "admin_url": url, "urls": urls, "result": result}
@@ -94,7 +96,6 @@ def set_clock(admin_url: str, *, mode: str, at: str | None = None, speed: float 
         else:
             conn.execute("UPDATE sim.clock_control SET mode = 'real', frozen_at = NULL, anchor_sim = NULL, "
                          "anchor_wall = NULL, speed = NULL WHERE id")
-        conn.execute("UPDATE sim.sim_clock SET frozen_at = NULL WHERE id")
 
 
 def directory_with_fleet_db(fleet_url: str) -> str:

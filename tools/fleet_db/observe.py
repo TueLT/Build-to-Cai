@@ -12,7 +12,8 @@ routine của A05, chờ cây run tới khi kết thúc hoặc dừng chờ ngư
 Nguồn: API (`/conversations`, `/runs/{id}` theo `child_refs`, `/approvals/{id}`, `/routines/{id}/trigger`); đọc thêm DB
 chỉ đọc (`CAI_DATABASE_URL`: assignments, run_tree_budgets, audit tool_call, sandbox_executions) và nhật ký gọi tool của
 MCP server fleet-db (`CAI_FLEET_DB_CALL_LOG`, mặc định `.local/observations/fleet_db_calls.jsonl`) để có args và kích
-thước kết quả — API không trả các chi tiết này. Không gọi model; model do worker đang chạy quyết định (thật hoặc scripted).
+thước kết quả — API không trả các chi tiết này. Khi `CAI_TRACING_ENABLED=true` (Spec 038) server tắt nhật ký này: trace.md
+ghi rõ lý do và link trace LangSmith (`CAI_TRACE_URL_TEMPLATE`) để xem args/kết quả tool. Không gọi model; model do worker đang chạy quyết định (thật hoặc scripted).
 Nên đóng băng đồng hồ mô phỏng trước (`npm run fleet:clock -- --freeze "…"`) để câu hỏi và dữ liệu cùng một mốc.
 
 Ví dụ:
@@ -170,7 +171,33 @@ def db_details(run_ids: list[str], root_id: str, since: datetime) -> dict[str, A
             "proposals": proposals, "sandbox": sandbox}
 
 
+def tracing_on() -> bool:
+    """`CAI_TRACING_ENABLED=true` (Spec 038): MCP server fleet-db tắt nhật ký gọi tool, chi tiết nằm ở LangSmith."""
+    return os.environ.get("CAI_TRACING_ENABLED", "").strip().lower() in {"true", "1"}
+
+
+CALL_LOG_OFF_FOR_TRACING = ("Nhật ký gọi tool của MCP server fleet-db đang TẮT vì CAI_TRACING_ENABLED=true (Spec 038): "
+                            "args và kết quả tool xem trong trace LangSmith của run.")
+
+
+def langsmith_link(run_id: str | None) -> str | None:
+    """Link trace của run gốc theo `CAI_TRACE_URL_TEMPLATE` (None khi chưa cấu hình hoặc template sai)."""
+    if not run_id:
+        return None
+    backend = str(REPO_ROOT / "backend")
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+    try:
+        from observability.ids import trace_id_for
+        from runtime_config import trace_url
+        return trace_url(trace_id_for(run_id))
+    except Exception:  # noqa: BLE001 — công cụ quan sát: thiếu link chỉ bỏ qua
+        return None
+
+
 def fleet_calls(since: datetime, until: datetime) -> list[dict[str, Any]]:
+    if tracing_on():
+        return []  # nhật ký đã tắt; không đọc bản cũ còn sót trong file
     raw = os.environ.get("CAI_FLEET_DB_CALL_LOG", "").strip()
     path = Path(raw) if raw and raw.lower() not in {"off", "0", "false", "none"} else DEFAULT_CALL_LOG
     path = path if path.is_absolute() else REPO_ROOT / path
@@ -240,6 +267,10 @@ def render(data: dict[str, Any]) -> str:
                     lines += ["", f"<details><summary>Payload {tool.get('tool_id')} ({len(evidence.get('excerpt') or '')} "
                               "ký tự)</summary>", "", "```json", evidence.get("excerpt") or "", "```", "", "</details>"]
             lines.append("")
+    if data.get("tracing"):
+        link = data["tracing"].get("trace_url")
+        lines += ["## Lời gọi tool fleet-db", "", data["tracing"]["note"],
+                  "", f"Trace: {link}" if link else "Trace: chưa cấu hình CAI_TRACE_URL_TEMPLATE.", ""]
     if data.get("fleet_calls"):
         lines += ["## Lời gọi tool fleet-db (nhật ký MCP server)", "",
                   "| Thời điểm | Tool | Args | Status | Dòng | Ký tự | truncated | sim_now | ms |",
@@ -315,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
         conversation_id, request_id = start_chat(api, args.agent, prompt)
         run_id, agent = None, args.agent
     print(f"[observe] conversation {conversation_id}, request {request_id}; chờ worker…", file=sys.stderr)
+    if tracing_on():
+        print(f"[observe] {CALL_LOG_OFF_FOR_TRACING}", file=sys.stderr)
     run_id = run_id or find_run(api, conversation_id, request_id, deadline)
     tree = wait_tree(api, run_id, deadline, args.poll)
     finished = _now()
@@ -334,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         "approvals": approvals, "db": db_details(run_ids, run_id, started),
         "fleet_calls": fleet_calls(started, finished),
     }
+    if tracing_on():
+        data["tracing"] = {"note": CALL_LOG_OFF_FOR_TRACING, "trace_url": langsmith_link(run_id)}
     slug = re.sub(r"[^a-z0-9-]+", "-", data["label"].lower()).strip("-") or "run"
     out = Path(args.out)
     out = (out if out.is_absolute() else REPO_ROOT / out) / f"{started:%Y%m%d-%H%M%S}-{slug}"

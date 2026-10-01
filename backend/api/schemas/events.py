@@ -120,6 +120,9 @@ class RunStepStartedPayload(RunStepPayloadBase):
     # Lượt model đã dùng của cả cây (tính cả lượt này) / trần của cây (Spec 015).
     tree_steps_used: Annotated[int, Field(ge=0)]
     tree_budget: Annotated[int, Field(ge=1)] | None = None
+    # Spec 036: token cả cây đã dùng trước bước này / trần token của cây (None khi không có).
+    tree_tokens_used: Annotated[int, Field(ge=0)] | None = None
+    tree_token_budget: Annotated[int, Field(ge=1)] | None = None
     # Bước này có xin tóm tắt suy nghĩ không (`CAI_REASONING_SUMMARY` khác `off`).
     reasoning: bool = False
 

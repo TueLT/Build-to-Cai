@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from harness.runtime.activity import (
     OBJECTIVE_PREVIEW_CHARS, ReasoningCapture, first_code_line, truncate,
 )
+from harness.runtime.budget import weighted_tokens
 from persistence.answer_stream import DEFAULT_FLUSH_SECONDS, REASONING_DELTA_FRAME, PgAnswerSink
 from persistence.outbox import append_event
 from persistence.schema import run_steps, run_tree_budgets, sandbox_executions
@@ -66,7 +67,8 @@ def tool_step_id(run_id: str, step_no: int) -> str:
 
 
 class PgRunActivity:
-    """`ActivityPort` bền. `tree_budget`: trần lượt model của cả cây (hiển thị "6/48 bước").
+    """`ActivityPort` bền. `tree_budget`: trần lượt model của cả cây (hiển thị "6/48 bước"); `tree_token_budget`: trần
+    token của cả cây (Spec 036, hiển thị "120k/1,2M token"; None = không hiển thị).
 
     `reasoning_max_chars` None = tắt tóm tắt suy nghĩ. `stream_reasoning`: phát delta tóm tắt qua NOTIFY (False thì
     chỉ lưu bản đầy đủ khi bước xong).
@@ -74,9 +76,12 @@ class PgRunActivity:
 
     def __init__(self, engine: Engine, *, tree_budget: int | None, reasoning_max_chars: int | None,
                  stream_reasoning: bool = True, after_commit: Callable[[], Any] | None = None,
-                 flush_seconds: float = DEFAULT_FLUSH_SECONDS) -> None:
+                 flush_seconds: float = DEFAULT_FLUSH_SECONDS, tree_token_budget: int | None = None,
+                 cached_input_weight: float = 1.0) -> None:
         self._engine = engine
+        self._cached_input_weight = cached_input_weight
         self._tree_budget = tree_budget
+        self._tree_token_budget = tree_token_budget
         self._reasoning_max_chars = reasoning_max_chars
         self._stream_reasoning = stream_reasoning
         self._after_commit = after_commit
@@ -167,9 +172,18 @@ class PgRunActivity:
         step_id = model_step_id(run_id, step_no)
 
         def write(conn: Connection, meta: RunMeta) -> None:
-            used = conn.execute(select(run_tree_budgets.c.model_steps).where(
-                run_tree_budgets.c.root_run_id == meta.root_run_id)).scalar()
-            detail = {"tree_steps_used": int(used or 0), "tree_budget": self._tree_budget, "reasoning": reasoning}
+            used = conn.execute(select(
+                run_tree_budgets.c.model_steps, run_tree_budgets.c.input_tokens, run_tree_budgets.c.output_tokens,
+                run_tree_budgets.c.cached_input_tokens).where(
+                run_tree_budgets.c.root_run_id == meta.root_run_id)).first()
+            detail = {"tree_steps_used": int(used.model_steps) if used else 0, "tree_budget": self._tree_budget,
+                      "reasoning": reasoning}
+            if self._tree_token_budget is not None:
+                # Spec 036: token cả cây đã dùng trước bước này / trần token của cây. Spec 041: token tính ngân sách
+                # (token vào đã cache nhân trọng số), cùng đơn vị với trần.
+                tokens = weighted_tokens(int(used.input_tokens), int(used.output_tokens), int(used.cached_input_tokens),
+                                         self._cached_input_weight) if used else 0
+                detail |= {"tree_tokens_used": tokens, "tree_token_budget": self._tree_token_budget}
             version = self._upsert(conn, meta, step_id=step_id, run_id=run_id, agent_id=agent_id, kind="model_step",
                                    step_no=step_no, status="running", detail=detail)
             self._event(conn, meta, step_id=step_id, version=version, event_type="run.step_started",
