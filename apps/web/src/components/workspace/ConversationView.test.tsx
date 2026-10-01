@@ -55,11 +55,10 @@ function view(initial: Partial<Props>) {
   return { ...utils, update };
 }
 
-/** Chữ đang hiện trong bong bóng tin nhắn của agent. */
+/** Chữ đang hiện trong tin nhắn của agent (văn bản markdown trải rộng, không bong bóng). */
 function agentText(): string {
   const article = screen.getAllByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' })[0];
-  // Bong bóng tin nhận (RECEIVED_FILL: rounded-bl-md); nội dung bên trong render markdown nên không còn whitespace-pre-wrap.
-  return article?.querySelector('.rounded-bl-md')?.textContent ?? '';
+  return article?.querySelector('.leading-7')?.textContent ?? '';
 }
 
 afterEach(() => vi.useRealTimers());
@@ -267,11 +266,43 @@ describe('ConversationView — bong bóng chat', () => {
     expect(within(agent).queryByText('Điều phối mẫu')).toBeNull();
   });
 
-  it('agent đang chạy: hiện chỉ báo ba chấm; chờ người thì ẩn', () => {
-    const { update } = view(RUNNING);
+  it('tin agent không bong bóng, trải hết cột; tin người dùng vẫn là bong bóng; không còn nhãn "Kết luận"', () => {
+    view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+    expect(agent.querySelector('.leading-7')).toHaveClass('w-full');
+    expect(agent.querySelector('[class*="bg-"]')).toBeNull();
+    expect(screen.getByText('Xin chao')).toHaveClass('rounded-[18px]');
+    expect(screen.queryByText('Kết luận')).toBeNull();
+  });
+
+  it('lỗi của request nằm ngay dưới tin giao việc của request đó, không dồn xuống cuối', () => {
+    const later = message({ message_id: 'msg-2', text: 'Tin sau', sequence: 3, request_id: 'req-2' });
+    view({ history: [USER_MESSAGE, later], requests: [
+      { ...REQUEST, status: 'failed', failure_code: 'attempts_exhausted' } as RequestView,
+      { ...REQUEST, request_id: 'req-2', run_id: null, enqueue_sequence: 2 } as RequestView,
+    ] });
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Yêu cầu dừng sau nhiều lần thử lỗi');
+    const laterMessage = screen.getByText('Tin sau');
+    expect(notice.compareDocumentPosition(laterMessage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('vừa gửi, chưa có run: hiện ba chấm; có run thì chỉ còn dòng tóm tắt của khối hoạt động', () => {
+    const { update } = view({ history: [USER_MESSAGE], requests: [{ ...REQUEST, run_id: null }] });
     expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
-    update({ ...RUNNING, runs: { 'run-1': run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'w', wait_revision: 1 }) } });
+    update(RUNNING);
     expect(screen.queryByTestId('typing-indicator')).toBeNull();
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('Điều phối mẫu đang xử lý…');
+  });
+
+  it('run chờ người ở request khác không chặn ba chấm của request vừa gửi', () => {
+    const waiting = run({ run_id: 'run-0', status: 'waiting_human', wait_reason: 'approval', wait_id: 'p', wait_revision: 1,
+      proposal_id: 'p' });
+    view({ history: [USER_MESSAGE], runs: { 'run-0': waiting }, requests: [
+      { ...REQUEST, request_id: 'req-0', run_id: 'run-0', requester_id: 'user-khac' } as RequestView,
+      { ...REQUEST, run_id: null },
+    ] });
+    expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
   });
 });
 
@@ -311,6 +342,9 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done },
       threads: [{ ...thread, status: 'done', wait_reason: null, with_state: 'synthesizing', with_ref: AGENT }], onOpenThread });
+    // Khối hoạt động mặc định thu gọn: mở ra mới thấy thẻ giao việc.
+    expect(screen.queryByTestId('handoff-card')).toBeNull();
+    fireEvent.click(screen.getByTestId('activity-summary'));
     const card = screen.getByTestId('handoff-card');
     expect(card).toHaveTextContent('Điều phối mẫu giao việc cho sample-analyst');
     expect(within(card).getByTestId('thread-status')).toHaveTextContent('xong');
@@ -323,6 +357,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
       wait_id: 'run-child:input:1', wait_revision: 1 });
     view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread: vi.fn() });
+    fireEvent.click(screen.getByTestId('activity-summary'));
     expect(within(screen.getByTestId('handoff-card')).getByTestId('thread-holder')).toHaveTextContent('chờ bạn trả lời');
   });
 
@@ -386,6 +421,7 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
   it('sandbox của agent con không hiện ở hội thoại chính (không gọi API); chỉ có thẻ giao việc cho agent con trực tiếp', () => {
     const stub = stubFetch(() => undefined);
     view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
+    fireEvent.click(screen.getByTestId('activity-summary'));
     expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
     expect(screen.queryByRole('region', { name: /Chạy code trong sandbox/ })).toBeNull();
     const cards = screen.getAllByTestId('handoff-card');
@@ -416,6 +452,7 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
       runs: { 'run-1': waitingRoot, 'run-child': waitingChild, 'run-grand': asking }, threads: THREADS, onOpenThread: vi.fn() });
     expect(screen.getByText('Kho nao can doc?')).toBeInTheDocument();
     expect(screen.getByTestId('asked-by')).toHaveTextContent(`${GRANDCHILD} hỏi`);
+    fireEvent.click(screen.getByTestId('activity-summary'));
     fireEvent.click(await screen.findByTestId('timeline-summary'));
     const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
     expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
@@ -439,12 +476,49 @@ describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
     expect(within(panel).getByText('Tiến độ')).toBeInTheDocument();
   });
 
-  it('màn rộng: bảng mở sẵn cạnh khung chat', () => {
+  it('màn rộng: bảng cũng đóng mặc định; mở thì nằm cạnh khung chat, ngoài vùng tin nhắn', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
-    expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
+    const panel = screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
+    expect(screen.getByRole('log').parentElement!.contains(panel)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Ẩn bảng tiến độ' })).toHaveAttribute('aria-pressed', 'true');
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('ConversationView — một khối hoạt động thu gọn cho mỗi request', () => {
+  it('mặc định chỉ một dòng tóm tắt, không tải bước chạy; mục cần hành động (duyệt, hủy) vẫn hiện', () => {
+    const stub = stubFetch(() => undefined);
+    const approval = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'prop-1', wait_revision: 1,
+      proposal_id: 'prop-1' });
+    const onOpenApproval = vi.fn();
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': approval }, onOpenApproval, onCancelWaiting: vi.fn() });
+    expect(screen.getAllByRole('region', { name: /^Hoạt động của / })).toHaveLength(1);
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('Chờ bạn duyệt đề xuất');
+    expect(stub.callsTo('/activity')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt' }));
+    expect(onOpenApproval).toHaveBeenCalledWith('prop-1');
+
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
+    expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1);
+  });
+
+  it('run xong có câu trả lời: khối chuyển xuống dưới câu trả lời, giữ trạng thái mở', () => {
+    stubFetch(() => undefined);
+    const { update } = view(RUNNING);
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 2 }) } });
+    const block = screen.getByRole('region', { name: /^Hoạt động của / });
+    const answer = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+    expect(answer.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
@@ -456,11 +530,15 @@ describe('ConversationView — sandbox chạy code (Spec 024)', () => {
         created_at: '2026-09-29T08:00:00Z', withheld: false }],
     }) : undefined));
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded', has_sandbox: true }) } });
+    // Sandbox là chi tiết kỹ thuật: nằm trong khối hoạt động, chỉ tải khi mở khối.
+    expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('activity-summary'));
     const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
     expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
     expect(within(region).queryByText('print(1)')).toBeNull();
     stub.calls.length = 0;
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    fireEvent.click(screen.getAllByTestId('activity-summary')[1]);
     expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
     vi.unstubAllGlobals();
   });
@@ -484,6 +562,76 @@ describe('ConversationView — file đính kèm (Spec 026)', () => {
     expect(onAttachFiles).toHaveBeenCalledTimes(2);
     fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'Tính tổng' } });
     expect(screen.getByRole('button', { name: 'Gửi' })).toBeDisabled();
+  });
+});
+
+describe('ConversationView — cuộn và khung soạn', () => {
+  /** Vùng cuộn giả kích thước (jsdom không layout): cao 1000, khung nhìn 400. */
+  function fakeScroller() {
+    const scroller = screen.getByRole('log').parentElement!;
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 400 });
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
+    const scrollAt = (top: number) => { scroller.scrollTop = top; fireEvent.scroll(scroller); };
+    return { scrollTo, scrollAt };
+  }
+
+  it('đang cuộn lên đọc tin cũ: poll cập nhật run hay tin mới không kéo xuống; nút ↓ đưa về đáy', () => {
+    const { update } = view(RUNNING);
+    const { scrollTo, scrollAt } = fakeScroller();
+    scrollAt(600);
+    expect(screen.queryByRole('button', { name: 'Cuộn xuống tin mới nhất' })).toBeNull();
+    scrollAt(100);
+    update({ ...RUNNING, runs: { 'run-1': run({ version: 2 }) } });
+    update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 3 }) } });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cuộn xuống tin mới nhất' }));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
+  });
+
+  it('ở đáy thì tin mới tự cuộn theo; tự gửi tin thì luôn về đáy', () => {
+    const onSendMessage = vi.fn();
+    const { update } = view({ ...RUNNING, onSendMessage });
+    const { scrollTo, scrollAt } = fakeScroller();
+    scrollAt(600);
+    update({ ...RUNNING, onSendMessage, history: [USER_MESSAGE, FINAL_MESSAGE] });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    scrollAt(100);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'tiep' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    expect(onSendMessage).toHaveBeenCalledWith('tiep');
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('thẻ gợi ý chỉ điền vào ô nhập và focus, không gửi', () => {
+    const onSendMessage = vi.fn();
+    view({ onSendMessage });
+    fireEvent.click(screen.getByRole('button', { name: /Đặt câu hỏi/ }));
+    const input = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    expect(input).toHaveValue('Giải thích tình hình hiện tại và đề xuất các bước tiếp theo.');
+    expect(input).toHaveFocus();
+    expect(onSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('không đính kèm được thì không có nút "+"; có thì menu chỉ có mục dùng được', () => {
+    const { unmount } = view({ history: [USER_MESSAGE] });
+    expect(screen.queryByRole('button', { name: 'Mở công cụ soạn tin' })).toBeNull();
+    unmount();
+    view({ history: [USER_MESSAGE], onAttachFiles: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở công cụ soạn tin' }));
+    expect(screen.getByRole('button', { name: 'Đính kèm' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'File của hội thoại' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Công cụ' })).toBeNull();
+  });
+
+  it('phần tạm khi stream render markdown như tin thật, con trỏ nằm cuối', () => {
+    const { push } = streamingView(RUNNING);
+    push({ seq: 0, delta: 'So lieu **on dinh**' });
+    expect(within(draft()!).getByText('on dinh').tagName).toBe('STRONG');
+    expect(screen.getByTestId('answer-cursor').previousElementSibling?.tagName).toBe('P');
   });
 });
 
@@ -521,54 +669,67 @@ describe('ConversationView — agent ghim khi mở hội thoại mới (Spec 040
     return { stub, pins: () => pins };
   }
 
-  it('ghim agent đang chọn → lưu lên server, hiện chip chọn nhanh; bỏ ghim thì mất chip', async () => {
-    const server = pinServer();
-    const onChangeTargetAgent = vi.fn();
-    const { update } = pinView({ ...base, targetAgentId: 'stock-analyst', onChangeTargetAgent });
-    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
-    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+  /** Mở bộ chọn agent trong khung soạn; trả về danh sách option. */
+  const openPicker = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Agent đích' }));
+    return screen.getByRole('listbox', { name: 'Agent đích' });
+  };
+  const optionNames = (list: HTMLElement) => within(list).getAllByRole('option').map((option) => option.textContent);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ghim agent này' }));
-    const chips = await screen.findByRole('group', { name: 'Agent đã ghim' });
-    expect(within(chips).getByRole('button', { name: /Phân tích số liệu kho/ })).toHaveAttribute('aria-pressed', 'true');
+  it('bộ chọn agent nằm trong khung soạn; chọn agent gọi onChangeTargetAgent', async () => {
+    pinServer();
+    const onChangeTargetAgent = vi.fn();
+    pinView({ ...base, targetAgentId: 'sample-orchestrator', onChangeTargetAgent });
+    const trigger = screen.getByRole('button', { name: 'Agent đích' });
+    expect(trigger).toHaveTextContent('Điều phối mẫu');
+    expect(trigger.closest('form')).toBe(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }).closest('form'));
+    fireEvent.click(within(openPicker()).getByRole('option', { name: /Phân tích số liệu kho/ }));
+    expect(onChangeTargetAgent).toHaveBeenCalledWith('stock-analyst');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('ghim/bỏ ghim ngay trên từng dòng → lưu lên server, agent ghim lên đầu danh sách', async () => {
+    const server = pinServer();
+    pinView({ ...base, targetAgentId: 'sample-orchestrator' });
+    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
+    const list = openPicker();
+    expect(optionNames(list)[0]).toMatch(/^Điều phối mẫu/);
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' }));
     await waitFor(() => expect(server.pins()).toEqual(['stock-analyst']));
     const [put] = server.stub.calls.filter((call) => call.method === 'PUT');
     expect(put.body).toEqual({ agent_ids: ['stock-analyst'] });
     expect(put.headers['Idempotency-Key']).toBeTruthy();
+    expect(optionNames(list)[0]).toMatch(/^Phân tích số liệu kho/);
+    expect(within(list).getByRole('button', { name: 'Bỏ ghim Phân tích số liệu kho' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Đang chọn agent khác: bấm chip để chọn lại agent đã ghim.
-    update({ ...base, targetAgentId: 'sample-orchestrator', onChangeTargetAgent });
-    fireEvent.click(within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByRole('button', { name: /Phân tích số liệu kho/ }));
-    expect(onChangeTargetAgent).toHaveBeenCalledWith('stock-analyst');
-
-    update({ ...base, targetAgentId: 'stock-analyst', onChangeTargetAgent });
-    fireEvent.click(screen.getByRole('button', { name: 'Bỏ ghim agent này' }));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument());
+    fireEvent.click(within(list).getByRole('button', { name: 'Bỏ ghim Phân tích số liệu kho' }));
     await waitFor(() => expect(server.pins()).toEqual([]));
+    expect(optionNames(list)[0]).toMatch(/^Điều phối mẫu/);
   });
 
-  it('đọc ghim từ server khi mở màn; đủ giới hạn thì không ghim thêm được', async () => {
-    pinServer(['sample-orchestrator'], { maxPins: 1 });
-    pinView({ ...base, targetAgentId: 'stock-analyst' });
-    const chips = await screen.findByRole('group', { name: 'Agent đã ghim' });
-    expect(within(chips).getByRole('button', { name: /Điều phối mẫu/ })).toBeInTheDocument();
-    const pin = screen.getByRole('button', { name: 'Ghim agent này' });
-    expect(pin).toBeDisabled();
-    expect(pin).toHaveAttribute('title', 'Đã ghim tối đa 1 agent; bỏ ghim một agent để ghim agent khác');
+  it('đọc ghim từ server khi mở màn; đủ giới hạn thì nút ghim tắt và lý do ghi bằng chữ', async () => {
+    pinServer(['stock-analyst'], { maxPins: 1 });
+    pinView({ ...base, targetAgentId: 'sample-orchestrator' });
+    const list = openPicker();
+    await waitFor(() => expect(optionNames(list)[0]).toMatch(/^Phân tích số liệu kho/));
+    expect(within(list).getByRole('button', { name: 'Ghim Điều phối mẫu lên đầu' })).toBeDisabled();
+    expect(screen.getByText('Đã ghim tối đa 1 agent; bỏ ghim một agent để ghim agent khác')).toBeVisible();
   });
 
   it('lưu lỗi thì quay về danh sách của server và báo lỗi', async () => {
-    pinServer([], { failPut: true });
+    const server = pinServer([], { failPut: true });
     pinView({ ...base, targetAgentId: 'stock-analyst' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Ghim agent này' }));
+    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
+    fireEvent.click(within(openPicker()).getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Không lưu được danh sách ghim.');
-    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('hội thoại đã có không hiện chip ghim', async () => {
+  it('hội thoại đã có không hiện bộ chọn agent', async () => {
     const server = pinServer(['stock-analyst']);
     pinView({ agentOptions: OPTIONS });
     await waitFor(() => expect(server.stub.callsTo('/agent-pins').length).toBeGreaterThan(0));
-    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agent đích' })).not.toBeInTheDocument();
   });
 });

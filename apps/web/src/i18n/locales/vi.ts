@@ -845,7 +845,7 @@ export const vi = {
     composerPlaceholder: 'Nhập tin nhắn của bạn',
     composerTools: 'Mở công cụ soạn tin',
     attach: 'Đính kèm',
-    tools: 'Công cụ',
+    scrollToBottom: 'Cuộn xuống tin mới nhất',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
     queue: {
@@ -874,17 +874,12 @@ export const vi = {
     targetAgent: 'Agent đích',
     chooseAgent: 'Chọn agent…',
     pinned: {
-      label: 'Agent đã ghim',
-      badge: 'Đã ghim',
-      pin: 'Ghim agent này',
-      unpin: 'Bỏ ghim agent này',
       limit: 'Đã ghim tối đa {{max}} agent; bỏ ghim một agent để ghim agent khác',
       saveFailed: 'Không lưu được danh sách ghim.',
     },
     attachment: 'Nội dung đính kèm',
     messageFrom: 'Tin nhắn từ {{name}}',
     streamingFrom: 'Câu trả lời đang viết từ {{name}}',
-    conclusion: 'Kết luận',
     thinking: 'Agent đang suy nghĩ...',
     pollExhausted: 'Đã dừng theo dõi vì chưa có trạng thái cuối sau nhiều lần đọc. Có thể worker chưa chạy.',
     resumePolling: 'Tiếp tục theo dõi',
@@ -898,22 +893,18 @@ export const vi = {
     starters: {
       ask: {
         title: 'Đặt câu hỏi',
-        description: 'Nhận thông tin, giải thích và phân tích chuyên sâu',
         prompt: 'Giải thích tình hình hiện tại và đề xuất các bước tiếp theo.',
       },
       plan: {
         title: 'Lập kế hoạch',
-        description: 'Phân rã nhiệm vụ và tạo kế hoạch hành động',
         prompt: 'Lập kế hoạch hành động cho nhiệm vụ này với các bước rõ ràng.',
       },
       analyze: {
         title: 'Phân tích dữ liệu',
-        description: 'Yêu cầu phân tích, tạo báo cáo và trực quan hóa',
         prompt: 'Phân tích dữ liệu gần đây và tạo báo cáo tóm tắt các điểm quan trọng.',
       },
       tools: {
         title: 'Sử dụng công cụ',
-        description: 'Kết nối các công cụ để thực hiện tác vụ phức tạp',
         prompt: 'Sử dụng các công cụ phù hợp để xử lý yêu cầu này.',
       },
     },
