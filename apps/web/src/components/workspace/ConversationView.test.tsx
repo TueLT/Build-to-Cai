@@ -583,54 +583,67 @@ describe('ConversationView — agent ghim khi mở hội thoại mới (Spec 040
     return { stub, pins: () => pins };
   }
 
-  it('ghim agent đang chọn → lưu lên server, hiện chip chọn nhanh; bỏ ghim thì mất chip', async () => {
-    const server = pinServer();
-    const onChangeTargetAgent = vi.fn();
-    const { update } = pinView({ ...base, targetAgentId: 'stock-analyst', onChangeTargetAgent });
-    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
-    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+  /** Mở bộ chọn agent trong khung soạn; trả về danh sách option. */
+  const openPicker = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Agent đích' }));
+    return screen.getByRole('listbox', { name: 'Agent đích' });
+  };
+  const optionNames = (list: HTMLElement) => within(list).getAllByRole('option').map((option) => option.textContent);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ghim agent này' }));
-    const chips = await screen.findByRole('group', { name: 'Agent đã ghim' });
-    expect(within(chips).getByRole('button', { name: /Phân tích số liệu kho/ })).toHaveAttribute('aria-pressed', 'true');
+  it('bộ chọn agent nằm trong khung soạn; chọn agent gọi onChangeTargetAgent', async () => {
+    pinServer();
+    const onChangeTargetAgent = vi.fn();
+    pinView({ ...base, targetAgentId: 'sample-orchestrator', onChangeTargetAgent });
+    const trigger = screen.getByRole('button', { name: 'Agent đích' });
+    expect(trigger).toHaveTextContent('Điều phối mẫu');
+    expect(trigger.closest('form')).toBe(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }).closest('form'));
+    fireEvent.click(within(openPicker()).getByRole('option', { name: /Phân tích số liệu kho/ }));
+    expect(onChangeTargetAgent).toHaveBeenCalledWith('stock-analyst');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('ghim/bỏ ghim ngay trên từng dòng → lưu lên server, agent ghim lên đầu danh sách', async () => {
+    const server = pinServer();
+    pinView({ ...base, targetAgentId: 'sample-orchestrator' });
+    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
+    const list = openPicker();
+    expect(optionNames(list)[0]).toMatch(/^Điều phối mẫu/);
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' }));
     await waitFor(() => expect(server.pins()).toEqual(['stock-analyst']));
     const [put] = server.stub.calls.filter((call) => call.method === 'PUT');
     expect(put.body).toEqual({ agent_ids: ['stock-analyst'] });
     expect(put.headers['Idempotency-Key']).toBeTruthy();
+    expect(optionNames(list)[0]).toMatch(/^Phân tích số liệu kho/);
+    expect(within(list).getByRole('button', { name: 'Bỏ ghim Phân tích số liệu kho' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Đang chọn agent khác: bấm chip để chọn lại agent đã ghim.
-    update({ ...base, targetAgentId: 'sample-orchestrator', onChangeTargetAgent });
-    fireEvent.click(within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByRole('button', { name: /Phân tích số liệu kho/ }));
-    expect(onChangeTargetAgent).toHaveBeenCalledWith('stock-analyst');
-
-    update({ ...base, targetAgentId: 'stock-analyst', onChangeTargetAgent });
-    fireEvent.click(screen.getByRole('button', { name: 'Bỏ ghim agent này' }));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument());
+    fireEvent.click(within(list).getByRole('button', { name: 'Bỏ ghim Phân tích số liệu kho' }));
     await waitFor(() => expect(server.pins()).toEqual([]));
+    expect(optionNames(list)[0]).toMatch(/^Điều phối mẫu/);
   });
 
-  it('đọc ghim từ server khi mở màn; đủ giới hạn thì không ghim thêm được', async () => {
-    pinServer(['sample-orchestrator'], { maxPins: 1 });
-    pinView({ ...base, targetAgentId: 'stock-analyst' });
-    const chips = await screen.findByRole('group', { name: 'Agent đã ghim' });
-    expect(within(chips).getByRole('button', { name: /Điều phối mẫu/ })).toBeInTheDocument();
-    const pin = screen.getByRole('button', { name: 'Ghim agent này' });
-    expect(pin).toBeDisabled();
-    expect(pin).toHaveAttribute('title', 'Đã ghim tối đa 1 agent; bỏ ghim một agent để ghim agent khác');
+  it('đọc ghim từ server khi mở màn; đủ giới hạn thì nút ghim tắt và lý do ghi bằng chữ', async () => {
+    pinServer(['stock-analyst'], { maxPins: 1 });
+    pinView({ ...base, targetAgentId: 'sample-orchestrator' });
+    const list = openPicker();
+    await waitFor(() => expect(optionNames(list)[0]).toMatch(/^Phân tích số liệu kho/));
+    expect(within(list).getByRole('button', { name: 'Ghim Điều phối mẫu lên đầu' })).toBeDisabled();
+    expect(screen.getByText('Đã ghim tối đa 1 agent; bỏ ghim một agent để ghim agent khác')).toBeVisible();
   });
 
   it('lưu lỗi thì quay về danh sách của server và báo lỗi', async () => {
-    pinServer([], { failPut: true });
+    const server = pinServer([], { failPut: true });
     pinView({ ...base, targetAgentId: 'stock-analyst' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Ghim agent này' }));
+    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
+    fireEvent.click(within(openPicker()).getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Không lưu được danh sách ghim.');
-    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('hội thoại đã có không hiện chip ghim', async () => {
+  it('hội thoại đã có không hiện bộ chọn agent', async () => {
     const server = pinServer(['stock-analyst']);
     pinView({ agentOptions: OPTIONS });
     await waitFor(() => expect(server.stub.callsTo('/agent-pins').length).toBeGreaterThan(0));
-    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agent đích' })).not.toBeInTheDocument();
   });
 });
