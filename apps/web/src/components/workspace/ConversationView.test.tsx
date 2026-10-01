@@ -57,7 +57,8 @@ function view(initial: Partial<Props>) {
 /** Chữ đang hiện trong bong bóng tin nhắn của agent. */
 function agentText(): string {
   const article = screen.getAllByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' })[0];
-  return article?.querySelector('.whitespace-pre-wrap')?.textContent ?? '';
+  // Bong bóng tin nhận (RECEIVED_FILL: rounded-bl-md); nội dung bên trong render markdown nên không còn whitespace-pre-wrap.
+  return article?.querySelector('.rounded-bl-md')?.textContent ?? '';
 }
 
 afterEach(() => vi.useRealTimers());

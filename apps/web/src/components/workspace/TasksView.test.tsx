@@ -22,7 +22,9 @@ function renderTasks(onSelectTask = vi.fn()) {
   return onSelectTask;
 }
 
-const rowIds = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent);
+// Bảng không còn cột mã task; mã đầy đủ nằm ở title của nút mục tiêu (cột đầu).
+const rowIds = () => screen.getAllByRole('row').slice(1)
+  .map((row) => within(within(row).getAllByRole('cell')[0]).getByRole('button').getAttribute('title'));
 
 describe('TasksView', () => {
   it('lọc giao cho tôi / tôi yêu cầu / tất cả được xem', () => {
@@ -103,6 +105,13 @@ describe('HumanTaskActions', () => {
     render(<HumanTaskActions task={task({ task_id: 't2' })} devUser={MANAGER} onChanged={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Gửi kết quả' })).not.toBeInTheDocument();
 
+    // Hủy là thao tác không hoàn tác: form chỉ mở sau khi bấm "Hủy việc" ở thanh đáy, "Không hủy" thì đóng lại.
+    // Nút mở và nút xác nhận cùng nhãn nhưng không cùng hiện (mở form thì nút mở được thay bằng form).
+    expect(screen.queryByLabelText('Lý do hủy (tùy chọn)')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy việc' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Không hủy' }));
+    expect(screen.queryByLabelText('Lý do hủy (tùy chọn)')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy việc' }));
     fireEvent.change(screen.getByLabelText('Lý do hủy (tùy chọn)'), { target: { value: 'Không còn cần' } });
     fireEvent.click(screen.getByRole('button', { name: 'Hủy việc' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 409');

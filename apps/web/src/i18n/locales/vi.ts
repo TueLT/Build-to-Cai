@@ -152,7 +152,6 @@ export const vi = {
     search: 'Tìm theo mã task hoặc mục tiêu…',
     searchLabel: 'Tìm task',
     columns: {
-      id: 'Mã task',
       objective: 'Mục tiêu',
       requester: 'Người giao',
       assignee: 'Người nhận',
@@ -184,6 +183,8 @@ export const vi = {
       cancelReason: 'Lý do hủy (tùy chọn)',
       cancel: 'Hủy việc',
       cancelling: 'Đang hủy…',
+      cancelStart: 'Hủy việc',
+      keep: 'Không hủy',
       cancelled: 'Đã hủy việc. Run giao việc nhận kết quả "không làm được".',
       received: 'Kết quả đã ghi',
       reason: {

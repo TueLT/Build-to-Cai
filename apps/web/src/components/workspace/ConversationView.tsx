@@ -31,6 +31,7 @@ import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
+import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import {
@@ -234,7 +235,8 @@ const starterCards = [
 const BUBBLE_SHAPE = 'rounded-[18px]';
 const RECEIVED_FILL = 'rounded-bl-md bg-[var(--secondary)] text-[var(--foreground)]';
 const BUBBLE_TEXT = 'whitespace-pre-wrap break-words px-4 py-2.5 text-sm leading-6';
-const RECEIVED_BUBBLE = `${BUBBLE_SHAPE} ${RECEIVED_FILL} ${BUBBLE_TEXT}`;
+// Tin nhận được (agent viết) render markdown: không dùng whitespace-pre-wrap của BUBBLE_TEXT, <Markdown> tự giữ xuống dòng.
+const RECEIVED_BUBBLE = `${BUBBLE_SHAPE} ${RECEIVED_FILL} break-words px-4 py-2.5 text-sm leading-6`;
 const SENT_BUBBLE = `${BUBBLE_SHAPE} rounded-br-md bg-[var(--sidebar-accent)] text-[var(--foreground)] ${BUBBLE_TEXT}`;
 
 /** Bảng tiến độ đặt cạnh khung chat từ độ rộng này; hẹp hơn thì thành lớp phủ trong vùng tin nhắn. */
@@ -568,7 +570,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                           {t('conversation.conclusion')}
                         </div>
                       )}
-                      <div className={RECEIVED_BUBBLE}>{messageText}</div>
+                      <div className={RECEIVED_BUBBLE}><Markdown>{messageText}</Markdown></div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
                       <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
                     </div>

@@ -62,7 +62,8 @@ export const RefAvatar: React.FC<{
 export const RefName: React.FC<{ refId: string; className?: string }> = ({ refId, className = '' }) => {
   const { label } = useRefDisplay()(refId);
   return (
-    <span className={`inline-flex min-w-0 items-center gap-1.5 ${className}`} title={refId}>
+    // max-w-full: không có giới hạn này thì `truncate` của tên không cắt được, tên tràn sang ô/cột bên cạnh.
+    <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 ${className}`} title={refId}>
       <RefAvatar refId={refId} size="tiny" />
       <span className="truncate">{label}</span>
     </span>

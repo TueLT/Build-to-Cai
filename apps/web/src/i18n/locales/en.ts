@@ -151,7 +151,6 @@ export const en: Translations = {
     search: 'Search by task id or objective…',
     searchLabel: 'Search tasks',
     columns: {
-      id: 'Task',
       objective: 'Objective',
       requester: 'Requester',
       assignee: 'Assignee',
@@ -183,6 +182,8 @@ export const en: Translations = {
       cancelReason: 'Reason (optional)',
       cancel: 'Cancel task',
       cancelling: 'Cancelling…',
+      cancelStart: 'Cancel task',
+      keep: 'Keep task',
       cancelled: 'Task cancelled. The assigning run receives "cannot do".',
       received: 'Recorded result',
       reason: {
