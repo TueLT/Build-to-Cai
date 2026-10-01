@@ -237,14 +237,12 @@ const starterCards = [
   { key: 'tools', icon: Zap },
 ] as const;
 
-/* Bong bóng chat: bo tròn rộng, góc phía người nói bo hẹp làm "đuôi". Nhận: nền trung tính nhạt, bên trái;
-   gửi: nền trung tính đậm hơn, bên phải. */
-const BUBBLE_SHAPE = 'rounded-[18px]';
-const RECEIVED_FILL = 'rounded-bl-md bg-[var(--secondary)] text-[var(--foreground)]';
-const BUBBLE_TEXT = 'whitespace-pre-wrap break-words px-4 py-2.5 text-sm leading-6';
-// Tin nhận được (agent viết) render markdown: không dùng whitespace-pre-wrap của BUBBLE_TEXT, <Markdown> tự giữ xuống dòng.
-const RECEIVED_BUBBLE = `${BUBBLE_SHAPE} ${RECEIVED_FILL} break-words px-4 py-2.5 text-sm leading-6`;
-const SENT_BUBBLE = `${BUBBLE_SHAPE} rounded-br-md bg-[var(--sidebar-accent)] text-[var(--foreground)] ${BUBBLE_TEXT}`;
+/* Tin người dùng: bong bóng bo tròn đều bên phải. Tin agent (render markdown, cả bản nháp đang stream): văn bản trải
+   hết chiều rộng cột, không nền/không bo, để bảng và code block không bị bóp hẹp. */
+const SENT_BUBBLE = 'rounded-[18px] bg-[var(--sidebar-accent)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words';
+const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-7 text-[var(--foreground)]';
+/** Nhãn phụ phía trên tin nhắn (ai hỏi, trả lời ai): chữ thường, nhỏ, màu mờ. */
+const MESSAGE_LABEL = 'flex items-center gap-1 px-1 text-xs text-[var(--muted-foreground)]';
 
 /** Cách đáy vùng tin nhắn dưới ngưỡng này (px) thì coi như đang ở đáy: tin mới tới sẽ tự cuộn theo. */
 const STICK_TO_BOTTOM_PX = 80;
@@ -645,11 +643,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const isOwnMessage = message.author_ref === currentPersona.id;
               const messageText = message.text ?? t('conversation.attachment');
               const tiedRun = message.run_id ? runs[message.run_id] : undefined;
-              const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
-              const queued = isOwnMessage && message.request_id
-                ? requests.find((item) => item.request_id === message.request_id && item.status === 'queued')
+              const ownRequest = isOwnMessage && message.request_id
+                ? requests.find((item) => item.request_id === message.request_id)
                 : undefined;
+              const queued = ownRequest?.status === 'queued' ? ownRequest : undefined;
               // Spec 037: câu hỏi/phiếu duyệt của agent con ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai.
               const thread = message.thread_id ? threadById.get(message.thread_id) : undefined;
               const askedLabel = !isOwnMessage && message.thread_id && (message.kind === 'question' || message.kind === 'approval')
@@ -672,26 +670,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 >
                   {isOwnMessage ? (
                     <div className="flex max-w-[75%] flex-col items-end gap-1">
-                      {replyLabel && (
-                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{replyLabel}</div>
-                      )}
+                      {replyLabel && <div className={MESSAGE_LABEL}>{replyLabel}</div>}
                       <div className={SENT_BUBBLE}>{messageText}</div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
                   ) : (
-                    <div className="flex min-w-0 max-w-[75%] flex-col items-start gap-1">
-                      {isConclusion && (
-                        <div className="px-1 text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
-                          {t('conversation.conclusion')}
-                        </div>
-                      )}
+                    <div className="flex w-full min-w-0 flex-col items-start gap-1">
                       {askedLabel && (
-                        <div className="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--amber)]"
-                          data-testid="asked-by">
+                        <div className={MESSAGE_LABEL} data-testid="asked-by">
                           <span>{askedLabel}</span>{threadLink}
                         </div>
                       )}
-                      <div className={RECEIVED_BUBBLE}><Markdown>{messageText}</Markdown></div>
+                      <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
                       <MessageSources sources={message.source_refs} devUser={currentPersona.id} />
                     </div>
@@ -701,6 +691,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   <QueueStatusLine queue={queued.queue} onOpenApproval={onOpenApproval} />
                 )}
                 {activityRun && renderActivity(activityRun)}
+                {/* Lỗi/backoff của request đặt ngay dưới tin giao việc (và khối hoạt động) của chính request đó. */}
+                {ownRequest && <RequestNotices requests={[ownRequest]} />}
                 {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
                   && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderTimeline(tiedRun)}
                 </React.Fragment>
@@ -737,8 +729,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   aria-busy="true"
                 >
                   {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
-                  <div className={`${RECEIVED_BUBBLE} max-w-[75%]`} data-testid="answer-draft">
-                    <Markdown trailing={
+                  <div className="w-full min-w-0" data-testid="answer-draft">
+                    <Markdown className={AGENT_TEXT} trailing={
                       <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
                     }>{draft.text}</Markdown>
                   </div>
@@ -748,7 +740,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
             {agentTyping && (
               <div role="status" aria-label={t('conversation.thinking')} className="flex justify-start" data-testid="typing-indicator">
-                <div className={`${BUBBLE_SHAPE} ${RECEIVED_FILL} flex items-center gap-1 px-4 py-3.5`}>
+                <div className="flex items-center gap-1 py-2">
+
                   {[0, 1, 2].map((dot) => (
                     <span key={dot} aria-hidden="true" className="typing-dot h-1.5 w-1.5 rounded-full bg-[var(--muted-foreground)]" />
                   ))}
@@ -756,7 +749,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </div>
             )}
 
-            <RequestNotices requests={requests} />
+            <RequestNotices requests={requests.filter((request) => !userRequestIds.has(request.request_id))} />
             {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
             {pollExhausted && (
               <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[11px] text-[var(--amber)]">

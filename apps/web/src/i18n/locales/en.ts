@@ -864,7 +864,6 @@ export const en: Translations = {
     attachment: 'Attached content',
     messageFrom: 'Message from {{name}}',
     streamingFrom: 'Answer being written by {{name}}',
-    conclusion: 'Conclusion',
     thinking: 'Agent is thinking...',
     pollExhausted: 'Stopped watching: no final status after many reads. The worker may not be running.',
     resumePolling: 'Keep watching',
