@@ -289,7 +289,8 @@ trên `vi.ts` hiện tại, không làm lộ mismatch có sẵn nào.
    `listTasks`, `listNotifications`, `listConversations`) là hành vi bình thường và không thuộc
    tiêu chí này.
 9. Bấm nút hiện mật khẩu: `type` của input đổi giữa `password` và `text`.
-10. Reload trang sau khi đăng nhập: vào thẳng workspace, không hỏi lại.
+10. Reload trang sau khi đăng nhập: vào thẳng workspace, không hỏi lại. Tab mới hoặc mở lại trình duyệt thì
+    phải đăng nhập lại (xem "Cập nhật 30/09/2026").
 11. Bấm Đăng xuất trong Sidebar: về màn đăng nhập; `cai-session-user` bị xóa khỏi `localStorage`.
 12. `localStorage.cai-session-user` chứa giá trị rác (ví dụ `"khong-ton-tai"`): ứng dụng hiển thị
     màn đăng nhập thay vì lỗi runtime.
@@ -357,6 +358,18 @@ Không ghi kết quả của bất kỳ lệnh nào vào PR nếu chưa thực s
   lệch DOM khi remount theo `key`). Đưa vào đây vì gate đăng nhập làm lỗi xuất hiện thêm ở luồng
   đăng xuất; nêu rõ trong PR để reviewer không phải đoán.
 - Nút "Đăng nhập với Google" không thực hiện OAuth. Phải giữ nhãn mô phỏng cho đến khi có T05.
+
+## Cập nhật 30/09/2026 — phiên theo tab, trang chủ `/workspace`
+
+Theo yêu cầu người dùng, mở web phải vào màn đăng nhập thay vì dùng lại phiên cũ:
+
+- Phiên lưu trong `sessionStorage` thay cho `localStorage` (cùng key `cai-session-user`). F5 giữ phiên (acceptance 10);
+  tab mới hoặc mở lại trình duyệt thì về `/login`. Các chỗ ghi `localStorage` ở trên đọc là `sessionStorage`.
+- Workspace chuyển từ `/` sang `/workspace`. `/` chỉ là điểm vào: chưa đăng nhập → `/login`, đã đăng nhập →
+  `/workspace`. Đăng nhập không có `next` hợp lệ thì vào `/workspace`; mở `/` hoặc `/workspace` khi chưa đăng nhập
+  thì về `/login` không kèm `next`. Các trang khác giữ đường dẫn cũ.
+
+Chưa có Project Lead xác nhận.
 
 ## Kết quả review
 

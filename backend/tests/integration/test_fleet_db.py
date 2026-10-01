@@ -1,4 +1,4 @@
-"""DB mock đội xe + connector fleet-db trên PostgreSQL thật (Spec 028 acceptance 1–3, Spec 033 bộ sinh v3), dữ liệu =
+"""DB mock đội xe + connector fleet-db trên PostgreSQL thật (Spec 028 acceptance 1–3, Spec 035 bộ sinh v3), dữ liệu =
 slice nhỏ của bộ sinh (+ dự báo và tình huống MVP).
 
 1. Dựng lại: smoke test 002 đạt; cùng seed + cùng khoảng ngày → cùng digest (lần hai sinh lại, không dùng cache); schema

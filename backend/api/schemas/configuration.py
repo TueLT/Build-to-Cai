@@ -301,3 +301,55 @@ class RoutineTriggerReceipt(ContractModel):
     run_id: OpaqueId | None = None
     correlation_id: OpaqueId
     conversation_id: OpaqueId | None = None
+
+
+ReasoningSummaryMode = Literal["off", "auto", "detailed"]
+
+
+class ModelSettingsRevisionView(ContractModel):
+    """Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent)."""
+
+    max_output_tokens: int | None = None
+    model_ref: OpaqueId | None = None
+    max_model_steps: int | None = None
+    tree_max_model_steps: int | None = None
+    reasoning_summary: ReasoningSummaryMode | None = None
+    version: Version
+    updated_by: OpaqueId | None = None
+    updated_at: UtcDatetime | None = None
+
+
+class ModelSettingsRevisionPage(ContractModel):
+    items: list[ModelSettingsRevisionView]
+    next_cursor: Cursor | None = None
+
+
+class ModelSettingsView(ModelSettingsRevisionView):
+    """Thiết lập hiện hành của org (Spec 033); cần `agent.configure` trên mọi agent của org.
+
+    `effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`
+    là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).
+    """
+
+    effective_max_output_tokens: int = Field(gt=0)
+    max_output_tokens_ceiling: int = Field(gt=0)
+    effective_max_model_steps: int = Field(gt=0)
+    max_model_steps_ceiling: int = Field(gt=0)
+    effective_tree_max_model_steps: int = Field(gt=0)
+    tree_max_model_steps_ceiling: int = Field(gt=0)
+    effective_reasoning_summary: ReasoningSummaryMode
+    default_reasoning_summary: ReasoningSummaryMode
+    reasoning_summary_available: bool
+    model_catalog: list[OpaqueId]
+    model_labels: dict[str, str] = Field(default_factory=dict)
+
+
+class UpdateModelSettingsCommand(CommandModel):
+    """PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422)."""
+
+    expected_version: Version
+    max_output_tokens: int | None = Field(default=None, gt=0)
+    model_ref: OpaqueId | None = None
+    max_model_steps: int | None = Field(default=None, gt=0)
+    tree_max_model_steps: int | None = Field(default=None, gt=0)
+    reasoning_summary: ReasoningSummaryMode | None = None

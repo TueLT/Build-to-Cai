@@ -920,10 +920,10 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 - Sandbox giữ bản chép file (`run_files`) theo cây run; xóa file hội thoại không xóa bản chép đó (không còn vào container vì kiểm quyền nguồn mỗi lượt).
 - Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).
 
-## 27. DB mock đội xe và connector fleet-db (Spec 028, Spec 033)
+## 27. DB mock đội xe và connector fleet-db (Spec 028, Spec 035)
 
 [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md); bộ sinh v3 của team AI:
-[Spec 033](../specs/033-fleet-db-generator-v3.md). Template `green_sm_fleet` kéo dữ liệu **động** mock từ PostgreSQL qua
+[Spec 035](../specs/035-fleet-db-generator-v3.md). Template `green_sm_fleet` kéo dữ liệu **động** mock từ PostgreSQL qua
 MCP server trong repo và tính trong sandbox (§24); 13 danh mục ổn định là Google Sheet trên Drive (connector Google).
 MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số, đồng bộ Drive) đã bỏ. Core chỉ thêm `meta` cho kết quả
 `result: file` (§24); còn lại nằm ngoài core (`tools/`, Template).
@@ -943,7 +943,7 @@ MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số, đồng bộ Drive) 
   nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database, user đăng nhập, file
   credentials. `--slice-from/--slice-to`: chỉ nạp khoảng ngày lịch sử (test); bộ sinh vẫn chạy mọi ngày để giữ chuỗi ngẫu
   nhiên (tập con đúng của bộ đủ), SQLite của slice cache ở `.local/fleet_db/cache/`.
-- Số đo bộ đủ: Spec 033 §Kiểm chứng.
+- Số đo bộ đủ: Spec 035 §Kiểm chứng.
 
 ### Đồng hồ mô phỏng (`010_platform_clock.sql`, `clock.py`)
 
@@ -959,7 +959,7 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
 - Streamable HTTP stateless, loopback, cổng 8768 (`npm run mcp:fleet-db`), bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`; mục
   `fleet-db` trong danh mục local (tier R, `timeout_seconds: 60`). `dev:all` chạy server khi có token (`--no-fleet-db` để bỏ).
 - Miền → role: `tinh_trang_xe` → `fleet_tool_a02`, `ha_tang_sac` → `a03`, `nhu_cau_khu_vuc` → `a04`, `kpi` → `a05` (chỉ
-  `api_noti_bot.kpi_snapshot`); danh sách view: Spec 033 §4. Miền `shared` (geo, calendar) đã bỏ ở Spec 033. URL theo
+  `api_noti_bot.kpi_snapshot`); danh sách view: Spec 035 §4. Miền `shared` (geo, calendar) đã bỏ ở Spec 035. URL theo
   miền: `CAI_FLEET_DB_URL_A02..A05` hoặc file credentials. Mỗi lượt gọi một transaction REPEATABLE READ READ ONLY, `statement_timeout` 25 giây.
 - `describe_<miền>(view)` (context): view, chú thích, quy tắc nhả dữ liệu, cột thời gian, bắt buộc khung, số dòng thấy được
   tới `sim_now`, cột (kiểu + chú thích khi xem một view), `sim_now`, `data_end`, `quality_flag`.

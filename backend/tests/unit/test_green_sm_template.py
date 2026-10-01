@@ -37,7 +37,7 @@ def drive(agent_id: str) -> set[str]:
 
 FLEET_TOOLS = {
     A01: {"code_sandbox"},
-    # Spec 033: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
+    # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
     A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox"},
     A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox"},
     A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox"},

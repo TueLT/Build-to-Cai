@@ -22,7 +22,7 @@
 
 - Nội dung Docs/Sheets, đổi tên file, chuyển Sheet từ gốc `GSM/` vào thư mục phòng ban (người phụ trách Drive làm).
 - Bind tool tạo file (`drive_create_file`) để agent tạo phương án/báo cáo mới — xem Câu hỏi mở.
-- Phần fleet-db (Spec 033) và dữ liệu `fleet_mock`.
+- Phần fleet-db (Spec 035) và dữ liệu `fleet_mock`.
 - Gọi hay sửa Drive thật từ code/test.
 
 ## Bố cục Drive (do Project Lead dựng)

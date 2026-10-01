@@ -1,4 +1,4 @@
-<!-- Từ điển dữ liệu miền tình trạng xe (A02) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 033), soạn từ
+<!-- Từ điển dữ liệu miền tình trạng xe (A02) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 035), soạn từ
 tools/fleet_db/schema/001_schema.sql và quy tắc nhả dữ liệu ở 011_platform_access.sql. Dữ liệu tổng hợp. Bản nháp để team
 AI tinh chỉnh; tool describe_tinh_trang_xe trả cùng thông tin từ DB lúc chạy. -->
 

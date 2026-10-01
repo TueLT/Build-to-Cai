@@ -1,4 +1,4 @@
-"""MCP server fleet-db (Spec 028 §3, Spec 033) và bộ nạp DB mock đội xe (§1) — phần không cần PostgreSQL.
+"""MCP server fleet-db (Spec 028 §3, Spec 035) và bộ nạp DB mock đội xe (§1) — phần không cần PostgreSQL.
 
 Server chạy trong thread không có kết nối DB (như khi chưa `fleet:db:setup`): kiểm danh sách tool qua client MCP của cAI
 (bearer, chỉ đọc, inputSchema phẳng), lỗi có cấu trúc, kiểm tham số trước khi chạm DB (view ngoài miền, bắt buộc khung
@@ -78,7 +78,7 @@ def test_errors_are_structured_and_arguments_checked_before_db(server):
     assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo", "filters": "diem_id=D01"}) == "invalid_filters"
     assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo", "filters": '{"diem_id": {"$ne": 1}}'}) == \
         "invalid_filters"
-    # Danh mục ổn định (geo, calendar…) là Google Sheet trên Drive, không còn là view của fleet-db (Spec 033).
+    # Danh mục ổn định (geo, calendar…) là Google Sheet trên Drive, không còn là view của fleet-db (Spec 035).
     assert code("export_tinh_trang_xe", {"view": "vehicle_master"}) == "unknown_view"
 
 
@@ -117,7 +117,7 @@ def test_time_window_semantics():
 
 
 def test_view_catalog_covers_every_api_view_once_and_matches_generator_views():
-    """Danh mục view của server = view api_* của 011 = view `api_<miền>__<bảng>` của fleet_schema.sql v3 (Spec 033)."""
+    """Danh mục view của server = view api_* của 011 = view `api_<miền>__<bảng>` của fleet_schema.sql v3 (Spec 035)."""
     sql = (FLEET_DB_DIR / "schema" / "011_platform_access.sql").read_text(encoding="utf-8")
     platform_views = set(re.findall(r"CREATE VIEW (api_\w+\.\w+)", sql))
     lite = (FLEET_DB_DIR / "fleet_schema.sql").read_text(encoding="utf-8-sig")

@@ -1,4 +1,4 @@
-<!-- Từ điển dữ liệu miền kpi (A05) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 033), soạn từ
+<!-- Từ điển dữ liệu miền kpi (A05) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 035), soạn từ
 tools/fleet_db/schema/001_schema.sql. Dữ liệu tổng hợp. Bản nháp để team AI tinh chỉnh. -->
 
 # Từ điển dữ liệu — bảng KPI chung (tool export_kpi)

@@ -1,5 +1,5 @@
 # Tool của Template: hai nguồn (Spec 032).
-# 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028; bộ sinh v3, Spec 033) —
+# 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028; bộ sinh v3, Spec 035) —
 #    mô phỏng nền tảng ngoài stream dữ liệu GSM, chỉ dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch);
 #    tính số trong sandbox chạy code (Spec 024). Danh mục ổn định (điểm, lịch ngày, xe, trạm, cổng, quy tắc…) là Google
 #    Sheet trên Drive (nguồn 2), không qua fleet-db. Mục `fleet-db` của danh mục connector (local:

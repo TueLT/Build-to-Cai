@@ -36,6 +36,7 @@ from task_services.platform import ApprovalRequired, Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
+from task_services.model_settings import ModelSettingsServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
@@ -66,6 +67,7 @@ from api.schemas.configuration import (
     RoutineView,
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
+    ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
 )
 from api.schemas.views import (
     AcceptedRequest,
@@ -689,6 +691,31 @@ def open_stream(
     hành của viewer ở cả replay lẫn live (Spec 004 §5).
     """
     return stream.open_stream(request, services, caller, last_event_id)
+
+
+# --- Thiết lập model của org (Spec 033) ---
+
+
+@router.get("/settings/model", response_model=ModelSettingsView, responses=_READ_ERRORS, tags=["settings"])
+def get_model_settings(caller: Caller, services: Services) -> ModelSettingsView:
+    """Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục "Cài đặt"."""
+    return ModelSettingsView.model_validate(ModelSettingsServices(services).get(caller))
+
+
+@router.get("/settings/model/revisions", response_model=ModelSettingsRevisionPage, responses=_READ_ERRORS,
+            tags=["settings"])
+def list_model_settings_revisions(caller: Caller, services: Services, cursor: PageCursor = None,
+                                  limit: PageLimit = None) -> ModelSettingsRevisionPage:
+    """Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. "Dùng lại" = PUT với giá trị cũ."""
+    page = ModelSettingsServices(services).history(caller, cursor=cursor, limit=limit)
+    return ModelSettingsRevisionPage(items=page.items, next_cursor=page.next_cursor)
+
+
+@router.put("/settings/model", response_model=ModelSettingsView, responses=_MUTATION_ERRORS, tags=["settings"])
+def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                          services: Services) -> ModelSettingsView:
+    """Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên."""
+    return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
 
 
 # --- Agent configuration (Spec 007) ---

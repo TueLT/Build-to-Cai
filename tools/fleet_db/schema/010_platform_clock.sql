@@ -1,5 +1,5 @@
 -- =====================================================================================================================
--- Green SM Fleet mock DB — đồng hồ mô phỏng của platform (Spec 028 §2, Spec 033). Chạy SAU 001_schema.sql.
+-- Green SM Fleet mock DB — đồng hồ mô phỏng của platform (Spec 028 §2, Spec 035). Chạy SAU 001_schema.sql.
 --
 -- sim.clock_control (một dòng) điều khiển đồng hồ mô phỏng:
 --   mode = real        → giờ thật (now())

@@ -44,6 +44,10 @@ READ_ROUTES = [
     ("post", "/api/v1/connectors/{connector_id}/account-link"),
     ("post", "/api/v1/connectors/{connector_id}/enable"),
     ("post", "/api/v1/connectors/{connector_id}/disable"),
+    # Thiết lập model của org (Spec 033).
+    ("get", "/api/v1/settings/model"),
+    ("get", "/api/v1/settings/model/revisions"),
+    ("put", "/api/v1/settings/model"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),

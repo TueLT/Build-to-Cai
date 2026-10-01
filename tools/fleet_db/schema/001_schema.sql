@@ -1,5 +1,5 @@
 -- =====================================================================================================================
--- Green SM Fleet mock DB — bảng dữ liệu động trên PostgreSQL (Spec 033). Bản port của `fleet_schema.sql` v3 (SQLite,
+-- Green SM Fleet mock DB — bảng dữ liệu động trên PostgreSQL (Spec 035). Bản port của `fleet_schema.sql` v3 (SQLite,
 -- của team AI) do platform viết: cùng tên bảng/cột (SQLite `schema__bang` → PostgreSQL `schema.bang`), kiểu PostgreSQL,
 -- ràng buộc của v3, chú thích cột (data dictionary cho `describe_<miền>`).
 --
@@ -30,9 +30,9 @@ CREATE SCHEMA derived;    -- dữ liệu phái sinh tính sẵn (KPI, summary, b
 CREATE SCHEMA planning;   -- dữ liệu kế hoạch (năng lực sạc các ngày tới)
 CREATE SCHEMA sim;        -- đồng hồ mô phỏng và thông tin bộ dữ liệu (010, 011)
 
-COMMENT ON SCHEMA raw IS 'Dữ liệu nguồn động của bộ sinh v3 (Spec 033), chứa cả dữ liệu tương lai. Không cấp quyền cho tool.';
-COMMENT ON SCHEMA derived IS 'Dữ liệu phái sinh tính sẵn của bộ sinh v3 (Spec 033).';
-COMMENT ON SCHEMA planning IS 'Dữ liệu kế hoạch của bộ sinh v3 (Spec 033).';
+COMMENT ON SCHEMA raw IS 'Dữ liệu nguồn động của bộ sinh v3 (Spec 035), chứa cả dữ liệu tương lai. Không cấp quyền cho tool.';
+COMMENT ON SCHEMA derived IS 'Dữ liệu phái sinh tính sẵn của bộ sinh v3 (Spec 035).';
+COMMENT ON SCHEMA planning IS 'Dữ liệu kế hoạch của bộ sinh v3 (Spec 035).';
 COMMENT ON SCHEMA sim IS 'Đồng hồ mô phỏng và thông tin bộ dữ liệu đã nạp (Spec 028/033).';
 
 -- ---------------------------------------------------------------------------------------------------------------------

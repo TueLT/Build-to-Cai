@@ -34,6 +34,17 @@ describe('TasksView', () => {
     expect(rowIds()).toEqual(['task-assigned-to-me', 'task-i-requested', 'task-agent']);
   });
 
+  it('initialScope="all" (từ "Xem tất cả công việc"): mở sẵn tab Tất cả được xem', () => {
+    render(
+      <WithDirectory>
+        <TasksView tasks={TASKS} devUser={MANAGER} loading={false} error={null} onReload={vi.fn()}
+          onSelectTask={vi.fn()} onOpenNewTask={vi.fn()} initialScope="all" />
+      </WithDirectory>
+    );
+    expect(screen.getByRole('radio', { name: 'Tất cả được xem' })).toBeChecked();
+    expect(rowIds()).toEqual(['task-assigned-to-me', 'task-i-requested', 'task-agent']);
+  });
+
   it('cột người nhận hiển thị người hay agent và tên từ danh bạ', () => {
     renderTasks();
     fireEvent.click(screen.getByRole('radio', { name: 'Tất cả được xem' }));

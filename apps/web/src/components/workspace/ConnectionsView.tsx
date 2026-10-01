@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Check, Plus, Search } from 'lucide';
 import {
   ApiError,
   disableConnector,
@@ -14,11 +15,16 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Modal } from '../common/Modal';
+import { MorphIcon } from '../common/MorphIcon';
+import { inputClass } from './AgentFormParts';
+import { ConnectorTile } from './TemplateCatalog';
 import { CorporaSection } from './CorporaSection';
 
 /**
- * Trang "Kết nối" (Spec 016 §5, Spec 018 §5): danh mục connector MCP do deployment cấu hình, trạng thái cho org,
- * nút Kết nối (xem trước tool rồi xác nhận) / Ngắt kết nối. Chỉ hiện khi `GET /connectors` trả 200
+ * Mục "Kết nối" trong Cài đặt (`/settings/connectors`; Spec 016 §5, Spec 018 §5): danh mục connector MCP do deployment
+ * cấu hình, dạng lưới thẻ với hai tab "Của org" / "Khám phá" và ô tìm kiếm. Thẻ có ＋ để Kết nối (xem trước tool rồi
+ * xác nhận); bấm thẻ mở chi tiết (trạng thái, giới hạn, tài khoản, tool, Ngắt kết nối). Không có nút thêm connector
+ * theo URL: allowlist là danh mục của deployment (`CAI_MCP_DIRECTORY_FILE`). Chỉ hiện khi `GET /connectors` trả 200
  * (`connector.manage`); mọi quyền vẫn kiểm ở server.
  *
  * Connector có `account` (danh mục khai `org_oauth`, ví dụ Google): Kết nối = cảnh báo tài khoản dùng chung → trình
@@ -35,6 +41,14 @@ interface ConnectionsViewProps {
 
 type Notice = { tone: 'ok' | 'warn'; text: string };
 interface OAuthReturn { connector: string; result: string; reason: string | null }
+
+type Tab = 'yours' | 'discover';
+const TABS: Tab[] = ['yours', 'discover'];
+/** "Của org": connector đã bật tool, hoặc đã có tài khoản của org (kể cả cần kết nối lại) mà chưa bật. */
+const isYours = (item: ConnectorView) => item.enabled
+  || item.account?.status === 'connected' || item.account?.status === 'reauth_required';
+/** Nút tên connector phủ cả thẻ (after:inset-0) để bấm vào đâu trên thẻ cũng mở chi tiết. */
+const STRETCHED_BUTTON = "block max-w-full truncate text-left text-[15px] font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-[var(--blue)]";
 
 const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber' };
 const ACCOUNT_TONE: Record<string, string> = { connected: 'green', reauth_required: 'red', not_connected: '', unavailable: 'amber' };
@@ -77,6 +91,9 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);
   const [returned, setReturned] = useState<OAuthReturn | null>(readOAuthReturn);
   const [notice, setNotice] = useState<Notice | null>(() => (returned ? returnNotice(returned, t) : null));
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
     if (readOAuthReturn()) clearOAuthReturn();
@@ -103,37 +120,68 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
     listing.reload();
   };
 
+  const yours = items.filter(isYours);
+  const activeTab: Tab = tab ?? (yours.length ? 'yours' : 'discover');
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = (activeTab === 'yours' ? yours : items).filter((item) => !needle
+    || `${item.name} ${item.description} ${item.connector_id}`.toLocaleLowerCase().includes(needle));
+  const detailItem = detail ? items.find((item) => item.connector_id === detail) ?? null : null;
+  const connect = (item: ConnectorView) => {
+    setNotice(null);
+    setDetail(null);
+    if (item.account && item.account.status !== 'connected') setLinking(item);
+    else setConnecting(item);
+  };
+  const reconnect = (item: ConnectorView) => { setNotice(null); setDetail(null); setLinking(item); };
+  const disconnect = (item: ConnectorView) => { setNotice(null); setDetail(null); setDisconnecting(item); };
+
   return (
-    <div className="max-w-4xl space-y-4">
-      <header className="space-y-1">
-        <p className="text-sm text-[var(--muted-foreground)]">{t('connections.intro')}</p>
-        <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.warning')}</p>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.templateVersion', { version })}</p>
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-center gap-3">
+        <h2 className="text-xl font-semibold">{t('connections.title')}</h2>
+        <div className="tabs" role="tablist" aria-label={t('connections.title')}>
+          {TABS.map((item) => (
+            <button key={item} type="button" role="tab" aria-selected={activeTab === item}
+              className={`tab ${activeTab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+              {t(`connections.tabs.${item}`)}
+            </button>
+          ))}
+        </div>
+        <label className="relative w-full sm:ml-auto sm:w-72">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]">
+            <MorphIcon icon={Search} size={16} />
+          </span>
+          <input type="search" className={`${inputClass} pl-9`} placeholder={t('connections.search')}
+            aria-label={t('connections.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
       </header>
       {notice && (
         <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
           {notice.text}
         </div>
       )}
+      <div className="flex items-center gap-2">
+        <h3 className="text-base font-semibold">{t(`connections.headings.${activeTab}`)}</h3>
+        <span className="badge">{shown.length}</span>
+      </div>
       {items.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">{t('connections.empty')}</p>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-[var(--muted-foreground)]">
+          {needle ? t('connections.noMatch') : t('connections.yoursEmpty')}
+        </p>
       ) : (
-        <ul className="space-y-3" aria-label={t('connections.listLabel')}>
-          {items.map((item) => (
+        <ul className="grid gap-3 md:grid-cols-2" aria-label={t('connections.listLabel')}>
+          {shown.map((item) => (
             <li key={item.connector_id}>
-              <ConnectorCard
-                item={item}
-                onConnect={() => {
-                  setNotice(null);
-                  if (item.account && item.account.status !== 'connected') setLinking(item);
-                  else setConnecting(item);
-                }}
-                onReconnect={() => { setNotice(null); setLinking(item); }}
-                onDisconnect={() => { setNotice(null); setDisconnecting(item); }}
-              />
+              <ConnectorSummary item={item} onOpen={() => setDetail(item.connector_id)} onConnect={() => connect(item)} />
             </li>
           ))}
         </ul>
+      )}
+      {detailItem && (
+        <ConnectorDetailDialog item={detailItem} onClose={() => setDetail(null)} onConnect={() => connect(detailItem)}
+          onReconnect={() => reconnect(detailItem)} onDisconnect={() => disconnect(detailItem)} />
       )}
       <CorporaSection devUser={devUser} />
       {linking && (
@@ -158,8 +206,60 @@ function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<s
   return { tone: 'warn', text: t('connections.account.returnError', { reason: returned.reason ?? 'error' }) };
 }
 
-function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
-  item: ConnectorView; onConnect: () => void; onReconnect: () => void; onDisconnect: () => void;
+/** Máy chủ của connector hiển thị gọn (host), như dòng "by …" của thẻ. */
+function hostOf(origin: string): string {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
+}
+
+/** Thẻ gọn trong lưới: icon chữ cái, tên, mô tả, máy chủ; ＋ khi chưa kết nối. Bấm thẻ mở chi tiết. */
+function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; onOpen: () => void; onConnect: () => void }) {
+  const { t } = useTranslation();
+  const reauth = item.account?.status === 'reauth_required';
+  const connectLabel = reauth ? t('connections.account.reconnect') : t('connections.connect');
+  const attention = item.reachability !== 'reachable' || reauth;
+  return (
+    <section aria-label={item.name}
+      className="relative flex h-full items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-[border-color,box-shadow] hover:border-[var(--ring)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)]">
+      <ConnectorTile name={item.name} />
+      <div className="min-w-0 flex-1 space-y-1">
+        {/* Nút phủ cả thẻ (after:inset-0): bấm vào đâu trên thẻ cũng mở chi tiết; nút ＋ nằm trên lớp này. */}
+        <button type="button" onClick={onOpen} aria-label={t('connections.details', { name: item.name })}
+          className={STRETCHED_BUTTON}>
+          {item.name}
+        </button>
+        <p className="line-clamp-2 text-sm text-[var(--muted-foreground)]">{item.description}</p>
+        <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          <span className="mono truncate">{hostOf(item.origin)}</span>
+          {item.enabled && <span className="badge green">{t('connections.enabled')}</span>}
+          {item.enabled && item.account?.status === 'not_connected' && (
+            <span className="badge">{t('connections.account.status.not_connected')}</span>
+          )}
+          {attention && (
+            <span className={`badge ${reauth ? 'red' : REACHABILITY_TONE[item.reachability] ?? ''}`}>
+              {reauth ? t('connections.account.status.reauth_required') : t(`connections.reachability.${item.reachability}`)}
+            </span>
+          )}
+        </p>
+      </div>
+      {item.enabled ? (
+        <MorphIcon icon={Check} size={18} className="relative mt-1 flex-none text-[var(--muted-foreground)]" />
+      ) : (
+        <button type="button" onClick={onConnect} aria-label={connectLabel} title={connectLabel}
+          className="relative z-10 grid h-9 w-9 flex-none place-items-center rounded-lg border border-[var(--border)] bg-[var(--background)] transition-colors hover:bg-[var(--muted)]">
+          <MorphIcon icon={Plus} size={16} />
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Chi tiết connector (hộp thoại): trạng thái, máy chủ, giới hạn, tài khoản, tool đã bật và các thao tác. */
+function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDisconnect }: {
+  item: ConnectorView; onClose: () => void; onConnect: () => void; onReconnect: () => void; onDisconnect: () => void;
 }) {
   const { t } = useTranslation();
   const account = item.account ?? null;
@@ -167,12 +267,30 @@ function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
   // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
   const writeMissing = item.allow_write && account?.status === 'connected' && account.write_access === false;
   return (
-    <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={item.name}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold">{item.name}</h3>
-          <p className="text-xs text-[var(--muted-foreground)]">{item.description}</p>
-        </div>
+    <Modal isOpen onClose={onClose} size="md" title={item.name} description={item.description}
+      footer={(
+        <>
+          {item.enabled && account?.status === 'reauth_required' && (
+            <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.reconnect')}</button>
+          )}
+          {/* Template đã bind tool của connector (đã bật) nhưng org chưa có tài khoản: chỉ liên kết tài khoản, giữ binding. */}
+          {item.enabled && account?.status === 'not_connected' && (
+            <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.link')}</button>
+          )}
+          {writeMissing && (
+            <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
+          )}
+          {(item.enabled || accountOnly) && (
+            <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>
+          )}
+          {!item.enabled && (
+            <button type="button" className="btn primary" onClick={onConnect}>
+              {account?.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
+            </button>
+          )}
+        </>
+      )}>
+      <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
           <span className={`badge ${REACHABILITY_TONE[item.reachability] ?? ''}`} title={item.error_code ?? undefined}>
@@ -181,69 +299,49 @@ function ConnectorCard({ item, onConnect, onReconnect, onDisconnect }: {
           <span className="badge">{t('connections.riskTier', { tier: item.risk_tier })}</span>
           {item.allow_write && <span className="badge red">{t('connections.allowWrite')}</span>}
         </div>
-      </div>
-      <p className="text-xs"><span className="text-[var(--muted-foreground)]">{t('connections.origin')}: </span><span className="mono">{item.origin}</span></p>
-      {item.limits && (
-        <p className="text-xs text-[var(--muted-foreground)]" data-testid="connector-limits">
-          {t('connections.limits', { chars: item.limits.max_output_chars, bytes: item.limits.max_response_bytes,
-            seconds: item.limits.timeout_seconds })}
-          {(item.limits.custom ?? []).length > 0 && ` ${t('connections.limitsCustom', { names: (item.limits.custom ?? []).join(', ') })}`}
-        </p>
-      )}
-      {account && (
-        <p className="text-xs flex flex-wrap items-center gap-2">
-          <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
-          <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`} title={account.error_code ?? undefined}>
-            {account.status === 'connected' && account.email
-              ? t('connections.account.connectedAs', { email: account.email })
-              : t(`connections.account.status.${account.status}`)}
-          </span>
-        </p>
-      )}
-      {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
-      {account && !item.enabled && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
-      {item.enabled && (
-        <div className="text-xs space-y-1">
-          <div className="text-[var(--muted-foreground)]">{t('connections.tools')}</div>
-          {item.tools.length === 0 ? <p>{t('connections.noTools')}</p> : (
-            <ul className="space-y-0.5">
-              {item.tools.map((tool) => (
-                <li key={tool.tool_id}>
-                  <span className="mono">{tool.tool_id}</span>
-                  {tool.risk_tier && <> <span className={`badge ${tool.risk_tier === 'W' || tool.risk_tier === 'X' ? 'red' : ''}`}>
-                    {t('connections.toolTier', { tier: tool.risk_tier })}</span></>}
-                  {' — '}
-                  {tool.bound_agents.length
-                    ? t('connections.boundAgents', { agents: tool.bound_agents.join(', ') })
-                    : t('connections.noAgents')}
-                  {(tool.bound_effects ?? []).length > 0 && ` ${t('connections.boundEffects', { effects: (tool.bound_effects ?? []).join(', ') })}`}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      <div className="flex justify-end gap-2">
-        {item.enabled && account?.status === 'reauth_required' && (
-          <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.reconnect')}</button>
+        <p className="text-xs"><span className="text-[var(--muted-foreground)]">{t('connections.origin')}: </span><span className="mono">{item.origin}</span></p>
+        {item.limits && (
+          <p className="text-xs text-[var(--muted-foreground)]" data-testid="connector-limits">
+            {t('connections.limits', { chars: item.limits.max_output_chars, bytes: item.limits.max_response_bytes,
+              seconds: item.limits.timeout_seconds })}
+            {(item.limits.custom ?? []).length > 0 && ` ${t('connections.limitsCustom', { names: (item.limits.custom ?? []).join(', ') })}`}
+          </p>
         )}
-        {/* Template đã bind tool của connector (đã bật) nhưng org chưa có tài khoản: chỉ liên kết tài khoản, giữ binding. */}
-        {item.enabled && account?.status === 'not_connected' && (
-          <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.link')}</button>
+        {account && (
+          <p className="text-xs flex flex-wrap items-center gap-2">
+            <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
+            <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`} title={account.error_code ?? undefined}>
+              {account.status === 'connected' && account.email
+                ? t('connections.account.connectedAs', { email: account.email })
+                : t(`connections.account.status.${account.status}`)}
+            </span>
+          </p>
         )}
-        {writeMissing && (
-          <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
-        )}
-        {(item.enabled || accountOnly) && (
-          <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>
-        )}
-        {!item.enabled && (
-          <button type="button" className="btn primary" onClick={onConnect}>
-            {account?.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
-          </button>
+        {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
+        {account && !item.enabled && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
+        {item.enabled && (
+          <div className="text-xs space-y-1">
+            <div className="text-[var(--muted-foreground)]">{t('connections.tools')}</div>
+            {item.tools.length === 0 ? <p>{t('connections.noTools')}</p> : (
+              <ul className="space-y-0.5">
+                {item.tools.map((tool) => (
+                  <li key={tool.tool_id}>
+                    <span className="mono">{tool.tool_id}</span>
+                    {tool.risk_tier && <> <span className={`badge ${tool.risk_tier === 'W' || tool.risk_tier === 'X' ? 'red' : ''}`}>
+                      {t('connections.toolTier', { tier: tool.risk_tier })}</span></>}
+                    {' — '}
+                    {tool.bound_agents.length
+                      ? t('connections.boundAgents', { agents: tool.bound_agents.join(', ') })
+                      : t('connections.noAgents')}
+                    {(tool.bound_effects ?? []).length > 0 && ` ${t('connections.boundEffects', { effects: (tool.bound_effects ?? []).join(', ') })}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
-    </section>
+    </Modal>
   );
 }
 

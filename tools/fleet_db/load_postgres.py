@@ -1,4 +1,4 @@
-"""Dựng DB mock đội xe `fleet_mock` trên PostgreSQL local (Spec 028 §1, Spec 033: bộ sinh v3).
+"""Dựng DB mock đội xe `fleet_mock` trên PostgreSQL local (Spec 028 §1, Spec 035: bộ sinh v3).
 
 Lệnh (chạy từ root repo qua npm):
 

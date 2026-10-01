@@ -1,5 +1,5 @@
 # A05 chạy đầu mỗi ca lúc 06:05, 14:05, 22:05 (giờ VN) (spec v3 §5.2; dữ liệu KPI tính sẵn trong DB mock đội xe, nhả
-# theo đồng hồ mô phỏng — Spec 028; bộ sinh v3 chỉ có snapshot 06:05 mỗi ngày — Spec 033). Routine chạy bằng
+# theo đồng hồ mô phỏng — Spec 028; bộ sinh v3 chỉ có snapshot 06:05 mỗi ngày — Spec 035). Routine chạy bằng
 # quyền hiện hành của người giám sát A05 (role quan-ly-doi-xe) khi worker đang chạy; mỗi lần chạy gọi model thật. Routine
 # theo giờ thật: khi tua nhanh đồng hồ mô phỏng (npm run fleet:clock -- --speed), kích A05 bằng tay. Tắt: tắt agent
 # gsm-noti-bot ở màn Tác tử hoặc bỏ trigger rồi seed version mới.

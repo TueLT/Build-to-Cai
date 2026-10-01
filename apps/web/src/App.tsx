@@ -28,11 +28,12 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
-import { TasksView } from './components/workspace/TasksView';
+import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
-import { ConnectionsView, useConnectionsAccess } from './components/workspace/ConnectionsView';
+import { useConnectionsAccess } from './components/workspace/ConnectionsView';
+import { SettingsView, useModelSettingsAccess } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
@@ -47,7 +48,7 @@ function toApiError(cause: unknown): ApiError {
 const INSPECTOR_SLIDE_MS = 220;
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'connections', 'telegram'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
@@ -56,7 +57,7 @@ const TASK_KINDS = ['task.assigned', 'task.cancelled'];
 
 /** Mỗi tab có URL riêng để F5/deep link không rơi về workspace (điều hướng client, không đổi API). */
 function pathForPage(page: NavPage): string {
-  if (page === 'workspace') return '/';
+  if (page === 'workspace') return WORKSPACE_PATH;
   if (page === 'conversation') return '/conversations/new';
   return `/${page}`;
 }
@@ -67,17 +68,27 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/members')) return 'members';
   if (pathname.startsWith('/admin')) return 'admin';
-  if (pathname.startsWith('/connections')) return 'connections';
+  // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
+  if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/telegram')) return 'telegram';
   return 'workspace';
 }
 
+/** `/connections` cũ (và URL quay về của OAuth connector, CAI_GOOGLE_MCP_RETURN_URL) → mục Kết nối trong Cài đặt, giữ query
+ * `?connector=…&oauth=…` để trang Kết nối báo kết quả đăng nhập và mở hộp thoại chọn tool. */
+function ConnectionsRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={`/settings/connectors${search}${hash}`} replace />;
+}
+
 const LOGIN_PATH = '/login';
+/** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
+const WORKSPACE_PATH = '/workspace';
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
   const next = new URLSearchParams(search).get('next');
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.startsWith(LOGIN_PATH)) return '/';
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.startsWith(LOGIN_PATH)) return WORKSPACE_PATH;
   return next;
 }
 
@@ -85,7 +96,8 @@ function safeNextPath(search: string): string {
 function RedirectToLogin({ keepNext }: { keepNext: boolean }) {
   const location = useLocation();
   const next = `${location.pathname}${location.search}${location.hash}`;
-  const query = keepNext && next !== '/' ? `?${new URLSearchParams({ next })}` : '';
+  // Mở `/` hoặc trang chủ thì về /login trơn: đăng nhập xong mặc định đã vào workspace.
+  const query = keepNext && next !== '/' && next !== WORKSPACE_PATH ? `?${new URLSearchParams({ next })}` : '';
   return <Navigate to={`${LOGIN_PATH}${query}`} replace />;
 }
 
@@ -224,8 +236,10 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
-  // Mục "Kết nối" chỉ hiện khi có connector.manage (Spec 016 §5): thử GET /connectors, 403 thì ẩn.
+  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 033, agent.configure trên mọi
+  // agent: GET /settings/model) và Kết nối (Spec 016 §5, connector.manage: GET /connectors).
   const canManageConnections = useConnectionsAccess(devUser);
+  const canEditModelSettings = useModelSettingsAccess(devUser);
 
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
@@ -261,6 +275,14 @@ function WorkspaceApp({
     setIsMobileSidebarOpen(false);
     navigate(pathForPage(page));
   }, [navigate]);
+
+  // "Xem tất cả công việc": mở màn Nhiệm vụ ở tab "Tất cả được xem" (task mình giao nằm ngoài "Giao cho tôi").
+  const openAllTasks = useCallback(() => {
+    setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
+    navigate(pathForPage('tasks'), { state: { taskScope: 'all' satisfies TaskScope } });
+  }, [navigate]);
+  const requestedTaskScope = (location.state as { taskScope?: TaskScope } | null)?.taskScope;
 
   const goToConversation = useCallback((conversationId: string) => {
     setIsInspectorOpen(false);
@@ -465,7 +487,7 @@ function WorkspaceApp({
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
-        showConnections={canManageConnections}
+        showSettings={canEditModelSettings || canManageConnections}
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
 
@@ -486,7 +508,7 @@ function WorkspaceApp({
           onReloadNotifications={notificationsResource.reload}
           onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
           onOpenNotificationTarget={handleOpenNotificationTarget}
-          onViewAllTasks={() => changePage('tasks')}
+          onViewAllTasks={openAllTasks}
         />
 
         <div className="workspace-container">
@@ -509,8 +531,10 @@ function WorkspaceApp({
               </div>
             )}
             <Routes>
+              <Route path="/" element={<Navigate to={WORKSPACE_PATH} replace />} />
+
               <Route
-                path="/"
+                path={WORKSPACE_PATH}
                 element={
                   <WorkspaceView
                     devUser={devUser}
@@ -528,7 +552,7 @@ function WorkspaceApp({
                     conversations={conversationsResource.data?.items ?? []}
                     onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
-                    onViewAllTasks={() => changePage('tasks')}
+                    onViewAllTasks={openAllTasks}
                     targetAgentId={targetAgentId}
                     onChangeTargetAgent={setTargetAgentId}
                     onAssignWork={handleAssignWork}
@@ -581,6 +605,9 @@ function WorkspaceApp({
                 path="/tasks"
                 element={
                   <TasksView
+                    // Lần mở từ "Xem tất cả công việc" (có state) dựng lại view để áp tab yêu cầu, kể cả khi đang ở /tasks.
+                    key={requestedTaskScope ? location.key : 'tasks'}
+                    initialScope={requestedTaskScope}
                     tasks={tasks}
                     devUser={devUser}
                     loading={tasksResource.loading}
@@ -617,11 +644,15 @@ function WorkspaceApp({
 
               <Route path="/admin" element={<AdminView devUser={devUser} />} />
 
-              <Route path="/connections" element={<ConnectionsView devUser={devUser} />} />
+              <Route path="/connections" element={<ConnectionsRedirect />} />
+
+              <Route path="/settings/*" element={
+                <SettingsView devUser={devUser} canEditModel={canEditModelSettings} canManageConnections={canManageConnections} />
+              } />
 
               <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
             </Routes>
           </main>
 

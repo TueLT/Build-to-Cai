@@ -1,4 +1,4 @@
-# DB mock đội xe Green SM (`fleet_mock`) — Spec 028, bộ sinh v3 (Spec 033)
+# DB mock đội xe Green SM (`fleet_mock`) — Spec 028, bộ sinh v3 (Spec 035)
 
 DB PostgreSQL chứa **dữ liệu động tổng hợp** của Template `green_sm_fleet` (400 taxi điện, 12 điểm, 3 khu vực, 8 trạm,
 60 cổng, 4 xưởng; lịch sử 395 ngày tới 29/09/2026, dự báo 7 ngày sau đó, tình huống MVP lúc 29/09/2026 06:05 giờ VN).
@@ -69,7 +69,7 @@ npm run fleet:clock -- --real                          # theo giờ thật (mặ
 | — | `fleet_sim` | `fleet_login_sim` | (dành cho simulator/job sau này) ghi `raw`, `derived`, `planning` |
 | — | `fleet_test` | `fleet_login_test` | CLI đồng hồ, kiểm thử: mọi `api_*`, sửa đồng hồ |
 
-Không role tool nào có quyền trên bảng nguồn; view không bật `security_invoker`. Quy tắc nhả dữ liệu từng view: Spec 033
+Không role tool nào có quyền trên bảng nguồn; view không bật `security_invoker`. Quy tắc nhả dữ liệu từng view: Spec 035
 §3 và từ điển dữ liệu [`dictionary/`](dictionary/) (trả kèm `describe_<miền>`).
 
 ## File
@@ -94,5 +94,5 @@ Khi nạp, thời gian trong SQLite là chuỗi UTC → `timestamptz`; cờ 0/1 
 
 `npm run mcp:fleet-db` (cổng 8768, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`, chỉ loopback; `dev:all` tự chạy khi có
 token). Tool theo miền: `describe_<miền>(view)` và `export_<miền>(view, time_from, time_to, filters, columns, limit)`
-— chi tiết ở docstring của [server](../mcp_fleet_db/server.py), [Spec 033](../../docs/specs/033-fleet-db-generator-v3.md)
+— chi tiết ở docstring của [server](../mcp_fleet_db/server.py), [Spec 035](../../docs/specs/035-fleet-db-generator-v3.md)
 và [platform core §27](../../docs/implementation/platform-core.md#27-db-mock-đội-xe-và-connector-fleet-db-spec-028).

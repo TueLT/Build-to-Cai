@@ -1,4 +1,4 @@
-"""MCP server `fleet-db` (Spec 028 §3, Spec 033): đọc DB mock đội xe `fleet_mock` (PostgreSQL, bộ sinh v3) theo miền,
+"""MCP server `fleet-db` (Spec 028 §3, Spec 035): đọc DB mock đội xe `fleet_mock` (PostgreSQL, bộ sinh v3) theo miền,
 chỉ đọc view `api_*` — dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch). Danh mục ổn định (điểm, lịch
 ngày, xe, trạm, cổng, quy tắc…) là Google Sheet trên Drive của org, không qua server này.
 

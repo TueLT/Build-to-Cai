@@ -32,7 +32,7 @@ ORG = "org-green-sm"
 MANAGER = "user-fleet-manager"
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
-FROZEN = "2026-09-29T06:10:00+07:00"  # sau mốc tình huống MVP 06:05 của bộ sinh v3 (Spec 033)
+FROZEN = "2026-09-29T06:10:00+07:00"  # sau mốc tình huống MVP 06:05 của bộ sinh v3 (Spec 035)
 KPI_TS = "2026-09-29T06:05:00+07:00"
 KV02_POINTS = ["D05", "D06", "D07", "D08"]  # khu vực thử (dữ liệu tổng hợp): 4 điểm của KV02 trong geo
 STATUS_ARGS = {"view": "vehicle_status_log", "time_from": "2026-09-28 06:10", "time_to": "2026-09-29 06:10",

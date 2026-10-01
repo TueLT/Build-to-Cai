@@ -339,6 +339,25 @@ export interface paths {
      */
     get: operations["list_run_sandbox_executions"];
   };
+  "/api/v1/settings/model": {
+    /**
+     * Get Model Settings
+     * @description Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục "Cài đặt".
+     */
+    get: operations["get_model_settings"];
+    /**
+     * Update Model Settings
+     * @description Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên.
+     */
+    put: operations["update_model_settings"];
+  };
+  "/api/v1/settings/model/revisions": {
+    /**
+     * List Model Settings Revisions
+     * @description Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. "Dùng lại" = PUT với giá trị cũ.
+     */
+    get: operations["list_model_settings_revisions"];
+  };
   "/api/v1/sources/{source_id}": {
     /** Get Source Content */
     get: operations["get_source_content"];
@@ -2232,6 +2251,90 @@ export interface components {
       /** Next Cursor */
       next_cursor?: string | null;
     };
+    /** ModelSettingsRevisionPage */
+    ModelSettingsRevisionPage: {
+      /** Items */
+      items: components["schemas"]["ModelSettingsRevisionView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * ModelSettingsRevisionView
+     * @description Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent).
+     */
+    ModelSettingsRevisionView: {
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Reasoning Summary */
+      reasoning_summary?: ("off" | "auto" | "detailed") | null;
+      /** Tree Max Model Steps */
+      tree_max_model_steps?: number | null;
+      /** Updated At */
+      updated_at?: string | null;
+      /** Updated By */
+      updated_by?: string | null;
+      /** Version */
+      version: number;
+    };
+    /**
+     * ModelSettingsView
+     * @description Thiết lập hiện hành của org (Spec 033); cần `agent.configure` trên mọi agent của org.
+     *
+     * `effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`
+     * là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).
+     */
+    ModelSettingsView: {
+      /**
+       * Default Reasoning Summary
+       * @enum {string}
+       */
+      default_reasoning_summary: "off" | "auto" | "detailed";
+      /** Effective Max Model Steps */
+      effective_max_model_steps: number;
+      /** Effective Max Output Tokens */
+      effective_max_output_tokens: number;
+      /**
+       * Effective Reasoning Summary
+       * @enum {string}
+       */
+      effective_reasoning_summary: "off" | "auto" | "detailed";
+      /** Effective Tree Max Model Steps */
+      effective_tree_max_model_steps: number;
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Model Steps Ceiling */
+      max_model_steps_ceiling: number;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Max Output Tokens Ceiling */
+      max_output_tokens_ceiling: number;
+      /** Model Catalog */
+      model_catalog: string[];
+      /** Model Labels */
+      model_labels?: {
+        [key: string]: string;
+      };
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Reasoning Summary */
+      reasoning_summary?: ("off" | "auto" | "detailed") | null;
+      /** Reasoning Summary Available */
+      reasoning_summary_available: boolean;
+      /** Tree Max Model Steps */
+      tree_max_model_steps?: number | null;
+      /** Tree Max Model Steps Ceiling */
+      tree_max_model_steps_ceiling: number;
+      /** Updated At */
+      updated_at?: string | null;
+      /** Updated By */
+      updated_by?: string | null;
+      /** Version */
+      version: number;
+    };
     /** NotificationPage */
     NotificationPage: {
       /** Items */
@@ -3122,6 +3225,24 @@ export interface components {
        * @default []
        */
       warnings?: string[];
+    };
+    /**
+     * UpdateModelSettingsCommand
+     * @description PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).
+     */
+    UpdateModelSettingsCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Model Ref */
+      model_ref?: string | null;
+      /** Reasoning Summary */
+      reasoning_summary?: ("off" | "auto" | "detailed") | null;
+      /** Tree Max Model Steps */
+      tree_max_model_steps?: number | null;
     };
     /**
      * UpdateRoutineCommand
@@ -6082,6 +6203,169 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["SandboxExecutionsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Model Settings
+   * @description Thiết lập model của org; cần `agent.configure` trên mọi agent. 200/403 quyết định FE hiện mục "Cài đặt".
+   */
+  get_model_settings: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ModelSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Model Settings
+   * @description Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên.
+   */
+  update_model_settings: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateModelSettingsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ModelSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Model Settings Revisions
+   * @description Lịch sử thiết lập (mới nhất trước), cùng quyền với GET /settings/model. "Dùng lại" = PUT với giá trị cũ.
+   */
+  list_model_settings_revisions: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ModelSettingsRevisionPage"];
         };
       };
       /** @description Unauthorized */

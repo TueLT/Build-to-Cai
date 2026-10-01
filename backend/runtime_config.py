@@ -124,6 +124,23 @@ def answer_streaming_enabled() -> bool:
     return deployment_environment() == "local"
 
 
+# --- Budget lượt model (Spec 015 §2); runner và trang Cài đặt (Spec 033, trần của org) dùng chung ---
+
+DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
+
+
+def run_budgets_from_env() -> tuple[int, int]:
+    """`CAI_RUN_MAX_MODEL_STEPS` (mặc định 16, theo run) và `CAI_RUN_TREE_MAX_MODEL_STEPS` (mặc định 48,
+    cho cả cây run, Spec 015 §2). Budget cây không nhỏ hơn budget một run: run gốc phải chạy được hết
+    budget của chính nó."""
+    per_run = positive_number("CAI_RUN_MAX_MODEL_STEPS", integer=True, default="16")
+    per_tree = positive_number("CAI_RUN_TREE_MAX_MODEL_STEPS", integer=True,
+                               default=str(DEFAULT_RUN_TREE_MAX_MODEL_STEPS))
+    if per_tree < per_run:
+        raise ConfigurationError("CAI_RUN_TREE_MAX_MODEL_STEPS không được nhỏ hơn CAI_RUN_MAX_MODEL_STEPS")
+    return per_run, per_tree
+
+
 # --- Dòng hoạt động của run: tóm tắt suy nghĩ (Spec 025) ---
 
 REASONING_SUMMARY_ENV = "CAI_REASONING_SUMMARY"

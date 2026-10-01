@@ -16,7 +16,7 @@ mock data là giả định của team AI, dùng để so sánh khi quan sát; k
 
 | Thành phần | Vị trí |
 | --- | --- |
-| DB mock đội xe `fleet_mock` (dữ liệu động của bộ sinh v3 của team AI + đồng hồ mô phỏng của platform, Spec 033) | `tools/fleet_db/` — xem [README](../../../tools/fleet_db/README.md) |
+| DB mock đội xe `fleet_mock` (dữ liệu động của bộ sinh v3 của team AI + đồng hồ mô phỏng của platform, Spec 035) | `tools/fleet_db/` — xem [README](../../../tools/fleet_db/README.md) |
 | MCP server `fleet-db` (describe/export theo miền, chỉ đọc, mỗi miền một role PostgreSQL) | `tools/mcp_fleet_db/server.py` |
 | Sandbox chạy code (OpenAI Code Interpreter) | built-in `code_sandbox` (platform core §24) |
 | Công cụ quan sát | `tools/fleet_db/observe.py` (`npm run fleet:db:observe`) → `.local/observations/` (gitignored) |
@@ -49,7 +49,7 @@ mục "Google Drive" bên dưới.
 - Cô lập theo agent do PostgreSQL bảo đảm: tool của miền nào kết nối bằng role miền đó (A02 không đọc được view của
   A03/A04, không role tool nào đọc `raw`).
 - Skill = định nghĩa chỉ số (thứ tự ưu tiên trạng thái, tỷ lệ sẵn sàng, phân rã nguyên nhân tổng 100%, tỷ lệ đáp ứng,
-  trạng thái cổng/chờ/đỗ quá giờ, cách đánh giá quy tắc cảnh báo) + pandas mẫu. Spec 033 (bộ sinh v3): fleet-db chỉ còn
+  trạng thái cổng/chờ/đỗ quá giờ, cách đánh giá quy tắc cảnh báo) + pandas mẫu. Spec 035 (bộ sinh v3): fleet-db chỉ còn
   dữ liệu động; 13 danh mục ổn định (điểm, lịch ngày, xe, model, lịch bảo dưỡng, xưởng, hồ sơ pháp lý, trạm, cổng, hệ số
   nhu cầu, quy tắc cảnh báo, tham số mô phỏng, tiêu chí đánh giá) là Google Sheet trên Drive, agent đọc bằng tool Drive
   (nội dung vào context, không thành file trong sandbox). Pandas mẫu của skill viết lại theo view v3, chưa chạy thử với
@@ -85,7 +85,7 @@ cập nhật spec v3 theo quyết định này.
 - Bộ sinh v3 cài tình huống MVP lúc 29/09/2026 06:05 (giờ VN; mốc trước 28/09 06:05): xe sửa chữa/chờ phụ tùng/chậm
   bàn giao/hết đăng kiểm/chờ sạc, 3 cổng lỗi và hàng chờ ở một trạm, bảo dưỡng đến hạn, KPI tương ứng. Quan sát nên
   đóng băng đồng hồ ngay sau 06:05 (ví dụ 06:10): log trạng thái thường của ngày 29/09 tiếp tục sau đó (ví dụ khoảng
-  07:00 xe về DANG_CHAY), nên tình huống chỉ nhất quán trong khoảng ngắn sau 06:05 (Spec 033, ghi nhận cho team AI).
+  07:00 xe về DANG_CHAY), nên tình huống chỉ nhất quán trong khoảng ngắn sau 06:05 (Spec 035, ghi nhận cho team AI).
 - Tỷ lệ sẵn sàng A02 tính theo định nghĩa (log trạng thái) có thể khác `kpi_snapshot` (bảng tính sẵn của bộ sinh).
 - Corpus `quy_dinh_*`, `quy_tac_phap_ly` là bản chụp tài liệu Drive cũ (có ví dụ mã xe/trạm của seed cũ); team AI rà lại
   theo dữ liệu mới.

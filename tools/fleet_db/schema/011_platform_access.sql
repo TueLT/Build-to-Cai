@@ -1,5 +1,5 @@
 -- =====================================================================================================================
--- Green SM Fleet mock DB — view nhả dữ liệu theo đồng hồ, role và quyền (Spec 028 §1, §3; Spec 033). Chạy SAU 010.
+-- Green SM Fleet mock DB — view nhả dữ liệu theo đồng hồ, role và quyền (Spec 028 §1, §3; Spec 035). Chạy SAU 010.
 --
 -- 1. View api_<miền>.<bảng>: cùng tên view của fleet_schema.sql v3 (`api_<miền>__<bảng>` → `api_<miền>.<bảng>`), cùng
 --    cột; thêm quy tắc nhả dữ liệu theo sim.sim_now() (v3 trên SQLite là SELECT thuần). View không bật
@@ -214,7 +214,7 @@ CREATE TABLE sim.dataset_info (
     digest             text,
     loaded_at          timestamptz NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE sim.dataset_info IS 'Bộ dữ liệu đã nạp (Spec 033): full = đủ lịch sử D−395…D (+ dự báo D+1…D+7); slice = khoảng ngày cho test.';
+COMMENT ON TABLE sim.dataset_info IS 'Bộ dữ liệu đã nạp (Spec 035): full = đủ lịch sử D−395…D (+ dự báo D+1…D+7); slice = khoảng ngày cho test.';
 
 GRANT SELECT ON sim.dataset_info TO fleet_sim, fleet_tool_a02, fleet_tool_a03, fleet_tool_a04, fleet_tool_a05, fleet_test;
 
