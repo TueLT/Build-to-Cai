@@ -1086,3 +1086,18 @@ org_model_settings = Table(
     CheckConstraint("reasoning_summary IS NULL OR " + _in("reasoning_summary", ("off", "auto", "detailed")),
                     name="reasoning_summary"),
 )
+
+# --- Agent ghim của người dùng (Spec 040, migration 0032) ---
+
+# Tối đa 5 agent / người; `position` 0..4 là thứ tự hiển thị. Lưu đè cả danh sách, không lịch sử.
+agent_pins = Table(
+    "agent_pins", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    _created(),
+    CheckConstraint("position >= 0 AND position < 5", name="position_range"),
+    UniqueConstraint("org_id", "principal_id", "position"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)

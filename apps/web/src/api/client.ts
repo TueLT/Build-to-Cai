@@ -556,6 +556,12 @@ export const listAllAgents = (options: CallOptions) => listAllPages<AgentSummary
 export const getAgentConfiguration = (id: string, options: CallOptions) => request<AgentConfigurationView>(`/agents/${encodeURIComponent(id)}/configuration`, options);
 export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });
 
+// --- Agent ghim của người dùng (Spec 040): tối đa max_pins agent, lưu đè cả danh sách theo thứ tự ---
+export type AgentPinsView = Schemas['AgentPinsView'];
+export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/agent-pins', options);
+export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
+  request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];
 export type CreateAgentCommand = Schemas['CreateAgentCommand'];

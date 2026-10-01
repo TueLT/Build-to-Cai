@@ -132,6 +132,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions/0/apply", {"expected_version": 0}),
     # --- Thiết lập model của org (Spec 033): `agent.configure` trên mọi agent của org ---
+    # Spec 040: agent ghim — danh sách của chính mình (owner rule S2 preference.*); ghim cần agent.execute.
+    ("GET", f"{V1}/agent-pins"): Expectation(200, f"{V1}/agent-pins", reason=(
+        "200: owner rule S2 — chỉ trả agent ghim của chính viewer; chưa ghim → agent_ids rỗng.")),
+    ("PUT", f"{V1}/agent-pins"): Expectation(403, f"{V1}/agent-pins", {"agent_ids": ["{agent_id}"]}),
     ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),
     ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
     ("PUT", f"{V1}/settings/model"): Expectation(

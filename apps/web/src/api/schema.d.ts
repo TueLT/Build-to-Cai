@@ -70,6 +70,20 @@ export interface paths {
      */
     get: operations["get_admin_template_diff"];
   };
+  "/api/v1/agent-pins": {
+    /**
+     * Get Agent Pins
+     * @description Agent đã ghim của chính viewer (owner rule S2 `preference.read`); agent không còn `agent.execute` bị bỏ khỏi
+     * danh sách và xóa khỏi DB khi đọc.
+     */
+    get: operations["get_agent_pins"];
+    /**
+     * Update Agent Pins
+     * @description Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
+     * Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.
+     */
+    put: operations["update_agent_pins"];
+  };
   "/api/v1/agents": {
     /** List Agents */
     get: operations["list_agents"];
@@ -1131,6 +1145,16 @@ export interface components {
       items: components["schemas"]["AgentSummary"][];
       /** Next Cursor */
       next_cursor?: string | null;
+    };
+    /**
+     * AgentPinsView
+     * @description Agent đã ghim của chính viewer, theo thứ tự hiển thị; chỉ gồm agent viewer còn `agent.execute`.
+     */
+    AgentPinsView: {
+      /** Agent Ids */
+      agent_ids: string[];
+      /** Max Pins */
+      max_pins: number;
     };
     /** AgentRefOption */
     AgentRefOption: {
@@ -3566,6 +3590,14 @@ export interface components {
       warnings?: string[];
     };
     /**
+     * UpdateAgentPinsCommand
+     * @description PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết.
+     */
+    UpdateAgentPinsCommand: {
+      /** Agent Ids */
+      agent_ids: string[];
+    };
+    /**
      * UpdateModelSettingsCommand
      * @description PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).
      */
@@ -4139,6 +4171,118 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Pins
+   * @description Agent đã ghim của chính viewer (owner rule S2 `preference.read`); agent không còn `agent.execute` bị bỏ khỏi
+   * danh sách và xóa khỏi DB khi đọc.
+   */
+  get_agent_pins: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentPinsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Agent Pins
+   * @description Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
+   * Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.
+   */
+  update_agent_pins: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateAgentPinsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentPinsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

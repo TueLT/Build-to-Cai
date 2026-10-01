@@ -35,6 +35,7 @@ import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
+import { usePinnedAgents } from '../../api/usePinnedAgents';
 import {
   AlertCircle,
   BarChart3,
@@ -43,6 +44,8 @@ import {
   Grid2X2,
   PanelRight,
   PanelRightClose,
+  Pin,
+  PinOff,
   ListTodo,
   Paperclip,
   Send,
@@ -429,6 +432,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const showSidePanel = sidePanelOpen && !!latestRootRun;
 
   const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
+  // Agent ghim (Spec 040, lưu trên server theo tài khoản, tối đa maxPins): hàng chip chọn nhanh agent đích khi mở hội
+  // thoại mới; dropdown đẩy agent đã ghim lên đầu. Agent không có trong danh bạ đang tải thì bỏ qua.
+  const pinnedAgents = usePinnedAgents();
+  const pinnedOptions = pinnedAgents.pins
+    .map((id) => agentOptions.find((agent) => agent.agent_id === id))
+    .filter((agent): agent is AgentOption => Boolean(agent));
+  const sortedAgentOptions = [...pinnedOptions,
+    ...agentOptions.filter((agent) => !pinnedAgents.isPinned(agent.agent_id))];
+  const targetPinned = pinnedAgents.isPinned(targetAgentId);
+  const pinLimitReached = !targetPinned && pinnedAgents.isFull;
+  const pinTitle = targetPinned ? t('conversation.pinned.unpin')
+    : pinLimitReached ? t('conversation.pinned.limit', { max: pinnedAgents.maxPins }) : t('conversation.pinned.pin');
 
   const sendText = (text: string) => {
     const value = text.trim();
@@ -491,18 +506,68 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               <CaiMascot color={targetMascotColor} anim="wave" scale={3} />
             </div>
             <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
+            {!conversation && pinnedOptions.length > 0 && (
+              <div role="group" aria-label={t('conversation.pinned.label')} className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
+                {pinnedOptions.map((agent) => {
+                  const selected = agent.agent_id === targetAgentId;
+                  const color = agentMascotColor(agentOptions.findIndex((item) => item.agent_id === agent.agent_id));
+                  return (
+                    <button
+                      key={agent.agent_id}
+                      type="button"
+                      aria-pressed={selected}
+                      title={agent.agent_id}
+                      onClick={() => onChangeTargetAgent(agent.agent_id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 text-xs font-medium transition ${selected
+                        ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
+                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--blue)]'}`}
+                    >
+                      <CaiMascot color={color} anim="idle" scale={2} className="h-[14px] w-[20px] flex-none" />
+                      {agent.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {!conversation && agentOptions.length > 0 && (
               <div className="mt-4 w-full max-w-xs text-left">
                 <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">{t('conversation.targetAgent')}</span>
-                <Dropdown
-                  aria-label={t('conversation.targetAgent')}
-                  width="full"
-                  showCheckmark
-                  value={targetAgentId}
-                  onChange={onChangeTargetAgent}
-                  placeholder={t('conversation.chooseAgent')}
-                  options={agentOptions.map((agent) => ({ value: agent.agent_id, label: agent.name, sublabel: agent.agent_id }))}
-                />
+                <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <Dropdown
+                      aria-label={t('conversation.targetAgent')}
+                      width="full"
+                      showCheckmark
+                      value={targetAgentId}
+                      onChange={onChangeTargetAgent}
+                      placeholder={t('conversation.chooseAgent')}
+                      options={sortedAgentOptions.map((agent) => ({
+                        value: agent.agent_id, label: agent.name,
+                        sublabel: pinnedAgents.isPinned(agent.agent_id) ? `${t('conversation.pinned.badge')} · ${agent.agent_id}` : agent.agent_id,
+                      }))}
+                    />
+                  </div>
+                  {targetAgentId && (
+                    <button
+                      type="button"
+                      aria-pressed={targetPinned}
+                      aria-label={targetPinned ? t('conversation.pinned.unpin') : t('conversation.pinned.pin')}
+                      title={pinTitle}
+                      disabled={pinLimitReached}
+                      onClick={() => void pinnedAgents.togglePin(targetAgentId)}
+                      className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-40 ${targetPinned
+                        ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
+                        : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}
+                    >
+                      <MorphIcon icon={targetPinned ? PinOff : Pin} size={15} />
+                    </button>
+                  )}
+                </div>
+                {pinnedAgents.error && (
+                  <p role="alert" className="mt-1.5 text-[11px] text-[var(--red)]">
+                    {t('conversation.pinned.saveFailed')} {pinnedAgents.error.message}
+                  </p>
+                )}
               </div>
             )}
 

@@ -9,9 +9,11 @@ import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { SidebarThreadList } from './AgentThreads';
+import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
   LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
+  Pin, PinOff,
 } from 'lucide';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
@@ -21,7 +23,7 @@ const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
  * Mascot agent trong sidebar: phần lớn thời gian đứng yên, thỉnh thoảng làm một hành động ngẫu nhiên
  * với nhịp riêng từng con, để nhiều agent không cùng chuyển động một lúc. Chỉ để trang trí.
  */
-const SidebarMascot: React.FC<{ color: CaiMascotColor }> = ({ color }) => {
+const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' }> = ({ color, size = 'row' }) => {
   const [anim, setAnim] = React.useState<CaiMascotAnim>('idle');
   const [flip, setFlip] = React.useState(() => Math.random() < 0.5);
 
@@ -40,13 +42,13 @@ const SidebarMascot: React.FC<{ color: CaiMascotColor }> = ({ color }) => {
   }, [anim]);
 
   return (
-    // Vẽ scale 3, hiển thị 1/2 (30×21px): to hơn ô avatar mà pixel vẫn đều trên màn hình retina.
+    // Vẽ gấp đôi rồi hiển thị 1/2 để pixel vẫn đều trên màn hình retina: dòng 30×21px, thẻ agent ghim 40×28px.
     <CaiMascot
       color={color}
       anim={anim}
       flip={flip}
-      scale={3}
-      className="h-[21px] w-[30px] flex-none"
+      scale={size === 'tile' ? 4 : 3}
+      className={size === 'tile' ? 'h-[28px] w-[40px] flex-none' : 'h-[21px] w-[30px] flex-none'}
       onAnimEnd={anim === 'jump' ? () => setAnim('idle') : undefined}
     />
   );
@@ -100,6 +102,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { t } = useTranslation();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
+  // Thẻ agent ghim đang mở danh sách hội thoại (hiện dưới lưới thẻ, mỗi lúc một thẻ).
+  const [openPinnedId, setOpenPinnedId] = React.useState<string | null>(null);
   // Hội thoại đang mở danh sách trao đổi giữa agent; hội thoại đang xem tự mở (trừ khi người dùng đã đóng).
   const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
   const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
@@ -124,6 +128,70 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
+  // Agent ghim (Spec 040): lưới thẻ mascot (tên dưới chân) ở đầu mục, theo thứ tự ghim; còn lại là danh sách dòng.
+  // Màu mascot giữ theo vị trí trong danh bạ để không đổi màu khi ghim.
+  const pinned = usePinnedAgents();
+  type AgentRow = { id: string; name: string; isAgent: boolean; color: CaiMascotColor | undefined };
+  const agentRows: AgentRow[] = agents.map((agent, index) => ({
+    id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(index),
+  }));
+  const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id));
+  const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
+    ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])];
+  const openPinned = pinnedRows.find((row) => row.id === openPinnedId);
+  // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
+  const conversationsOf = (row: AgentRow) => (row.isAgent
+    ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
+    .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  // Danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim) + nút "Hội thoại mới".
+  const renderThreads = (agent: AgentRow, agentConversations: ConversationView[]) => (
+    <div className="agent-threads">
+      {agentConversations.map((c, index) => {
+        const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
+        const open = hasThreads && threadsOpen(c.conversation_id);
+        return (
+          <div key={c.conversation_id}>
+            <div className="flex items-center">
+              <button
+                type="button"
+                aria-current={activeConversationId === c.conversation_id && !activeThreadId ? 'page' : undefined}
+                onClick={() => onSelectConversation(c)}
+                className={`conversation min-w-0 ${activeConversationId === c.conversation_id && !activeThreadId ? 'active' : ''}`}
+              >
+                <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
+                <span className="title" title={c.title ?? undefined}>
+                  {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
+                </span>
+              </button>
+              {hasThreads && (
+                <button
+                  type="button"
+                  className="icon-button flex-none"
+                  aria-expanded={open}
+                  aria-label={t('threads.sidebarToggle', { count: c.thread_count })}
+                  title={t('threads.sidebarToggle', { count: c.thread_count })}
+                  onClick={() => toggleThreads(c.conversation_id)}
+                >
+                  <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
+                </button>
+              )}
+            </div>
+            {open && (
+              <SidebarThreadList conversationId={c.conversation_id} viewer={currentPersona.id}
+                activeThreadId={activeThreadId} onOpenThread={onOpenThread!} />
+            )}
+          </div>
+        );
+      })}
+      {agent.isAgent && (
+        <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
+          <MorphIcon icon={Plus} size={12} />
+          {t('nav.newConversation')}
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -200,15 +268,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
-          {isAgentsSectionOpen && [...agents.map((agent, index) => ({ id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(index) })),
-            ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])].map((agent) => {
+          {isAgentsSectionOpen && pinnedRows.length > 0 && (
+            <div role="group" aria-label={t('nav.pinnedAgents')} className="mb-1 mt-1 grid grid-cols-3 gap-1">
+              {pinnedRows.map((row) => {
+                const open = openPinnedId === row.id;
+                const count = conversationsOf(row).length;
+                return (
+                  <div key={row.id} className="group relative">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      title={row.id}
+                      onClick={() => setOpenPinnedId(open ? null : row.id)}
+                      className={`flex w-full flex-col items-center gap-1 rounded-lg px-1 pb-1.5 pt-2.5 transition hover:bg-[var(--secondary)] ${
+                        open ? 'bg-[var(--sidebar-accent)]' : ''}`}
+                    >
+                      {row.color && <SidebarMascot color={row.color} size="tile" />}
+                      <span className="line-clamp-2 w-full text-center text-[11px] font-medium leading-tight text-[var(--foreground)]">
+                        {row.name}
+                      </span>
+                    </button>
+                    {count > 0 && (
+                      <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-[9px] leading-4 text-[var(--muted-foreground)]">
+                        {count}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed="true"
+                      aria-label={t('nav.unpinAgent', { name: row.name })}
+                      title={t('nav.unpinAgent', { name: row.name })}
+                      onClick={() => { if (open) setOpenPinnedId(null); void pinned.togglePin(row.id); }}
+                      className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--blue)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
+                    >
+                      <MorphIcon icon={PinOff} size={11} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {isAgentsSectionOpen && openPinned && renderThreads(openPinned, conversationsOf(openPinned))}
+          {isAgentsSectionOpen && pinnedRows.length > 0 && listRows.length > 0 && (
+            <div className="mx-3 mb-1 mt-0.5 border-t border-[var(--border)]" aria-hidden="true" />
+          )}
+
+          {isAgentsSectionOpen && listRows.map((agent) => {
             const isOpen = expandedAgentIds.has(agent.id);
-            // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
-            const agentConversations = (agent.isAgent
-              ? conversations.filter((c) => c.target_agent_id === agent.id) : otherConversations)
-              .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+            const pinBlocked = pinned.isFull;
+            const agentConversations = conversationsOf(agent);
             return (
               <div key={agent.id}>
+                <div className="group relative">
                 <button
                   type="button"
                   className="nav-item agent-toggle"
@@ -225,56 +336,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
                   {agentConversations.length > 0 && <span className="agent-count text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>
-
-                {isOpen && (
-                  <div className="agent-threads">
-                    {agentConversations.length > 0 ? (
-                      agentConversations.map((c, index) => {
-                        const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
-                        const open = hasThreads && threadsOpen(c.conversation_id);
-                        return (
-                          <div key={c.conversation_id}>
-                            <div className="flex items-center">
-                              <button
-                                type="button"
-                                aria-current={activeConversationId === c.conversation_id && !activeThreadId ? 'page' : undefined}
-                                onClick={() => onSelectConversation(c)}
-                                className={`conversation min-w-0 ${activeConversationId === c.conversation_id && !activeThreadId ? 'active' : ''}`}
-                              >
-                                <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
-                                <span className="title" title={c.title ?? undefined}>
-                                  {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
-                                </span>
-                              </button>
-                              {hasThreads && (
-                                <button
-                                  type="button"
-                                  className="icon-button flex-none"
-                                  aria-expanded={open}
-                                  aria-label={t('threads.sidebarToggle', { count: c.thread_count })}
-                                  title={t('threads.sidebarToggle', { count: c.thread_count })}
-                                  onClick={() => toggleThreads(c.conversation_id)}
-                                >
-                                  <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
-                                </button>
-                              )}
-                            </div>
-                            {open && (
-                              <SidebarThreadList conversationId={c.conversation_id} viewer={currentPersona.id}
-                                activeThreadId={activeThreadId} onOpenThread={onOpenThread!} />
-                            )}
-                          </div>
-                        );
-                      })
-                    ) : null}
-                    {agent.isAgent && (
-                      <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
-                        <MorphIcon icon={Plus} size={12} />
-                        {t('nav.newConversation')}
-                      </button>
-                    )}
-                  </div>
+                {agent.isAgent && (
+                  // Nút ghim hiện đè mép phải khi rê chuột (không lồng button trong button); nền trùng nền dòng khi hover.
+                  <button
+                    type="button"
+                    aria-pressed="false"
+                    aria-label={t('nav.pinAgent', { name: agent.name })}
+                    title={pinBlocked ? t('conversation.pinned.limit', { max: pinned.maxPins }) : t('nav.pinAgent', { name: agent.name })}
+                    disabled={pinBlocked}
+                    onClick={() => void pinned.togglePin(agent.id)}
+                    className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-0 transition hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:group-hover:opacity-40"
+                  >
+                    <MorphIcon icon={Pin} size={13} />
+                  </button>
                 )}
+                </div>
+                {isOpen && renderThreads(agent, agentConversations)}
               </div>
             );
           })}

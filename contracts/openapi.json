@@ -1873,6 +1873,30 @@
         "title": "AgentPage",
         "type": "object"
       },
+      "AgentPinsView": {
+        "additionalProperties": false,
+        "description": "Agent đã ghim của chính viewer, theo thứ tự hiển thị; chỉ gồm agent viewer còn `agent.execute`.",
+        "properties": {
+          "agent_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "max_pins": {
+            "title": "Max Pins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_ids",
+          "max_pins"
+        ],
+        "title": "AgentPinsView",
+        "type": "object"
+      },
       "AgentRefOption": {
         "additionalProperties": false,
         "properties": {
@@ -8715,6 +8739,26 @@
         "title": "ToolWritePreviewView",
         "type": "object"
       },
+      "UpdateAgentPinsCommand": {
+        "additionalProperties": false,
+        "description": "PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết.",
+        "properties": {
+          "agent_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Agent Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_ids"
+        ],
+        "title": "UpdateAgentPinsCommand",
+        "type": "object"
+      },
       "UpdateModelSettingsCommand": {
         "additionalProperties": false,
         "description": "PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).",
@@ -10300,6 +10344,214 @@
         "summary": "Get Admin Template Diff",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/agent-pins": {
+      "get": {
+        "description": "Agent đã ghim của chính viewer (owner rule S2 `preference.read`); agent không còn `agent.execute` bị bỏ khỏi\ndanh sách và xóa khỏi DB khi đọc.",
+        "operationId": "get_agent_pins",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPinsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Agent Pins",
+        "tags": [
+          "agents"
+        ]
+      },
+      "put": {
+        "description": "Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).\nLưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.",
+        "operationId": "update_agent_pins",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentPinsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPinsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update Agent Pins",
+        "tags": [
+          "agents"
         ]
       }
     },

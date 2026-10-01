@@ -129,10 +129,12 @@ def test_owner_rule_covers_own_items_only():
             resource_type = {"conversation": ResourceType.CONVERSATION, "request": ResourceType.REQUEST,
                              "notification": ResourceType.NOTIFICATION, "routine": ResourceType.ROUTINE,
                              "approval": ResourceType.APPROVAL, "effect": ResourceType.EFFECT,
-                             "task": ResourceType.TASK, "identity": ResourceType.IDENTITY}[action.value.split(".")[0]]
+                             "task": ResourceType.TASK, "identity": ResourceType.IDENTITY,
+                             "preference": ResourceType.PREFERENCE}[action.value.split(".")[0]]
             digest = DIGEST if action not in {Action.CONVERSATION_READ, Action.REQUEST_READ, Action.NOTIFICATION_READ,
                                               Action.ROUTINE_READ, Action.APPROVAL_READ, Action.EFFECT_READ,
-                                              Action.TASK_READ, Action.IDENTITY_READ} else None
+                                              Action.TASK_READ, Action.IDENTITY_READ,
+                                              Action.PREFERENCE_READ} else None
             assert _allows(policy, _viewer(user), action, resource_type, user, digest=digest).allowed, (user, action)
     # Non-owner vẫn bị deny: grant owner khớp chính xác theo principal.
     for action, resource_type, digest in [

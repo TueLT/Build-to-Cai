@@ -18,6 +18,7 @@ import {
 } from './api/client';
 import { DEV_PERSONAS } from './api/identities';
 import { DirectoryContext, defaultTargetAgent, useDirectoryResource } from './api/useDirectory';
+import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
@@ -237,6 +238,8 @@ function WorkspaceApp({
 
   const currentPersona = DEV_PERSONAS[devUser];
   const directory = useDirectoryResource(devUser);
+  // Agent ghim (Spec 040): một trạng thái chung cho sidebar và màn hội thoại mới.
+  const pinnedAgents = usePinnedAgentsState(devUser);
   // Menu "/" trong chat: skill đang bind của agent đích (skill_options của cấu hình), chỉ gọi khi gõ "/".
   const loadAgentSkills = useCallback(
     (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then((config) => {
@@ -479,6 +482,7 @@ function WorkspaceApp({
 
   return (
     <DirectoryContext.Provider value={directory}>
+    <PinnedAgentsContext.Provider value={pinnedAgents}>
     <WorkspaceStreamContext.Provider value={stream}>
     <div
       className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
@@ -538,7 +542,9 @@ function WorkspaceApp({
         <div className="workspace-container">
           <main
             id="main"
-            className={`flex-1 ${
+            // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
+            // không đè lên topbar (popover thông báo) hay Inspector. Modal dùng portal ra body nên không bị nhốt.
+            className={`isolate flex-1 ${
               currentPage === 'workspace'
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
                 : currentPage === 'conversation'
@@ -769,6 +775,7 @@ function WorkspaceApp({
       )}
     </div>
     </WorkspaceStreamContext.Provider>
+    </PinnedAgentsContext.Provider>
     </DirectoryContext.Provider>
   );
 }
