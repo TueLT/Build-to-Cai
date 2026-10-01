@@ -20,7 +20,7 @@ import { DEV_PERSONAS } from './api/identities';
 import { DirectoryContext, defaultTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
-import { useApiResource } from './api/useApiResource';
+import { clearApiResourceCache, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
@@ -44,8 +44,8 @@ function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
-// Phải khớp thời gian transition của .inspector-wrap trong styles.css.
-const INSPECTOR_SLIDE_MS = 220;
+// Phải khớp thời gian transition của .inspector trong styles.css (--transition-panel).
+const INSPECTOR_SLIDE_MS = 240;
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
@@ -125,6 +125,7 @@ function AppRoutes() {
 
   const handleLogout = useCallback(() => {
     clearSession();
+    clearApiResourceCache();
     setLoggedOut(true);
     setSession(null);
     // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
@@ -201,6 +202,9 @@ function WorkspaceApp({
   const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
+  // Trượt xong mới "dock" (wrap nhận độ rộng): nội dung co lại một lần thay vì ở mọi khung hình
+  // của animation — xem chú thích .inspector-wrap trong styles.css.
+  const [isInspectorDocked, setIsInspectorDocked] = useState(false);
   // Độ rộng kéo được: min là mặc định trong styles.css (--sidebar-width, --inspector-width).
   const sidebarWidth = usePanelWidth('cai.sidebar.width', 232);
   const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
@@ -208,14 +212,20 @@ function WorkspaceApp({
   useEffect(() => {
     if (wantInspectorOpen) {
       setIsInspectorMounted(true);
+      let dockTimer = 0;
       // Hai rAF lồng nhau: khung hình "đóng" phải được vẽ trước khi bật class "open".
       const raf1 = requestAnimationFrame(() => {
-        const raf2 = requestAnimationFrame(() => setIsInspectorSlidIn(true));
+        const raf2 = requestAnimationFrame(() => {
+          setIsInspectorSlidIn(true);
+          dockTimer = window.setTimeout(() => setIsInspectorDocked(true), INSPECTOR_SLIDE_MS);
+        });
         rafRef.current = raf2;
       });
       rafRef.current = raf1;
-      return () => cancelAnimationFrame(rafRef.current);
+      return () => { cancelAnimationFrame(rafRef.current); window.clearTimeout(dockTimer); };
     }
+    // Đóng: bỏ dock trước (nội dung giãn lại một lần), panel trượt ra đè lên nội dung.
+    setIsInspectorDocked(false);
     setIsInspectorSlidIn(false);
     const timer = setTimeout(() => setIsInspectorMounted(false), INSPECTOR_SLIDE_MS);
     return () => clearTimeout(timer);
@@ -250,17 +260,19 @@ function WorkspaceApp({
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
+    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `notifications:${devUser}`
   );
   const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
     (signal) => (selectedTaskId ? getTask(selectedTaskId, { devUser, signal }) : Promise.resolve(null)),
-    [selectedTaskId, devUser, stream.revision]
+    [selectedTaskId, devUser, stream.revision], undefined, `task:${devUser}:${selectedTaskId}`
   );
 
-  const conversationsResource = useApiResource(signal => listConversations({ devUser, signal }), [devUser, stream.revision]);
+  const conversationsResource = useApiResource(
+    signal => listConversations({ devUser, signal }), [devUser, stream.revision], undefined, `conversations:${devUser}`
+  );
   // Agent đích mặc định: đỉnh tuyến báo cáo (agent không có reports_to), tính lại khi danh bạ tải xong.
   const defaultAgentId = defaultTargetAgent(directory.agents, directory.members);
   const chat = useConversation(devUser, () => {
@@ -522,7 +534,8 @@ function WorkspaceApp({
                   // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
                   // không cuộn (cả trang cuộn thay), `position: sticky` bên trong (thanh lưu Agents) không dính.
                   // Agents bỏ padding đáy để thanh lưu dính sát đáy khung nhìn (StickyActionBar).
-                  : `p-6 md:p-8 overflow-y-auto h-[calc(100vh-var(--topbar-height))] ${currentPage === 'agents' ? 'pb-0 md:pb-0' : ''}`
+                  // Giữ chỗ thanh cuộn: nội dung tải xong dài ra thì không đẩy layout sang ngang.
+                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${currentPage === 'agents' ? 'pb-0 md:pb-0' : ''}`
             }`}
           >
             {notificationActionError && currentPage !== 'conversation' && (
@@ -666,10 +679,10 @@ function WorkspaceApp({
 
           {isInspectorMounted && (
             <div
-              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}`}
+              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}${isInspectorDocked ? ' docked' : ''}`}
               style={{ '--inspector-width': `${inspectorWidth.width}px` } as React.CSSProperties}
             >
-              {isInspectorSlidIn && (
+              {isInspectorDocked && (
                 <PanelResizeHandle side="right" panel={inspectorWidth} label={t('common.resizeInspector')} />
               )}
               <Inspector

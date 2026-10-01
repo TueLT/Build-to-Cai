@@ -56,8 +56,8 @@ export function defaultTargetAgent(agents: AgentOption[], members: Map<string, M
 }
 
 export function useDirectoryResource(devUser: string): Directory {
-  const members = useApiResource((signal) => listMembers({ devUser, signal }), [devUser]);
-  const agents = useApiResource((signal) => loadAgentOptions(devUser, signal), [devUser]);
+  const members = useApiResource((signal) => listMembers({ devUser, signal }), [devUser], undefined, `directory:members:${devUser}`);
+  const agents = useApiResource((signal) => loadAgentOptions(devUser, signal), [devUser], undefined, `directory:agents:${devUser}`);
   const memberMap = useMemo(
     () => new Map((members.data?.items ?? []).map((member) => [member.member_id, member])),
     [members.data]

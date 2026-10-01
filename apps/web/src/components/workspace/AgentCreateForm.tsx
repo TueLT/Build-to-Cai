@@ -4,7 +4,7 @@ import { ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleRe
   type CreateAgentCommand } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
-import { ChipField, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 
@@ -56,33 +56,33 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
       <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
         <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="text-sm space-y-1 block">{t('agents.memberId')}<input className={inputClass} required
+          <label className={fieldClass}>{t('agents.memberId')}<input className={inputClass} required
             pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder={t('agents.memberIdPlaceholder')} title={t('agents.memberIdHint')}
             value={draft.member_id} onChange={e => set('member_id', e.target.value)} /></label>
-          <label className="text-sm space-y-1 block">{t('agents.displayName')}<input className={inputClass} required maxLength={200}
+          <label className={fieldClass}>{t('agents.displayName')}<input className={inputClass} required maxLength={200}
             placeholder={t('agents.namePlaceholder')} value={draft.display_name} onChange={e => set('display_name', e.target.value)} /></label>
-          <label className="text-sm space-y-1 block">{t('agents.position')}<input className={inputClass} required maxLength={1000}
+          <label className={fieldClass}>{t('agents.position')}<input className={inputClass} required maxLength={1000}
             placeholder={t('agents.positionPlaceholder')} value={draft.position} onChange={e => set('position', e.target.value)} /></label>
-          <div className="text-sm space-y-1">
+          <div className={fieldClass}>
             <span className="block">{t('agents.supervisorRole')}</span>
             <Dropdown width="full" aria-label={t('agents.supervisorRole')} value={draft.supervisor_role}
               onChange={v => set('supervisor_role', v)}
               options={options.supervisor_roles.map(role => ({ value: role, label: role }))} />
           </div>
         </div>
-        <label className="text-sm space-y-1 block">{t('agents.responsibilities')}<textarea className={inputClass} rows={2}
+        <label className={fieldClass}>{t('agents.responsibilities')}<textarea className={inputClass} rows={2}
           maxLength={4000} placeholder={t('agents.responsibilitiesPlaceholder')} value={draft.responsibilities ?? ''} onChange={e => set('responsibilities', e.target.value)} /></label>
       </section>
       <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
         <h3 className={sectionHeadingClass}>{t('agents.sectionBehavior')}</h3>
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="text-sm space-y-1">
+          <div className={fieldClass}>
             <span className="block">{t('agents.model')}</span>
             <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref ?? options.default_model_ref}
               onChange={v => set('model_ref', v)}
               options={options.model_catalog.map(id => ({ value: id, label: id, sublabel: options.model_labels?.[id] }))} />
           </div>
-          <div className="text-sm space-y-1">
+          <div className={fieldClass}>
             <span className="block">{t('agents.parent')}</span>
             <Dropdown width="full" aria-label={t('agents.parent')} value={draft.reports_to ?? ''}
               onChange={v => set('reports_to', v || null)}
@@ -90,7 +90,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
                 ...options.parent_options.map(agent => ({ value: agent.agent_id, label: agent.name }))]} />
           </div>
         </div>
-        <label className="text-sm space-y-1 block">{t('agents.instructions')}<textarea className={inputClass} rows={8} required
+        <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={8} required
           maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
       </section>
       <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>

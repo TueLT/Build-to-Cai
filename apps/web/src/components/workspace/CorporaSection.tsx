@@ -18,7 +18,7 @@ function toApiError(cause: unknown): ApiError {
 
 export function CorporaSection({ devUser }: { devUser: string }) {
   const { t, i18n } = useTranslation();
-  const listing = useApiResource((signal) => listCorpora({ devUser, signal }), [devUser]);
+  const listing = useApiResource((signal) => listCorpora({ devUser, signal }), [devUser], undefined, `corpora:${devUser}`);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<CorpusRefreshReceipt | null>(null);
   const [error, setError] = useState<ApiError | null>(null);

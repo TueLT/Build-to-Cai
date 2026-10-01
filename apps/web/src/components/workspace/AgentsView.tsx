@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search } from 'lucide';
+import { useApiResource } from '../../api/useApiResource';
 import { ApiError, getAgentConfiguration, getAgentCreationOptions, listAgents, saveAgentConfiguration, setAgentStatus,
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { AgentCreateForm } from './AgentCreateForm';
-import { ChipField, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
@@ -23,7 +24,7 @@ function command(view: AgentConfigurationView): CreateConfigurationRevisionComma
 function ConfigurationError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
   const { t } = useTranslation();
   if (error.kind === 'forbidden' && error.code !== 'demo_configuration_only') {
-    return <p role="alert" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-sm">{t('agents.forbidden')}</p>;
+    return <p role="alert" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.forbidden')}</p>;
   }
   return <ApiErrorBanner error={error} onRetry={onRetry} />;
 }
@@ -37,40 +38,34 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   onSaved?: () => void;
 }) {
   const { t } = useTranslation();
-  const [agents, setAgents] = useState<AgentSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(initialAgentId);
+  // Có bản đệm (quay lại trang) thì hiện danh sách ngay và đọc lại ngầm, không nháy "đang tải".
+  const listing = useApiResource(async (signal) => {
+    const items: AgentSummary[] = []; let cursor: string | undefined;
+    do { const page = await listAgents({ devUser, signal }, cursor);
+      items.push(...page.items); cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+    return items;
+  }, [devUser], undefined, `agents:list:${devUser}`);
+  // Spec 014: nút "Tạo agent" chỉ hiện khi API trả options (người dùng có agent.create).
+  const creation = useApiResource<AgentCreationOptions | null>(
+    (signal) => getAgentCreationOptions({ devUser, signal }).catch(() => null),
+    [devUser], undefined, `agents:creation-options:${devUser}`
+  );
+  const agents = listing.data ?? [];
+  const { error, loading } = listing;
+  const creationOptions = creation.data;
+  const reloadAll = () => { listing.reload(); creation.reload(); };
+  const [selected, setSelected] = useState<string | null>(() => initialAgentId ?? listing.data?.[0]?.agent_id ?? null);
   useEffect(() => { if (initialAgentId) setSelected(initialAgentId); }, [initialAgentId]);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const items = listing.data;
+    if (items) setSelected(value => items.some(a => a.agent_id === value) ? value : items[0]?.agent_id ?? null);
+  }, [listing.data]);
   const [search, setSearch] = useState('');
   const [dirty, setDirty] = useState(false);
   const [pendingAgentId, setPendingAgentId] = useState<string | null>(null);
-  // Spec 014: nút "Tạo agent" chỉ hiện khi API trả options (người dùng có agent.create).
-  const [creationOptions, setCreationOptions] = useState<AgentCreationOptions | null>(null);
   const [creating, setCreating] = useState(false);
   const [listNotice, setListNotice] = useState('');
-  useEffect(() => {
-    const controller = new AbortController(); let active = true;
-    setCreationOptions(null);
-    void getAgentCreationOptions({ devUser, signal: controller.signal })
-      .then(options => { if (active) setCreationOptions(options); })
-      .catch(() => { if (active) setCreationOptions(null); });
-    return () => { active = false; controller.abort(); };
-  }, [devUser, attempt]);
-  useEffect(() => {
-    const controller = new AbortController(); let active = true;
-    setLoading(true); setError(null);
-    void (async () => {
-      const items: AgentSummary[] = []; let cursor: string | undefined;
-      do { const page = await listAgents({ devUser, signal: controller.signal }, cursor);
-        items.push(...page.items); cursor = page.next_cursor ?? undefined;
-      } while (cursor);
-      if (active) { setAgents(items); setSelected(value => items.some(a => a.agent_id === value) ? value : items[0]?.agent_id ?? null); }
-    })().catch(cause => { if (active) { setError(asError(cause)); setAgents([]); } })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; controller.abort(); };
-  }, [devUser, attempt]);
   const goToAgent = (agentId: string) => {
     if (agentId === selected) return;
     if (!dirty) { setSelected(agentId); return; }
@@ -88,15 +83,15 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   return <section className="space-y-5" aria-label={t('agents.title')}>
     {/* Có danh sách thì nút Tạo nằm ở đầu cột trái; không có (rỗng/lỗi) thì hiện riêng một hàng. */}
     {!showList && createButton && <div className="flex justify-end">{createButton}</div>}
-    {listNotice && <p role="status" className="text-sm">{listNotice}</p>}
+    {listNotice && <p role="status" className="text-xs">{listNotice}</p>}
     {creating && creationOptions && <AgentCreateForm devUser={devUser} options={creationOptions}
       onCancel={() => setCreating(false)}
       onCreated={receipt => {
-        setCreating(false); setSelected(receipt.agent_id); setAttempt(v => v + 1); onSaved?.();
+        setCreating(false); setSelected(receipt.agent_id); reloadAll(); onSaved?.();
         setListNotice(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
       }} />}
     {loading && <ApiLoading label={t('agents.loading')} />}
-    {error && <ApiErrorBanner error={error} onRetry={() => setAttempt(v => v + 1)} />}
+    {error && <ApiErrorBanner error={error} onRetry={reloadAll} />}
     {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
     {showList && <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="min-w-0 space-y-3">
@@ -114,7 +109,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
         {visibleAgents.length ? <nav aria-label={t('agents.listHeading')} className="space-y-1">
           {visibleAgents.map(a =>
             <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
-              className={`w-full min-w-0 rounded-lg px-3 py-2 text-left text-sm transition-colors ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
+              className={`w-full min-w-0 rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
               onClick={() => goToAgent(a.agent_id)}>
               <span className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate font-semibold">{a.name}</span>
@@ -124,7 +119,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
         </nav> : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('agents.noMatch')}</p>}
       </aside>
       {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
-        agents={agents} onDirtyChange={setDirty} onSaved={() => { setAttempt(v => v + 1); onSaved?.(); }} onTryAgent={onTryAgent} />}
+        agents={agents} onDirtyChange={setDirty} onSaved={() => { reloadAll(); onSaved?.(); }} onTryAgent={onTryAgent} />}
     </div>}
     <Modal isOpen={pendingAgentId !== null} onClose={() => setPendingAgentId(null)} size="sm"
       title={t('agents.discardTitle')}
@@ -141,24 +136,33 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   agentId: string; devUser: string; agents: AgentSummary[]; onDirtyChange: (dirty: boolean) => void; onSaved: () => void; onTryAgent: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const [view, setView] = useState<AgentConfigurationView | null>(null);
-  const [draft, setDraft] = useState<CreateConfigurationRevisionCommand | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
+  // Cùng key với hồ sơ agent ở Inspector: quay lại trang hay đổi qua lại agent thì form hiện ngay từ bản đệm.
+  const config = useApiResource(
+    (signal) => getAgentConfiguration(agentId, { devUser, signal }), [agentId, devUser], undefined, `agent-config:${devUser}:${agentId}`
+  );
+  const [view, setView] = useState<AgentConfigurationView | null>(config.data);
+  const [draft, setDraft] = useState<CreateConfigurationRevisionCommand | null>(() => config.data ? command(config.data) : null);
+  const [actionError, setError] = useState<ApiError | null>(null);
+  const error = actionError ?? config.error;
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  // Đọc lại sau khi lưu/tắt-bật: form vẫn hiện nhưng khóa tới khi có bản mới (đúng version để thao tác tiếp).
+  const [syncing, setSyncing] = useState(false);
+  const locked = busy || syncing;
   const [notice, setNotice] = useState('');
-  const [attempt, setAttempt] = useState(0);
+  const appliedRef = useRef(config.data ? JSON.stringify(config.data) : null);
   const live = useRef(true); const submitting = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
-    const controller = new AbortController(); let active = true;
-    setLoading(true); setError(null);
-    void getAgentConfiguration(agentId, { devUser, signal: controller.signal }).then(next => {
-      if (active) { setView(next); setDraft(command(next)); }
-    }).catch(cause => { if (active) setError(asError(cause)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; controller.abort(); };
-  }, [agentId, devUser, attempt]);
+    if (config.error) setSyncing(false);
+    if (!config.data) return;
+    setSyncing(false);
+    // Bản đọc ngầm giống bản đang có thì giữ form, không xóa thứ người dùng vừa gõ.
+    const serialized = JSON.stringify(config.data);
+    if (serialized === appliedRef.current) return;
+    appliedRef.current = serialized;
+    setView(config.data); setDraft(command(config.data));
+  }, [config.data, config.error]);
+  const refetch = () => { setSyncing(true); config.reload(); };
   const dirty = Boolean(draft && view && JSON.stringify(draft) !== JSON.stringify(command(view)));
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
   useEffect(() => {
@@ -179,7 +183,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
       if (!live.current) return;
       setNotice(t('agents.statusChanged', { action: result.disabled ? t('agents.actionDisabled') : t('agents.actionEnabled'),
         version: result.template_version }));
-      setAttempt(v => v + 1); onSaved();
+      refetch(); onSaved();
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
@@ -192,7 +196,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
       const next = { ...view, ...result, applied_revision: result.revision, pending_revision: null };
       setView(next); setDraft(command(next)); setNotice(t('agents.applied', { revision: result.revision })); onSaved();
       // Template có version mới: đọc lại để tắt/bật dùng đúng version hiện hành.
-      setAttempt(v => v + 1);
+      refetch();
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
@@ -208,41 +212,41 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
     : view.skill_catalog.map(id => ({ id, name: id }))) : [];
   return <div className="min-w-0 space-y-3">
-    {loading && <ApiLoading label={t('agents.loadingConfig')} />}
-    {error && <ConfigurationError error={error} onRetry={() => setAttempt(v => v + 1)} />}
-    {notice && <p role="status" className="text-sm">{notice}</p>}
-    {!loading && draft && view && <form onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
+    {config.loading && !view && <ApiLoading label={t('agents.loadingConfig')} />}
+    {error && <ConfigurationError error={error} onRetry={() => { setError(null); config.reload(); }} />}
+    {notice && <p role="status" className="text-xs">{notice}</p>}
+    {draft && view && <form onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="truncate text-xl font-semibold leading-tight">{view.name}</h2>
           {view.disabled && <span className="badge amber">{t('agents.disabledBadge')}</span>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn" type="button" disabled={busy || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
-          <button className="btn" type="button" disabled={busy || dirty || view.template_version == null}
+          <button className="btn" type="button" disabled={locked || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
+          <button className="btn" type="button" disabled={locked || dirty || view.template_version == null}
             onClick={() => void toggleStatus()}>{view.disabled ? t('agents.enable') : t('agents.disable')}</button>
         </div>
       </div>
-      {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-sm">{t('agents.disabledNotice')}</p>}
-      <fieldset disabled={busy} className="space-y-8">
+      {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.disabledNotice')}</p>}
+      <fieldset disabled={locked} className="space-y-8">
         <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
           <div className="grid gap-4 md:grid-cols-2">
-            <label className="text-sm space-y-1 block">{t('agents.displayName')}<input className={inputClass} required maxLength={200} placeholder={t('agents.namePlaceholder')} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
-            <label className="text-sm space-y-1 block">{t('agents.position')}<input className={inputClass} required maxLength={1000} placeholder={t('agents.positionPlaceholder')} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
+            <label className={fieldClass}>{t('agents.displayName')}<input className={inputClass} required maxLength={200} placeholder={t('agents.namePlaceholder')} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
+            <label className={fieldClass}>{t('agents.position')}<input className={inputClass} required maxLength={1000} placeholder={t('agents.positionPlaceholder')} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
           </div>
-          <label className="text-sm space-y-1 block">{t('agents.description')}<textarea className={inputClass} rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
+          <label className={fieldClass}>{t('agents.description')}<textarea className={inputClass} rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
         </section>
         <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionBehavior')}</h3>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="text-sm space-y-1">
+            <div className={fieldClass}>
               <span className="block">{t('agents.model')}</span>
               <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref} onChange={v => set('model_ref', v)}
                 options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
             </div>
           </div>
-          <label className="text-sm space-y-1 block">{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
+          <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
         </section>
         <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionCapabilities')}</h3>
@@ -262,8 +266,8 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
           <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
           {dirty ? t('agents.unsaved') : t('agents.upToDate')}
         </span>
-        <button className="btn ghost" type="button" disabled={busy || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
-        <button className="btn primary" type="submit" disabled={busy || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
+        <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
+        <button className="btn primary" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
       </StickyActionBar>
     </form>}
   </div>;

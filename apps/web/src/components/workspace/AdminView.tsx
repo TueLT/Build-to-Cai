@@ -38,8 +38,10 @@ interface Paged<T> {
 }
 
 /** Trang đầu theo bộ lọc + "Tải thêm" theo `next_cursor`; đổi bộ lọc thì đọc lại từ đầu. */
-function usePagedList<T>(load: (cursor: string | undefined, signal?: AbortSignal) => Promise<Paged<T>>, deps: readonly unknown[]) {
-  const first = useApiResource((signal) => load(undefined, signal), deps);
+function usePagedList<T>(
+  load: (cursor: string | undefined, signal?: AbortSignal) => Promise<Paged<T>>, deps: readonly unknown[], cacheKey: string
+) {
+  const first = useApiResource((signal) => load(undefined, signal), deps, undefined, cacheKey);
   const [extra, setExtra] = useState<T[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -133,7 +135,7 @@ function RangeFilter({ value, onChange }: { value: Range; onChange: (value: Rang
 
 function OverviewTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
-  const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser]);
+  const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   if (overview.error) return <ApiErrorBanner error={overview.error} onRetry={overview.reload} />;
   if (overview.loading || !overview.data) return <ApiLoading label={t('admin.loading')} />;
   const data = overview.data;
@@ -194,13 +196,13 @@ function RunsTab({ devUser }: AdminViewProps) {
   }), [status, agent, range]);
   const loadRuns = useCallback((cursor?: string, signal?: AbortSignal) =>
     listAdminRuns({ devUser, signal, query: { ...runQuery, cursor } }), [devUser, runQuery]);
-  const runs = usePagedList(loadRuns, [loadRuns]);
+  const runs = usePagedList(loadRuns, [loadRuns], `admin:runs:${devUser}:${status}:${agent}:${range}`);
   const requestQuery = useMemo<AdminQuery>(() => ({
     status: requestStatus === 'all' ? undefined : requestStatus, agent_id: agent === 'all' ? undefined : agent, since: sinceOf(range),
   }), [requestStatus, agent, range]);
   const loadRequests = useCallback((cursor?: string, signal?: AbortSignal) =>
     listAdminRequests({ devUser, signal, query: { ...requestQuery, cursor } }), [devUser, requestQuery]);
-  const requests = usePagedList(loadRequests, [loadRequests]);
+  const requests = usePagedList(loadRequests, [loadRequests], `admin:requests:${devUser}:${requestStatus}:${agent}:${range}`);
 
   const statusOptions: DropdownOption<'all' | RunStatus>[] = [{ value: 'all', label: t('admin.all') },
     ...RUN_STATUSES.map((item) => ({ value: item, label: item }))];
@@ -293,7 +295,7 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
   const load = useCallback((cursor?: string, signal?: AbortSignal) => listAdminApprovals({
     devUser, signal, query: { kind: kind === 'all' ? undefined : kind, state: state === 'all' ? undefined : state, cursor },
   }), [devUser, kind, state]);
-  const approvals = usePagedList(load, [load]);
+  const approvals = usePagedList(load, [load], `admin:approvals:${devUser}:${kind}:${state}`);
   const kindOptions: DropdownOption<'all' | ApprovalKind>[] = [{ value: 'all', label: t('admin.all') },
     ...(['effect', 'assignment', 'step'] as const).map((item) => ({ value: item, label: t(`approval.kind.${item}`) }))];
   const stateOptions: DropdownOption<'all' | ApprovalState>[] = [{ value: 'all', label: t('admin.all') },
@@ -344,7 +346,7 @@ const DRIFT_TONE: Record<string, string> = { in_sync: 'green', drift: 'red', unk
 
 function ConnectorsTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
-  const connectors = useApiResource((signal) => getAdminConnectors({ devUser, signal }), [devUser]);
+  const connectors = useApiResource((signal) => getAdminConnectors({ devUser, signal }), [devUser], undefined, `admin:connectors:${devUser}`);
   if (connectors.error) return <ApiErrorBanner error={connectors.error} onRetry={connectors.reload} />;
   if (connectors.loading || !connectors.data) return <ApiLoading label={t('admin.loading')} />;
   const { servers, tools, recent_calls: calls } = connectors.data;
@@ -433,7 +435,7 @@ function AuditTab({ devUser }: AdminViewProps) {
       decision: decision === 'all' ? undefined : decision, since: sinceOf(range), cursor,
     },
   }), [devUser, filters, decision, range]);
-  const audit = usePagedList(load, [load]);
+  const audit = usePagedList(load, [load], `admin:audit:${devUser}:${JSON.stringify(filters)}:${decision}:${range}`);
   const decisionOptions: DropdownOption<'all' | 'allow' | 'deny'>[] = [
     { value: 'all', label: t('admin.all') }, { value: 'allow', label: 'allow' }, { value: 'deny', label: 'deny' }];
   const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs min-w-[180px]';
@@ -483,7 +485,7 @@ const CHANGE_TONE: Record<string, string> = { added: 'green', removed: 'red', ch
 
 function TemplateDiff({ devUser, fromVersion, toVersion }: AdminViewProps & { fromVersion: number; toVersion: number }) {
   const { t } = useTranslation();
-  const diff = useApiResource((signal) => getAdminTemplateDiff(fromVersion, toVersion, { devUser, signal }), [devUser, fromVersion, toVersion]);
+  const diff = useApiResource((signal) => getAdminTemplateDiff(fromVersion, toVersion, { devUser, signal }), [devUser, fromVersion, toVersion], undefined, `admin:template-diff:${devUser}:${fromVersion}:${toVersion}`);
   if (diff.error) return <ApiErrorBanner error={diff.error} onRetry={diff.reload} />;
   if (diff.loading || !diff.data) return <ApiLoading label={t('admin.loading')} />;
   if (diff.data.files.length === 0) return <p className="text-xs text-[var(--muted-foreground)]">{t('admin.template.noChanges')}</p>;
@@ -515,7 +517,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const load = useCallback((cursor?: string, signal?: AbortSignal) =>
     listAdminTemplateVersions({ devUser, signal, query: { cursor } }), [devUser]);
-  const versions = usePagedList(load, [load]);
+  const versions = usePagedList(load, [load], `admin:template-versions:${devUser}`);
   const numbers = versions.items.map((item) => item.version);
   const [from, setFrom] = useState<number | null>(null);
   const [to, setTo] = useState<number | null>(null);
