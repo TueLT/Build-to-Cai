@@ -826,7 +826,7 @@ export const vi = {
     composerPlaceholder: 'Nhập tin nhắn của bạn',
     composerTools: 'Mở công cụ soạn tin',
     attach: 'Đính kèm',
-    tools: 'Công cụ',
+    scrollToBottom: 'Cuộn xuống tin mới nhất',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
     queue: {

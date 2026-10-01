@@ -19,6 +19,8 @@ export interface ChatComposerProps {
   inputProps?: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onKeyDown'>;
   /** Nội dung nổi ngay phía trên thanh chat (menu "/"). */
   popover?: React.ReactNode;
+  /** Ref tới ô nhập, để nơi dùng focus sau khi điền sẵn nội dung. */
+  inputRef?: React.Ref<HTMLInputElement>;
 }
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
@@ -37,6 +39,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onKeyDown,
   inputProps,
   popover,
+  inputRef,
 }) => {
   return (
     <form onSubmit={onSubmit} className={`relative ${className}`}>
@@ -49,6 +52,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         {leading}
         <input
           {...inputProps}
+          ref={inputRef}
           id={id}
           type="text"
           value={value}

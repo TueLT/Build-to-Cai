@@ -403,6 +403,76 @@ describe('ConversationView — file đính kèm (Spec 026)', () => {
   });
 });
 
+describe('ConversationView — cuộn và khung soạn', () => {
+  /** Vùng cuộn giả kích thước (jsdom không layout): cao 1000, khung nhìn 400. */
+  function fakeScroller() {
+    const scroller = screen.getByRole('log').parentElement!;
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 400 });
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
+    const scrollAt = (top: number) => { scroller.scrollTop = top; fireEvent.scroll(scroller); };
+    return { scrollTo, scrollAt };
+  }
+
+  it('đang cuộn lên đọc tin cũ: poll cập nhật run hay tin mới không kéo xuống; nút ↓ đưa về đáy', () => {
+    const { update } = view(RUNNING);
+    const { scrollTo, scrollAt } = fakeScroller();
+    scrollAt(600);
+    expect(screen.queryByRole('button', { name: 'Cuộn xuống tin mới nhất' })).toBeNull();
+    scrollAt(100);
+    update({ ...RUNNING, runs: { 'run-1': run({ version: 2 }) } });
+    update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 3 }) } });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cuộn xuống tin mới nhất' }));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
+  });
+
+  it('ở đáy thì tin mới tự cuộn theo; tự gửi tin thì luôn về đáy', () => {
+    const onSendMessage = vi.fn();
+    const { update } = view({ ...RUNNING, onSendMessage });
+    const { scrollTo, scrollAt } = fakeScroller();
+    scrollAt(600);
+    update({ ...RUNNING, onSendMessage, history: [USER_MESSAGE, FINAL_MESSAGE] });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    scrollAt(100);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'tiep' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    expect(onSendMessage).toHaveBeenCalledWith('tiep');
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('thẻ gợi ý chỉ điền vào ô nhập và focus, không gửi', () => {
+    const onSendMessage = vi.fn();
+    view({ onSendMessage });
+    fireEvent.click(screen.getByRole('button', { name: /Đặt câu hỏi/ }));
+    const input = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    expect(input).toHaveValue('Giải thích tình hình hiện tại và đề xuất các bước tiếp theo.');
+    expect(input).toHaveFocus();
+    expect(onSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('không đính kèm được thì không có nút "+"; có thì menu chỉ có mục dùng được', () => {
+    const { unmount } = view({ history: [USER_MESSAGE] });
+    expect(screen.queryByRole('button', { name: 'Mở công cụ soạn tin' })).toBeNull();
+    unmount();
+    view({ history: [USER_MESSAGE], onAttachFiles: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở công cụ soạn tin' }));
+    expect(screen.getByRole('button', { name: 'Đính kèm' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'File của hội thoại' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Công cụ' })).toBeNull();
+  });
+
+  it('phần tạm khi stream render markdown như tin thật, con trỏ nằm cuối', () => {
+    const { push } = streamingView(RUNNING);
+    push({ seq: 0, delta: 'So lieu **on dinh**' });
+    expect(within(draft()!).getByText('on dinh').tagName).toBe('STRONG');
+    expect(screen.getByTestId('answer-cursor').previousElementSibling?.tagName).toBe('P');
+  });
+});
+
 /** Màn hội thoại trong provider ghim thật (như App): trạng thái ghim lấy từ `/agent-pins` (fetch được stub). */
 function PinsProvider({ children }: { children: React.ReactNode }) {
   return <PinnedAgentsContext.Provider value={usePinnedAgentsState(MANAGER)}>{children}</PinnedAgentsContext.Provider>;
