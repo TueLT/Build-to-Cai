@@ -527,23 +527,26 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   return (
     <div className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
-      {/* Header mỏng đầu vùng chat: nút bảng tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}
-      {latestRootRun && (
+      {/* Header mỏng đầu vùng chat (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu): nút bảng tiến độ
+          nằm trong luồng bố cục, không đè lên tin nhắn. */}
+      {!isEmpty && (
         <div className="flex h-10 flex-none items-center justify-end border-b border-[var(--border)] bg-[var(--background)] px-3">
-          <button
-            type="button"
-            onClick={() => setSidePanelOpen(!sidePanelOpen)}
-            aria-pressed={sidePanelOpen}
-            aria-label={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-            title={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
-              sidePanelOpen
-                ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
-                : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            <MorphIcon icon={sidePanelOpen ? PanelRightClose : PanelRight} size={16} />
-          </button>
+          {latestRootRun && (
+            <button
+              type="button"
+              onClick={() => setSidePanelOpen(!sidePanelOpen)}
+              aria-pressed={sidePanelOpen}
+              aria-label={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+              title={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                sidePanelOpen
+                  ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                  : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <MorphIcon icon={sidePanelOpen ? PanelRightClose : PanelRight} size={16} />
+            </button>
+          )}
         </div>
       )}
 
