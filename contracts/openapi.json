@@ -2851,7 +2851,7 @@
       },
       "ConnectorAccountView": {
         "additionalProperties": false,
-        "description": "Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token.",
+        "description": "Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.\n\n`kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`\n(Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi\nđược server), trạng thái từng user nằm ở `/connectors/my`.",
         "properties": {
           "email": {
             "anyOf": [
@@ -2875,15 +2875,42 @@
             ],
             "title": "Error Code"
           },
-          "status": {
+          "kind": {
+            "default": "org",
             "enum": [
-              "not_connected",
-              "connected",
-              "reauth_required",
-              "unavailable"
+              "org",
+              "user"
             ],
-            "title": "Status",
+            "title": "Kind",
             "type": "string"
+          },
+          "linked_accounts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Accounts"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_connected",
+                  "connected",
+                  "reauth_required",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           },
           "write_access": {
             "anyOf": [
@@ -2897,9 +2924,6 @@
             "title": "Write Access"
           }
         },
-        "required": [
-          "status"
-        ],
         "title": "ConnectorAccountView",
         "type": "object"
       },
@@ -6085,6 +6109,199 @@
           "model_catalog"
         ],
         "title": "ModelSettingsView",
+        "type": "object"
+      },
+      "MyAccountLinkView": {
+        "additionalProperties": false,
+        "description": "Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032).",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "authorization_url"
+        ],
+        "title": "MyAccountLinkView",
+        "type": "object"
+      },
+      "MyAccountUnlinkReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả ngắt tài khoản cá nhân của chính mình: server đã thu hồi token với Google chưa.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MyAccountView"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connector_id",
+          "revoked",
+          "account"
+        ],
+        "title": "MyAccountUnlinkReceipt",
+        "type": "object"
+      },
+      "MyAccountView": {
+        "additionalProperties": false,
+        "description": "Trạng thái tài khoản Google cá nhân của chính người gọi ở server (chỉ trạng thái và email, không token).",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "kind": {
+            "const": "user",
+            "default": "user",
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_connected",
+              "connected",
+              "reauth_required",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "write_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Access"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "MyAccountView",
+        "type": "object"
+      },
+      "MyConnectorView": {
+        "additionalProperties": false,
+        "description": "Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MyAccountView"
+          },
+          "allow_write": {
+            "default": false,
+            "title": "Allow Write",
+            "type": "boolean"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tool_ids": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Tool Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id",
+          "name",
+          "description",
+          "risk_tier",
+          "account"
+        ],
+        "title": "MyConnectorView",
+        "type": "object"
+      },
+      "MyConnectorsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MyConnectorView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "subject": {
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_version",
+          "subject",
+          "items"
+        ],
+        "title": "MyConnectorsView",
         "type": "object"
       },
       "NotificationPage": {
@@ -11818,6 +12035,330 @@
           }
         },
         "summary": "List Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my": {
+      "get": {
+        "description": "Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).",
+        "operationId": "list_my_connectors",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConnectorsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List My Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my/{connector_id}/account": {
+      "delete": {
+        "description": "Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).",
+        "operationId": "unlink_my_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAccountUnlinkReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Unlink My Account",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my/{connector_id}/account-link": {
+      "post": {
+        "description": "Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,\nPKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.",
+        "operationId": "start_my_account_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAccountLinkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start My Account Link",
         "tags": [
           "connectors"
         ]

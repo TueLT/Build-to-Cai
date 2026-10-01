@@ -170,6 +170,19 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
+    # --- Tài khoản cá nhân của chính mình (Spec 032): self-service qua owner rule S2 (identity.read/link trên
+    # principal của chính viewer); trả 200 cho no-role member như Telegram ---
+    ("GET", f"{V1}/connectors/my"): Expectation(200, f"{V1}/connectors/my", reason=(
+        "200: owner rule S2 — ai cũng xem được trạng thái tài khoản cá nhân của chính mình (identity.read trên "
+        "resource = principal của mình); danh mục của test không có mục user_oauth → items rỗng.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/account-link"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/account-link", reason=(
+            "404: owner rule S2 cho phép tự link tài khoản của chính mình; 'google-personal' chưa có trong danh "
+            "mục của môi trường test → che tồn tại. Khi mục tồn tại, user thường link được mà không cần role.")),
+    ("DELETE", f"{V1}/connectors/my/{{connector_id}}/account"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/account", reason=(
+            "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "
+            "mục của môi trường test → che tồn tại.")),
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),

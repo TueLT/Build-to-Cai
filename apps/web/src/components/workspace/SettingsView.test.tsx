@@ -156,27 +156,37 @@ describe('SettingsView (Spec 033)', () => {
       && !call.url.includes('revisions'))).toHaveLength(2));
   });
 
-  it('menu con: Model và Kết nối theo quyền; chỉ có quyền Kết nối thì vào thẳng mục Kết nối', async () => {
+  it('menu con: Model theo quyền probe, Kết nối luôn có; không có quyền Model thì vào thẳng mục Kết nối', async () => {
+    // Có quyền Model: hai mục con, mặc định mở Model.
     stubFetch((url, init) => url.endsWith('/api/v1/connectors')
-      ? jsonResponse({ template_version: 1, items: [] }) : settingsHandler(VIEW)(url, init));
+      ? jsonResponse({ template_version: 1, items: [] })
+      : url.endsWith('/api/v1/connectors/my')
+        ? jsonResponse({ template_version: 1, subject: MANAGER, items: [] }) : settingsHandler(VIEW)(url, init));
     const { unmount } = render(
       <MemoryRouter initialEntries={['/settings']}>
-        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} canEditModel canManageConnections />} /></Routes>
+        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối']);
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
-    expect(await screen.findByRole('heading', { name: 'Kết nối' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     unmount();
 
+    // Không có quyền Model: chỉ còn mục Kết nối (phần "Tài khoản của bạn" của Spec 032 ai cũng xem được).
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse({ template_version: 1, items: [] })
+      : url.endsWith('/api/v1/connectors/my')
+        ? jsonResponse({ template_version: 1, subject: MANAGER, items: [] })
+        : url.endsWith('/api/v1/settings/model/revisions')
+          ? jsonResponse(HISTORY) : errorResponse(403, 'forbidden', 'Không có quyền'));
     render(
       <MemoryRouter initialEntries={['/settings']}>
-        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} canEditModel={false} canManageConnections />} /></Routes>
+        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
       .toEqual(['Kết nối']);
-    expect(await screen.findByRole('heading', { name: 'Kết nối' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });
 
