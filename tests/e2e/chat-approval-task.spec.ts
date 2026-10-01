@@ -24,14 +24,14 @@ test('chat → phê duyệt → task cho người nhận', async ({ page }) => {
   await expect(dialog).toContainText('Rà soát đơn xuất trễ kho-a (E2E)');
   // Ứng viên platform giải từ role reviewer: chỉ người khả dụng, người được đề xuất đánh dấu.
   const candidates = dialog.getByRole('region', { name: 'Ứng viên người nhận' });
-  await expect(candidates).toContainText('Chuyên viên rà soát 1 (mẫu)');
+  await expect(candidates).toContainText('Chuyên viên rà soát 1');
   await expect(candidates).toContainText('Được đề xuất');
-  await expect(candidates).not.toContainText('Chuyên viên rà soát 2 (mẫu)');
+  await expect(candidates).not.toContainText('Chuyên viên rà soát 2');
   await submitApproval(dialog);
   await expect(page.getByText('Đã chuyển việc và gửi thông báo cho người nhận.')).toBeVisible();
 
   // Người nhận: notification task.assigned và task trong "Giao cho tôi".
-  await switchPersona(page, 'user-sample-reviewer-1', 'Chuyên viên rà soát 1 (mẫu)');
+  await switchPersona(page, 'user-sample-reviewer-1', 'Chuyên viên rà soát 1');
   const notifications = await openNotifications(page);
   const assigned = notifications.getByRole('button', { name: /^Được giao việc: Rà soát đơn xuất trễ kho-a \(E2E\)/ });
   await expect(assigned).toBeVisible();
@@ -39,5 +39,5 @@ test('chat → phê duyệt → task cho người nhận', async ({ page }) => {
   await expect(page).toHaveURL(/\/tasks$/);
   const inspector = page.getByRole('complementary', { name: /^Task task_/ });
   await expect(inspector.getByRole('heading', { name: 'Rà soát đơn xuất trễ kho-a (E2E)' })).toBeVisible();
-  await expect(page.getByRole('row', { name: /Rà soát đơn xuất trễ kho-a \(E2E\)/ })).toContainText('Trưởng vận hành kho (mẫu)');
+  await expect(page.getByRole('row', { name: /Rà soát đơn xuất trễ kho-a \(E2E\)/ })).toContainText('Trưởng vận hành kho');
 });

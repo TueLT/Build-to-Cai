@@ -105,7 +105,7 @@ npm run template:validate -- templates/green_sm_fleet
 npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people.yaml
 
 # 3. Chạy platform (API + worker + web; mcp:fleet-db chạy kèm khi .env có CAI_FLEET_DB_MCP_SHARED_TOKEN)
-npm run dev:all                         # đăng nhập web bằng "Quản lý phụ trách đội xe (mẫu Green SM)"
+npm run dev:all                         # đăng nhập web bằng "Quản lý phụ trách đội xe"
 
 # 4. Quan sát (gọi model thật qua worker đang chạy): đóng băng đồng hồ để câu hỏi và dữ liệu cùng một mốc
 npm run fleet:clock -- --freeze "2026-09-29 06:10"

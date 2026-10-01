@@ -1,5 +1,5 @@
 member_id: gsm-ha-tang-sac
-display_name: A03 Hạ tầng sạc (HA_TANG_SAC)
+display_name: A03 Hạ tầng sạc
 position: Agent chuyên môn — trạm và cổng sạc
 responsibilities: >-
   Trả lời phía cung của hạ tầng sạc theo trạm và khung giờ: cổng hoạt động/lỗi, công suất, lấp đầy, thời gian chờ, đỗ

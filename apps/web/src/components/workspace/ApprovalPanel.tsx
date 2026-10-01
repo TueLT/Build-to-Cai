@@ -17,7 +17,9 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
-import { ChevronDown, ChevronRight, X, ShieldCheck } from 'lucide';
+import { X, ShieldCheck } from 'lucide';
+import { Disclosure } from '../common/Disclosure';
+import { Markdown } from '../common/Markdown';
 import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
 import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
@@ -29,25 +31,6 @@ import {
 } from './apiLabels';
 
 type ToolEffect = NonNullable<ApprovalView['tool_effect']>;
-
-/** Toggle gọn cho các khối thông tin phụ (phân tích chi tiết, chi tiết kỹ thuật). */
-function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-      >
-        <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
-        {label}
-      </button>
-      {open && <div className="mt-2">{children}</div>}
-    </div>
-  );
-}
 
 interface ApprovalPanelProps {
   proposalId: string;
@@ -64,6 +47,14 @@ const CHOICES: { value: DecisionChoice; label: string; hint: string }[] = [
 ];
 
 type ApprovalKind = NonNullable<ApprovalView['kind']>;
+
+/** Màu badge trạng thái phiếu (class `.badge` trong styles.css). */
+const STATUS_BADGE_TONE: Record<ApprovalView['status'], string> = {
+  approved: 'green',
+  rejected: 'red',
+  superseded: '',
+  pending: 'amber',
+};
 
 /** Hành động cụ thể của bước (tool/giao việc) ở dạng đọc được; không dựng nội dung ngoài payload. */
 function StepAction({ action }: { action: Record<string, unknown> }) {
@@ -276,9 +267,10 @@ function Candidates({ candidates, recipient }: { candidates: string[]; recipient
           {candidates.map((ref) => {
             const member = members.get(ref);
             return (
-              <li key={ref} className={`flex items-center gap-2 rounded-md border px-2 py-1.5 ${
+              // Cột quyết định hẹp (320px): tên chiếm trọn dòng đầu, badge xuống dòng dưới — không cắt tên.
+              <li key={ref} className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md border px-2 py-1.5 ${
                 ref === recipient ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)]'}`}>
-                <RefName refId={ref} className="flex-1" />
+                <RefName refId={ref} className="min-w-0 basis-full" />
                 {member && (
                   <span className={`badge ${member.availability === 'available' ? 'green' : ''}`}>
                     {t(member.availability === 'available' ? 'common.available' : 'common.unavailable')}
@@ -415,41 +407,43 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
   const expired = view ? new Date(view.expires_at).getTime() < Date.now() : false;
   const decided = receipt !== null;
+  const canDecide = Boolean(view) && !decided && view?.status === 'pending' && !expired;
 
+  const kind: ApprovalKind = view?.kind ?? 'effect';
+  const payload = (view?.canonical_payload ?? {}) as unknown as EffectPayload;
+  const observations = payload.observations ?? [];
+  const hypotheses = payload.hypotheses ?? [];
+  const limitations = payload.limitations ?? [];
+  const recipient = view ? refDisplay(view.recipient_ref) : null;
+  const toolEffect = view?.tool_effect ?? null;
+  const statusLabels = toolEffect ? TOOL_EFFECT_STATUS_LABEL : HANDOFF_STATUS_LABEL;
+  const sideHeading = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
+
+  // Bố cục: header (tiêu đề phiếu, trạng thái, hạn) · thân hai cột — trái là nội dung đề xuất để đọc,
+  // phải là người nhận + quyết định — mỗi cột tự cuộn · footer dính đáy với nút gửi quyết định.
+  // Màn hẹp: một cột, cả thân cuộn chung. Nút "Đóng" ở header phải đứng đầu (e2e bấm `.first()`).
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--backdrop)] p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Phiếu duyệt"
-        className="bg-[var(--background)] border border-[var(--border)] rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden my-6"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-2xl"
       >
-        <div className="flex items-center justify-between p-4 border-b border-[var(--border)] bg-[var(--sidebar)]">
-          <div className="flex items-center gap-2">
-            <MorphIcon icon={ShieldCheck} size={16} className="text-[var(--amber)]" />
-            <h2 className="text-sm font-semibold text-[var(--foreground)]">Phiếu duyệt</h2>
+        <header className="flex-none space-y-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-5 py-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
+              <MorphIcon icon={ShieldCheck} size={16} className="text-[var(--amber)]" />
+              <h2 className="text-xs font-semibold">Phiếu duyệt</h2>
+            </div>
+            <button type="button" onClick={onClose} className="icon-button" aria-label="Đóng">
+              <MorphIcon icon={X} size={16} />
+            </button>
           </div>
-          <button type="button" onClick={onClose} className="icon-button" aria-label="Đóng">
-            <MorphIcon icon={X} size={16} />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4 text-xs">
-          {approval.loading && <ApiLoading label="Đang tải phiếu duyệt…" />}
-          {approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
-
-          {view && (() => {
-            const kind: ApprovalKind = view.kind ?? 'effect';
-            const payload = view.canonical_payload as unknown as EffectPayload;
-            const observations = payload.observations ?? [];
-            const hypotheses = payload.hypotheses ?? [];
-            const limitations = payload.limitations ?? [];
-            const recipient = refDisplay(view.recipient_ref);
-            const toolEffect = view.tool_effect ?? null;
-            const statusLabels = toolEffect ? TOOL_EFFECT_STATUS_LABEL : HANDOFF_STATUS_LABEL;
-            return (
+          {view && (
             <>
-              <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{payload.title}</h3>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <span className="flex items-center gap-1.5">
                   <span className="badge purple" data-testid="approval-kind">{t(`approval.kind.${kind}`)}</span>
                   <span className="badge">{PROPOSAL_STATUS_LABEL[view.status]}</span>
@@ -459,28 +453,25 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   {expired ? ' · đã quá hạn' : ''}
                 </span>
               </div>
+            </>
+          )}
+        </header>
 
-              <div aria-label="Nội dung đề xuất">
-                <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{payload.title}</h3>
-                {kind !== 'step' && !toolEffect && (
-                  <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
-                    <span>{kind === 'assignment' ? 'Đề xuất giao việc cho' : 'Đề xuất chuyển cho'}</span>
-                    <RefAvatar refId={view.recipient_ref} size="tiny" />
-                    <span className="font-medium text-[var(--foreground)]" title={view.recipient_ref}>{recipient.label}</span>
-                    <span>xử lý.</span>
-                  </p>
-                )}
-                {kind === 'effect' && (
-                  <p className="mt-1 text-[var(--muted-foreground)]">
-                    {t('approval.effectType')}: <span className="mono">{view.action}</span>
-                  </p>
-                )}
-              </div>
+        {!view && (
+          <div className="p-5 text-xs">
+            {approval.loading && <ApiLoading label="Đang tải phiếu duyệt…" />}
+            {approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
+          </div>
+        )}
 
+        {view && (
+          <div className="grid min-h-0 flex-1 overflow-y-auto text-xs md:grid-cols-[minmax(0,1fr)_320px] md:overflow-hidden">
+            <div aria-label="Nội dung đề xuất" className="min-w-0 space-y-4 p-5 md:overflow-y-auto">
               {kind === 'step' && view.step ? (
                 <StepDetails step={view.step} />
               ) : (
-                <p className="leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.summary}</p>
+                // Nội dung agent viết, hiển thị nguyên văn; cỡ chữ và giãn dòng kiểu văn bản đọc (không phải bảng dữ liệu).
+                <Markdown className="max-w-[68ch] text-sm leading-7 text-[var(--foreground)]">{payload.summary}</Markdown>
               )}
 
               {toolEffect && <ToolEffectDetails tool={toolEffect} args={payload.fields ?? {}} />}
@@ -490,12 +481,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">
                     Cần làm tiếp
                   </p>
-                  <p className="text-[var(--foreground)] whitespace-pre-wrap break-words">{payload.requested_followup}</p>
+                  <Markdown className="max-w-[68ch] text-sm leading-6 text-[var(--foreground)]">{payload.requested_followup}</Markdown>
                 </div>
-              )}
-
-              {kind !== 'step' && (view.candidates ?? []).length > 0 && (
-                <Candidates candidates={view.candidates ?? []} recipient={view.recipient_ref} />
               )}
 
               {(observations.length > 0 || hypotheses.length > 0 || limitations.length > 0) && (
@@ -503,9 +490,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   <div className="space-y-3">
                     {observations.length > 0 && (
                       <div>
-                        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                          Quan sát
-                        </h4>
+                        <h4 className={sideHeading}>Quan sát</h4>
                         <ul className="list-disc space-y-1 pl-4">
                           {observations.map((item, index) => <li key={index}>{item.statement}</li>)}
                         </ul>
@@ -513,9 +498,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                     )}
                     {hypotheses.length > 0 && (
                       <div>
-                        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                          Giả thuyết
-                        </h4>
+                        <h4 className={sideHeading}>Giả thuyết</h4>
                         <ul className="list-disc space-y-1.5 pl-4">
                           {hypotheses.map((item, index) => (
                             <li key={index}>
@@ -529,9 +512,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                     )}
                     {limitations.length > 0 && (
                       <div>
-                        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                          Giới hạn
-                        </h4>
+                        <h4 className={sideHeading}>Giới hạn</h4>
                         <ul className="list-disc space-y-1 pl-4">
                           {limitations.map((item, index) => <li key={index}>{item}</li>)}
                         </ul>
@@ -573,38 +554,72 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   )}
                 </dl>
               </Disclosure>
+            </div>
 
-              {!decided && view.status === 'pending' && !expired && (
-                <div className="space-y-3 pt-2 border-t border-[var(--border)]">
-                  <div className="flex flex-wrap gap-2">
-                    {CHOICES.map((item) => (
-                      <label
-                        key={item.value}
-                        className={`flex-1 min-w-[160px] p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                          choice === item.value
-                            ? 'border-[var(--blue)] bg-[var(--blue-soft)]/50'
-                            : 'border-[var(--border)] hover:bg-[var(--secondary)]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 font-medium">
-                          <input
-                            type="radio"
-                            name="decision-choice"
-                            value={item.value}
-                            checked={choice === item.value}
-                            onChange={() => setChoice(item.value)}
-                          />
-                          {item.label}
-                        </span>
-                        <span className="block text-[11px] text-[var(--muted-foreground)] mt-1">
-                          {item.hint}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
+            <aside
+              aria-label="Quyết định"
+              className="min-w-0 space-y-5 border-t border-[var(--border)] bg-[var(--sidebar)] p-5 md:overflow-y-auto md:border-l md:border-t-0"
+            >
+              {kind !== 'step' && !toolEffect && recipient && (
+                <section aria-label={kind === 'assignment' ? 'Giao việc cho' : 'Chuyển cho'}>
+                  <p className="flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
+                    <span>{kind === 'assignment' ? 'Đề xuất giao việc cho' : 'Đề xuất chuyển cho'}</span>
+                    <RefAvatar refId={view.recipient_ref} size="tiny" />
+                    <span className="font-medium text-[var(--foreground)]" title={view.recipient_ref}>{recipient.label}</span>
+                    <span>xử lý.</span>
+                  </p>
+                </section>
+              )}
 
-                  <div>
-                    <label className="block font-medium mb-1" htmlFor="decision-comment">
+              {kind !== 'step' && (view.candidates ?? []).length > 0 && (
+                <Candidates candidates={view.candidates ?? []} recipient={view.recipient_ref} />
+              )}
+
+              {kind === 'effect' && (
+                <div>
+                  <h4 className={sideHeading}>{t('approval.effectType')}</h4>
+                  <p className="mono break-all">{view.action}</p>
+                </div>
+              )}
+
+              {!canDecide && !receipt && (
+                <p className="flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
+                  {expired && view.status === 'pending' ? 'Phiếu hết hạn nên không gửi được quyết định.' : (
+                    <>Trạng thái: <span className={`badge ${STATUS_BADGE_TONE[view.status]}`}>{PROPOSAL_STATUS_LABEL[view.status]}</span></>
+                  )}
+                </p>
+              )}
+
+              {canDecide && (
+                <fieldset className="space-y-2">
+                  <legend className={sideHeading}>Quyết định</legend>
+                  {CHOICES.map((item) => (
+                    <label
+                      key={item.value}
+                      className={`block rounded-lg border p-2.5 cursor-pointer transition-colors ${
+                        choice === item.value
+                          ? 'border-[var(--blue)] bg-[var(--blue-soft)]/50'
+                          : 'border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-medium">
+                        <input
+                          type="radio"
+                          name="decision-choice"
+                          value={item.value}
+                          checked={choice === item.value}
+                          onChange={() => setChoice(item.value)}
+                        />
+                        {item.label}
+                      </span>
+                      <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
+                        {item.hint}
+                      </span>
+                    </label>
+                  ))}
+
+                  <div className="pt-1">
+                    <label className="mb-1 block font-medium" htmlFor="decision-comment">
                       Góp ý {choice === 'revise' ? '(bắt buộc)' : '(tùy chọn)'}
                     </label>
                     <textarea
@@ -612,10 +627,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       rows={3}
                       value={comment}
                       onChange={(event) => setComment(event.target.value)}
-                      className="w-full border border-[var(--input)] rounded-lg p-2 bg-[var(--background)] outline-none focus:border-[var(--ring)] resize-none"
+                      className="w-full resize-none rounded-lg border border-[var(--input)] bg-[var(--background)] p-2 outline-none focus:border-[var(--ring)]"
                     />
                     {commentError && (
-                      <p role="alert" className="text-[11px] text-[var(--red)] mt-1">
+                      <p role="alert" className="mt-1 text-[11px] text-[var(--red)]">
                         {commentError}
                       </p>
                     )}
@@ -631,25 +646,11 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       )}
                     </div>
                   )}
-
-                  <div className="flex items-center justify-end gap-2">
-                    <button type="button" onClick={onClose} className="btn ghost text-xs">
-                      Đóng
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void submit()}
-                      disabled={submitting}
-                      className="btn primary text-xs"
-                    >
-                      {submitting ? 'Đang gửi quyết định…' : 'Gửi quyết định'}
-                    </button>
-                  </div>
-                </div>
+                </fieldset>
               )}
 
               {receipt && (
-                <div className="space-y-2 pt-2 border-t border-[var(--border)]">
+                <div className="space-y-2">
                   <p className="font-medium">
                     Đã ghi nhận quyết định <span className="mono">{receipt.choice}</span> cho revision r
                     {receipt.proposal_revision} · trạng thái xử lý:{' '}
@@ -660,8 +661,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                     riêng bên dưới.
                   </p>
 
-                  {receipt.choice === 'approve' && (view.kind ?? 'effect') === 'effect' && (
-                    <div className="p-3 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] space-y-1.5">
+                  {receipt.choice === 'approve' && kind === 'effect' && (
+                    <div className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
                         {toolEffect ? t('approval.toolEffect.statusTitle') : 'Trạng thái chuyển việc (handoff)'}
                       </h3>
@@ -724,10 +725,27 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   )}
                 </div>
               )}
-            </>
-            );
-          })()}
-        </div>
+            </aside>
+          </div>
+        )}
+
+        {view && (
+          <footer className="flex flex-none items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
+            <button type="button" onClick={onClose} className="btn ghost text-xs">
+              Đóng
+            </button>
+            {canDecide && (
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={submitting}
+                className="btn primary text-xs"
+              >
+                {submitting ? 'Đang gửi quyết định…' : 'Gửi quyết định'}
+              </button>
+            )}
+          </footer>
+        )}
       </div>
     </div>
   );

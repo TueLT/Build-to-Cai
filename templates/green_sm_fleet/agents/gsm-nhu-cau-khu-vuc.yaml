@@ -1,5 +1,5 @@
 member_id: gsm-nhu-cau-khu-vuc
-display_name: A04 Nhu cầu khu vực (NHU_CAU_KHU_VUC)
+display_name: A04 Nhu cầu khu vực
 position: Agent chuyên môn — điểm/khu vực × thời gian
 responsibilities: >-
   Trả lời cung–cầu theo điểm × ca: số xe cần sau hệ số ngày/giờ, số tài xế đăng ký/thực tế, yêu cầu gọi xe thất bại, tỷ

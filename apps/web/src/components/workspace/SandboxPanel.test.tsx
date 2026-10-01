@@ -33,7 +33,7 @@ function view(overrides: Partial<SandboxExecutionsView['items'][number]> = {}): 
 }
 
 const directory = directoryValue({ members: new Map([
-  [ANALYST, member({ member_id: ANALYST, kind: 'agent', display_name: 'Phân tích sổ ticket (mẫu)' })],
+  [ANALYST, member({ member_id: ANALYST, kind: 'agent', display_name: 'Phân tích sổ ticket' })],
 ]) });
 
 function renderPanel(body: SandboxExecutionsView | Response) {
@@ -48,7 +48,7 @@ describe('SandboxPanel', () => {
 
   it('thu gọn mặc định; mở rộng thấy code, output và file theo từng lần chạy', async () => {
     renderPanel(view());
-    const region = await screen.findByRole('region', { name: 'Chạy code trong sandbox của Phân tích sổ ticket (mẫu)' });
+    const region = await screen.findByRole('region', { name: 'Chạy code trong sandbox của Phân tích sổ ticket' });
     expect(within(region).getByText('2 lần chạy')).toBeInTheDocument();
     expect(within(region).getByText(/phân tích thăm dò/)).toBeInTheDocument();
     expect(screen.queryByTestId('sandbox-code')).not.toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('SandboxPanel', () => {
   it('hiển thị tiếng Anh', async () => {
     await changeLanguage('en');
     renderPanel(view());
-    const region = await screen.findByRole('region', { name: 'Code run in the sandbox of Phân tích sổ ticket (mẫu)' });
+    const region = await screen.findByRole('region', { name: 'Code run in the sandbox of Phân tích sổ ticket' });
     expect(within(region).getByRole('button', { name: 'Show code and output' })).toBeInTheDocument();
   });
 });

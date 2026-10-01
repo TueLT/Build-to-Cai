@@ -1,5 +1,5 @@
 member_id: gsm-tinh-trang-xe
-display_name: A02 Tình trạng xe (TINH_TRANG_XE)
+display_name: A02 Tình trạng xe
 position: Agent chuyên môn — thực thể chiếc xe
 responsibilities: >-
   Trả lời về chiếc xe: trạng thái và nguyên nhân chưa sẵn sàng, mức pin, xe đang sửa/chờ phụ tùng/chậm bàn giao, khóa

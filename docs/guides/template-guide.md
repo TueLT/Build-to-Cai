@@ -547,7 +547,7 @@ Template không chứa người. File people (local: `configs/environments/local
 ```yaml
 people:
   - principal_id: user-sample-manager
-    display_name: Trưởng vận hành kho (mẫu)
+    display_name: Trưởng vận hành kho
     org_id: org-sample
     role_ids: [ops-manager]
     reports_to: user-sample-director

@@ -46,7 +46,7 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', a
   expect(writeTool.limits).toMatchObject({ max_output_chars: 20000, custom: ['max_output_chars'] });
 
   // Mục Kết nối (Cài đặt), chi tiết servicedesk: cho ghi, tool ghi đi qua effect, giới hạn riêng của connector.
-  await switchPersona(page, 'user-b-admin', 'Quản trị org mẫu B (mẫu B)');
+  await switchPersona(page, 'user-b-admin', 'Quản trị org mẫu B');
   await openConnections(page);
   await page.getByRole('region', { name: 'Bàn dịch vụ (fixture)' })
     .getByRole('button', { name: 'Xem chi tiết Bàn dịch vụ (fixture)' }).click();

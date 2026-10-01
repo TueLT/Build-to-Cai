@@ -21,7 +21,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await expect(page.getByRole('button', { name: 'Cài đặt', exact: true })).toHaveCount(0);
 
   // 1. org-admin bật connector Google: xem trước tool rồi xác nhận.
-  await switchPersona(page, ADMIN, 'Quản trị org mẫu B (mẫu B)');
+  await switchPersona(page, ADMIN, 'Quản trị org mẫu B');
   await openConnections(page);
   await page.getByRole('tab', { name: 'Khám phá' }).click();
   const google = page.getByRole('region', { name: 'Google Drive và Sheets' });
@@ -64,7 +64,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await details.getByRole('button', { name: 'Đóng' }).click();
 
   // 2. Người giám sát gắn drive_search cho kb-researcher qua editor agent hiện có.
-  await switchPersona(page, SUPERVISOR, 'Quản lý bàn dịch vụ phó (mẫu B)');
+  await switchPersona(page, SUPERVISOR, 'Quản lý bàn dịch vụ phó');
   await page.getByRole('button', { name: 'Tác tử', exact: true }).click();
   await page.getByRole('navigation', { name: 'Agent', exact: true }).getByRole('button', { name: /Tra cứu sổ tay dịch vụ/ }).click();
   const form = page.getByRole('form', { name: 'Sửa cấu hình agent' });
@@ -79,7 +79,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await expect(page.getByRole('status').filter({ hasText: 'Run mới sẽ dùng cấu hình này.' })).toBeVisible();
 
   // 3. Requester chạy được triage-lead (giao kb-researcher) dùng được tool; roles.yaml không có grant tool.
-  await switchPersona(page, REQUESTER, 'Quản lý bàn dịch vụ chính (mẫu B)');
+  await switchPersona(page, REQUESTER, 'Quản lý bàn dịch vụ chính');
   await startConversation(page, 'Tìm quy trình xử lý máy in trên Drive (DRIVE-E2E).', 'triage-lead');
   await page.getByRole('group', { name: 'Trả lời nhanh' }).getByRole('button', { name: 'Có, điều tra' }).click();
   const conclusion = page.getByRole('article', { name: 'Tin nhắn từ Dẫn nhóm phân loại sự cố' })
@@ -93,7 +93,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await expect(source).toContainText('gdrive:fake-doc-quy-trinh-may-in@');
 
   // 4. Ngắt kết nối: version mới gỡ binding và gỡ tool khỏi kb-researcher.
-  await switchPersona(page, ADMIN, 'Quản trị org mẫu B (mẫu B)');
+  await switchPersona(page, ADMIN, 'Quản trị org mẫu B');
   await openConnections(page);
   await google.getByRole('button', { name: 'Xem chi tiết Google Drive và Sheets' }).click();
   await details.getByRole('button', { name: 'Ngắt kết nối', exact: true }).click();

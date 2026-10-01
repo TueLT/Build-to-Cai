@@ -44,8 +44,8 @@ function debate(overrides: Partial<DebateView> = {}): DebateView {
 }
 
 const directory = directoryValue({ members: new Map([
-  [A, member({ member_id: A, kind: 'agent', display_name: 'Bên A (mẫu)' })],
-  [B, member({ member_id: B, kind: 'agent', display_name: 'Bên B (mẫu)' })],
+  [A, member({ member_id: A, kind: 'agent', display_name: 'Bên A' })],
+  [B, member({ member_id: B, kind: 'agent', display_name: 'Bên B' })],
 ]) });
 
 function renderPanel(view: DebateView, onJudge = vi.fn(), busy = false) {
@@ -71,7 +71,7 @@ describe('DebatePanel', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(within(region).getByRole('button', { name: 'Ẩn tranh luận' })).toHaveAttribute('aria-expanded', 'true');
-    const round1A = within(region).getByRole('listitem', { name: 'Bên A (mẫu) — Vòng 1' });
+    const round1A = within(region).getByRole('listitem', { name: 'Bên A — Vòng 1' });
     expect(round1A).toHaveTextContent('A lập luận vòng 1');
     expect(round1A).toHaveTextContent('Phương án A §1 (option-a-brief)');
     expect(region).toHaveTextContent('Moderator đánh giá: còn bất đồng · Còn bất đồng: Chi phí');
@@ -81,10 +81,10 @@ describe('DebatePanel', () => {
   it('lựa chọn phân xử: chọn một bên, thêm vòng, kết luận khác đều gửi judgment đúng wait', async () => {
     const { onJudge } = renderPanel(debate());
     const group = await screen.findByRole('group', { name: 'Phân xử tranh luận' });
-    fireEvent.click(within(group).getByRole('button', { name: 'Chọn lập luận của Bên B (mẫu)' }));
+    fireEvent.click(within(group).getByRole('button', { name: 'Chọn lập luận của Bên B' }));
     expect(onJudge).toHaveBeenLastCalledWith(
       expect.objectContaining({ run_id: RUN.run_id, wait_id: RUN.wait_id, wait_revision: 1 }),
-      'Tôi chọn lập luận của Bên B (mẫu).', { choice: 'side', participant_id: B });
+      'Tôi chọn lập luận của Bên B.', { choice: 'side', participant_id: B });
 
     fireEvent.click(within(group).getByRole('button', { name: 'Thêm một vòng' }));
     expect(onJudge).toHaveBeenLastCalledWith(expect.anything(), 'Tôi yêu cầu thêm một vòng tranh luận.',
@@ -111,7 +111,7 @@ describe('DebatePanel', () => {
       judgments: [{ choice: 'side', participant_id: A, text: 'Chọn A', actor_id: OWNER, after_round: 2 }] }));
     const region = await screen.findByRole('region', { name: /Tranh luận:/ });
     expect(screen.queryByRole('group', { name: 'Phân xử tranh luận' })).toBeNull();
-    expect(region).toHaveTextContent('Chọn lập luận của Bên A (mẫu)');
+    expect(region).toHaveTextContent('Chọn lập luận của Bên A');
     expect(within(region).getByTestId('debate-status')).toHaveTextContent('Đã kết thúc');
   });
 
