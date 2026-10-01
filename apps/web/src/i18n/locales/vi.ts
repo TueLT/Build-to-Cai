@@ -884,7 +884,6 @@ export const vi = {
     attachment: 'Nội dung đính kèm',
     messageFrom: 'Tin nhắn từ {{name}}',
     streamingFrom: 'Câu trả lời đang viết từ {{name}}',
-    conclusion: 'Kết luận',
     thinking: 'Agent đang suy nghĩ...',
     pollExhausted: 'Đã dừng theo dõi vì chưa có trạng thái cuối sau nhiều lần đọc. Có thể worker chưa chạy.',
     resumePolling: 'Tiếp tục theo dõi',

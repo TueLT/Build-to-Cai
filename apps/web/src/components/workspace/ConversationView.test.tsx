@@ -55,11 +55,10 @@ function view(initial: Partial<Props>) {
   return { ...utils, update };
 }
 
-/** Chữ đang hiện trong bong bóng tin nhắn của agent. */
+/** Chữ đang hiện trong tin nhắn của agent (văn bản markdown trải rộng, không bong bóng). */
 function agentText(): string {
   const article = screen.getAllByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' })[0];
-  // Bong bóng tin nhận (RECEIVED_FILL: rounded-bl-md); nội dung bên trong render markdown nên không còn whitespace-pre-wrap.
-  return article?.querySelector('.rounded-bl-md')?.textContent ?? '';
+  return article?.querySelector('.leading-7')?.textContent ?? '';
 }
 
 afterEach(() => vi.useRealTimers());
@@ -265,6 +264,27 @@ describe('ConversationView — bong bóng chat', () => {
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     expect(within(agent).queryByText('AI')).toBeNull();
     expect(within(agent).queryByText('Điều phối mẫu')).toBeNull();
+  });
+
+  it('tin agent không bong bóng, trải hết cột; tin người dùng vẫn là bong bóng; không còn nhãn "Kết luận"', () => {
+    view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+    expect(agent.querySelector('.leading-7')).toHaveClass('w-full');
+    expect(agent.querySelector('[class*="bg-"]')).toBeNull();
+    expect(screen.getByText('Xin chao')).toHaveClass('rounded-[18px]');
+    expect(screen.queryByText('Kết luận')).toBeNull();
+  });
+
+  it('lỗi của request nằm ngay dưới tin giao việc của request đó, không dồn xuống cuối', () => {
+    const later = message({ message_id: 'msg-2', text: 'Tin sau', sequence: 3, request_id: 'req-2' });
+    view({ history: [USER_MESSAGE, later], requests: [
+      { ...REQUEST, status: 'failed', failure_code: 'attempts_exhausted' } as RequestView,
+      { ...REQUEST, request_id: 'req-2', run_id: null, enqueue_sequence: 2 } as RequestView,
+    ] });
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Yêu cầu dừng sau nhiều lần thử lỗi');
+    const laterMessage = screen.getByText('Tin sau');
+    expect(notice.compareDocumentPosition(laterMessage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('agent đang chạy: hiện chỉ báo ba chấm; chờ người thì ẩn', () => {
