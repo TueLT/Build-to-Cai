@@ -11,7 +11,7 @@ import {
   TASK_STATUS_LABEL,
   TASK_STATUS_TONE,
 } from './apiLabels';
-import { RefAvatar, RefName } from './identityDisplay';
+import { RefName } from './identityDisplay';
 
 export type TaskScope = 'mine' | 'requested' | 'all';
 type KindFilter = 'all' | TaskView['assignee_kind'];
@@ -259,26 +259,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
             return (
               <div
                 key={column.id}
-                className="flex-none w-[272px] flex flex-col max-h-[calc(100vh-320px)] min-h-[220px]"
+                className="flex-none w-[260px] flex flex-col max-h-[calc(100vh-320px)] min-h-[220px]"
               >
-                <div className="flex items-center gap-1.5 px-1.5 pb-2.5 flex-none">
-                  <span className="w-2 h-2 rounded-full flex-none" style={{ background: STATUS_TONE_COLOR_VAR[tone] }} />
-                  <span className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">{column.label}</span>
-                  <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{columnTasks.length}</span>
+                <div className="px-1 pb-3 flex-none">
+                  <span className="text-[11px] font-bold text-[var(--foreground)] uppercase tracking-wide">{column.label}</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto rounded-xl bg-[var(--secondary)]/50 p-2 space-y-2">
+                <div className="flex-1 overflow-y-auto space-y-2.5 px-0.5">
                   {columnTasks.map((task) => (
                     <button
                       key={task.task_id}
                       type="button"
                       onClick={() => onSelectTask(task)}
-                      className="w-full text-left rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-2.5 shadow-xs hover:border-[var(--blue)] hover:shadow-md transition-all"
+                      title={task.objective}
+                      className="w-full text-left rounded-lg bg-[var(--card)] p-3 space-y-3 shadow-sm hover:shadow-md transition-shadow"
                     >
-                      <strong className="block text-xs font-medium text-[var(--foreground)] leading-snug line-clamp-3">{task.objective}</strong>
-                      <div className="flex items-center justify-between pt-0.5">
-                        <span className="font-mono text-[10px] text-[var(--muted-foreground)]" title={task.task_id}>{shortTaskId(task.task_id)}</span>
-                        <RefAvatar refId={task.assignee_ref} size="tiny" />
+                      <RefName refId={task.assignee_ref} className="text-xs font-medium text-[var(--foreground)]" />
+                      <div className="flex items-center justify-between">
+                        <span className="h-3 w-3 rounded-sm flex-none" style={{ background: STATUS_TONE_COLOR_VAR[tone] }} />
+                        <span className="font-mono text-[10px] text-[var(--muted-foreground)]">{shortTaskId(task.task_id)}</span>
                       </div>
                     </button>
                   ))}
