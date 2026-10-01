@@ -5,7 +5,8 @@ trên PostgreSQL + Template: `tests/integration/test_unified_graph_flow.py`.
 """
 
 import test_harness_topology as topo
-from harness.coordination.graphs import TREE_BUDGET_EXCEEDED, thread_config
+from harness.coordination.graphs import thread_config
+from harness.runtime.budget import InMemoryTreeBudget, TreeLimits
 from harness.coordination.orchestrator import Coordinator
 from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome, ModelContext, Observation, Report,
@@ -117,37 +118,45 @@ def test_investigate_gate_only_asks_at_root_even_when_child_delegates():
 # --- Budget cả cây (Q15.13, acceptance 8) ---
 
 
-class MemoryTreeBudget:
-    """TreeBudgetPort in-memory: đếm theo run gốc (đi lên theo parent_run_id)."""
+class MemoryTreeBudget(InMemoryTreeBudget):
+    """TreeBudgetPort in-memory trên FakeRunStore: đếm theo run gốc (đi lên theo parent_run_id)."""
 
-    def __init__(self, runs, limit):
+    def __init__(self, runs, limit, *, reserve_steps=0, tokens=None, seconds=None, reserve_tokens=0, clock=None):
+        def root_of(run_id):
+            run = runs.get(run_id)
+            while run.parent_run_id:
+                run = runs.get(run.parent_run_id)
+            return run.run_id
+
+        limits = TreeLimits(steps=limit, tokens=tokens, seconds=seconds, reserve_steps=reserve_steps,
+                            reserve_tokens=reserve_tokens)
+        super().__init__(limits, root_of, **({"clock": clock} if clock else {}))
         self.runs = runs
-        self.limit = limit
-        self.used: dict[str, int] = {}
 
-    def consume(self, run_id):
-        run = self.runs.get(run_id)
-        while run.parent_run_id:
-            run = self.runs.get(run.parent_run_id)
-        if self.used.get(run.run_id, 0) >= self.limit:
-            return False
-        self.used[run.run_id] = self.used.get(run.run_id, 0) + 1
-        return True
+    @property
+    def used(self) -> dict[str, int]:
+        return {root: row.steps for root, row in self._rows.items()}
 
 
-def test_tree_budget_exhausted_stops_whole_tree_with_clear_code():
+def test_tree_budget_exhausted_children_return_partial_and_root_still_answers():
+    # Spec 036: hết budget cây không còn giết cả cây. Lượt 1: coordinator giao việc; 2: SHAREPOINT gọi tool; 3: lượt
+    # cuối không tool của SHAREPOINT (chạm trần); KB không còn lượt → platform tự lập kết quả một phần; run gốc không
+    # còn lượt → platform tổng hợp phần các nhánh đã có.
     journal: list[str] = []
     runs = topo.FakeRunStore(journal)
     budget = MemoryTreeBudget(runs, limit=3)
     h = topo.make_harness(runs=runs, tree_budget=budget)
     root = topo.run_to_approval(h)
 
-    # Lượt 1: coordinator giao việc; lượt 2–3: SHAREPOINT gọi tool rồi xong; KB không còn budget.
     kb_run = next(r for r in h.runs.rows.values() if r.agent_id == topo.KB)
-    assert kb_run.status == "failed" and kb_run.failure["code"] == TREE_BUDGET_EXCEEDED
-    assert root.status == "failed" and root.failure["code"] == TREE_BUDGET_EXCEEDED
-    assert "3" in root.failure["message"]
-    assert all(r.status in {"succeeded", "failed"} for r in h.runs.rows.values())
+    sp_run = next(r for r in h.runs.rows.values() if r.agent_id == topo.SHAREPOINT)
+    assert sp_run.status == "succeeded" and sp_run.output["partial"]["finished_by"] == "model"
+    assert kb_run.status == "succeeded" and kb_run.output["partial"] == {
+        "reason": "budget_exhausted", "budget": "tree_steps", "finished_by": "platform"}
+    assert root.status == "succeeded" and root.failure is None
+    assert root.output["partial"] == {"reason": "budget_exhausted", "budget": "tree_steps", "finished_by": "platform"}
+    assert f"FIXTURE kết quả một phần của {topo.SHAREPOINT}" in root.output["summary"]
+    assert all(r.status == "succeeded" for r in h.runs.rows.values())
     assert budget.used[root.run_id] == 3
     assert len(h.model.calls) == 3 and h.effect.calls == []
 
@@ -155,10 +164,12 @@ def test_tree_budget_exhausted_stops_whole_tree_with_clear_code():
 def test_per_run_budget_still_applies_inside_tree_budget():
     looping = lambda ctx: HumanRequestOutcome(wait_reason="input", question="FIXTURE thêm?")
     runs = topo.FakeRunStore([])
-    h = topo.make_harness({(topo.COORDINATOR, "act"): looping}, runs=runs, max_model_steps=1,
+    h = topo.make_harness({(topo.COORDINATOR, "act"): looping}, runs=runs, max_model_steps=2,
                           tree_budget=MemoryTreeBudget(runs, limit=100))
     run = topo.start(h)
     assert run.wait_reason == "input"
     again = h.coordinator.reply(run.run_id, wait_id=run.wait_id, wait_revision=run.wait_revision,
                                 actor_id=topo.FIXTURE_INITIATOR, text="thêm")
-    assert again.status == "failed" and again.failure["code"] == "loop_budget_exceeded"
+    # Lượt thứ hai là lượt cuối của run (không hỏi thêm được): run xong với kết quả một phần.
+    assert again.status == "succeeded" and again.output["partial"]["budget"] == "run_steps"
+    assert [c.phase for c in h.model.calls] == ["act", "finalize"]

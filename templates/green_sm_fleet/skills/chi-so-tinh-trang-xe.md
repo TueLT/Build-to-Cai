@@ -55,6 +55,6 @@ print((100 * pr / pr.sum()).round(1), "tổng", round((100 * pr / pr.sum()).sum(
 ```
 
 **Báo cáo**: tử số, mẫu số, tỷ lệ, bảng phân rã (tổng 100%), số xe chưa rõ; công thức đã dùng; `sim_now` và
-`data_as_of` của từng file; `truncated` nếu có (khi đó số chưa đủ, phải thu hẹp và xuất lại). Cite lần chạy code
+`data_as_of` của từng file; `truncated` nếu có (khi đó số chưa đủ, phải thu hẹp và xuất lại). Khi có chạy code thì cite lần chạy
 (`sandbox:`) và kết quả export. Đây là phân tích thăm dò trên dữ liệu export; thiếu dữ liệu thì không coi là số chính
 thức.

@@ -41,9 +41,11 @@ FORBIDDEN = (
 )
 # (đường dẫn tương đối từ backend/, từ khóa) được phép, kèm lý do.
 ALLOWED: set[tuple[str, str]] = {
-    # Tên biến môi trường `LANGSMITH_TRACING`... (thư viện LangSmith) chứa chuỗi "GSM"; runtime_config ép
-    # các biến này về false khi cAI tắt tracing (Spec 013 §4), không liên quan kịch bản.
+    # Tên biến môi trường `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`... (thư viện LangSmith) chứa chuỗi "GSM";
+    # runtime_config đọc/ép các biến này (Spec 013 §4, Spec 038), không liên quan kịch bản.
     ("runtime_config.py", "GSM"),
+    # Spec 038: tài liệu exporter nhắc `LANGSMITH_TRACING` (tên biến của thư viện LangSmith), cùng lý do như trên.
+    ("observability/langsmith_export.py", "GSM"),
 }
 
 

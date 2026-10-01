@@ -303,6 +303,21 @@ export function listRequests(conversationId: string, options: CallOptions): Prom
 
 export type RequestQueueView = Schemas['RequestQueueView'];
 
+// --- Trao đổi giữa agent (Spec 037): chỉ đọc; quyền như đọc history hội thoại ---
+export type AgentThreadSummary = Schemas['AgentThreadSummary'];
+export type AgentThreadView = Schemas['AgentThreadView'];
+export type AgentThreadItem = Schemas['AgentThreadItem'];
+export type AgentThreadStatus = Schemas['AgentThreadSummary']['status'];
+
+export function listAgentThreads(conversationId: string, options: CallOptions): Promise<Schemas['AgentThreadPage']> {
+  return listAllPages<AgentThreadSummary>(`/conversations/${encodeURIComponent(conversationId)}/threads`, options);
+}
+
+export function getAgentThread(conversationId: string, threadId: string, options: CallOptions): Promise<AgentThreadView> {
+  return request<AgentThreadView>(
+    `/conversations/${encodeURIComponent(conversationId)}/threads/${encodeURIComponent(threadId)}`, options);
+}
+
 /** Spec 030 B1: hủy request đang chờ người (cả cây run dừng, phiếu duyệt đang chờ hết hạn); 409 khi đang xử lý. */
 export function cancelWaitingRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
   return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel-waiting`, {

@@ -62,6 +62,10 @@ DriveRef = Annotated[str, StringConstraints(pattern=DRIVE_REF_PATTERN)]
 DirectoryRef = Annotated[str, StringConstraints(pattern=r"^directory:[a-z][a-z0-9-]{0,62}$")]
 MAX_FOLDER_REFS = 20
 MAX_FILE_REFS = 50
+# Spec 039: tham chiếu tài nguyên trong phạm vi agent (`connector_scopes`) — cùng dạng id Drive (chữ, số, `_`, `-`; không
+# có dấu phẩy vì danh sách đi trong một header) hoặc `env:NAME`. Loại tài nguyên do mục danh mục connector khai.
+SCOPE_REF_PATTERN = DRIVE_REF_PATTERN
+MAX_SCOPE_REFS = MAX_FOLDER_REFS
 # Loại file đọc được của corpus Drive (Spec 034): Google Docs, Google Sheets, file text (`text/*`).
 DriveFileType = Literal["document", "spreadsheet", "text"]
 
@@ -145,6 +149,10 @@ class McpParams(_Params):
     danh sách đã resolve trong header `X-Cai-Allowed-Folders` của mọi request của binding (model không sửa được); server
     Google kiểm file nằm trong cây thư mục đó. Biến `env:` chưa đặt → lời gọi bị từ chối (`config_error`), không mở
     rộng quyền. Không khai = hành vi cũ (tài khoản thấy gì thì tool thấy nấy).
+
+    Spec 039: cách nên dùng là khai tool **một lần** (không `allowed_folders`) và khai phạm vi theo agent
+    (`AgentMember.connector_scopes`); `allowed_folders` của binding vẫn nhận (tương thích), có cả hai thì phạm vi hiệu
+    lực là giao theo id (`integrations.tool_scopes`).
     """
 
     server_ref: ServerRef

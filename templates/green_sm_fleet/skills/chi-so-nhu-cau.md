@@ -49,5 +49,5 @@ print(cc[["diem_id", "ngay", "ca", "so_xe_can", "so_tai_xe", "ty_le_dap_ung"]])
 
 **Báo cáo**: theo điểm × ca — chuyến, thất bại, tỷ lệ đáp ứng (tử số, mẫu số, số giờ đã có), tài xế đăng ký/thực tế, số
 xe cần và tối thiểu; công thức; `sim_now`, `data_as_of`; `truncated` nếu có. Không tạo số dự báo mới (dự báo = số có
-sẵn, điều chỉnh bằng hệ số thì nêu giả định). Cite lần chạy code (`sandbox:`) và kết quả export. Phân tích thăm dò; thiếu
+sẵn, điều chỉnh bằng hệ số thì nêu giả định). Khi có chạy code thì cite lần chạy (`sandbox:`) và kết quả export. Phân tích thăm dò; thiếu
 dữ liệu thì không coi là số chính thức.

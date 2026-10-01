@@ -42,6 +42,11 @@ class RuntimeSnapshot(BaseModel):
     max_model_steps: int | None = Field(default=None, gt=0)
     tree_max_model_steps: int | None = Field(default=None, gt=0)
     reasoning_summary: Literal["off", "auto", "detailed"] | None = None
+    # Spec 036: budget token (vào + ra) của một run / cả cây và thời gian chạy (giây) của cây; như budget lượt model,
+    # chỉ pin khi khác env (thiếu = env của worker).
+    max_tokens: int | None = Field(default=None, gt=0)
+    tree_max_tokens: int | None = Field(default=None, gt=0)
+    tree_max_seconds: int | None = Field(default=None, gt=0)
     # Spec 032 §1: snapshot nội dung corpus nguồn Drive (corpus_id → snapshot_id) run ghim lúc tạo request; corpus Drive
     # không có trong map = chưa nạp (pending) lúc tạo request. Làm mới corpus không đổi nội dung của run đã ghim.
     corpus_snapshots: dict[str, str] = Field(default_factory=dict)
@@ -50,7 +55,7 @@ class RuntimeSnapshot(BaseModel):
     def serialize(self, handler):
         value = handler(self)
         for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
-                      "reasoning_summary", "corpus_snapshots"):
+                      "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -63,6 +68,9 @@ class RuntimeSnapshot(BaseModel):
         if (self.max_model_steps is not None and self.tree_max_model_steps is not None
                 and self.tree_max_model_steps < self.max_model_steps):
             raise ValueError("budget cây nhỏ hơn budget một run")
+        if (self.max_tokens is not None and self.tree_max_tokens is not None
+                and self.tree_max_tokens < self.max_tokens):
+            raise ValueError("budget token của cây nhỏ hơn budget token một run")
         for agent in self.agents:
             if not set(agent.skill_ids) <= self.skills.keys():
                 raise ValueError("Skill đã chọn không có instructions trong snapshot")
@@ -79,7 +87,9 @@ class RuntimeSnapshot(BaseModel):
     @classmethod
     def capture(cls, registry: AgentRegistry, *, max_output_tokens: int, model_timeout_seconds: float,
                 model_override: str | None = None, max_model_steps: int | None = None,
-                tree_max_model_steps: int | None = None, reasoning_summary: str | None = None):
+                tree_max_model_steps: int | None = None, reasoning_summary: str | None = None,
+                max_tokens: int | None = None, tree_max_tokens: int | None = None,
+                tree_max_seconds: int | None = None):
         """Thiết lập của org (Spec 033): `model_override` = model_ref áp cho mọi agent thay model riêng; budget lượt model
         và chế độ tóm tắt suy nghĩ chỉ ghi vào snapshot khi khác None (None = worker dùng env)."""
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
@@ -90,7 +100,8 @@ class RuntimeSnapshot(BaseModel):
         if pin is not None:
             extra["template"] = pin
         for key, value in (("max_model_steps", max_model_steps), ("tree_max_model_steps", tree_max_model_steps),
-                           ("reasoning_summary", reasoning_summary)):
+                           ("reasoning_summary", reasoning_summary), ("max_tokens", max_tokens),
+                           ("tree_max_tokens", tree_max_tokens), ("tree_max_seconds", tree_max_seconds)):
             if value is not None:
                 extra[key] = value
         corpus_pins = getattr(registry, "corpus_pins", None)

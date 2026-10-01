@@ -178,6 +178,9 @@ class FakeModel:
         if key not in self.script and context.phase == "synthesize":
             # Graph hợp nhất: lượt sau kết quả delegate là `synthesize`; kịch bản không khai thì dùng `act`.
             key = (context.agent_id, "act")
+        if key not in self.script and context.phase == "finalize":
+            # Spec 036: lượt cuối không tool; kịch bản không khai thì trả kết quả một phần tổng hợp.
+            return FinalOutcome(summary=f"FIXTURE kết quả một phần của {context.agent_id}")
         return self.script[key](context)
 
     def phases(self, agent_id: str) -> list[str]:

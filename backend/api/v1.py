@@ -43,6 +43,7 @@ from task_services.debates import DebateServices
 from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
 from task_services.files import FileServices, too_large
+from task_services.agent_threads import AgentThreadServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -71,6 +72,8 @@ from api.schemas.configuration import (
 )
 from api.schemas.views import (
     AcceptedRequest,
+    AgentThreadPage,
+    AgentThreadView,
     ApprovalView,
     ConversationFilePage,
     ConversationFileView,
@@ -253,6 +256,53 @@ def list_requests(
     page = paginate_authorized(rows, limit=limit, kind="requests", cursor=cursor,
         key_of=lambda row: {"enqueue_sequence": row["enqueue_sequence"]})
     return RequestPage(items=[mappers.request_view(row) for row in page.items], next_cursor=page.next_cursor)
+
+
+# --- Trao đổi giữa agent (Spec 037): chỉ đọc với con người ---
+
+
+@router.get(
+    "/conversations/{conversation_id}/threads",
+    response_model=AgentThreadPage,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def list_agent_threads(
+    conversation_id: OpaqueId, caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+) -> AgentThreadPage:
+    """Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại."""
+    rows = AgentThreadServices(services).list_for_conversation(caller, conversation_id)
+    page = paginate_authorized(rows, limit=limit, kind="agent_threads", cursor=cursor,
+                               key_of=lambda row: {"created_seq": row["created_seq"]})
+    return AgentThreadPage(items=[mappers.agent_thread_summary(row) for row in page.items],
+                           next_cursor=page.next_cursor)
+
+
+@router.get(
+    "/conversations/{conversation_id}/threads/{thread_id}",
+    response_model=AgentThreadView,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def get_agent_thread(conversation_id: OpaqueId, thread_id: OpaqueId, caller: Caller,
+                     services: Services) -> AgentThreadView:
+    """Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp."""
+    return mappers.agent_thread_view(AgentThreadServices(services).get(caller, conversation_id, thread_id))
+
+
+@router.post(
+    "/conversations/{conversation_id}/threads/{thread_id}/messages",
+    status_code=status.HTTP_409_CONFLICT,
+    response_model=ErrorBody,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def post_agent_thread_message(conversation_id: OpaqueId, thread_id: OpaqueId, caller: Caller,
+                              services: Services) -> ErrorBody:
+    """Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409
+    `agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính."""
+    AgentThreadServices(services).reject_post(caller, conversation_id, thread_id)
+    raise AssertionError("reject_post luôn raise")
 
 
 @router.post(

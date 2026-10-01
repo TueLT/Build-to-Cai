@@ -210,6 +210,28 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/conversations/{conversation_id}/threads": {
+    /**
+     * List Agent Threads
+     * @description Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.
+     */
+    get: operations["list_agent_threads"];
+  };
+  "/api/v1/conversations/{conversation_id}/threads/{thread_id}": {
+    /**
+     * Get Agent Thread
+     * @description Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp.
+     */
+    get: operations["get_agent_thread"];
+  };
+  "/api/v1/conversations/{conversation_id}/threads/{thread_id}/messages": {
+    /**
+     * Post Agent Thread Message
+     * @description Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409
+     * `agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính.
+     */
+    post: operations["post_agent_thread_message"];
+  };
   "/api/v1/corpora": {
     /**
      * List Corpora
@@ -944,6 +966,10 @@ export interface components {
     AgentConfigurationRevisionView: {
       /** Agent Id */
       agent_id: string;
+      /** Connector Scopes */
+      connector_scopes?: {
+        [key: string]: components["schemas"]["ConnectorScopeView"];
+      };
       /**
        * Created At
        * Format: date-time
@@ -986,6 +1012,10 @@ export interface components {
       agent_id: string;
       /** Applied Revision */
       applied_revision?: number | null;
+      /** Connector Scopes */
+      connector_scopes?: {
+        [key: string]: components["schemas"]["ConnectorScopeView"];
+      };
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
       /** Description */
@@ -1011,6 +1041,8 @@ export interface components {
       pending_revision?: number | null;
       /** Role */
       role: string;
+      /** Scope Options */
+      scope_options?: components["schemas"]["ConnectorScopeOption"][];
       /** Skill Catalog */
       skill_catalog: string[];
       /** Skill Ids */
@@ -1112,6 +1144,24 @@ export interface components {
       /** Name */
       name: string;
     };
+    /**
+     * AgentScopeView
+     * @description Phạm vi tài nguyên một agent khai cho connector (Spec 039): tham chiếu như Template khai (id hoặc `env:NAME`).
+     */
+    AgentScopeView: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Read
+       * @default []
+       */
+      read?: string[];
+      /**
+       * Write
+       * @default []
+       */
+      write?: string[];
+    };
     /** AgentSummary */
     AgentSummary: {
       /** Agent Id */
@@ -1131,6 +1181,181 @@ export interface components {
       pending_revision?: number | null;
       /** Role */
       role: string;
+    };
+    /**
+     * AgentThreadItem
+     * @description Một mục trong bản ghi trao đổi (chỉ xem).
+     *
+     * `handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ
+     * `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
+     * chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);
+     * `failure`: run con lỗi/bị hủy (`failure_code`).
+     */
+    AgentThreadItem: {
+      /**
+       * Attachments
+       * @default []
+       */
+      attachments?: components["schemas"]["MessageAttachment"][];
+      /** Author Ref */
+      author_ref: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Failure Code */
+      failure_code?: string | null;
+      /**
+       * In Main Conversation
+       * @default false
+       */
+      in_main_conversation?: boolean;
+      /** Item Id */
+      item_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "handoff" | "delegation" | "human_task" | "question" | "approval" | "reply" | "result" | "failure";
+      /** Message Id */
+      message_id?: string | null;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: components["schemas"]["SourceRef"][];
+      /** Sub Thread Id */
+      sub_thread_id?: string | null;
+      /** Task Id */
+      task_id?: string | null;
+      /** Text */
+      text?: string | null;
+      /** To Agent Ref */
+      to_agent_ref?: string | null;
+    };
+    /** AgentThreadPage */
+    AgentThreadPage: {
+      /** Items */
+      items: components["schemas"]["AgentThreadSummary"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * AgentThreadSummary
+     * @description Trao đổi giữa agent (Spec 037): một assignment giao cho agent, `thread_id` = `assignment_id`.
+     *
+     * Chỉ đọc với con người. `parent_thread_id` (trao đổi của run cha khi run cha cũng là run con) cho phép lồng nhiều cấp;
+     * `request_id`/`root_run_id` là lượt của hội thoại chính chứa trao đổi. `status`: `working` (đang làm), `waiting_human`
+     * (chờ người, kèm `wait_reason`), `done`, `partial` (kết quả một phần, Spec 036), `failed` (lỗi/hủy).
+     * `updated_at`: lần đổi cuối (assignment, run con hoặc message), để web đánh dấu có cập nhật.
+     */
+    AgentThreadSummary: {
+      /** Child Run Id */
+      child_run_id?: string | null;
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Depth */
+      depth: number;
+      /** From Agent Ref */
+      from_agent_ref: string;
+      /** Message Count */
+      message_count: number;
+      /** Objective Preview */
+      objective_preview: string;
+      /** Parent Run Id */
+      parent_run_id: string;
+      /** Parent Thread Id */
+      parent_thread_id?: string | null;
+      /** Request Id */
+      request_id?: string | null;
+      /** Result Preview */
+      result_preview?: string | null;
+      /** Root Run Id */
+      root_run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "working" | "waiting_human" | "done" | "partial" | "failed";
+      /** Thread Id */
+      thread_id: string;
+      /** To Agent Ref */
+      to_agent_ref: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      wait_reason?: components["schemas"]["WaitReason"] | null;
+      /** With Ref */
+      with_ref?: string | null;
+      /**
+       * With State
+       * @enum {string}
+       */
+      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped";
+    };
+    /** AgentThreadView */
+    AgentThreadView: {
+      /** Child Run Id */
+      child_run_id?: string | null;
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Depth */
+      depth: number;
+      /** From Agent Ref */
+      from_agent_ref: string;
+      /** Items */
+      items: components["schemas"]["AgentThreadItem"][];
+      /** Message Count */
+      message_count: number;
+      /** Objective */
+      objective: string;
+      /** Objective Preview */
+      objective_preview: string;
+      /** Parent Run Id */
+      parent_run_id: string;
+      /** Parent Thread Id */
+      parent_thread_id?: string | null;
+      /** Request Id */
+      request_id?: string | null;
+      /** Result Preview */
+      result_preview?: string | null;
+      /** Root Run Id */
+      root_run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "working" | "waiting_human" | "done" | "partial" | "failed";
+      /** Thread Id */
+      thread_id: string;
+      /** To Agent Ref */
+      to_agent_ref: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      wait_reason?: components["schemas"]["WaitReason"] | null;
+      /** With Ref */
+      with_ref?: string | null;
+      /**
+       * With State
+       * @enum {string}
+       */
+      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped";
     };
     /** ApplyConfigurationCommand */
     ApplyConfigurationCommand: {
@@ -1365,8 +1590,38 @@ export interface components {
       /** Tool Ids */
       tool_ids: string[];
     };
+    /**
+     * ConnectorScopeOption
+     * @description Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
+     * thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi).
+     */
+    ConnectorScopeOption: {
+      /** Connector Id */
+      connector_id: string;
+      /** Kind */
+      kind?: string | null;
+      /** Read Refs */
+      read_refs?: string[];
+      /** Write Refs */
+      write_refs?: string[];
+    };
+    /**
+     * ConnectorScopeView
+     * @description Phạm vi tài nguyên của agent trên một connector (Spec 039): đọc cho tool R/RX, ghi cho tool W/X qua effect.
+     */
+    ConnectorScopeView: {
+      /** Read */
+      read?: string[];
+      /** Write */
+      write?: string[];
+    };
     /** ConnectorToolView */
     ConnectorToolView: {
+      /**
+       * Binding Scope
+       * @default []
+       */
+      binding_scope?: string[];
       /** Bound Agents */
       bound_agents: string[];
       /**
@@ -1387,6 +1642,11 @@ export interface components {
      */
     ConnectorView: {
       account?: components["schemas"]["ConnectorAccountView"] | null;
+      /**
+       * Agent Scopes
+       * @default []
+       */
+      agent_scopes?: components["schemas"]["AgentScopeView"][];
       /**
        * Allow Write
        * @default false
@@ -1419,6 +1679,13 @@ export interface components {
        * @enum {string}
        */
       risk_tier: "R" | "RX";
+      /** Scope Kind */
+      scope_kind?: string | null;
+      /**
+       * Scope Required
+       * @default false
+       */
+      scope_required?: boolean;
       /** Tools */
       tools: components["schemas"]["ConnectorToolView"][];
     };
@@ -1482,6 +1749,11 @@ export interface components {
       created_at: string;
       /** Target Agent Id */
       target_agent_id: string;
+      /**
+       * Thread Count
+       * @default 0
+       */
+      thread_count?: number;
       /** Title */
       title: string | null;
       /** Version */
@@ -1628,6 +1900,10 @@ export interface components {
      * @description Lưu và apply version atomically; không draft/approval config trong demo.
      */
     CreateConfigurationRevisionCommand: {
+      /** Connector Scopes */
+      connector_scopes?: {
+        [key: string]: components["schemas"]["ConnectorScopeView"];
+      } | null;
       /** Delegate Agent Ids */
       delegate_agent_ids: string[];
       /** Description */
@@ -2206,6 +2482,12 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /**
+       * Kind
+       * @default message
+       * @enum {string}
+       */
+      kind?: "message" | "result" | "question" | "approval";
       /** Message Id */
       message_id: string;
       /** Request Id */
@@ -2218,6 +2500,8 @@ export interface components {
       source_refs: components["schemas"]["SourceRef"][];
       /** Text */
       text?: string | null;
+      /** Thread Id */
+      thread_id?: string | null;
     };
     /**
      * MessageAttachment
@@ -2267,12 +2551,18 @@ export interface components {
       max_model_steps?: number | null;
       /** Max Output Tokens */
       max_output_tokens?: number | null;
+      /** Max Tokens */
+      max_tokens?: number | null;
       /** Model Ref */
       model_ref?: string | null;
       /** Reasoning Summary */
       reasoning_summary?: ("off" | "auto" | "detailed") | null;
       /** Tree Max Model Steps */
       tree_max_model_steps?: number | null;
+      /** Tree Max Seconds */
+      tree_max_seconds?: number | null;
+      /** Tree Max Tokens */
+      tree_max_tokens?: number | null;
       /** Updated At */
       updated_at?: string | null;
       /** Updated By */
@@ -2297,6 +2587,8 @@ export interface components {
       effective_max_model_steps: number;
       /** Effective Max Output Tokens */
       effective_max_output_tokens: number;
+      /** Effective Max Tokens */
+      effective_max_tokens: number;
       /**
        * Effective Reasoning Summary
        * @enum {string}
@@ -2304,6 +2596,10 @@ export interface components {
       effective_reasoning_summary: "off" | "auto" | "detailed";
       /** Effective Tree Max Model Steps */
       effective_tree_max_model_steps: number;
+      /** Effective Tree Max Seconds */
+      effective_tree_max_seconds: number;
+      /** Effective Tree Max Tokens */
+      effective_tree_max_tokens: number;
       /** Max Model Steps */
       max_model_steps?: number | null;
       /** Max Model Steps Ceiling */
@@ -2312,6 +2608,10 @@ export interface components {
       max_output_tokens?: number | null;
       /** Max Output Tokens Ceiling */
       max_output_tokens_ceiling: number;
+      /** Max Tokens */
+      max_tokens?: number | null;
+      /** Max Tokens Ceiling */
+      max_tokens_ceiling: number;
       /** Model Catalog */
       model_catalog: string[];
       /** Model Labels */
@@ -2328,6 +2628,14 @@ export interface components {
       tree_max_model_steps?: number | null;
       /** Tree Max Model Steps Ceiling */
       tree_max_model_steps_ceiling: number;
+      /** Tree Max Seconds */
+      tree_max_seconds?: number | null;
+      /** Tree Max Seconds Ceiling */
+      tree_max_seconds_ceiling: number;
+      /** Tree Max Tokens */
+      tree_max_tokens?: number | null;
+      /** Tree Max Tokens Ceiling */
+      tree_max_tokens_ceiling: number;
       /** Updated At */
       updated_at?: string | null;
       /** Updated By */
@@ -2572,7 +2880,8 @@ export interface components {
      * @description Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
      *
      * - `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt
-     *   model của cả cây lúc bắt đầu bước), `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
+     *   model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),
+     *   `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
      *   (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
      * - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
      *   `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
@@ -2643,6 +2952,10 @@ export interface components {
       tree_budget?: number | null;
       /** Tree Steps Used */
       tree_steps_used?: number | null;
+      /** Tree Token Budget */
+      tree_token_budget?: number | null;
+      /** Tree Tokens Used */
+      tree_tokens_used?: number | null;
     };
     /**
      * RunActivityView
@@ -2655,6 +2968,26 @@ export interface components {
       root_run_id: string;
       /** Run Id */
       run_id: string;
+    };
+    /**
+     * RunPartialView
+     * @description Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là
+     * `budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả.
+     */
+    RunPartialView: {
+      /** Budget */
+      budget?: ("run_steps" | "tree_steps" | "run_tokens" | "tree_tokens" | "tree_time") | null;
+      /**
+       * Finished By
+       * @default model
+       * @enum {string}
+       */
+      finished_by?: "model" | "platform";
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid";
     };
     /** RunReplyCommand */
     RunReplyCommand: {
@@ -2699,6 +3032,7 @@ export interface components {
       has_sandbox?: boolean;
       /** Output Refs */
       output_refs: string[];
+      partial?: components["schemas"]["RunPartialView"] | null;
       /** Proposal Id */
       proposal_id?: string | null;
       /** Run Id */
@@ -3237,12 +3571,18 @@ export interface components {
       max_model_steps?: number | null;
       /** Max Output Tokens */
       max_output_tokens?: number | null;
+      /** Max Tokens */
+      max_tokens?: number | null;
       /** Model Ref */
       model_ref?: string | null;
       /** Reasoning Summary */
       reasoning_summary?: ("off" | "auto" | "detailed") | null;
       /** Tree Max Model Steps */
       tree_max_model_steps?: number | null;
+      /** Tree Max Seconds */
+      tree_max_seconds?: number | null;
+      /** Tree Max Tokens */
+      tree_max_tokens?: number | null;
     };
     /**
      * UpdateRoutineCommand
@@ -5085,6 +5425,169 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Agent Threads
+   * @description Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.
+   */
+  list_agent_threads: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentThreadPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Thread
+   * @description Bản ghi trao đổi: việc giao, câu hỏi/duyệt (đã ở hội thoại chính), câu trả lời, kết quả, việc giao tiếp.
+   */
+  get_agent_thread: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+        thread_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentThreadView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Post Agent Thread Message
+   * @description Luôn từ chối: con người chỉ xem trao đổi giữa agent. Kiểm quyền đọc trước (403/404), rồi 409
+   * `agent_thread_read_only`; trả lời câu hỏi của agent con qua `POST /runs/{run_id}/replies` ở hội thoại chính.
+   */
+  post_agent_thread_message: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+        thread_id: string;
+      };
+    };
+    responses: {
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Successful Response */
+      409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

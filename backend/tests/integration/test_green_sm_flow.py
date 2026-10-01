@@ -150,10 +150,8 @@ def flow(api, engine, database_url, monkeypatch, fleet):  # noqa: F811
         yield client_api, headers, worker_for(engine, cp, ORG), fake, script, call_log
 
 
-def drive(code: str) -> set[str]:
-    """Tool Google đọc của agent (Spec 032), giới hạn thư mục theo binding."""
-    return {f"{tool}_{code}" for tool in ("drive_search", "drive_list_folder", "drive_read", "sheets_outline",
-                                          "sheets_read_rendered")}
+# Tool Google đọc (Spec 032), khai một lần cho mọi agent; thư mục theo `connector_scopes` của agent (Spec 039).
+DRIVE = {"drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered"}
 
 
 def by_agent(script: Script) -> dict[str, list[dict]]:
@@ -209,9 +207,9 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
              for agent, requests in grouped.items()}
     # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
     # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
-    assert tools[A01] == drive("a01")
-    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | drive("a02")
-    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | drive("a03")
+    assert tools[A01] == DRIVE
+    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | DRIVE
+    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | DRIVE
     # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1).
     corpora = {tuple(item["corpus_refs"]): item for item in request_context(grouped[A02][0]).get("knowledge_results", [])}
     assert set(corpora) == {("gsm-quy-dinh-chung",), ("gsm-doi-xe",), ("gsm-ky-thuat",)}
@@ -260,7 +258,7 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert fields["kpi_snapshot_ts"] == KPI_TS and fields["rule_ids"] == "R01"
     a05 = by_agent(script)[A05]
     first = request_context(a05[0])
-    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"describe_kpi", "export_kpi"} | drive("a05")
+    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"describe_kpi", "export_kpi"} | DRIVE
     assert not first.get("delegates")
     (summary,) = summaries(request_context(a05[1]), "export_kpi")
     assert summary["meta"]["view"] == "api_noti_bot.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]

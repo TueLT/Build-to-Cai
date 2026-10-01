@@ -274,32 +274,69 @@ describe('ConversationView — bong bóng chat', () => {
   });
 });
 
-describe('ConversationView — tin nhắn của run con', () => {
+describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
   const CHILD = 'sample-analyst';
   const QUESTION = 'Can kho nao va khoang ngay nao?';
   const HUMAN_REPLY = 'Kho A, tuan truoc';
-  const CHILD_RESULT = 'Ket qua rieng cua agent con';
   const root = run({ status: 'waiting_children', child_refs: ['run-child'] });
-  const question = message({ message_id: 'msg-q', author_ref: CHILD, text: QUESTION, sequence: 2, run_id: 'run-child' });
-  const reply = message({ message_id: 'msg-r', text: HUMAN_REPLY, sequence: 3, request_id: null, run_id: 'run-child' });
+  const question = message({ message_id: 'msg-q', author_ref: CHILD, text: QUESTION, sequence: 2, run_id: 'run-child',
+    kind: 'question', thread_id: 'asg-1' });
+  const reply = message({ message_id: 'msg-r', text: HUMAN_REPLY, sequence: 3, request_id: null, run_id: 'run-child',
+    thread_id: 'asg-1' });
   const history = [USER_MESSAGE, question, reply];
+  const thread = {
+    thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: 'run-1',
+    request_id: 'req-1', parent_run_id: 'run-1', child_run_id: 'run-child', from_agent_ref: AGENT, to_agent_ref: CHILD,
+    objective_preview: 'Doc so lieu kho', status: 'waiting_human', wait_reason: 'input', message_count: 2,
+    created_at: '2026-09-25T00:00:00Z', updated_at: '2026-09-25T00:01:00Z', with_state: 'answer', with_ref: MANAGER,
+    result_preview: null,
+  } as const;
 
-  it('câu agent con hỏi người và câu người trả lời hiện trong chat', () => {
+  it('câu agent con hỏi người ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai; có link sang trao đổi', () => {
+    const onOpenThread = vi.fn();
     const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
       wait_id: 'run-child:input:1', wait_revision: 1 });
-    view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting } });
+    view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread });
     expect(screen.getByText(QUESTION)).toBeInTheDocument();
     expect(screen.getByText(HUMAN_REPLY)).toBeInTheDocument();
+    expect(screen.getByTestId('asked-by')).toHaveTextContent('sample-analyst hỏi');
+    expect(screen.getByText('Trả lời sample-analyst')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('asked-by')).getByRole('button', { name: 'Xem trao đổi →' }));
+    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
   });
 
-  it('kết quả cuối của run con chỉ nằm trong khối hoạt động; hỏi/đáp trước đó vẫn giữ trong chat', () => {
+  it('khối hoạt động hiện thẻ giao việc "A giao việc cho B" có trạng thái và đang ở chỗ ai, mở trang trao đổi', () => {
+    const onOpenThread = vi.fn();
     const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
-    const result = message({ message_id: 'msg-final', author_ref: CHILD, text: CHILD_RESULT, sequence: 4, run_id: 'run-child' });
-    view({ history: [...history, result], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done } });
-    expect(screen.getByText(QUESTION)).toBeInTheDocument();
-    expect(screen.getByText(HUMAN_REPLY)).toBeInTheDocument();
-    const articles = screen.getAllByRole('article').map((article) => article.textContent);
-    expect(articles.some((text) => text?.includes(CHILD_RESULT))).toBe(false);
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done },
+      threads: [{ ...thread, status: 'done', wait_reason: null, with_state: 'synthesizing', with_ref: AGENT }], onOpenThread });
+    const card = screen.getByTestId('handoff-card');
+    expect(card).toHaveTextContent('Điều phối mẫu giao việc cho sample-analyst');
+    expect(within(card).getByTestId('thread-status')).toHaveTextContent('xong');
+    expect(within(card).getByTestId('thread-holder')).toHaveTextContent('chờ Điều phối mẫu tổng hợp');
+    fireEvent.click(within(card).getByRole('button', { name: 'Xem trao đổi →' }));
+    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
+  });
+
+  it('câu hỏi đang chờ chính viewer: thẻ ghi "chờ bạn trả lời"', () => {
+    const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
+      wait_id: 'run-child:input:1', wait_revision: 1 });
+    view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread: vi.fn() });
+    expect(within(screen.getByTestId('handoff-card')).getByTestId('thread-holder')).toHaveTextContent('chờ bạn trả lời');
+  });
+
+  it('bảng Tiến độ/Đầu ra: mỗi kết quả con một dòng (agent, trạng thái, trích đoạn) mở trao đổi, không chép toàn văn', () => {
+    const onOpenThread = vi.fn();
+    const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done }, onOpenThread,
+      threads: [{ ...thread, status: 'done', wait_reason: null, with_state: 'done', with_ref: null,
+        result_preview: 'So lieu kho a on dinh' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
+    const rows = screen.getByRole('list', { name: 'Kết quả của agent con' });
+    expect(within(rows).getByTestId('result-excerpt')).toHaveTextContent('So lieu kho a on dinh');
+    expect(within(rows).getByTestId('thread-status')).toHaveTextContent('xong');
+    fireEvent.click(within(rows).getByRole('button'));
+    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
   });
 });
 

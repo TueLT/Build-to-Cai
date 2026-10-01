@@ -30,7 +30,8 @@ chỉ do prompt hay code server):
   vẫn khởi động khi thiếu (liệt kê tool được); tool của miền thiếu URL trả `database_unavailable`.
 - Nhật ký gọi tool cho quan sát (`tools/fleet_db/observe.py`): JSONL `CAI_FLEET_DB_CALL_LOG` (mặc định
   `.local/observations/fleet_db_calls.jsonl`; `off` để tắt): thời điểm, tool, args, số dòng/byte, truncated, sim_now,
-  lỗi, thời lượng. Không ghi dữ liệu trả về.
+  lỗi, thời lượng. Không ghi dữ liệu trả về. Tự TẮT khi `CAI_TRACING_ENABLED=true` (Spec 038: chi tiết lời gọi tool chỉ
+  đi tới LangSmith, không có kho trace cục bộ mới); tracing tắt thì vẫn bật như trên.
 
 Chạy: `npm run mcp:fleet-db` (= `uv run --directory backend python ../tools/mcp_fleet_db/server.py --port 8768`),
 endpoint `http://127.0.0.1:8768/mcp`. Test gọi `start_in_thread()` / `stop()`.
@@ -69,6 +70,7 @@ SHARED_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
 CREDENTIALS_ENV = "CAI_FLEET_DB_CREDENTIALS_FILE"
 DEFAULT_CREDENTIALS = REPO_ROOT / ".local" / "fleet_db" / "credentials.env"
 CALL_LOG_ENV = "CAI_FLEET_DB_CALL_LOG"
+TRACING_ENABLED_ENV = "CAI_TRACING_ENABLED"
 DEFAULT_CALL_LOG = REPO_ROOT / ".local" / "observations" / "fleet_db_calls.jsonl"
 MAX_FILE_BYTES_ENV = "CAI_SANDBOX_MAX_FILE_BYTES"
 DEFAULT_MAX_FILE_BYTES = 5_000_000
@@ -211,9 +213,14 @@ class CallLog:
                 handle.write(line + "\n")
 
 
+def tracing_enabled_from_env() -> bool:
+    """`CAI_TRACING_ENABLED` của cAI (Spec 038); `npm run dev:all` chuyển biến này cho server."""
+    return os.environ.get(TRACING_ENABLED_ENV, "").strip().lower() in {"true", "1"}
+
+
 def call_log_from_env() -> CallLog:
     raw = os.environ.get(CALL_LOG_ENV, "").strip()
-    if raw.lower() in {"off", "0", "false", "none"}:
+    if raw.lower() in {"off", "0", "false", "none"} or tracing_enabled_from_env():
         return CallLog(None)
     path = Path(raw) if raw else DEFAULT_CALL_LOG
     return CallLog(path if path.is_absolute() else REPO_ROOT / path)
@@ -256,14 +263,18 @@ def resolve_view(domain: Domain, view: str) -> ViewSpec:
     raise ToolError("unknown_view", f"view {wanted!r} không thuộc miền {domain.key}; view hợp lệ: {names}")
 
 
-def parse_filters(raw: str) -> dict[str, list[str] | None]:
-    """Chuỗi JSON `{"cot": giá_trị | [giá_trị, …] | null}` → cột → danh sách giá trị dạng chuỗi (None = IS NULL)."""
-    if not raw.strip():
+def parse_filters(raw: str | dict[str, Any] | None) -> dict[str, list[str] | None]:
+    """Object (hoặc chuỗi JSON) `{"cot": giá_trị | [giá_trị, …] | null}` → cột → danh sách giá trị dạng chuỗi
+    (None = IS NULL). Nhận cả object vì model hay gửi object thay cho chuỗi JSON lồng trong JSON."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
         return {}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise ToolError("invalid_filters", f"filters không phải JSON hợp lệ: {error.msg}") from None
+    if isinstance(raw, dict):
+        data: Any = raw
+    else:
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise ToolError("invalid_filters", f"filters không phải JSON hợp lệ: {error.msg}") from None
     if not isinstance(data, dict):
         raise ToolError("invalid_filters", 'filters phải là object JSON, ví dụ {"diem_id": ["D01", "D02"]}')
     if len(data) > MAX_FILTER_KEYS:
@@ -499,7 +510,8 @@ class Export:
     meta: dict[str, Any]
 
 
-def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to: str = "", filters: str = "",
+def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to: str = "",
+           filters: str | dict[str, Any] | None = "",
            columns: str = "", limit: int = 0, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> Export:
     spec = resolve_view(domain, view)
     start, end = parse_moment(time_from, "time_from"), parse_moment(time_to, "time_to")
@@ -621,7 +633,7 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
                 "Tùy chọn: tên một view để xem đủ ý nghĩa từng cột; bỏ trống = mọi view của miền"))] = "",
                           ) -> CallToolResult:
             def call() -> CallToolResult:
-                payload = describe(db, domain, view)
+                payload = describe(db, domain, view or "")
                 return CallToolResult(content=[TextContent(type="text", text=json.dumps(
                     payload, ensure_ascii=False, default=str))])
             return run(f"describe_{domain.key}", {"view": view}, call)
@@ -772,6 +784,9 @@ def main() -> None:
     log = call_log_from_env()
     if log.path:
         print(f"[mcp-fleet-db] nhật ký gọi tool: {log.path}", file=sys.stderr)
+    elif tracing_enabled_from_env():
+        print("[mcp-fleet-db] nhật ký gọi tool TẮT vì CAI_TRACING_ENABLED=true (lời gọi tool xem trong LangSmith)",
+              file=sys.stderr)
     print(f"[mcp-fleet-db] miền có kết nối: {', '.join(sorted(urls)) or 'không có'}; trần file {max_bytes} byte",
           file=sys.stderr)
     uvicorn.run(build_app(Database(urls), token, max_bytes=max_bytes, log=log), host=args.host, port=args.port,

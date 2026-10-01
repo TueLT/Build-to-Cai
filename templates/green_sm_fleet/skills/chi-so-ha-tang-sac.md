@@ -56,5 +56,5 @@ print(sm[(sm.ty_le_lap_day >= 90) & (sm.so_xe_cho > 0)][["station_id", "ngay", "
 ```
 
 **Báo cáo**: theo trạm — cổng lỗi, xe đang xếp hàng, chờ TB và P90 (kèm số phiên), đỗ quá giờ, giờ nghẽn; công thức;
-`sim_now` và `data_as_of` của từng file; `truncated` nếu có. Không suy luận về mức pin hay nhu cầu. Cite lần chạy code
+`sim_now` và `data_as_of` của từng file; `truncated` nếu có. Không suy luận về mức pin hay nhu cầu. Khi có chạy code thì cite lần chạy
 (`sandbox:`) và kết quả export. Đây là phân tích thăm dò; thiếu dữ liệu thì không coi là số chính thức.

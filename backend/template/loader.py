@@ -303,7 +303,10 @@ def load_template_dir(
     if discover and any(tool.connector == "mcp" for tool in template.tools):
         from template.discovery import discover_tool_manifests
 
+        from template.discovery import scope_issues
+
         template, discovery_issues = discover_tool_manifests(template)
+        discovery_issues += scope_issues(template)
         if discovery_issues:
             raise TemplateError(discovery_issues)
     return check_template(template, models_file=models_file, full_context_max=full_context_max)

@@ -23,6 +23,9 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
   kèm: tên, số dòng/cột, tên cột; hoặc `không có`, Spec 026).
 - `$debate_source_ids` → mọi source_id mà các bên tranh luận đã cite (Spec 019).
 
+Ngân sách (Spec 036): `usage` (tùy chọn) là token giả của lượt, báo vào ngân sách run/cây như usage thật; lượt cuối
+không tool có `phase: finalize` (kịch bản không khai rule cho phase này → platform tự lập kết quả một phần).
+
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 
 Stream câu trả lời (Spec 021): khi graph mở sink cho lượt model (run gốc, streaming bật) và outcome là
@@ -44,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from harness.runtime.activity import current_reasoning_sink
 from harness.runtime.answer_stream import current_answer_sink
+from harness.runtime.budget import report_usage
 from harness.runtime.skills import requested_skill
 from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
 
@@ -63,6 +67,8 @@ class ScriptRule(BaseModel):
     debate_round: int | None = Field(default=None, ge=0)
     stream_delay_ms: int = Field(default=0, ge=0, le=2000)
     reasoning_summary: str | None = Field(default=None, min_length=1, max_length=4000)
+    # Spec 036: token giả của lượt (`{"input_tokens": n, "output_tokens": m}`) báo vào ngân sách như usage thật.
+    usage: dict[Literal["input_tokens", "output_tokens"], int] | None = None
     when: list[ContextField] = []
     unless: list[ContextField] = []
     outcome: dict[str, Any]
@@ -110,6 +116,8 @@ class ScriptedModelPort:
             outcome = _resolve(rule.outcome, context, self._values(context))
             outcome = _fill_defaults(outcome, context)
             _stream_reasoning(rule.reasoning_summary, rule.stream_delay_ms)
+            if rule.usage:
+                report_usage(input_tokens=rule.usage.get("input_tokens"), output_tokens=rule.usage.get("output_tokens"))
             _stream_final(outcome, rule.stream_delay_ms)
             return OUTCOME_ADAPTER.validate_python(outcome)
         except Exception as exc:

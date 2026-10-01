@@ -375,3 +375,21 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     expect(stub.callsTo('/corpora/gsm-chung/refresh')).toHaveLength(1);
   });
 });
+
+describe('ConnectionsView — phạm vi theo agent (Spec 039)', () => {
+  it('chi tiết liệt kê phạm vi đọc/ghi của từng agent; tool khai một lần dùng chung', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL }, true),
+      tools: [{ tool_id: 'drive_read', remote_tool: 'drive_read', bound_agents: ['gsm-ha-tang-sac', 'gsm-noti-bot'],
+        risk_tier: 'RX', bound_effects: [], binding_scope: [] }],
+      scope_kind: 'folders', scope_required: false, agent_scopes: [
+        { agent_id: 'gsm-ha-tang-sac', read: ['env:GSM_DRIVE_TRAM_SAC'], write: ['env:GSM_DRIVE_BAO_CAO'] },
+        { agent_id: 'gsm-noti-bot', read: ['env:GSM_DRIVE_CANH_BAO'], write: [] }] };
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(google)) : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
+    expect(details).toHaveTextContent('Agent đang dùng: gsm-ha-tang-sac, gsm-noti-bot');
+    expect(details).toHaveTextContent('Phạm vi theo agent (folders)');
+    expect(details).toHaveTextContent('gsm-ha-tang-sac — đọc: env:GSM_DRIVE_TRAM_SAC; ghi: env:GSM_DRIVE_BAO_CAO');
+    expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:GSM_DRIVE_CANH_BAO; ghi: không');
+  });
+});

@@ -50,6 +50,32 @@
           "minimum": 0,
           "title": "Tree Steps Used",
           "type": "integer"
+        },
+        "tree_token_budget": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tree Token Budget"
+        },
+        "tree_tokens_used": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tree Tokens Used"
         }
       },
       "required": [

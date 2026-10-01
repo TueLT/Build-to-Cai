@@ -21,7 +21,8 @@ import { fieldClass, inputClass, sectionClass, sectionHeadingClass } from './Age
 /**
  * Trang "Cài đặt": menu con bên trái, mỗi mục một route.
  * - Model (`/settings`, Spec 033): thiết lập model của org — trần token mỗi lượt, model áp cho mọi agent, budget lượt
- *   model của một run và cả cây run, chế độ tóm tắt suy nghĩ — kèm lịch sử để dùng lại bản cũ. Hiện khi
+ *   model của một run và cả cây run, budget token một run/cả cây và thời gian chạy của cây (Spec 036), chế độ tóm tắt
+ *   suy nghĩ — kèm lịch sử để dùng lại bản cũ. Hiện khi
  *   `GET /settings/model` trả 200 (`agent.configure` trên mọi agent).
  * - Kết nối (`/settings/connectors`, Spec 016/018): danh mục connector của deployment. Hiện khi `GET /connectors` trả
  *   200 (`connector.manage`).
@@ -32,27 +33,31 @@ import { fieldClass, inputClass, sectionClass, sectionHeadingClass } from './Age
 const DEFAULT = '';
 const REASONING_MODES: ReasoningSummaryMode[] = ['off', 'auto', 'detailed'];
 
-type NumberField = 'max_output_tokens' | 'max_model_steps' | 'tree_max_model_steps';
-const NUMBER_FIELDS: NumberField[] = ['max_output_tokens', 'max_model_steps', 'tree_max_model_steps'];
-const CEILING: Record<NumberField, 'max_output_tokens_ceiling' | 'max_model_steps_ceiling' | 'tree_max_model_steps_ceiling'> = {
+type NumberField = 'max_output_tokens' | 'max_model_steps' | 'tree_max_model_steps' | 'max_tokens' | 'tree_max_tokens'
+  | 'tree_max_seconds';
+const NUMBER_FIELDS: NumberField[] = [
+  'max_output_tokens', 'max_model_steps', 'tree_max_model_steps', 'max_tokens', 'tree_max_tokens', 'tree_max_seconds',
+];
+const CEILING: Record<NumberField, `${NumberField}_ceiling`> = {
   max_output_tokens: 'max_output_tokens_ceiling',
   max_model_steps: 'max_model_steps_ceiling',
   tree_max_model_steps: 'tree_max_model_steps_ceiling',
+  max_tokens: 'max_tokens_ceiling',
+  tree_max_tokens: 'tree_max_tokens_ceiling',
+  tree_max_seconds: 'tree_max_seconds_ceiling',
 };
 
-interface Draft {
-  max_output_tokens: string;
-  max_model_steps: string;
-  tree_max_model_steps: string;
-  model_ref: string;
-  reasoning_summary: string;
-}
+type Draft = Record<NumberField | 'model_ref' | 'reasoning_summary', string>;
 
 function draftOf(values: ModelSettingsRevisionView): Draft {
   return {
     max_output_tokens: values.max_output_tokens?.toString() ?? '',
     max_model_steps: values.max_model_steps?.toString() ?? '',
     tree_max_model_steps: values.tree_max_model_steps?.toString() ?? '',
+    // Spec 036: budget token một run / cả cây và thời gian chạy của cây (giây).
+    max_tokens: values.max_tokens?.toString() ?? '',
+    tree_max_tokens: values.tree_max_tokens?.toString() ?? '',
+    tree_max_seconds: values.tree_max_seconds?.toString() ?? '',
     model_ref: values.model_ref ?? DEFAULT,
     reasoning_summary: values.reasoning_summary ?? DEFAULT,
   };
@@ -163,7 +168,11 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
   const perRun = parsed.max_model_steps ?? view.max_model_steps_ceiling;
   const perTree = parsed.tree_max_model_steps ?? view.tree_max_model_steps_ceiling;
   const budgetsValid = !fieldValid('max_model_steps') || !fieldValid('tree_max_model_steps') || perTree >= perRun;
-  const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid;
+  // Spec 036: cùng luật cho token.
+  const tokensPerRun = parsed.max_tokens ?? view.max_tokens_ceiling;
+  const tokensPerTree = parsed.tree_max_tokens ?? view.tree_max_tokens_ceiling;
+  const tokensValid = !fieldValid('max_tokens') || !fieldValid('tree_max_tokens') || tokensPerTree >= tokensPerRun;
+  const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid && tokensValid;
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(view));
   const set = (key: keyof Draft, value: string) => onDraft({ ...draft, [key]: value });
 
@@ -179,6 +188,9 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         max_output_tokens: parsed.max_output_tokens,
         max_model_steps: parsed.max_model_steps,
         tree_max_model_steps: parsed.tree_max_model_steps,
+        max_tokens: parsed.max_tokens,
+        tree_max_tokens: parsed.tree_max_tokens,
+        tree_max_seconds: parsed.tree_max_seconds,
         model_ref: draft.model_ref === DEFAULT ? null : draft.model_ref,
         reasoning_summary: draft.reasoning_summary === DEFAULT ? null : draft.reasoning_summary as ReasoningSummaryMode,
       }, { devUser });
@@ -253,6 +265,9 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         <div className="grid gap-4 md:grid-cols-2">
           {numberInput('max_model_steps')}
           {numberInput('tree_max_model_steps', budgetsValid ? undefined : t('settings.treeTooSmall'))}
+          {numberInput('max_tokens')}
+          {numberInput('tree_max_tokens', tokensValid ? undefined : t('settings.treeTokensTooSmall'))}
+          {numberInput('tree_max_seconds')}
         </div>
       </section>
 
@@ -291,6 +306,9 @@ function SettingsHistory({ view, history, onReuse }: {
     `${t('settings.history.tokens')}: ${orDefault(item.max_output_tokens)}`,
     `${t('settings.history.steps')}: ${orDefault(item.max_model_steps)}`,
     `${t('settings.history.tree')}: ${orDefault(item.tree_max_model_steps)}`,
+    `${t('settings.history.runTokens')}: ${orDefault(item.max_tokens)}`,
+    `${t('settings.history.treeTokens')}: ${orDefault(item.tree_max_tokens)}`,
+    `${t('settings.history.treeSeconds')}: ${orDefault(item.tree_max_seconds)}`,
     `${t('settings.history.reasoning')}: ${item.reasoning_summary ? t(`settings.reasoning.modes.${item.reasoning_summary}`) : t('settings.history.default')}`,
   ].join(' · ');
 

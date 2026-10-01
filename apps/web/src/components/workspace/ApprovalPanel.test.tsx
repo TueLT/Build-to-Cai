@@ -118,10 +118,10 @@ describe('ApprovalPanel', () => {
 
   it('effect ghi Sheet: thẻ duyệt hiện diff trước → sau, ô công thức và lý do máy chủ sẽ từ chối (Spec 032)', async () => {
     const view = approval({
-      proposal_id: 'run-10:proposal', action: 'sheet_ghi_de_o_a02', recipient_ref: 'tool:sheets_update_values_a02',
+      proposal_id: 'run-10:proposal', action: 'sheet_ghi_de_o', recipient_ref: 'tool:sheets_update_values',
       canonical_payload: { title: 'Sửa kế hoạch', summary: 'Cập nhật số xe bảo dưỡng',
         fields: { spreadsheet_id: 'sheet-1', range: "'Tuần 40'!D4:E4", values: '[[4, 16]]' } },
-      tool_effect: { tool_id: 'sheets_update_values_a02', connector: 'mcp', connector_id: 'google-workspace',
+      tool_effect: { tool_id: 'sheets_update_values', connector: 'mcp', connector_id: 'google-workspace',
         remote_tool: 'sheets_update_values', risk_tier: 'X', server_origin: 'http://127.0.0.1:8766',
         input_schema: { type: 'object' },
         preview: { status: 'ok', summary: 'Ghi đè 2 ô có thay đổi', target: "'Tuần 40'!D4:E4", name: 'Kế hoạch (tổng hợp)',
@@ -147,9 +147,9 @@ describe('ApprovalPanel', () => {
 
   it('không lấy được bản xem trước: báo rõ, vẫn hiện đối số', async () => {
     renderPanel(approval({
-      proposal_id: 'run-11:proposal', action: 'sheet_ghi_chu_a02', recipient_ref: 'tool:sheets_set_note_a02',
+      proposal_id: 'run-11:proposal', action: 'sheet_ghi_chu', recipient_ref: 'tool:sheets_set_note',
       canonical_payload: { title: 'Ghi chú', summary: 'Ghi chú ô', fields: { cell: 'A1', note: 'x' } },
-      tool_effect: { tool_id: 'sheets_set_note_a02', connector: 'mcp', connector_id: 'google-workspace',
+      tool_effect: { tool_id: 'sheets_set_note', connector: 'mcp', connector_id: 'google-workspace',
         remote_tool: 'sheets_set_note', risk_tier: 'W', server_origin: 'http://127.0.0.1:8766',
         input_schema: { type: 'object' }, preview: { status: 'unavailable', code: 'folder_not_allowed' } },
     }));

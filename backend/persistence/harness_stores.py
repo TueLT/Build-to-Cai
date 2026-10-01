@@ -170,10 +170,16 @@ class PgRunStore:
             parent = conn.execute(select(runs.c.request_id, runs.c.parent_run_id).where(
                 runs.c.org_id == row.org_id, runs.c.run_id == parent_id)).one()
             request_id, parent_id = parent.request_id, parent.parent_run_id
+        # Spec 037: kết quả cuối của run con chỉ hiện trong trao đổi giữa agent (assignment của nó); câu hỏi/duyệt của
+        # run con vẫn ở hội thoại chính để người trả lời. Message vẫn trong dãy của hội thoại này; history của model lọc bỏ.
+        thread_id = None
+        if row.parent_run_id is not None and key == "final":
+            thread_id = conn.execute(select(assignments.c.assignment_id).where(
+                assignments.c.org_id == row.org_id, assignments.c.child_run_id == row.run_id)).scalar_one_or_none()
         conn.execute(insert(messages).values(
             message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
             sequence=sequence, author_ref=row.agent_id, request_id=request_id,
-            run_id=row.run_id, text=body, source_refs=list(source_refs.values()),
+            run_id=row.run_id, text=body, source_refs=list(source_refs.values()), thread_id=thread_id,
         ))
         append_event(conn, org_id=row.org_id, aggregate_type="message", aggregate_id=message_id,
             event_type="message.created",

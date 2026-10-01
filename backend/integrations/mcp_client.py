@@ -22,6 +22,7 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
   (ví dụ MCP server Google giữ token OAuth theo org) chọn credential theo org. Org ID không phải secret.
 - Binding khai `allowed_folders` (Spec 032 §2): id thư mục đã resolve đi trong header `X-Cai-Allowed-Folders` của mọi
   request của phiên; server Google tự kiểm. Biến `env:` chưa đặt → `config_error`, không gọi (`resolve_drive_refs`).
+  Spec 039: phạm vi hiệu lực (agent ∩ binding) do `integrations.tool_scopes` tính, gửi trong header của mục danh mục.
 
 Giới hạn đã biết: kiểm IP là resolve-rồi-kiểm, không ghim kết nối vào IP đã kiểm (còn khe DNS rebinding
 giữa hai lần resolve); cần egress proxy nếu triển khai ngoài mạng tin cậy.
@@ -233,11 +234,13 @@ def resolve_drive_refs(refs: tuple[str, ...] | list[str], *, field: str = "allow
 
 
 def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True,
-                   org_id: str | None = None, allowed_folders: tuple[str, ...] | None = None) -> McpTarget:
+                   org_id: str | None = None, allowed_folders: tuple[str, ...] | None = None,
+                   scope_header: str = ALLOWED_FOLDERS_HEADER) -> McpTarget:
     """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì.
 
     `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên. `allowed_folders` (Spec 032 §2, id đã
-    resolve) đi trong header `X-Cai-Allowed-Folders`; None = không gửi (không giới hạn).
+    resolve) đi trong header `scope_header` (mặc định `X-Cai-Allowed-Folders`; Spec 039: header do mục danh mục khai
+    trong `resource_scope`); None = không gửi (không giới hạn).
     """
     environment = environment or deployment_environment()
     url, name = _server_url(params.server_ref)
@@ -265,7 +268,7 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
     if org_id:
         headers[ORG_HEADER] = org_id
     if allowed_folders is not None:
-        headers[ALLOWED_FOLDERS_HEADER] = ",".join(allowed_folders)
+        headers[scope_header] = ",".join(allowed_folders)
     port = parts.port or (443 if scheme == "https" else 80)
     return McpTarget(url=url, origin=origin, host=host, port=port, headers=headers)
 

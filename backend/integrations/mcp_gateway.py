@@ -6,7 +6,9 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
    validate theo `inputSchema` đã pin (`domain.payload_schema`). Sai → lỗi `invalid_args`, không gọi.
 2. **Quyền.** `tool.execute` trên `tool:<tool_id>` = requester ∩ agent ∩ scope (fail closed), và
    `source.read` trên nguồn của tool để kết quả được vào context (kiểm access trước context, addendum
-   P-A2); deny → `status="denied"` để run chờ quyền.
+   P-A2); deny → `status="denied"` để run chờ quyền. Sau đó phạm vi tài nguyên hiệu lực (Spec 039,
+   `integrations.tool_scopes`: phạm vi của agent gọi tool theo đọc/ghi ∩ `allowed_folders` của binding); rỗng hoặc
+   thiếu khi connector bắt buộc → lỗi `scope_denied`/`scope_required`, không gọi, có audit.
 3. **Drift.** Lần gọi đầu mỗi run (`verify_manifest`): origin hiện hành phải trùng origin đã pin và
    `tools/list` phải còn tool với đúng digest `inputSchema`, không tự khai `destructiveHint`. Lệch →
    `ToolDrift` (run dừng, không gọi).
@@ -54,9 +56,9 @@ from harness.runtime.types import (
 )
 from integrations.mcp_client import (
     IDEMPOTENCY_META_KEY, McpCallError, McpSettings, call_tool, check_egress, check_write_allowed,
-    connector_settings, directory_entry, remote_error_code, resolve_drive_refs, resolve_server, result_text,
-    tool_annotations,
+    connector_settings, directory_entry, remote_error_code, resolve_server, result_text, tool_annotations,
 )
+from integrations.tool_scopes import EffectiveScope, ScopeDenied, effective_scope
 from template.connectors import McpParams
 from template.model import Template, ToolManifest
 from template.validate import destructive_hint
@@ -74,9 +76,47 @@ PREVIEW_MAX_CHARS = 60_000
 AccessCheck = Callable[[str, str, str, str], bool]
 
 
-def binding_folders(params: McpParams) -> tuple[str, ...] | None:
-    """Thư mục được phép đã resolve của binding (Spec 032 §2); None khi binding không giới hạn."""
-    return resolve_drive_refs(params.allowed_folders) if params.allowed_folders else None
+def normalize_args(schema: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any]:
+    """Sửa hai lỗi hình dạng đối số hay gặp của model trước khi validate (không đoán nghĩa, chỉ đổi dạng):
+
+    - `null` ở field không bắt buộc mà schema không nhận null → bỏ (tương đương không truyền). Envelope output của model
+      bắt field không dùng là null nên model hay gửi `{"view": null}`.
+    - object/array ở field kiểu `string` → chuỗi JSON (ví dụ `filters` khai là chuỗi JSON nhưng model gửi object).
+    Field bắt buộc mang `null` vẫn để validate báo lỗi.
+    """
+    cleaned = drop_optional_nulls(schema, args)
+    properties = (schema or {}).get("properties") or {} if isinstance(schema, dict) else {}
+    return {key: (json.dumps(value, ensure_ascii=False)
+                  if isinstance(value, (dict, list)) and isinstance(properties.get(key), dict)
+                  and properties[key].get("type") == "string" else value)
+            for key, value in cleaned.items()}
+
+
+def drop_optional_nulls(schema: dict[str, Any] | None, args: dict[str, Any]) -> dict[str, Any]:
+    """Bỏ đối số `null` ở field không bắt buộc mà schema không nhận null."""
+    if not isinstance(schema, dict) or not isinstance(args, dict):
+        return args
+    properties = schema.get("properties") or {}
+    required = set(schema.get("required") or [])
+
+    def accepts_null(prop: Any) -> bool:
+        if not isinstance(prop, dict):
+            return True
+        kinds = prop.get("type")
+        if kinds == "null" or (isinstance(kinds, list) and "null" in kinds):
+            return True
+        return any(isinstance(item, dict) and item.get("type") == "null"
+                   for key in ("anyOf", "oneOf") for item in prop.get(key) or [])
+
+    return {key: value for key, value in args.items()
+            if not (value is None and key not in required and key in properties
+                    and not accepts_null(properties[key]))}
+
+
+def call_scope(template: Template, agent_id: str, params: McpParams) -> EffectiveScope:
+    """Phạm vi tài nguyên hiệu lực của lời gọi (Spec 039; Spec 032 §2 cho `allowed_folders` của binding): agent ∩
+    binding, theo chế độ đọc/ghi của tool. Từ chối → `ScopeDenied`; cấu hình sai → `McpCallError`."""
+    return effective_scope(template, agent_id, params, directory_entry(params))
 
 
 @dataclass(frozen=True)
@@ -245,8 +285,14 @@ class McpToolGateway:
         if not self.allowed(scope_ref, tool_id):
             return unavailable("denied", decision="deny")
         try:
+            scope = call_scope(self._template, agent_id, params)
+        except ScopeDenied as denied:
+            return unavailable(denied.code, decision="deny")
+        except McpCallError as error:
+            return unavailable(error.code, decision="deny")
+        try:
             target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
-                                    allowed_folders=binding_folders(params))
+                                    allowed_folders=scope.values, scope_header=scope.header)
             if target.origin != manifest.server_origin:
                 return unavailable("tool_drift", decision="deny")
             check_egress(target, environment=self._environment)
@@ -274,7 +320,8 @@ class McpToolGateway:
         started = time.monotonic()
         tool_id = request.tool_id
         manifest = self._manifests.get(tool_id)
-        args_digest = content_digest(request.args)
+        args = normalize_args(manifest.input_schema if manifest else None, request.args)
+        args_digest = content_digest(args)
 
         def audit(decision: str, result: str) -> None:
             self._audit(ToolCallAudit(
@@ -296,20 +343,27 @@ class McpToolGateway:
         # 1. Binding của agent + args theo inputSchema đã pin (chưa gọi gì ra ngoài).
         if tool_id not in bound or manifest is None:
             return failed("tool_not_bound", f"tool '{tool_id}' không được bind cho agent trong Template version của run")
-        problems = validate_instance(manifest.input_schema, request.args)
+        problems = validate_instance(manifest.input_schema, args)
         if problems:
             return failed("invalid_args", "args không đúng inputSchema đã pin: " + "; ".join(problems))
         # 2. Quyền requester ∩ agent ∩ scope: gọi tool và đọc kết quả trả về.
         if not self.allowed(scope_ref, tool_id):
             audit("deny", "denied")
             return GateOutcome(ToolCallResult(tool_id=tool_id, call_id=call_id, status="denied"))
-        # 4–5. Trần ghi, egress và credential (resolve trước drift vì drift cần kết nối server).
+        # 2b. Phạm vi tài nguyên hiệu lực (Spec 039): agent ∩ binding theo đọc/ghi; rỗng/thiếu → từ chối trước khi gọi.
         params = McpParams.model_validate(self._bindings[tool_id].params)
+        try:
+            scope = call_scope(self._template, agent_id, params)
+        except ScopeDenied as denied:
+            return failed(denied.code, denied.message)
+        except McpCallError as error:
+            return failed(error.code, error.message)
+        # 4–5. Trần ghi, egress và credential (resolve trước drift vì drift cần kết nối server).
         try:
             if effect_key is not None:
                 check_write_allowed(params)
             target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
-                                    allowed_folders=binding_folders(params))
+                                    allowed_folders=scope.values, scope_header=scope.header)
             if target.origin != manifest.server_origin:
                 return drifted(f"server của '{tool_id}' đổi origin so với manifest đã pin")
             check_egress(target, environment=self._environment)
@@ -340,7 +394,7 @@ class McpToolGateway:
 
         meta = {IDEMPOTENCY_META_KEY: effect_key} if effect_key is not None else None
         try:
-            result = call_tool(target, settings, manifest.remote_tool, request.args,
+            result = call_tool(target, settings, manifest.remote_tool, args,
                                verify=verify if verify_manifest else None, meta=meta)
         except McpCallError as error:
             if drift:

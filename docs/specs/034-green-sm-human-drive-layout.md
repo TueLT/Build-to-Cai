@@ -3,6 +3,8 @@
 - Trạng thái: **Draft (đã hiện thực, chờ Project Lead duyệt)**. Sửa [Spec 032](032-green-sm-google-drive.md) §5 (thư mục
   theo miền/agent) và bổ sung §1 (lọc loại file của corpus Drive).
 - Nhánh: chưa tạo.
+- **Sửa bởi [Spec 039](039-tool-catalog-agent-scopes.md):** binding/effect theo agent (`*_a01`…`*_a05`, §4) thay bằng tool
+  và effect khai một lần + `connector_scopes` của agent; bảng thư mục đọc/ghi §4 giữ nguyên.
 - Nguyên tắc (Project Lead): cAI giúp đội GSM đưa agent vào làm việc **trên dữ liệu sẵn có của họ**. Drive trông như Drive
   một công ty tự lập trước khi có AI — thư mục theo phòng ban, tên do người đặt, Google Docs quy định nằm cạnh Google
   Sheets mà Doc giải thích. Platform và Template thích nghi với bố cục đó, không bắt con người sắp Drive theo agent.

@@ -7,6 +7,10 @@ READ_ROUTES = [
     ("get", "/api/v1/conversations"),
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
+    # Trao đổi giữa agent (Spec 037): chỉ đọc; POST luôn 409 `agent_thread_read_only` sau kiểm quyền đọc.
+    ("get", "/api/v1/conversations/{conversation_id}/threads"),
+    ("get", "/api/v1/conversations/{conversation_id}/threads/{thread_id}"),
+    ("post", "/api/v1/conversations/{conversation_id}/threads/{thread_id}/messages"),
     ("get", "/api/v1/tasks"),
     ("get", "/api/v1/tasks/{task_id}"),
     ("get", "/api/v1/tasks/{task_id}/detail"),

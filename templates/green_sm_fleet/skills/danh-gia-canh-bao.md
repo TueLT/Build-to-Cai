@@ -72,5 +72,5 @@ print("suppressed", suppressed); print("not_evaluated", not_eval)
 ```
 
 **Kết quả**: không có alerts → kết thúc, báo không có cảnh báo mới (nêu suppressed, not_evaluated). Có alerts → đề xuất
-effect `canh_bao_doi_xe` theo hướng dẫn của agent. Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet) và cite lần chạy code
+effect `canh_bao_doi_xe` theo hướng dẫn của agent. Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet) và khi có chạy code thì cite lần chạy
 (`sandbox:`) + kết quả export. Không thêm nhận định nguyên nhân.

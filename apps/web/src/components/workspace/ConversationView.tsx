@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
+  AgentThreadSummary,
   ApiError,
   ConversationFileView,
   DebateJudgmentCommand,
@@ -91,6 +92,9 @@ interface ConversationViewProps {
   onRemoveAttachment?: (localId: string) => void;
   onAttachExisting?: (file: ConversationFileView) => void;
   uploading?: boolean;
+  /** Spec 037: trao đổi giữa agent của hội thoại (thẻ giao việc) và mở trang trao đổi. */
+  threads?: AgentThreadSummary[];
+  onOpenThread?: (conversationId: string, threadId: string) => void;
 }
 
 /** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
@@ -284,6 +288,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onRemoveAttachment,
   onAttachExisting,
   uploading = false,
+  threads = [],
+  onOpenThread,
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -323,8 +329,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const messageByRunId = React.useMemo(() => {
     const map = new Map<string, Message>();
+    // Spec 037: câu hỏi/duyệt của run con và câu người trả lời (có `thread_id`) không phải đầu ra của run.
     for (const message of history) {
-      if (message.run_id) map.set(message.run_id, message);
+      if (message.run_id && !message.thread_id) map.set(message.run_id, message);
     }
     return map;
   }, [history]);
@@ -334,27 +341,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     [requests]
   );
 
-  /* Run con (mọi cấp) của các request: kết quả cuối của chúng chỉ hiện trong ActivityBlock, không thành
-     tin nhắn riêng trong chat. */
-  const childRunIds = React.useMemo(() => {
-    const set = new Set<string>();
-    for (const request of requests) {
-      const root = request.run_id ? runs[request.run_id] : undefined;
-      if (root) for (const { run } of descendantRuns(root, runs)) set.add(run.run_id);
-    }
-    return set;
-  }, [requests, runs]);
-
-  /* Chỉ ẩn kết quả cuối của run con (tin cuối của run đã succeeded, cũng là dòng ActivityBlock hiện). Câu agent con
-     hỏi người và câu người trả lời vẫn là một phần hội thoại nên giữ trong chat. */
-  const visibleHistory = React.useMemo(
-    () => history.filter((message) => {
-      if (!message.run_id || !childRunIds.has(message.run_id)) return true;
-      const child = runs[message.run_id];
-      return !(child?.status === 'succeeded' && messageByRunId.get(message.run_id)?.message_id === message.message_id);
-    }),
-    [history, childRunIds, runs, messageByRunId]
-  );
+  /* Spec 037: kết quả cuối của run con nằm trong trao đổi giữa agent (API không trả ở hội thoại chính); câu agent con
+     hỏi người / xin duyệt và câu người trả lời vẫn ở đây, gắn `thread_id` của trao đổi. */
+  const visibleHistory = history;
+  const threadById = React.useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
 
   /* ActivityBlock đặt ngay sau tin nhắn giao việc của người dùng (cùng request_id); request chưa có
      tin nhắn người dùng trong history (vừa gửi) thì vẽ ở cuối luồng. */
@@ -382,11 +372,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       <ActivityBlock
         rootRun={run}
         runs={runs}
-        messageByRunId={messageByRunId}
         devUser={currentPersona.id}
         onOpenApproval={onOpenApproval}
         tasks={tasks}
         onOpenTask={onOpenTask}
+        threads={threads}
+        onOpenThread={onOpenThread}
       />
       {!timelineUnderAnswer(run) && renderTimeline(run)}
       {/* Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester. */}
@@ -467,7 +458,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         ? 'no-scrollbar max-h-full w-[300px] flex-none self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)]'
         : 'no-scrollbar absolute bottom-2 right-2 top-12 z-20 w-[min(300px,calc(100%-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg'}
     >
-      <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId} />
+      <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId}
+        threads={threads.filter((thread) => thread.root_run_id === latestRootRun.run_id)} viewer={currentPersona.id}
+        onOpenThread={onOpenThread} />
     </aside>
   ) : null;
 
@@ -550,6 +543,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const queued = isOwnMessage && message.request_id
                 ? requests.find((item) => item.request_id === message.request_id && item.status === 'queued')
                 : undefined;
+              // Spec 037: câu hỏi/phiếu duyệt của agent con ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai.
+              const thread = message.thread_id ? threadById.get(message.thread_id) : undefined;
+              const askedLabel = !isOwnMessage && message.thread_id && (message.kind === 'question' || message.kind === 'approval')
+                ? t(message.kind === 'question' ? 'threads.askedBy' : 'threads.approvalBy', { name: refDisplay(message.author_ref).label })
+                : null;
+              const replyLabel = isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
+              const threadLink = thread && onOpenThread ? (
+                <button type="button" className="px-1 text-[11px] text-[var(--blue)] hover:underline"
+                  onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
+                  {t('threads.open')} →
+                </button>
+              ) : null;
 
               return (
                 <React.Fragment key={message.message_id}>
@@ -560,6 +565,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 >
                   {isOwnMessage ? (
                     <div className="flex max-w-[75%] flex-col items-end gap-1">
+                      {replyLabel && (
+                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{replyLabel}</div>
+                      )}
                       <div className={SENT_BUBBLE}>{messageText}</div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
@@ -568,6 +576,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       {isConclusion && (
                         <div className="px-1 text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
                           {t('conversation.conclusion')}
+                        </div>
+                      )}
+                      {askedLabel && (
+                        <div className="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--amber)]"
+                          data-testid="asked-by">
+                          <span>{askedLabel}</span>{threadLink}
                         </div>
                       )}
                       <div className={RECEIVED_BUBBLE}><Markdown>{messageText}</Markdown></div>
@@ -615,7 +629,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   aria-label={t('conversation.streamingFrom', { name: refDisplay(author).label })}
                   aria-busy="true"
                 >
-                  <div className={`${RECEIVED_BUBBLE} max-w-[75%]`} data-testid="answer-draft">
+                  {/* Phần tạm khi stream: chữ thô + con trỏ, giữ xuống dòng; tin nhắn thật thay vào sẽ render markdown. */}
+                  <div className={`${RECEIVED_BUBBLE} max-w-[75%] whitespace-pre-wrap`} data-testid="answer-draft">
                     {draft.text}
                     <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
                   </div>

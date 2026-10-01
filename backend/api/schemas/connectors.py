@@ -28,6 +28,16 @@ class ConnectorToolView(ContractModel):
     risk_tier: BindingRiskTier | None = None
     # Tool ghi (Spec 022): effect `kind: tool` trỏ tới tool này (agent dùng qua effect, không gọi trực tiếp).
     bound_effects: list[OpaqueId] = []
+    # Spec 032 (cách cũ): phạm vi khai ở binding (`allowed_folders`), áp cho mọi agent dùng tool.
+    binding_scope: list[str] = []
+
+
+class AgentScopeView(ContractModel):
+    """Phạm vi tài nguyên một agent khai cho connector (Spec 039): tham chiếu như Template khai (id hoặc `env:NAME`)."""
+
+    agent_id: OpaqueId
+    read: list[str] = []
+    write: list[str] = []
 
 
 class ConnectorLimitsView(ContractModel):
@@ -70,6 +80,10 @@ class ConnectorView(ContractModel):
     # Spec 022: deployment cho Template bind tool ghi (W/X) của mục này; giới hạn đang áp.
     allow_write: bool = False
     limits: ConnectorLimitsView | None = None
+    # Spec 039: loại phạm vi tài nguyên của mục danh mục (None = không hỗ trợ), có bắt buộc không, và phạm vi theo agent.
+    scope_kind: str | None = None
+    scope_required: bool = False
+    agent_scopes: list[AgentScopeView] = []
 
 
 class ConnectorDirectoryView(ContractModel):

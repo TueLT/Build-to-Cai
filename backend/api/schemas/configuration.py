@@ -4,7 +4,7 @@ Routine hiện hỗ trợ daily HH:MM (và daily cron tương đương); timezon
 """
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
@@ -53,6 +53,28 @@ class ToolOptionView(ContractModel):
     risk_tier: Literal["R", "RX", "W", "X"]
 
 
+# Spec 039: tham chiếu tài nguyên trong phạm vi agent (id hoặc `env:NAME`), connector là mục danh mục.
+ScopeRefValue = Annotated[str, Field(pattern=r"^(env:[A-Z][A-Z0-9_]*|[A-Za-z0-9_-]{1,200})$")]
+CONNECTOR_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+
+
+class ConnectorScopeView(ContractModel):
+    """Phạm vi tài nguyên của agent trên một connector (Spec 039): đọc cho tool R/RX, ghi cho tool W/X qua effect."""
+
+    read: list[ScopeRefValue] = Field(default_factory=list, max_length=20)
+    write: list[ScopeRefValue] = Field(default_factory=list, max_length=20)
+
+
+class ConnectorScopeOption(ContractModel):
+    """Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
+    thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi)."""
+
+    connector_id: OpaqueId
+    kind: str | None = None
+    read_refs: list[str] = Field(default_factory=list)
+    write_refs: list[str] = Field(default_factory=list)
+
+
 class AgentConfigurationView(ContractModel):
     """Config đang áp dụng + revision chờ; catalog chỉ gồm model/tool/skill được phép."""
 
@@ -79,6 +101,9 @@ class AgentConfigurationView(ContractModel):
     disabled: bool = False
     # Version Template hiện hành: body tắt/bật agent gửi lại để kiểm tranh chấp (Spec 014).
     template_version: Version | None = None
+    # Spec 039: phạm vi tài nguyên theo connector và lựa chọn sửa được.
+    connector_scopes: dict[str, ConnectorScopeView] = Field(default_factory=dict)
+    scope_options: list[ConnectorScopeOption] = Field(default_factory=list)
 
 
 class CreateConfigurationRevisionCommand(CommandModel):
@@ -93,12 +118,23 @@ class CreateConfigurationRevisionCommand(CommandModel):
     skill_ids: list[OpaqueId]
     tool_ids: list[OpaqueId]
     delegate_agent_ids: list[OpaqueId]
+    # Spec 039: None = giữ phạm vi hiện có; có thì thay toàn bộ (chỉ chọn trong `scope_options`).
+    connector_scopes: dict[str, ConnectorScopeView] | None = None
 
     @field_validator("name", "role", "instructions")
     @classmethod
     def nonblank(cls, value):
         if not value.strip():
             raise ValueError("Không được để trống")
+        return value
+
+    @field_validator("connector_scopes")
+    @classmethod
+    def connector_ids(cls, value):
+        # Khóa là `connector_id` của danh mục (khai bằng validator: patternProperties không sinh được kiểu TS).
+        for key in value or {}:
+            if not CONNECTOR_ID_RE.match(key):
+                raise ValueError(f"connector_id '{key}' không hợp lệ")
         return value
 
 
@@ -117,6 +153,7 @@ class AgentConfigurationRevisionView(ContractModel):
     created_at: UtcDatetime
     version: Version
     disabled: bool = False
+    connector_scopes: dict[str, ConnectorScopeView] = Field(default_factory=dict)
 
 
 # --- Tạo / tắt agent (Spec 014) ---
@@ -314,6 +351,10 @@ class ModelSettingsRevisionView(ContractModel):
     max_model_steps: int | None = None
     tree_max_model_steps: int | None = None
     reasoning_summary: ReasoningSummaryMode | None = None
+    # Spec 036: budget token (vào + ra) của một run / cả cây và thời gian chạy (giây) của cây.
+    max_tokens: int | None = None
+    tree_max_tokens: int | None = None
+    tree_max_seconds: int | None = None
     version: Version
     updated_by: OpaqueId | None = None
     updated_at: UtcDatetime | None = None
@@ -337,6 +378,12 @@ class ModelSettingsView(ModelSettingsRevisionView):
     max_model_steps_ceiling: int = Field(gt=0)
     effective_tree_max_model_steps: int = Field(gt=0)
     tree_max_model_steps_ceiling: int = Field(gt=0)
+    effective_max_tokens: int = Field(gt=0)
+    max_tokens_ceiling: int = Field(gt=0)
+    effective_tree_max_tokens: int = Field(gt=0)
+    tree_max_tokens_ceiling: int = Field(gt=0)
+    effective_tree_max_seconds: int = Field(gt=0)
+    tree_max_seconds_ceiling: int = Field(gt=0)
     effective_reasoning_summary: ReasoningSummaryMode
     default_reasoning_summary: ReasoningSummaryMode
     reasoning_summary_available: bool
@@ -353,3 +400,6 @@ class UpdateModelSettingsCommand(CommandModel):
     max_model_steps: int | None = Field(default=None, gt=0)
     tree_max_model_steps: int | None = Field(default=None, gt=0)
     reasoning_summary: ReasoningSummaryMode | None = None
+    max_tokens: int | None = Field(default=None, gt=0)
+    tree_max_tokens: int | None = Field(default=None, gt=0)
+    tree_max_seconds: int | None = Field(default=None, gt=0)

@@ -57,14 +57,15 @@ if (!process.argv.includes('--no-google') && !withGoogle) {
 }
 
 // Server fleet-db: token chia sẻ từ shell hoặc `.env` của cAI; biến khác của server (file credentials/URL DB, nhật ký gọi
-// tool, trần file của sandbox) lấy từ shell, không có thì lấy từ `.env` của cAI.
+// tool, trần file của sandbox, `CAI_TRACING_ENABLED` — bật tracing thì server tắt nhật ký gọi tool, Spec 038) lấy từ
+// shell, không có thì lấy từ `.env` của cAI.
 const caiEnv = readEnvFile(resolve(repoRoot, '.env'));
 const fleetVar = (name) => (process.env[name] ?? '').trim() || (caiEnv[name] ?? '').trim();
 const fleetToken = fleetVar('CAI_FLEET_DB_MCP_SHARED_TOKEN');
 const withFleet = !process.argv.includes('--no-fleet-db') && !process.argv.includes('--no-fleet') && fleetToken !== '';
 const fleetEnv = Object.fromEntries(['CAI_FLEET_DB_MCP_SHARED_TOKEN', 'CAI_FLEET_DB_CREDENTIALS_FILE',
   'CAI_FLEET_DB_URL_A02', 'CAI_FLEET_DB_URL_A03', 'CAI_FLEET_DB_URL_A04', 'CAI_FLEET_DB_URL_A05',
-  'CAI_FLEET_DB_URL_SHARED', 'CAI_FLEET_DB_CALL_LOG', 'CAI_SANDBOX_MAX_FILE_BYTES']
+  'CAI_FLEET_DB_URL_SHARED', 'CAI_FLEET_DB_CALL_LOG', 'CAI_SANDBOX_MAX_FILE_BYTES', 'CAI_TRACING_ENABLED']
   .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
 
 // Telegram gateway (Spec 027): chỉ bật khi có bot token trong shell hoặc `.env` (secret, không in ra).

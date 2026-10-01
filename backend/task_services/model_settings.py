@@ -9,6 +9,9 @@ Giá trị None = không ghi đè. Env là trần, giá trị org chỉ hạ xu�
 - `max_model_steps` / `tree_max_model_steps`: 1..CAI_RUN_MAX_MODEL_STEPS / 1..CAI_RUN_TREE_MAX_MODEL_STEPS; budget cây
   hiệu lực không nhỏ hơn budget một run hiệu lực (Spec 015 §2).
 - `reasoning_summary`: `off` | `auto` | `detailed`; env `off` (mặc định production) thì chỉ nhận `off`.
+- Spec 036: `max_tokens` / `tree_max_tokens` (token vào + ra của một run / cả cây): 1..CAI_RUN_MAX_TOKENS /
+  1..CAI_RUN_TREE_MAX_TOKENS, cây hiệu lực không nhỏ hơn một run hiệu lực; `tree_max_seconds` (thời gian chạy của cây,
+  không tính lúc chờ người): 1..CAI_RUN_TREE_MAX_SECONDS.
 
 Mỗi lần lưu là revision mới (append-only), có `expected_version` chống ghi đè và Idempotency-Key; lịch sử đọc qua
 `history`, "dùng lại" một revision là lưu revision mới với giá trị cũ. Run mới pin giá trị hiệu lực vào snapshot; run
@@ -26,20 +29,25 @@ from governance.auth.actions import Action, ResourceType
 from persistence.audit import append_audit
 from persistence.model_settings import EnvDefaults, OrgModelSettings, current_model_settings, model_settings_history
 from persistence.schema import org_model_settings
-from runtime_config import demo_features_allowed, positive_number, reasoning_summary_mode, run_budgets_from_env
+from runtime_config import (
+    demo_features_allowed, positive_number, reasoning_summary_mode, run_budgets_from_env, token_time_budgets_from_env,
+)
 from task_services.agent_configuration import config_directory
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied
 from template.store import lock_org
 
-SETTING_FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary")
+SETTING_FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary",
+                  "max_tokens", "tree_max_tokens", "tree_max_seconds")
 
 
 def env_defaults() -> EnvDefaults:
     per_run, per_tree = run_budgets_from_env()
+    run_tokens, tree_tokens, tree_seconds = token_time_budgets_from_env()
     return EnvDefaults(max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
                        max_model_steps=per_run, tree_max_model_steps=per_tree,
-                       reasoning_summary=reasoning_summary_mode())
+                       reasoning_summary=reasoning_summary_mode(), max_tokens=run_tokens,
+                       tree_max_tokens=tree_tokens, tree_max_seconds=tree_seconds)
 
 
 def _invalid(message: str) -> ApiError:
@@ -90,6 +98,9 @@ class ModelSettingsServices:
             effective_max_model_steps=effective.max_model_steps, max_model_steps_ceiling=env.max_model_steps,
             effective_tree_max_model_steps=effective.tree_max_model_steps,
             tree_max_model_steps_ceiling=env.tree_max_model_steps,
+            effective_max_tokens=effective.max_tokens, max_tokens_ceiling=env.max_tokens,
+            effective_tree_max_tokens=effective.tree_max_tokens, tree_max_tokens_ceiling=env.tree_max_tokens,
+            effective_tree_max_seconds=effective.tree_max_seconds, tree_max_seconds_ceiling=env.tree_max_seconds,
             effective_reasoning_summary=effective.reasoning_summary, default_reasoning_summary=env.reasoning_summary,
             reasoning_summary_available=env.reasoning_summary != "off",
             model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()})
@@ -98,7 +109,10 @@ class ModelSettingsServices:
         env = env_defaults()
         for field, ceiling, name in (("max_output_tokens", env.max_output_tokens, "CAI_MODEL_MAX_OUTPUT_TOKENS"),
                                      ("max_model_steps", env.max_model_steps, "CAI_RUN_MAX_MODEL_STEPS"),
-                                     ("tree_max_model_steps", env.tree_max_model_steps, "CAI_RUN_TREE_MAX_MODEL_STEPS")):
+                                     ("tree_max_model_steps", env.tree_max_model_steps, "CAI_RUN_TREE_MAX_MODEL_STEPS"),
+                                     ("max_tokens", env.max_tokens, "CAI_RUN_MAX_TOKENS"),
+                                     ("tree_max_tokens", env.tree_max_tokens, "CAI_RUN_TREE_MAX_TOKENS"),
+                                     ("tree_max_seconds", env.tree_max_seconds, "CAI_RUN_TREE_MAX_SECONDS")):
             value = getattr(body, field)
             if value is not None and value > ceiling:
                 raise _invalid(f"{field} không được vượt {ceiling} ({name}).")
@@ -106,6 +120,9 @@ class ModelSettingsServices:
         per_run = min(body.max_model_steps or env.max_model_steps, env.max_model_steps)
         if requested.effective(env).tree_max_model_steps < per_run:
             raise _invalid("Budget cả cây run không được nhỏ hơn budget một run.")
+        run_tokens = min(body.max_tokens or env.max_tokens, env.max_tokens)
+        if min(body.tree_max_tokens or env.tree_max_tokens, env.tree_max_tokens) < run_tokens:
+            raise _invalid("Budget token của cả cây run không được nhỏ hơn budget token một run.")
         if body.model_ref is not None and body.model_ref not in self._models():
             raise _invalid("Model không có trong catalog.")
         if env.reasoning_summary == "off" and body.reasoning_summary not in (None, "off"):

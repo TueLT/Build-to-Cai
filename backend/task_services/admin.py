@@ -9,7 +9,8 @@
 - **Thứ tự:** mới nhất trước theo `created_seq` (migration 0020) hoặc `version` của Template, không
   theo `created_at`. Phân trang theo quy ước chung (mặc định 50, tối đa 100), cursor gắn với loại list
   và org.
-- **Trace:** `trace_id` của run là `run_id`; `trace_url` theo `CAI_TRACE_URL_TEMPLATE` (rỗng = không link).
+- **Trace:** `trace_id` của run là id của run trong hệ tracing, suy tất định từ `run_id` (Spec 038:
+  `observability.ids.trace_id_for`; run gốc = trace id); `trace_url` theo `CAI_TRACE_URL_TEMPLATE` (rỗng = không link).
 """
 
 import hashlib
@@ -26,6 +27,7 @@ from integrations.mcp_client import McpCallError, allowed_origins, directory_ent
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
 from persistence.audit import TOOL_CALL_EVENT
 from persistence.schema import audit_events, decisions, proposals, runs, template_current, template_versions, turn_requests
+from observability.ids import trace_id_for
 from runtime_config import ConfigurationError, trace_url, trace_url_template, tracing_enabled
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, resolve_limit
 from task_services.connectors import tool_users
@@ -145,7 +147,8 @@ class AdminServices:
                 # Chỉ mã lỗi: message của failure có thể mang chữ do model sinh.
                 "failure_code": failure.get("code") if isinstance(failure.get("code"), str) else None,
                 "created_at": row.created_at, "updated_at": row.updated_at, "sequence": row.created_seq,
-                "trace_id": row.run_id, "trace_url": trace_url(row.run_id) if template else None,
+                "trace_id": trace_id_for(row.run_id),
+                "trace_url": trace_url(trace_id_for(row.run_id)) if template else None,
             }
 
         return self._page(query, runs.c.created_seq, f"admin-runs:{context.org_id}", cursor, limit, view)

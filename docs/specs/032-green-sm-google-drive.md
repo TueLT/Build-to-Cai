@@ -9,6 +9,8 @@
 - Nhánh: chưa tạo.
 - **Sửa bởi [Spec 034](034-green-sm-human-drive-layout.md):** thư mục theo miền/agent và biến `GSM_DRIVE_FOLDER_*` ở §5 được
   thay bằng bố cục phòng ban của con người (`GSM_DRIVE_<PHÒNG BAN>`); corpus Drive thêm `file_types` (§1).
+- **Bổ sung bởi [Spec 039](039-tool-catalog-agent-scopes.md):** giới hạn thư mục (§2) khai theo agent
+  (`connector_scopes`), tool khai một lần; `allowed_folders` của binding vẫn nhận để tương thích.
 - Quyết định nền: [Spec 016](016-google-workspace-mcp-and-connector-directory.md), [Spec 018](018-google-connector-org-oauth.md), [Spec 022](022-mcp-write-tools-and-connector-limits.md), [Spec 023](023-google-workspace-write-tools.md), [Spec 024](024-agent-code-sandbox.md), [Spec 028](028-fleet-mock-db-connector-and-sandbox-template.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), ADR 008.
 - Thư mục Drive của Green SM (mock): `My Drive › cAI › Mock Data Template v1.1 › GSM/` (id `1sd-IDWpRB4Iwt3KleSCnFBQfBDaoBKJf`); thư mục con theo miền (`00_chung`, `tinh_trang_xe`, `ha_tang_sac`, `nhu_cau_khu_vuc`, `noti_bot`, `orchestrator`) do Project Lead/team AI tạo; nội dung do team AI viết. Template tham chiếu id bằng `env:NAME`, không hardcode.
 
