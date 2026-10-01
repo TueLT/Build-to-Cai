@@ -30,12 +30,11 @@ import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
-import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
-import { usePinnedAgents } from '../../api/usePinnedAgents';
+import { AgentPicker } from './AgentPicker';
 import {
   AlertCircle,
   ArrowDown,
@@ -44,8 +43,6 @@ import {
   FolderOpen,
   PanelRight,
   PanelRightClose,
-  Pin,
-  PinOff,
   ListTodo,
   Paperclip,
   Send,
@@ -476,18 +473,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const showSidePanel = sidePanelOpen && !!latestRootRun;
 
   const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
-  // Agent ghim (Spec 040, lưu trên server theo tài khoản, tối đa maxPins): hàng chip chọn nhanh agent đích khi mở hội
-  // thoại mới; dropdown đẩy agent đã ghim lên đầu. Agent không có trong danh bạ đang tải thì bỏ qua.
-  const pinnedAgents = usePinnedAgents();
-  const pinnedOptions = pinnedAgents.pins
-    .map((id) => agentOptions.find((agent) => agent.agent_id === id))
-    .filter((agent): agent is AgentOption => Boolean(agent));
-  const sortedAgentOptions = [...pinnedOptions,
-    ...agentOptions.filter((agent) => !pinnedAgents.isPinned(agent.agent_id))];
-  const targetPinned = pinnedAgents.isPinned(targetAgentId);
-  const pinLimitReached = !targetPinned && pinnedAgents.isFull;
-  const pinTitle = targetPinned ? t('conversation.pinned.unpin')
-    : pinLimitReached ? t('conversation.pinned.limit', { max: pinnedAgents.maxPins }) : t('conversation.pinned.pin');
 
   const sendText = (text: string) => {
     const value = text.trim();
@@ -565,97 +550,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
       {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto bg-[var(--background)] px-5 py-6 md:px-8">
+      <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] px-5 md:px-8 ${isEmpty ? 'pb-5 pt-6' : 'py-6'}`}>
+        {/* Màn trống: lời chào nằm sát trên khung soạn; khung soạn và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
         {isEmpty && (
-          <div className="flex min-h-full flex-col items-center justify-center pt-2 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--secondary)] shadow-inner">
-              <CaiMascot color={targetMascotColor} anim="wave" scale={3} />
-            </div>
-            <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
-            {!conversation && pinnedOptions.length > 0 && (
-              <div role="group" aria-label={t('conversation.pinned.label')} className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
-                {pinnedOptions.map((agent) => {
-                  const selected = agent.agent_id === targetAgentId;
-                  const color = agentMascotColor(agentOptions.findIndex((item) => item.agent_id === agent.agent_id));
-                  return (
-                    <button
-                      key={agent.agent_id}
-                      type="button"
-                      aria-pressed={selected}
-                      title={agent.agent_id}
-                      onClick={() => onChangeTargetAgent(agent.agent_id)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 text-xs font-medium transition ${selected
-                        ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
-                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--blue)]'}`}
-                    >
-                      <CaiMascot color={color} anim="idle" scale={2} className="h-[14px] w-[20px] flex-none" />
-                      {agent.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {!conversation && agentOptions.length > 0 && (
-              <div className="mt-4 w-full max-w-xs text-left">
-                <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">{t('conversation.targetAgent')}</span>
-                <div className="flex items-center gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <Dropdown
-                      aria-label={t('conversation.targetAgent')}
-                      width="full"
-                      showCheckmark
-                      value={targetAgentId}
-                      onChange={onChangeTargetAgent}
-                      placeholder={t('conversation.chooseAgent')}
-                      options={sortedAgentOptions.map((agent) => ({
-                        value: agent.agent_id, label: agent.name,
-                        sublabel: pinnedAgents.isPinned(agent.agent_id) ? `${t('conversation.pinned.badge')} · ${agent.agent_id}` : agent.agent_id,
-                      }))}
-                    />
-                  </div>
-                  {targetAgentId && (
-                    <button
-                      type="button"
-                      aria-pressed={targetPinned}
-                      aria-label={targetPinned ? t('conversation.pinned.unpin') : t('conversation.pinned.pin')}
-                      title={pinTitle}
-                      disabled={pinLimitReached}
-                      onClick={() => void pinnedAgents.togglePin(targetAgentId)}
-                      className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-40 ${targetPinned
-                        ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
-                        : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}
-                    >
-                      <MorphIcon icon={targetPinned ? PinOff : Pin} size={15} />
-                    </button>
-                  )}
-                </div>
-                {pinnedAgents.error && (
-                  <p role="alert" className="mt-1.5 text-[11px] text-[var(--red)]">
-                    {t('conversation.pinned.saveFailed')} {pinnedAgents.error.message}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="mt-6 grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {starterCards.map((card) => (
-                <button
-                  key={card.key}
-                  type="button"
-                  onClick={() => fillPrompt(t(`conversation.starters.${card.key}.prompt`))}
-                  className="group min-h-[124px] rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-[var(--blue)] hover:shadow-md"
-                >
-                  <span className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--blue-soft)] text-[var(--blue)]">
-                    <MorphIcon icon={card.icon} size={18} />
-                  </span>
-                  <strong className="block text-sm font-bold leading-snug text-[var(--foreground)]">
-                    {t(`conversation.starters.${card.key}.title`)}
-                  </strong>
-                  <span className="mt-2 block text-xs leading-5 text-[var(--muted-foreground)]">
-                    {t(`conversation.starters.${card.key}.description`)}
-                  </span>
-                </button>
-              ))}
+          <div className="flex min-h-full flex-col items-center justify-end text-center">
+            <div className="flex items-center gap-2.5">
+              <CaiMascot color={targetMascotColor} anim="wave" scale={3} className="flex-none" />
+              <h3 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
             </div>
           </div>
         )}
@@ -833,7 +734,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       )}
 
       <div
-        className={`relative bg-[var(--card)] px-5 pb-3 pt-2 ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
+        className={`relative px-5 pb-3 pt-2 ${isEmpty ? 'bg-[var(--background)]' : 'bg-[var(--card)]'} ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
         data-testid="composer-dropzone"
         {...drop.handlers}
       >
@@ -911,17 +812,41 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             </div>
           )}
           trailing={
-            <button
-              type="submit"
-              disabled={!inputValue.trim() || sending || replyPending || uploading}
-              aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
-              className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <MorphIcon icon={Send} size={13} />
-            </button>
+            <>
+              {/* Hội thoại mới: chọn agent đích ngay cạnh nút gửi (như bộ chọn model). */}
+              {!conversation && agentOptions.length > 0 && (
+                <AgentPicker agents={agentOptions} value={targetAgentId} onChange={onChangeTargetAgent} />
+              )}
+              <button
+                type="submit"
+                disabled={!inputValue.trim() || sending || replyPending || uploading}
+                aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
+                className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <MorphIcon icon={Send} size={13} />
+              </button>
+            </>
           }
         />
       </div>
+      {/* Màn trống: gợi ý là chip nhỏ một dòng dưới khung soạn; vùng này cao bằng vùng lời chào nên khung soạn nằm giữa. */}
+      {isEmpty && (
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--background)] px-5 pb-6 pt-1">
+          <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-2">
+            {starterCards.map((card) => (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => fillPrompt(t(`conversation.starters.${card.key}.prompt`))}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:border-[var(--blue)] hover:text-[var(--blue)]"
+              >
+                <MorphIcon icon={card.icon} size={14} className="flex-none text-[var(--muted-foreground)]" />
+                {t(`conversation.starters.${card.key}.title`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
     {wideLayout && sidePanel}
     </div>

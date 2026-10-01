@@ -873,10 +873,6 @@ export const en: Translations = {
     targetAgent: 'Target agent',
     chooseAgent: 'Choose an agent…',
     pinned: {
-      label: 'Pinned agents',
-      badge: 'Pinned',
-      pin: 'Pin this agent',
-      unpin: 'Unpin this agent',
       limit: 'Already pinned {{max}} agents; unpin one to pin another',
       saveFailed: 'Could not save pinned agents.',
     },
@@ -896,22 +892,18 @@ export const en: Translations = {
     starters: {
       ask: {
         title: 'Ask a question',
-        description: 'Get information, explanations and in-depth analysis',
         prompt: 'Explain the current situation and suggest next steps.',
       },
       plan: {
         title: 'Make a plan',
-        description: 'Break down the work and create an action plan',
         prompt: 'Create an action plan for this task with clear steps.',
       },
       analyze: {
         title: 'Analyze data',
-        description: 'Request analysis, reports and visualizations',
         prompt: 'Analyze recent data and write a report summarizing the key points.',
       },
       tools: {
         title: 'Use tools',
-        description: 'Connect tools to carry out complex tasks',
         prompt: 'Use the appropriate tools to handle this request.',
       },
     },
