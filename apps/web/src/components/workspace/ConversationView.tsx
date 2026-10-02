@@ -21,6 +21,7 @@ import {
 import { useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageSources } from './MessageSources';
+import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { InlineAgentThread } from './InlineAgentThread';
@@ -245,7 +246,7 @@ const starterCards = [
 /* Tin người dùng: bong bóng bo tròn đều bên phải. Tin agent (render markdown, cả bản nháp đang stream): văn bản trải
    hết chiều rộng cột, không nền/không bo, để bảng và code block không bị bóp hẹp. */
 const SENT_BUBBLE = 'rounded-[18px] bg-[var(--sidebar-accent)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words';
-const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-7 text-[var(--foreground)]';
+const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-[1.75] text-[var(--foreground)]';
 /** Nhãn phụ phía trên tin nhắn (ai hỏi, trả lời ai): chữ thường, nhỏ, màu mờ. */
 const MESSAGE_LABEL = 'flex items-center gap-1 px-1 text-xs text-[var(--muted-foreground)]';
 
@@ -643,6 +644,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       {/* Spec 040: một chip "N nguồn"; nguồn agent con thu thập (agent gốc không tự dẫn) xem trong trao đổi. */}
                       <MessageSources sources={message.source_refs} devUser={currentPersona.id}
                         hiddenIds={message.child_source_ids ?? []} />
+                      {message.kind !== 'question' && message.kind !== 'approval' && message.text && (
+                        <AnswerActions text={message.text} fileName={`cai-${message.message_id}.md`} />
+                      )}
                     </div>
                   )}
                 </article>

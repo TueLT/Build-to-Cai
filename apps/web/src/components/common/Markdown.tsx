@@ -1,58 +1,114 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Check, Copy } from 'lucide';
+import { MorphIcon } from './MorphIcon';
+import { rehypeCodeHighlight } from './rehypeCodeHighlight';
 
 /**
  * Hiển thị chữ do agent viết (tin nhắn, summary phiếu duyệt, nội dung bàn giao) dạng markdown: tiêu đề, danh sách,
- * **đậm**, `code`, bảng (GFM). Nội dung agent là dữ liệu không tin cậy (có thể bị prompt injection), nên:
+ * **đậm**, `code`, bảng (GFM), khối code có tô màu cú pháp. Nội dung agent là dữ liệu không tin cậy (có thể bị prompt
+ * injection), nên:
  * - không render HTML thô (`skipHtml`), không tải ảnh (ảnh nhúng có thể lén gửi dữ liệu ra URL ngoài): ảnh hiện thành chữ;
- * - link mở tab mới với `rel="noopener noreferrer"`; URL nguy hiểm (`javascript:`…) bị react-markdown loại sẵn.
+ * - link mở tab mới với `rel="noopener noreferrer"`; URL nguy hiểm (`javascript:`…) bị react-markdown loại sẵn;
+ * - tô màu cú pháp (`rehypeCodeHighlight`) chỉ thêm `span` có class, không thêm HTML khác.
  * Văn bản thường (không có cú pháp markdown) vẫn hiện như cũ: xuống dòng đơn được giữ bằng `whitespace-pre-line`.
+ * Cỡ tiêu đề tính theo `em` để giữ tỉ lệ ở mọi nơi dùng (tin nhắn 15px, phiếu duyệt 14px…).
  */
+
+type HastNode = { type: string; value?: string; tagName?: string; properties?: Record<string, unknown>; children?: HastNode[] };
+
+function textOf(node: HastNode | undefined): string {
+  if (!node) return '';
+  if (node.type === 'text') return node.value ?? '';
+  return (node.children ?? []).map(textOf).join('');
+}
+
+/** Khối code: thanh trên có tên ngôn ngữ và nút sao chép; nền tối ở cả hai giao diện. */
+function CodeBlock({ node, children }: { node?: HastNode; children?: React.ReactNode }) {
+  const { t } = useTranslation();
+  const code = node?.children?.find((child) => child.type === 'element' && child.tagName === 'code');
+  const classes = code?.properties?.className;
+  const language = (Array.isArray(classes) ? classes : [])
+    .map(String).find((name) => name.startsWith('language-'))?.slice('language-'.length) ?? '';
+  const [copied, setCopied] = React.useState(false);
+  React.useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(textOf(code).replace(/\n$/, ''));
+      setCopied(true);
+    } catch {
+      // Trình duyệt chặn clipboard: không làm gì, người dùng vẫn bôi đen để chép được.
+    }
+  };
+  return (
+    <div className="my-4 overflow-hidden rounded-xl bg-[var(--code-bg)] text-[var(--code-fg)] first:mt-0 last:mb-0" data-testid="code-block">
+      <div className="flex items-center justify-between bg-[var(--code-head)] py-1 pl-4 pr-1.5 text-xs text-[var(--code-muted)]">
+        <span className="mono">{language || t('markdown.code')}</span>
+        <button type="button" onClick={() => void copy()}
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-[var(--code-hover)] hover:text-[var(--code-fg)]">
+          <MorphIcon icon={copied ? Check : Copy} size={13} />
+          <span aria-live="polite">{copied ? t('markdown.copied') : t('markdown.copy')}</span>
+        </button>
+      </div>
+      <pre className="overflow-x-auto px-4 py-3.5 text-[13px] leading-[1.65]">{children}</pre>
+    </div>
+  );
+}
+
 const components: Components = {
-  h1: ({ children }) => <h3 className="mt-4 mb-1.5 text-[15px] font-semibold first:mt-0">{children}</h3>,
-  h2: ({ children }) => <h3 className="mt-4 mb-1.5 text-[15px] font-semibold first:mt-0">{children}</h3>,
-  h3: ({ children }) => <h4 className="mt-3.5 mb-1 text-sm font-semibold first:mt-0">{children}</h4>,
-  h4: ({ children }) => <h5 className="mt-3 mb-1 font-semibold first:mt-0">{children}</h5>,
-  h5: ({ children }) => <h6 className="mt-3 mb-1 font-semibold first:mt-0">{children}</h6>,
-  h6: ({ children }) => <h6 className="mt-3 mb-1 font-semibold first:mt-0">{children}</h6>,
-  p: ({ children }) => <p className="my-2 whitespace-pre-line first:mt-0 last:mb-0">{children}</p>,
-  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 first:mt-0 last:mb-0">{children}</ul>,
-  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5 first:mt-0 last:mb-0">{children}</ol>,
-  li: ({ children }) => <li className="whitespace-pre-line pl-0.5">{children}</li>,
+  h1: ({ children }) => <h3 className="mt-7 mb-2.5 text-[1.333em] font-semibold leading-snug tracking-[-0.01em] first:mt-0">{children}</h3>,
+  h2: ({ children }) => <h3 className="mt-7 mb-2.5 text-[1.333em] font-semibold leading-snug tracking-[-0.01em] first:mt-0">{children}</h3>,
+  h3: ({ children }) => <h4 className="mt-6 mb-2 text-[1.067em] font-semibold leading-snug first:mt-0">{children}</h4>,
+  h4: ({ children }) => <h5 className="mt-5 mb-1.5 font-semibold first:mt-0">{children}</h5>,
+  h5: ({ children }) => <h6 className="mt-5 mb-1.5 font-semibold first:mt-0">{children}</h6>,
+  h6: ({ children }) => <h6 className="mt-5 mb-1.5 font-semibold first:mt-0">{children}</h6>,
+  p: ({ children }) => <p className="my-3 whitespace-pre-line first:mt-0 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="my-3 list-disc pl-6 marker:text-[var(--muted-foreground)] first:mt-0 last:mb-0">{children}</ul>,
+  ol: ({ children }) => <ol className="my-3 list-decimal pl-6 marker:text-[var(--muted-foreground)] first:mt-0 last:mb-0">{children}</ol>,
+  li: ({ children }) => <li className="my-1.5 whitespace-pre-line pl-1">{children}</li>,
   strong: ({ children }) => <strong className="font-semibold text-[var(--foreground)]">{children}</strong>,
   a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="text-[var(--blue)] underline underline-offset-2 break-all">
+    <a href={href} target="_blank" rel="noopener noreferrer"
+      className="text-[var(--blue)] underline underline-offset-[3px] [overflow-wrap:anywhere]">
       {children}
     </a>
   ),
   img: ({ alt, src }) => <span className="text-[var(--muted-foreground)]">[ảnh: {alt || src}]</span>,
-  code: ({ className, children }) => className
-    ? <code className={`mono ${className}`}>{children}</code>
-    : <code className="mono rounded bg-[var(--secondary)] px-1 py-0.5 text-[0.9em]">{children}</code>,
-  pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-lg bg-[var(--secondary)] p-3 text-xs leading-5 first:mt-0 last:mb-0">{children}</pre>
-  ),
+  // Inline code và token tô màu: kiểu trong `.markdown` (styles.css) để phân biệt được code trong dòng với khối code.
+  code: ({ className, children }) => <code className={`mono ${className ?? ''}`}>{children}</code>,
+  pre: ({ node, children }) => <CodeBlock node={node as HastNode | undefined}>{children}</CodeBlock>,
   blockquote: ({ children }) => (
-    <blockquote className="my-2 border-l-2 border-[var(--border)] pl-3 text-[var(--muted-foreground)]">{children}</blockquote>
+    <blockquote className="my-3 border-l-2 border-[var(--border)] pl-4 text-[var(--muted-foreground)] first:mt-0 last:mb-0">{children}</blockquote>
   ),
-  hr: () => <hr className="my-3 border-[var(--border)]" />,
+  hr: () => <hr className="my-6 border-[var(--border)]" />,
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto first:mt-0 last:mb-0">
-      <table className="w-full border-collapse text-xs">{children}</table>
+    <div className="my-4 overflow-x-auto rounded-xl border border-[var(--border)] first:mt-0 last:mb-0">
+      <table className="w-full border-collapse text-[0.933em] leading-normal [&_tr:last-child>td]:border-b-0">{children}</table>
     </div>
   ),
-  th: ({ children }) => <th className="border-b border-[var(--border)] px-2 py-1.5 text-left font-semibold">{children}</th>,
-  td: ({ children }) => <td className="border-b border-[var(--border)] px-2 py-1.5 align-top">{children}</td>,
+  th: ({ children, style }) => (
+    <th style={style} className="whitespace-nowrap border-b border-[var(--border)] bg-[var(--secondary)] px-3.5 py-2.5 text-left font-semibold">{children}</th>
+  ),
+  td: ({ children, style }) => (
+    <td style={style} className="border-b border-[var(--border)] px-3.5 py-2.5 align-top tabular-nums">{children}</td>
+  ),
 };
+
+const rehypePlugins: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [rehypeCodeHighlight];
 
 /** `trailing`: phần tử nối ngay sau chữ cuối (con trỏ khi stream); đoạn văn cuối thành inline để nó nằm cùng dòng. */
 export function Markdown({ children, className = '', trailing }: {
   children: string; className?: string; trailing?: React.ReactNode;
 }) {
   return (
-    <div className={`min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
+    <div className={`markdown min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${className}`}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} skipHtml components={components}>
         {children}
       </ReactMarkdown>
       {trailing}

@@ -58,7 +58,7 @@ function view(initial: Partial<Props>) {
 /** Chữ đang hiện trong tin nhắn của agent (văn bản markdown trải rộng, không bong bóng). */
 function agentText(): string {
   const article = screen.getAllByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' })[0];
-  return article?.querySelector('.leading-7')?.textContent ?? '';
+  return article?.querySelector('.markdown')?.textContent ?? '';
 }
 
 afterEach(() => vi.useRealTimers());
@@ -269,8 +269,10 @@ describe('ConversationView — bong bóng chat', () => {
   it('tin agent không bong bóng, trải hết cột; tin người dùng vẫn là bong bóng; không còn nhãn "Kết luận"', () => {
     view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
-    expect(agent.querySelector('.leading-7')).toHaveClass('w-full');
-    expect(agent.querySelector('[class*="bg-"]')).toBeNull();
+    expect(agent.querySelector('.markdown')).toHaveClass('w-full');
+    // Nút hành động (chép, tải) chỉ có nền khi hover; khung chứa câu trả lời thì không có nền.
+    expect(agent.querySelector('[class*="bg-"]:not(button)')).toBeNull();
+    expect(within(agent).getByTestId('answer-actions')).toBeInTheDocument();
     expect(screen.getByText('Xin chao')).toHaveClass('rounded-[18px]');
     expect(screen.queryByText('Kết luận')).toBeNull();
   });

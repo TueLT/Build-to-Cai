@@ -36,6 +36,11 @@ export const vi = {
     reconnect: 'Kết nối lại',
     retry: 'Thử lại',
   },
+  markdown: {
+    code: 'code',
+    copy: 'Sao chép',
+    copied: 'Đã chép',
+  },
   labels: {
     runStatus: {
       queued: 'Đã xếp hàng',
@@ -829,6 +834,9 @@ export const vi = {
     scrollToBottom: 'Cuộn xuống tin mới nhất',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
+    copyAnswer: 'Sao chép câu trả lời',
+    answerCopied: 'Đã chép câu trả lời',
+    downloadAnswer: 'Tải câu trả lời (.md)',
     queue: {
       label: 'Đang xếp hàng{{position}} sau yêu cầu trước',
       position: ' (thứ {{position}})',

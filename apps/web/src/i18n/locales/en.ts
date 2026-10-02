@@ -35,6 +35,11 @@ export const en: Translations = {
     reconnect: 'Reconnect',
     retry: 'Retry',
   },
+  markdown: {
+    code: 'code',
+    copy: 'Copy',
+    copied: 'Copied',
+  },
   labels: {
     runStatus: {
       queued: 'Queued',
@@ -828,6 +833,9 @@ export const en: Translations = {
     scrollToBottom: 'Scroll to latest message',
     replyToAgent: 'Reply to agent',
     replyToQuestion: "Answer the agent's question",
+    copyAnswer: 'Copy answer',
+    answerCopied: 'Answer copied',
+    downloadAnswer: 'Download answer (.md)',
     queue: {
       label: 'Queued{{position}} behind the previous request',
       position: ' (#{{position}})',

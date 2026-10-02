@@ -82,6 +82,18 @@
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06);
   --backdrop: rgb(0 0 0 / .35);
 
+  /* Khối code trong markdown: nền tối ở cả hai giao diện (kiểu ChatGPT); màu token lấy từ bảng màu bản tối. */
+  --code-bg: oklch(.2 0 0);
+  --code-head: oklch(.25 0 0);
+  --code-hover: oklch(.32 0 0);
+  --code-fg: oklch(.93 0 0);
+  --code-muted: oklch(.72 0 0);
+  --code-keyword: #c4a6f7;
+  --code-string: #7ed9aa;
+  --code-title: #91b6ff;
+  --code-number: #e5bb62;
+  --code-comment: oklch(.6 0 0);
+
   --node-width: 196px;
   --node-height: 86px;
   --canvas-height: 370px;
@@ -116,6 +128,9 @@
   --ring: #91b6ff;
   --backdrop: rgb(0 0 0 / .6);
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .5);
+  --code-bg: oklch(.11 0 0);
+  --code-head: oklch(.17 0 0);
+  --code-hover: oklch(.24 0 0);
 }
 
 body {
@@ -144,6 +159,34 @@ a:focus-visible,
   font-variant-ligatures: none;
   font-feature-settings: "calt" 0, "liga" 0;
 }
+
+/* Markdown do agent viết (common/Markdown.tsx): code trong dòng và màu cú pháp của khối code (class hljs-*). */
+.markdown :not(pre) > code {
+  font-size: .86em;
+  padding: .12em .4em;
+  border-radius: 6px;
+  background: var(--secondary);
+}
+.markdown pre code { font-size: inherit; }
+.markdown .hljs-keyword,
+.markdown .hljs-built_in,
+.markdown .hljs-selector-tag,
+.markdown .hljs-literal,
+.markdown .hljs-type { color: var(--code-keyword); }
+.markdown .hljs-string,
+.markdown .hljs-regexp,
+.markdown .hljs-symbol,
+.markdown .hljs-template-string { color: var(--code-string); }
+.markdown .hljs-title,
+.markdown .hljs-function,
+.markdown .hljs-attr,
+.markdown .hljs-property { color: var(--code-title); }
+.markdown .hljs-number,
+.markdown .hljs-variable,
+.markdown .hljs-params { color: var(--code-number); }
+.markdown .hljs-comment,
+.markdown .hljs-quote,
+.markdown .hljs-meta { color: var(--code-comment); font-style: italic; }
 
 /* Base Utility Classes from cai-workspace */
 .app-shell { display: flex; min-height: 100vh; }
