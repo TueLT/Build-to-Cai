@@ -1,0 +1,285 @@
+/**
+ * Phiếu duyệt tối giản trong hội thoại: pop-up nhỏ chỉ giữ những gì cần để quyết định — ai xin, việc gì, **đúng nội dung
+ * sẽ chạy** (bản xem trước ô sẽ ghi, đối số tool, người nhận việc, hành động của bước) và ba nút Từ chối / Yêu cầu sửa /
+ * Duyệt. Chi tiết đầy đủ (phân tích, nguồn, kỹ thuật) vẫn ở `ApprovalPanel`, mở qua "Xem chi tiết đầy đủ".
+ *
+ * Quyết định gửi kèm `proposal_revision` + `expected_version` như ApprovalPanel; chỉ người duyệt (`approver_ref`) thấy
+ * nút. Sau khi gửi thì đóng pop-up; trạng thái thực hiện hiện ngay trong luồng chat.
+ */
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  ApiError,
+  getApproval,
+  postDecision,
+  type ApprovalView,
+  type DecisionChoice,
+  type EffectPayload,
+} from '../../api/client';
+import { useApiResource } from '../../api/useApiResource';
+import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { Markdown } from '../common/Markdown';
+import { MorphIcon } from '../common/MorphIcon';
+import { ArrowRight, X } from 'lucide';
+import { useRefDisplay } from './identityDisplay';
+import { AgentRefAvatar } from './AgentAvatar';
+
+/** Số thay đổi hiện sẵn trước khi bấm "Xem cả N thay đổi". */
+const PREVIEW_ROWS = 3;
+
+type ToolEffect = NonNullable<ApprovalView['tool_effect']>;
+
+/** "Sẽ thực hiện": đúng nội dung sẽ chạy nếu duyệt, rút gọn theo loại phiếu. */
+function WhatWillRun({ view }: { view: ApprovalView }) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const [showAll, setShowAll] = React.useState(false);
+  const payload = view.canonical_payload as unknown as EffectPayload;
+  const box = 'rounded-xl bg-[var(--secondary)] px-3.5 py-2';
+  const head = 'flex items-center justify-between gap-2 py-1.5 text-xs text-[var(--muted-foreground)]';
+  const row = 'flex items-baseline gap-2.5 border-t border-[var(--border)] py-2 text-[13px]';
+
+  if (view.kind === 'step' && view.step) {
+    const action = view.step.action ?? null;
+    const assignments = action?.outcome_kind === 'delegate' && Array.isArray(action.assignments)
+      ? action.assignments as Record<string, unknown>[] : [];
+    return (
+      <div className={box} data-testid="approval-runs">
+        <div className={head}><span>{t('approvalDialog.step')}</span></div>
+        {assignments.map((item, index) => (
+          <div key={index} className={row}>
+            <span className="flex-none font-medium">{refDisplay(String(item.target_agent_id ?? '')).label}</span>
+            <span className="min-w-0 text-[var(--muted-foreground)]">{String(item.objective ?? '')}</span>
+          </div>
+        ))}
+        {action && !assignments.length && (
+          <pre className="mono my-1.5 whitespace-pre-wrap break-words text-xs">{JSON.stringify(action, null, 2)}</pre>
+        )}
+        {!action && <p className={row}>{view.step.description}</p>}
+      </div>
+    );
+  }
+
+  const tool: ToolEffect | null = view.tool_effect ?? null;
+  const preview = tool?.preview ?? null;
+  if (tool && preview?.status === 'ok') {
+    const changes = preview.changes ?? [];
+    const total = preview.changes_total || changes.length;
+    const shown = showAll ? changes : changes.slice(0, PREVIEW_ROWS);
+    return (
+      <div className={box} data-testid="approval-runs">
+        <div className={head}>
+          <span>{t('approvalDialog.writesTo', { target: preview.name ?? preview.target ?? tool.tool_id })}</span>
+          <span className="flex-none">{t('approvalDialog.changes', { count: total })}</span>
+        </div>
+        {preview.blocked && (
+          <p role="alert" className="border-t border-[var(--border)] py-2 text-[13px] text-[var(--red)]">
+            {t('approval.toolEffect.preview.blocked', { code: preview.blocked.code, message: preview.blocked.message })}
+          </p>
+        )}
+        {shown.map((change) => (
+          <div key={`${change.cell}-${change.kind ?? 'value'}`} className={row}>
+            <span className="mono min-w-0 flex-1 truncate text-xs text-[var(--muted-foreground)]">{change.cell}</span>
+            <span className="min-w-0 truncate text-[var(--muted-foreground)] line-through">{change.before}</span>
+            <MorphIcon icon={ArrowRight} size={12} className="flex-none self-center text-[var(--muted-foreground)]" />
+            <span className="min-w-0 truncate font-semibold">{change.after}</span>
+          </div>
+        ))}
+        {changes.length > PREVIEW_ROWS && (
+          <div className="border-t border-[var(--border)] py-2">
+            <button type="button" onClick={() => setShowAll((value) => !value)}
+              className="text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-[3px] hover:text-[var(--foreground)]">
+              {showAll ? t('approvalDialog.showLess') : t('approvalDialog.showAll', { count: total })}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (tool) {
+    const args = Object.entries((payload.fields ?? {}) as Record<string, unknown>);
+    return (
+      <div className={box} data-testid="approval-runs">
+        <div className={head}><span>{t('approvalDialog.callsTool')}</span><span className="mono">{tool.tool_id}</span></div>
+        {args.map(([name, value]) => (
+          <div key={name} className={row}>
+            <span className="mono flex-none text-xs text-[var(--muted-foreground)]">{name}</span>
+            <span className="mono min-w-0 break-all text-xs">{JSON.stringify(value)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={box} data-testid="approval-runs">
+      <div className="flex items-baseline gap-2.5 py-1.5 text-[13px]">
+        <span className="text-[var(--muted-foreground)]">
+          {t(view.kind === 'assignment' ? 'approvalDialog.assignTo' : 'approvalDialog.handTo')}
+        </span>
+        <AgentRefAvatar agentRef={view.recipient_ref} size={16} className="self-center" />
+        <span className="font-medium" title={view.recipient_ref}>{refDisplay(view.recipient_ref).label}</span>
+      </div>
+    </div>
+  );
+}
+
+export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDecided, onOpenFull }: {
+  proposalId: string;
+  devUser: string;
+  /** Agent xin duyệt (agent của run chờ duyệt). */
+  proposerRef?: string;
+  onClose: () => void;
+  /** Đã gửi quyết định: theo dõi run sau quyết định. */
+  onDecided?: (view: ApprovalView, choice: DecisionChoice) => void;
+  /** Mở màn duyệt đầy đủ (phân tích, nguồn, chi tiết kỹ thuật). */
+  onOpenFull?: () => void;
+}) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const approval = useApiResource((signal) => getApproval(proposalId, { devUser, signal }), [proposalId, devUser]);
+  const view = approval.data;
+  const [revising, setRevising] = React.useState(false);
+  const [comment, setComment] = React.useState('');
+  const [commentError, setCommentError] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<ApiError | null>(null);
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  const returnFocus = React.useRef<Element | null>(typeof document !== 'undefined' ? document.activeElement : null);
+
+  // Esc đóng; Tab vòng trong pop-up; đóng thì trả focus về nút đã mở.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), textarea, a[href]')];
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const previous = returnFocus.current;
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [onClose]);
+
+  const payload = (view?.canonical_payload ?? {}) as unknown as EffectPayload;
+  const expired = view ? new Date(view.expires_at).getTime() < Date.now() : false;
+  const isApprover = view?.approver_ref === devUser;
+  const canDecide = !!view && view.status === 'pending' && !expired && isApprover;
+  const title = view?.kind === 'step' && view.step ? view.step.description : payload.title;
+  const proposer = proposerRef ?? view?.step?.agent_ref;
+
+  // Mở xong thì focus nút chính (Duyệt) để Enter quyết định nhanh; đang viết góp ý thì focus ô góp ý.
+  React.useEffect(() => {
+    if (!view) return;
+    const target = dialogRef.current?.querySelector<HTMLElement>(revising ? 'textarea' : canDecide ? '[data-choice="approve"]' : '[data-close]');
+    target?.focus();
+  }, [view, revising, canDecide]);
+
+  const decide = async (choice: DecisionChoice) => {
+    if (!view) return;
+    if (choice === 'revise' && !comment.trim()) { setCommentError(true); return; }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await postDecision(proposalId, {
+        proposal_revision: view.revision, expected_version: view.version, choice,
+        comment: comment.trim() ? comment.trim() : null,
+      }, { devUser });
+      onDecided?.(view, choice);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const linkButton = 'text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-[3px] hover:text-[var(--foreground)] hover:decoration-current';
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[var(--backdrop)] p-4"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="approval-dialog-title"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[460px] flex-col gap-3.5 overflow-y-auto rounded-2xl bg-[var(--card)] p-5 shadow-[var(--shadow-dialog)]">
+        <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          {proposer && <AgentRefAvatar agentRef={proposer} size={18} />}
+          <span className="min-w-0 truncate">
+            {view && t('approvalDialog.asks', {
+              agent: proposer ? refDisplay(proposer).label : t('approvalDialog.agent'),
+              approver: isApprover ? t('approvalDialog.you') : refDisplay(view.approver_ref).label,
+            })}
+          </span>
+          <button type="button" data-close onClick={onClose} aria-label={t('common.close')} title={t('common.close')}
+            className="ml-auto grid h-7 w-7 flex-none place-items-center rounded-md hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+            <MorphIcon icon={X} size={15} />
+          </button>
+        </div>
+
+        {!view && approval.loading && <ApiLoading label={t('approvalDialog.loading')} />}
+        {!view && approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
+
+        {view && (
+          <>
+            <h2 id="approval-dialog-title" className="-mt-1 text-[17px] font-semibold leading-snug text-[var(--foreground)]">
+              {title || t('approvalDialog.untitled')}
+            </h2>
+            {view.kind !== 'step' && payload.summary && (
+              <Markdown className="max-h-48 overflow-y-auto text-sm leading-relaxed text-[var(--muted-foreground)]">{payload.summary}</Markdown>
+            )}
+            <WhatWillRun view={view} />
+            {onOpenFull && (
+              <button type="button" className={`self-start ${linkButton}`} onClick={onOpenFull}>{t('approvalDialog.openFull')}</button>
+            )}
+
+            {error && <ApiErrorBanner error={error} />}
+
+            {canDecide && revising && (
+              <>
+                <textarea value={comment} onChange={(event) => { setComment(event.target.value); setCommentError(false); }}
+                  aria-label={t('approvalDialog.comment')} placeholder={t('approvalDialog.commentPlaceholder')}
+                  className="min-h-[76px] w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[13px] outline-none focus-visible:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/20" />
+                {commentError && <p role="alert" className="-mt-2 text-xs text-[var(--red)]">{t('approvalDialog.commentRequired')}</p>}
+                <div className="flex items-center justify-end gap-2">
+                  <button type="button" className="btn !h-9 !px-4" onClick={() => { setRevising(false); setCommentError(false); }}>
+                    {t('approvalDialog.back')}
+                  </button>
+                  <button type="button" className="btn primary !h-9 !px-4" disabled={submitting} onClick={() => void decide('revise')}>
+                    {t('approvalDialog.sendRevise')}
+                  </button>
+                </div>
+              </>
+            )}
+            {canDecide && !revising && (
+              <div className="flex items-center gap-2 pt-0.5" role="group" aria-label={t('approvalDialog.decision')}>
+                <button type="button" data-choice="reject" disabled={submitting} onClick={() => void decide('reject')}
+                  className="h-9 rounded-lg px-3 text-[13px] font-medium text-[var(--red)] hover:bg-[var(--red-soft)] disabled:opacity-50">
+                  {t('approvalDialog.reject')}
+                </button>
+                <span className="flex-1" />
+                <button type="button" data-choice="revise" className="btn !h-9 !px-4" disabled={submitting} onClick={() => setRevising(true)}>
+                  {t('approvalDialog.revise')}
+                </button>
+                <button type="button" data-choice="approve" className="btn primary !h-9 !px-4" disabled={submitting}
+                  onClick={() => void decide('approve')}>
+                  {t('approvalDialog.approve')}
+                </button>
+              </div>
+            )}
+            {!canDecide && (
+              <p className="text-[13px] text-[var(--muted-foreground)]" role="status">
+                {view.status !== 'pending' ? t(`approvalDialog.status.${view.status}`)
+                  : expired ? t('approvalDialog.expired')
+                  : t('approvalDialog.viewOnly', { approver: refDisplay(view.approver_ref).label })}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

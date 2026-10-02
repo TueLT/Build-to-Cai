@@ -632,6 +632,10 @@ function WorkspaceApp({
                     threads={chat.threads}
                     onOpenThread={openThread}
                     onDecisionAccepted={chat.followDecision}
+                    onApprovalClosed={() => {
+                      tasksResource.reload();
+                      notificationsResource.reload();
+                    }}
                   />
                 }
               />

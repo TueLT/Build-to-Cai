@@ -281,10 +281,11 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
     : null;
   const action = currentAction(items, runs, name, t);
   const stepCount = items.filter((item) => item.kind === 'model_step').length;
+  // Hội thoại không hiện giờ/thời lượng trên giao diện: dòng tóm tắt chỉ có việc và số bước; thời lượng và token ở tooltip.
   const summary = terminal
-    ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), t('timeline.stepCount', { count: stepCount }), elapsed,
-      budget, tokens]
-    : [name(action.agentRef ?? rootRun.agent_ref), action.text, elapsed, budget, tokens];
+    ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), t('timeline.stepCount', { count: stepCount }), budget]
+    : [name(action.agentRef ?? rootRun.agent_ref), action.text, budget];
+  const summaryTitle = [elapsed, tokens].filter(Boolean).join(' · ');
 
   const threadByChildRun = new Map(threads.flatMap((thread) => (thread.child_run_id ? [[thread.child_run_id, thread] as const] : [])));
   const threadLink: ThreadLink | undefined = onOpenThread ? (childRunId) => {
@@ -292,7 +293,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
     return thread ? (
       <button type="button" data-testid="timeline-thread-link" className="flex-none text-[11px] text-[var(--blue)] hover:underline"
         onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
-        {t('threads.open')} →
+        {t('threads.open')}
       </button>
     ) : null;
   } : undefined;
@@ -300,7 +301,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   return (
     <section aria-label={t('timeline.region', { name: name(rootRun.agent_ref) })} className="text-[13px]">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
-        data-testid="timeline-summary"
+        data-testid="timeline-summary" title={summaryTitle || undefined}
         className="group flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
         {!terminal && <span aria-hidden="true" className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-[var(--blue)]" />}
         <span className="min-w-0 truncate">{summary.filter(Boolean).join(' · ')}</span>

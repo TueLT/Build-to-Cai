@@ -143,6 +143,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/agent-pins"): Expectation(200, f"{V1}/agent-pins", reason=(
         "200: owner rule S2 — chỉ trả agent ghim của chính viewer; chưa ghim → agent_ids rỗng.")),
     ("PUT", f"{V1}/agent-pins"): Expectation(403, f"{V1}/agent-pins", {"agent_ids": ["{agent_id}"]}),
+    # Trạng thái làm việc của agent (AGENT.md §9.12): chỉ từ run do chính viewer khởi tạo (owner rule S2 request.read).
+    ("GET", f"{V1}/agent-activity"): Expectation(200, f"{V1}/agent-activity", reason=OWN_ITEMS),
     ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),
     ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
     ("PUT", f"{V1}/settings/model"): Expectation(
