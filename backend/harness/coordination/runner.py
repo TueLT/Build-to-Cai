@@ -61,6 +61,7 @@ from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
+from harness.runtime.source_handles import SourceHandleModel
 from harness.runtime.tool_context import ToolContextModel
 from integrations.google_drive import drive_loader_from_env
 from integrations.mcp_client import McpSettings
@@ -87,7 +88,9 @@ from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.model_rate_limits import PgModelRateLimiter
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
-from persistence.sandbox import PgSandboxStore, SandboxCleaner
+from persistence.sandbox import PgSandboxStore, SandboxCleaner, run_artifacts
+from persistence.source_handles import PgSourceHandleStore
+from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
 from task_services.platform import PlatformServices, Denied
@@ -442,8 +445,9 @@ def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
     binding `account: user` (Spec 032) — server chọn token cá nhân theo requester."""
+    # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
-                          subject_of=run_initiator_of(engine))
+                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine))
 
 
 def run_initiator_of(engine):
@@ -484,6 +488,8 @@ def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner |
 
 # Nhịp chạy job dọn sandbox trong vòng worker (giây): retention tính theo giờ nên không cần dọn mỗi lượt poll.
 SANDBOX_CLEANUP_INTERVAL_SECONDS = 60
+# Spec 052 B2: dọn memo tool của cây run đã kết thúc (memo chỉ dùng trong một request).
+MEMO_PURGE_INTERVAL_SECONDS = 60
 
 
 def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
@@ -654,6 +660,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
                 attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
+        # Spec 050: handle nguồn của hội thoại gán theo lô ngay trước port (context đã đủ, đã qua kiểm quyền).
+        model = SourceHandleModel(model, PgSourceHandleStore(engine), trace=tracer.record_step)
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
@@ -713,7 +721,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
-            activity=activity, budget=tree_budget, plans=plans) for agent_id in agents}
+            activity=activity, budget=tree_budget, plans=plans,
+            artifacts=lambda run_id: run_artifacts(engine, run_id)) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
@@ -800,6 +809,7 @@ def main() -> None:
     if settings.model_provider == "openai" and settings.sandbox is not None and settings.sandbox.enabled:
         cleaner = sandbox_cleaner(engine, settings.sandbox, OpenAI(api_key=_required("OPENAI_API_KEY")))
     last_cleanup = 0.0
+    last_memo_purge = 0.0
     leader = WorkerLeader(engine)
     # Spec 038: tracing LangSmith khi CAI_TRACING_ENABLED=true (gửi nền, lỗi chỉ log); tắt = không gửi gì.
     tracer = tracer_from_env(engine)
@@ -815,6 +825,9 @@ def main() -> None:
                 removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
                 if removed:
                     logger.info("dọn sandbox: đã xóa %s container/file trên provider", removed)
+            if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
+                last_memo_purge = time.monotonic()
+                run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)
             # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
             # B5) không chặn routine tick, request khác hay việc phát outbox.
             run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))

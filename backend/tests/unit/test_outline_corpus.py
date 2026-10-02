@@ -166,7 +166,11 @@ def test_card_is_byte_identical_across_runs_with_same_document_version():
     stable = [json.dumps(stable_body(ModelContext(run_id=run, agent_id=KB, phase="act", objective="o", scope_ref="s",
                                                   knowledge_results=[card()]), "native")["knowledge_results"],
                          ensure_ascii=False) for run in ("run-1", "run-2")]
-    assert stable[0] == stable[1] == f"[{first}]"
+    assert stable[0] == stable[1]
+    # Spec 050: thẻ trong view không mang handle nguồn hay giá trị theo run (nguồn ở chú giải `sources`).
+    card_view = json.loads(stable[0])[0]
+    assert card_view["outline"] == card().model_dump(mode="json")["outline"]
+    assert not {"source", "source_ref", "query_id", "index_generation", "retrieved_at"} & set(card_view)
 
 
 def test_card_not_permitted_is_not_loaded_and_other_corpora_keep_binding_order():
@@ -311,7 +315,7 @@ def test_transcript_keeps_card_in_stable_message_and_section_as_result():
     assert [item["strategy"] for item in stable["knowledge_results"]] == ["outline"]
     assert "outline" in stable["knowledge_results"][0]
     results = _results(context)
-    assert [(ref, key) for ref, key, _ in results] == [("knowledge_results:1", "retrieved_knowledge")]
+    assert [(item[0], item[1]) for item in results] == [("knowledge_results:1", "retrieved_knowledge")]
     assert "outline" not in results[0][2]  # kết quả đọc section không mang thẻ
     entries = begin_turn(context, protocol="decision", model="m", step="s")["entries"]
     assert TITLE in json.dumps(entries[0], ensure_ascii=False)

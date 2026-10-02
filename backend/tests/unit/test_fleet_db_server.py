@@ -227,3 +227,60 @@ def test_urls_and_credentials_helpers(tmp_path, monkeypatch):
     monkeypatch.setenv("CAI_SANDBOX_MAX_FILE_BYTES", "0")
     with pytest.raises(ValueError):
         server_module.max_file_bytes_from_env()
+
+
+# --- Spec 052 A: export tự mô tả, phiên bản dữ liệu ---
+
+
+def _clock(mode: str, digest: str | None = "abcdef0123456789"):
+    dataset = {"kind": "v3", "first_day": "2026-09-01", "last_day": "2026-09-30", "digest": digest} if digest else None
+    return server_module.Clock(mode, datetime(2026, 9, 29, 6, 10, tzinfo=VN), None, False, dataset)
+
+
+def test_data_version_only_declared_under_frozen_clock():
+    assert _clock("frozen").data_version() == "2026-09-29T06:10:00+07:00|abcdef0123456789"
+    assert _clock("accelerated").data_version() is None and _clock("real").data_version() is None
+    assert _clock("frozen", digest=None).data_version() is None
+    payload = {"clock_mode": "frozen", "sim_now": "2026-09-29T06:10:00+07:00", "dataset": {"digest": "abc"}}
+    assert server_module.describe_data_version(payload) == "2026-09-29T06:10:00+07:00|abc"
+    assert server_module.describe_data_version({**payload, "clock_mode": "accelerated"}) is None
+
+
+class _Cursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.itersize = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, query, params):
+        pass
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class _Conn:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def cursor(self, name):
+        return _Cursor(self.rows)
+
+
+def test_csv_carries_applied_moment_columns_on_every_row():
+    chosen = [server_module.Column("vehicle_id", "text", None), server_module.Column("trang_thai", "text", None)]
+    rows = [("X1", "san_sang"), ("X2", "sua_chua")]
+    result = server_module._stream_csv(_Conn(rows), None, [], chosen, row_limit=10, max_bytes=10_000,
+                                       time_column=None, cutoff="", extra=[("as_of", "2026-09-28T06:00:00+07:00")])
+    lines = result.text.strip().splitlines()
+    assert lines[0] == "vehicle_id,trang_thai,as_of"
+    assert lines[1:] == ["X1,san_sang,2026-09-28T06:00:00+07:00", "X2,sua_chua,2026-09-28T06:00:00+07:00"]
+    window = server_module._stream_csv(_Conn(rows[:1]), None, [], chosen, row_limit=10, max_bytes=10_000,
+                                       time_column=None, cutoff="",
+                                       extra=[("time_from", "2026-09-28"), ("time_to", ""), ("vehicle_id", "x")])
+    assert window.text.splitlines() == ["vehicle_id,trang_thai,time_from,time_to", "X1,san_sang,2026-09-28,"]

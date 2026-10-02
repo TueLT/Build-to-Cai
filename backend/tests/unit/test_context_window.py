@@ -72,10 +72,12 @@ def test_condensed_child_keeps_report_cited_excerpt_bounded_and_drops_raw_eviden
     view = condense_child(raw, 500)
     assert view.summary == raw.summary and view.report == raw.report and view.citations == raw.citations
     excerpts = {item.source_ref.source_id: item.excerpt for r in view.tool_results for item in r.evidence}
-    # Nguồn đã cite: trích tối đa 500 ký tự + ghi chú; nguồn chưa cite: chỉ còn source_ref (không nội dung thô).
+    # Nguồn đã cite: trích tối đa 500 ký tự + ghi chú; nguồn chưa cite (Spec 050 §7): chỉ còn trong `uncited_sources`
+    # (view gửi model là danh sách handle), không stub, không nội dung thô.
     assert excerpts["mcp:fixture_lookup:c2"].startswith("FIXTURE") and "đã cắt" in excerpts["mcp:fixture_lookup:c2"]
     assert len(excerpts["mcp:fixture_lookup:c2"]) < 600
-    assert all("Nội dung nằm ở run con" in excerpts[f"mcp:fixture_lookup:{c}"] for c in ("c1", "c3"))
+    assert set(excerpts) == {"mcp:fixture_lookup:c2"}
+    assert [ref.source_id for ref in view.uncited_sources] == ["mcp:fixture_lookup:c1", "mcp:fixture_lookup:c3"]
     # Corpus full_context con nạp: chỉ corpus con đã cite, một evidence, không trích; corpus khác bỏ.
     (kept,) = view.knowledge_results
     assert kept.corpus_refs == ["FIXTURE_corpus"] and len(kept.evidence) == 1
@@ -83,13 +85,15 @@ def test_condensed_child_keeps_report_cited_excerpt_bounded_and_drops_raw_eviden
     size = len(json.dumps(view.model_dump(mode="json"), ensure_ascii=False))
     assert size < len(json.dumps(raw.model_dump(mode="json"), ensure_ascii=False)) / 5
     # Mọi source_id của nhánh con vẫn có trong view (kiểm quyền trước lượt model, cite được).
-    assert {i.source_ref.source_id for r in view.tool_results for i in r.evidence} == {
+    assert {i.source_ref.source_id for r in view.tool_results for i in r.evidence} | {
+        ref.source_id for ref in view.uncited_sources} == {
         i.source_ref.source_id for r in raw.tool_results for i in r.evidence}
 
 
 def test_condensed_child_with_zero_excerpt_budget_keeps_only_sources():
     view = condense_child(child(), 0)
     assert all("Nội dung nằm ở run con" in item.excerpt for r in view.tool_results for item in r.evidence)
+    assert len(view.uncited_sources) == 2
 
 
 def resume_parent(policy: ContextPolicy | None, final_refs: list[str]):
@@ -373,7 +377,9 @@ def test_each_turn_input_starts_with_previous_turn_input_byte_identical(protocol
         assert after.get("tools") == before.get("tools") and after.get("text_format") is before.get("text_format")
         assert after["input"][-1]["role"] == "developer"
     first = json.loads(calls[0]["input"][0]["content"][0]["text"])
-    assert list(first)[:2] == ["agent_id", "run_id"] and "budget" not in first and "tool_results" not in first
+    # Spec 050 §5: run_id không còn trong view (prefix giống nhau giữa các run của cùng agent).
+    assert list(first)[0] == "agent_id" and "run_id" not in first
+    assert "budget" not in first and "tool_results" not in first
     texts = [json.dumps(item, ensure_ascii=False) for item in calls[2]["input"][len(calls[1]["input"]):]]
     assert any("FIXTURE chỉ dẫn mới" in text for text in texts)  # history thêm của lần tiếp tục: nối, không dựng lại
     resumed = calls[3]["input"][len(calls[2]["input"]):]

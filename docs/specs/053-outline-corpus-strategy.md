@@ -1,6 +1,7 @@
 # SPEC 053 — Corpus dạng mục lục (`outline`): thẻ tham chiếu luôn trong context, đọc section khi cần
 
-- Trạng thái: **Approved — Project Lead yêu cầu "spec then implement" ngày 03/10/2026.** Chưa cài đặt.
+- Trạng thái: **Implemented — cài đặt theo yêu cầu Project Lead ngày 03/10/2026 (mọi câu hỏi mở đã chốt); chưa đo live
+  (LangSmith, kịch bản GSM).**
 - Issue/PR: chưa có.
 - Owner và nhóm phối hợp: platform (knowledge, harness); team AI (nội dung Template GSM, eval câu hỏi quy định).
 - Người/ngày phê duyệt: Project Lead, 03/10/2026 (hướng "reference card" thay cho nạp nguyên văn hoặc index).

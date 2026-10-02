@@ -46,7 +46,8 @@ def plan(context: dict) -> tuple[str, dict]:
     if agent == ANALYST and not context.get("metrics_results"):
         return "read_metrics", METRIC
     if agent == ANALYST:
-        refs = sorted({ref["source_id"] for result in context["metrics_results"] for ref in result["source_refs"]})
+        # Spec 050: model thấy handle nguồn và cite bằng handle; port quy đổi về source_id trước khi kiểm.
+        refs = sorted({ref for result in context["metrics_results"] for ref in result["source_refs"]})
         return "final_answer", {"summary": "Đã đọc số liệu tổng hợp", "report": report("Đơn xuất trễ kho-a", refs)}
     if agent == READER:
         return "final_answer", {"summary": "Đã đối chiếu quy định kho", "report": None}
@@ -164,7 +165,8 @@ def test_delegated_tree_with_tools_and_approval_matches_decision_mode(sample, en
     assert pairs[0][1] == pairs[1][1]  # cùng call_id provider đã cấp cho lời gọi read_metrics
     output = next(json.loads(item["output"]) for item in analyst_last["input"]
                   if item.get("type") == "function_call_output")
-    assert output["source_refs"][0]["source_id"] == "read_metrics"
+    (handle,) = output["source_refs"]
+    assert output["sources"][0].startswith(f"{handle}: read_metrics")
     orch_first = [request for agent, request in requests if agent == ORCH][0]
     names = [tool.get("name") for tool in orch_first["tools"]]
     assert "delegate" in names and "propose_effect" in names and "read_metrics" not in names  # ORCH không bind tool

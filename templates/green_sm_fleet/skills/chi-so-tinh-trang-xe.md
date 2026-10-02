@@ -41,12 +41,26 @@ trạng thái xe và KPI trong thư mục quy định chung trên Drive nói kh�
    thuộc đúng một nhóm; tỷ trọng = số xe nhóm / tổng xe chưa sẵn sàng × 100; tổng luôn 100% (kiểm lại trong code).
 5. So sánh hai mốc: chênh lệch số xe theo từng nhóm của phân rã (nhóm nào tăng/giảm bao nhiêu xe).
 
-**Pandas mẫu** (tên file lấy từ tóm tắt kết quả export: `export-tinh-trang-xe-<mã>.csv`):
+**Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
+(`export_tinh_trang_xe(time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
+CSV của `vehicle_status_asof` có cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở mọi dòng, view có khung thời gian
+có cột `time_from`/`time_to`. Hai mốc = hai file khác tên: lấy file theo `args.time_to`/`meta.as_of`, in mốc của từng
+file và `assert` khớp mốc được giao trước khi tính.
+
+**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-tinh-trang-xe-<mã>.csv`):
 
 ```python
-import glob, pandas as pd
-def f(name): return pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
-tt = f("<file vehicle_status_asof>")    # mỗi xe một dòng, đã lọc diem_id của phạm vi khi export
+import glob, json, pandas as pd
+def meta(name): return json.load(open(glob.glob(f"/mnt/data/*{name}.meta.json")[0], encoding="utf-8"))
+def f(name, moc=None):
+    """Đọc file theo tên trong danh sách file; `moc` (ISO +07:00) → kiểm file đúng mốc được giao."""
+    df = pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
+    m = meta(name)
+    print(name, m["args"], "as_of:", m["meta"].get("as_of"), "sim_now:", m["meta"].get("sim_now"))
+    if moc is not None:
+        assert set(df.as_of) == {moc} == {m["meta"]["as_of"]}, (name, set(df.as_of), moc)
+    return df
+tt = f("<file vehicle_status_asof của mốc t>", moc="<t ISO, ví dụ 2026-09-29T06:00:00+07:00>")
 SAN_SANG = ["SAN_SANG", "DANG_CHAY", "DANG_SAC"]   # mọi trạng thái khác (gồm CHO_SAC) là chưa sẵn sàng
 mau = len(tt)
 tu = tt.trang_thai.isin(SAN_SANG).sum()
@@ -57,6 +71,7 @@ print(pd.DataFrame({"so_xe": pr, "ty_trong": (100 * pr / pr.sum()).round(1)}), "
 ```
 
 **Báo cáo**: tử số, mẫu số, tỷ lệ và công thức (nêu tập trạng thái sẵn sàng đã dùng); bảng phân rã theo (`trang_thai`,
-`trang_thai_con`) tổng 100%; số xe chưa rõ (nếu có); mốc t, `sim_now` và `data_as_of` của từng file; `truncated` nếu có
+`trang_thai_con`) tổng 100%; số xe chưa rõ (nếu có); mốc t (`as_of` của từng file), `sim_now` và `data_as_of` của
+từng file — so sánh hai mốc thì ghi rõ số nào thuộc mốc nào; `truncated` nếu có
 (khi đó số chưa đủ, phải thu hẹp và xuất lại). Khi có chạy code thì cite lần chạy (`sandbox:`) và kết quả export. Đây là
 phân tích thăm dò trên dữ liệu export; thiếu dữ liệu thì không coi là số chính thức.

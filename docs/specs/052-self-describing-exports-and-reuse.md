@@ -1,7 +1,7 @@
 # SPEC 052 — Export tự mô tả, tái dùng kết quả tool đọc trong một request, kết quả con có tham chiếu file
 
-- Trạng thái: **Draft — mọi câu hỏi mở đã được Project Lead chốt 03/10/2026 (đánh dấu "chốt 03/10/2026" trong spec);
-  chờ duyệt để cài đặt.**
+- Trạng thái: **Implemented — cài đặt theo yêu cầu Project Lead ngày 03/10/2026 (mọi câu hỏi mở đã chốt); chưa đo live
+  (LangSmith, kịch bản GSM).**
 - Issue/PR: chưa có.
 - Owner và nhóm phối hợp: chưa phân công. Phần A thuộc connector mock `fleet-db` (người phụ trách connector / team AI);
   phần B là core platform; phần C thuộc Template `green_sm_fleet`. Việc báo cho team AI và người phụ trách connector do

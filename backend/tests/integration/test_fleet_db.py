@@ -182,6 +182,9 @@ def test_accelerated_clock_adds_data_between_calls_and_real_clock_stops_at_data_
     first, meta_first = export(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29",
                                time_to="2026-09-29")
     assert meta_first["clock_mode"] == "accelerated" and meta_first["sim_now"] < "2026-09-29T06:00:00+07:00"
+    # Spec 052 A2: đồng hồ accelerated không khai phiên bản dữ liệu (dữ liệu "đến" giữa hai lời gọi).
+    assert not (call(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29",
+                     time_to="2026-09-29").meta or {}).get("data_version")
     time.sleep(3.6)
     second, meta_second = export(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29",
                                  time_to="2026-09-29")
@@ -346,7 +349,9 @@ def test_describe_filters_limits_and_truncation(fleet):
     rows, meta = export(server, "export_tinh_trang_xe", view="vehicle_live_snapshot", time_from="2026-09-29",
                         time_to="2026-09-29 09:00", filters='{"vehicle_id": ["TX0001", "TX0013"]}',
                         columns="vehicle_id,ts,soc_pct")
-    assert set(rows[0]) == {"vehicle_id", "ts", "soc_pct"} and {row["vehicle_id"] for row in rows} == {"TX0001", "TX0013"}
+    # Spec 052 A1: cột khung đã áp luôn đi kèm (kể cả khi chọn cột).
+    assert set(rows[0]) == {"vehicle_id", "ts", "soc_pct", "time_from", "time_to"}
+    assert {row["vehicle_id"] for row in rows} == {"TX0001", "TX0013"}
     # 00:00…09:00 mỗi giờ: 10 mốc mỗi xe.
     assert meta["rows"] == 20 and meta["filters"] == {"vehicle_id": ["TX0001", "TX0013"]}
     rows, meta = export(server, "export_tinh_trang_xe", view="vehicle_live_snapshot", time_from="2026-09-29",
@@ -380,12 +385,31 @@ def test_state_as_of_uses_full_history_and_matches_kpi_snapshot(fleet):
                         filters=json.dumps({"diem_id": points}))
     assert meta["as_of"] == "2026-09-29T06:00:00+07:00" and meta["view"] == "vehicle_status_asof"
     assert meta["rows"] == len(rows) == len({row["vehicle_id"] for row in rows})
+    # Spec 052 A1: mốc đã áp nằm ở mọi dòng (cột `as_of`), file tự mô tả; hai mốc → hai giá trị khác nhau.
+    assert {row["as_of"] for row in rows} == {"2026-09-29T06:00:00+07:00"}
+    earlier, earlier_meta = export(server, "export_tinh_trang_xe", view="vehicle_status_asof",
+                                   time_to="2026-09-28 06:00", filters=json.dumps({"diem_id": points}))
+    assert {row["as_of"] for row in earlier} == {earlier_meta["as_of"]} == {"2026-09-28T06:00:00+07:00"}
+    # Spec 052 A2: đồng hồ frozen → khai phiên bản dữ liệu (sim_now + digest) trong `_meta`; cùng args → cùng kết quả.
+    first = call(server, "export_tinh_trang_xe", view="vehicle_status_asof", time_to="2026-09-29 06:00",
+                 filters=json.dumps({"diem_id": points}))
+    again = call(server, "export_tinh_trang_xe", view="vehicle_status_asof", time_to="2026-09-29 06:00",
+                 filters=json.dumps({"diem_id": points}))
+    assert first.meta["data_version"] == again.meta["data_version"]
+    assert first.meta["data_version"].startswith("2026-09-29T09:30:00+07:00|")
+    assert first.content[0].text == again.content[0].text
+    described = [call(server, "describe_tinh_trang_xe", view="vehicle_status_asof") for _ in range(2)]
+    assert described[0].content[0].text == described[1].content[0].text
+    assert described[0].meta["data_version"] == first.meta["data_version"]
     assert all(row["ts"] <= "2026-09-29T06:00:00+07:00" for row in rows)
     # Có xe đổi trạng thái lần cuối trước khung 24 giờ: dựng từ log 28/09 06:00–29/09 06:00 sẽ mất các xe này.
     assert any(row["ts"] < "2026-09-28T06:00:00+07:00" for row in rows)
     window, _ = export(server, "export_tinh_trang_xe", view="vehicle_status_log", time_from="2026-09-28 06:00",
                        time_to="2026-09-29 06:00", filters=json.dumps({"diem_id": points}))
     assert len({row["vehicle_id"] for row in window}) < len(rows)
+    # View có khung thời gian: khung đã áp ở mọi dòng.
+    assert {(row["time_from"], row["time_to"]) for row in window} == {
+        ("2026-09-28T06:00:00+07:00", "2026-09-29T06:00:00+07:00")}
 
     kpi, _ = export(server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29 06:00", time_to="2026-09-29 06:00",
                     filters='{"pham_vi": "khu_vuc", "scope_id": "KV01"}')

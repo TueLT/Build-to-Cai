@@ -164,7 +164,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT`, `LANGSMITH_WORKSPACE_ID` | —, `https://api.smith.langchain.com`, `cai-<CAI_ENV>`, rỗng | Exporter LangSmith (§31); endpoint phải https |
 | `CAI_TRACING_HIDE_INPUTS`, `CAI_TRACING_HIDE_OUTPUTS` | `false` / `false` | Ẩn toàn bộ input/output của span (§31); secret luôn được che |
 | `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `trace_id_for(run_id)`, Spec 038); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15, §31) |
-| `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 20 / 12000 | History đưa vào context |
+| `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 40 / 40000 | History đưa vào context (Spec 050 §8, §45): trần ký tự đếm text + handle nguồn + chú giải; message không vừa phần còn lại thành một dòng ghi chú, xét tiếp message cũ hơn |
 | `CAI_MCP_DIRECTORY_FILE` | — (không đặt = không MCP server nào được phép) | Danh mục connector MCP của deployment (Spec 016, §18): allowlist server và danh sách trang Kết nối; đường dẫn tương đối tính từ gốc repo. Local: `configs/environments/local/mcp-directory.yaml` |
 | `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` | 20 / 1000000 / 8000 | Egress guard và trần kết quả tool MCP (§14) |
 | `CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE` | — | Biến của **server** `npm run mcp:google` (§18), không phải của API/worker: file key service account ngoài repo / chế độ dữ liệu tổng hợp |
@@ -789,7 +789,7 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_
 | --- | --- | --- |
 | `CAI_SANDBOX_BACKEND` | `openai_code_interpreter` ở `CAI_ENV=local`, `off` ở môi trường khác | `openai_code_interpreter` hoặc `off`. Model scripted (E2E) không có sandbox |
 | `CAI_SANDBOX_MAX_FILE_BYTES` | 5000000 | Trần một file của run; trần cứng 50000000 |
-| `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa của **cây run** (file tool + file sandbox sinh ra); trần cứng 100 |
+| `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa của **cây run** (file tool + file sandbox sinh ra); trần cứng 100. Không tính file đính kèm, `.meta.json` và dòng file tái dùng (Spec 052, §46) |
 | `CAI_SANDBOX_FILE_RETENTION_HOURS` | 0 | 0 = xóa ở lượt dọn kế tiếp sau khi cây run kết thúc; tối đa 720 (hạn cứng 30 ngày phía Files API) |
 
 Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_sandbox` báo lỗi cấu hình. Giá trị khởi điểm là đề xuất, chưa chốt.
@@ -2136,8 +2136,7 @@ thì kết thúc mềm nếu đã có gì. Q5 (Spec 044 §3 mục 8) không đ�
 
 ### Migration
 
-`0040_transient_model_errors.py` (`down_revision = 0038`; 0039 dành cho hạng mục song song — khi gộp nối lại sau migration
-thực sự đứng trước).
+`0040_transient_model_errors.py` (`down_revision = 0039`).
 
 ### Test
 
@@ -2159,3 +2158,133 @@ model/platform, tạm dừng/hủy khi chờ, bucket qua nhiều thread và hai 
 - `_resumed_task` dựa vào cách LangGraph tính `Interrupt.id` (xxh3-128 của checkpoint namespace, gói `xxhash` đi kèm
   LangGraph); đổi phiên bản LangGraph cần kiểm lại.
 - Chưa kiểm với model thật (cần Project Lead đồng ý vì tốn hạn mức).
+
+## 45. Handle nguồn ngắn trong view model (Spec 050)
+
+[Spec 050](../specs/050-source-handles.md). Model chỉ thấy handle theo hội thoại (`S7`) và một dòng chú giải mỗi nguồn;
+`SourceRef` đủ vẫn ở state, `runs.output`, `assignments.result`, `messages.source_refs` (chỉ đổi view, như Spec 041).
+
+### Luồng
+
+- **Gán** (`harness/runtime/source_handles.py` `SourceHandleModel`, đặt ngay quanh port trong `runner.py`, bên trong
+  `AuthorizedContextModel`): mỗi lượt model gom mọi `SourceRef` của context theo thứ tự xuất hiện (`context_sources`) rồi gọi
+  `PgSourceHandleStore.assign` (`persistence/source_handles.py`) — **một transaction**: đọc handle đã có; còn thiếu thì khóa
+  dòng `conversations`, đọc lại, đánh số `max + 1`, `INSERT … ON CONFLICT DO NOTHING`. Khóa `(source_id, source_version)`;
+  version mới → handle mới; không đánh số lại, không xóa. Một dãy cho run gốc, run con và request sau. Kết quả vào
+  `ModelContext.source_handles` (`"<source_id>@<version>"` → `"S7"`). Store lỗi hoặc run không thuộc hội thoại → transcript
+  của run tự đánh số tiếp (map giữ trong transcript nên số không đổi giữa lượt).
+- **Bảng** `conversation_source_handles` (migration `0041`, `down_revision` `0040`): `(org_id, conversation_id, handle_no)`
+  là khóa chính, unique `(org_id, conversation_id, source_id, source_version)`, FK cùng org tới `conversations`; chỉ nối
+  thêm, không route API.
+- **View** (`SourceView.render`, dùng ở `transcript.stable_body`/`_results`/kết quả con/message của lượt và ở
+  `openai_model._payload_body`/`context_breakdown`): `source_ref` → `source: "S7"`; danh sách `SourceRef` → `["S7", …]`;
+  `source_id` của file đính kèm/citation tranh luận → `source`; chuỗi source_id trong `source_refs`/`citations` → handle; bỏ
+  `evidence_id`, `retrieved_at`, `query_id`, `index_generation`, `args` của kết quả tool. Corpus `full_context` →
+  `{corpus, sections: [{passage_locator, excerpt}]}` (byte giống nhau giữa các hội thoại); chú giải ở `sources`, sau khối
+  corpus. Feedback lượt sửa: source_id → handle (`SourceView.text`), nên lượt sửa liệt kê handle cite được.
+- **Chú giải**: `S12: export_x(time_to=…, view=…)` (nguồn `mcp`/`sandbox`: `tool_id` + `ToolCallResult.args` — graph ghi
+  args của lời gọi connector, sandbox ghi `code`; khóa theo alphabet, giá trị ≤ 40 ký tự, giá trị lồng → `…`), nguồn khác
+  `S7: <citation_ref> (<provider>)`, file đính kèm: tên file; nhãn ≤ 120 ký tự. Nguồn tool chỉ có trong history (không biết
+  args) → `tool_id(…)`.
+- **Transcript v2** (`TRANSCRIPT_VERSION` 1 → 2: transcript cũ dựng lại một lần): `STABLE_KEYS` bỏ `run_id`, thêm `sources`
+  (khóa nối thêm). Mỗi nguồn một dòng chú giải trong transcript: nguồn phần ổn định ở `sources`, nguồn mới giữa run đi cùng
+  item kết quả đầu tiên chứa nó (`sources` trong message/`function_call_output`; viết lại tại chỗ giữ nguyên dòng đó).
+  `transcript["handles"]` (handle → [source_id, version]) là map hiệu lực; `legend` là handle đã có chú giải.
+- **Kết quả con** (`context_window.condense_child`): nguồn chưa cite chỉ còn `ChildResult.uncited_sources` (view: danh
+  sách handle), không stub; `context_access` vẫn kiểm `source.read` (cả đầu vào sandbox) trên các nguồn đó.
+- **Citation** (`openai_model._resolve_refs`, `scripted_model`): handle trong `source_refs` → source_id theo map của
+  transcript **trước** `normalize_claims`/luật evidence; handle lạ hoặc của nguồn ngoài `known_source_ids` (vd chỉ có trong
+  history) → vi phạm, lượt sửa như cũ. source_id nguyên văn và bí danh AB-05 vẫn nhận.
+- **Handle không vào văn bản** (`resolve_outcome`): cụm trong ngoặc chỉ gồm handle của map (`[S7]`, `(S7; S9)`) bị bỏ khỏi
+  mọi field văn bản của output (summary, report, câu hỏi, objective, payload đề xuất kể cả `fields`), không thêm lượt model;
+  token trần (`S7`) giữ nguyên. Cờ `handle_in_text` (số cụm đã bỏ + token trần) ghi log và span `source_handles.handle_in_text`
+  (`tracer.record_step`). Instructions hai protocol thêm `CITATION_RULE` (handle chỉ trong `source_refs`).
+- **Trần history** (`PlatformServices.history_for_request`): đếm text + handle + dòng chú giải lần đầu
+  (`history_message_cost`, handle thật từ bảng, nguồn chưa có handle ước theo số kế tiếp); message không vừa → ghi chú
+  `history.over_budget`, tiếp tục (không `break`); mặc định 40 message / 40 000 ký tự.
+
+### Test
+
+`test_source_handles.py` (view, chú giải mỗi nguồn một lần, corpus giống byte, version mới → handle mới, nhãn tất định ≤ 120,
+`uncited_sources`, transcript v1 dựng lại, map local ổn định, bỏ cụm handle/giữ token trần/cờ, args tool không bị sửa, lớp
+gán một lần mỗi lượt + store lỗi, trần history, citation qua port scripted: handle → source_id, handle history/lạ → lượt
+sửa liệt kê handle), `test_context_window.py`, `test_native_protocol.py`, `test_unified_graph.py`; integration
+`test_source_handles_store.py` (gán theo lô, idempotent, hai run con song song không trùng số, history đếm handle/ghi chú),
+`test_migrations.py`.
+
+### Giới hạn
+
+- Chưa đo lại S1/S10/S4 với model thật (AC 1, 2, 8 của spec cần trace LangSmith).
+- Chữ stream tạm của câu trả lời (Spec 021) có thể hiện `[S7]` trong lúc stream; bản lưu (`messages.text`) đã bỏ.
+- Nhãn nguồn tool chưa cite của run con và nguồn tool chỉ có trong history là `tool_id(…)` (args không có trong view đó).
+- Nguồn có số nhỏ hơn xuất hiện mới ở phần ổn định giữa run (hiếm) làm transcript dựng lại một lần.
+
+## 46. Export tự mô tả, tái dùng kết quả tool đọc trong một request, artifact của con (Spec 052)
+
+[Spec 052](../specs/052-self-describing-exports-and-reuse.md).
+
+### A. Connector `fleet-db` (mock, `tools/mcp_fleet_db/server.py`)
+
+- CSV tự mô tả: `vehicle_status_asof` thêm cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở mọi dòng; view có cột thời
+  gian thêm `time_from`, `time_to` (khung đã áp, rỗng nếu không lọc phía đó; `time_to` là `to` hoặc `to_exclusive` của
+  `time_filter`) — kể cả khi chọn `columns`; view tĩnh không thêm. Cột trùng tên cột của view thì bỏ (`_stream_csv(extra=…)`).
+- `data_version` trong `_meta` của kết quả describe/export **chỉ** khi đồng hồ `frozen`: `"<sim_now>|<dataset.digest>"`
+  (`Clock.data_version`, `describe_data_version`); accelerated/real không khai. Describe ổn định theo (view, sim_now, digest).
+- Tên file vẫn do platform đặt; connector không gợi ý tên.
+
+### B. Platform (chung mọi connector)
+
+- **Metadata đi theo file** (`persistence/sandbox.PgRunFiles.store_tool_result`, migration `0042`): `run_files.args` (args đã
+  chuẩn hóa), `run_files.meta` (structuredContent ≤ `FILE_META_MAX_CHARS`); tên = `<tool>-<digest8 của (args, nội dung)>.<đuôi>`
+  (cùng lời gọi + cùng dữ liệu → cùng tên); kèm dòng `origin = meta` `<tên>.meta.json` (`file`, `tool`, `args`, `meta`,
+  `source_id`) vào sandbox cạnh file. Danh sách file trong chỉ dẫn bước (`harness/runtime/sandbox.file_lines`,
+  `native_protocol.sandbox_file_list`, dùng cho cả hai protocol): tên, file_id, loại, số dòng, cột, `lời gọi: tool(args)`
+  (nhãn như chú giải nguồn Spec 050), `meta` rút gọn (`short_meta`: giá trị scalar cấp 1 và cấp 2 dạng `a.b`, bỏ hash dài,
+  tối đa 12 khóa); `.meta.json` không liệt kê riêng; chỉ dẫn chọn file theo args/meta, không theo thứ tự glob.
+- **Tái dùng trong một request** (`integrations/mcp_gateway._invoke`, `persistence/tool_memos.PgToolMemos`, bảng
+  `tool_call_memos`): điều kiện = mục danh mục khai `reuse_tools` (tên tool ở server; Template không có trường này),
+  binding tier R/RX không ghi, manifest đã pin khai `readOnlyHint` + `idempotentHint`. Binding/args, quyền
+  (`tool.execute` + `source.read`), phạm vi Spec 039, subject, origin/egress chạy trước; khóa = digest (tool, digest
+  inputSchema đã pin, origin, digest args, phạm vi hiệu lực, subject, loại kết quả) trong cây run (`root_run_id`) của org.
+  Chỉ lưu khi kết quả gốc `ok`, không `truncated`, connector khai `data_version` (dòng đầu thắng). Hit: trả `ToolCallResult`
+  gốc (cùng `call_id`/`source_id`/`content_hash`) + `reused_from_call` + ghi chú `REUSED_NOTE`; `result: file` →
+  `PgRunFiles.reuse_file` thêm dòng `reused` (+ `.meta.json`) trỏ `reused_from` tới file gốc cho run mới thấy (nội dung đọc từ
+  file gốc; `visible_files` bỏ dòng trỏ tới file đã thấy). Audit `tool_call` `ok_reused` với `call_id` gốc; span tool có
+  `metadata.reused`. Run dùng memo không đánh dấu manifest đã kiểm drift. Dọn: `purge_finished_memos` (worker leader, mỗi 60
+  giây) xóa memo của cây run đã kết thúc. Không single-flight; đổi đồng hồ frozen giữa request giữ memo cũ tới hết request.
+- **Trần file**: `_COUNTED` chỉ đếm `tool_call`, `sandbox`; `meta`, `reused`, `attachment` không tính. Trần mặc định giữ 20.
+- **Kết quả con** (`ChildResult.artifacts: list[ArtifactRef]`, `persistence/sandbox.run_artifacts`, nối qua
+  `Coordinator(artifacts=…)` ở `_deliver_to_parent`): file của cây con đã xong (`tool_call`, `sandbox`, `reused`): file_id
+  (gốc), tên, tool_id, args, meta rút gọn, số dòng, source_id — platform dựng, model không viết. View của cha: artifact thay
+  stub kết quả tool chưa cite (Spec 050 §7: nguồn chưa cite là handle trong `uncited_sources`); `source_id` của artifact
+  hiện thành handle; nhãn chú giải của nguồn đó lấy tool/args từ artifact.
+- **Report cô đọng** (`source_handles.REPORT_GUIDE`, luật chung hai protocol): "thường khoảng 1.000–2.000 token"; không cắt.
+  Chỉ dẫn `delegates` nói dùng `artifacts` để kiểm số trên file trong sandbox, chỉ giao lại khi thiếu/không đủ artifact.
+- Danh mục local (`configs/environments/local/mcp-directory.yaml`): mục `fleet-db` khai `reuse_tools` cho mọi
+  describe/export.
+
+### C. Template `green_sm_fleet`
+
+- Skill `chi-so-tinh-trang-xe`, `chi-so-ha-tang-sac`, `chi-so-nhu-cau`: chọn file theo lời gọi/`.meta.json`/cột mốc, pandas mẫu
+  đọc `.meta.json`, in mốc/khung của từng file và `assert` khớp mốc được giao trước khi tính.
+- A01 (`agents/gsm-quan-ly-doi-xe.yaml`): nghi số của con thì kiểm trên artifact trong sandbox; chỉ giao lại khi thiếu/không
+  đủ artifact và nói rõ thiếu gì.
+
+### Test
+
+`test_tool_memo.py` (memo hit ở run anh em không gọi server, cùng source_id/call_id, file tái dùng, audit `ok_reused`; khác
+args/request, không `data_version`, kết quả lỗi → gọi thật; công tắc danh mục và annotation; agent bị từ chối không nhận
+memo; Template không khai được; danh sách file có lời gọi/meta; artifact thay stub và cite được bằng handle; hướng dẫn report),
+`test_fleet_db_server.py` (data_version chỉ ở frozen, cột mốc/khung), integration `test_fleet_db.py` (cột `as_of` hai mốc,
+khung, `_meta.data_version`, describe ổn định, accelerated không khai), `test_tool_memo_store.py` (args/meta/tên digest,
+`.meta.json`, trần không đếm sidecar/tái dùng, file tái dùng thấy ở run anh em, đọc từ file gốc, không qua request khác,
+artifact; memo theo request/org, dòng đầu thắng, dọn khi cây kết thúc), `test_code_sandbox_flow.py`, `test_green_sm_flow.py`,
+`test_migrations.py` (0041, 0042 lên/xuống).
+
+### Giới hạn
+
+- Chưa chạy lại S1 với model thật (AC 11) — cần trace LangSmith.
+- Kiểm memo end-to-end qua worker + fleet-db (giao lại A02) chưa có test riêng; hành vi gate kiểm ở `test_tool_memo.py`, kho
+  ở `test_tool_memo_store.py`.
+- `data_version` chỉ được xét khi lưu memo (không biết phiên bản hiện hành trước khi gọi): đổi đồng hồ giữa request giữ
+  memo cũ tới hết request (Project Lead chấp nhận 03/10/2026).

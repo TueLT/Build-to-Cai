@@ -25,6 +25,11 @@ giữ append-only. Message sau message đầu là phần bổ sung: field danh s
 
 Transcript là dict JSON (không phụ thuộc class) để checkpoint đọc được; ảnh lưu dạng tham chiếu file (`file_id`), port
 đổi thành data URL lúc gửi.
+
+Nguồn (Spec 050, v2): view dùng handle ngắn (`S7`, `harness.runtime.source_handles`) thay cho `SourceRef` đủ; chú giải
+(`sources`) mỗi nguồn một dòng, một lần trong transcript: nguồn của phần ổn định ở khóa `sources` của message đầu (nối
+thêm), nguồn mới giữa run đi cùng item kết quả đầu tiên chứa nó. `handles` (handle → [source_id, version]) là map hiệu
+lực của run — port quy đổi handle model cite về source_id theo map này; `legend` là các handle đã có chú giải.
 """
 
 import copy
@@ -35,18 +40,21 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from harness.runtime.source_handles import SourceView
 from harness.runtime.types import ModelContext, preloaded_knowledge
 
-TRANSCRIPT_VERSION = 1
-# Khóa của message ổn định, theo thứ tự (Spec 041 §3); field rỗng không gửi.
-STABLE_KEYS = ("agent_id", "run_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members",
-               "debate_option", "history", "objective", "input_refs", "attachments")
+# Spec 050: v2 = view dùng handle nguồn; transcript v1 được dựng lại một lần.
+TRANSCRIPT_VERSION = 2
+# Khóa của message ổn định, theo thứ tự (Spec 041 §3, Spec 050 §5: không còn `run_id` — model không dùng, và nó làm
+# prefix khác nhau giữa các run của cùng agent); field rỗng không gửi.
+STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members",
+               "debate_option", "sources", "history", "objective", "input_refs", "attachments")
 # Khóa ổn định dạng danh sách chỉ dài thêm trong run: phần thêm được nối, không dựng lại.
-APPEND_KEYS = frozenset({"history", "attachments"})
+APPEND_KEYS = frozenset({"sources", "history", "attachments"})
 # Khóa của lượt chỉ gửi khi đổi so với lần gửi trước.
 CHANGED_KEYS = ("planning", "proposal", "plan", "debate")
 _OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "delegates", "debate_option", "attachments",
-                         "knowledge_results", "input_refs"})
+                         "knowledge_results", "input_refs", "sources"})
 # (field của ModelContext, khóa trong message) của kết quả mỗi item một kết quả.
 RESULT_FIELDS = (("metrics_results", "metrics_results"), ("knowledge_results", "retrieved_knowledge"),
                  ("tool_results", "tool_results"))
@@ -97,32 +105,53 @@ def _images(attachments: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 # --- Tách context thành các phần ---
 
 
-def stable_body(context: ModelContext, protocol: str) -> dict[str, Any]:
+def stable_body(context: ModelContext, protocol: str, view: SourceView | None = None) -> dict[str, Any]:
     """Phần ổn định trong run: corpus `full_context` và thẻ mục lục `outline` (Spec 053; không gồm kết quả
-    `retrieve_evidence`), danh mục, history, objective, file đính kèm. Protocol native không gửi `tools` (đã là
-    function)."""
-    body = context.model_dump(mode="json", include=set(STABLE_KEYS))
+    `retrieve_evidence`), danh mục, chú giải nguồn, history, objective, file đính kèm. Protocol native không gửi `tools`
+    (đã là function). Spec 050: nguồn dạng handle; corpus là `{corpus, sections}` (không nguồn theo section), chú giải của
+    nguồn phần ổn định ở `sources` theo số."""
+    view = view or SourceView.for_context(context)
+    body = context.model_dump(mode="json", include=set(STABLE_KEYS) - {"sources"})
     body["knowledge_results"] = [item for item in body.get("knowledge_results", []) if preloaded_knowledge(item)]
     if protocol == "native":
         body.pop("tools", None)
+    used: list[str] = []
+    body["knowledge_results"] = [view.preloaded_view(item, used) for item in body["knowledge_results"]]
+    for key in ("history", "attachments"):
+        if key in body:
+            body[key] = view.render(body[key], used)
+    body["sources"] = view.legend(used)
     ordered = {key: body[key] for key in STABLE_KEYS if key in body}
     return {key: value for key, value in ordered.items() if key not in _OMIT_EMPTY or value}
 
 
-def _results(context: ModelContext) -> list[tuple[str, str, dict[str, Any]]]:
-    """(ref, khóa message, kết quả JSON theo view) của mọi kết quả của chính run, trừ corpus nạp sẵn."""
+def stable_handles(stable: Mapping[str, Any]) -> list[str]:
+    """Handle có chú giải trong phần ổn định (dòng `S7: …` của khóa `sources`)."""
+    return [line.split(":", 1)[0] for line in stable.get("sources", [])]
+
+
+def _results(context: ModelContext, view: SourceView | None = None) -> list[tuple[str, str, dict[str, Any], list[str]]]:
+    """(ref, khóa message, kết quả JSON theo view, handle trong kết quả) của mọi kết quả của chính run, trừ corpus nạp
+    sẵn."""
+    view = view or SourceView.for_context(context)
     out = []
     for field, key in RESULT_FIELDS:
         for index, item in enumerate(getattr(context, field)):
             value = item.model_dump(mode="json")
             if field == "knowledge_results" and preloaded_knowledge(value):
                 continue
-            out.append((f"{field}:{index}", key, value))
+            used: list[str] = []
+            out.append((f"{field}:{index}", key, view.render(value, used), used))
     return out
 
 
-def turn_values(context: ModelContext) -> dict[str, Any]:
-    return context.model_dump(mode="json", include={*CHANGED_KEYS, "feedback", "phase", "budget"})
+def turn_values(context: ModelContext, view: SourceView | None = None,
+                used: list[str] | None = None) -> dict[str, Any]:
+    values = context.model_dump(mode="json", include={*CHANGED_KEYS, "feedback", "phase", "budget"})
+    if view is None:
+        return values
+    rendered = view.render({key: value for key, value in values.items() if key in CHANGED_KEYS}, used)
+    return {**values, **rendered, "feedback": view.text(values.get("feedback"))}
 
 
 # --- Transcript ---
@@ -130,7 +159,8 @@ def turn_values(context: ModelContext) -> dict[str, Any]:
 
 def _empty(protocol: str, model: str) -> dict[str, Any]:
     return {"v": TRANSCRIPT_VERSION, "protocol": protocol, "model": model, "entries": [], "stable": {}, "lists": {},
-            "sent": [], "children": [], "turn": {}, "pending": [], "refs": True, "turns": 0, "rebuilds": 0}
+            "sent": [], "children": [], "turn": {}, "pending": [], "refs": True, "turns": 0, "rebuilds": 0,
+            "handles": {}, "legend": []}
 
 
 def _stable_state(stable: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -160,10 +190,16 @@ def compatible(transcript: Mapping[str, Any] | None, protocol: str, model: str) 
         "protocol") == protocol and transcript.get("model") == model
 
 
+def _with_sources(payload: dict[str, Any], lines: list[str]) -> dict[str, Any]:
+    return {**payload, "sources": lines} if lines else payload
+
+
 def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -> dict[str, Any]:
     """Transcript nháp của lượt này (input sẽ gửi = `entries`); `finish_turn`/`finish_with_response` nối output."""
     previous = context.transcript
-    stable = stable_body(context, protocol)
+    # Spec 050: map handle của run giữ qua mọi lượt (kể cả khi dựng lại) để số local không đổi.
+    view = SourceView.for_context(context, (previous or {}).get("handles"))
+    stable = stable_body(context, protocol, view)
     delta = _stable_delta(previous, stable) if compatible(previous, protocol, model) else None
     if delta is None:
         transcript = _empty(protocol, model)
@@ -172,63 +208,87 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
             transcript["turns"] = int(previous.get("turns", 0))
             transcript["refs"] = bool(previous.get("refs", True))
         transcript["entries"].append({"i": _user(stable, _images(stable.get("attachments", []))), "r": "stable"})
+        transcript["legend"] = stable_handles(stable)
     else:
         transcript = copy.deepcopy(dict(previous))
+    transcript["handles"] = view.handles.dump()
     transcript["stable"], transcript["lists"] = _stable_state(stable)
     entries: list[dict[str, Any]] = transcript["entries"]
-    results = {ref: (key, value) for ref, key, value in _results(context)}
+    results = {ref: (key, value, used) for ref, key, value, used in _results(context, view)}
     sent = set(transcript["sent"])
+    legend: list[str] = list(transcript.get("legend", []))
+    if delta:
+        legend += [handle for handle in stable_handles(delta) if handle not in legend]
+
+    def fresh_lines(used: list[str]) -> list[str]:
+        """Dòng chú giải của nguồn chưa có chú giải trong transcript (đi cùng item đầu tiên chứa nguồn đó)."""
+        new = [handle for handle in dict.fromkeys(used) if handle not in legend]
+        legend.extend(new)
+        return view.legend(new)
 
     # 1. Kết quả của lời gọi function đang chờ (protocol native), theo thứ tự gọi.
     paired = {record.call_id: record.result for record in context.native_calls}
     for call in transcript["pending"]:
         ref = paired.get(call["call_id"])
+        lines: list[str] = []
         if ref in results and ref not in sent:
-            output, owner = _dumps(results[ref][1]), ref
+            lines = fresh_lines(results[ref][2])
+            output, owner = _dumps(_with_sources(results[ref][1], lines)), ref
             sent.add(ref)
         else:
             output, owner = _dumps(HANDLED if call.get("handled") else NOT_EXECUTED), None
-        entries.append({"i": {"type": "function_call_output", "call_id": call["call_id"], "output": output},
-                        "r": owner})
+        entry = {"i": {"type": "function_call_output", "call_id": call["call_id"], "output": output}, "r": owner}
+        if lines:
+            entry["src"] = lines
+        entries.append(entry)
     transcript["pending"] = []
 
     # 2. Phần ổn định dài thêm (history sau khi requester trả lời/tạm dừng có chỉ dẫn, file đính kèm mới).
     if delta:
         entries.append({"i": _user(delta, _images(delta.get("attachments", []))), "r": None})
 
-    # 3. Viết lại tại chỗ item có kết quả mà view đổi cách hiển thị (đợt lược Spec 041, lượt cuối thấy lại đủ).
+    # 3. Viết lại tại chỗ item có kết quả mà view đổi cách hiển thị (đợt lược Spec 041, lượt cuối thấy lại đủ); chú
+    # giải của item giữ nguyên (`src`).
     for entry in entries:
         ref = entry.get("r")
         if not ref or ref not in results:
             continue
-        key, value = results[ref]
+        key, value, _ = results[ref]
+        lines = list(entry.get("src") or [])
         item = entry["i"]
         if item.get("type") == "function_call_output":
-            text = _dumps(value)
+            text = _dumps(_with_sources(value, lines))
             if item["output"] != text:
                 entry["i"] = {**item, "output": text}
         else:
-            fresh = _user({key: [value]})
+            fresh = _user(_with_sources({key: [value]}, lines))
             if fresh != item:
                 entry["i"] = fresh
 
     # 4. Kết quả mới chưa gửi: mỗi kết quả một item.
-    for ref, (key, value) in results.items():
+    for ref, (key, value, used) in results.items():
         if ref in sent:
             continue
         sent.add(ref)
-        entries.append({"i": _user({key: [value]}), "r": ref})
+        lines = fresh_lines(used)
+        entry = {"i": _user(_with_sources({key: [value]}, lines)), "r": ref}
+        if lines:
+            entry["src"] = lines
+        entries.append(entry)
     transcript["sent"] = sorted(sent)
 
     # 5. Kết quả con mới (keyed theo assignment_id, không đổi sau khi nhận).
     children = context.model_dump(mode="json", include={"child_results"}).get("child_results", {})
     fresh_children = {key: value for key, value in children.items() if key not in transcript["children"]}
     if fresh_children:
-        entries.append({"i": _user({"child_results": fresh_children}), "r": None})
+        used: list[str] = []
+        rendered = view.render(fresh_children, used)
+        entries.append({"i": _user(_with_sources({"child_results": rendered}, fresh_lines(used))), "r": None})
         transcript["children"] = [*transcript["children"], *fresh_children]
 
     # 6. Message của lượt: field đổi so với lần gửi trước + feedback, phase, budget.
-    values = turn_values(context)
+    turn_used: list[str] = []
+    values = turn_values(context, view, turn_used)
     turn: dict[str, Any] = {}
     for key in CHANGED_KEYS:
         digest = _digest(values.get(key))
@@ -238,9 +298,16 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
     for key in ("feedback", "phase", "budget"):
         if values.get(key) is not None:
             turn[key] = values[key]
-    entries.append({"i": _user(turn), "r": None})
+    entries.append({"i": _user(_with_sources(turn, fresh_lines(turn_used))), "r": None})
     entries.append({"i": {"role": "developer", "content": [{"type": "input_text", "text": step}]}, "r": None})
+    transcript["legend"] = legend
     return transcript
+
+
+def source_ids(transcript: Mapping[str, Any] | None) -> dict[str, str]:
+    """Handle → source_id của map hiệu lực trong transcript (port quy đổi citation của model)."""
+    return {handle: pair[0] for handle, pair in ((transcript or {}).get("handles") or {}).items()
+            if isinstance(pair, (list, tuple)) and pair}
 
 
 def finish_turn(transcript: dict[str, Any], output: list[dict[str, Any]],

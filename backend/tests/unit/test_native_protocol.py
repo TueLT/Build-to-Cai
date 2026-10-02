@@ -397,7 +397,10 @@ def test_function_call_outputs_pair_with_call_ids_in_the_appended_input(registry
     assert kinds == ["function_call", "function_call_output", "user", "user", "developer"]
     call_item, output_item = added[0], added[1]
     assert call_item["call_id"] == output_item["call_id"] == "call_metric" and call_item["name"] == "read_metrics"
-    assert json.loads(output_item["output"])["source_refs"][0]["source_id"] == "src-metric"  # cite như cũ
+    # Spec 050: nguồn là handle; dòng chú giải đi cùng kết quả đầu tiên chứa nguồn đó.
+    output = json.loads(output_item["output"])
+    (handle,) = output["source_refs"]
+    assert output["sources"] == [f"{handle}: src-metric (fixture)"]
     attachment = json.loads(added[2]["content"][0]["text"])
     assert [item["call_id"] for item in attachment["tool_results"]] == ["att-1"]
     turn = json.loads(added[3]["content"][0]["text"])

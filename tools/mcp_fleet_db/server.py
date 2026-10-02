@@ -89,6 +89,9 @@ VN = timezone(timedelta(hours=7))
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 TRUNCATION_HINT = ("Kết quả bị cắt: thu hẹp time_from/time_to, thêm filters (ví dụ theo điểm hoặc khu vực) hoặc chọn ít "
                    "cột hơn rồi xuất lại.")
+# Spec 052 A2: khóa trong `_meta` của kết quả MCP khai phiên bản dữ liệu — chỉ khi connector bảo đảm cùng args + cùng phiên
+# bản → cùng kết quả (đồng hồ frozen: sim_now + digest bộ dữ liệu). cAI chỉ tái dùng kết quả trong một request khi có khóa.
+DATA_VERSION_META_KEY = "data_version"
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -366,6 +369,14 @@ class Clock:
         return {"sim_now": iso(self.sim_now), "clock_mode": self.mode,
                 "data_end": iso(self.data_end) if self.data_end else None}
 
+    def data_version(self) -> str | None:
+        """Spec 052 A2: phiên bản dữ liệu tất định chỉ ở đồng hồ frozen (sim_now + digest bộ dữ liệu); accelerated/real
+        thì dữ liệu "đến" giữa hai lời gọi → không khai (cAI không tái dùng)."""
+        digest = (self.dataset or {}).get("digest")
+        if self.mode != "frozen" or not digest:
+            return None
+        return f"{iso(self.sim_now)}|{digest}"
+
     def quality(self) -> tuple[str, list[str]]:
         if self.clamped:
             return "clock_at_data_end", [f"Đồng hồ mô phỏng đã chạm hết dữ liệu ({iso(self.data_end)}): bộ dữ liệu "
@@ -565,6 +576,15 @@ def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
             **({"hint": hint} if hint else {}), **({"dictionary": dictionary} if dictionary else {})}
 
 
+def describe_data_version(payload: dict[str, Any]) -> str | None:
+    """Spec 052 A2: phiên bản dữ liệu của kết quả describe (cùng quy tắc `Clock.data_version`): describe tất định theo
+    (view, sim_now, digest bộ dữ liệu) — khóa/cột theo thứ tự cố định của view, không có giá trị theo thời gian thực."""
+    digest = (payload.get("dataset") or {}).get("digest")
+    if payload.get("clock_mode") != "frozen" or not digest or not payload.get("sim_now"):
+        return None
+    return f"{payload['sim_now']}|{digest}"
+
+
 def domain_dictionary(key: str) -> str | None:
     """Từ điển dữ liệu của miền (Spec 032 §4, `tools/fleet_db/dictionary/<miền>.md`, bỏ chú thích HTML đầu file): view,
     cột, cột thời gian, thời điểm công bố — đi theo connector, không nằm trong Template."""
@@ -579,6 +599,7 @@ def domain_dictionary(key: str) -> str | None:
 class Export:
     csv_text: str
     meta: dict[str, Any]
+    data_version: str | None = None
 
 
 @dataclass
@@ -607,10 +628,13 @@ def _row_limit(limit: int) -> int:
 
 
 def _stream_csv(conn: psycopg.Connection, query: sql.Composable, params: list[Any], chosen: list[Column], *,
-                row_limit: int, max_bytes: int, time_column: str | None, cutoff: str) -> _Csv:
-    """Chạy truy vấn bằng cursor phía server, ghi CSV tới trần dòng/byte; `latest` = mốc lớn nhất ≤ cutoff."""
+                row_limit: int, max_bytes: int, time_column: str | None, cutoff: str,
+                extra: list[tuple[str, str]] = ()) -> _Csv:
+    """Chạy truy vấn bằng cursor phía server, ghi CSV tới trần dòng/byte; `latest` = mốc lớn nhất ≤ cutoff. `extra`: cột
+    hằng (tên, giá trị) thêm cuối mọi dòng (Spec 052 A1: mốc/khung đã áp), bỏ cột trùng tên cột của view."""
+    extra = [(name, value) for name, value in extra if name not in {column.name for column in chosen}]
     buffer = io.StringIO()
-    csv.writer(buffer, lineterminator="\n").writerow([column.name for column in chosen])
+    csv.writer(buffer, lineterminator="\n").writerow([column.name for column in chosen] + [name for name, _ in extra])
     size = len(buffer.getvalue().encode("utf-8"))
     rows, truncated, reason = 0, False, None
     time_index = next((i for i, c in enumerate(chosen) if c.name == time_column), None)
@@ -626,7 +650,7 @@ def _stream_csv(conn: psycopg.Connection, query: sql.Composable, params: list[An
                 break
             line.seek(0)
             line.truncate()
-            line_writer.writerow(row)  # None → ô trống
+            line_writer.writerow([*row, *(value for _, value in extra)] if extra else row)  # None → ô trống
             text = line.getvalue()
             encoded = len(text) if text.isascii() else len(text.encode("utf-8"))
             if size + encoded > max_bytes:
@@ -676,8 +700,12 @@ def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to
                     sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where) if where else sql.SQL(""),
                     sql.SQL(", ").join(order), sql.Literal(row_limit + 1))
                 cutoff = (clock.sim_now.astimezone(VN).date().isoformat() if spec.date_column else iso(clock.sim_now))
+                # Spec 052 A1: view có khung thời gian mang khung đã áp ở mọi dòng (file tự mô tả, không đoán theo tên).
+                window = ([("time_from", applied.get("from") or ""),
+                           ("time_to", applied.get("to") or applied.get("to_exclusive") or "")]
+                          if spec.time_column else [])
                 result = _stream_csv(conn, query, time_params + filter_params, chosen, row_limit=row_limit,
-                                     max_bytes=max_bytes, time_column=spec.time_column, cutoff=cutoff)
+                                     max_bytes=max_bytes, time_column=spec.time_column, cutoff=cutoff, extra=window)
         except psycopg.Error as error:
             raise _db_error(error) from None
     quality, limitations = clock.quality()
@@ -693,7 +721,7 @@ def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to
             **({"truncated_reason": result.reason} if result.reason else {}),
             "time_filter": applied or None, "filters": wanted_filters or None, "release": spec.release,
             "quality_flag": quality, "limitations": limitations + notes, "dataset": clock.dataset}
-    return Export(result.text, meta)
+    return Export(result.text, meta, clock.data_version())
 
 
 def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = "", time_to: str = "",
@@ -733,8 +761,10 @@ def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = 
                 query = sql.SQL("{} SELECT {} FROM k CROSS JOIN LATERAL ({}) AS v WHERE {} ORDER BY {} LIMIT {}").format(
                     _key_scan(spec, source), sql.SQL(", ").join(_text_expr(column) for column in chosen), latest_row,
                     sql.SQL(" AND ").join(where), sql.Identifier("v", spec.key), sql.Literal(row_limit + 1))
+                # Spec 052 A1: mốc đã áp (sau khi kẹp theo sim_now) ở mọi dòng.
                 result = _stream_csv(conn, query, [requested] + filter_params, chosen, row_limit=row_limit,
-                                     max_bytes=max_bytes, time_column=source.time_column, cutoff=iso(clock.sim_now))
+                                     max_bytes=max_bytes, time_column=source.time_column, cutoff=iso(clock.sim_now),
+                                     extra=[("as_of", iso(requested))])
         except psycopg.Error as error:
             raise _db_error(error) from None
     quality, limitations = clock.quality()
@@ -746,7 +776,7 @@ def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = 
             "truncated": result.truncated, **({"truncated_reason": result.reason} if result.reason else {}),
             "time_filter": applied, "filters": wanted_filters or None, "release": AS_OF_RELEASE,
             "quality_flag": quality, "limitations": limitations + notes, "dataset": clock.dataset}
-    return Export(result.text, meta)
+    return Export(result.text, meta, clock.data_version())
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -791,8 +821,10 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
                           ) -> CallToolResult:
             def call() -> CallToolResult:
                 payload = describe(db, domain, view or "")
+                version = describe_data_version(payload)
                 return CallToolResult(content=[TextContent(type="text", text=json.dumps(
-                    payload, ensure_ascii=False, default=str))])
+                    payload, ensure_ascii=False, default=str))],
+                    **({"_meta": {DATA_VERSION_META_KEY: version}} if version else {}))
             return run(f"describe_{domain.key}", {"view": view}, call)
 
         def export_tool(
@@ -815,7 +847,9 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
             def call() -> CallToolResult:
                 result = export(db, domain, view, time_from, time_to, filters, columns, limit, max_bytes)
                 return CallToolResult(content=[TextContent(type="text", text=result.csv_text)],
-                                      structuredContent=result.meta)
+                                      structuredContent=result.meta,
+                                      **({"_meta": {DATA_VERSION_META_KEY: result.data_version}}
+                                         if result.data_version else {}))
             return run(f"export_{domain.key}", args, call)
 
         server.tool(name=f"describe_{domain.key}", description=(

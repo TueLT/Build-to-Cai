@@ -70,3 +70,7 @@ connectors:
     timeout_seconds: 60
     # Spec 032 §4: describe_<miền> trả kèm từ điển dữ liệu của miền (vài nghìn ký tự).
     max_output_chars: 20000
+    # Spec 052: tái dùng kết quả trong một request (chỉ khi server khai data_version — đồng hồ frozen; accelerated/real
+    # không khai nên luôn gọi thật). Tool chỉ đọc + idempotent của server.
+    reuse_tools: [describe_tinh_trang_xe, export_tinh_trang_xe, describe_ha_tang_sac, export_ha_tang_sac,
+                  describe_nhu_cau_khu_vuc, export_nhu_cau_khu_vuc, describe_kpi, export_kpi]

@@ -165,3 +165,26 @@ def test_0035_backfills_keyword_index_for_existing_chunks_and_downgrades(engine,
             "SELECT chunk_id FROM knowledge_chunks WHERE org_id = 'org-35'"
             " AND search_vector @@ to_tsquery('simple', 'khoa & phap & ly & mp007')")).scalars().all()
     assert matched == ["c1"]
+
+
+def test_0041_and_0042_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 050 (0041: handle nguồn theo hội thoại) và Spec 052 (0042: run_files tự mô tả, memo tool) lên/xuống."""
+
+    def exists(conn, table: str, column: str | None = None) -> bool:
+        if column is None:
+            return conn.execute(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": table}).scalar_one()
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :column"), {"table": table, "column": column}).scalar_one())
+
+    command.downgrade(alembic_config, "0040")
+    try:
+        with engine.connect() as conn:
+            assert not exists(conn, "conversation_source_handles") and not exists(conn, "tool_call_memos")
+            assert not exists(conn, "run_files", "args") and not exists(conn, "run_files", "reused_from")
+        command.upgrade(alembic_config, "0041")
+        with engine.connect() as conn:
+            assert exists(conn, "conversation_source_handles") and not exists(conn, "tool_call_memos")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert exists(conn, "tool_call_memos") and exists(conn, "run_files", "meta")

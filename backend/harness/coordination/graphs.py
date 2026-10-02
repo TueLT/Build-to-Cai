@@ -1287,9 +1287,11 @@ def build_agent_graph(
         if result.status == "denied":
             # Không lưu kết quả bị từ chối vào context/checkpoint; run chờ quyền rồi gọi lại.
             return {"access_pending": True, "access_retry": "tool"}
+        if result.args is None:  # Spec 050: args có cấu trúc của lời gọi → nhãn chú giải nguồn
+            result = result.model_copy(update={"args": dict(request.args)})
         update: dict[str, Any] = {"access_pending": False,
                                   "tool_results": [*state.get("tool_results", []), result.model_dump(mode="json")]}
-        if result.status == "ok" and request.tool_id not in verified:
+        if result.status == "ok" and result.reused_from_call is None and request.tool_id not in verified:
             update["tool_manifest_verified"] = [*verified, request.tool_id]
         return update
 

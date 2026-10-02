@@ -30,11 +30,24 @@ required_tools: [export_ha_tang_sac, code_sandbox]
 4. Lấp đầy theo giờ: `ty_le_lap_day` của `summary_tram_theo_gio`. Giờ nghẽn = lấp đầy ≥ 90% và `so_xe_cho` > 0.
 5. Trạm thiếu dòng summary của giờ trước = dữ liệu cũ (không coi là năng lực chắc chắn).
 
-**Pandas mẫu** (tên file lấy từ tóm tắt kết quả export: `export-ha-tang-sac-<mã>.csv`):
+**Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
+(`export_…(time_from=…, time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
+view có khung thời gian có cột `time_from`/`time_to` (khung đã áp) ở mọi dòng. Lấy file theo `args`/`meta`, in khung của
+từng file và `assert` khớp khung được giao trước khi tính.
+
+**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-ha-tang-sac-<mã>.csv`):
 
 ```python
-import glob, math, pandas as pd
-def f(name): return pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
+import glob, json, math, pandas as pd
+def meta(name): return json.load(open(glob.glob(f"/mnt/data/*{name}.meta.json")[0], encoding="utf-8"))
+def f(name, khung=None):
+    """Đọc file theo tên trong danh sách file; `khung` = (time_from, time_to) đã áp → kiểm file đúng khung được giao."""
+    df = pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
+    m = meta(name)
+    print(name, m["args"], "time_filter:", m["meta"].get("time_filter"), "sim_now:", m["meta"].get("sim_now"))
+    if khung is not None and {"time_from", "time_to"} <= set(df.columns):
+        assert set(zip(df.time_from.fillna(""), df.time_to.fillna(""))) <= {khung}, (name, khung)
+    return df
 t = pd.Timestamp("<cuối khung ISO +07:00>")
 tram = ["<mã trạm>"]                      # trạm của phạm vi (từ objective; thiếu thì Sheet trạm)
 log = f("<file cong_sac_status_log>"); ps = f("<file phien_sac>")

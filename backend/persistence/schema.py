@@ -944,7 +944,9 @@ identity_link_codes = Table(
 
 # Nguồn của file: kết quả tool `result: file`, file code sinh ra trong sandbox, `attachment` = bản chép file người dùng
 # đính kèm hội thoại được đưa cho run (Spec 026; `origin_source_id = file:<file_id>`, `call_id = file_id`).
-RUN_FILE_ORIGINS = ("tool_call", "sandbox", "attachment")
+# Spec 052: `meta` = `<tên>.meta.json` cạnh file kết quả tool (tool, args, meta, source_id); `reused` = dòng trỏ tới file
+# gốc (`reused_from`) khi kết quả tool đọc được tái dùng trong cùng request. Hai loại này không tính vào trần số file.
+RUN_FILE_ORIGINS = ("tool_call", "sandbox", "attachment", "meta", "reused")
 # `active`: container đang dùng của run; `retired`: bị thay (hết hạn, quyền đổi), chờ dọn; `deleted`: đã xóa trên
 # provider (hoặc không còn).
 SANDBOX_CONTAINER_STATUSES = ("active", "retired", "deleted")
@@ -971,7 +973,8 @@ run_files = Table(
     Column("digest", Text, nullable=False),
     Column("row_count", Integer),
     Column("columns", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
-    Column("content", LargeBinary, nullable=False),
+    # NULL chỉ với dòng `reused` (nội dung đọc từ file gốc `reused_from`, Spec 052).
+    Column("content", LargeBinary),
     Column("remote_file_id", Text),
     # File do sandbox sinh ra: id của file trong container (không tải lại lần hai).
     Column("container_file_id", Text),
@@ -980,11 +983,17 @@ run_files = Table(
     _created(),
     CheckConstraint(_in("origin", RUN_FILE_ORIGINS), name="origin"),
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+    CheckConstraint("content IS NOT NULL OR reused_from IS NOT NULL", name="content_or_reused"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
     Index("ix_run_files_root_run_id", "root_run_id"),
     Index("ix_run_files_run_id", "run_id"),
 )
+# Spec 052 (migration 0042): lời gọi đã sinh ra file — args đã chuẩn hóa và `meta` (structuredContent đã cắt theo
+# `FILE_META_MAX_CHARS`); `reused_from` = file gốc của dòng `reused`.
+run_files.append_column(Column("args", JSONB()))
+run_files.append_column(Column("meta", JSONB()))
+run_files.append_column(Column("reused_from", Text))
 
 # Container của provider cho một run dùng sandbox (một container mỗi run trong cây, xem Spec 024 §3 trong
 # docs/implementation/platform-core.md). `attached`: `file_id` của run → id file trên provider đã gắn.
@@ -1174,4 +1183,46 @@ model_rate_waiters = Table(
     Column("seq", BigInteger, Identity(), nullable=False),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
     CheckConstraint("tokens >= 0", name="tokens_non_negative"),
+)
+
+# --- Handle nguồn theo hội thoại (Spec 050, migration 0041) ---
+
+# Mỗi nguồn `(source_id, source_version)` một handle `S<handle_no>` trong hội thoại; một dãy cho run gốc, run con và request
+# sau. Chỉ nối thêm (không đánh số lại, không xóa); chỉ phục vụ view gửi model — `messages.source_refs`/`runs.output` vẫn
+# mang `SourceRef` đủ nên audit không cần tra bảng này. Tên ràng buộc đặt tường minh (tên sinh tự động quá 63 ký tự).
+conversation_source_handles = Table(
+    "conversation_source_handles", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("conversation_id", Text, primary_key=True),
+    Column("handle_no", Integer, primary_key=True),
+    Column("source_id", Text, nullable=False),
+    Column("source_version", Text, nullable=False),
+    Column("source_ref", JSONB(), nullable=False),
+    _created(),
+    CheckConstraint("handle_no >= 1", name="handle_no_positive"),
+    UniqueConstraint("org_id", "conversation_id", "source_id", "source_version",
+                     name="uq_conversation_source_handles_source"),
+    ForeignKeyConstraint(["org_id", "conversation_id"],
+                         ["conversations.org_id", "conversations.conversation_id"],
+                         name="fk_conversation_source_handles_conversation"),
+)
+
+# --- Tái dùng kết quả tool đọc trong một request (Spec 052 B2, migration 0042) ---
+
+# Một dòng mỗi kết quả tool đọc tái dùng được trong cây run (một request) của một org: khóa = digest của (tool, manifest
+# đã pin, origin server, args đã chuẩn hóa, phạm vi tài nguyên hiệu lực, subject); `data_version` do connector khai
+# (không khai → không có dòng). `result` = ToolCallResult gốc (cùng source_id/content_hash); `file_id` = file gốc của
+# `result: file`. Dọn khi cây run kết thúc (`purge_finished_memos`). Không qua request khác, không qua org khác.
+tool_call_memos = Table(
+    "tool_call_memos", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("root_run_id", Text, primary_key=True),
+    Column("memo_key", Text, primary_key=True),
+    Column("tool_id", Text, nullable=False),
+    Column("call_id", Text, nullable=False),
+    Column("data_version", Text, nullable=False),
+    Column("result", JSONB(), nullable=False),
+    Column("file_id", Text),
+    _created(),
+    _same_org_fk(["root_run_id"], "runs", ["run_id"]),
 )

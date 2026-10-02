@@ -83,6 +83,9 @@ def cited(context, strategy: str | None = None) -> list[str]:
     for child in context.child_results.values():
         ids += [ref.source_id for metric in child.metrics_results for ref in metric.source_refs]
         ids += [e.source_ref.source_id for k in child.knowledge_results if strategy in (None, k.strategy) for e in k.evidence]
+        # Spec 050 §7: nguồn con chưa cite (kết quả tool, truy xuất indexed) chỉ còn trong `uncited_sources` của view.
+        if strategy in (None, "indexed"):
+            ids += [ref.source_id for ref in child.uncited_sources]
     return sorted(set(ids))
 
 

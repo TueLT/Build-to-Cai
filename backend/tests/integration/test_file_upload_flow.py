@@ -11,6 +11,7 @@ không gọi OpenAI. File đều tổng hợp.
   (acceptance 3, 4); tin sau dùng lại file cũ; file đã xóa không đính kèm lại được.
 """
 
+import hashlib
 import json
 import uuid
 
@@ -240,7 +241,10 @@ def test_agents_use_attachments_by_kind_and_children_see_only_passed_files(files
     second = request_context(by_agent[LEAD][1])
     (read,) = [r for r in second["tool_results"] if r["tool_id"] == "read_file"]
     assert read["evidence"][0]["excerpt"] == NOTES.decode()[:100] and read["truncated"]
-    assert read["evidence"][0]["source_ref"]["source_id"] == f"file:{ids['notes']}"
+    # Spec 050: view dùng handle; chú giải của nguồn file là tên file (cùng handle với `source` của attachment).
+    handle = read["evidence"][0]["source"]
+    assert handle == attachments[ids["notes"]]["source"] and "source_ref" not in read["evidence"][0]
+    assert any(line.startswith(f"{handle}: ") for line in request_context(first)["sources"])
 
     # Agent có sandbox: chỉ CSV được truyền, nằm trong container; không có preview, không thấy ảnh/văn bản.
     (analyst,) = by_agent[ANALYST]
@@ -265,7 +269,7 @@ def test_agents_use_attachments_by_kind_and_children_see_only_passed_files(files
 
     # Nguồn `file:` mở được qua source viewer; người ngoài hội thoại thì không.
     source = client.get(f"/api/v1/sources/file:{ids['notes']}", headers=headers(OWNER),
-                        params={"expected_hash": read["evidence"][0]["source_ref"]["content_hash"]})
+                        params={"expected_hash": hashlib.sha256(NOTES).hexdigest()})
     assert source.status_code == 200 and source.json()["kind"] == "file", source.text
     assert client.get(f"/api/v1/sources/file:{ids['notes']}", headers=headers(OTHER),
                       params={"expected_hash": "x"}).status_code == 403

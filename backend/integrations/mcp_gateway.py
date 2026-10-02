@@ -30,6 +30,13 @@ file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt (tên, loại, s
 ký tự) thì object đó vào tóm tắt dưới khóa `meta` (ví dụ mốc dữ liệu, số dòng bị cắt — Spec 028 §3); nội dung file vẫn
 chỉ là phần văn bản. File vượt trần → lỗi `response_too_large`, vượt số file của cây run → `not_allowed`.
 
+Tái dùng trong một request (Spec 052 B2, `memos`): tool đọc bật `reuse_tools` trong mục danh mục, tier R/RX, manifest
+đã pin khai `readOnlyHint` + `idempotentHint`. Bước 1, 2, 2b (binding/args, quyền, phạm vi), subject, origin/egress chạy
+như thường **trước** khi tra memo; chỉ bỏ lời gọi server. Khóa = (tool, digest manifest, origin, digest args, phạm vi
+hiệu lực, subject) trong cây run của org; chỉ lưu khi kết quả gốc `ok`, không bị cắt và connector khai `data_version` trong
+`_meta`. Kết quả trả lại giữ `source_id`/`content_hash`/`call_id` gốc (`reused_from_call`), `result: file` thêm dòng
+`reused` trỏ tới file gốc cho run mới thấy; audit `tool_call` kết quả `ok_reused` với `call_id` gốc.
+
 Tool ghi (tier W/X, Spec 022) không nằm trong danh sách tool gọi trực tiếp (`bound_tools`, `tool_options`);
 chỉ `call_write_tool` gọi được, và chỉ do effect `kind: tool` đã được con người duyệt (`persistence.effect`). Gate
 giống hệt ở trên, thêm: binding qua effect `kind: tool` của agent (không qua `tools`), trần `allow_write` của mục danh
@@ -75,6 +82,11 @@ FILE_RESPONSE_OVERHEAD = 3
 FILE_META_MAX_CHARS = 2000
 # Bản xem trước tool ghi (Spec 032 §3) lưu vào proposal: trần ký tự JSON của server trả về.
 PREVIEW_MAX_CHARS = 60_000
+# Spec 052 A2/B2: khóa phiên bản dữ liệu connector khai trong `_meta` của kết quả (chỉ khi bảo đảm cùng args + cùng phiên
+# bản → cùng kết quả); không có → không tái dùng.
+DATA_VERSION_META_KEY = "data_version"
+REUSED_NOTE = ("Kết quả tái dùng từ lời gọi trước trong cùng yêu cầu (cùng tool, args, phạm vi và phiên bản dữ liệu); "
+               "server không được gọi lại.")
 AccessCheck = Callable[[str, str, str, str], bool]
 
 
@@ -167,7 +179,7 @@ class McpToolGateway:
 
     def __init__(self, template: Template, *, permits: AccessCheck, audit: Callable[[ToolCallAudit], None],
                  settings: McpSettings | None = None, environment: str | None = None, files: Any = None,
-                 subject_of: Callable[[str], str | None] | None = None) -> None:
+                 subject_of: Callable[[str], str | None] | None = None, memos: Any = None) -> None:
         self._template = template
         self._permits = permits
         self._audit = audit
@@ -177,6 +189,8 @@ class McpToolGateway:
         self._files = files
         # Spec 032: run_id → principal id của initiator, cho binding `account: user`; None = không có tool personal.
         self._subject_of = subject_of
+        # Spec 052 B2: kho memo trong một request (`persistence.tool_memos.PgToolMemos`); None = không tái dùng.
+        self._memos = memos
         self._bindings = {tool.tool_id: tool for tool in template.tools if tool.connector == "mcp"}
         self._manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
         self._agents = {agent.member_id: agent for agent in template.agents}
@@ -323,6 +337,39 @@ class McpToolGateway:
         # Dữ liệu từ server (không tin cậy): chỉ hiển thị cho người duyệt, không vào context của model.
         return {"status": "ok", **body}
 
+    def _reusable(self, manifest: ToolManifest, params: McpParams) -> bool:
+        """Spec 052 B2: công tắc theo tool ở mục danh mục + tier đọc + annotation chỉ đọc và idempotent đã pin."""
+        if self._memos is None or params.writes or params.risk_tier not in ("R", "RX"):
+            return False
+        annotations = manifest.annotations or {}
+        if annotations.get("readOnlyHint") is not True or annotations.get("idempotentHint") is not True:
+            return False
+        try:
+            entry = directory_entry(params)
+        except McpCallError:
+            return False
+        return entry is not None and manifest.remote_tool in entry.reuse_tools
+
+    def _reused(self, memo: Any, *, tool_id: str, run_id: str, agent_id: str,
+                audit: Callable[[str, str, str], None]) -> ToolCallResult | None:
+        """Kết quả memo cho run hiện tại; `result: file` thêm dòng `reused` cho run thấy file gốc. None = memo không
+        dùng được (file gốc không còn) → gọi server như thường."""
+        try:
+            result = ToolCallResult.model_validate(memo.result)
+        except ValueError:
+            return None
+        if memo.file_id is not None:
+            try:
+                kept = self._files is not None and self._files.reuse_file(
+                    run_id=run_id, agent_id=agent_id, file_id=memo.file_id) is not None
+            except Exception:  # noqa: BLE001 — không dựng được dòng tái dùng: gọi server như thường
+                kept = False
+            if not kept:
+                return None
+        audit("allow", "ok_reused", memo.call_id)
+        return result.model_copy(update={"reused_from_call": memo.call_id,
+                                         "limitations": [*result.limitations, REUSED_NOTE]})
+
     def _invoke(self, request: ToolCallOutcome, *, run_id: str, agent_id: str, scope_ref: str, bound: list[str],
                 verify_manifest: bool, effect_key: str | None = None) -> GateOutcome:
         call_id = uuid4().hex
@@ -334,9 +381,9 @@ class McpToolGateway:
         # Spec 032: subject chỉ resolve cho binding `account: user` (một truy vấn run khi cần); họ org bỏ qua.
         subject_id: str | None = None
 
-        def audit(decision: str, result: str) -> None:
+        def audit(decision: str, result: str, audited_call: str | None = None) -> None:
             self._audit(ToolCallAudit(
-                run_id=run_id, agent_id=agent_id, tool_id=tool_id, call_id=call_id, connector="mcp",
+                run_id=run_id, agent_id=agent_id, tool_id=tool_id, call_id=audited_call or call_id, connector="mcp",
                 server_origin=manifest.server_origin if manifest else "", args_digest=args_digest,
                 decision=decision, result=result, duration_ms=int((time.monotonic() - started) * 1000),
                 subject_id=subject_id))
@@ -393,6 +440,22 @@ class McpToolGateway:
         except McpCallError as error:
             return failed(error.code, error.message)
         as_file = effect_key is None and self._bindings[tool_id].result == "file"
+        # Spec 052 B2: quyền, phạm vi, subject, origin/egress đã kiểm ở trên; memo chỉ thay lời gọi server.
+        memo_key = None
+        if effect_key is None and self._reusable(manifest, params):
+            memo_key = content_digest({"tool_id": tool_id, "manifest": manifest.input_schema_digest,
+                                       "origin": target.origin, "args": args_digest,
+                                       "scope": {"values": None if scope.values is None else sorted(scope.values),
+                                                 "header": scope.header},
+                                       "subject": subject_id, "result": "file" if as_file else "context"})
+            try:
+                memo = self._memos.lookup(run_id, memo_key)
+            except Exception:  # noqa: BLE001 — memo là tối ưu: kho lỗi thì gọi server như thường
+                memo = None
+            if memo is not None:
+                reused = self._reused(memo, tool_id=tool_id, run_id=run_id, agent_id=agent_id, audit=audit)
+                if reused is not None:
+                    return GateOutcome(reused)
         if as_file:
             if self._files is None:
                 return failed("config_error", f"tool '{tool_id}' khai result: file nhưng deployment chưa có kho file của run")
@@ -433,28 +496,45 @@ class McpToolGateway:
             return failed("tool_error", f"MCP server báo lỗi khi chạy '{manifest.remote_tool}'{detail}",
                           decision="allow", dispatched=True, limitations=notes)
         if as_file:
-            return GateOutcome(self._file_result(tool_id, call_id, manifest, result, audit, run_id=run_id,
-                                                 agent_id=agent_id, failed=failed), dispatched=True)
-        return GateOutcome(self._ok(tool_id, call_id, manifest, result, audit, settings), dispatched=True)
+            stored: list[str] = []
+            outcome = self._file_result(tool_id, call_id, manifest, result, audit, run_id=run_id,
+                                        agent_id=agent_id, failed=failed, args=args, stored=stored)
+        else:
+            stored = []
+            outcome = self._ok(tool_id, call_id, manifest, result, audit, settings, args=args)
+        data_version = (getattr(result, "meta", None) or {}).get(DATA_VERSION_META_KEY)
+        if memo_key is not None and isinstance(data_version, str) and data_version and outcome.status == "ok" \
+                and not outcome.truncated and (stored or not as_file):
+            try:
+                self._memos.store(run_id, memo_key, tool_id=tool_id, call_id=call_id, data_version=data_version,
+                                  result=outcome.model_dump(mode="json"), file_id=stored[0] if stored else None)
+            except Exception:  # noqa: BLE001 — memo là tối ưu; lỗi lưu không làm hỏng kết quả đã có
+                pass
+        return GateOutcome(outcome, dispatched=True)
 
     def _file_result(self, tool_id: str, call_id: str, manifest: ToolManifest, result: Any,
                      audit: Callable[[str, str], None], *, run_id: str, agent_id: str,
-                     failed: Callable[..., GateOutcome]) -> ToolCallResult:
-        """`result: file`: lưu kết quả đầy đủ thành file của run; evidence chỉ là tóm tắt + `file_id`."""
+                     failed: Callable[..., GateOutcome], args: dict[str, Any] | None = None,
+                     stored: list[str] | None = None) -> ToolCallResult:
+        """`result: file`: lưu kết quả đầy đủ thành file của run; evidence chỉ là tóm tắt + `file_id`. Spec 052 B1: file
+        mang lời gọi (args đã chuẩn hóa) và `meta`; `stored` nhận `file_id` đã lưu (memo)."""
         from persistence.sandbox import RunFileRejected
 
         text, notes = result_text(result)
         source_id = mcp_source_id(tool_id, call_id)
+        meta, meta_notes = file_meta(result)
         try:
-            stored = self._files.store_tool_result(run_id=run_id, agent_id=agent_id, tool_id=tool_id, call_id=call_id,
-                                                   source_id=source_id, content=text.encode("utf-8"))
+            stored_file = self._files.store_tool_result(run_id=run_id, agent_id=agent_id, tool_id=tool_id,
+                                                        call_id=call_id, source_id=source_id,
+                                                        content=text.encode("utf-8"), args=args, meta=meta)
         except RunFileRejected as error:
             return failed(error.code, error.message, decision="allow", dispatched=True).result
-        meta, meta_notes = file_meta(result)
+        if stored is not None:
+            stored.append(stored_file.file_id)
         summary = json.dumps({
-            "file_id": stored.file_id, "name": stored.name, "mime_type": stored.mime_type,
-            "size_bytes": stored.size_bytes, "rows": stored.row_count, "columns": list(stored.columns),
-            "sha256": stored.digest, **({"meta": meta} if meta is not None else {})}, ensure_ascii=False)
+            "file_id": stored_file.file_id, "name": stored_file.name, "mime_type": stored_file.mime_type,
+            "size_bytes": stored_file.size_bytes, "rows": stored_file.row_count, "columns": list(stored_file.columns),
+            "sha256": stored_file.digest, **({"meta": meta} if meta is not None else {})}, ensure_ascii=False)
         notes = [*notes, *meta_notes]
         evidence = [Evidence(
             evidence_id=f"{call_id}:0",
@@ -468,11 +548,12 @@ class McpToolGateway:
             passage_locator="tool_result_file", excerpt=summary, retrieved_at=datetime.now(UTC),
         )]
         audit("allow", "ok")
-        return ToolCallResult(tool_id=tool_id, call_id=call_id, status="ok", evidence=evidence,
+        return ToolCallResult(tool_id=tool_id, call_id=call_id, status="ok", evidence=evidence, args=args,
                               limitations=[UNTRUSTED_NOTE, FILE_RESULT_NOTE, *notes])
 
     def _ok(self, tool_id: str, call_id: str, manifest: ToolManifest, result: Any,
-            audit: Callable[[str, str], None], settings: McpSettings) -> ToolCallResult:
+            audit: Callable[[str, str], None], settings: McpSettings,
+            args: dict[str, Any] | None = None) -> ToolCallResult:
         text, notes = result_text(result)
         truncated = len(text) > settings.max_output_chars
         if truncated:
@@ -496,7 +577,7 @@ class McpToolGateway:
             notes.append("Tool không trả nội dung văn bản.")
         audit("allow", "ok")
         return ToolCallResult(tool_id=tool_id, call_id=call_id, status="ok", evidence=evidence, truncated=truncated,
-                              limitations=[UNTRUSTED_NOTE, *notes])
+                              limitations=[UNTRUSTED_NOTE, *notes], args=args)
 
 
 def file_meta(result: Any) -> tuple[dict[str, Any] | None, list[str]]:

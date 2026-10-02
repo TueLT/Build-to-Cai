@@ -126,6 +126,12 @@ class ToolCallResult(_Model):
     error: ToolCallError | None = None
     truncated: bool = False
     limitations: list[str] = []
+    # Spec 050: args có cấu trúc của lời gọi đã trả kết quả này (graph/gate ghi; sandbox: `code`) — dựng nhãn chú giải
+    # nguồn (`tool_id(k=v…)`). Không gửi model trong view (đã ở chú giải). None với kết quả ghi trước spec/built-in.
+    args: dict[str, Any] | None = None
+    # Spec 052 B2: kết quả tái dùng trong cùng request (không gọi lại server) — `call_id` của lời gọi gốc (cùng source_id,
+    # content_hash); None = lời gọi thật.
+    reused_from_call: str | None = None
 
 
 class OutlineEntry(_Model):
@@ -888,6 +894,20 @@ class HumanTaskResult(_Model):
     reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"] = "submitted"
 
 
+class ArtifactRef(_Model):
+    """File một nhánh con đã sinh ra (Spec 052 B3), platform dựng từ `run_files` của cây con (không do model viết):
+    lời gọi đã sinh ra file (`tool_id`, args), `meta` rút gọn (mốc/khung, số dòng, cắt…), số dòng và nguồn cite được.
+    Run cha dùng để kiểm số liệu trên file trong sandbox của mình thay vì giao lại."""
+
+    file_id: str
+    name: str
+    tool_id: str | None = None
+    args: dict[str, Any] | None = None
+    meta: dict[str, Any] = {}
+    row_count: int | None = None
+    source_id: str
+
+
 class ChildResult(_Model):
     """Kết quả một nhánh con, keyed theo assignment_id khi trả về parent.
 
@@ -916,6 +936,12 @@ class ChildResult(_Model):
     # Spec 041: report cuối của con (claim, số liệu, công thức, nguồn, hạn chế) — phần cô đọng run cha thấy thay cho
     # evidence thô. None với kết quả con ghi trước spec, human task, run con lỗi.
     report: Report | None = None
+    # Spec 050 §7: chỉ có trong VIEW của run cha (`condense_child`): nguồn của nhánh con không được cite (kết quả tool,
+    # truy xuất) — model thấy danh sách handle, không thấy stub/nội dung. State giữ evidence thô ở các field trên.
+    uncited_sources: list[SourceRef] = []
+    # Spec 052 B3: file của cây con (export, file sandbox sinh ra, file tái dùng) kèm lời gọi và mốc — thay stub kết quả tool
+    # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task.
+    artifacts: list[ArtifactRef] = []
 
 
 class HistoryMessage(_Model):
@@ -1081,3 +1107,7 @@ class ModelContext(_Model):
     # hoặc port không dùng transcript. Không phải dữ liệu nguồn: không gửi như context JSON, không kiểm quyền nguồn
     # (nội dung trong đó là bản dựng từ chính các field của context đã kiểm).
     transcript: dict[str, Any] | None = None
+    # Spec 050: handle nguồn của hội thoại đã gán cho lượt này (`"<source_id>@<source_version>"` → `"S7"`), do lớp
+    # context (`SourceHandleModel`) gán theo lô sau kiểm quyền. None = port tự đánh số local trong transcript. Không phải
+    # dữ liệu nguồn: không kiểm quyền, không gửi như context.
+    source_handles: dict[str, str] | None = None

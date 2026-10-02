@@ -1,7 +1,7 @@
 # SPEC 051 — Lỗi tạm thời của provider model: retry, chờ rồi chạy tiếp cùng run, giới hạn TPM dùng chung
 
-- Trạng thái: **Draft — mọi câu hỏi mở đã được Project Lead chốt 03/10/2026 (đánh dấu "chốt 03/10/2026" trong spec);
-  chờ duyệt để cài đặt.**
+- Trạng thái: **Implemented — cài đặt theo yêu cầu Project Lead ngày 03/10/2026 (mọi câu hỏi mở đã chốt); chưa đo live
+  (LangSmith, kịch bản GSM).**
 - Issue/PR: chưa có.
 - Owner và nhóm phối hợp: chưa phân công.
 - Người/ngày phê duyệt: chưa có.

@@ -13,6 +13,7 @@ Kết quả mỗi lần chạy vào state của run như kết quả tool (`Tool
 import csv
 import io
 import json
+import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -23,11 +24,63 @@ from harness.runtime.types import SANDBOX_TOOL_ID, ToolCallResult
 
 __all__ = [
     "SANDBOX_TOOL_ID", "ProducedFile", "RunFile", "SandboxBackend", "SandboxExecution", "SandboxHandle",
-    "describe_table", "publish_results", "sandbox_results",
+    "describe_table", "file_lines", "publish_results", "sandbox_results", "short_meta",
 ]
 
 # Số cột tối đa đưa vào tóm tắt file cho model (tên cột), tránh tóm tắt tự thành dữ liệu lớn.
 MAX_SUMMARY_COLUMNS = 60
+# Spec 052: `meta` rút gọn trong danh sách file / artifact của con — chỉ giá trị scalar cấp 1 (mốc, khung, số dòng, cắt…),
+# mỗi giá trị ≤ ký tự này, không hash dài; nhiều nhất số khóa này.
+META_VALUE_MAX_CHARS = 60
+META_MAX_KEYS = 12
+_HASH_LIKE = re.compile(r"^[0-9a-f]{32,}$")
+
+
+def short_meta(meta: Any) -> dict[str, Any]:
+    """`meta` gọn, chung cho mọi connector (không biết ngữ nghĩa): giá trị scalar cấp 1 (chuỗi cắt
+    `META_VALUE_MAX_CHARS`, bỏ chuỗi giống hash 32+ hex, bỏ null), object một cấp → khóa `a.b` cho giá trị scalar; bỏ
+    danh sách và object sâu hơn. Giữ thứ tự khóa của connector, tối đa `META_MAX_KEYS` khóa."""
+    if not isinstance(meta, dict):
+        return {}
+    out: dict[str, Any] = {}
+
+    def put(key: str, value: Any) -> None:
+        if len(out) >= META_MAX_KEYS or value is None or isinstance(value, (list, dict)):
+            return
+        if isinstance(value, str):
+            if _HASH_LIKE.match(value):
+                return
+            value = value if len(value) <= META_VALUE_MAX_CHARS else value[: META_VALUE_MAX_CHARS - 1] + "…"
+        out[key] = value
+
+    for key, value in meta.items():
+        if isinstance(value, dict):
+            for child, item in value.items():
+                put(f"{key}.{child}", item)
+        else:
+            put(str(key), value)
+    return out
+
+
+def file_lines(files: Sequence["RunFile"]) -> list[str]:
+    """Danh sách file cho chỉ dẫn bước (Spec 052 B1): tên, file_id, loại, số dòng, cột, lời gọi đã sinh ra file
+    (`tool(args)`) và `meta` rút gọn. File `.meta.json` không liệt kê riêng (luôn nằm cạnh file của nó)."""
+    from harness.runtime.source_handles import call_label
+
+    lines = []
+    for item in files:
+        if item.origin == "meta":
+            continue
+        shape = f", {item.row_count} dòng" if item.row_count is not None else ""
+        columns = f", cột: {', '.join(item.columns)}" if item.columns else ""
+        line = f"- {item.name} (file_id {item.file_id}, {item.mime_type}{shape}{columns})"
+        if item.tool_id and item.args is not None:
+            line += f"; lời gọi: {call_label(item.tool_id, item.args)}"
+        meta = short_meta(item.meta)
+        if meta:
+            line += "; meta: " + ", ".join(f"{key}={value}" for key, value in meta.items())
+        lines.append(line)
+    return lines
 
 
 @dataclass(frozen=True)
@@ -44,6 +97,12 @@ class RunFile:
     row_count: int | None = None
     columns: tuple[str, ...] = ()
     remote_file_id: str | None = None
+    # Spec 052 B1: loại dòng (`tool_call`, `sandbox`, `attachment`, `meta` = `<tên>.meta.json`, `reused`) và lời gọi đã
+    # sinh ra file (tool, args đã chuẩn hóa, `meta` = structuredContent đã cắt) — danh sách file trong prompt mang lời gọi.
+    origin: str = "tool_call"
+    tool_id: str | None = None
+    args: dict[str, Any] | None = field(default=None, compare=False)
+    meta: dict[str, Any] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
