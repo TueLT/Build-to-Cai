@@ -21,6 +21,8 @@ from agents.catalog import effective_tools
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
     OUTCOME_ADAPTER,
+    PAUSE_REQUESTED,
+    PROVIDER_BACKOFF,
     ClaimType,
     DelegationRequest,
     FailureOutcome,
@@ -40,6 +42,11 @@ from harness.runtime.transcript import (
     begin_turn, drop_references, finish_with_response, has_references, input_items, publish_transcript,
 )
 from harness.runtime.budget import report_usage
+from harness.runtime.provider_errors import (
+    PauseRequested, ProviderSignal, ProviderUnavailable, TraceStep, TransientPolicy, TurnInterrupted,
+    capture_rate_headers, classify, current_turn, run_attempts,
+)
+from harness.runtime.rate_limit import RateLimiter, acquire, estimate_input_tokens
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
 from harness.runtime.skills import shared_block, skill_block
@@ -318,6 +325,13 @@ class OpenAIModelPort:
 
     Input chỉ nối thêm (Spec 046, `transcript`): lượt sau = input lượt trước + output của response trước + phần mới, để
     prompt cache của provider dùng lại cả input lượt trước. Transcript mới được publish cho graph ghi vào state.
+
+    Lỗi tạm thời của provider (Spec 051): client tạo với `max_retries=0` (`provider_errors.model_client`); port tự thử
+    lại theo `transient` (Retry-After + jitter, tối đa 3 lần gọi / 60 giây chờ mỗi lượt), cả lời gọi Responses lẫn
+    `sandbox.open`. Mỗi lời gọi đặt chỗ trong bucket TPM dùng chung (`rate_limiter`) trước khi gửi. Hết retry → outcome
+    `failure/provider_backoff` (graph cho run chờ provider, chạy tiếp cùng run); cờ tạm dừng giữa hai lần thử →
+    `failure/pause_requested`. Lỗi xác định giữ như cũ (`model_call_failed`/`sandbox_unavailable`), message có HTTP
+    status và mã lỗi provider.
     """
 
     def __init__(
@@ -332,6 +346,9 @@ class OpenAIModelPort:
         reasoning_summary: Literal["auto", "detailed"] | None = None,
         attachment_content: Callable[[str], bytes] | None = None,
         protocol: ModelProtocol = "decision",
+        transient: TransientPolicy | None = None,
+        rate_limiter: RateLimiter | None = None,
+        trace: TraceStep | None = None,
     ) -> None:
         if protocol not in ("decision", "native"):
             raise ValueError(f"protocol model không hợp lệ: {protocol}")
@@ -350,6 +367,10 @@ class OpenAIModelPort:
         self._no_reasoning: set[str] = set()
         # AB-19: model đã từ chối `reasoning.effort`: không gửi lại.
         self._no_effort: set[str] = set()
+        # Spec 051: retry trong lượt, bucket TPM dùng chung, span cho mỗi lần thử lỗi.
+        self._transient = transient or TransientPolicy()
+        self._limiter = rate_limiter
+        self._trace = trace
 
     def _call(self, request: dict[str, Any], sink: AnswerSink | None,
               reasoning: ReasoningCapture | None = None) -> Any:
@@ -386,6 +407,19 @@ class OpenAIModelPort:
         return self._stream(request, sink, reasoning if summary else None)
 
     def decide(self, context: ModelContext) -> Outcome:
+        """Một lượt model; tín hiệu của vòng thử (Spec 051) thành outcome cho graph, mất lease raise lại nguyên."""
+        try:
+            return self._decide(context)
+        except ProviderUnavailable as exc:
+            logger.warning("run %s agent %s: provider lỗi tạm thời, hết retry trong lượt (%s)", context.run_id,
+                           context.agent_id, exc.error.describe())
+            return FailureOutcome(code=PROVIDER_BACKOFF, message=exc.error.describe())
+        except PauseRequested:
+            return FailureOutcome(code=PAUSE_REQUESTED, message="pause requested between provider attempts")
+        except TurnInterrupted as exc:
+            raise exc.cause from None
+
+    def _decide(self, context: ModelContext) -> Outcome:
         config = self._registry.get(context.agent_id)
         binding = self._registry.model_binding(config.model_ref)
         turn: SandboxTurn | None = None
@@ -393,13 +427,18 @@ class OpenAIModelPort:
         native = self._protocol == "native"
         # Lượt cuối (Spec 036) không có tool: không mở sandbox.
         if self._sandbox is not None and SANDBOX_TOOL_ID in effective_tools(config) and not final_only:
+            sandbox = self._sandbox
             try:
-                turn = self._sandbox.open(run_id=context.run_id, agent_id=context.agent_id,
-                                          scope_ref=context.scope_ref)
+                # Spec 051: lỗi kết nối khi tạo container/tải file là lỗi tạm thời → thử lại như lời gọi model.
+                turn = run_attempts(lambda _: sandbox.open(run_id=context.run_id, agent_id=context.agent_id,
+                                                           scope_ref=context.scope_ref),
+                                    self._transient, current_turn(), trace=self._trace, what="sandbox")
+            except ProviderSignal:
+                raise
             except Exception as exc:  # provider/lưu trữ lỗi: lượt này không chạy (không gọi model thiếu sandbox)
                 logger.warning("run %s agent %s: không chuẩn bị được sandbox (%s)", context.run_id, context.agent_id,
                                type(exc).__name__, exc_info=True)
-                return FailureOutcome(code="sandbox_unavailable", message=type(exc).__name__)
+                return FailureOutcome(code="sandbox_unavailable", message=classify(exc).describe())
         catalog = None
         if native:
             from harness.runtime import native_protocol as nativep
@@ -504,7 +543,9 @@ class OpenAIModelPort:
         started = time.monotonic()
         try:
             try:
-                response = self._call(request, sink, reasoning)
+                response = self._provider_call(model, request, sink, reasoning)
+            except ProviderSignal:
+                raise
             except Exception as exc:
                 if not (has_references(transcript) and _reference_rejected(exc)):
                     raise
@@ -512,7 +553,9 @@ class OpenAIModelPort:
                                context.run_id)
                 transcript = drop_references(transcript)
                 request["input"] = self._input(transcript)
-                response = self._call(request, sink, reasoning)
+                response = self._provider_call(model, request, sink, reasoning)
+        except ProviderSignal:
+            raise
         except Exception as exc:  # lỗi provider không được làm sập run
             try:
                 recovered = turn is not None and turn.recover(exc)
@@ -520,16 +563,18 @@ class OpenAIModelPort:
                 logger.warning("run %s: không tạo lại được container sandbox", context.run_id, exc_info=True)
                 recovered = False
             if not recovered:
-                return FailureOutcome(code="model_call_failed", message=type(exc).__name__)
+                return FailureOutcome(code="model_call_failed", message=classify(exc).describe())
             # Container hết hạn giữa chừng: đã tạo lại và gắn lại file; gọi lại đúng một lần. Protocol native: chỉ thay
             # tool hosted, giữ các function.
             if "tools" in request:
                 request["tools"] = [*(item for item in request["tools"] if item.get("type") != "code_interpreter"),
                                     *turn.tools]
             try:
-                response = self._call(request, sink, reasoning)
+                response = self._provider_call(model, request, sink, reasoning)
+            except ProviderSignal:
+                raise
             except Exception as retry_exc:
-                return FailureOutcome(code="model_call_failed", message=type(retry_exc).__name__)
+                return FailureOutcome(code="model_call_failed", message=classify(retry_exc).describe())
         self._record_usage(context, model, response)
         if reasoning is not None and "summary" in (request.get("reasoning") or {}):
             reasoning.complete(reasoning_summary_text(response))
@@ -545,6 +590,58 @@ class OpenAIModelPort:
             turn_refs = {f"{TURN_REF_PREFIX}{index}": sandbox_source_id(result.call_id)
                          for index, result in enumerate(results, start=1)}
         return response, turn_refs, transcript
+
+    def _provider_call(self, model: str, request: dict[str, Any], sink: AnswerSink | None,
+                       reasoning: ReasoningCapture | None) -> Any:
+        """Lời gọi provider với retry trong lượt (Spec 051 §2) và bucket TPM (§5): mỗi lần thử đặt chỗ `ước lượng token
+        vào + max_output_tokens`, trả phần dư theo usage thật (lời gọi lỗi giữ phần đã đặt) và hiệu chỉnh theo header
+        `x-ratelimit-*`. Lần thử lỗi giữa stream báo sink bỏ phần đã phát trước khi gửi lại (Spec 021)."""
+        turn = current_turn()
+        estimate = estimate_input_tokens(request) + int(request.get("max_output_tokens") or 0)
+        streaming = {"sink": sink}
+
+        def attempt(_: int) -> Any:
+            reservation = acquire(self._limiter, model, estimate, policy=self._transient, turn=turn,
+                                  trace=self._trace)
+            with capture_rate_headers() as seen:
+                try:
+                    response = self._call(request, streaming["sink"], reasoning)
+                except Exception:
+                    self._settle(model, reservation, None, seen)
+                    raise
+            usage = getattr(response, "usage", None)
+            used = (getattr(usage, "input_tokens", 0) or 0) + (getattr(usage, "output_tokens", 0) or 0)
+            self._settle(model, reservation, used if usage is not None else None, seen)
+            return response
+
+        def before_retry(_error) -> None:
+            current = streaming["sink"]
+            if current is None:
+                return
+            try:
+                restart = getattr(current, "restart", None)
+                if callable(restart):
+                    restart()  # bỏ phần đã phát, lần thử sau phát trên stream mới
+                else:
+                    current.finish(final=False)
+                    streaming["sink"] = None  # sink không mở lại được: lần thử sau không stream
+            except Exception:  # chữ tạm không được làm hỏng lượt model
+                logger.warning("không bỏ được phần đã stream trước khi gửi lại", exc_info=True)
+                streaming["sink"] = None
+
+        return run_attempts(attempt, self._transient, turn, before_retry=before_retry, trace=self._trace)
+
+    def _settle(self, model: str, reservation: Any, used: int | None, seen: list) -> None:
+        """Ghi sổ bucket sau lời gọi; lỗi sổ chỉ log (không làm hỏng lượt model)."""
+        if self._limiter is None:
+            return
+        try:
+            for headers in seen:
+                self._limiter.observe(model, headers)
+            if reservation is not None:
+                self._limiter.settle(reservation, used)
+        except Exception:
+            logger.warning("không ghi được sổ bucket TPM của model %s", model, exc_info=True)
 
     def _step_instructions(self, context: ModelContext, turn: SandboxTurn | None = None) -> str:
         """Chỉ dẫn đổi theo lượt (Spec 041 §3): phase của bước và file đang có trong sandbox."""

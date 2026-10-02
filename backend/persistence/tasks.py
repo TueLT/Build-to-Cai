@@ -44,6 +44,8 @@ def transition_task_for_run(conn: Connection, run_row: Any) -> None:
     if not task_id or run_row.parent_run_id is not None:
         return
     target = _RUN_TO_TASK_STATUS.get(run_row.status)
+    if run_row.status == "waiting_human" and getattr(run_row, "wait_reason", None) == "provider_backoff":
+        target = "in_progress"  # Spec 051: chờ provider không phải chờ người, task không vào "Cần xử lý"
     if target is None:
         return
     row = conn.execute(

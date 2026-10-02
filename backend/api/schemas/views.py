@@ -320,7 +320,7 @@ class RunPartialView(ContractModel):
     """Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là
     `budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả."""
 
-    reason: Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid"]
+    reason: Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid", "provider_unavailable"]
     budget: Literal["run_steps", "tree_steps", "run_tokens", "tree_tokens", "tree_time"] | None = None
     finished_by: Literal["model", "platform"] = "model"
 
@@ -347,8 +347,11 @@ class RunView(ContractModel):
     has_plan: bool = False
     # Spec 024: run này có lần chạy code trong sandbox (đọc ở `GET /runs/{run_id}/sandbox-executions`).
     has_sandbox: bool = False
-    # Spec 036: run `succeeded` nhưng dừng sớm (hết ngân sách, lặp lỗi tool, output sai); None = kết quả đầy đủ.
+    # Spec 036: run `succeeded` nhưng dừng sớm (hết ngân sách, lặp lỗi tool, output sai, dịch vụ model không phản hồi —
+    # Spec 051); None = kết quả đầy đủ.
     partial: RunPartialView | None = None
+    # Spec 051: run đang chờ provider (`wait_reason = provider_backoff`) được chạy tiếp từ lúc này; None khi không chờ.
+    resume_after: UtcDatetime | None = None
 
     @model_validator(mode="after")
     def _wait_reason_only_when_waiting_human(self) -> "RunView":

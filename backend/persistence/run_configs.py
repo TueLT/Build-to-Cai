@@ -161,6 +161,32 @@ class PgTreeBudget:
                 self._bump_run(conn, root, run_id, agent_id, model_steps=1)
             return self._tree_usage(conn, root.run_id, self.limits.cached_input_weight)
 
+    def release(self, run_id: str, *, agent_id: str = "") -> None:
+        """Hoàn một lượt vừa `consume` (Spec 051 §3): lời gọi lỗi tạm thời, run chờ provider rồi chạy lại đúng lượt đó —
+        lượt cây không tính hai lần. Không xuống dưới 0."""
+        with self._engine.begin() as conn:
+            root = self._root(conn, run_id)
+            if root is None:
+                return
+            conn.execute(update(run_tree_budgets).where(run_tree_budgets.c.root_run_id == root.run_id).values(
+                model_steps=func.greatest(run_tree_budgets.c.model_steps - 1, 0), updated_at=func.now()))
+            if agent_id:
+                conn.execute(update(run_usage).where(run_usage.c.run_id == run_id).values(
+                    model_steps=func.greatest(run_usage.c.model_steps - 1, 0), updated_at=func.now()))
+
+    def record_provider_wait(self, run_id: str, *, agent_id: str, retries: int, wait_ms: int) -> None:
+        """`run_usage.model_retries` / `provider_wait_ms` (Spec 051 §6): chỉ con số; lỗi chỉ log."""
+        if retries <= 0 and wait_ms <= 0:
+            return
+        try:
+            with self._engine.begin() as conn:
+                root = self._root(conn, run_id)
+                if root is not None:
+                    self._bump_run(conn, root, run_id, agent_id, model_retries=max(0, int(retries)),
+                                   provider_wait_ms=max(0, int(wait_ms)))
+        except Exception:
+            logger.warning("run %s: không ghi được số lần thử lại/thời gian chờ provider", run_id, exc_info=True)
+
     def usage(self, run_id: str) -> TreeUsage:
         with self._engine.connect() as conn:
             root = self._root(conn, run_id)

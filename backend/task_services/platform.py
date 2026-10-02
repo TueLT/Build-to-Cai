@@ -652,6 +652,10 @@ class PlatformServices:
             except Denied:
                 return view  # chỉ "đang xếp hàng": không lộ request của người khác
         state = blocking_state(conn, active)
+        if state.status == "waiting_provider":
+            # Spec 051: chờ provider không phải chờ người; hàng chờ hiện như request phía trước đang chạy.
+            view.update(ahead_request_id=active.request_id, ahead_status="running")
+            return view
         view.update(ahead_request_id=active.request_id, ahead_status=state.status)
         run = state.waiting_run
         if run is None:

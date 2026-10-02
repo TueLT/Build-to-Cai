@@ -41,6 +41,7 @@ import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { AgentPicker } from './AgentPicker';
+import { isProviderWait } from './ProviderStatus';
 import {
   AlertCircle,
   ArrowDown,
@@ -191,7 +192,9 @@ export function runningOwnRequest(requests: RequestView[], runs: Record<string, 
   return requests.find((request) => {
     if (request.status !== 'active' || request.requester_id !== viewerId || request.pause_state) return false;
     const tree = requestTree(request, runs);
-    return tree.length === 0 || tree.some((run) => run.status === 'running' || run.status === 'queued');
+    // Spec 051: run chờ provider vẫn tính là đang chạy (tạm dừng chuyển nó sang `paused`).
+    return tree.length === 0 || tree.some((run) => run.status === 'running' || run.status === 'queued'
+      || isProviderWait(run));
   });
 }
 

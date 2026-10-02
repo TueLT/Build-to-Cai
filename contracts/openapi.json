@@ -8147,7 +8147,8 @@
             "enum": [
               "budget_exhausted",
               "repeated_tool_error",
-              "model_output_invalid"
+              "model_output_invalid",
+              "provider_unavailable"
             ],
             "title": "Reason",
             "type": "string"
@@ -8302,6 +8303,18 @@
               }
             ],
             "title": "Proposal Id"
+          },
+          "resume_after": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume After"
           },
           "run_id": {
             "minLength": 1,
@@ -9987,7 +10000,8 @@
           "approval",
           "access",
           "input",
-          "paused"
+          "paused",
+          "provider_backoff"
         ],
         "title": "WaitReason",
         "type": "string"

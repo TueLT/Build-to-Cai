@@ -176,7 +176,11 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "budget.reason.tree_time": "cả yêu cầu đã dùng gần hết thời gian chạy được phép",
     "budget.reason.repeated_tool_error": "agent lặp lại một lời gọi tool lỗi",
     "budget.reason.model_output_invalid": "output model không hợp lệ sau khi đã cho sửa",
+    "budget.reason.provider_unavailable": "dịch vụ model tạm thời không phản hồi",
     "budget.partial_limitation": "Dừng sớm vì {reason} — đây là kết quả một phần.",
+    # Lỗi tạm thời của provider (Spec 051 §4): hết lịch chờ provider.
+    "provider.partial_limitation": "Dịch vụ model tạm thời không phản hồi — đây là kết quả một phần.",
+    "provider.unavailable": "Dịch vụ model không phản hồi sau nhiều lần thử; chưa có kết quả nào. Hãy gửi lại yêu cầu.",
     "budget.platform_summary": (
         "Dừng sớm vì {reason} — kết quả một phần do platform tổng hợp (agent không kịp tự viết kết quả)."
     ),

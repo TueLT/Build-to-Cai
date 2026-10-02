@@ -69,6 +69,8 @@ class PgRunStore:
         Trong lượt worker (Spec 044), câu lệnh đầu tiên kiểm lượt còn giữ lease: worker đã mất lease không đổi được
         trạng thái run (kể cả message đăng kèm), raise `LeaseLost`."""
         check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
+        if "wait_reason" in changes and changes["wait_reason"] != "provider_backoff":
+            changes = {"resume_after": None, **changes}  # Spec 051: giờ chạy lại chỉ có nghĩa khi đang chờ provider
         statement = (
             update(runs)
             .where(runs.c.run_id == run_id)
@@ -134,6 +136,11 @@ class PgRunStore:
         elif row.status == "waiting_human" and row.wait_reason in {"input", "access"}:
             body = output.get("question")
             key = f"wait:{row.wait_id}:{row.wait_revision}"
+        elif (row.status == "failed" and row.parent_run_id is None
+              and (row.failure or {}).get("code") == "provider_unavailable"):
+            # Spec 051 §4: run gốc chưa thu được gì khi hết lịch chờ provider → message của platform trong hội thoại.
+            body = (row.failure or {}).get("message")
+            key = "failure"
         else:
             return
         if not body:

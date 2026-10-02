@@ -7,6 +7,7 @@ import { useHolderLabel } from './AgentThreads';
 import { AgentRefAvatar } from './AgentAvatar';
 import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, Check, ChevronDown, Eye, ShieldCheck, X } from 'lucide';
+import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 
 /** Toàn bộ run con (mọi cấp) dưới run gốc, kèm độ sâu; chặn vòng lặp child_refs. */
 export function descendantRuns(root: RunView, runs: Record<string, RunView>): { run: RunView; depth: number }[] {
@@ -28,6 +29,7 @@ type Tone = 'working' | 'done' | 'waiting' | 'failed' | 'idle';
 function toneOf(run: RunView): Tone {
   if (run.status === 'succeeded') return 'done';
   if (run.status === 'failed' || run.status === 'cancelled') return 'failed';
+  if (isProviderWait(run)) return 'working'; // Spec 051: chờ provider không phải chờ người
   if (run.status === 'waiting_human') return 'waiting';
   if (run.status === 'running' || run.status === 'waiting_children') return 'working';
   return 'idle';
@@ -106,7 +108,9 @@ export function ActivityBlock({
   const done = children.filter(({ run }) => run.status === 'succeeded').length
     + humanTasks.filter((task) => task.status === 'completed').length;
   const tree = [rootRun, ...descendants.map(({ run }) => run)];
-  const humanWait = tree.find((run) => run.status === 'waiting_human');
+  const humanWait = tree.find(isHumanWait);
+  // Spec 051: run chờ provider (không có run chờ người): dòng trạng thái hiện "API status: down" + giờ thử lại.
+  const providerWait = humanWait ? undefined : tree.find(isProviderWait);
   const approvalRun = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
   const threadChildRuns = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
   const listedChildren = children.filter(({ run }) => !threadChildRuns.has(run.run_id));
@@ -181,6 +185,7 @@ export function ActivityBlock({
         >
           <StatusIcon tone={headerTone} size="md" />
           <span className={`min-w-0 truncate ${teamTitle || headerTone === 'waiting' ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
+          {providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
           {crew.length > 0 && (
             <span className="hidden flex-none items-end gap-px sm:flex" aria-hidden="true">
               {crew.map((ref) => <AgentRefAvatar key={ref} agentRef={ref} size={14} />)}
@@ -232,8 +237,9 @@ export function ActivityBlock({
             <ul className="space-y-0.5">
               {listedChildren.map(({ run }) => {
                 const tone = toneOf(run);
-                const summary = run.status === 'waiting_human' && run.wait_reason
-                  ? t(`labels.waitReason.${run.wait_reason}`) : t(`labels.runStatus.${run.status}`);
+                const summary = isProviderWait(run) ? <ProviderDownStatus run={run} />
+                  : run.status === 'waiting_human' && run.wait_reason
+                    ? t(`labels.waitReason.${run.wait_reason}`) : t(`labels.runStatus.${run.status}`);
                 return (
                   <li key={run.run_id}>
                     <div className="flex items-start gap-2 px-1.5 py-1">

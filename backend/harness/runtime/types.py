@@ -818,6 +818,13 @@ OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
 
 # Mã failure khi output model không đúng contract outcome; harness cho model sửa một lần (graphs.py).
 MODEL_OUTPUT_INVALID = "model_output_invalid"
+# Spec 051: lỗi tạm thời của provider hết retry trong lượt → run chờ provider rồi chạy tiếp cùng run (`provider_backoff`);
+# cờ tạm dừng đặt giữa hai lần thử → node dừng như điểm an toàn (`pause_requested`); hết lịch chờ mà chưa thu được gì →
+# run `failed` với `provider_unavailable` (có gì rồi thì kết quả một phần cùng lý do). Hai mã đầu chỉ là tín hiệu nội bộ
+# giữa model port và graph, không bao giờ thành failure của run.
+PROVIDER_BACKOFF = "provider_backoff"
+PAUSE_REQUESTED = "pause_requested"
+PROVIDER_UNAVAILABLE = "provider_unavailable"
 
 
 def validation_summary(exc: Exception, limit: int = 1000) -> str:
@@ -849,7 +856,7 @@ class FailureInfo(_Model):
 # Spec 036: lý do một run kết thúc sớm với kết quả một phần (không phải failure). `budget_exhausted` kèm `budget`
 # cho biết ngân sách nào hết; `repeated_tool_error` (loop guard) và `model_output_invalid` (output vẫn sai sau khi cho
 # sửa) cũng kết thúc mềm như vậy.
-StopReason = Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid"]
+StopReason = Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid", "provider_unavailable"]
 BudgetKind = Literal["run_steps", "tree_steps", "run_tokens", "tree_tokens", "tree_time"]
 
 

@@ -3503,7 +3503,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid";
+      reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid" | "provider_unavailable";
     };
     /** RunReplyCommand */
     RunReplyCommand: {
@@ -3556,6 +3556,8 @@ export interface components {
       partial?: components["schemas"]["RunPartialView"] | null;
       /** Proposal Id */
       proposal_id?: string | null;
+      /** Resume After */
+      resume_after?: string | null;
       /** Run Id */
       run_id: string;
       status: components["schemas"]["RunStatus"];
@@ -4149,7 +4151,7 @@ export interface components {
      * @description Spec 003 §3: wait_reason của waiting_human.
      * @enum {string}
      */
-    WaitReason: "approval" | "access" | "input" | "paused";
+    WaitReason: "approval" | "access" | "input" | "paused" | "provider_backoff";
   };
   responses: never;
   parameters: never;

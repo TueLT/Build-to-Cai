@@ -47,7 +47,9 @@ metadata = MetaData(
 
 RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled")
 # `paused` (Spec 045, migration 0037): run dừng ở điểm an toàn theo yêu cầu tạm dừng của request, chờ requester tiếp tục.
-WAIT_REASONS = ("approval", "access", "input", "paused")
+# `provider_backoff` (Spec 051, migration 0040): lỗi tạm thời của provider hết retry trong lượt; worker chạy tiếp cùng run
+# sau `runs.resume_after`. Không phải chờ người: không vào "Cần xử lý", không thông báo.
+WAIT_REASONS = ("approval", "access", "input", "paused", "provider_backoff")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
 # `failed`: dead letter sau khi hết lượt xử lý (B5, migration 0017), kèm `failure_code`.
@@ -384,6 +386,8 @@ runs = Table(
     _created(),
     _updated(),
     _version(),
+    # Spec 051 (migration 0040): run `waiting_human/provider_backoff` được worker chạy tiếp từ thời điểm này.
+    Column("resume_after", TIMESTAMP(timezone=True)),
     UniqueConstraint("org_id", "run_id"),
     CheckConstraint(_in("status", RUN_STATUSES), name="status"),
     CheckConstraint(f"wait_reason IS NULL OR {_in('wait_reason', WAIT_REASONS)}", name="wait_reason"),
@@ -443,6 +447,10 @@ run_usage = Table(
     _updated(),
     # Spec 041 (migration 0033): phần token vào đọc từ prompt cache (đã nằm trong `input_tokens`).
     Column("cached_input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    # Spec 051 (migration 0040): số lần thử lại sau lỗi tạm thời của provider và tổng thời gian chờ provider (trong lượt:
+    # retry + chờ chỗ bucket TPM; ngoài lượt: run chờ `provider_backoff`). Chi tiết từng lần thử chỉ ở span LangSmith.
+    Column("model_retries", Integer, nullable=False, server_default=text("0")),
+    Column("provider_wait_ms", BigInteger, nullable=False, server_default=text("0")),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
     Index("ix_run_usage_org_id_root_run_id", "org_id", "root_run_id"),
@@ -1137,4 +1145,33 @@ agent_pins = Table(
     CheckConstraint("position >= 0 AND position < 5", name="position_range"),
     UniqueConstraint("org_id", "principal_id", "position"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# --- Bộ giới hạn TPM dùng chung (Spec 051 §5, migration 0040) ---
+
+# Một token bucket cho mỗi (khóa API, model): `key_id` là ID cấu hình của khóa (tên biến môi trường), không lưu khóa hay
+# hash của khóa. `capacity` = token/phút (NULL = chưa biết trần: không giới hạn), `available` = mức tại `refreshed_at`
+# (đầy lại tuyến tính capacity/phút). Không có org_id: chưa chia phần theo org (Project Lead chốt 03/10/2026).
+model_rate_buckets = Table(
+    "model_rate_buckets", metadata,
+    Column("key_id", Text, primary_key=True),
+    Column("model", Text, primary_key=True),
+    Column("capacity", BigInteger),
+    Column("available", Double, nullable=False, server_default=text("0")),
+    Column("refreshed_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    _updated(),
+    CheckConstraint("capacity IS NULL OR capacity > 0", name="capacity_positive"),
+)
+# Người đang chờ chỗ: nhu cầu (token) + ưu tiên (0 = run gốc, 1 = run con) + thứ tự đến (`seq`). Đặt chỗ chỉ được cấp từ
+# phần còn lại sau khi trừ nhu cầu của người chờ đứng trước; nhu cầu hết hạn khi người chờ biến mất (worker chết).
+model_rate_waiters = Table(
+    "model_rate_waiters", metadata,
+    Column("key_id", Text, primary_key=True),
+    Column("model", Text, primary_key=True),
+    Column("holder", Text, primary_key=True),
+    Column("tokens", BigInteger, nullable=False),
+    Column("priority", Integer, nullable=False),
+    Column("seq", BigInteger, Identity(), nullable=False),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    CheckConstraint("tokens >= 0", name="tokens_non_negative"),
 )

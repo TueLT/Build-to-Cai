@@ -8,9 +8,12 @@ cũng tạo/đóng đúng span đó mà không cần lưu ngữ cảnh trace ở
 Cây span:
 
     <agent gốc> (chain, = trace)
-      ├─ start | resume:approval | resume:reply | resume:paused | resume:children | resume   (mỗi lượt graph.invoke)
-      │    ├─ openai.responses (llm: model, input, output, token usage, tóm tắt suy nghĩ)
+      ├─ start | resume:approval | resume:reply | resume:paused | resume:provider_backoff | resume:children | resume
+      │    ├─ openai.responses (llm: model, input, output, token usage, tóm tắt suy nghĩ; mỗi lần thử một span)
       │    │    └─ code_sandbox (tool: code + output rút gọn)
+      │    ├─ model.attempt / sandbox.attempt (lần thử lỗi tạm thời: status, mã lỗi, Retry-After, chờ — Spec 051)
+      │    ├─ model.rate_wait (chờ chỗ trong bucket TPM dùng chung — Spec 051)
+      │    ├─ provider.wait (run chờ provider ngoài lượt: retry_at — Spec 051)
       │    ├─ tool:<tool_id> (tool: args + kết quả như harness đã cắt)
       │    │    ├─ openai.responses (llm: rerank passage của retrieve_evidence, khi bật)
       │    │    └─ retrieval.rank (chain: hạng vector/từ khóa, RRF, điểm rerank từng passage)
@@ -566,6 +569,15 @@ class TracedGraph:
                 self._tracer.end(segment, outputs=outputs)
                 return
             outputs = {"status": "waiting_human", "wait_reason": wait.get("wait_reason"), "wait_id": wait.get("wait_id")}
+            if wait.get("wait_reason") == "provider_backoff":
+                # Spec 051: chờ provider ngoài lượt (không phải chờ người); lượt kế tiếp là `resume:provider_backoff`.
+                marker = self._tracer.start_child("provider.wait", "chain", parent=segment, inputs={
+                    "wait_id": wait.get("wait_id"), "retry_after_seconds": wait.get("retry_after_seconds"),
+                    "retry_at": wait.get("retry_at"), "retry_after_provider": wait.get("retry_after_provider"),
+                    "error": wait.get("error")})
+                self._tracer.end(marker, outputs={})
+                self._tracer.end(segment, outputs=outputs)
+                return
             marker = self._tracer.start_child("human.wait", "chain", parent=segment, inputs={
                 "wait_reason": wait.get("wait_reason"), "wait_id": wait.get("wait_id"),
                 "wait_revision": wait.get("wait_revision"), "question": wait.get("question")})
@@ -598,6 +610,9 @@ def _segment_input(graph_input: Any) -> tuple[str, dict[str, Any]]:
             # Spec 045: tiếp tục sau tạm dừng, có/không chỉ dẫn.
             return "resume:paused", {"pause_revision": resume.get("pause_resume"), "actor_id": resume.get("actor_id"),
                                      "guidance": resume.get("guidance")}
+        if "provider_resume" in resume:
+            # Spec 051: chạy lại lượt model sau khi chờ provider.
+            return "resume:provider_backoff", {"provider_wait": resume.get("provider_resume")}
         if "actor_id" in resume and "text" in resume:
             return "resume:reply", {"actor_id": resume.get("actor_id"), "text": resume.get("text"),
                                     "judgment": resume.get("judgment")}

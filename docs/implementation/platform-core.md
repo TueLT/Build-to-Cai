@@ -2045,3 +2045,117 @@ section và cite; requester không thuộc `readers` không có thẻ và đọc
   `full_context`); không đạt thì đổi `gsm-quy-dinh-chung` về `full_context`.
 - Không tìm kiếm trong corpus `outline`, không tóm tắt section; một thẻ cho mọi agent bind corpus (câu hỏi mở 1, 2 của spec).
 - Corpus `outline` chưa hỗ trợ `requires_approval`.
+
+## 44. Lỗi tạm thời của provider model: retry, chờ rồi chạy tiếp cùng run, giới hạn TPM dùng chung (Spec 051)
+
+Lỗi tạm thời của provider không còn làm run `failed` với `model_call_failed`: port thử lại trong lượt, hết retry thì run
+**chờ provider** rồi worker chạy tiếp **cùng run** từ checkpoint (không gọi lại tool đã xong, không giao lại); hết lịch chờ
+thì kết thúc mềm nếu đã có gì. Q5 (Spec 044 §3 mục 8) không đổi: lỗi xác định vẫn fail ngay.
+
+### Phân loại và retry trong lượt (`harness/runtime/provider_errors.py`)
+
+- `classify`: chỉ exception của SDK OpenAI. Tạm thời = 429 (trừ `insufficient_quota`/`billing_hard_limit_reached`),
+  500/502/503/504/529, `APIConnectionError`/`APITimeoutError`, lỗi giữa stream có mã tạm thời (`server_error`,
+  `rate_limit_exceeded`, `overloaded`…). Còn lại (400/401/403/404/422, không phân loại được) là xác định.
+  `FailureOutcome.message` = tên lỗi + HTTP status + mã lỗi provider (không có nội dung request/response).
+- Client của model port và sandbox: `model_client` (`max_retries=0`, event hook httpx ghi header `x-ratelimit-*` của mọi
+  response vào lượt). Embedding/rerank giữ client thường.
+- `run_attempts` (port gọi cho `responses.*` và `sandbox.open`): chờ `retry-after-ms`/`retry-after` (không có thì backoff
+  mũ 1, 2, 4… giây, trần 20) + jitter [0, 1) giây; tối đa `CAI_MODEL_TRANSIENT_MAX_ATTEMPTS` lần gọi (3) và
+  `CAI_MODEL_TRANSIENT_MAX_WAIT_SECONDS` tổng chờ của lượt (60, gồm chờ bucket TPM). Retry-After lớn hơn phần chờ còn lại →
+  không chờ, đi thẳng ngoài lượt. Giữa hai lần thử: fence mất (`PassFence.lost`) → `LeaseLost` (lần thử kế tiếp không
+  gửi); cờ tạm dừng → outcome `pause_requested`. Lần thử lỗi giữa stream gọi `PgAnswerSink.restart()` (bỏ phần đã phát,
+  phát lại trên `stream_id` mới). Hết retry → outcome `failure/provider_backoff` (tín hiệu nội bộ, không phải lỗi run).
+- Usage chỉ ghi cho response thành công; lượt retry thành công là **một** lượt model.
+
+### Chờ provider ngoài lượt (graph, orchestrator, worker)
+
+- Node có lượt model (`act`, `synthesize`, `revise`, `repair`, và lượt đánh giá/tổng hợp tranh luận) bọc `model_node`
+  (`graphs.py`): `provider_backoff` → hoàn lượt cây vừa ghi (`TreeBudgetPort.release`, nên lượt chạy lại không tính hai
+  lần) rồi `interrupt` `wait_reason = provider_backoff`, `wait_id = <run>:provider_backoff:<n>`, `retry_after_seconds` =
+  max(Retry-After cuối, phần tử thứ n của `CAI_MODEL_BACKOFF_SCHEDULE_SECONDS`) + jitter [0, 5) giây. `GRAPH_VERSION`
+  giữ nguyên (không thêm node).
+- Mỗi interrupt của node có lượt model mang `node_seq` (vị trí trong lần chạy node). Resume truyền
+  `configurable.node_replay` (số interrupt đã có giá trị), `node_pending` (payload đang chờ) và `node_interrupt`
+  (`Interrupt.id` của task đã dừng = xxh3-128 của checkpoint namespace): chỉ đúng task đó phát lại các interrupt theo thứ
+  tự và áp từng giá trị theo nội dung (`pause_resume` → lần dừng + chỉ dẫn; `provider_resume` → đếm số lần đã chờ), nên
+  tạm dừng và chờ provider không nhận nhầm giá trị của nhau. Checkpoint cũ (payload không có `node_seq`) đi đường Spec 045
+  (`configurable.pause_resume`).
+- `Coordinator._park_for_provider`: run `waiting_human/provider_backoff`, `runs.resume_after` (migration 0040),
+  `output.provider_backoff.pause_revision` (lần dừng dùng khi requester tạm dừng lúc run đang chờ). Không message, không
+  thông báo. Run cha giữ `waiting_children`; cây ổn định → lease nhả, request giữ slot.
+- `Worker.resume_backoff_runs` (vòng worker, sau `resume paused`): run tới `resume_after`, request gốc `active` không cờ tạm
+  dừng → `_in_pass` (lease + fencing token mới), kiểm lại `agent.execute`, `Coordinator.resume_backoff` (CAS
+  `waiting_human/provider_backoff → running`, `Command(resume={"provider_resume": n})` cùng thread). Thời gian chờ ngoài
+  lượt không tính vào thời gian cây; ghi vào `run_usage.provider_wait_ms`.
+- Hết lịch (đã chờ đủ số phần tử lịch, lượt vẫn lỗi): run đã thu được gì (kết quả tool/evidence của chính run, không tính
+  corpus nạp sẵn, hoặc kết quả con) → lượt `finalize` không tool/sandbox (dùng lại lượt cây của lời gọi lỗi, vẫn qua bucket)
+  → `succeeded` + `partial.reason = provider_unavailable` (`finished_by = model`, hoặc `platform` khi lượt cuối cũng lỗi),
+  limitation "Dịch vụ model tạm thời không phản hồi — đây là kết quả một phần."; chưa có gì → `failed` với
+  `failure.code = provider_unavailable` + message platform (run gốc: tin nhắn `msg:<run>:failure` trong hội thoại; run con:
+  kết quả `failed` về run cha).
+- Tạm dừng khi có run chờ provider: `request_pause` cho phép (cây chỉ chờ provider = `waiting_provider`, không phải chờ
+  người) và chuyển ngay run đó sang `paused` (`request_waits.pause_backoff_runs`, CAS theo wait hiện tại); run chuyển sang
+  chờ provider sau khi cờ đã đặt được worker chuyển ở `pause_flagged_backoff_runs`. Tiếp tục → `Coordinator.resume_paused`
+  thấy interrupt đang chờ là lần chờ provider, gửi giá trị mang cả `provider_resume` và chỉ dẫn. Hủy (`cancel-waiting`) khi
+  cây chờ provider hủy cả cây như Spec 030 B1.
+- Chờ provider không phải chờ người: hàng chờ (Spec 029) hiện request phía trước là `running`; task của run gốc giữ
+  `in_progress`; trao đổi giữa agent và sơ đồ agent tính là đang làm.
+
+### Bộ giới hạn TPM dùng chung (`harness/runtime/rate_limit.py`, `persistence/model_rate_limits.py`)
+
+- Bảng `model_rate_buckets` (khóa `(key_id, model)`, `key_id = "OPENAI_API_KEY"` — ID cấu hình, không lưu khóa/hash) và
+  `model_rate_waiters` (nhu cầu người chờ: token, ưu tiên, `seq` đến trước, hết hạn sau 120 giây). Chưa chia phần theo org.
+- Mỗi lần thử: đặt chỗ `ceil(ký tự instructions + input + tools / 2,6) + max_output_tokens` (ảnh tính cố định 1 500 token)
+  bằng một `UPDATE … WHERE mức hiện tại − nhu cầu người chờ đứng trước ≥ chi phí … RETURNING` dưới khóa dòng bucket. Không
+  đủ → ghi nhu cầu, chờ (tính vào thời gian chờ của lượt, kiểm fence/cờ dừng), quá hạn → đi ngoài lượt như 429. Sau
+  response trả phần dư theo usage thật (token cache tính đủ); lời gọi lỗi giữ phần đã đặt.
+- Run gốc (ưu tiên 0) được cấp trước run con (1) đang chờ; giữa các run con: đến trước. Bucket đầy lại tuyến tính
+  capacity/phút; header `x-ratelimit-limit-tokens` đặt trần, `x-ratelimit-remaining-tokens` hạ mức (không bao giờ coi còn
+  nhiều hơn provider báo). Trần ban đầu từ `CAI_MODEL_TPM_LIMITS` (tùy chọn), thiếu thì học từ header; chưa biết trần thì
+  không giới hạn.
+
+### Quan sát, API, web
+
+- LangSmith: span `model.attempt`/`sandbox.attempt` cho mỗi lần thử lỗi (status, mã lỗi, Retry-After, thời gian chờ),
+  `model.rate_wait` cho chờ bucket, `provider.wait` khi run chờ ngoài lượt, lượt kế tiếp là segment
+  `resume:provider_backoff`. DB chỉ thêm con số `run_usage.model_retries`, `run_usage.provider_wait_ms`.
+- API: `WaitReason.provider_backoff`, `RunView.resume_after` (chỉ khi đang chờ provider), `RunPartialView.reason` thêm
+  `provider_unavailable`. Không route mới, không action quyền mới.
+- Web (`components/workspace/ProviderStatus.tsx`): run chờ provider hiện đúng chuỗi "API status: down" (cả `vi` và `en`,
+  không dịch) ở dòng trạng thái của khối hoạt động và dòng tóm tắt timeline; giờ thử lại từ `resume_after` là phần tử
+  `<time>` riêng. Không vào "Cần xử lý", không nút Tiếp tục; vẫn tạm dừng/hủy được; polling tiếp tục khi có run chờ
+  provider. Retry trong lượt không có event riêng (Project Lead chốt). Nhãn kết quả một phần "Dừng sớm do dịch vụ model
+  không phản hồi — kết quả một phần".
+
+### Env (ADR 007, validate ở API và worker)
+
+`CAI_MODEL_TRANSIENT_MAX_ATTEMPTS` (3, 1–10), `CAI_MODEL_TRANSIENT_MAX_WAIT_SECONDS` (60, ≤ `CAI_RUN_TREE_MAX_SECONDS`),
+`CAI_MODEL_BACKOFF_SCHEDULE_SECONDS` (`30,30,30`, 1–10 phần tử, mỗi phần tử 0 < x ≤ 3600), `CAI_MODEL_TPM_LIMITS` (tùy chọn,
+`model=tokens[,…]`). Sai → không khởi động, không echo giá trị.
+
+### Migration
+
+`0040_transient_model_errors.py` (`down_revision = 0038`; 0039 dành cho hạng mục song song — khi gộp nối lại sau migration
+thực sự đứng trước).
+
+### Test
+
+Unit `test_transient_model_errors.py` (phân loại, Retry-After/header, `max_retries=0`, retry + jitter + usage một lần,
+không gọi lần thứ 4, Retry-After 90 giây, lỗi xác định, mất lease/cờ dừng giữa hai lần thử, stream bỏ phần cũ, bucket: trần,
+chờ, ưu tiên run gốc, header, settle; graph: chờ provider rồi chạy tiếp cùng run, hoàn lượt cây, hết lịch → một phần/
+`failed`, tạm dừng khi đang chờ, segment trace; env), `test_answer_stream.py` (`restart`), `test_api_schemas.py`.
+Integration `test_transient_model_errors_flow.py` (PostgreSQL + HTTP + runner: cùng `run_id`, tool không chạy lại, không
+assignment mới, `run_usage.model_steps` không tính đôi, tối đa 3 lần chờ, run gốc chưa có gì → message platform, kiểu S8
+model/platform, tạm dừng/hủy khi chờ, bucket qua nhiều thread và hai engine). Web `RunTimeline.test.tsx`,
+`ConversationView.test.tsx`.
+
+### Giới hạn
+
+- Node có lượt model gọi model nhiều lần (lượt sửa output, lặp hành động bị từ chối) mà lần sau mới chờ provider: khi chạy
+  lại, lượt trước đó trong cùng node được gọi lại (chỉ lượt lỗi được hoàn lượt cây).
+- Lượt `finalize` khi hết ngân sách (Spec 036) mà provider lỗi → platform tự tổng hợp ngay, không chờ provider.
+- Bucket không dùng `x-ratelimit-reset-tokens`; đầy lại tuyến tính theo trần. Chưa có hạn mức RPM.
+- `_resumed_task` dựa vào cách LangGraph tính `Interrupt.id` (xxh3-128 của checkpoint namespace, gói `xxhash` đi kèm
+  LangGraph); đổi phiên bản LangGraph cần kiểm lại.
+- Chưa kiểm với model thật (cần Project Lead đồng ý vì tốn hạn mức).

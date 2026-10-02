@@ -309,6 +309,93 @@ def model_protocol() -> str:
     return raw
 
 
+# --- Lỗi tạm thời của provider model (Spec 051) ---
+
+MODEL_TRANSIENT_MAX_ATTEMPTS_ENV = "CAI_MODEL_TRANSIENT_MAX_ATTEMPTS"
+MODEL_TRANSIENT_MAX_WAIT_ENV = "CAI_MODEL_TRANSIENT_MAX_WAIT_SECONDS"
+MODEL_BACKOFF_SCHEDULE_ENV = "CAI_MODEL_BACKOFF_SCHEDULE_SECONDS"
+MODEL_TPM_LIMITS_ENV = "CAI_MODEL_TPM_LIMITS"
+# Project Lead chốt 03/10/2026: 3 lần gọi mỗi lượt (tính cả lần đầu), tổng chờ trong lượt 60 giây, lịch chờ ngoài lượt
+# 30,30,30 (3 lần chờ, mỗi lần 30 giây).
+DEFAULT_MODEL_TRANSIENT_MAX_ATTEMPTS = 3
+DEFAULT_MODEL_TRANSIENT_MAX_WAIT_SECONDS = 60
+DEFAULT_MODEL_BACKOFF_SCHEDULE_SECONDS = (30, 30, 30)
+# Trần an toàn: nhiều lần thử hơn chỉ đốt thêm hạn mức; lịch dài hơn chỉ kéo dài thời gian request giữ slot hội thoại.
+MODEL_TRANSIENT_MAX_ATTEMPTS_CEILING = 10
+MODEL_BACKOFF_SCHEDULE_MAX_ITEMS = 10
+MODEL_BACKOFF_MAX_SECONDS = 3600
+
+
+@dataclass(frozen=True)
+class ProviderRetrySettings:
+    """Retry trong lượt (`max_attempts`, `max_wait_seconds`), lịch chờ ngoài lượt và trần TPM ban đầu theo model."""
+
+    max_attempts: int = DEFAULT_MODEL_TRANSIENT_MAX_ATTEMPTS
+    max_wait_seconds: float = DEFAULT_MODEL_TRANSIENT_MAX_WAIT_SECONDS
+    backoff_schedule: tuple[float, ...] = tuple(float(value) for value in DEFAULT_MODEL_BACKOFF_SCHEDULE_SECONDS)
+    tpm_limits: dict[str, int] = field(default_factory=dict)
+
+
+def provider_retry_settings() -> ProviderRetrySettings:
+    """Đọc và validate env của Spec 051 (ADR 007): sai thì API và worker từ chối khởi động; không echo giá trị env.
+
+    - `CAI_MODEL_TRANSIENT_MAX_ATTEMPTS` (mặc định 3, 1..10): số lần gọi tối đa mỗi lượt model, tính cả lần đầu.
+    - `CAI_MODEL_TRANSIENT_MAX_WAIT_SECONDS` (mặc định 60): tổng thời gian chờ trong lượt (retry + chờ chỗ bucket TPM);
+      không vượt `CAI_RUN_TREE_MAX_SECONDS` (thời gian chờ trong lượt tính vào thời gian chạy của cây).
+    - `CAI_MODEL_BACKOFF_SCHEDULE_SECONDS` (mặc định `30,30,30`): lịch chờ provider ngoài lượt; số phần tử = số lần chờ
+      tối đa. Mỗi phần tử dương, ≤ 3600; 1..10 phần tử.
+    - `CAI_MODEL_TPM_LIMITS` (tùy chọn): trần token/phút ban đầu theo model, dạng `model=tokens[,model=tokens]`; thiếu
+      thì học từ header `x-ratelimit-limit-tokens` của provider.
+    """
+    attempts = positive_number(MODEL_TRANSIENT_MAX_ATTEMPTS_ENV, integer=True,
+                               default=str(DEFAULT_MODEL_TRANSIENT_MAX_ATTEMPTS))
+    if attempts > MODEL_TRANSIENT_MAX_ATTEMPTS_CEILING:
+        raise ConfigurationError(f"{MODEL_TRANSIENT_MAX_ATTEMPTS_ENV} không được vượt {MODEL_TRANSIENT_MAX_ATTEMPTS_CEILING}")
+    max_wait = positive_number(MODEL_TRANSIENT_MAX_WAIT_ENV, default=str(DEFAULT_MODEL_TRANSIENT_MAX_WAIT_SECONDS))
+    _, _, tree_seconds = token_time_budgets_from_env()
+    if max_wait > tree_seconds:
+        raise ConfigurationError(f"{MODEL_TRANSIENT_MAX_WAIT_ENV} không được vượt CAI_RUN_TREE_MAX_SECONDS")
+    return ProviderRetrySettings(max_attempts=attempts, max_wait_seconds=float(max_wait),
+                                 backoff_schedule=_backoff_schedule(), tpm_limits=_tpm_limits())
+
+
+def _backoff_schedule() -> tuple[float, ...]:
+    name = MODEL_BACKOFF_SCHEDULE_ENV
+    raw = os.environ.get(name)
+    if raw is None:
+        return tuple(float(value) for value in DEFAULT_MODEL_BACKOFF_SCHEDULE_SECONDS)
+    parts = [part.strip() for part in raw.split(",")]
+    if not raw.strip() or any(not part for part in parts):
+        raise ConfigurationError(f"{name} phải là danh sách số giây phân cách bằng dấu phẩy, không rỗng")
+    try:
+        values = tuple(float(part) for part in parts)
+    except ValueError:
+        raise ConfigurationError(f"{name} phải là danh sách số giây phân cách bằng dấu phẩy") from None
+    if len(values) > MODEL_BACKOFF_SCHEDULE_MAX_ITEMS:
+        raise ConfigurationError(f"{name} có tối đa {MODEL_BACKOFF_SCHEDULE_MAX_ITEMS} phần tử")
+    if any(not math.isfinite(value) or not 0 < value <= MODEL_BACKOFF_MAX_SECONDS for value in values):
+        raise ConfigurationError(f"{name}: mỗi giá trị phải dương và không quá {MODEL_BACKOFF_MAX_SECONDS}")
+    return values
+
+
+_TPM_ITEM = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._:/-]*)=([0-9]+)$")
+
+
+def _tpm_limits() -> dict[str, int]:
+    name = MODEL_TPM_LIMITS_ENV
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return {}
+    limits: dict[str, int] = {}
+    for part in raw.split(","):
+        match = _TPM_ITEM.match(part.strip())
+        if match is None or int(match.group(2)) <= 0 or match.group(1) in limits:
+            raise ConfigurationError(f"{name} phải có dạng model=tokens[,model=tokens] (tokens nguyên dương, model không "
+                                     "trùng)")
+        limits[match.group(1)] = int(match.group(2))
+    return limits
+
+
 # --- Dòng hoạt động của run: tóm tắt suy nghĩ (Spec 025) ---
 
 REASONING_SUMMARY_ENV = "CAI_REASONING_SUMMARY"

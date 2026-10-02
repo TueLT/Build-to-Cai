@@ -26,6 +26,7 @@ vì dừng cả cây; trạng thái tranh luận được lưu bền qua `Debate
 import logging
 import uuid
 from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta, timezone
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -36,7 +37,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
 
 from harness.coordination.graphs import (
-    ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PAUSED, thread_config,
+    ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PAUSED, WAIT_PROVIDER, thread_config,
 )
 from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
@@ -80,6 +81,8 @@ class RunRecord(BaseModel):
     last_decision: dict[str, Any] | None = None
     output: dict[str, Any] | None = None
     failure: dict[str, Any] | None = None
+    # Spec 051: run chờ provider (`wait_reason = provider_backoff`) được worker chạy tiếp từ thời điểm này.
+    resume_after: datetime | None = None
 
 
 class AssignmentRecord(BaseModel):
@@ -428,12 +431,56 @@ class Coordinator:
         if run.status != "waiting_human" or run.wait_reason != WAIT_PAUSED or (
                 run.wait_id, run.wait_revision) != (wait_id, wait_revision):
             raise InvalidRunState("run không còn dừng ở lần tạm dừng này")
+        pending = self._pending_interrupt(run)
         claimed = self._runs.update(run_id, expected_status={"waiting_human"}, expected_wait=(wait_id, wait_revision),
                                     status="running", wait_reason=None, wait_id=None, wait_revision=None, output=None)
         if claimed is None:
             raise InvalidRunState("lần tạm dừng này đã được worker khác tiếp tục")
         resume = {"pause_resume": wait_revision, "actor_id": actor_id, "guidance": guidance or None}
+        if pending is not None and pending.value.get("node_seq"):
+            # Spec 051: node có lượt model phát lại interrupt theo vị trí. Run đang chờ provider bị chuyển sang dừng
+            # (request_waits): interrupt đang chờ là lần chờ provider, giá trị resume mang cả hai.
+            if pending.value.get("wait_reason") == WAIT_PROVIDER:
+                resume["provider_resume"] = pending.value.get("wait_revision")
+            return self._advance(run_id, Command(resume=resume), fail_on_error=True,
+                                 node_replay=int(pending.value["node_seq"]), node_pending=pending.value,
+                                 node_interrupt=pending.id)
         return self._advance(run_id, Command(resume=resume), fail_on_error=True, pause_resume=wait_revision)
+
+    def resume_backoff(self, run_id: str, *, wait_id: str, wait_revision: int,
+                       waited_ms: int | None = None) -> RunRecord:
+        """Chạy tiếp run đã chờ provider (Spec 051 §3), cùng run_id và thread; worker gọi dưới lease mới sau
+        `resume_after`, khi request không có cờ tạm dừng và `agent.execute` của requester đã kiểm lại.
+
+        CAS `waiting_human/provider_backoff → running`; node đã dừng chạy lại lượt model, checkpoint giữ mọi kết quả
+        tool/con đã có (không gọi lại tool đã xong, không giao lại). `waited_ms`: thời gian chờ ngoài lượt
+        (`run_usage.provider_wait_ms`; không tính vào thời gian chạy của cây).
+        """
+        run = self._runs.get(run_id)
+        if run.status != "waiting_human" or run.wait_reason != WAIT_PROVIDER or (
+                run.wait_id, run.wait_revision) != (wait_id, wait_revision):
+            raise InvalidRunState("run không còn chờ provider ở lần chờ này")
+        pending = self._pending_interrupt(run)
+        if pending is None:
+            raise InvalidRunState(f"run {run_id} không có interrupt chờ provider trong checkpoint")
+        claimed = self._runs.update(run_id, expected_status={"waiting_human"}, expected_wait=(wait_id, wait_revision),
+                                    status="running", wait_reason=None, wait_id=None, wait_revision=None, output=None,
+                                    resume_after=None)
+        if claimed is None:
+            raise InvalidRunState("lần chờ provider này đã được worker khác tiếp tục")
+        if waited_ms and self._budget is not None and hasattr(self._budget, "record_provider_wait"):
+            try:
+                self._budget.record_provider_wait(run_id, agent_id=run.agent_id, retries=0, wait_ms=int(waited_ms))
+            except Exception:  # sổ usage lỗi không chặn resume
+                logger.warning("run %s: không ghi được thời gian chờ provider", run_id, exc_info=True)
+        return self._advance(run_id, Command(resume={"provider_resume": wait_revision}), fail_on_error=True,
+                             node_replay=int(pending.value.get("node_seq") or 1), node_pending=pending.value,
+                             node_interrupt=pending.id)
+
+    def _pending_interrupt(self, run: RunRecord) -> Any:
+        """Interrupt đang chờ trong checkpoint của run (nguồn sự thật cho `node_seq` và ID của task đã dừng)."""
+        snapshot = self._graph(run.agent_id).get_state(thread_config(run.run_id))
+        return next((item for item in snapshot.interrupts or () if isinstance(item.value, dict)), None)
 
     def retry_from_checkpoint(self, run_id: str, *,
                               history: Callable[[], list[dict[str, str]]] | None = None) -> RunRecord:
@@ -460,6 +507,12 @@ class Coordinator:
                 state = self._child_state(run, next(item for item in self._assignments.list_for_parent(
                     run.parent_run_id) if item.child_run_id == run.run_id))
             return self._advance(run_id, state)
+        # Spec 051: node có lượt model đánh số interrupt; phát lại đúng chừng đó (giá trị chưa lưu → dừng lại ở payload gốc).
+        pending = next((item for item in snapshot.interrupts or ()
+                        if isinstance(item.value, dict) and item.value.get("node_seq")), None)
+        if pending is not None:
+            return self._advance(run_id, None, node_replay=int(pending.value["node_seq"]), node_pending=pending.value,
+                                 node_interrupt=pending.id)
         # Spec 045: lượt tiếp tục sau tạm dừng bị cắt giữa chừng → node dở chạy lại đúng nhánh interrupt (giá trị resume
         # đã lưu thì nhận lại chỉ dẫn; chưa lưu thì run dừng lại ở đúng lần dừng đó).
         paused = next((item.value.get("wait_revision") for item in snapshot.interrupts or ()
@@ -666,8 +719,10 @@ class Coordinator:
         )
 
     def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False,
-                 pause_resume: int | None = None) -> RunRecord:
-        config = thread_config(run_id, self._recursion_limit, pause_resume=pause_resume)
+                 pause_resume: int | None = None, node_replay: int | None = None,
+                 node_pending: dict[str, Any] | None = None, node_interrupt: str | None = None) -> RunRecord:
+        config = thread_config(run_id, self._recursion_limit, pause_resume=pause_resume, node_replay=node_replay,
+                               node_pending=node_pending, node_interrupt=node_interrupt)
         record = self._runs.get(run_id)
         graph = self._graph(record.agent_id)
         try:
@@ -724,6 +779,8 @@ class Coordinator:
                 run = self._runs.update(run_id, status="waiting_children", output=marker)
                 # Giao việc cho người cần duyệt trước (S5/interaction rule): chưa dispatch gì.
                 return self._open_assignment_approval(run_id) or run
+            if wait["wait"] == WAIT_HUMAN and wait.get("wait_reason") == WAIT_PROVIDER:
+                return self._park_for_provider(run_id, wait)
             if wait["wait"] == WAIT_HUMAN:
                 if wait.get("proposal") and self._proposals is None and self._runs.get(run_id).parent_run_id:
                     # Run con chờ duyệt mà không ghi được proposal: không có đường duyệt (fail closed).
@@ -764,6 +821,24 @@ class Coordinator:
         if run.parent_run_id and run.status in TERMINAL:
             self._deliver_to_parent(run, values)
         return run
+
+    def _park_for_provider(self, run_id: str, wait: dict[str, Any]) -> RunRecord:
+        """Run chờ provider (Spec 051 §3): `waiting_human/provider_backoff` + `resume_after`; không message, không thông
+        báo, không vào "Cần xử lý". Run cha giữ `waiting_children`; cây ở điểm ổn định → worker nhả lease, request giữ
+        slot hội thoại. `output.provider_backoff.pause_revision`: lần dừng dùng khi requester tạm dừng lúc run đang chờ."""
+        delay = float(wait.get("retry_after_seconds") or 0)
+        try:
+            resume_after = datetime.fromisoformat(str(wait["retry_at"]))
+        except (KeyError, TypeError, ValueError):
+            resume_after = datetime.now(timezone.utc) + timedelta(seconds=delay)
+        output: dict[str, Any] = {"provider_backoff": {"pause_revision": wait.get("pause_revision"),
+                                                       "node_seq": wait.get("node_seq")}}
+        if self._runs.get(run_id).parent_run_id:
+            output["publish_to_conversation"] = True  # event `run.status_changed` cho web (không có message)
+        logger.warning("run %s chờ provider tới %s (%s)", run_id, resume_after.isoformat(), wait.get("error"))
+        return self._runs.update(run_id, status="waiting_human", wait_reason=WAIT_PROVIDER, wait_id=wait["wait_id"],
+                                 wait_revision=int(wait["wait_revision"]), proposal=None, output=output,
+                                 resume_after=resume_after)
 
     def _segment(self, run: RunRecord):
         if self._budget is None:

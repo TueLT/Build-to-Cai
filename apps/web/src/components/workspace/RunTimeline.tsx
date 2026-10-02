@@ -9,6 +9,7 @@ import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChevronDown, ChevronRight } from 'lucide';
+import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 
 /** Một dòng trong cây: bước của run; việc giao cho agent con mang các bước của run con. */
 export interface TimelineNode {
@@ -69,9 +70,12 @@ function formatSeconds(ms: number, language: string): string {
 /** Việc agent đang làm (một dòng thu gọn): bước đang chạy gần nhất, chờ người, hoặc đang chờ run con. */
 export function currentAction(items: RunActivityItem[], runs: Record<string, RunView>, name: (ref: string) => string,
   t: TFunction): { agentRef: string | null; text: string } {
-  const waiting = Object.values(runs).find((run) => run.status === 'waiting_human'
-    && items.some((item) => item.run_id === run.run_id));
+  const inTree = (run: RunView) => items.some((item) => item.run_id === run.run_id);
+  const waiting = Object.values(runs).find((run) => isHumanWait(run) && inTree(run));
   if (waiting) return { agentRef: waiting.agent_ref, text: t('timeline.actionWaiting') };
+  // Spec 051: run chờ provider — chuỗi cố định "API status: down" (giờ thử lại hiện riêng dưới dòng tóm tắt).
+  const provider = Object.values(runs).find((run) => isProviderWait(run) && inTree(run));
+  if (provider) return { agentRef: provider.agent_ref, text: t('activity.providerDown') };
   const running = [...items].reverse().find((item) => item.status === 'running');
   if (running) {
     const text = running.kind === 'tool_call' ? t('timeline.actionTool', { tool: running.tool_id ?? '' })
@@ -280,6 +284,8 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
     ? t('timeline.tokens', { used: formatTokens(lastStep.tree_tokens_used), total: formatTokens(lastStep.tree_token_budget) })
     : null;
   const action = currentAction(items, runs, name, t);
+  const providerRun = terminal ? undefined
+    : Object.values(runs).find((run) => isProviderWait(run) && items.some((item) => item.run_id === run.run_id));
   const stepCount = items.filter((item) => item.kind === 'model_step').length;
   // Hội thoại không hiện giờ/thời lượng trên giao diện: dòng tóm tắt chỉ có việc và số bước; thời lượng và token ở tooltip.
   const summary = terminal
@@ -310,6 +316,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
       {rootRun.status === 'succeeded' && rootRun.partial && (
         <div className="mt-0.5"><PartialBadge partial={rootRun.partial} testId="timeline-partial" /></div>
       )}
+      {providerRun && <div className="mt-0.5"><ProviderDownStatus run={providerRun} label={false} /></div>}
       {expanded && (
         <ul aria-label={t('timeline.tree')} className="ml-[5px] mt-1 border-l border-[var(--border)] pl-3">
           {tree.map((node) => (

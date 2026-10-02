@@ -117,6 +117,9 @@ def run_view(row: dict[str, Any]) -> RunView:
         has_plan=bool(row.get("has_plan")),
         has_sandbox=bool(row.get("has_sandbox")),
         partial=output.get("partial") if row["status"] == "succeeded" else None,
+        # Spec 051: giờ chạy lại chỉ có nghĩa khi run đang chờ provider.
+        resume_after=row.get("resume_after")
+        if row["status"] == "waiting_human" and row.get("wait_reason") == "provider_backoff" else None,
     )
 
 

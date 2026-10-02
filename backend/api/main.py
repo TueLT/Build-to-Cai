@@ -17,7 +17,9 @@ from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.telegram import router as telegram_router
-from runtime_config import answer_streaming_enabled, apply_tracing_policy, deployment_environment
+from runtime_config import (
+    answer_streaming_enabled, apply_tracing_policy, deployment_environment, provider_retry_settings,
+)
 
 
 class HealthResponse(BaseModel):
@@ -51,4 +53,6 @@ def create_app() -> FastAPI:
     apply_tracing_policy()
     # Spec 021: giá trị CAI_ANSWER_STREAMING sai thì từ chối khởi động (ADR 007).
     answer_streaming_enabled()
+    # Spec 051: env retry/lịch chờ/trần TPM của provider model sai thì API cũng không chạy (ADR 007).
+    provider_retry_settings()
     return build_app()

@@ -16,9 +16,11 @@ thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải 
 """
 
 import logging
+import random
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict
@@ -26,6 +28,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from xxhash import xxh3_128_hexdigest
 
 from agents.snapshot import GRAPH_VERSION
 from harness.runtime.activity import (
@@ -59,6 +62,8 @@ from harness.runtime.ports import (
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
 )
+from harness.runtime.provider_errors import provider_turn
+from harness.runtime.rate_limit import CHILD_PRIORITY, ROOT_PRIORITY
 from harness.runtime.planning import (
     MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_context,
     plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
@@ -66,6 +71,9 @@ from harness.runtime.planning import (
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
     OUTCOME_ADAPTER,
+    PAUSE_REQUESTED,
+    PROVIDER_BACKOFF,
+    PROVIDER_UNAVAILABLE,
     SANDBOX_TOOL_ID,
     ChildResult,
     DebateAssessment,
@@ -111,6 +119,21 @@ WAIT_HUMAN = "waiting_human"
 # Spec 045: run dừng ở điểm an toàn theo yêu cầu tạm dừng của request; lượt resume mang `configurable.pause_resume`.
 WAIT_PAUSED = "paused"
 PAUSE_RESUME_KEY = "pause_resume"
+# Spec 051: run chờ provider (lỗi tạm thời hết retry trong lượt) rồi chạy tiếp cùng run; `waiting_human` với lý do này.
+WAIT_PROVIDER = "provider_backoff"
+# Node có lượt model đánh số các interrupt của một lần chạy node (`node_seq` trong payload). Lượt resume mang số interrupt
+# đã có giá trị (`configurable.node_replay`) để node phát lại đúng chừng đó interrupt theo thứ tự và áp từng giá trị theo
+# nội dung (tạm dừng: `pause_resume`; chờ provider: `provider_resume`), nên hai loại chờ không nhận nhầm giá trị của nhau.
+NODE_REPLAY_KEY = "node_replay"
+# Payload của interrupt đang chờ (crash giữa lượt resume, giá trị chưa kịp lưu): node dừng lại đúng lần chờ đó.
+NODE_PENDING_KEY = "node_pending"
+# ID của interrupt đang chờ (`Interrupt.id` = hash của checkpoint namespace của task): chỉ đúng task đã dừng phát lại;
+# node có lượt model chạy sau nó trong cùng lượt invoke không phát lại gì.
+NODE_INTERRUPT_KEY = "node_interrupt"
+# Key tạm trong state truyền vào node (không ghi vào checkpoint): số lần đã chờ provider trong lần chạy node này, và
+# Retry-After cuối của lượt model lỗi (graph tính `resume_after`).
+PROVIDER_WAITS_KEY = "_provider_waits"
+RETRY_AFTER_KEY = "_provider_retry_after"
 ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08). Vẫn sai sau lượt sửa
@@ -125,16 +148,27 @@ TREE_BUDGET_EXCEEDED = "tree_budget_exceeded"
 EFFECT_OUTCOME_UNCONFIRMED = "effect_outcome_unconfirmed"
 
 
-def thread_config(run_id: str, recursion_limit: int | None = None, *, pause_resume: int | None = None) -> dict[str, Any]:
+def thread_config(run_id: str, recursion_limit: int | None = None, *, pause_resume: int | None = None,
+                  node_replay: int | None = None, node_pending: dict[str, Any] | None = None,
+                  node_interrupt: str | None = None) -> dict[str, Any]:
     """Mỗi run là một LangGraph thread riêng: thread_id = run_id (P03.1).
 
     `recursion_limit` (số superstep mỗi lượt invoke) đặt theo loop budget, xem `recursion_limit_for`.
     `pause_resume` (Spec 045): lượt này tiếp tục lần dừng thứ n của run; node đã dừng chạy lại đúng nhánh interrupt để
     nhận giá trị resume dù cờ tạm dừng của request đã được xóa.
+    `node_replay` / `node_pending` / `node_interrupt` (Spec 051): task có interrupt `node_interrupt` (node có lượt model)
+    phát lại `node_replay` interrupt đã có giá trị (xem `NODE_REPLAY_KEY`); payload của interrupt đang chờ để dừng lại
+    đúng chỗ nếu giá trị chưa được lưu.
     """
     config: dict[str, Any] = {"configurable": {"thread_id": run_id}}
     if pause_resume is not None:
         config["configurable"][PAUSE_RESUME_KEY] = pause_resume
+    if node_replay is not None:
+        config["configurable"][NODE_REPLAY_KEY] = node_replay
+    if node_pending is not None:
+        config["configurable"][NODE_PENDING_KEY] = node_pending
+    if node_interrupt is not None:
+        config["configurable"][NODE_INTERRUPT_KEY] = node_interrupt
     if recursion_limit is not None:
         config["recursion_limit"] = recursion_limit
     return config
@@ -284,13 +318,68 @@ def _with_feedback(context: ModelContext, notice: str) -> ModelContext:
 
 
 @dataclass(frozen=True)
+class ProviderBackoff:
+    """Chờ provider ngoài lượt (Spec 051 §3, Project Lead chốt 03/10/2026: `CAI_MODEL_BACKOFF_SCHEDULE_SECONDS=30,30,30`).
+
+    Số phần tử của lịch = số lần chờ tối đa cho một lượt model lỗi; lần chờ thứ n chờ max(Retry-After cuối, phần tử thứ
+    n) + jitter ngẫu nhiên trong [0, `jitter_seconds`). Hết lịch → kết thúc mềm hoặc `provider_unavailable` (§4).
+    """
+
+    schedule: tuple[float, ...] = (30.0, 30.0, 30.0)
+    jitter_seconds: float = 5.0
+    random: Any = field(default=random.random, compare=False)
+
+    def delay(self, index: int, retry_after: float | None) -> float:
+        base = self.schedule[min(index, len(self.schedule) - 1)] if self.schedule else 0.0
+        return max(base, retry_after or 0.0) + self.jitter_seconds * self.random()
+
+
+@dataclass(frozen=True)
 class Budgets:
-    """Ngân sách áp cho các lượt model của một agent (Spec 036): trần của run + port ngân sách cây (None = không có)."""
+    """Ngân sách áp cho các lượt model của một agent (Spec 036): trần của run + port ngân sách cây (None = không có).
+
+    Spec 051: `provider` = lịch chờ provider ngoài lượt; `pause` = cờ tạm dừng (kiểm giữa hai lần thử của lượt model)."""
 
     run: RunLimits = RunLimits()
     tree: TreeBudgetPort | None = None
     # Spec 041: trọng số token vào đã cache khi tính ngân sách (1 = như token thường, Spec 036).
     cached_input_weight: float = 1.0
+    provider: ProviderBackoff = ProviderBackoff()
+    pause: PausePort | None = None
+
+
+def _lease_check() -> None:
+    """Giữa hai lần thử của lượt model (Spec 051 §2): lượt worker đã mất lease → `LeaseLost` (Spec 044 §3 mục 6)."""
+    from persistence.lease_fence import LeaseLost, current
+
+    fence = current()
+    if fence is not None and fence.lost:
+        raise LeaseLost(fence.request_id, fence.token)
+
+
+def _resumed_task(configurable: dict[str, Any]) -> bool:
+    """Task đang chạy là task có interrupt được resume (`Interrupt.id` của LangGraph = xxh3-128 của checkpoint namespace
+    của task)."""
+    expected = configurable.get(NODE_INTERRUPT_KEY)
+    namespace = configurable.get("checkpoint_ns")
+    if not expected or not isinstance(namespace, str):
+        return False
+    return xxh3_128_hexdigest(namespace.encode()) == expected
+
+
+def _collected(state: dict[str, Any]) -> bool:
+    """Run đã thu được gì (Spec 051 §4): kết quả tool/evidence của chính run (không tính corpus nạp sẵn) hoặc kết quả
+    con."""
+    if state.get("tool_results") or state.get("metrics_results") or state.get("child_results"):
+        return True
+    return any(item.get("strategy") != "full_context" for item in state.get("knowledge_results", []))
+
+
+def _provider_signal(outcome: dict[str, Any] | None) -> str | None:
+    if not outcome or outcome.get("outcome_kind") != "failure":
+        return None
+    code = outcome.get("code")
+    return code if code in (PROVIDER_BACKOFF, PAUSE_REQUESTED) else None
 
 
 _TREE_KINDS = frozenset({"tree_steps", "tree_tokens", "tree_time"})
@@ -310,6 +399,10 @@ class _Meter:
         # Spec 046: input đã gửi ở lượt trước (append-only); lượt gọi lại model trong cùng node nối tiếp transcript mới.
         self.transcript = state.get("model_transcript")
         self.transcript_changed = False
+        # Spec 051: usage cây sau lượt vừa được phép (lượt cuối khi hết lịch chờ provider dùng lại lượt đó) và Retry-After
+        # cuối của lượt model gần nhất.
+        self.last_after: TreeUsage | None = None
+        self.retry_after: float | None = None
 
     def usage(self) -> RunUsage:
         return RunUsage(steps=self.steps, tokens=self.tokens, last_step_tokens=self.last_tokens,
@@ -330,7 +423,19 @@ class _Meter:
             if tree_decision.stop:
                 return "stop", tree_decision.stop, None
             decision = decision if decision.final else tree_decision
+        self.last_after = after
         return ("final" if decision.final else "call"), decision.final, after
+
+    def refund(self) -> None:
+        """Hoàn lượt cây vừa ghi (Spec 051 §3): lời gọi lỗi tạm thời và node sẽ chạy lại lượt đó sau khi chờ."""
+        tree = self.budgets.tree
+        release = getattr(tree, "release", None) if tree is not None else None
+        if release is None:
+            return
+        try:
+            release(self.state["run_id"], agent_id=self.state["agent_id"])
+        except Exception:  # sổ lỗi: đếm dư một lượt, không đếm thiếu
+            logger.warning("run %s: không hoàn được lượt cây", self.state["run_id"], exc_info=True)
 
     def line(self, after: TreeUsage | None, final_reason: str | None = None) -> str | None:
         tree = self.budgets.tree
@@ -340,10 +445,19 @@ class _Meter:
     def call(self, model: ModelPort, context: ModelContext, streams, activity) -> dict[str, Any]:
         started = time.monotonic()
         context = context.model_copy(update={"transcript": self.transcript})
-        with usage_capture() as usage, transcript_capture() as published:
+        run_id = self.state["run_id"]
+        pause = self.budgets.pause
+        paused = (lambda: pause.pause_requested(run_id)) if pause is not None else None
+        # Spec 051: lượt model của port (retry trong lượt, bucket TPM): kiểm lease + cờ tạm dừng giữa hai lần thử; run
+        # gốc được ưu tiên trong bucket.
+        with usage_capture() as usage, transcript_capture() as published, provider_turn(
+                check=_lease_check, paused=paused, priority=ROOT_PRIORITY if self.root else CHILD_PRIORITY,
+                holder=run_id) as turn:
             try:
                 return _call_model(model, context, streams, activity, self.steps + 1)
             finally:
+                self.retry_after = turn.retry_after
+                self._record_provider(turn)
                 if published:
                     self.transcript = published[-1]
                     self.transcript_changed = True
@@ -362,6 +476,17 @@ class _Meter:
                     except Exception:  # sổ usage lỗi: không làm hỏng lượt model; ngân sách run vẫn đếm trong state
                         logger.warning("run %s: không ghi được token vào ngân sách cây", self.state["run_id"],
                                        exc_info=True)
+
+    def _record_provider(self, turn: Any) -> None:
+        """`run_usage.model_retries` / `provider_wait_ms` (Spec 051 §6): chỉ con số, chi tiết ở span LangSmith."""
+        tree = self.budgets.tree
+        record = getattr(tree, "record_provider_wait", None) if tree is not None else None
+        if record is None or not (turn.retries or turn.wait_ms):
+            return
+        try:
+            record(self.state["run_id"], agent_id=self.state["agent_id"], retries=turn.retries, wait_ms=turn.wait_ms)
+        except Exception:  # sổ usage lỗi: không làm hỏng lượt model
+            logger.warning("run %s: không ghi được số lần thử lại provider", self.state["run_id"], exc_info=True)
 
     def fields(self) -> dict[str, Any]:
         fields = {"model_steps": self.steps, "model_tokens": self.tokens, "last_step_tokens": self.last_tokens,
@@ -439,8 +564,14 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
     `finalize=False` (lượt đánh giá/tổng hợp của moderator tranh luận, Spec 019): không có lượt cuối riêng; hết ngân
     sách thì trả failure cũ (`tree_budget_exceeded`/`loop_budget_exceeded`) để tranh luận tự kết thúc với phần đã có.
     Mỗi lần gọi model là một bước (`step_no` = số lượt model đã dùng của run sau lượt đó) trong dòng hoạt động.
+
+    Spec 051: lượt model lỗi tạm thời hết retry (`provider_backoff`) hoặc có cờ tạm dừng giữa hai lần thử
+    (`pause_requested`) → hoàn lượt cây và trả ngay tín hiệu để node dừng chờ (node chạy lại lượt đó sau). Đã chờ hết lịch
+    (`_provider_waits` ≥ số phần tử lịch): run đã thu được gì → lượt cuối không tool (kết quả một phần
+    `provider_unavailable`); chưa có gì → failure `provider_unavailable`, không gọi lượt cuối.
     """
     meter = _Meter(state, budgets)
+    exhausted = state.get(PROVIDER_WAITS_KEY, 0) >= len(budgets.provider.schedule)
 
     def finish_by_platform(partial: PartialResult) -> dict[str, Any]:
         partial = partial.model_copy(update={"finished_by": "platform"})
@@ -496,10 +627,31 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
                        context.agent_id, outcome.get("outcome_kind"), problem)
         return FailureOutcome(code=ACTION_NOT_AVAILABLE, message=problem).model_dump(mode="json")
 
+    def provider_stop(outcome: dict[str, Any]) -> dict[str, Any] | None:
+        """None = outcome thường; ngược lại update kết thúc node (Spec 051)."""
+        signal = _provider_signal(outcome)
+        if signal is None:
+            return None
+        if signal == PAUSE_REQUESTED or not exhausted:
+            meter.refund()
+            update = {"last_outcome": outcome, **meter.fields()}
+            if signal == PROVIDER_BACKOFF:
+                update[RETRY_AFTER_KEY] = meter.retry_after
+            return update
+        logger.warning("run %s: provider vẫn lỗi sau %s lần chờ; %s", context.run_id, len(budgets.provider.schedule),
+                       "lượt cuối với phần đã có" if finalize and _collected(state) else "chưa có gì, run dừng")
+        if finalize and _collected(state):
+            # Dùng lại lượt cây của lời gọi vừa lỗi; lượt cuối không tool, không sandbox, vẫn qua bucket TPM.
+            return final_step(meter.last_after, PartialResult(reason=PROVIDER_UNAVAILABLE))
+        failure = FailureOutcome(code=PROVIDER_UNAVAILABLE, message=platform_message("provider.unavailable"))
+        return {"last_outcome": failure.model_dump(mode="json"), **meter.fields()}
+
     line, done = gate()
     if done is not None:
         return done
     outcome = call(context, line)
+    if (stopped := provider_stop(outcome)) is not None:
+        return stopped
     if _is_invalid_output(outcome):
         # Output sai contract outcome / hành động không dùng được: gửi lỗi cho model sửa đúng một lần, tính vào ngân sách.
         if not finalize:
@@ -509,6 +661,8 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
             return done
         logger.warning("run %s: gửi lỗi validate cho model sửa output một lần", context.run_id)
         outcome = call(_with_feedback(context, _retry_notice(outcome)), line)
+        if (stopped := provider_stop(outcome)) is not None:
+            return stopped
         if _is_invalid_output(outcome):
             # Vẫn sai: lượt cuối không tool để agent trả phần đã có thay vì run failed (Spec 036).
             logger.warning("run %s: output vẫn không hợp lệ sau khi sửa; chuyển lượt cuối", context.run_id)
@@ -521,6 +675,8 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
             return done
         notice = platform_message("step.rejected_retry")
         outcome = call(_with_feedback(context, notice), line)
+        if (stopped := provider_stop(outcome)) is not None:
+            return stopped
         if is_rejected(outcome, rejected):
             outcome = FailureOutcome(code="step_rejected", message=notice).model_dump(mode="json")
     return {"last_outcome": outcome, **meter.fields()}
@@ -672,6 +828,8 @@ class AgentState(TypedDict, total=False):
     plan_notices: int
     # Spec 045: số lần run đã dừng theo yêu cầu tạm dừng (wait `<run>:paused:<n>`); thiếu = 0 (checkpoint cũ).
     pause_revision: int
+    # Spec 051: số lần run đã chờ provider (wait `<run>:provider_backoff:<n>`); thiếu = 0.
+    provider_waits: int
 
 
 def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
@@ -817,6 +975,7 @@ def build_agent_graph(
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
     pause: PausePort | None = None,
+    provider_backoff: ProviderBackoff | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -855,10 +1014,14 @@ def build_agent_graph(
       `revise`, `repair`) và đầu `run_tool` (trước lời gọi tool): có cờ → interrupt `wait_reason = paused`; tiếp tục kèm chỉ
       dẫn → chỉ dẫn vào `history` của run, dừng ở `run_tool` thì bỏ lời gọi tool đã chọn để lượt model quyết định lại.
       None = không tạm dừng được.
+    - `provider_backoff` (Spec 051): lượt model lỗi tạm thời hết retry trong lượt → node có lượt model interrupt
+      `wait_reason = provider_backoff` (`resume_after` theo lịch), worker chạy lại lượt đó cùng run; checkpoint giữ mọi
+      kết quả tool/con đã có. None = lịch mặc định `30,30,30`.
     """
 
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
-                      cached_input_weight=cached_input_weight)
+                      cached_input_weight=cached_input_weight, provider=provider_backoff or ProviderBackoff(),
+                      pause=pause)
 
     def step(state: AgentState, context: ModelContext, *, finalize: bool = True) -> dict[str, Any]:
         streams = None
@@ -920,30 +1083,15 @@ def build_agent_graph(
 
     # --- Tạm dừng (Spec 045) ---
 
-    def pause_point(state: AgentState) -> dict[str, Any] | None:
-        """Điểm an toàn: None = chạy tiếp; ngược lại run đã dừng rồi được tiếp tục, trả update (lần dừng, chỉ dẫn).
+    def pause_wait(state: dict[str, Any], revision: int, node_seq: int | None = None) -> dict[str, Any]:
+        wait = {"wait": WAIT_HUMAN, "wait_reason": WAIT_PAUSED, "wait_id": f"{state['run_id']}:paused:{revision}",
+                "wait_revision": revision}
+        if node_seq is not None:
+            wait["node_seq"] = node_seq
+        return wait
 
-        Không side effect trước `interrupt`. Lượt resume (`configurable.pause_resume` = lần dừng này) luôn đi nhánh
-        interrupt để nhận giá trị resume, kể cả khi cờ của request đã xóa; node sau đó có `pause_revision` mới nên không
-        dừng lại vì giá trị này. Cờ đọc lỗi → chạy tiếp (không phải cổng quyền).
-        """
-        if pause is None:
-            return None
-        revision = state.get("pause_revision", 0) + 1
-        try:
-            resuming = (get_config().get("configurable") or {}).get(PAUSE_RESUME_KEY) == revision
-        except RuntimeError:
-            resuming = False
-        if not resuming:
-            try:
-                requested = pause.pause_requested(state["run_id"])
-            except Exception:
-                logger.warning("run %s: không đọc được cờ tạm dừng; chạy tiếp", state["run_id"], exc_info=True)
-                requested = False
-            if not requested:
-                return None
-        resumed = interrupt({"wait": WAIT_HUMAN, "wait_reason": WAIT_PAUSED,
-                             "wait_id": f"{state['run_id']}:paused:{revision}", "wait_revision": revision})
+    def apply_pause(state: dict[str, Any], resumed: Any, revision: int) -> dict[str, Any]:
+        """Giá trị resume của một lần dừng → update (lần dừng, chỉ dẫn vào history)."""
         update: dict[str, Any] = {"pause_revision": revision}
         resumed = resumed if isinstance(resumed, dict) else {}
         guidance = str(resumed.get("guidance") or "").strip()
@@ -953,15 +1101,120 @@ def build_agent_graph(
                 "text": platform_message("pause.guidance", text=guidance)}]
         return update
 
-    def pausable(node: Callable[[AgentState], dict[str, Any]]) -> Callable[[AgentState], dict[str, Any]]:
-        """Node có lượt model: dừng ở đầu node; tiếp tục thì chạy node trên state đã có chỉ dẫn."""
+    def pause_flag(run_id: str) -> bool:
+        if pause is None:
+            return False
+        try:
+            return bool(pause.pause_requested(run_id))
+        except Exception:
+            logger.warning("run %s: không đọc được cờ tạm dừng; chạy tiếp", run_id, exc_info=True)
+            return False
+
+    def pause_point(state: AgentState, node_seq: int | None = None) -> dict[str, Any] | None:
+        """Điểm an toàn: None = chạy tiếp; ngược lại run đã dừng rồi được tiếp tục, trả update (lần dừng, chỉ dẫn).
+
+        Không side effect trước `interrupt`. Lượt resume (`configurable.pause_resume` = lần dừng này) luôn đi nhánh
+        interrupt để nhận giá trị resume, kể cả khi cờ của request đã xóa; node sau đó có `pause_revision` mới nên không
+        dừng lại vì giá trị này. Cờ đọc lỗi → chạy tiếp (không phải cổng quyền). `node_seq` (Spec 051): vị trí của
+        interrupt trong node có lượt model.
+        """
+        if pause is None:
+            return None
+        revision = state.get("pause_revision", 0) + 1
+        try:
+            configurable = get_config().get("configurable") or {}
+        except RuntimeError:
+            configurable = {}
+        resuming = configurable.get(PAUSE_RESUME_KEY) == revision
+        if not resuming and not pause_flag(state["run_id"]):
+            return None
+        resumed = interrupt(pause_wait(state, revision, node_seq))
+        return apply_pause(state, resumed, revision)
+
+    def model_node(node: Callable[[AgentState], dict[str, Any]], *,
+                   pausable: bool = True) -> Callable[[AgentState], dict[str, Any]]:
+        """Node có lượt model (Spec 045 + Spec 051).
+
+        - Điểm an toàn đầu node (`pausable`): cờ tạm dừng → interrupt `paused`.
+        - Lượt model trả `pause_requested` (cờ đặt giữa hai lần thử của port) → interrupt `paused`; trả `provider_backoff`
+          → interrupt `provider_backoff` với `retry_after_seconds` theo lịch. Update của node bị bỏ (chưa ghi checkpoint);
+          lượt cây đã được hoàn nên lượt chạy lại không tính hai lần.
+        - Resume: node chạy lại từ đầu, phát lại `node_replay` interrupt đã có giá trị theo đúng thứ tự (LangGraph khớp giá
+          trị resume theo vị trí interrupt trong node) và áp từng giá trị theo nội dung: tạm dừng → lần dừng + chỉ dẫn;
+          chờ provider → đếm số lần đã chờ (hết lịch → §4). Checkpoint giữ mọi kết quả tool/con đã có nên không gọi lại
+          tool đã xong.
+        """
         def wrapped(state: AgentState) -> dict[str, Any]:
-            paused = pause_point(state)
-            if paused is None:
-                return node(state)
-            return {**paused, **node({**state, **paused})}  # type: ignore[typeddict-item]
+            try:
+                configurable = get_config().get("configurable") or {}
+            except RuntimeError:
+                configurable = {}
+            replay = configurable.get(NODE_REPLAY_KEY) if _resumed_task(configurable) else None
+            view: dict[str, Any] = dict(state)
+            extra: dict[str, Any] = {}
+            waits = 0
+            if replay is None:
+                # Lần chạy đầu của node (hoặc tiếp tục lần dừng của checkpoint cũ, Spec 045).
+                seq = 0
+                paused = pause_point(state, node_seq=1) if pausable else None
+                if paused is not None:
+                    extra.update(paused)
+                    view.update(paused)
+                    seq = 1
+            else:
+                seq = int(replay)
+                pending = configurable.get(NODE_PENDING_KEY)
+                for index in range(1, seq + 1):
+                    value = interrupt(pending if index == seq and isinstance(pending, dict) else
+                                      replay_wait(view, index, waits))
+                    value = value if isinstance(value, dict) else {}
+                    if "provider_resume" in value:
+                        waits += 1
+                    if "pause_resume" in value:
+                        applied = apply_pause(view, value, int(value["pause_resume"]))
+                        extra.update(applied)
+                        view.update(applied)
+                if pausable and pause_flag(state["run_id"]):
+                    interrupt(pause_wait(view, view.get("pause_revision", 0) + 1, seq + 1))
+                    raise RuntimeError("interrupt tạm dừng không được có giá trị ở lần chạy này")
+            view[PROVIDER_WAITS_KEY] = waits
+            update = dict(node(view))  # type: ignore[arg-type]
+            retry_after = update.pop(RETRY_AFTER_KEY, None)
+            signal = _provider_signal(update.get("last_outcome"))
+            if signal == PAUSE_REQUESTED:
+                interrupt(pause_wait(view, view.get("pause_revision", 0) + 1, seq + 1))
+                raise RuntimeError("interrupt tạm dừng không được có giá trị ở lần chạy này")
+            if signal == PROVIDER_BACKOFF:
+                interrupt(provider_wait(view, waits, seq + 1, retry_after, update["last_outcome"]))
+                raise RuntimeError("interrupt chờ provider không được có giá trị ở lần chạy này")
+            result = {**extra, **update}
+            if waits:
+                result["provider_waits"] = state.get("provider_waits", 0) + waits
+            return result
         wrapped.__name__ = node.__name__
         return wrapped
+
+    def provider_wait(state: dict[str, Any], waits: int, node_seq: int, retry_after: float | None,
+                      outcome: dict[str, Any]) -> dict[str, Any]:
+        """Payload của lần chờ provider thứ `waits + 1` trong lần chạy node (Spec 051 §3)."""
+        number = state.get("provider_waits", 0) + waits + 1
+        delay = budgets.provider.delay(waits, retry_after)
+        retry_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+        return {"wait": WAIT_HUMAN, "wait_reason": WAIT_PROVIDER,
+                "wait_id": f"{state['run_id']}:provider_backoff:{number}", "wait_revision": number,
+                "node_seq": node_seq, "retry_after_seconds": round(delay, 3), "retry_at": retry_at.isoformat(),
+                "retry_after_provider": retry_after, "error": outcome.get("message"),
+                # Tạm dừng khi đang chờ provider: run chuyển sang `paused` với lần dừng này (request_waits).
+                "pause_revision": state.get("pause_revision", 0) + 1}
+
+    def replay_wait(state: dict[str, Any], index: int, waits: int) -> dict[str, Any]:
+        """Payload thay thế khi phát lại interrupt thứ `index` mà giá trị chưa được lưu (chỉ xảy ra khi thiếu payload
+        gốc): chờ provider, thử lại ngay."""
+        number = state.get("provider_waits", 0) + waits + 1
+        return {"wait": WAIT_HUMAN, "wait_reason": WAIT_PROVIDER,
+                "wait_id": f"{state['run_id']}:provider_backoff:{number}", "wait_revision": number,
+                "node_seq": index, "retry_after_seconds": 0, "retry_at": datetime.now(timezone.utc).isoformat(),
+                "pause_revision": state.get("pause_revision", 0) + 1}
 
     # --- Lượt model ---
 
@@ -1675,6 +1928,7 @@ def build_agent_graph(
             "rounds": [*current.rounds, DebateRound(round=number, arguments=arguments)], "end_reason": end_reason})
         return {"child_results": merged, "debate": updated.model_dump(mode="json"), "debate_pending": None}
 
+    @partial(model_node, pausable=False)
     def assess_debate(state: AgentState) -> dict[str, Any]:
         """Moderator đánh giá đồng thuận sau vòng (`stop: consensus_or_max_rounds`)."""
         update = step(state, _context(state, "debate_assess"), finalize=False)
@@ -1696,6 +1950,7 @@ def build_agent_graph(
                 round=number, consensus=False, note=platform_message("debate.assessment_invalid"))]
         return {**update, "debate": current.model_copy(update=changes).model_dump(mode="json")}
 
+    @partial(model_node, pausable=False)
     def summarize_debate(state: AgentState) -> dict[str, Any]:
         """Bản tổng hợp khi tranh luận kết thúc. Hết budget → platform tự dựng từ phần đã có (không gọi model)."""
         current = _debate(state)
@@ -1804,7 +2059,8 @@ def build_agent_graph(
             if repair_update is not None:
                 return repair_update
         if stopped is not None:
-            note = platform_message("budget.partial_limitation", reason=reason_text(stopped))
+            note = (platform_message("provider.partial_limitation") if stopped.reason == PROVIDER_UNAVAILABLE
+                    else platform_message("budget.partial_limitation", reason=reason_text(stopped)))
             base = report or Report()
             report = base.model_copy(update={"limitations": list(dict.fromkeys([*base.limitations, note]))})
         report_json = report.model_dump(mode="json") if report else None
@@ -1915,8 +2171,8 @@ def build_agent_graph(
 
     builder = StateGraph(AgentState)
     nodes = [
-        ("act", pausable(act)), ("synthesize", pausable(synthesize)), ("revise", pausable(revise)),
-        ("repair", pausable(repair)),
+        ("act", model_node(act)), ("synthesize", model_node(synthesize)), ("revise", model_node(revise)),
+        ("repair", model_node(repair)),
         ("run_tool", run_tool), ("prepare_input", prepare_input), ("await_input", await_input),
         ("prepare_access", prepare_access), ("await_access", await_access),
         ("await_children", await_children), ("await_investigate", await_investigate),

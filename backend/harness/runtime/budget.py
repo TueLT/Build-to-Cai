@@ -242,6 +242,8 @@ class _TreeRow:
     run_steps: dict[str, int] = field(default_factory=dict)
     run_tokens: dict[str, int] = field(default_factory=dict)
     run_seconds: dict[str, float] = field(default_factory=dict)
+    run_retries: dict[str, int] = field(default_factory=dict)
+    run_wait_ms: dict[str, int] = field(default_factory=dict)
 
 
 class InMemoryTreeBudget:
@@ -276,6 +278,19 @@ class InMemoryTreeBudget:
             row.steps += 1
             row.run_steps[run_id] = row.run_steps.get(run_id, 0) + 1
             return self._usage(row)
+
+    def release(self, run_id: str, *, agent_id: str) -> None:
+        """Hoàn lượt vừa ghi khi lời gọi lỗi tạm thời (Spec 051 §3): lượt chạy lại không tính hai lần."""
+        with self._lock:
+            row = self._row(run_id)
+            row.steps = max(0, row.steps - 1)
+            row.run_steps[run_id] = max(0, row.run_steps.get(run_id, 0) - 1)
+
+    def record_provider_wait(self, run_id: str, *, agent_id: str, retries: int, wait_ms: int) -> None:
+        with self._lock:
+            row = self._row(run_id)
+            row.run_retries[run_id] = row.run_retries.get(run_id, 0) + max(0, retries)
+            row.run_wait_ms[run_id] = row.run_wait_ms.get(run_id, 0) + max(0, wait_ms)
 
     def usage(self, run_id: str) -> TreeUsage:
         with self._lock:
