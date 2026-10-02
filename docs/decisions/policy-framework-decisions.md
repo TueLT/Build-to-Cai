@@ -21,6 +21,17 @@ Project Lead chốt trong trao đổi Spec 016 ([Spec 016](../specs/016-google-w
 - Tạo agent (Spec 014): người tạo chỉ gắn được tool mà mình đã `agent.execute` được trên ít nhất một agent đang có tool đó. Chỉ `connector.manage` (trên `org:<org_id>`) đưa tool mới vào org, và chỉ chọn trong danh mục connector của deployment.
 - Connector dùng một tài khoản chung của org (service account): nó thấy gì thì mọi người chạy được agent có tool đó thấy nấy; quyền cAI là cổng duy nhất. Chỉ share cho tài khoản đó dữ liệu dành cho agent, tách theo audience.
 
+## Bổ sung 02/10/2026 — citation vẫn sai sau lượt sửa: trả kết quả một phần (Q1)
+
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 02/10/2026.
+- Output có claim không nguồn hợp lệ (hoặc đề xuất effect không hợp lệ) vẫn được trả lỗi cho model sửa **đúng một lần**.
+  Sau lượt sửa mà vẫn sai, run **không `failed`** nữa: claim trỏ nguồn không hợp lệ bị bỏ, kết quả kèm limitation, run kết
+  thúc `succeeded` với kết quả một phần (`partial`); lý do hiển thị `model_output_invalid` (không thêm giá trị enum API).
+- Thay quy tắc ngày 19/09/2026 (T08 trong [todo](../../todo.md)): "trả lỗi validation cho model sửa 1 lần, vẫn sai thì run
+  `failed` (`unsupported_claim`)". Phần "sửa đúng một lần" giữ nguyên; chỉ đổi kết cục sau lượt sửa.
+- Không nới kiểm bằng chứng: claim không nguồn vẫn không tới người dùng, chỉ phần còn lại có nguồn được trả.
+- Đã cài đặt trước khi ghi nhận: [platform core §38 — kết thúc mềm thay cho `failed`](../implementation/platform-core.md#kết-thúc-mềm-thay-cho-failed-ab-14).
+
 ## Mặc định đã đồng ý — đầu vào cho policy sau này
 
 - Đọc/tìm kiếm dữ liệu đã có quyền, phân tích và tạo bản nháp: tự thực hiện.

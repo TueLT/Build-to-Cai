@@ -1,6 +1,6 @@
 """Fencing theo lượt (Spec 044) ở mức unit: fence mất chặn mọi điểm kiểm không cần DB, checkpointer bọc fence dừng graph
-trước bước kế (kể cả khi LangGraph ghi checkpoint ở thread nền), dispatch song song mang fence, lỗi resume sau reply trong
-lượt worker lan ra để resume từ checkpoint thay vì `execution_failed`. Không cần PostgreSQL."""
+trước bước kế (kể cả khi LangGraph ghi checkpoint ở thread nền), dispatch song song mang fence; lỗi resume sau reply trong
+lượt worker vẫn thành `execution_failed` ngay (Q5, 02/10/2026), riêng mất lease thì lan ra. Không cần PostgreSQL."""
 
 import threading
 from contextlib import contextmanager
@@ -130,9 +130,9 @@ def test_parallel_dispatch_branches_carry_the_pass_fence():
     assert all(item[1] is fence for item in seen)
 
 
-def test_resume_error_inside_a_worker_pass_propagates_instead_of_execution_failed():
-    """Spec 044 §3 mục 8: trong lượt worker, lỗi sau reply để run `running` (worker resume từ checkpoint, C-1); ngoài
-    lượt giữ `execution_failed` (test_access_wait)."""
+def test_resume_error_inside_a_worker_pass_fails_run_immediately():
+    """Q5 (Project Lead 02/10/2026, bỏ Spec 044 §3 mục 8): trong lượt worker, lỗi model/tool khi resume sau reply làm run
+    `execution_failed` ngay và kết quả `failed` về run cha — không retry/dead letter."""
     coordinator, parent, runs, assignments, _, metrics, _ = leaf_harness()
     assignment = next(a for a in assignments.list_for_parent(parent.run_id) if a.target_agent_id == topo.SHAREPOINT)
     waiting = runs.get(assignment.child_run_id)
@@ -141,7 +141,28 @@ def test_resume_error_inside_a_worker_pass_propagates_instead_of_execution_faile
         raise RuntimeError("connector lỗi (tổng hợp)")
 
     metrics.read_metrics = broken_tool
-    with holding(MemoryFence()), pytest.raises(RuntimeError):
+    with holding(MemoryFence()):
+        failed = reply(coordinator, waiting)
+    assert (failed.status, failed.failure["code"]) == ("failed", "execution_failed")
+    assert assignments.get(assignment.assignment_id).result["status"] == "failed"
+
+
+@pytest.mark.parametrize("cause", ["lease_lost", "fence_lost"])
+def test_lease_lost_during_resume_propagates_instead_of_execution_failed(cause):
+    """Mất lease khi resume sau reply không phải lỗi của run: lan ra worker (bỏ lượt), run không bị đánh dấu `failed`."""
+    coordinator, parent, runs, assignments, _, metrics, _ = leaf_harness()
+    assignment = next(a for a in assignments.list_for_parent(parent.run_id) if a.target_agent_id == topo.SHAREPOINT)
+    waiting = runs.get(assignment.child_run_id)
+    fence = MemoryFence()
+
+    def broken_tool(*args, **kwargs):
+        if cause == "lease_lost":
+            raise LeaseLost(fence.request_id, fence.token)
+        fence.mark_lost()  # heartbeat gia hạn thất bại trong lúc tool lỗi
+        raise RuntimeError("connector lỗi (tổng hợp)")
+
+    metrics.read_metrics = broken_tool
+    with holding(fence), pytest.raises(LeaseLost if cause == "lease_lost" else RuntimeError):
         reply(coordinator, waiting)
     assert runs.get(waiting.run_id).status == "running"
     assert assignments.get(assignment.assignment_id).result is None

@@ -44,6 +44,7 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         version=row["version"],
         title=conversation_title(row.get("first_message_text")),
         thread_count=row.get("thread_count") or 0,
+        paused_at=row.get("paused_at"),
     )
 
 
@@ -93,6 +94,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         next_attempt_at=row.get("next_attempt_at"),
         queue=row.get("queue"),
         pause_state=row.get("pause_state"),
+        paused_at=row.get("paused_at"),
     )
 
 

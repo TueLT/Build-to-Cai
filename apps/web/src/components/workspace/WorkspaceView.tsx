@@ -13,13 +13,14 @@ import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
-import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Send } from 'lucide';
+import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Pause, Send } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { agentStatus } from './RegistryAgentProfile';
 import { useAgentActivity } from '../../api/useAgentActivity';
+import { usePausedSinceLabel } from './pausedSince';
 
 /**
  * Workspace "trung tâm điều hành" (khôi phục layout PR #55): công việc cần xử lý, sơ đồ agent theo
@@ -95,6 +96,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
     theme, selectedAgentId, onSelectAgent,
   } = props;
   const { t, i18n } = useTranslation();
+  const pausedSince = usePausedSinceLabel();
   const refDisplay = useRefDisplay();
   const humanize = useHumanizeRefs();
   const { agents } = useDirectory();
@@ -113,8 +115,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
   // --- Cần bạn xử lý: thông báo chưa đọc + task đang chờ chưa có thông báo tương ứng. ---
   const unread = notifications.filter((item) => !item.read_at);
   const notifiedTargets = new Set(unread.map((item) => item.target_ref));
-  const waitingTasks = tasks.filter((task) => task.status === 'waiting' && !notifiedTargets.has(task.task_id));
-  const actionCount = unread.length + waitingTasks.length;
+  // Spec 045 (02/10/2026): request tạm dừng không hết hạn và chờ chính người dùng tiếp tục/hủy → luôn nằm ở "Cần xử lý".
+  const pausedConversations = conversations.filter((item) => item.paused_at);
+  const pausedAtOf = new Map(pausedConversations.map((item) => [item.conversation_id, item.paused_at!]));
+  const waitingTasks = tasks.filter((task) => task.status === 'waiting' && !notifiedTargets.has(task.task_id)
+    && !(task.conversation_id && pausedAtOf.has(task.conversation_id)));
+  const actionCount = unread.length + waitingTasks.length + pausedConversations.length;
   // Người dùng chưa chọn tab thì mở "Cần xử lý" khi có việc chờ, không thì "Tất cả công việc".
   const activeTab = tab ?? (actionCount > 0 ? 'action' : 'all');
 
@@ -176,6 +182,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                     <Empty>{t('workspace.noActionItems')}</Empty>
                   )}
                   <ul className="divide-y divide-[var(--border)]">
+                    {pausedConversations.map((item) => (
+                      <li key={`paused:${item.conversation_id}`} className="flex items-center gap-3 py-2.5">
+                        <MorphIcon icon={Pause} size={16} className="flex-none text-[var(--amber)]" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={item.title ?? undefined}>
+                            {item.title ?? refDisplay(item.target_agent_id).label}
+                          </div>
+                          <div className="text-[11px] font-medium text-[var(--amber)]">{pausedSince(item.paused_at!)}</div>
+                        </div>
+                        <button type="button" className="btn primary !h-7 text-xs" onClick={() => onOpenConversation(item.conversation_id)}>
+                          {t('workspace.openChat')}
+                        </button>
+                      </li>
+                    ))}
                     {unread.map((item) => {
                       const key = notificationKey(item.kind);
                       return (
@@ -251,6 +271,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:text-[var(--blue)]">{task.objective}</div>
                           <div className="truncate text-[11px] text-[var(--muted-foreground)]">
                             {refDisplay(task.requester_ref).label} → {refDisplay(task.assignee_ref).label}
+                            {task.conversation_id && pausedAtOf.has(task.conversation_id) && (
+                              <span className="font-medium text-[var(--amber)]"> · {pausedSince(pausedAtOf.get(task.conversation_id)!)}</span>
+                            )}
                           </div>
                         </button>
                         {task.conversation_id && (

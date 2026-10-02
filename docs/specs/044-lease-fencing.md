@@ -92,10 +92,12 @@ Tool ghi qua effect phần lớn an toàn (cùng `effect_key` → bên sau thấ
 7. **`LeaseLost` không phải lỗi của run.** `poll_once`/`_in_pass` bắt riêng: không `_pass_failed`, không `end_pass`, không
    đổi `attempts`; log warning + audit `worker.lease_lost` (`resource_type=request`, `decision=abandoned`); trả
    `Processed(status="abandoned", reason="lease_lost")`. Lượt của worker mới là lượt hợp lệ duy nhất.
-8. **Resume sau reply/kết quả con** (mục 6 bản nháp): trong lượt của worker (có fence), lỗi ở `_advance` không còn đánh dấu
-   run `execution_failed` (`fail_on_error`) mà lan ra worker như mọi đường khác → `_recover_locked` → resume cùng run từ
-   checkpoint sau backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS`. Ngoài lượt (coordinator in-process, run không gắn
-   request — không có cơ chế resume) giữ `execution_failed`.
+8. ~~**Resume sau reply/kết quả con** (mục 6 bản nháp): trong lượt của worker (có fence), lỗi ở `_advance` không còn đánh
+   dấu run `execution_failed` (`fail_on_error`) mà lan ra worker như mọi đường khác → `_recover_locked` → resume cùng run
+   từ checkpoint sau backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS`.~~ **Bỏ — Project Lead 02/10/2026 (Q5):** lỗi
+   model/tool khi resume sau reply, sau kết quả con (hoặc sau tạm dừng, Spec 045) làm run `execution_failed` **ngay**, trong
+   hay ngoài lượt worker, như trước Spec 044; lỗi xác định không retry. Giữ nguyên: `LeaseLost` (hoặc fence đã đánh dấu
+   mất) luôn lan ra worker để bỏ lượt (mục 7), worker chết giữa lượt vẫn resume cùng run từ checkpoint (C-1).
 9. **Song song trong lượt**: `dispatch_pending` chạy nhánh trong `ThreadPoolExecutor` với bản sao contextvar
    (`copy_context().run`) để mọi nhánh mang fence của lượt.
 
@@ -138,3 +140,6 @@ Tool ghi qua effect phần lớn an toàn (cùng `effect_key` → bên sau thấ
   kiểm kế tiếp; hai worker thật (graph + `FencedPostgresSaver`, hai thread) cùng một run → kết quả như một worker (một
   message, một proposal, effect chưa gửi lần nào), checkpoint cuối là của worker 2.
 - Bộ crash-resume của C-1 (`test_worker_crash_resume.py`) và `test_worker_hardening.py` chạy với fencing bật.
+- Q5 (02/10/2026): `test_lease_fence.py` — lỗi sau reply trong lượt worker → `execution_failed` ngay, kết quả `failed` về
+  run cha; `LeaseLost`/fence mất khi resume vẫn lan ra, run không `failed`. `test_access_wait_on_postgres.py` (`tool_raises`)
+  trở lại kỳ vọng trước Spec 044: run con `failed`/`execution_failed`, run gốc tổng hợp `succeeded`.

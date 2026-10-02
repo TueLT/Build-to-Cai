@@ -55,6 +55,9 @@ class ConversationView(ContractModel):
     title: str | None = Field(max_length=80)
     # Spec 037: số trao đổi giữa agent của hội thoại (chỉ có khi đọc qua danh sách; hội thoại vừa tạo là 0).
     thread_count: int = Field(default=0, ge=0)
+    # Spec 045 (02/10/2026): request active của hội thoại đã tạm dừng (`pause_state = paused`) từ lúc này; chỉ có khi
+    # đọc qua danh sách. None = không có request nào đang tạm dừng.
+    paused_at: UtcDatetime | None = None
 
 
 class ConversationPage(ContractModel):
@@ -253,6 +256,9 @@ class RequestView(ContractModel):
     # Spec 045: request active có yêu cầu tạm dừng — `pausing` (cây còn chạy tới điểm an toàn), `paused` (đã dừng, chờ
     # requester tiếp tục/hủy). None = không tạm dừng.
     pause_state: Literal["pausing", "paused"] | None = None
+    # Spec 045 (02/10/2026): lúc cây run vào trạng thái dừng; chỉ có khi `pause_state = paused`. Request tạm dừng không
+    # hết hạn nên web hiện "Đã tạm dừng từ …".
+    paused_at: UtcDatetime | None = None
 
 
 class RequestPage(ContractModel):

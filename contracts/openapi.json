@@ -3683,6 +3683,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
           "target_agent_id": {
             "minLength": 1,
             "title": "Target Agent Id",
@@ -7425,6 +7437,18 @@
               }
             ],
             "title": "Pause State"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
           },
           "queue": {
             "anyOf": [

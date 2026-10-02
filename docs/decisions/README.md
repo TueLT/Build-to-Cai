@@ -8,7 +8,7 @@
 | [002](002-sharepoint-rag.md) | SharePoint làm demo source cho RAG | Đã xác nhận | **Superseded** bởi [ADR 008](008-google-workspace-demo-source.md) |
 | [003](003-templates-and-skills.md) | Versioned template và skill synthesis | Đã xác nhận | **Superseded một phần** bởi [ADR 009](009-platform-first-scope-reset.md): team template → Template; skill synthesis sang legacy |
 | [008](008-typography-system.md) | Hệ thống typography frontend (Inter + JetBrains Mono, self-host) | Chưa xác nhận với Project Lead | Proposed — chờ duyệt |
-| [009](009-platform-first-scope-reset.md) | Reset scope: platform trước, Template, agent là đồng nghiệp | Đã xác nhận 24/09/2026 | Accepted — văn bản chờ review PR |
+| [009](009-platform-first-scope-reset.md) | Reset scope: platform trước, Template, agent là đồng nghiệp | Đã xác nhận 24/09/2026; sửa đổi 02/10/2026 (agent chỉ xin duyệt bước rủi ro) | Accepted — văn bản chờ review PR |
 | [010](010-knowledge-retrieval-strategies.md) | Knowledge: chiến lược truy xuất theo corpus | Đã xác nhận 24/09/2026 | Accepted — văn bản chờ review PR |
 | [011](011-tool-platform-and-connector-framework.md) | Tool & connector framework (F21): connector type trong platform + binding trong Template, credential `env:`, MCP sau cổng platform, ghi ra ngoài qua effect, `tool.execute` trên `tool:<id>` | D1–D8 đã xác nhận 25/09/2026 | Accepted một phần (D1–D8); D9–D13 Proposed — văn bản chờ review PR |
 
@@ -22,7 +22,7 @@ Không tự bịa benchmark, phương án từng được cân nhắc hoặc lý
 
 ## Ghi nhận quyết định trước khi hoàn thiện ADR
 
-- [Policy framework](policy-framework-decisions.md): các quyết định đã xác nhận trong hội thoại; chưa phải bộ policy hoàn chỉnh. Ưu tiên thiết kế framework, tạm hoãn edge case và role matrix.
+- [Policy framework](policy-framework-decisions.md): các quyết định đã xác nhận trong hội thoại; chưa phải bộ policy hoàn chỉnh. Ưu tiên thiết kế framework, tạm hoãn edge case và role matrix. Bổ sung 02/10/2026 (Q1): citation vẫn sai sau một lượt sửa → run `succeeded` với kết quả một phần (bỏ claim sai, kèm limitation, `model_output_invalid`), thay quy tắc T08 19/09 "vẫn sai thì run `failed`".
 - [Addendum — policy cho tool connector](policy-framework-tool-addendum-draft.md): đi kèm [ADR 011](011-tool-platform-and-connector-framework.md). Đã chốt 25/09/2026: `tool.execute` trên `tool:<tool_id>` (P-A1), binding sinh grant agent (P-A3), credential `env:` một bộ mỗi deployment, OBO sau SSO (P-A5), ghi ra ngoài qua effect (P-A6). Còn draft: P-A2, `web.read` (P-A4), egress (P-A7), audit `tool_call` (P-A8).
 - [Hero flow GSM tuần 1](week1-gsm-demo-reminders.md): flow đã chọn, fixture, phân chia SharePoint/KB, điểm dừng và câu hỏi cần raise trước khi làm dataset/prompt/eval.
 

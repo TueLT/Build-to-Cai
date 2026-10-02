@@ -13,8 +13,9 @@ import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError } from '../../api/client';
 import {
   LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
-  Pin, PinOff,
+  Pin, PinOff, Pause,
 } from 'lucide';
+import { usePausedSinceLabel } from './pausedSince';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
 const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
@@ -100,6 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeThreadId = null, onOpenThread,
 }) => {
   const { t } = useTranslation();
+  const pausedSince = usePausedSinceLabel();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
   // Thẻ agent ghim đang mở danh sách hội thoại (hiện dưới lưới thẻ, mỗi lúc một thẻ).
@@ -159,9 +161,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onSelectConversation(c)}
                 className={`conversation min-w-0 ${activeConversationId === c.conversation_id && !activeThreadId ? 'active' : ''}`}
               >
-                <MorphIcon icon={MessageSquare} size={13} className="flex-none text-[var(--muted-foreground)]" />
-                <span className="title" title={c.title ?? undefined}>
-                  {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
+                <MorphIcon icon={c.paused_at ? Pause : MessageSquare} size={13}
+                  className={`flex-none ${c.paused_at ? 'text-[var(--amber)]' : 'text-[var(--muted-foreground)]'}`} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="title" title={c.title ?? undefined}>
+                    {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
+                  </span>
+                  {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
+                  {c.paused_at && (
+                    <span className="truncate text-[11px] font-medium text-[var(--amber)]" data-testid="conversation-paused">
+                      {pausedSince(c.paused_at)}
+                    </span>
+                  )}
                 </span>
               </button>
               {hasThreads && (

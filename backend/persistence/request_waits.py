@@ -103,14 +103,24 @@ def pause_state(conn, request: Any) -> str | None:
 
     Không xét lease (khác `blocking_state`): event cuối web nhận là `run.status_changed` của run vừa dừng, còn lượt nhả
     lease ngay sau đó không phát event; xét lease thì web có thể đứng ở `pausing` dù cây đã dừng."""
+    return pause_info(conn, request)[0]
+
+
+def pause_info(conn, request: Any) -> tuple[str | None, Any]:
+    """(`pause_state`, `paused_at`). `paused_at` chỉ có khi `paused`: lúc cây vào trạng thái dừng = lần cuối một run của
+    cây chuyển sang `waiting_human/paused` (`runs.updated_at`); không run nào dừng (cây tới điểm chờ người khác trước
+    điểm an toàn) thì lấy lúc yêu cầu tạm dừng. Request tạm dừng không hết hạn (Spec 045, quyết định 02/10/2026)."""
     if request.status != "active" or request.pause_requested_at is None:
-        return None
+        return None, None
     if request.run_id is None:
-        return "pausing"
+        return "pausing", None
     tree = run_tree(conn, request.run_id)
     if not tree or tree[0]["status"] in TERMINAL_RUN_STATUSES or not tree_settled(conn, tree):
-        return "pausing"
-    return "paused"
+        return "pausing", None
+    paused_at = conn.execute(select(func.max(runs.c.updated_at)).where(
+        runs.c.run_id.in_([run["run_id"] for run in tree]), runs.c.status == "waiting_human",
+        runs.c.wait_reason == "paused")).scalar_one_or_none()
+    return "paused", paused_at or request.pause_requested_at
 
 
 def _request_changed(conn, row: Any, *, correlation_id: str) -> None:

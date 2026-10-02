@@ -6,7 +6,7 @@ model đã chọn gọi `read_metrics`). Model scripted, dữ liệu tổng hợ
 
 import uuid
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
@@ -145,9 +145,17 @@ def test_pause_stops_child_before_tool_then_guidance_redirects_same_runs(sample,
         assert runs_now[ORCH].status == "waiting_children"
         view = request_view(client, headers, conversation_id, request_id)
         assert (view["status"], view["pause_state"]) == ("active", "paused")
+        assert responses[1].json()["paused_at"] is None  # lúc còn `pausing` chưa có mốc dừng
         with engine.connect() as conn:
             row = conn.execute(select(turn_requests).where(turn_requests.c.request_id == request_id)).one()
+            analyst_paused_at = conn.execute(select(runs.c.updated_at).where(
+                runs.c.run_id == analyst.run_id)).scalar_one()
         assert row.lease_expires_at is None and row.pause_requested_at is not None
+        # Quyết định 02/10/2026: tạm dừng không hết hạn; mốc "đã tạm dừng từ" = lúc run cuối của cây dừng, có ở request
+        # và ở hội thoại trong danh sách (sidebar/Workspace).
+        assert datetime.fromisoformat(view["paused_at"]) == analyst_paused_at
+        listed = client.get("/api/v1/conversations", headers=headers()).json()["items"]
+        assert next(item for item in listed if item["conversation_id"] == conversation_id)["paused_at"] == view["paused_at"]
         # Model đã chọn gọi tool trước khi dừng nhưng tool chưa chạy.
         assert [c.phase for c in PauseFlowModel.contexts if c.agent_id == ANALYST] == ["act"]
         run_view = client.get(f"/api/v1/runs/{analyst.run_id}", headers=headers()).json()
@@ -165,6 +173,9 @@ def test_pause_stops_child_before_tool_then_guidance_redirects_same_runs(sample,
         resumed = resume(client, headers, request_id, version, GUIDANCE, key=key)
         assert resumed.status_code == 200, resumed.text
         assert resumed.json()["pause_state"] is None and resumed.json()["version"] == version
+        assert resumed.json()["paused_at"] is None
+        listed = client.get("/api/v1/conversations", headers=headers()).json()["items"]
+        assert next(item for item in listed if item["conversation_id"] == conversation_id)["paused_at"] is None
         # Cùng key + payload: không ghi trùng; khác payload: 409; tiếp tục lần nữa (không còn dừng): 409.
         assert resume(client, headers, request_id, version, GUIDANCE, key=key).status_code == 200
         assert resume(client, headers, request_id, version, "khác", key=key).status_code == 409

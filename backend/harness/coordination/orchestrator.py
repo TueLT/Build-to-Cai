@@ -674,12 +674,13 @@ class Coordinator:
             with self._segment(record):
                 graph.invoke(graph_input, config, durability="sync")
                 snapshot = graph.get_state(config)
-        except Exception:
-            from persistence.lease_fence import current as current_fence
-            # Spec 044 §3 mục 8: trong lượt worker (có fence) lỗi lan ra worker để resume cùng run từ checkpoint như mọi
-            # đường khác (C-1), và `LeaseLost` không bao giờ thành `execution_failed`. Ngoài lượt (in-process, run không
-            # gắn request — không có cơ chế resume) giữ `execution_failed`.
-            if not fail_on_error or current_fence() is not None:
+        except Exception as exc:
+            from persistence.lease_fence import LeaseLost, current as current_fence
+            # Resume sau reply/kết quả con/tạm dừng (`fail_on_error`): lỗi model/tool → run `execution_failed` ngay, kể cả
+            # trong lượt worker (Project Lead 02/10/2026, Q5: bỏ retry + dead letter của Spec 044 §3 mục 8 cho trường hợp
+            # này). Mất lease không phải lỗi của run: `LeaseLost` (hoặc fence đã mất) luôn lan ra worker để bỏ lượt.
+            fence = current_fence()
+            if not fail_on_error or isinstance(exc, LeaseLost) or (fence is not None and fence.lost):
                 raise
             run = self._runs.update(run_id, status="failed", wait_reason=None,
                 wait_id=None, wait_revision=None, output=None, failure={"code": "execution_failed",

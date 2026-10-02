@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { Sidebar } from './Sidebar';
+import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
@@ -38,6 +39,29 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' }));
     expect(onSelectConversation).toHaveBeenCalledWith(titled);
+  });
+});
+
+describe('hội thoại đang tạm dừng trong sidebar (Spec 045, 02/10/2026)', () => {
+  it('mục hội thoại có request tạm dừng hiện "Đã tạm dừng từ <thời gian>"; hội thoại khác không có nhãn', () => {
+    const pausedAt = '2026-10-01T09:30:00Z';
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[AGENT]}
+          conversations={[{ ...conversation('conv-2', '2026-09-28T02:00:00Z', 'Rà soát tồn kho'), paused_at: pausedAt },
+            conversation('conv-1', '2026-09-28T01:00:00Z', 'Hỏi chính sách')]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
+    const labels = screen.getAllByTestId('conversation-paused');
+    expect(labels.map((label) => label.textContent)).toEqual([`Đã tạm dừng từ ${formatPausedSince(pausedAt, 'vi')}`]);
+    expect(screen.getByRole('button', { name: /Rà soát tồn kho/ })).toContainElement(labels[0]);
   });
 });
 

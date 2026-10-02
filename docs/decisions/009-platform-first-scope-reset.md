@@ -1,6 +1,7 @@
 # ADR 009 — Reset scope: platform trước, Template theo use case, agent là đồng nghiệp
 
-- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 24/09/2026
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 24/09/2026. **Sửa đổi 02/10/2026** (hai lớp duyệt: agent
+  chỉ xin duyệt bước rủi ro) — xem [sửa đổi](#sửa-đổi-02102026--agent-chỉ-xin-duyệt-bước-rủi-ro).
 - Ngày soạn: 24/09/2026
 - Decision owner: Project Lead
 - Người/ngày phê duyệt: Project Lead, 24/09/2026 (trong trao đổi); văn bản chờ Project Lead review khi mở PR
@@ -132,12 +133,24 @@ PR #51 đã xóa 11 file test FE (commit `01ba308`). Project Lead quyết địn
 ## Bổ sung 25/09/2026 — hai lớp duyệt
 
 - Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 25/09/2026.
-- **Hai lớp, một chiều.** Approval rule của platform/Template là sàn mà agent không bỏ qua được. Agent được thêm điểm duyệt cho bước nó thấy rủi ro hoặc chưa rõ, không bao giờ bỏ điểm duyệt bắt buộc.
+- **Hai lớp, một chiều.** Approval rule của platform/Template là sàn mà agent không bỏ qua được. ~~Agent được thêm điểm duyệt cho bước nó thấy rủi ro hoặc chưa rõ~~ *(bị thay bởi [sửa đổi 02/10/2026](#sửa-đổi-02102026--agent-chỉ-xin-duyệt-bước-rủi-ro))*, không bao giờ bỏ điểm duyệt bắt buộc.
 - **Agent xin duyệt một bước.** Agent có thêm outcome "xin duyệt bước này", kèm mô tả rõ bước và lý do. Run dừng ở wait approval; proposal được tạo (digest theo nội dung, có audit, người duyệt là requester theo [policy decisions](policy-framework-decisions.md)). Duyệt → run làm tiếp đúng bước như đã mô tả. Từ chối hoặc yêu cầu sửa → run nhận quyết định (ghi chú khi yêu cầu sửa là input) và không được làm bước đó. Duyệt không cấp quyền mà run chưa có.
 - **Approval rule của Template, v1 đúng hai loại:**
   - *Corpus nhạy cảm:* truy xuất corpus được đánh dấu cần duyệt dừng chờ duyệt trước khi chạy; đã duyệt thì giữ cho tới hết run (theo run + corpus).
   - *Giao việc cho role:* mọi human task (và effect) giao cho role được khai cần duyệt phải được duyệt, kể cả khi người nhận nằm trong chuỗi của requester.
 - Cú pháp, cách thực thi và hành vi: [platform core §12](../implementation/platform-core.md#12-lớp-duyệt-approval-rule-của-template-agent-xin-duyệt-backoff-phase-h).
+
+## Sửa đổi 02/10/2026 — agent chỉ xin duyệt bước rủi ro
+
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 02/10/2026 (Q2). Sửa câu "Agent được thêm điểm duyệt cho bước
+  nó thấy rủi ro hoặc chưa rõ" của [bổ sung 25/09/2026 — hai lớp duyệt](#bổ-sung-25092026--hai-lớp-duyệt); câu cũ giữ lại,
+  gạch bỏ.
+- **Agent chỉ được thêm điểm duyệt cho bước** thay đổi dữ liệu hoặc hệ thống, không đảo ngược được, hoặc vượt phạm vi việc
+  được giao.
+- **Không xin duyệt bước chỉ đọc.** Platform trả yêu cầu đó lại cho model (không tạo phiếu duyệt, không hiện thẻ duyệt).
+- **"Chưa rõ" thì hỏi requester** (`human_request` wait `input`), không dùng điểm duyệt.
+- Không đổi phần còn lại: approval rule của platform/Template vẫn là sàn agent không bỏ được; duyệt không cấp quyền.
+- Đã cài đặt (prompt + kiểm ở graph): [platform core §38](../implementation/platform-core.md#xin-duyệt-chỉ-cho-bước-rủi-ro-tool-không-bind-ab-04-ab-21-ab-31).
 
 ## Bổ sung 26/09/2026 — F28 quay lại dưới dạng dashboard chỉ đọc
 

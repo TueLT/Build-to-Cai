@@ -167,7 +167,8 @@ describe('SettingsView (Spec 033)', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
-    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối']);
+    // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ).
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối']));
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();

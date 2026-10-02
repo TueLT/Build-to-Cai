@@ -148,7 +148,9 @@ def test_enable_personal_connector_without_any_linked_account(personal):
     preview = client.get(f"/api/v1/connectors/{PERSONAL}/tools", headers=headers(ADMIN_B))
     assert preview.status_code == 200, preview.text
     data = preview.json()
-    personal_tools = [t["remote_tool"] for t in data["tools"] if t["bindable"] and t["remote_tool"].startswith("personal_")]
+    # Xem trước chỉ liệt kê họ `personal_*` của mục cá nhân (tool org cùng server thuộc mục google-workspace).
+    assert data["tools"] and all(t["remote_tool"].startswith("personal_") for t in data["tools"])
+    personal_tools = [t["remote_tool"] for t in data["tools"] if t["bindable"]]
     body = {"expected_template_version": data["template_version"], "manifest_digest": data["manifest_digest"],
             "tools": personal_tools[:2]}
     response = client.post(f"/api/v1/connectors/{PERSONAL}/enable", json=body, headers=headers(ADMIN_B))

@@ -34,6 +34,7 @@ import { RunTimeline } from './RunTimeline';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
+import { formatPausedSince } from './pausedSince';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
@@ -349,7 +350,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onDecisionAccepted,
   onApprovalClosed,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
   /* Phiếu duyệt trong hội thoại mở thành pop-up tối giản (ApprovalDialog); "Xem chi tiết đầy đủ" mới mở màn duyệt đầy đủ
      (`onOpenApproval`). Agent xin duyệt lấy từ run đang chờ phiếu đó. */
@@ -866,7 +867,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-sm leading-6 text-[var(--foreground)]"
           >
             <MorphIcon icon={Pause} size={16} className="flex-none text-[var(--muted-foreground)]" />
-            <span className="min-w-0 flex-1">{pausing ? t('conversation.pause.pausing') : t('conversation.pause.paused')}</span>
+            <span className="min-w-0 flex-1">{pausing ? t('conversation.pause.pausing')
+              : pausedRequest?.paused_at
+                ? t('conversation.pause.pausedSinceHint', { time: formatPausedSince(pausedRequest.paused_at, i18n.language) })
+                : t('conversation.pause.paused')}</span>
             {pausedRequest && onResumeRequest && (
               <button type="button" className="btn primary !h-7 gap-1 text-xs" disabled={sending}
                 onClick={() => onResumeRequest(pausedRequest)}>

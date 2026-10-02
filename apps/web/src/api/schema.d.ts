@@ -1879,6 +1879,8 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Paused At */
+      paused_at?: string | null;
       /** Target Agent Id */
       target_agent_id: string;
       /**
@@ -3289,6 +3291,8 @@ export interface components {
       next_attempt_at?: string | null;
       /** Pause State */
       pause_state?: ("pausing" | "paused") | null;
+      /** Paused At */
+      paused_at?: string | null;
       queue?: components["schemas"]["RequestQueueView"] | null;
       /** Request Id */
       request_id: string;

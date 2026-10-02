@@ -927,6 +927,8 @@ export const en: Translations = {
       actionHint: 'Pause what the agent is doing (Esc)',
       pausing: 'Pausing… The agent finishes the current step, then stops; work done so far is kept.',
       paused: 'Paused. Type new guidance to redirect the agent, or press Continue.',
+      pausedSince: 'Paused since {{time}}',
+      pausedSinceHint: 'Paused since {{time}}. Type new guidance to redirect the agent, or press Continue.',
       continue: 'Continue',
       guidancePlaceholder: 'Type new guidance for the agent…',
       sendGuidance: 'Send guidance and continue',

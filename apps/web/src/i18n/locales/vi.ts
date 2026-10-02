@@ -928,6 +928,8 @@ export const vi = {
       actionHint: 'Tạm dừng việc agent đang làm (Esc)',
       pausing: 'Đang dừng… Agent làm xong bước đang chạy rồi dừng, phần đã làm được giữ.',
       paused: 'Đã tạm dừng. Nhập chỉ dẫn để agent làm tiếp theo hướng mới, hoặc bấm Tiếp tục.',
+      pausedSince: 'Đã tạm dừng từ {{time}}',
+      pausedSinceHint: 'Đã tạm dừng từ {{time}}. Nhập chỉ dẫn để agent làm tiếp theo hướng mới, hoặc bấm Tiếp tục.',
       continue: 'Tiếp tục',
       guidancePlaceholder: 'Nhập chỉ dẫn mới cho agent…',
       sendGuidance: 'Gửi chỉ dẫn và tiếp tục',

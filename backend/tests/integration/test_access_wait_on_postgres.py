@@ -6,9 +6,7 @@ from uuid import uuid4
 import json
 import pytest
 
-from datetime import timedelta
-
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 
 from governance.auth.policy import load_policy
 from harness.coordination.graphs import build_agent_graph
@@ -102,27 +100,17 @@ def test_leaf_access_wait_reply_retry_after_restart_and_current_wait_binding(cha
     metrics.broken = tool_raises
     assert respond(still_waiting, "reply-second").status_code == 202
     with worker() as restarted:
-        if tool_raises:
-            # Spec 044 §3 mục 8: lỗi sau reply trong lượt worker không thành `execution_failed`; run con giữ `running`
-            # và resume cùng run từ checkpoint sau backoff (C-1). Tool hết lỗi → nhánh hoàn tất như thường.
-            (retrying,) = restarted.resume_replied_runs()
-            assert (retrying.status, retrying.reason) == ("retrying", "resume_from_checkpoint")
-            assert store.get(child_id).status == "running"
-            assert PgAssignmentStore(chat.engine).get(assignments[0].assignment_id).result is None
-            assert respond(still_waiting, "reply-after-failure").status_code == 409
-            metrics.broken = False
-            with chat.engine.begin() as conn:
-                conn.execute(update(turn_requests).where(turn_requests.c.request_id == request["request_id"])
-                             .values(next_attempt_at=func.now() - timedelta(seconds=1)))
-            (resumed,) = restarted.resume_interrupted_runs()
-            assert resumed.reason == "resume_from_checkpoint"
-        else:
-            assert restarted.resume_replied_runs()[0].status == "succeeded"
+        # Q5 (Project Lead 02/10/2026): lỗi tool sau reply trong lượt worker → run con `execution_failed` ngay, không
+        # retry/dead letter (bỏ Spec 044 §3 mục 8); run cha nhận kết quả `failed` và tổng hợp như thường.
+        assert restarted.resume_replied_runs()[0].status == ("failed" if tool_raises else "succeeded")
         assert restarted.resume_replied_runs() == []
-    assert store.get(child_id).status == "succeeded"
+    assert store.get(child_id).status == ("failed" if tool_raises else "succeeded")
     assert store.get(root.run_id).status == "succeeded"
-    # Lời gọi tool lỗi được chạy lại từ checkpoint (tool đọc), model của nhánh không bị gọi thêm.
-    assert model.leaf_calls == 2 and metrics.calls == (4 if tool_raises else 3)
+    assert model.leaf_calls == (1 if tool_raises else 2) and metrics.calls == 3
+    if tool_raises:
+        assert store.get(child_id).failure["code"] == "execution_failed"
+        assert PgAssignmentStore(chat.engine).get(assignments[0].assignment_id).result["status"] == "failed"
+        assert respond(still_waiting, "reply-after-failure").status_code == 409
     with chat.engine.connect() as conn:
         assert conn.execute(select(turn_requests.c.status).where(
             turn_requests.c.request_id == request["request_id"])).scalar_one() == "finished"

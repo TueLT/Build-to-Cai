@@ -382,12 +382,31 @@ class PlatformServices:
             statement = statement.limit(limit + 1)  # đọc dư 1 dòng để biết còn trang sau
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+            self._attach_paused_at(conn, context.org_id, rows)
         return paginate(
             rows,
             limit=limit,
             kind=self.CONVERSATION_CURSOR,
             key_of=lambda row: {"created_seq": row["created_seq"]},
         )
+
+    @staticmethod
+    def _attach_paused_at(conn, org_id: str, rows: list[dict[str, Any]]) -> None:
+        """Spec 045 (02/10/2026): hội thoại có request active đã tạm dừng → `paused_at` để sidebar/Workspace hiện
+        "Đã tạm dừng từ …" (request tạm dừng không hết hạn). Chỉ đọc request còn cờ tạm dừng của các hội thoại này."""
+        from persistence.request_waits import pause_info
+
+        for row in rows:
+            row["paused_at"] = None
+        by_id = {row["conversation_id"]: row for row in rows}
+        if not by_id:
+            return
+        for request in conn.execute(select(turn_requests).where(
+                turn_requests.c.org_id == org_id, turn_requests.c.conversation_id.in_(list(by_id)),
+                turn_requests.c.status == "active", turn_requests.c.pause_requested_at.is_not(None))).all():
+            state, paused_at = pause_info(conn, request)
+            if state == "paused":
+                by_id[request.conversation_id]["paused_at"] = paused_at
 
     @staticmethod
     def _sequence_boundary(kind: str, cursor: str | None) -> int | None:
@@ -600,10 +619,10 @@ class PlatformServices:
                 .order_by(turn_requests.c.enqueue_sequence)
             ).all()
             items = [dict(row._mapping) for row in rows]
-            # Spec 045: request active có cờ tạm dừng → `pausing`/`paused` theo cây run.
-            from persistence.request_waits import pause_state
+            # Spec 045: request active có cờ tạm dừng → `pausing`/`paused` theo cây run, kèm lúc vào trạng thái dừng.
+            from persistence.request_waits import pause_info
             for item, row in zip(items, rows):
-                item["pause_state"] = pause_state(conn, row)
+                item["pause_state"], item["paused_at"] = pause_info(conn, row)
             queued = [item for item in items if item["status"] == "queued"]
             if queued:
                 queue = self._queue_view(conn, context, verified_user_id, next(
@@ -757,14 +776,14 @@ class PlatformServices:
         return self.request_with_pause_state(context.org_id, request_id)
 
     def request_with_pause_state(self, org_id: str, request_id: str) -> dict[str, Any]:
-        """Dòng request kèm `pause_state` (Spec 045) cho response của route tạm dừng/tiếp tục."""
-        from persistence.request_waits import pause_state
+        """Dòng request kèm `pause_state`/`paused_at` (Spec 045) cho response của route tạm dừng/tiếp tục."""
+        from persistence.request_waits import pause_info
 
         with self._engine.connect() as conn:
             row = conn.execute(select(turn_requests).where(
                 turn_requests.c.org_id == org_id, turn_requests.c.request_id == request_id)).one()
             item = dict(row._mapping)
-            item["pause_state"] = pause_state(conn, row)
+            item["pause_state"], item["paused_at"] = pause_info(conn, row)
         return item
 
     # --- Run và task ---

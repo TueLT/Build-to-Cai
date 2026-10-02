@@ -83,6 +83,7 @@ Subject = `runs.initiator_id` của run (delegation giữ initiator qua `narrow_
 **Connector service (`task_services/connectors.py`).**
 
 - Enable mục `user_oauth`: bỏ điều kiện account connected; validate **family**: tool `personal_*` chỉ bind được từ mục `user_oauth`, tool thường chỉ bind được từ mục `org_oauth`/thường (vi phạm → 422). Audit `connector.enabled` như cũ.
+- Xem trước (`GET /connectors/{id}/tools`) chỉ liệt kê tool cùng family với mục (sửa 02/10/2026: trước đó liệt kê cả family kia là "bind được", lựa chọn mặc định của hộp thoại bật luôn bị 422). `manifest_digest` vẫn tính trên toàn bộ tool của server.
 - `_account_view` mục `user_oauth`: `{linked_accounts: N}` từ `list_subjects` thay vì account đơn.
 - Disable mục `user_oauth`: gọi disconnect cho **từng subject** (revoke + xóa), audit `connector.account_unlinked` từng user, receipt tổng hợp `account_unlinked` (true/false/null như org), rồi gỡ binding như hiện nay.
 

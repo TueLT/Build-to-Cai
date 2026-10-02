@@ -39,7 +39,9 @@ Người dùng đang xem agent làm việc muốn **dừng lại và chỉnh hư
 - Hủy lời gọi model/tool **đang chạy** (abort request tới provider). Lượt đang chạy làm xong rồi mới dừng (xem câu hỏi mở).
 - Tạm dừng request đang `queued` (dùng hủy request đã có) hoặc request đang chờ người (approval/input/access/việc giao cho
   người): không có gì đang chạy để dừng.
-- Đính kèm file vào chỉ dẫn; tạm dừng từ Telegram; tự hết hạn request tạm dừng lâu.
+- Đính kèm file vào chỉ dẫn; tạm dừng từ Telegram.
+- Tự hết hạn request tạm dừng lâu: **không làm** — Project Lead chốt 02/10/2026 (Q4): request tạm dừng không bao giờ hết
+  hạn, nhưng phải hiện rõ (xem Web).
 - Đổi graph (node/edge mới): không đổi, `GRAPH_VERSION` giữ 3.
 
 ## Thiết kế
@@ -53,6 +55,7 @@ Người dùng đang xem agent làm việc muốn **dừng lại và chỉnh hư
 | `runs.wait_reason = paused` (0037 mở rộng check) | Run dừng ở điểm an toàn: `waiting_human`, `wait_id = <run>:paused:<n>`, `wait_revision = n`. |
 | State graph `pause_revision` | Số lần run đã dừng (key mới, mặc định 0; checkpoint cũ đọc được). |
 | `RequestView.pause_state` | `pausing` (cờ đặt, cây còn chạy), `paused` (cờ đặt, cây ở điểm ổn định), `null`. Chỉ cho request `active`. Không xét lease: lượt nhả lease ngay sau khi cây dừng không phát event, xét lease thì web có thể đứng mãi ở `pausing`. |
+| `RequestView.paused_at`, `ConversationView.paused_at` (02/10/2026, chỉ đọc) | Lúc cây vào trạng thái dừng: `updated_at` mới nhất của run `waiting_human/paused` trong cây (không có run nào dừng thì lúc yêu cầu tạm dừng). Chỉ có khi `pause_state = paused`; ở hội thoại chỉ có khi đọc qua danh sách. Không migration. |
 
 Request tạm dừng vẫn `active` và giữ slot của hội thoại (tin gửi sau xếp hàng như khi chờ người); lease đã nhả.
 
@@ -120,6 +123,10 @@ Enum `WaitReason` thêm `paused` (OpenAPI, event schema, types FE sinh lại).
   "Nhập chỉ dẫn mới cho agent…", nút **Tiếp tục** và nút **Hủy yêu cầu đang chờ** đã có; gửi chữ = tiếp tục với chỉ dẫn.
   Agent đang hỏi (input/access) thì chữ vẫn là câu trả lời như Spec 030 B3.
 - Không có gì chạy → giữ nút gửi như cũ.
+- **Không hết hạn, hiện rõ (02/10/2026, Q4):** request đã dừng hiện "Đã tạm dừng từ <thời gian>" (en: "Paused since …") ở
+  (a) Workspace — mục riêng trong "Cần xử lý" (mở hội thoại), task của hội thoại đó trong "Tất cả công việc"; (b) mục hội
+  thoại trong sidebar (icon tạm dừng + nhãn); (c) dòng trạng thái của hội thoại. Thời gian: cùng ngày `giờ:phút`, khác ngày
+  thêm `ngày/tháng`, khác năm thêm năm.
 
 ## Phạm vi file/module
 
@@ -162,9 +169,11 @@ duyệt.
 2. Chỉ dẫn có nên tới cả run cha đang chờ con (chèn vào history của nó trước lượt tổng hợp) không? Hiện chỉ run đang dừng nhận.
 3. Người có grant `request.cancel` (không phải requester) dừng được nhưng không tiếp tục được (chỉ hủy). Có cần cho họ
    "Tiếp tục" không chỉ dẫn?
-4. Request tạm dừng giữ slot hội thoại vô thời hạn (như chờ người). Có cần hạn tự hủy/nhắc không?
+4. ~~Request tạm dừng giữ slot hội thoại vô thời hạn (như chờ người). Có cần hạn tự hủy/nhắc không?~~ **Đã chốt
+   02/10/2026 (Q4):** không hết hạn; hiện rõ "Đã tạm dừng từ …" ở Workspace, sidebar và dòng trạng thái (mục Web).
 5. Khi đang chạy mà ô nhập có chữ, giữ nút gửi (xếp hàng) bên cạnh nút Tạm dừng. Có muốn Enter khi đang chạy = dừng rồi
-   gửi chữ làm chỉ dẫn (kiểu Claude Code) thay vì xếp hàng không?
+   gửi chữ làm chỉ dẫn (kiểu Claude Code) thay vì xếp hàng không? **Để sau (02/10/2026, Q3):** chuyển sang
+   [Spec 049](049-type-to-redirect.md) (Draft — todo); spec này giữ hành vi xếp hàng.
 6. Điểm dừng chưa gồm `apply_effect` và lượt moderator tranh luận; cần thêm không?
 
 ## Kết quả review

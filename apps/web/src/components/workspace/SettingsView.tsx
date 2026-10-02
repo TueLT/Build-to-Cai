@@ -68,10 +68,11 @@ function parseCount(text: string): number | null {
   return trimmed === '' ? null : Number(trimmed);
 }
 
-/** Mục "Cài đặt" chỉ hiện khi API cho phép: thử GET /settings/model, 403 thì ẩn. */
-export function useModelSettingsAccess(devUser: string): boolean {
+/** Mục "Cài đặt" chỉ hiện khi API cho phép: thử GET /settings/model, 403 thì ẩn. `null` = probe chưa trả về. */
+export function useModelSettingsAccess(devUser: string): boolean | null {
   const probe = useApiResource((signal) => getModelSettings({ devUser, signal }).then(() => true), [devUser]);
-  return probe.data === true;
+  if (probe.data === true) return true;
+  return probe.loading ? null : false;
 }
 
 export function SettingsView({ devUser }: { devUser: string }) {
@@ -80,7 +81,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
   // Mục Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" dành cho mọi member; phần quản trị trong trang
   // tự ẩn khi GET /connectors trả 403). Mục Model chỉ hiện khi có quyền xem cấu hình model.
   const sections = [
-    ...(canEditModel ? [{ to: '/settings', end: true, label: t('settings.nav.model'), icon: Cpu }] : []),
+    ...(canEditModel === true ? [{ to: '/settings', end: true, label: t('settings.nav.model'), icon: Cpu }] : []),
     { to: '/settings/connectors', end: false, label: t('settings.nav.connectors'), icon: Plug },
   ];
   return (
@@ -96,9 +97,10 @@ export function SettingsView({ devUser }: { devUser: string }) {
       </nav>
       <div className="min-w-0 flex-1">
         <Routes>
-          {/* Có quyền Model thì vào thẳng mục đó; không thì vào Kết nối (luôn xem được phần của mình). */}
-          <Route index element={canEditModel
-            ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
+          {/* Có quyền Model thì vào thẳng mục đó; không thì vào Kết nối (luôn xem được phần của mình). Chờ probe
+              trả về rồi mới chọn — chuyển hướng lúc đang probe sẽ đẩy cả người có quyền Model sang Kết nối. */}
+          <Route index element={canEditModel === null ? <ApiLoading label={t('settings.loading')} />
+            : canEditModel ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
           <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
           <Route path="*" element={<Navigate to="/settings" replace />} />
         </Routes>

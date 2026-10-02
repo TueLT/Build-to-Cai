@@ -257,9 +257,13 @@ class ConnectorServices:
         entry = self._entry(connector_id)
         version, template = self._current(context.org_id)
         origin, tools = self._discover(entry, context.org_id)
+        # Spec 032: chỉ liệt kê tool cùng family với mục (bật chặn family khác bằng 422) — hai mục dùng chung một server
+        # nên không lọc thì lựa chọn mặc định "mọi tool bind được" của hộp thoại bật luôn bị 422. Digest vẫn tính trên
+        # toàn bộ danh sách của server như lúc bật.
         return {"connector_id": connector_id, "origin": origin, "template_version": version,
                 "manifest_digest": manifest_digest(tools), "enabled": bool(owned_tool_ids(template, entry)),
-                "tools": [_preview_item(tool, template) for tool in sorted(tools, key=lambda t: t.name)]}
+                "tools": [_preview_item(tool, template) for tool in sorted(tools, key=lambda t: t.name)
+                          if _in_family(entry, tool.name)]}
 
     # --- Bật ---
 
@@ -284,7 +288,7 @@ class ConnectorServices:
         chosen = list(dict.fromkeys(body.tools))
         # Spec 032: family của tool phải khớp loại account của mục danh mục — tool `personal_*` chỉ bind được
         # từ mục `user_oauth`, tool thường chỉ bind được từ mục org/thường (hai connector cùng server vẫn tách family).
-        personal_chosen = [name for name in chosen if name.startswith("personal_")]
+        personal_chosen = [name for name in chosen if _is_personal(name)]
         if entry.user_oauth and len(personal_chosen) != len(chosen):
             raise ApiError(422, "connector_family_mismatch",
                            f"Connector '{connector_id}' là connector cá nhân (user_oauth): chỉ chọn được tool "
@@ -570,6 +574,15 @@ def _binding_tier(template: Template, tool_id: str) -> str | None:
 def _remote_tool(template: Template, tool_id: str) -> str | None:
     binding = next((t for t in template.tools if t.tool_id == tool_id), None)
     return str(binding.params.get("remote_tool")) if binding is not None else None
+
+
+def _is_personal(tool_name: str) -> bool:
+    return tool_name.startswith("personal_")
+
+
+def _in_family(entry: DirectoryEntry, tool_name: str) -> bool:
+    """Spec 032: tool `personal_*` thuộc mục `user_oauth`, tool khác thuộc mục org/thường."""
+    return _is_personal(tool_name) == entry.user_oauth
 
 
 def _unbindable_reason(tool: Any, template: Template) -> str | None:

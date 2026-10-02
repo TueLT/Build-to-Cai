@@ -40,13 +40,16 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 ADMIN_B = "user-b-admin"
 NO_ROLE_B = "user-b-no-role"
 GOOGLE = "google-workspace"
-# Tool đọc của server (Spec 016/024 + Spec 032: liệt kê thư mục, toàn văn, bố cục Sheet, xem trước tool ghi), theo tên.
-GOOGLE_TOOLS = ["drive_export_text", "drive_list_folder", "drive_read", "drive_search", "sheets_export", "sheets_outline",
-                "sheets_preview_write", "sheets_read", "sheets_read_rendered"]
+# Tool đọc của server (Spec 016/024 + Spec 032: liệt kê thư mục, toàn văn, bố cục Sheet, xem trước tool ghi, Calendar),
+# theo tên. Họ `personal_*` (Spec 032) thuộc mục `user_oauth` nên không có trong xem trước của mục org.
+GOOGLE_TOOLS = ["calendar_list_calendars", "calendar_list_events", "drive_export_text", "drive_list_folder", "drive_read",
+                "drive_search", "sheets_export", "sheets_outline", "sheets_preview_write", "sheets_read",
+                "sheets_read_rendered"]
 GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_values": "write_tool",
                       "sheets_update_values": "destructive_hint", "sheets_insert_rows": "write_tool",
                       "sheets_delete_rows": "destructive_hint", "sheets_format_range": "write_tool",
-                      "sheets_set_note": "write_tool"}
+                      "sheets_set_note": "write_tool", "calendar_create_event": "write_tool",
+                      "calendar_update_event": "destructive_hint", "calendar_delete_event": "destructive_hint"}
 
 
 class DriveModel:
@@ -382,8 +385,9 @@ def test_account_link_is_admin_only_and_enable_needs_connected_account(connector
     assert desk.status_code == 422 and desk.json()["code"] == "connector_oauth_unsupported"
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
     assert item(listing, "servicedesk")["account"] is None
-    assert item(listing, GOOGLE)["account"] == {"status": "not_connected", "email": None, "error_code": None,
-                                                "write_access": False}
+    # Spec 032: account có `kind` (org/user); `linked_accounts` chỉ dùng cho mục `user_oauth`.
+    assert item(listing, GOOGLE)["account"] == {"kind": "org", "status": "not_connected", "email": None,
+                                                "error_code": None, "write_access": False, "linked_accounts": None}
     # Chưa kết nối tài khoản: xem trước được (chỉ tools/list), bật bị từ chối.
     not_linked = enable(client, headers)
     assert not_linked.status_code == 409 and not_linked.json()["code"] == "connector_account_not_connected"
@@ -396,8 +400,8 @@ def test_account_link_is_admin_only_and_enable_needs_connected_account(connector
     assert back.headers["location"] == "http://127.0.0.1:5999/connections?connector=google-workspace&oauth=connected"
     email = google_server.workspace.fake_client.email
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
-    assert item(listing, GOOGLE)["account"] == {"status": "connected", "email": email, "error_code": None,
-                                                "write_access": True}
+    assert item(listing, GOOGLE)["account"] == {"kind": "org", "status": "connected", "email": email,
+                                                "error_code": None, "write_access": True, "linked_accounts": None}
     assert item(listing, GOOGLE)["enabled"] is False
 
     enabled = enable(client, headers)

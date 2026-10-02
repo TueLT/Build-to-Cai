@@ -4,6 +4,7 @@ import type { Message, RequestView, RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+import { formatPausedSince } from './pausedSince';
 import { ConversationView } from './ConversationView';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import {
@@ -977,6 +978,15 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     expect(onResumeRequest).toHaveBeenLastCalledWith(paused, 'Chỉ xét kho B');
     expect(onSendMessage).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
+  });
+
+  it('đã dừng: dòng trạng thái ghi "Đã tạm dừng từ <thời gian>" (tạm dừng không hết hạn, 02/10/2026)', () => {
+    const pausedAt = '2026-10-02T03:04:00Z';
+    const paused = { ...REQUEST, pause_state: 'paused', paused_at: pausedAt } as RequestView;
+    view({ history: [USER_MESSAGE], requests: [paused], runs: { 'run-1': PAUSED_RUN }, onPauseRequest: vi.fn(),
+      onResumeRequest: vi.fn() });
+    expect(screen.getByText(`Đã tạm dừng từ ${formatPausedSince(pausedAt, 'vi')}. Nhập chỉ dẫn để agent làm tiếp theo hướng mới, hoặc bấm Tiếp tục.`))
+      .toBeInTheDocument();
   });
 
   it('tin đang xếp hàng sau request đã dừng ghi rõ lý do', () => {
