@@ -24,7 +24,8 @@ import { MessageSources } from './MessageSources';
 import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
-import { InlineAgentThread } from './InlineAgentThread';
+import { InlineAgentThread, firstJoinThreadIds } from './InlineAgentThread';
+import { AgentColorProvider, AgentRefAvatar } from './AgentAvatar';
 import { DebatePanel } from './DebatePanel';
 import { SandboxPanel } from './SandboxPanel';
 import { RunTimeline } from './RunTimeline';
@@ -250,6 +251,17 @@ const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-[1.75] text-[
 /** Nhãn phụ phía trên tin nhắn (ai hỏi, trả lời ai): chữ thường, nhỏ, màu mờ. */
 const MESSAGE_LABEL = 'flex items-center gap-1 px-1 text-xs text-[var(--muted-foreground)]';
 
+/** Đầu tin của agent: mascot + tên (nhiều agent cùng hội thoại nên luôn ghi rõ ai nói). Ref đầy đủ trong tooltip. */
+function AgentHead({ agentRef }: { agentRef: string }) {
+  const refDisplay = useRefDisplay();
+  return (
+    <div className="flex items-center gap-2" data-testid="message-author">
+      <AgentRefAvatar agentRef={agentRef} size={20} />
+      <span className="text-[13px] font-semibold text-[var(--foreground)]" title={agentRef}>{refDisplay(agentRef).label}</span>
+    </div>
+  );
+}
+
 /** Cách đáy vùng tin nhắn dưới ngưỡng này (px) thì coi như đang ở đáy: tin mới tới sẽ tự cuộn theo. */
 const STICK_TO_BOTTOM_PX = 80;
 
@@ -350,11 +362,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return map;
   }, [history]);
 
-  const topLevelRunIds = React.useMemo(
-    () => new Set(requests.map((request) => request.run_id).filter((id): id is string => !!id)),
-    [requests]
-  );
-
   /* Spec 037: kết quả cuối của run con nằm trong trao đổi giữa agent (API không trả ở hội thoại chính); câu agent con
      hỏi người / xin duyệt và câu người trả lời vẫn ở đây, gắn `thread_id` của trao đổi. */
   const visibleHistory = history;
@@ -370,38 +377,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const request = requestId ? requests.find((item) => item.request_id === requestId) : undefined;
     return request?.run_id ? runs[request.run_id] : undefined;
   };
-  /* Khối hoạt động (Spec 025): trong lúc chạy nằm dưới tin giao việc (chỗ câu trả lời sẽ tới); run xong và đã có câu
-     trả lời thì thu lại ngay dưới tin nhắn cuối của run gốc. */
-  const timelineUnderAnswer = (run: RunView) =>
-    TERMINAL_RUN_STATUSES.includes(run.status) && messageByRunId.has(run.run_id);
-  // Mở/thu khối hoạt động theo run gốc; giữ ở đây để không mất khi khối chuyển xuống dưới câu trả lời.
+  // Mở/thu khối hoạt động theo run gốc. Khối đứng yên ngay dưới tin giao việc (không chuyển chỗ khi run xong).
   const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set());
   const toggleActivity = (runId: string) => setExpandedActivity((current) => toggled(current, runId));
   const [expandedThreads, setExpandedThreads] = useState<ReadonlySet<string>>(() => new Set());
 
-  /* Chip "A đã thêm B vào cuộc trò chuyện" (Spec 037/040) cho mỗi việc agent gốc giao trực tiếp, đặt trong luồng tin theo
-     thời điểm giao việc: trước tin đầu tiên tạo sau đó, nhưng không trước tin mở đầu request của chính nó. Chưa có tin
-     nào sau thì ở cuối luồng tin. Việc agent con giao tiếp là chip lồng bên trong đoạn chat của agent con. */
-  const threadPlacement = React.useMemo(() => {
-    const before = new Map<string, AgentThreadSummary[]>();
-    const trailing: AgentThreadSummary[] = [];
-    const topThreads = threads.filter((thread) => !thread.parent_thread_id)
-      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-    for (const thread of topThreads) {
-      const start = thread.request_id ? visibleHistory.findIndex((m) => m.request_id === thread.request_id) + 1 : 0;
-      const at = Date.parse(thread.created_at);
-      const next = visibleHistory.findIndex((m, index) => index >= start && Date.parse(m.created_at) > at);
-      if (next === -1) trailing.push(thread);
-      else {
-        const id = visibleHistory[next].message_id;
-        before.set(id, [...(before.get(id) ?? []), thread]);
-      }
-    }
-    return { before, trailing };
-  }, [threads, visibleHistory]);
+  /* Trao đổi giữa agent (Spec 037/040) nằm trong khối hoạt động của request: mỗi việc agent gốc giao là một dòng thu gọn;
+     việc agent con giao tiếp là dòng lồng bên trong. Dòng "A đã thêm B vào cuộc trò chuyện" chỉ ở lần đầu B vào hội thoại. */
+  const firstJoins = React.useMemo(() => firstJoinThreadIds(threads), [threads]);
   const renderThread = (thread: AgentThreadSummary) => (
-    <InlineAgentThread key={`thread-${thread.thread_id}`} thread={thread} threadsById={threadById} viewer={currentPersona.id}
-      expanded={expandedThreads.has(thread.thread_id)}
+    <InlineAgentThread key={`thread-${thread.thread_id}`} thread={thread} threadsById={threadById} firstJoins={firstJoins}
+      viewer={currentPersona.id} expanded={expandedThreads.has(thread.thread_id)}
       onToggle={() => setExpandedThreads((current) => toggled(current, thread.thread_id))} onOpenThread={onOpenThread} />
   );
   /* Một khối duy nhất cho mỗi request: dòng tóm tắt thu gọn; mở ra mới thấy bước chạy, tranh luận, sandbox. Mục cần
@@ -428,6 +414,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         )}
       </>
     ) : undefined;
+    const teamThreads = threads
+      .filter((thread) => !thread.parent_thread_id && thread.root_run_id === run.run_id)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     return (
       <ActivityBlock
         key={`activity-${run.run_id}`}
@@ -436,7 +425,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onOpenApproval={onOpenApproval}
         tasks={tasks}
         onOpenTask={onOpenTask}
-        threads={threads}
+        threads={teamThreads}
+        threadRows={teamThreads.map(renderThread)}
+        viewer={currentPersona.id}
         expanded={expandedActivity.has(run.run_id)}
         onToggle={() => toggleActivity(run.run_id)}
         actions={actions}
@@ -556,6 +547,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   ) : null;
 
   return (
+    <AgentColorProvider agents={agentOptions}>
     <div className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {/* Header mỏng đầu vùng chat (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu): nút bảng tiến độ
@@ -599,7 +591,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {visibleHistory.map(message => {
               const isOwnMessage = message.author_ref === currentPersona.id;
               const messageText = message.text ?? t('conversation.attachment');
-              const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
               const ownRequest = isOwnMessage && message.request_id
                 ? requests.find((item) => item.request_id === message.request_id)
@@ -620,7 +611,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
               return (
                 <React.Fragment key={message.message_id}>
-                {threadPlacement.before.get(message.message_id)?.map(renderThread)}
                 <article
                   id={`message-${message.message_id}`}
                   className={isOwnMessage ? 'flex justify-end' : 'flex justify-start'}
@@ -633,7 +623,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
                   ) : (
-                    <div className="flex w-full min-w-0 flex-col items-start gap-1">
+                    <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
+                      <AgentHead agentRef={message.author_ref} />
+                      <div className="flex w-full min-w-0 flex-col items-start gap-1 pl-7">
                       {askedLabel && (
                         <div className={MESSAGE_LABEL} data-testid="asked-by">
                           <span>{askedLabel}</span>{threadLink}
@@ -647,21 +639,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       {message.kind !== 'question' && message.kind !== 'approval' && message.text && (
                         <AnswerActions text={message.text} fileName={`cai-${message.message_id}.md`} />
                       )}
+                      </div>
                     </div>
                   )}
                 </article>
                 {queued?.queue && (queued.queue.ahead_active || queued.queue.position > 1) && (
                   <QueueStatusLine queue={queued.queue} onOpenApproval={onOpenApproval} />
                 )}
-                {activityRun && !timelineUnderAnswer(activityRun) && renderActivity(activityRun)}
+                {activityRun && renderActivity(activityRun)}
                 {/* Lỗi/backoff của request đặt ngay dưới tin giao việc (và khối hoạt động) của chính request đó. */}
                 {ownRequest && <RequestNotices requests={[ownRequest]} />}
-                {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
-                  && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderActivity(tiedRun)}
                 </React.Fragment>
               );
             })}
-            {threadPlacement.trailing.map(renderThread)}
 
             {outbox.map((message) => (
               <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>
@@ -680,7 +670,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {requests
               .filter((request) => !userRequestIds.has(request.request_id))
               .map((request) => rootRunOf(request.request_id))
-              .filter((run): run is RunView => !!run && !timelineUnderAnswer(run))
+              .filter((run): run is RunView => !!run)
               .map((run) => renderActivity(run))}
 
             {answerDrafts.map((draft) => {
@@ -693,10 +683,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   aria-busy="true"
                 >
                   {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
-                  <div className="w-full min-w-0" data-testid="answer-draft">
-                    <Markdown className={AGENT_TEXT} trailing={
-                      <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
-                    }>{draft.text}</Markdown>
+                  <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
+                    <AgentHead agentRef={author} />
+                    <div className="w-full min-w-0 pl-7" data-testid="answer-draft">
+                      <Markdown className={AGENT_TEXT} trailing={
+                        <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
+                      }>{draft.text}</Markdown>
+                    </div>
                   </div>
                 </article>
               );
@@ -888,5 +881,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
     {wideLayout && sidePanel}
     </div>
+    </AgentColorProvider>
   );
 };

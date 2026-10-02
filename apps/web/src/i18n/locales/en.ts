@@ -932,6 +932,10 @@ export const en: Translations = {
     waitAccess: '{{name}} is waiting for access{{progress}}',
     coordinating: '{{name}} is coordinating {{total}} tasks{{progress}}',
     working: '{{name}} is working…',
+    workingWith: '{{name}} is working with {{count}} agents',
+    workedWith: '{{name}} worked with {{count}} agents',
+    progressShort: '{{done}}/{{total}} tasks done',
+    readOnly: 'View only: agents talking to each other. Anything that needs you is in the chat below.',
     openApproval: 'Open approval',
   },
   timeline: {

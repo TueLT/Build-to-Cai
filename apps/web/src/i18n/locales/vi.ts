@@ -933,6 +933,10 @@ export const vi = {
     waitAccess: '{{name}} đang chờ cấp quyền{{progress}}',
     coordinating: '{{name}} đang điều phối {{total}} việc{{progress}}',
     working: '{{name}} đang xử lý…',
+    workingWith: '{{name}} đang làm việc với {{count}} agent',
+    workedWith: '{{name}} đã làm việc với {{count}} agent',
+    progressShort: '{{done}}/{{total}} việc xong',
+    readOnly: 'Chỉ xem: các agent trao đổi với nhau. Việc cần bạn nằm trong luồng chat bên dưới.',
     openApproval: 'Mở phiếu duyệt',
   },
   timeline: {
