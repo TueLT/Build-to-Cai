@@ -8,6 +8,7 @@ import { Bot, ChevronDown, FileJson, FileSpreadsheet, FileText, Link } from 'luc
 import { Steps, type StepItem } from '../common/Steps';
 import { useRefDisplay } from './identityDisplay';
 import { ChildResultRows } from './AgentThreads';
+import { PlanProgress, planProgressMeta, runTreeKey, useRunPlan } from './PlanCard';
 
 /** Run gốc và toàn bộ run con theo thứ tự duyệt cây; chặn vòng lặp child_refs. */
 export function collectRuns(run: RunView, runs: Record<string, RunView>, ancestors: string[] = []): RunView[] {
@@ -72,6 +73,9 @@ function fileIcon(name: string) {
 /**
  * Panel bên phải kiểu Claude Desktop cho yêu cầu gần nhất: Progress (cây run), Outputs
  * (output_refs của từng run) và Context (agent tham gia + nguồn tham chiếu trong message).
+ *
+ * Spec 042: run gốc có kế hoạch đã duyệt → Progress là các bước của kế hoạch (tên, agent, trạng thái); không có kế
+ * hoạch (hoặc chưa duyệt) → các giai đoạn như cũ (nhận việc → từng run con → kết luận).
  */
 export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], viewer = '', onOpenThread }: {
   rootRun: RunView;
@@ -92,11 +96,18 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
   const refDisplay = useRefDisplay();
   const nameOf = (ref: string) => refDisplay(ref).label;
   const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId, nameOf, t);
+  const { plan } = useRunPlan(rootRun, viewer, runTreeKey(rootRun, runs));
+  const planMeta = plan ? planProgressMeta(plan) : null;
 
   return (
     <div>
-      <Section title={t('conversation.sidePanel.progress')} meta={`${Math.min(activeStep, stages.length)}/${stages.length}`}>
-        <Steps steps={stages} activeStep={activeStep} ariaLabel={t('conversation.sidePanel.stepsLabel')} hideLabels />
+      <Section title={t('conversation.sidePanel.progress')}
+        meta={plan && planMeta ? t('plan.progressMeta', planMeta) : `${Math.min(activeStep, stages.length)}/${stages.length}`}>
+        {plan && plan.approved ? (
+          <PlanProgress plan={plan} />
+        ) : (
+          <Steps steps={stages} activeStep={activeStep} ariaLabel={t('conversation.sidePanel.stepsLabel')} hideLabels />
+        )}
       </Section>
 
       <Section title={t('conversation.sidePanel.outputs')}>

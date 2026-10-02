@@ -17,7 +17,7 @@ import {
   type ConversationView as ConversationResource,
 } from './api/client';
 import { DEV_PERSONAS } from './api/identities';
-import { DirectoryContext, defaultTargetAgent, useDirectoryResource } from './api/useDirectory';
+import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
@@ -35,8 +35,7 @@ import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
-import { useConnectionsAccess } from './components/workspace/ConnectionsView';
-import { SettingsView, useModelSettingsAccess } from './components/workspace/SettingsView';
+import { SettingsView } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
@@ -253,10 +252,8 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
-  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 033, agent.configure trên mọi
-  // agent: GET /settings/model) và Kết nối (Spec 016 §5, connector.manage: GET /connectors).
-  const canManageConnections = useConnectionsAccess(devUser);
-  const canEditModelSettings = useModelSettingsAccess(devUser);
+  // Mục "Cài đặt" hiện cho mọi member (Spec 032: phần "Tài khoản Google của bạn" ai cũng dùng được); từng mục
+  // con tự probe quyền (403 thì ẩn): Model (Spec 033) và phần quản trị Kết nối (Spec 016 §5).
 
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
@@ -280,8 +277,10 @@ function WorkspaceApp({
   const conversationsResource = useApiResource(
     signal => listConversations({ devUser, signal }), [devUser, stream.revision], undefined, `conversations:${devUser}`
   );
-  // Agent đích mặc định: đỉnh tuyến báo cáo (agent không có reports_to), tính lại khi danh bạ tải xong.
-  const defaultAgentId = defaultTargetAgent(directory.agents, directory.members);
+  // Agent đích mặc định: agent gửi việc gần nhất → agent ghim đầu tiên → agent điều phối đỉnh tuyến báo cáo; tính lại khi
+  // danh bạ/ghim tải xong.
+  const defaultAgentId = defaultTargetAgent(directory.agents, directory.members,
+    { lastUsed: readLastTargetAgent(devUser), pins: pinnedAgents.pins });
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
   }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultAgentId);
@@ -513,7 +512,7 @@ function WorkspaceApp({
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
-        showSettings={canEditModelSettings || canManageConnections}
+        showSettings
         activeThreadId={activeThreadId}
         onOpenThread={openThread}
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
@@ -618,6 +617,8 @@ function WorkspaceApp({
                     onOpenApproval={setActiveProposalId}
                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
                     onCancelWaiting={(request) => void chat.cancelWaiting(request)}
+                    onPauseRequest={(request) => void chat.pause(request)}
+                    onResumeRequest={(request, text) => void chat.resume(request, text)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}
@@ -701,7 +702,7 @@ function WorkspaceApp({
               <Route path="/connections" element={<ConnectionsRedirect />} />
 
               <Route path="/settings/*" element={
-                <SettingsView devUser={devUser} canEditModel={canEditModelSettings} canManageConnections={canManageConnections} />
+                <SettingsView devUser={devUser} />
               } />
 
               <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />

@@ -222,6 +222,36 @@ interaction:
 
 **Quyền:** requester cần `agent.execute` trên moderator **và** mọi participant; participant nên chỉ bind nguồn của phía mình.
 
+### 4.3b. `planning` — lập kế hoạch rồi làm (Spec 042)
+
+Khai trên agent điều phối khi muốn agent **trình kế hoạch cho người giao việc duyệt trước khi làm** (chia việc cho nhiều
+agent, nhiều bước). Agent không khai `planning` (hoặc `mode: off`) hoạt động như bình thường.
+
+```yaml
+planning:
+  mode: required          # required | optional | off
+  min_steps: 2            # từ bao nhiêu việc (giao việc cho agent/người + đề xuất effect) thì phải có kế hoạch; 1..12
+  max_revisions: 3        # số lần người duyệt được yêu cầu lập lại kế hoạch; 1..10
+  explore_before_plan: true   # được gọi tool chỉ đọc để lập kế hoạch (mặc định có)
+```
+
+**Cách chạy:**
+
+- Agent đề xuất kế hoạch: tiêu đề, phạm vi, các bước theo thứ tự (mỗi bước: agent trong `delegates` làm bước đó, hoặc
+  chính agent tự làm; kết quả mong đợi), giả định, câu hỏi mở. Run dừng; hội thoại hiện **thẻ kế hoạch**. Người giao việc
+  (requester) **duyệt**, **sửa rồi duyệt** (bản sửa là kế hoạch được duyệt) hoặc **từ chối kèm lý do** (agent lập lại,
+  tối đa `max_revisions` lần). Chưa có việc nào được giao trước khi duyệt.
+- `required`: platform chặn giao việc/effect từ đơn vị thứ `min_steps` khi chưa có kế hoạch được duyệt, và chặn mở tranh
+  luận. Dưới ngưỡng (ví dụ câu hỏi một miền, một lần giao việc) agent làm thẳng, không có thẻ kế hoạch. `optional`: agent
+  tự đề xuất khi thấy cần, không bị chặn.
+- Sau khi duyệt: mỗi việc giao phải thuộc một bước của kế hoạch (agent nhận đúng agent của bước); giao lại sau lỗi vẫn là
+  bước đó. Muốn thêm/bỏ bước hay đổi agent thì agent phải đề xuất kế hoạch sửa đổi và người giao việc duyệt lại; chỉ sửa
+  câu chữ thì áp dụng ngay.
+- Bảng Tiến độ hiện các bước của kế hoạch đã duyệt (chưa làm / đang làm / xong / một phần / lỗi); thẻ giao việc ghi "Bước n".
+- Viết `instructions` nói khi nào lập kế hoạch (loại yêu cầu nhiều bước của use case) và bước nào agent tự làm (đối chiếu,
+  tổng hợp, trình duyệt); không ghi kịch bản hay mã dữ liệu cụ thể. Duyệt kế hoạch không cấp quyền; nếu Template bật cổng
+  "có điều tra không?", duyệt kế hoạch cũng là xác nhận của cổng.
+
 ### 4.4. `tools.yaml` — tool
 
 Tool là cách agent **lấy dữ liệu chính xác** (số liệu, bản ghi, dữ liệu live), **ghi** ra hệ thống ngoài qua effect đã duyệt, hoặc **chạy code** trên dữ liệu đã lấy (sandbox). Có 5 loại:
@@ -381,6 +411,11 @@ corpora:
   đặt → corpus `pending`: seed vẫn thành công, agent chạy được và context ghi rõ corpus chưa nạp.
 - Connector `google_drive` (params `folder_ref`, refresh token ingestion `CAI_GOOGLE_INGESTION_*`, ADR 008) là **cách
   cũ**, giữ để không phá Template đang dùng.
+- Corpus `workspace_drive` + `strategy: indexed` (khai `top_k`, `min_similarity`; agent bind `retrieve_evidence`): mỗi
+  lần nạp (seed, Làm mới) còn ingest snapshot vào pgvector nếu API/lệnh seed có `OPENAI_API_KEY`; thiếu key thì snapshot
+  vẫn lưu, corpus báo lỗi `ingest_failed`. Ingest tay một lần từ snapshot đã nạp (không gọi lại Drive):
+  `npm run google:ingest -- --org <org_id> --corpus <corpus_id>`. Retrieval dùng generation index hiện hành (không ghim
+  theo run). Ví dụ: Template `green_sm_fleet` (quy định phòng ban là `indexed`, định nghĩa dùng chung là `full_context`).
 
 **Chọn `strategy`:**
 
@@ -389,6 +424,14 @@ corpora:
 | Nhỏ, ổn định, luôn cần (glossary, policy chính) | `full_context` | Đưa nguyên văn vào context. Khai `max_tokens`; vượt trần là lỗi validate |
 | Lớn (sổ tay, quy trình, biên bản) | `indexed` | Agent tìm qua `retrieve_evidence`. Khai `top_k`, `min_similarity` |
 | Số liệu, bảng | **Không dùng corpus** | Dùng tool `read_metrics` |
+
+**Corpus `indexed` được tìm thế nào** (ADR 010, sửa đổi 01/10/2026): mỗi lần `retrieve_evidence`, platform lấy ứng viên
+theo nghĩa (vector, chỉ passage có similarity ≥ `min_similarity`) và theo từ khóa (gõ không dấu vẫn khớp; mã như `MP007`
+khớp nguyên mã; không lọc `min_similarity`), gộp hai danh sách rồi cho model chấm lại mức liên quan và giữ tối đa `top_k`
+passage của corpus. Template chỉ khai `top_k`, `min_similarity`; thông số tìm kiếm là env của platform
+([platform core §37](../implementation/platform-core.md#37-truy-xuất-hybrid--rerank-llm-adr-010-sửa-đổi-01102026)).
+Thử một câu hỏi: `npm run knowledge:search -- --org <org_id> --corpus <corpus_id> --q "<câu hỏi>"`. Heading rõ ràng
+(tiêu đề mục chứa đúng thuật ngữ, mã) giúp cả hai cách tìm.
 
 **Quyền theo corpus:** ai trong `readers` đọc được **mọi** tài liệu trong corpus. Tài liệu hạn chế → tách corpus riêng với `readers` hẹp hơn.
 
@@ -594,6 +637,7 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | skill thiếu tool | Gắn tool trong `required_tools` cho agent |
 | `interaction.participants`: cần ít nhất 2 / khai trùng / phải nằm trong delegates / moderator không tham gia | Khai ≥ 2 agent khác moderator, không trùng, đều có trong `delegates` của moderator |
 | `interaction.max_rounds` phải từ 1 tới `CAI_DEBATE_MAX_ROUNDS` | Giảm số vòng (trần mặc định 5) |
+| `planning.mode` / `min_steps` / `max_revisions` sai giá trị | `mode` là required, optional hoặc off; `min_steps` 1..12; `max_revisions` 1..10 |
 | `budget.max_model_steps` / `budget.max_tokens` vượt trần `CAI_RUN_MAX_MODEL_STEPS` / `CAI_RUN_MAX_TOKENS` | Hạ giá trị; budget của agent chỉ hạ được trần |
 | `budget` cần ít nhất một trong max_model_steps, max_tokens | Khai ít nhất một field hoặc bỏ khối `budget` |
 | giá trị giống secret | Chuyển sang `env:TEN_BIEN` |

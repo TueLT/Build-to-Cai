@@ -3,10 +3,11 @@
  * Tên lấy từ danh bạ thật (`GET /members`) qua DirectoryContext; ref chưa có trong danh bạ (member
  * của org khác, hoặc danh bạ chưa tải) thì hiển thị chính ref đó — không suy diễn hay bịa tên.
  */
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import type { MemberView } from '../../api/client';
 import { initialsOf } from '../../api/identities';
 import { useDirectory } from '../../api/useDirectory';
+import { replaceRefs } from './displayText';
 
 const AVATAR_TONES = ['blue', 'purple', 'green', 'amber'] as const;
 export type AvatarTone = (typeof AVATAR_TONES)[number];
@@ -42,6 +43,21 @@ export function getRefDisplay(ref: string, members?: Map<string, MemberView>): R
 export function useRefDisplay(): (ref: string) => RefDisplay {
   const { members } = useDirectory();
   return useCallback((ref: string) => getRefDisplay(ref, members), [members]);
+}
+
+/**
+ * `(text) => text` thay id agent/member nằm trong văn bản (ví dụ tiêu đề phiếu "Kế hoạch của gsm-quan-ly-doi-xe: …" do
+ * platform dựng, dòng thông báo) bằng tên hiển thị của danh bạ; id lạ giữ nguyên.
+ */
+export function useHumanizeRefs(): (text: string) => string {
+  const { members, agents } = useDirectory();
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    agents.forEach((agent) => map.set(agent.agent_id, agent.name));
+    members.forEach((member, id) => map.set(id, member.display_name));
+    return map;
+  }, [members, agents]);
+  return useCallback((text: string) => replaceRefs(text, names), [names]);
 }
 
 export const RefAvatar: React.FC<{

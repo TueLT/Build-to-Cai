@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from harness.coordination.orchestrator import AssignmentRecord
 from harness.runtime.messages import platform_message
 from harness.runtime.types import ChildResult, HumanTaskResult
+from persistence.lease_fence import check_in
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.schema import assignments, idempotency_keys, notifications, runs, tasks
@@ -113,6 +114,7 @@ class PgHumanTaskStore:
 
     def dispatch(self, assignment: AssignmentRecord) -> str | None:
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             row = conn.execute(select(assignments).where(
                 assignments.c.assignment_id == assignment.assignment_id).with_for_update()).one()
             if row.status != "pending_dispatch" or row.assignee_kind != "user":

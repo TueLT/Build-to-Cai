@@ -20,7 +20,8 @@ import { MorphIcon } from '../common/MorphIcon';
 import { X, ShieldCheck } from 'lucide';
 import { Disclosure } from '../common/Disclosure';
 import { Markdown } from '../common/Markdown';
-import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
+import { RefAvatar, RefName, useHumanizeRefs, useRefDisplay } from './identityDisplay';
+import { stripCitations } from './displayText';
 import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
 import {
@@ -40,11 +41,8 @@ interface ApprovalPanelProps {
   onAccepted?: (runId: string, revision: number) => void;
 }
 
-const CHOICES: { value: DecisionChoice; label: string; hint: string }[] = [
-  { value: 'approve', label: 'Duyệt', hint: 'Cho phép thực hiện đúng nội dung canonical payload bên trên.' },
-  { value: 'reject', label: 'Từ chối', hint: 'Không thực hiện; run sẽ kết thúc theo quyết định này.' },
-  { value: 'revise', label: 'Yêu cầu sửa', hint: 'Bắt buộc ghi rõ cần sửa gì (comment).' },
-];
+/** Lựa chọn quyết định; nhãn/gợi ý ở `approval.choice.<value>` (ngôn ngữ nghiệp vụ, không dùng thuật ngữ kỹ thuật). */
+const CHOICES: DecisionChoice[] = ['approve', 'reject', 'revise'];
 
 type ApprovalKind = NonNullable<ApprovalView['kind']>;
 
@@ -90,6 +88,39 @@ function StepAction({ action }: { action: Record<string, unknown> }) {
     <pre className="whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-[11px]">
       {JSON.stringify(action, null, 2)}
     </pre>
+  );
+}
+
+type PlanApproval = NonNullable<ApprovalView['plan']>;
+
+/** Kế hoạch xin duyệt (kind = plan, Spec 042): các bước + agent nhận, giả định, câu hỏi mở. Sửa kế hoạch làm ở thẻ kế
+    hoạch trong hội thoại; ở đây duyệt / yêu cầu lập lại (kèm góp ý) / từ chối như mọi phiếu. */
+function PlanDetails({ plan }: { plan: PlanApproval }) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  return (
+    <div className="space-y-2" aria-label={t('approval.kind.plan')}>
+      {plan.scope && <p className="text-[var(--muted-foreground)]">{t('plan.scope')}: {stripCitations(plan.scope)}</p>}
+      <ol className="list-decimal space-y-1 pl-5">
+        {plan.steps.map((step) => (
+          <li key={step.step_id}>
+            <span className="font-medium text-[var(--foreground)]">{stripCitations(step.title)}</span>
+            {' — '}
+            {step.agent_ref ? refDisplay(step.agent_ref).label : t('plan.selfStep', { name: refDisplay(plan.agent_ref).label })}
+            {step.expected_output && <span className="block text-[var(--muted-foreground)]">{t('plan.expected', { text: stripCitations(step.expected_output) })}</span>}
+          </li>
+        ))}
+      </ol>
+      {(plan.assumptions ?? []).length > 0 && (
+        <p><span className="font-semibold">{t('plan.assumptions')}: </span>{(plan.assumptions ?? []).map((item) => stripCitations(item)).join('; ')}</p>
+      )}
+      {(plan.open_questions ?? []).length > 0 && (
+        <p><span className="font-semibold">{t('plan.openQuestions')}: </span>{(plan.open_questions ?? []).map((item) => stripCitations(item)).join('; ')}</p>
+      )}
+      {plan.revision_of ? (
+        <p className="text-[var(--amber)]">{t('plan.revisionOf', { revision: plan.revision_of })}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -299,6 +330,7 @@ function formatDateTime(value: string): string {
 export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUser, onClose, onAccepted }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
+  const humanize = useHumanizeRefs();
   const approval = useApiResource(
     (signal) => getApproval(proposalId, { devUser, signal }),
     [proposalId, devUser]
@@ -442,7 +474,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           </div>
           {view && (
             <>
-              <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{payload.title}</h3>
+              <h3 className="text-base font-semibold leading-snug text-[var(--foreground)]">{humanize(stripCitations(payload.title ?? ''))}</h3>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <span className="flex items-center gap-1.5">
                   <span className="badge purple" data-testid="approval-kind">{t(`approval.kind.${kind}`)}</span>
@@ -469,6 +501,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
             <div aria-label="Nội dung đề xuất" className="min-w-0 space-y-4 p-5 md:overflow-y-auto">
               {kind === 'step' && view.step ? (
                 <StepDetails step={view.step} />
+              ) : kind === 'plan' && view.plan ? (
+                <PlanDetails plan={view.plan} />
               ) : (
                 // Nội dung agent viết, hiển thị nguyên văn; cỡ chữ và giãn dòng kiểu văn bản đọc (không phải bảng dữ liệu).
                 <Markdown className="max-w-[68ch] text-sm leading-7 text-[var(--foreground)]">{payload.summary}</Markdown>
@@ -560,7 +594,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               aria-label="Quyết định"
               className="min-w-0 space-y-5 border-t border-[var(--border)] bg-[var(--sidebar)] p-5 md:overflow-y-auto md:border-l md:border-t-0"
             >
-              {kind !== 'step' && !toolEffect && recipient && (
+              {kind !== 'step' && kind !== 'plan' && !toolEffect && recipient && (
                 <section aria-label={kind === 'assignment' ? 'Giao việc cho' : 'Chuyển cho'}>
                   <p className="flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
                     <span>{kind === 'assignment' ? 'Đề xuất giao việc cho' : 'Đề xuất chuyển cho'}</span>
@@ -593,11 +627,11 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               {canDecide && (
                 <fieldset className="space-y-2">
                   <legend className={sideHeading}>Quyết định</legend>
-                  {CHOICES.map((item) => (
+                  {CHOICES.map((value) => (
                     <label
-                      key={item.value}
+                      key={value}
                       className={`block rounded-lg border p-2.5 cursor-pointer transition-colors ${
-                        choice === item.value
+                        choice === value
                           ? 'border-[var(--blue)] bg-[var(--blue-soft)]/50'
                           : 'border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]'
                       }`}
@@ -606,14 +640,14 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                         <input
                           type="radio"
                           name="decision-choice"
-                          value={item.value}
-                          checked={choice === item.value}
-                          onChange={() => setChoice(item.value)}
+                          value={value}
+                          checked={choice === value}
+                          onChange={() => setChoice(value)}
                         />
-                        {item.label}
+                        {t(`approval.choice.${value}.label`)}
                       </span>
                       <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
-                        {item.hint}
+                        {t(`approval.choice.${value}.hint`)}
                       </span>
                     </label>
                   ))}

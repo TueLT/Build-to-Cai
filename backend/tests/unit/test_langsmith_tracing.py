@@ -19,7 +19,8 @@ import test_harness_topology as topo
 from harness.coordination.graphs import build_agent_graph
 from harness.coordination.orchestrator import Coordinator
 from harness.runtime.types import (
-    DecisionInput, DelegateOutcome, DelegationRequest, FinalOutcome, ToolCallOutcome, ToolCallResult,
+    DecisionInput, DelegateOutcome, DelegationRequest, FinalOutcome, KnowledgeQuery, KnowledgeResult, ToolCallOutcome,
+    ToolCallResult,
 )
 from observability.ids import delegation_span_id, run_span_id, trace_id_for
 from observability.masking import REDACTED, Masker, secret_values_from_env, sensitive_key
@@ -686,3 +687,28 @@ def test_fleet_db_call_log_turns_off_when_tracing_is_on(monkeypatch, tmp_path):
     monkeypatch.setenv("CAI_TRACING_ENABLED", "false")
     monkeypatch.setenv("CAI_FLEET_DB_CALL_LOG", "off")
     assert server.call_log_from_env().path is None
+
+
+def test_retrieval_rerank_and_ranking_spans_nest_under_the_tool_span():
+    """retrieve_evidence: lời gọi rerank (llm) và bước xếp hạng (chain) là con của span `tool:retrieve_evidence`."""
+    exporter = CollectingExporter()
+    tracer = Tracer(exporter=exporter, lineage=None, environment="test", background=False)
+    client = tracer.wrap_openai(SimpleNamespace(responses=_FakeResponses()))
+
+    class Router:
+        def retrieve_evidence(self, query, *, scope_ref, approved_corpora=frozenset()):
+            client.responses.parse(model="rerank-model", input="{}")
+            tracer.record_step("retrieval.rank", {"query": query.query}, {"candidates": [{"id": "kb/a", "rrf_rank": 1}]})
+            return KnowledgeResult(status="ok", query_id="q1", strategy="indexed")
+
+    with use_span(_parent_span()):
+        tracer.wrap_tool_port(Router()).retrieve_evidence(KnowledgeQuery(query="mp007"), scope_ref="s")
+    NOOP_TRACER.record_step("retrieval.rank", {}, {})  # tracing tắt: không làm gì
+    tracer.record_step("retrieval.rank", {}, {})  # ngoài một lượt run: không có span cha → bỏ qua
+    tracer.export_pending()
+    tool = next(span for span in exporter.posts if span.name == "tool:retrieve_evidence")
+    llm = next(span for span in exporter.posts if span.name == "openai.responses")
+    ranking = next(span for span in exporter.posts if span.name == "retrieval.rank")
+    assert llm.parent_id == tool.id and ranking.parent_id == tool.id and ranking.run_type == "chain"
+    assert ranking.outputs == {"candidates": [{"id": "kb/a", "rrf_rank": 1}]}
+    assert [span.name for span in exporter.posts].count("retrieval.rank") == 1

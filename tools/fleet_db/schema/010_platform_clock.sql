@@ -5,7 +5,7 @@
 --   mode = real        → giờ thật (now())
 --   mode = frozen      → frozen_at
 --   mode = accelerated → anchor_sim + (now() − anchor_wall) × speed
--- sim.sim_now() = giờ theo mode, không vượt data_end (hết dữ liệu quan sát của bộ sinh): đồng hồ dừng ở data_end,
+-- sim.sim_now() = giờ theo mode, không vượt data_end (hết dữ liệu đã nạp, bộ đủ gồm 92 ngày tương lai): đồng hồ dừng ở data_end,
 -- sim.clock_status() báo clamped = true.
 -- Đổi đồng hồ bằng CLI: npm run fleet:clock -- --real | --freeze "YYYY-MM-DD HH:MM" | --speed N [--from "…"] | --status
 -- Quyền trên clock_control cấp ở 011 (role tạo ở đó).
@@ -33,7 +33,7 @@ COMMENT ON COLUMN sim.clock_control.frozen_at IS 'Mốc đóng băng (mode = fro
 COMMENT ON COLUMN sim.clock_control.anchor_sim IS 'Giờ mô phỏng tại anchor_wall (mode = accelerated).';
 COMMENT ON COLUMN sim.clock_control.anchor_wall IS 'Giờ thật lúc bắt đầu tua nhanh (mode = accelerated).';
 COMMENT ON COLUMN sim.clock_control.speed IS 'Hệ số tua: 60 = 1 phút thật bằng 1 giờ mô phỏng.';
-COMMENT ON COLUMN sim.clock_control.data_end IS 'Hết dữ liệu quan sát (0:00 giờ VN sau ngày cuối có dữ liệu). Đồng hồ không vượt mốc này.';
+COMMENT ON COLUMN sim.clock_control.data_end IS 'Hết dữ liệu đã nạp (0:00 giờ VN sau ngày cuối; bộ đủ: sau ngày tương lai cuối). Đồng hồ không vượt mốc này.';
 
 INSERT INTO sim.clock_control (id, mode) VALUES (true, 'real');
 

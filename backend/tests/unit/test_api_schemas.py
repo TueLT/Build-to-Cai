@@ -94,7 +94,7 @@ def test_post_message_has_no_client_message_id_or_intent():
                 "cancelled",
             ],
         ),
-        (WaitReason, ["approval", "access", "input"]),
+        (WaitReason, ["approval", "access", "input", "paused"]),
         (TaskStatus, ["open", "in_progress", "waiting", "completed", "failed", "cancelled"]),
         (EffectStatus, ["pending", "waiting_access", "succeeded", "failed", "executing", "unconfirmed"]),
         (DecisionChoice, ["approve", "reject", "revise"]),

@@ -151,6 +151,28 @@ export interface paths {
      */
     get: operations["list_connectors"];
   };
+  "/api/v1/connectors/my": {
+    /**
+     * List My Connectors
+     * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
+     */
+    get: operations["list_my_connectors"];
+  };
+  "/api/v1/connectors/my/{connector_id}/account": {
+    /**
+     * Unlink My Account
+     * @description Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).
+     */
+    delete: operations["unlink_my_account"];
+  };
+  "/api/v1/connectors/my/{connector_id}/account-link": {
+    /**
+     * Start My Account Link
+     * @description Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
+     * PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.
+     */
+    post: operations["start_my_account_link"];
+  };
   "/api/v1/connectors/{connector_id}/account-link": {
     /**
      * Start Connector Account Link
@@ -315,6 +337,24 @@ export interface paths {
      */
     post: operations["cancel_waiting_request"];
   };
+  "/api/v1/requests/{request_id}/pause": {
+    /**
+     * Pause Request
+     * @description Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),
+     * giữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +
+     * `expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.
+     */
+    post: operations["pause_request"];
+  };
+  "/api/v1/requests/{request_id}/resume": {
+    /**
+     * Resume Request
+     * @description Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong
+     * hội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +
+     * version + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.
+     */
+    post: operations["resume_request"];
+  };
   "/api/v1/routines": {
     /** List Routines */
     get: operations["list_routines"];
@@ -355,6 +395,16 @@ export interface paths {
      * run không có tranh luận.
      */
     get: operations["get_run_debate"];
+  };
+  "/api/v1/runs/{run_id}/plan": {
+    /**
+     * Get Run Plan
+     * @description Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
+     *
+     * Quyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập
+     * lại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.
+     */
+    get: operations["get_run_plan"];
   };
   "/api/v1/runs/{run_id}/replies": {
     /**
@@ -1296,6 +1346,7 @@ export interface components {
       parent_run_id: string;
       /** Parent Thread Id */
       parent_thread_id?: string | null;
+      plan_step?: components["schemas"]["PlanStepRefView"] | null;
       /** Request Id */
       request_id?: string | null;
       /** Result Preview */
@@ -1352,6 +1403,7 @@ export interface components {
       parent_run_id: string;
       /** Parent Thread Id */
       parent_thread_id?: string | null;
+      plan_step?: components["schemas"]["PlanStepRefView"] | null;
       /** Request Id */
       request_id?: string | null;
       /** Result Preview */
@@ -1391,7 +1443,8 @@ export interface components {
      * @description Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
      *
      * `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
-     * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
+     * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở
+     * `plan`).
      */
     ApprovalView: {
       /** Action */
@@ -1421,7 +1474,8 @@ export interface components {
        * @default effect
        * @enum {string}
        */
-      kind?: "effect" | "assignment" | "step";
+      kind?: "effect" | "assignment" | "step" | "plan";
+      plan?: components["schemas"]["PlanApprovalView"] | null;
       /** Proposal Id */
       proposal_id: string;
       /** Recipient Ref */
@@ -1518,7 +1572,11 @@ export interface components {
     };
     /**
      * ConnectorAccountView
-     * @description Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token.
+     * @description Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.
+     *
+     * `kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`
+     * (Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi
+     * được server), trạng thái từng user nằm ở `/connectors/my`.
      */
     ConnectorAccountView: {
       /** Email */
@@ -1526,10 +1584,15 @@ export interface components {
       /** Error Code */
       error_code?: string | null;
       /**
-       * Status
+       * Kind
+       * @default org
        * @enum {string}
        */
-      status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+      kind?: "org" | "user";
+      /** Linked Accounts */
+      linked_accounts?: number | null;
+      /** Status */
+      status?: ("not_connected" | "connected" | "reauth_required" | "unavailable") | null;
       /** Write Access */
       write_access?: boolean | null;
     };
@@ -2174,7 +2237,8 @@ export interface components {
     DecisionChoice: "approve" | "reject" | "revise";
     /**
      * DecisionCommand
-     * @description Choice revise cần feedback, dùng field comment.
+     * @description Choice revise cần feedback, dùng field comment. `plan` (Spec 042): chỉ với `approve` của phiếu duyệt kế hoạch —
+     * người duyệt sửa kế hoạch rồi duyệt.
      */
     DecisionCommand: {
       choice: components["schemas"]["DecisionChoice"];
@@ -2182,6 +2246,7 @@ export interface components {
       comment?: string | null;
       /** Expected Version */
       expected_version: number;
+      plan?: components["schemas"]["PlanEditCommand"] | null;
       /** Proposal Revision */
       proposal_revision: number;
     };
@@ -2672,6 +2737,92 @@ export interface components {
       /** Version */
       version: number;
     };
+    /**
+     * MyAccountLinkView
+     * @description Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032).
+     */
+    MyAccountLinkView: {
+      /** Authorization Url */
+      authorization_url: string;
+      /** Connector Id */
+      connector_id: string;
+    };
+    /**
+     * MyAccountUnlinkReceipt
+     * @description Kết quả ngắt tài khoản cá nhân của chính mình: server đã thu hồi token với Google chưa.
+     */
+    MyAccountUnlinkReceipt: {
+      account: components["schemas"]["MyAccountView"];
+      /** Connector Id */
+      connector_id: string;
+      /** Revoked */
+      revoked: boolean;
+    };
+    /**
+     * MyAccountView
+     * @description Trạng thái tài khoản Google cá nhân của chính người gọi ở server (chỉ trạng thái và email, không token).
+     */
+    MyAccountView: {
+      /** Email */
+      email?: string | null;
+      /** Error Code */
+      error_code?: string | null;
+      /**
+       * Kind
+       * @default user
+       * @constant
+       */
+      kind?: "user";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "not_connected" | "connected" | "reauth_required" | "unavailable";
+      /** Write Access */
+      write_access?: boolean | null;
+    };
+    /**
+     * MyConnectorView
+     * @description Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.
+     */
+    MyConnectorView: {
+      account: components["schemas"]["MyAccountView"];
+      /**
+       * Allow Write
+       * @default false
+       */
+      allow_write?: boolean;
+      /** Connector Id */
+      connector_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled?: boolean;
+      /** Name */
+      name: string;
+      /**
+       * Risk Tier
+       * @enum {string}
+       */
+      risk_tier: "R" | "RX";
+      /**
+       * Tool Ids
+       * @default []
+       */
+      tool_ids?: string[];
+    };
+    /** MyConnectorsView */
+    MyConnectorsView: {
+      /** Items */
+      items: components["schemas"]["MyConnectorView"][];
+      /** Subject */
+      subject: string;
+      /** Template Version */
+      template_version: number;
+    };
     /** NotificationPage */
     NotificationPage: {
       /** Items */
@@ -2715,6 +2866,14 @@ export interface components {
       statement: string;
     };
     /**
+     * PauseRequestCommand
+     * @description Tạm dừng request đang chạy (Spec 045); bind đúng version của request.
+     */
+    PauseRequestCommand: {
+      /** Expected Version */
+      expected_version: number;
+    };
+    /**
      * PendingJudgmentView
      * @description Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`.
      */
@@ -2727,6 +2886,272 @@ export interface components {
       wait_id: string;
       /** Wait Revision */
       wait_revision: number;
+    };
+    /**
+     * PendingPlanDecisionView
+     * @description Bản kế hoạch đang chờ duyệt: quyết định qua `POST /approvals/{proposal_id}/decisions` (kèm `plan` khi sửa) với
+     * đúng `revision`/`version`; `can_decide` = viewer là người duyệt của phiếu.
+     */
+    PendingPlanDecisionView: {
+      /** Allowed Agents */
+      allowed_agents: string[];
+      /** Approver Ref */
+      approver_ref: string;
+      /** Can Decide */
+      can_decide: boolean;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Proposal Id */
+      proposal_id: string;
+      /** Revision */
+      revision: number;
+      /** Version */
+      version: number;
+    };
+    /**
+     * PlanApprovalView
+     * @description Kế hoạch đang xin duyệt (`kind = plan`, Spec 042); lấy từ canonical payload đã bind digest.
+     */
+    PlanApprovalView: {
+      /** Agent Ref */
+      agent_ref: string;
+      /**
+       * Allowed Agents
+       * @default []
+       */
+      allowed_agents?: string[];
+      /**
+       * Assumptions
+       * @default []
+       */
+      assumptions?: string[];
+      diff?: components["schemas"]["PlanDiffView"] | null;
+      /**
+       * Open Questions
+       * @default []
+       */
+      open_questions?: string[];
+      /** Revision Of */
+      revision_of?: number | null;
+      /**
+       * Scope
+       * @default
+       */
+      scope?: string;
+      /** Steps */
+      steps: components["schemas"]["PlanStepView"][];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanDecisionView
+     * @description Quyết định của con người trên một bản kế hoạch (từ `decisions`): ai quyết định, chọn gì, có sửa không.
+     */
+    PlanDecisionView: {
+      /** Actor Ref */
+      actor_ref: string;
+      choice: components["schemas"]["DecisionChoice"];
+      /** Comment */
+      comment?: string | null;
+      /**
+       * Decided At
+       * Format: date-time
+       */
+      decided_at: string;
+      /**
+       * Edited
+       * @default false
+       */
+      edited?: boolean;
+      /** Revision */
+      revision: number;
+    };
+    /**
+     * PlanDiffView
+     * @description Bản sửa đổi so với kế hoạch đã duyệt (theo step_id).
+     */
+    PlanDiffView: {
+      /**
+       * Added
+       * @default []
+       */
+      added?: string[];
+      /**
+       * Changed
+       * @default []
+       */
+      changed?: string[];
+      /**
+       * Reassigned
+       * @default []
+       */
+      reassigned?: string[];
+      /**
+       * Removed
+       * @default []
+       */
+      removed?: string[];
+      /**
+       * Reordered
+       * @default false
+       */
+      reordered?: boolean;
+    };
+    /**
+     * PlanEditCommand
+     * @description Kế hoạch người duyệt sửa rồi duyệt (Spec 042): bản này là kế hoạch được duyệt. Agent của từng bước phải là agent
+     * lập kế hoạch hoặc một agent trong `allowed_agents` của phiếu (kiểm ở server).
+     */
+    PlanEditCommand: {
+      /** Assumptions */
+      assumptions?: string[];
+      /** Open Questions */
+      open_questions?: string[];
+      /**
+       * Scope
+       * @default
+       */
+      scope?: string;
+      /** Steps */
+      steps: components["schemas"]["PlanStepCommand"][];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanStepCommand
+     * @description Một bước của kế hoạch người duyệt sửa (Spec 042); `agent_ref` None = agent lập kế hoạch tự làm.
+     */
+    PlanStepCommand: {
+      /** Agent Ref */
+      agent_ref?: string | null;
+      /**
+       * Expected Output
+       * @default
+       */
+      expected_output?: string;
+      /** Step Id */
+      step_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanStepRefView
+     * @description Bước kế hoạch mà một việc giao thực hiện (Spec 042): `number` là thứ tự bước (từ 1) trong kế hoạch đã duyệt.
+     */
+    PlanStepRefView: {
+      /** Number */
+      number: number;
+      /** Step Id */
+      step_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanStepView
+     * @description Một bước của kế hoạch (Spec 042). `agent_ref` None = agent lập kế hoạch tự làm. `status` suy ra từ việc giao của
+     * bước + kết quả con (bản đang chờ duyệt: luôn `pending`); `thread_ids`: trao đổi giữa agent của các lần giao bước này
+     * (giao lại sau lỗi là lần mới của cùng bước).
+     */
+    PlanStepView: {
+      /** Agent Ref */
+      agent_ref?: string | null;
+      /**
+       * Attempts
+       * @default 0
+       */
+      attempts?: number;
+      /**
+       * Expected Output
+       * @default
+       */
+      expected_output?: string;
+      /** Number */
+      number: number;
+      /**
+       * Status
+       * @default pending
+       * @enum {string}
+       */
+      status?: "pending" | "in_progress" | "done" | "partial" | "failed";
+      /** Step Id */
+      step_id: string;
+      /**
+       * Thread Ids
+       * @default []
+       */
+      thread_ids?: string[];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanVersionView
+     * @description Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc
+     * `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt.
+     */
+    PlanVersionView: {
+      /** Approval */
+      approval?: ("human" | "not_required") | null;
+      /**
+       * Assumptions
+       * @default []
+       */
+      assumptions?: string[];
+      diff?: components["schemas"]["PlanDiffView"] | null;
+      /**
+       * Edited
+       * @default false
+       */
+      edited?: boolean;
+      /**
+       * Open Questions
+       * @default []
+       */
+      open_questions?: string[];
+      /** Revision */
+      revision: number;
+      /**
+       * Scope
+       * @default
+       */
+      scope?: string;
+      /** Steps */
+      steps: components["schemas"]["PlanStepView"][];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanView
+     * @description Kế hoạch của một run (Spec 042, plan & execute): bản đã duyệt kèm trạng thái từng bước (tiến độ), bản đang chờ
+     * duyệt (nếu có) và lịch sử quyết định.
+     */
+    PlanView: {
+      /** Agent Ref */
+      agent_ref: string;
+      approved?: components["schemas"]["PlanVersionView"] | null;
+      /**
+       * Decisions
+       * @default []
+       */
+      decisions?: components["schemas"]["PlanDecisionView"][];
+      pending?: components["schemas"]["PlanVersionView"] | null;
+      pending_decision?: components["schemas"]["PendingPlanDecisionView"] | null;
+      /** Plan Id */
+      plan_id: string;
+      /** Run Id */
+      run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "proposed" | "revising" | "approved" | "rejected" | "not_approved";
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
     };
     /**
      * PostMessageCommand
@@ -2817,6 +3242,8 @@ export interface components {
       failure_code?: string | null;
       /** Next Attempt At */
       next_attempt_at?: string | null;
+      /** Pause State */
+      pause_state?: ("pausing" | "paused") | null;
       queue?: components["schemas"]["RequestQueueView"] | null;
       /** Request Id */
       request_id: string;
@@ -2849,6 +3276,17 @@ export interface components {
       org_id: string;
       /** Principal Id */
       principal_id: string;
+    };
+    /**
+     * ResumeRequestCommand
+     * @description Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =
+     * chạy tiếp như cũ.
+     */
+    ResumeRequestCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Text */
+      text?: string | null;
     };
     /** RoutinePage */
     RoutinePage: {
@@ -3054,6 +3492,11 @@ export interface components {
        * @default false
        */
       has_debate?: boolean;
+      /**
+       * Has Plan
+       * @default false
+       */
+      has_plan?: boolean;
       /**
        * Has Sandbox
        * @default false
@@ -3657,7 +4100,7 @@ export interface components {
      * @description Spec 003 §3: wait_reason của waiting_human.
      * @enum {string}
      */
-    WaitReason: "approval" | "access" | "input";
+    WaitReason: "approval" | "access" | "input" | "paused";
   };
   responses: never;
   parameters: never;
@@ -4875,6 +5318,178 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["ConnectorDirectoryView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List My Connectors
+   * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
+   */
+  list_my_connectors: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MyConnectorsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink My Account
+   * @description Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).
+   */
+  unlink_my_account: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MyAccountUnlinkReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Start My Account Link
+   * @description Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
+   * PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.
+   */
+  start_my_account_link: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MyAccountLinkView"];
         };
       };
       /** @description Unauthorized */
@@ -6334,6 +6949,138 @@ export interface operations {
       };
     };
   };
+  /**
+   * Pause Request
+   * @description Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),
+   * giữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +
+   * `expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.
+   */
+  pause_request: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PauseRequestCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Resume Request
+   * @description Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong
+   * hội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +
+   * version + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.
+   */
+  resume_request: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResumeRequestCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /** List Routines */
   list_routines: {
     parameters: {
@@ -6734,6 +7481,61 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["DebateView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Run Plan
+   * @description Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
+   *
+   * Quyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập
+   * lại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.
+   */
+  get_run_plan: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PlanView"];
         };
       };
       /** @description Unauthorized */

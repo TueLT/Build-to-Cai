@@ -165,10 +165,13 @@ def test_graph_rejects_proposal_outside_catalog_after_one_repair():
     bad = propose(action="create_task", recipient="user-a")
     h = topo.make_harness({(topo.COORDINATOR, "synthesize"): bad, (topo.COORDINATOR, "repair"): bad},
                           effect_catalog=catalog)
-    failed = topo.run_to_approval(h)
-    assert failed.status == "failed" and failed.failure["code"] == "invalid_effect_proposal"
-    assert h.model.phases(topo.COORDINATOR) == ["act", "synthesize", "repair"]
-    assert failed.proposal is None and not h.effect.calls
+    done = topo.run_to_approval(h)
+    # AB-14: hết lượt sửa → lượt cuối không tool, run succeeded với kết quả một phần (không đề xuất, không effect).
+    assert done.status == "succeeded" and done.output["partial"]["reason"] == "model_output_invalid"
+    assert h.model.phases(topo.COORDINATOR) == ["act", "synthesize", "repair", "finalize"]
+    final = h.model.calls[-1]
+    assert "vẫn vi phạm" in final.feedback and "create_task" in final.feedback
+    assert done.proposal is None and not h.effect.calls
 
 
 def test_graph_repair_can_fix_schema_violation():

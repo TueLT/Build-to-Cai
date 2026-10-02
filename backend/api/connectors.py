@@ -1,8 +1,12 @@
-"""Route trang "Kết nối" `/api/v1/connectors` (Spec 016 §3).
+"""Route trang "Kết nối" `/api/v1/connectors` (Spec 016 §3, Spec 032).
 
-Mọi route cần `connector.manage` trên org của người gọi (qua `PlatformServices.authorize`, có audit) và chỉ
-chạy ở `local`/`test`/`demo`. Chỉ bật được server có trong danh mục connector của deployment. Mục `org_oauth` có
-thêm bước kết nối tài khoản của org (Spec 018).
+Mục quản trị (danh sách, xem trước, bật/tắt, account-link của org) cần `connector.manage` trên org của người gọi
+(qua `PlatformServices.authorize`, có audit) và chỉ chạy ở `local`/`test`/`demo`. Chỉ bật được server có trong danh
+mục connector của deployment. Mục `org_oauth` có thêm bước kết nối tài khoản của org (Spec 018).
+
+Route tự phục vụ (`/my`, Spec 032) dành cho **mọi member**: xem trạng thái và kết nối/ngắt tài khoản Google cá nhân
+của chính mình trên mục danh mục `user_oauth` — authorized bằng `identity.read`/`identity.link` trên principal của
+chính caller (owner rule S2, như Telegram).
 """
 
 from typing import Annotated, Any
@@ -19,6 +23,9 @@ from api.schemas.connectors import (
     ConnectorReceipt,
     DisableConnectorCommand,
     EnableConnectorCommand,
+    MyAccountLinkView,
+    MyAccountUnlinkReceipt,
+    MyConnectorsView,
 )
 from task_services.connectors import ConnectorServices
 
@@ -29,6 +36,25 @@ Services = Annotated[Any, Depends(get_services)]
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 ConnectorId = Annotated[str, Path(min_length=1, max_length=63, pattern=r"^[a-z][a-z0-9-]{0,62}$")]
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 503)}
+
+
+@router.get("/my", response_model=MyConnectorsView, responses=ERRORS)
+def list_my_connectors(caller: Caller, services: Services) -> MyConnectorsView:
+    """Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032)."""
+    return MyConnectorsView.model_validate(ConnectorServices(services).my_listing(caller))
+
+
+@router.post("/my/{connector_id}/account-link", response_model=MyAccountLinkView, responses=ERRORS)
+def start_my_account_link(connector_id: ConnectorId, caller: Caller, services: Services) -> MyAccountLinkView:
+    """Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
+    PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó."""
+    return MyAccountLinkView.model_validate(ConnectorServices(services).link_my_account(caller, connector_id))
+
+
+@router.delete("/my/{connector_id}/account", response_model=MyAccountUnlinkReceipt, responses=ERRORS)
+def unlink_my_account(connector_id: ConnectorId, caller: Caller, services: Services) -> MyAccountUnlinkReceipt:
+    """Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032)."""
+    return MyAccountUnlinkReceipt.model_validate(ConnectorServices(services).unlink_my_account(caller, connector_id))
 
 
 @router.get("", response_model=ConnectorDirectoryView, responses=ERRORS)

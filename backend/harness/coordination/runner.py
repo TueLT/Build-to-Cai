@@ -33,7 +33,8 @@ from runtime_config import (
     apply_tracing_policy, deployment_environment, positive_number, run_budgets_from_env, token_time_budgets_from_env,
     tree_reserve_from_env, cached_input_weight, context_policy_from_env, DEFAULT_BUDGET_CACHED_INPUT_WEIGHT,
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
-    reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows,
+    reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows, RetrievalSettings,
+    retrieval_settings,
 )
 
 from agents.effective import effective_registry
@@ -54,6 +55,7 @@ from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
+from harness.runtime.planning import PlanPolicy
 from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.sandbox.runtime import SandboxRuntime
@@ -64,6 +66,7 @@ from integrations.mcp_client import McpSettings
 from integrations.mcp_gateway import McpToolGateway
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
+from knowledge.retrieval import RetrievalPipeline, openai_reranker
 from observability.factory import tracer_from_env
 from observability.tracing import NOOP_TRACER, AnyTracer
 from persistence.answer_stream import PgAnswerStream
@@ -72,6 +75,8 @@ from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
 from persistence.debates import PgDebateStore
+from persistence.plans import PgPlanStore
+from persistence.request_waits import PgPauseGate
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
@@ -228,6 +233,8 @@ class RunnerSettings:
     # (CAI_REASONING_SUMMARY_MAX_CHARS); None = đọc env lúc dựng worker.
     reasoning_summary: str | None = None
     reasoning_summary_max_chars: int | None = None
+    # Truy xuất corpus indexed: hybrid + rerank LLM (CAI_RETRIEVAL_*, CAI_RERANK_*); None = đọc env lúc dựng worker.
+    retrieval: RetrievalSettings | None = None
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -272,6 +279,7 @@ class RunnerSettings:
             sandbox=sandbox_settings(),
             reasoning_summary=reasoning_summary_mode(),
             reasoning_summary_max_chars=reasoning_summary_max_chars(),
+            retrieval=retrieval_settings(),
         )
 
 
@@ -356,6 +364,15 @@ def debate_config_for(config, ceiling: int):
     return interaction.model_copy(update={"max_rounds": min(interaction.max_rounds, ceiling)})
 
 
+def plan_policy_for(config) -> PlanPolicy | None:
+    """Spec 042: chế độ kế hoạch của agent từ snapshot đã pin (Template `planning`); agent nhận hợp lệ của một bước là
+    chính agent hoặc delegate trong `delegates` (quyền vẫn kiểm khi ghi assignment)."""
+    planning = getattr(config, "planning", None)
+    if planning is None:
+        return None
+    return PlanPolicy(config=planning, delegates=tuple(config.delegate_agent_ids))
+
+
 def make_embedder(settings: RunnerSettings, client):
     """Embedder cho corpus indexed (lazy): chỉ đọc pin embedding khi có truy xuất indexed."""
     cache = []
@@ -373,10 +390,20 @@ def unavailable_embedder():
     raise ConfigurationError("model scripted (E2E) không có embedding cho corpus indexed")
 
 
-def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, str] | None = None) -> TemplateSources:
+def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, str] | None = None,
+                     retrieval: RetrievalPipeline | None = None) -> TemplateSources:
     """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1)."""
     return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
-                           drive_loader=drive_loader_from_env(), corpus_pins=dict(corpus_pins or {}))
+                           drive_loader=drive_loader_from_env(), corpus_pins=dict(corpus_pins or {}),
+                           retrieval=retrieval)
+
+
+def retrieval_pipeline(config: RetrievalSettings, client, tracer: AnyTracer) -> RetrievalPipeline:
+    """Truy xuất corpus indexed (ADR 010, sửa đổi 01/10/2026): rerank dùng client OpenAI của worker (span `llm` dưới span
+    tool `retrieve_evidence`); model scripted không có client → không rerank (thứ tự RRF)."""
+    reranker = None if client is None else openai_reranker(client, config, wrap=tracer.wrap_openai)
+    return RetrievalPipeline(config, reranker=None if reranker is None else (lambda: reranker),
+                             trace=tracer.record_step)
 
 
 def tool_effect_previewer(engine, guard):
@@ -404,8 +431,20 @@ def tool_effect_previewer(engine, guard):
 def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
-    `files`: kho file của run cho binding `result: file` (Spec 024 §2)."""
-    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files)
+    `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
+    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester."""
+    return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
+                          subject_of=run_initiator_of(engine))
+
+
+def run_initiator_of(engine):
+    """run_id → principal id của initiator (Spec 032); None khi run không tồn tại (fail closed ở gateway)."""
+
+    def subject_of(run_id: str) -> str | None:
+        with engine.connect() as conn:
+            return conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar()
+
+    return subject_of
 
 
 def sandbox_store(engine, config: SandboxSettings) -> PgSandboxStore:
@@ -521,6 +560,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         script = None
         client = OpenAI(api_key=_required("OPENAI_API_KEY"))
         embedder = make_embedder(settings, client)
+    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), client, tracer)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
                           tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard)))
     sandbox_config = settings.sandbox or sandbox_settings()
@@ -532,6 +572,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     human_tasks = PgHumanAssignmentPort(services)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
+    plans = PgPlanStore(engine)
     answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
     default_activity = run_activity(engine, settings)
     default_limits = TreeLimits(steps=settings.tree_max_model_steps, tokens=settings.tree_max_tokens,
@@ -596,7 +637,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
-        sources = template_sources(engine, template, guard, embedder, corpus_pins=snapshot.corpus_snapshots)
+        sources = template_sources(engine, template, guard, embedder, corpus_pins=snapshot.corpus_snapshots,
+                                   retrieval=retrieval)
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
         model = ToolContextModel(model, tools.tool_options)
@@ -632,9 +674,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
-                cached_input_weight=settings.cached_input_weight), metadata=trace_metadata)
+                cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
+                pause=pause_gate),
+                metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
+        # Spec 045: cờ tạm dừng của request gốc, đọc ở điểm an toàn của graph.
+        pause_gate = PgPauseGate(engine)
         trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
 
         agents = registry.agents()
@@ -647,7 +693,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
-            activity=activity, budget=tree_budget) for agent_id in agents}
+            activity=activity, budget=tree_budget, plans=plans) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
@@ -766,6 +812,7 @@ def main() -> None:
                                  ("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
+                                 ("resume paused", worker.resume_paused_runs),
                                  ("resume human task", worker.resume_human_results)):
                 for resumed in run_stage(name, resume, []):
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)

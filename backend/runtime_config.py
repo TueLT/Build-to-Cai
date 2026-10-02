@@ -2,6 +2,7 @@
 
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import quote, urlsplit
 
@@ -358,3 +359,78 @@ def reasoning_summary_max_chars() -> int:
     if value > REASONING_SUMMARY_MAX_CHARS_CEILING:
         raise ConfigurationError(f"{REASONING_SUMMARY_MAX_CHARS_ENV} không được vượt {REASONING_SUMMARY_MAX_CHARS_CEILING}")
     return value
+
+
+# --- Truy xuất corpus `indexed`: hybrid + rerank LLM (ADR 010, sửa đổi 01/10/2026) ---
+
+RETRIEVAL_MODE_ENV = "CAI_RETRIEVAL_MODE"
+RETRIEVAL_MODES = ("hybrid", "vector")
+RETRIEVAL_CANDIDATES_ENV = "CAI_RETRIEVAL_CANDIDATES"
+RETRIEVAL_RRF_K_ENV = "CAI_RETRIEVAL_RRF_K"
+RERANK_ENABLED_ENV = "CAI_RERANK_ENABLED"
+RERANK_MODEL_ENV = "CAI_RERANK_MODEL"
+RERANK_CANDIDATES_ENV = "CAI_RERANK_CANDIDATES"
+RERANK_TIMEOUT_ENV = "CAI_RERANK_TIMEOUT_SECONDS"
+RERANK_MIN_SCORE_ENV = "CAI_RERANK_MIN_SCORE"
+# Đề xuất khởi điểm theo tài liệu tham khảo của ADR 010 (RRF k=60; 20 ứng viên mỗi danh sách), chưa đo trên eval.
+DEFAULT_RETRIEVAL_CANDIDATES = 20
+RETRIEVAL_CANDIDATES_CEILING = 100
+DEFAULT_RETRIEVAL_RRF_K = 60
+RETRIEVAL_RRF_K_CEILING = 1000
+# Model rerank mặc định = model của agent chuyên môn trong `configs/models.json` (`model-specialist`).
+DEFAULT_RERANK_MODEL = "gpt-5.6-luna"
+DEFAULT_RERANK_CANDIDATES = 20
+RERANK_CANDIDATES_CEILING = 50
+DEFAULT_RERANK_TIMEOUT_SECONDS = 20
+RERANK_TIMEOUT_CEILING = 120
+# Thang điểm rerank 0..3 (0 = không liên quan, 3 = trả lời trực tiếp); passage dưới ngưỡng bị bỏ sau rerank.
+RERANK_MAX_SCORE = 3
+DEFAULT_RERANK_MIN_SCORE = 1
+_MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+@dataclass(frozen=True)
+class RetrievalSettings:
+    """Thông số truy xuất corpus `indexed`. Mặc định = baseline hybrid; rerank tắt (bật qua `retrieval_settings`)."""
+
+    mode: str = "hybrid"
+    candidates: int = DEFAULT_RETRIEVAL_CANDIDATES
+    rrf_k: int = DEFAULT_RETRIEVAL_RRF_K
+    rerank_enabled: bool = False
+    rerank_model: str = DEFAULT_RERANK_MODEL
+    rerank_candidates: int = DEFAULT_RERANK_CANDIDATES
+    rerank_timeout_seconds: float = DEFAULT_RERANK_TIMEOUT_SECONDS
+    rerank_min_score: int = DEFAULT_RERANK_MIN_SCORE
+
+
+def retrieval_settings() -> RetrievalSettings:
+    """Đọc và kiểm env truy xuất; sai thì worker từ chối khởi động (ADR 007).
+
+    - `CAI_RETRIEVAL_MODE` (`hybrid` | `vector`, mặc định `hybrid`): `vector` chỉ để so sánh/khắc phục sự cố.
+    - `CAI_RETRIEVAL_CANDIDATES` (1..100, mặc định 20): số ứng viên mỗi danh sách (vector, từ khóa) mỗi corpus.
+    - `CAI_RETRIEVAL_RRF_K` (1..1000, mặc định 60): hằng số k của Reciprocal Rank Fusion.
+    - `CAI_RERANK_ENABLED` (`true`/`false`): không đặt thì bật, trừ `CAI_ENV=test` (test/E2E không gọi OpenAI).
+    - `CAI_RERANK_MODEL` (mặc định `gpt-5.6-luna`), `CAI_RERANK_CANDIDATES` (1..50, mặc định 20),
+      `CAI_RERANK_TIMEOUT_SECONDS` (1..120, mặc định 20), `CAI_RERANK_MIN_SCORE` (0..3, mặc định 1).
+    """
+    mode = os.environ.get(RETRIEVAL_MODE_ENV, "hybrid").strip().lower() or "hybrid"
+    if mode not in RETRIEVAL_MODES:
+        raise ConfigurationError(f"{RETRIEVAL_MODE_ENV} phải là một trong: {', '.join(RETRIEVAL_MODES)}")
+    raw_enabled = os.environ.get(RERANK_ENABLED_ENV, "").strip()
+    enabled = _flag(RERANK_ENABLED_ENV) if raw_enabled else deployment_environment() != "test"
+    model = os.environ.get(RERANK_MODEL_ENV, DEFAULT_RERANK_MODEL).strip() or DEFAULT_RERANK_MODEL
+    if not _MODEL_NAME.match(model):
+        raise ConfigurationError(f"{RERANK_MODEL_ENV} phải là tên model hợp lệ (chữ, số, . _ : -)")
+    min_score = _non_negative_int(RERANK_MIN_SCORE_ENV, DEFAULT_RERANK_MIN_SCORE)
+    if min_score > RERANK_MAX_SCORE:
+        raise ConfigurationError(f"{RERANK_MIN_SCORE_ENV} phải trong 0..{RERANK_MAX_SCORE}")
+    return RetrievalSettings(
+        mode=mode,
+        candidates=_bounded_int(RETRIEVAL_CANDIDATES_ENV, DEFAULT_RETRIEVAL_CANDIDATES, RETRIEVAL_CANDIDATES_CEILING),
+        rrf_k=_bounded_int(RETRIEVAL_RRF_K_ENV, DEFAULT_RETRIEVAL_RRF_K, RETRIEVAL_RRF_K_CEILING),
+        rerank_enabled=enabled,
+        rerank_model=model,
+        rerank_candidates=_bounded_int(RERANK_CANDIDATES_ENV, DEFAULT_RERANK_CANDIDATES, RERANK_CANDIDATES_CEILING),
+        rerank_timeout_seconds=_bounded_int(RERANK_TIMEOUT_ENV, DEFAULT_RERANK_TIMEOUT_SECONDS, RERANK_TIMEOUT_CEILING),
+        rerank_min_score=min_score,
+    )

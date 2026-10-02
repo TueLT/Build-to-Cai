@@ -45,6 +45,7 @@ from persistence.schema import (
     runs,
     run_config_snapshots,
     run_debates,
+    run_plans,
     tasks,
     turn_requests,
 )
@@ -599,6 +600,10 @@ class PlatformServices:
                 .order_by(turn_requests.c.enqueue_sequence)
             ).all()
             items = [dict(row._mapping) for row in rows]
+            # Spec 045: request active có cờ tạm dừng → `pausing`/`paused` theo cây run.
+            from persistence.request_waits import pause_state
+            for item, row in zip(items, rows):
+                item["pause_state"] = pause_state(conn, row)
             queued = [item for item in items if item["status"] == "queued"]
             if queued:
                 queue = self._queue_view(conn, context, verified_user_id, next(
@@ -698,6 +703,70 @@ class PlatformServices:
             raise Conflict(str(exc)) from exc
         return self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
 
+    def pause_request(self, verified_user_id: str, *, request_id: str, expected_version: int) -> dict[str, Any]:
+        """Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp, giữ phần đã làm.
+
+        Quyền như hủy request đang chờ: `request.cancel` trên requester, bind đúng request + version (requester qua owner
+        rule S2; người khác chỉ khi Template cấp grant). Request không chạy (queued, đang chờ người, đã kết thúc) → 409.
+        """
+        from persistence.request_waits import RequestMissing, RequestNotRunning, request_pause
+
+        context = self.viewer(verified_user_id)
+        request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+        digest = proposal_content_digest(action="request.pause", recipient_ref=request_id,
+                                         canonical_payload={"expected_version": expected_version})
+        self.authorize(context, Action.REQUEST_CANCEL, ResourceType.REQUEST, request["requester_id"],
+                       payload_digest=digest)
+        try:
+            request_pause(self._engine, org_id=context.org_id, request_id=request_id,
+                          expected_version=expected_version, actor_id=verified_user_id)
+        except RequestMissing as exc:
+            raise NotFound(request_id) from exc
+        except RequestNotRunning as exc:
+            raise Conflict(str(exc)) from exc
+        return self.request_with_pause_state(context.org_id, request_id)
+
+    def resume_request(self, verified_user_id: str, *, request_id: str, expected_version: int, text: str | None,
+                       idempotency_key: str) -> dict[str, Any]:
+        """Tiếp tục request đã tạm dừng (Spec 045), kèm chỉ dẫn hoặc không; worker tiếp tục cùng run(s).
+
+        Chỉ requester (như trả lời agent): membership `request_not_owner`, rồi `request.reply` trên requester bind
+        (request, version, chỉ dẫn). Request không đang tạm dừng → 409.
+        """
+        from persistence.request_waits import (
+            RequestMissing, RequestNotRunning, ResumeIdempotencyConflict, request_resume,
+        )
+
+        context = self.viewer(verified_user_id)
+        request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
+        self._require_member(context, request["requester_id"] == verified_user_id, "request_not_owner",
+                             resource_type="request", resource_id=request_id)
+        guidance = (text or "").strip() or None
+        digest = proposal_content_digest(action="request.resume", recipient_ref=request_id,
+                                         canonical_payload={"expected_version": expected_version, "text": guidance})
+        self.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST, request["requester_id"],
+                       payload_digest=digest)
+        try:
+            request_resume(self._engine, org_id=context.org_id, request_id=request_id,
+                           expected_version=expected_version, actor_id=verified_user_id, guidance=guidance,
+                           idempotency_key=idempotency_key, payload_digest=digest)
+        except RequestMissing as exc:
+            raise NotFound(request_id) from exc
+        except (RequestNotRunning, ResumeIdempotencyConflict) as exc:
+            raise Conflict(str(exc)) from exc
+        return self.request_with_pause_state(context.org_id, request_id)
+
+    def request_with_pause_state(self, org_id: str, request_id: str) -> dict[str, Any]:
+        """Dòng request kèm `pause_state` (Spec 045) cho response của route tạm dừng/tiếp tục."""
+        from persistence.request_waits import pause_state
+
+        with self._engine.connect() as conn:
+            row = conn.execute(select(turn_requests).where(
+                turn_requests.c.org_id == org_id, turn_requests.c.request_id == request_id)).one()
+            item = dict(row._mapping)
+            item["pause_state"] = pause_state(conn, row)
+        return item
+
     # --- Run và task ---
 
     def get_run(self, verified_user_id: str, *, run_id: str) -> dict[str, Any]:
@@ -725,6 +794,8 @@ class PlatformServices:
                 (bundle or {}).get("agents", []) if a["agent_id"] == run["agent_id"]), None)
             run["has_debate"] = conn.execute(select(run_debates.c.run_id).where(
                 run_debates.c.org_id == context.org_id, run_debates.c.run_id == run_id)).first() is not None
+            run["has_plan"] = conn.execute(select(run_plans.c.run_id).where(
+                run_plans.c.org_id == context.org_id, run_plans.c.run_id == run_id)).first() is not None
             run["has_sandbox"] = has_executions(conn, context.org_id, run_id)
         return run
 
@@ -990,7 +1061,10 @@ class PlatformServices:
         expected_version: int,
         choice: str,
         comment: str | None,
+        plan: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """`plan` (Spec 042): kế hoạch người duyệt sửa rồi duyệt — chỉ với `approve` của phiếu `plan.approval`; kiểm sau
+        khi xác nhận đúng người duyệt, lưu cùng decision (append-only) và audit `plan.edited`."""
         context = self.viewer(verified_user_id)
         proposal = self.approvals.get_proposal(context.org_id, proposal_id, proposal_revision)
         if proposal is None:
@@ -1006,9 +1080,16 @@ class PlatformServices:
             proposal.approver_ref,
             payload_digest=proposal.content_digest,
         )
+        edit = None
+        if plan is not None:
+            from task_services.plans import validated_plan_edit
+
+            stored = self._latest_proposal(context.org_id, proposal_id, proposal_revision)
+            edit = validated_plan_edit(proposal.action, stored["payload"], plan)
         try:
             updated = self.approvals.append_decision(
-                context.org_id, proposal_id, proposal_revision, verified_user_id, choice, expected_version, comment
+                context.org_id, proposal_id, proposal_revision, verified_user_id, choice, expected_version, comment,
+                payload=edit,
             )
         except ApprovalConflict as exc:
             raise Conflict(str(exc)) from exc

@@ -1,15 +1,16 @@
-# DB mock đội xe Green SM (`fleet_mock`) — Spec 028, bộ sinh v3 (Spec 035)
+# DB mock đội xe Green SM (`fleet_mock`) — Spec 028, Spec 035 (bộ sinh của team AI, có dữ liệu tương lai)
 
 DB PostgreSQL chứa **dữ liệu động tổng hợp** của Template `green_sm_fleet` (400 taxi điện, 12 điểm, 3 khu vực, 8 trạm,
-60 cổng, 4 xưởng; lịch sử 395 ngày tới 29/09/2026, dự báo 7 ngày sau đó, tình huống MVP lúc 29/09/2026 06:05 giờ VN).
-Dữ liệu tương lai đã nằm sẵn trong bảng; view `api_*` chỉ "nhả" phần hệ thống đã biết tới giờ của **đồng hồ mô phỏng**,
-nên agent kéo dữ liệu như từ một hệ thống ngoài đang chạy. Agent đọc qua MCP server
+60 cổng, 4 xưởng; lịch sử 395 ngày tới 29/09/2026 và **92 ngày tương lai** tới 30/12/2026; tình huống MVP lúc 29/09/2026
+06:00 giờ VN; bốn đợt sự cố tương lai E1–E4). Dữ liệu tương lai (kể cả số thực tế) đã nằm sẵn trong bảng; view `api_*`
+chỉ "nhả" phần hệ thống đã biết tới giờ của **đồng hồ mô phỏng**, nên agent kéo dữ liệu như từ một hệ thống ngoài đang
+chạy. Snapshot KPI đầu mỗi ca 06:00, 14:00, 22:00. Agent đọc qua MCP server
 [`tools/mcp_fleet_db`](../mcp_fleet_db/server.py) (connector `fleet-db`), mỗi miền đăng nhập DB bằng role riêng.
 
 **13 danh mục ổn định** (điểm, lịch ngày, xe, model, lịch bảo dưỡng, xưởng, hồ sơ pháp lý, trạm, cổng, hệ số nhu cầu,
 quy tắc cảnh báo, tham số mô phỏng, tiêu chí đánh giá) **không nằm trong DB này**: bộ sinh ghi chúng ra CSV, bản dùng là
-Google Sheet trên Drive của org, agent đọc qua connector Google. Setup chép CSV vào `.local/fleet_db/reference/` để đối
-chiếu.
+Google Sheet trên Drive của org, agent đọc qua connector Google. Setup ghi CSV vào `.local/fleet_db/reference/` (verify
+của team AI cần); không tự đưa lên Drive.
 
 Không có dữ liệu công ty, tài xế hay khách hàng thật. Mật khẩu DB local sinh ngẫu nhiên lúc setup, chỉ nằm trong
 `.local/fleet_db/credentials.env` (gitignored).
@@ -18,44 +19,49 @@ Không có dữ liệu công ty, tài xế hay khách hàng thật. Mật khẩu
 
 ```bash
 npm run db:up                 # PostgreSQL docker local của repo (cổng 5433)
-npm run fleet:db:setup        # tạo database fleet_mock, schema, dữ liệu, user đăng nhập; vài phút
-npm run fleet:db:verify       # smoke test 002 + số dòng/digest + thử quyền + trạng thái đồng hồ
+npm run fleet:db:setup        # sinh + kiểm tra SQLite, tạo database fleet_mock, nạp, user đăng nhập; ~15 phút
+npm run fleet:db:verify       # kiểm tra SQLite của team AI + smoke test 002 + số dòng/digest + quyền + đồng hồ
 ```
 
 - Setup chạy lại = **xóa và dựng lại từ đầu** (hỏi xác nhận; `-- --yes` để bỏ hỏi) và đổi mật khẩu user đăng nhập local
   (user là đối tượng cấp cluster: checkout khác dùng file credentials cũ phải chạy lại setup hoặc chép file mới). Có kết
   nối đang mở tới `fleet_mock` (ví dụ `mcp:fleet-db` đang chạy) thì setup/reset dừng và báo, không tự ngắt kết nối.
-- Không tải file lớn: bộ sinh của team AI chạy lại tất định (seed 250929), sinh SQLite tạm (~585 MiB, xóa sau khi nạp)
-  rồi nạp vào PostgreSQL. SQLite tạm nằm trong thư mục tạm của hệ điều hành: cần đủ chỗ trống.
+- Không tải file lớn: bộ sinh của team AI chạy lại tất định (seed 250929, một chuỗi ngẫu nhiên mỗi ngày). Setup: sinh
+  SQLite (~740 MiB, `.local/fleet_db/green_sm_fleet_mock.sqlite`, đổi bằng `CAI_FLEET_DB_SQLITE_FILE`) + CSV danh mục
+  (khoảng 3 phút) → chạy `verify_fleet_sqlite.py` của team AI (khoảng 10 phút; hỏng thì dừng, chưa đụng database) →
+  xóa/tạo database, nạp (khoảng 1,5 phút; database ~820 MB). Cần khoảng 2 GB trống. SQLite giữ lại để verify chạy lại
+  kiểm tra của team AI; `-- --drop-sqlite` (hoặc xóa file bất cứ lúc nào) thì verify dùng kết quả kiểm tra đã ghi lúc
+  setup (`sim.dataset_info.sqlite_verify`).
+- `npm run dev:all` tự chạy `npm run fleet:db:setup -- --yes` khi chưa có `.local/fleet_db/credentials.env`.
 - Hai người chạy ra cùng dữ liệu: verify so số dòng + checksum từng bảng với [`expected_dataset.json`](expected_dataset.json).
   Team AI đổi bộ sinh → chạy setup rồi `npm run fleet:db:verify -- --write-expected`.
 - `npm run fleet:db:reset` xóa database, user đăng nhập local và file credentials (hỏi xác nhận). Role nhóm NOLOGIN
   (`fleet_tool_*`, `fleet_sim`, `fleet_test`) là đối tượng cấp cluster nên được giữ lại.
-- Slice cho test/máy yếu: `npm run fleet:db:setup -- --slice-from 2026-09-21 --slice-to 2026-09-29` (chỉ nạp các ngày lịch
-  sử trong khoảng + dự báo + tình huống MVP; tập con đúng của bộ đủ; verify không so `expected_dataset.json`). Bộ sinh v3
-  dùng một chuỗi ngẫu nhiên cho mọi ngày nên slice vẫn phải chạy mọi ngày (khoảng 50 giây); SQLite của slice được cache ở
-  `.local/fleet_db/cache/` theo digest bộ sinh.
+- Slice cho test/máy yếu: `npm run fleet:db:setup -- --slice-from 2026-09-21 --slice-to 2026-10-14` (chỉ các ngày trong
+  khoảng, vài giây; bằng chứng MVP/E1–E4 và kế hoạch sạc luôn có; KPI chỉ trong khoảng; tập con đúng của bộ đủ; không
+  chạy kiểm tra SQLite của team AI, verify không so `expected_dataset.json`). Ngày đầu nằm giữa một đợt xe ngừng → lỗi.
 
 Biến môi trường (đều có mặc định cho máy dev, ADR 007): `CAI_FLEET_DB_ADMIN_URL` (kết nối quản trị, mặc định cluster
 docker local, database `postgres`), `CAI_FLEET_DB_NAME` (mặc định `fleet_mock`), `CAI_FLEET_DB_CREDENTIALS_FILE` (mặc
-định `.local/fleet_db/credentials.env`), `CAI_FLEET_DB_REFERENCE_DIR` (mặc định `.local/fleet_db/reference`). Lệnh
+định `.local/fleet_db/credentials.env`), `CAI_FLEET_DB_REFERENCE_DIR` (mặc định `.local/fleet_db/reference`),
+`CAI_FLEET_DB_SQLITE_FILE` (mặc định `.local/fleet_db/green_sm_fleet_mock.sqlite`). Lệnh
 `fleet:db:*` đọc biến từ shell, không đọc `.env`.
 
 ## Đồng hồ mô phỏng
 
 ```bash
 npm run fleet:clock -- --status
-npm run fleet:clock -- --freeze "2026-09-29 06:10"     # đóng băng (giờ Việt Nam), ngay sau tình huống MVP 06:05
+npm run fleet:clock -- --freeze "2026-09-29 06:10"     # đóng băng (giờ Việt Nam), ngay sau tình huống MVP 06:00
 npm run fleet:clock -- --speed 60 --from "2026-09-29 05:00"   # tua nhanh: 1 phút thật = 1 giờ mô phỏng
 npm run fleet:clock -- --real                          # theo giờ thật (mặc định sau setup)
 ```
 
 - Lưu ở `sim.clock_control` (`schema/010_platform_clock.sql`); `sim.sim_now()` theo `mode`.
-- Trần: đồng hồ không vượt hết dữ liệu quan sát (`data_end` = 0:00 giờ VN sau ngày cuối, bộ đủ: 30/09/2026 00:00).
+- Trần: đồng hồ không vượt hết dữ liệu (`data_end` = 0:00 giờ VN sau ngày cuối đã nạp, bộ đủ: 31/12/2026 00:00).
   `--freeze`/`--from` quá mốc → lỗi. Real/tua nhanh chạy quá → đồng hồ dừng ở mốc đó; `--status` và mọi kết quả tool báo
-  `quality_flag: clock_at_data_end`. Dự báo/kế hoạch các ngày sau vẫn thấy.
-- Routine A05 (06:05/14:05/22:05) theo giờ thật; khi tua nhanh, kích A05 bằng tay (trang Routine hoặc
-  `npm run fleet:db:observe -- --trigger canh-bao-dau-ca-sang`).
+  `quality_flag: clock_at_data_end`. Trong khoảng dữ liệu, chế độ real nhả dữ liệu "tương lai" theo giờ thật.
+- Routine A05 (06:05/14:05/22:05, sau snapshot 06:00/14:00/22:00) theo giờ thật; khi tua nhanh, kích A05 bằng tay
+  (trang Routine hoặc `npm run fleet:db:observe -- --trigger canh-bao-dau-ca-sang`).
 - CLI đăng nhập bằng `fleet_login_test` (role `fleet_test`, role duy nhất được sửa đồng hồ).
 
 ## Nhật ký gọi tool và tracing
@@ -74,7 +80,7 @@ MCP server ghi nhật ký gọi tool (JSONL `CAI_FLEET_DB_CALL_LOG`, mặc đị
 
 | Miền (tool) | Role nhóm (NOLOGIN) | User đăng nhập local | View |
 | --- | --- | --- | --- |
-| `tinh_trang_xe` (A02) | `fleet_tool_a02` | `fleet_login_a02` | `api_tinh_trang_xe`: vehicle_status_log, vehicle_live_snapshot, bien_ban_giao_nhan, lenh_sua_chua, ton_kho_phu_tung, maintenance_due |
+| `tinh_trang_xe` (A02) | `fleet_tool_a02` | `fleet_login_a02` | `api_tinh_trang_xe`: vehicle_status_log, vehicle_live_snapshot, bien_ban_giao_nhan, lenh_sua_chua, ton_kho_phu_tung, maintenance_due (+ view ảo `vehicle_status_asof` của MCP server: trạng thái mỗi xe tại mốc, không phải relation trong DB) |
 | `ha_tang_sac` (A03) | `fleet_tool_a03` | `fleet_login_a03` | `api_ha_tang_sac`: cong_sac_status_log, phien_sac, summary_tram_theo_gio, planning_capacity |
 | `nhu_cau_khu_vuc` (A04) | `fleet_tool_a04` | `fleet_login_a04` | `api_nhu_cau_khu_vuc`: nhu_cau_theo_gio, tai_xe_san_sang, ke_hoach_phan_bo, summary_cung_cau_ngay |
 | `kpi` (A05) | `fleet_tool_a05` | `fleet_login_a05` | `api_noti_bot`: kpi_snapshot |
@@ -88,7 +94,8 @@ Không role tool nào có quyền trên bảng nguồn; view không bật `secur
 
 | File | Nguồn | Ghi chú |
 | --- | --- | --- |
-| `generate_fleet_sqlite.py`, `fleet_schema.sql` | team AI (v3) | bộ sinh SQLite + CSV danh mục, **giữ nguyên**; bộ nạp gọi `generate()` (bộ đủ) hoặc các hàm theo ngày (slice) |
+| `generate_fleet_sqlite.py`, `fleet_schema.sql` | team AI | bộ sinh SQLite + CSV danh mục, **giữ nguyên**; bộ nạp luôn gọi `generate()` (slice: `daily_data` chỉ chạy ngày trong khoảng) |
+| `verify_fleet_sqlite.py` | team AI | kiểm tra SQLite + CSV bộ đủ (tình huống 5.1/5.2, E1–E4 kích đủ R01–R08), **giữ nguyên**; setup/verify gọi |
 | `schema/001_schema.sql` | platform | port bảng động của `fleet_schema.sql` v3 sang PostgreSQL (tên bảng/cột giữ nguyên), chú thích cột |
 | `schema/010_platform_clock.sql` | platform | đồng hồ real/frozen/accelerated, `sim.clock_status()`, hàm giờ/ca |
 | `schema/011_platform_access.sql` | platform | view `api_*` nhả theo đồng hồ, role/quyền, chú thích view, `sim.dataset_info` |
@@ -100,7 +107,8 @@ Không role tool nào có quyền trên bảng nguồn; view không bật `secur
 | `expected_dataset.json` | sinh bởi verify | số dòng + checksum bộ đủ |
 | `docs/025-green-sm-fleet-mock-data.md` | team AI | bản Draft "Spec 025" cũ, **chỉ tham khảo** |
 
-Khi nạp, thời gian trong SQLite là chuỗi UTC → `timestamptz`; cờ 0/1 (`checklist_dat`, `can_defer`) → `boolean`.
+Khi nạp, thời gian trong SQLite là chuỗi UTC → `timestamptz`, riêng `derived.maintenance_due.due_at/latest_start` bộ sinh
+ghi theo giờ VN nên nạp kèm `+07:00`; cờ 0/1 (`checklist_dat`, `can_defer`) → `boolean`.
 
 ## Connector `fleet-db`
 

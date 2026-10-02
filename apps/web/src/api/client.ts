@@ -327,6 +327,25 @@ export function cancelWaitingRequest(requestId: string, expectedVersion: number,
   });
 }
 
+/** Spec 045: tạm dừng request đang chạy; mọi run dừng ở điểm an toàn kế tiếp (`pause_state` pausing → paused). */
+export function pauseRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/pause`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
+}
+
+/** Spec 045: tiếp tục request đã tạm dừng; `text` = chỉ dẫn mới (bỏ trống = chạy tiếp như cũ). */
+export function resumeRequest(requestId: string, expectedVersion: number, text: string | undefined,
+  options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/resume`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion, ...(text ? { text } : {}) },
+  });
+}
+
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
   return request<RunView>(`/runs/${encodeURIComponent(runId)}`, options);
 }
@@ -387,6 +406,16 @@ export type DebateView = Schemas['DebateView'];
 export type DebateJudgmentCommand = Schemas['DebateJudgmentCommand'];
 export function getRunDebate(runId: string, options: CallOptions): Promise<DebateView> {
   return request(`/runs/${encodeURIComponent(runId)}/debate`, options);
+}
+
+// --- Kế hoạch của run (Spec 042, plan & execute): đọc theo quyền đọc run; quyết định qua postDecision (kèm `plan` khi sửa) ---
+export type PlanView = Schemas['PlanView'];
+export type PlanVersionView = Schemas['PlanVersionView'];
+export type PlanStepView = Schemas['PlanStepView'];
+export type PlanEditCommand = Schemas['PlanEditCommand'];
+export type PlanStepStatus = Schemas['PlanStepView']['status'];
+export function getRunPlan(runId: string, options: CallOptions): Promise<PlanView> {
+  return request(`/runs/${encodeURIComponent(runId)}/plan`, options);
 }
 
 // --- Sandbox chạy code (Spec 024): đọc theo quyền đọc run; code/output ẩn khi mất quyền nguồn ---
@@ -606,6 +635,21 @@ export const listModelSettingsRevisions = (options: CallOptions) =>
   request<Schemas['ModelSettingsRevisionPage']>('/settings/model/revisions', options);
 export const updateModelSettings = (body: UpdateModelSettingsCommand, options: CallOptions) =>
   request<ModelSettingsView>('/settings/model', { ...options, method: 'PUT', body });
+
+// --- Tài khoản Google cá nhân của chính mình (Spec 032): self-service qua owner rule S2 ---
+export type MyConnectorsView = Schemas['MyConnectorsView'];
+export type MyConnectorView = Schemas['MyConnectorView'];
+export type MyAccountView = Schemas['MyAccountView'];
+export type MyAccountLinkView = Schemas['MyAccountLinkView'];
+export type MyAccountUnlinkReceipt = Schemas['MyAccountUnlinkReceipt'];
+/** Mục connector cá nhân (user_oauth) + trạng thái tài khoản Google của chính caller. */
+export const listMyConnectors = (options: CallOptions) => request<MyConnectorsView>('/connectors/my', options);
+/** Server tạo phiên đăng nhập tài khoản cá nhân (subject = caller), trả authorization URL. */
+export const startMyAccountLink = (id: string, options: CallOptions) =>
+  request<MyAccountLinkView>(`/connectors/my/${encodeURIComponent(id)}/account-link`, { ...options, method: 'POST' });
+/** Ngắt tài khoản cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi. */
+export const deleteMyAccount = (id: string, options: CallOptions) =>
+  request<MyAccountUnlinkReceipt>(`/connectors/my/${encodeURIComponent(id)}/account`, { ...options, method: 'DELETE' });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 

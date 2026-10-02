@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
 from harness.runtime.messages import platform_message
+from persistence.lease_fence import check_in
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
@@ -38,6 +39,7 @@ class PgRunStore:
 
     def create(self, run: RunRecord) -> RunRecord:
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             row = conn.execute(insert(runs).values(**_run_values(run.model_dump())).returning(runs)).one()
         return _run_record(row)
 
@@ -62,7 +64,11 @@ class PgRunStore:
     def update_in(cls, conn, run_id: str, *, expected_status: set[str] | None = None,
                   expected_wait: tuple[str, int] | None = None, **changes: Any) -> Any:
         """CAS như `update` trong transaction của caller (ví dụ hủy request giữ khóa request, Spec 030 B1); trả dòng
-        run đã cập nhật hoặc None. Message/event/task/human task đi cùng transaction đó."""
+        run đã cập nhật hoặc None. Message/event/task/human task đi cùng transaction đó.
+
+        Trong lượt worker (Spec 044), câu lệnh đầu tiên kiểm lượt còn giữ lease: worker đã mất lease không đổi được
+        trạng thái run (kể cả message đăng kèm), raise `LeaseLost`."""
+        check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
         statement = (
             update(runs)
             .where(runs.c.run_id == run_id)
@@ -224,6 +230,7 @@ class PgAssignmentStore:
         """Idempotent theo (org_id, parent_run_id, delegation_key): trả bản đã có."""
         values = assignment.model_dump()
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             row = conn.execute(
                 pg_insert(assignments)
                 .values(**values)
@@ -259,6 +266,7 @@ class PgAssignmentStore:
 
     def mark_dispatched(self, assignment_id: str) -> bool:
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             row = conn.execute(
                 update(assignments)
                 .where(assignments.c.assignment_id == assignment_id, assignments.c.status == "pending_dispatch")
@@ -274,6 +282,7 @@ class PgAssignmentStore:
         của run cha; run cha không thuộc conversation (ví dụ routine chưa gắn) thì không phát.
         """
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             row = conn.execute(
                 update(assignments)
                 .where(assignments.c.assignment_id == assignment_id, assignments.c.result.is_(None))
@@ -297,6 +306,7 @@ class PgAssignmentStore:
     def approve(self, assignment_id: str) -> bool:
         """pending_approval → pending_dispatch sau khi người duyệt đồng ý giao việc (S5)."""
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             row = conn.execute(
                 update(assignments)
                 .where(assignments.c.assignment_id == assignment_id, assignments.c.status == "pending_approval")

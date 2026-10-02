@@ -294,7 +294,7 @@ def test_queue_status_for_running_input_wait_and_no_active_request(env):
     store.update(run.run_id, status="waiting_human", wait_reason="input", wait_id=f"{run.run_id}:input:1",
                  wait_revision=1, output={"question": "Kho nào? (tổng hợp)"})
     e["platform"].queue.attach_run(first.request_id, run.run_id)
-    assert e["platform"].queue.end_pass(first.request_id, claimed.attempt)
+    assert e["platform"].queue.end_pass(first.request_id, claimed.fencing_token)
     queue = queue_of(e, conv, second.request_id)
     assert (queue["ahead_status"], queue["wait_reason"], queue["waiting_on_viewer"], queue["question_message_id"]) == (
         "waiting_human", "input", True, f"msg:{run.run_id}:wait:{run.run_id}:input:1:1")
@@ -324,7 +324,7 @@ def test_viewer_without_permission_sees_only_position(env):
         request_id=foreign.request_id))
     wait_for_approval(store, run, engine=e["engine"])
     e["platform"].queue.attach_run(foreign.request_id, run.run_id)
-    assert e["platform"].queue.end_pass(foreign.request_id, claimed.attempt)
+    assert e["platform"].queue.end_pass(foreign.request_id, claimed.fencing_token)
     mine = post(e, conv, "Tin của tôi")
     assert queue_of(e, conv, mine.request_id) == {
         "position": 1, "ahead_active": True, "ahead_request_id": None, "ahead_status": None, "wait_reason": None,
@@ -427,7 +427,7 @@ def test_cancel_waiting_rejected_while_request_is_processing_and_allowed_for_gra
         agent_id=e["agent"], objective="Việc đang chạy", scope_ref=scope, conversation_id=conv,
         request_id=first.request_id))
     e["platform"].queue.attach_run(first.request_id, run.run_id)
-    assert e["platform"].queue.end_pass(first.request_id, claimed.attempt)
+    assert e["platform"].queue.end_pass(first.request_id, claimed.fencing_token)
     # Lease đã nhả nhưng run vẫn đang chạy dở (không ở điểm chờ người): vẫn 409.
     assert cancel(e, first.request_id, claimed.version).status_code == 409
 

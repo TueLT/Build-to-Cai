@@ -162,7 +162,7 @@ def step_outcome(outcome: dict[str, Any] | None) -> StepOutcome:
         return "delegate"
     if kind == "human_request":
         return "effect" if outcome.get("wait_reason") == "approval" else "ask"
-    if kind == "step_approval":
+    if kind in {"step_approval", "plan_proposal"}:  # Spec 042: đề xuất kế hoạch = chờ người duyệt
         return "ask"
     if kind in {"final", "debate_assessment", "debate_summary"}:
         return "final"

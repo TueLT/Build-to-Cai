@@ -36,6 +36,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from domain.canonical import content_digest
 from harness.runtime.types import EffectReceipt, EffectRequest, ToolCallResult
 from persistence.audit import append_audit
+from persistence.lease_fence import check_in
 from persistence.outbox import append_event
 from persistence.notifications import next_notification_sequence
 from persistence.schema import effects, notifications, receipts, runs, tasks
@@ -116,6 +117,9 @@ class PgEffectPort:
 
     def apply(self, request: EffectRequest) -> EffectReceipt:
         with self._engine.begin() as conn:
+            # Spec 044: worker đã mất lease không ghi `executing`/tạo task (không gọi ra ngoài). Transaction 2 của effect
+            # tool không fence: lời gọi đã gửi là sự thật cần ghi để đối soát.
+            check_in(conn)
             run = conn.execute(
                 select(runs.c.org_id, runs.c.initiator_id, runs.c.task_id, runs.c.agent_id,
                        runs.c.execution_scope_ref).where(runs.c.run_id == request.run_id)

@@ -1,12 +1,12 @@
 """Template green_sm_fleet end-to-end (Spec 028 acceptance 4) trên PostgreSQL + HTTP + runner thật + MCP server fleet-db
-thật + DB mock đội xe (slice nhỏ, đồng hồ đóng băng).
+thật + DB mock đội xe (slice của bộ sinh, đồng hồ đóng băng).
 
 Model port OpenAI thật + backend Code Interpreter thật, nhưng client OpenAI là bản giả trong bộ nhớ
 (`tests.sandbox_support`): không gọi OpenAI. Kịch bản lượt model chỉ để đi đúng đường của platform; không chứng minh
 chất lượng suy luận của agent (cần quan sát với model thật):
 
-1. Luồng phân tích (hình dạng câu hỏi tỷ lệ sẵn sàng thấp ở một khu vực tại mốc đóng băng): quản lý hỏi A01 → A01 giao
-   SONG SONG A02 + A03 → mỗi agent export đúng miền của mình (`result: file`, model chỉ thấy tóm tắt + meta sim_now) →
+1. Luồng phân tích (hình dạng câu hỏi tỷ lệ sẵn sàng thấp ở một khu vực tại mốc đóng băng): quản lý hỏi A01 → A01 trình
+   kế hoạch (Spec 042) → quản lý duyệt → A01 giao SONG SONG A02 + A03 theo các bước → mỗi agent export đúng miền của mình (`result: file`, model chỉ thấy tóm tắt + meta sim_now) →
    chạy code trong sandbox → trả báo cáo có công thức, cite `sandbox:` → A01 tổng hợp (chạy code trên số con trả) và
    trả lời cite nguồn sandbox của con. Kiểm cô lập tool/corpus theo agent, file trong container theo run.
 2. Luồng cảnh báo: routine đầu ca của A05 → export_kpi → sandbox đánh giá quy tắc → effect canh_bao_doi_xe chờ quản lý
@@ -26,14 +26,14 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs
 from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, set_clock
 from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context, request_text
-from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
+from test_effect_routing import api, approve, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
 ORG = "org-green-sm"
 MANAGER = "user-fleet-manager"
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
-FROZEN = "2026-09-29T06:10:00+07:00"  # sau mốc tình huống MVP 06:05 của bộ sinh v3 (Spec 035)
-KPI_TS = "2026-09-29T06:05:00+07:00"
+FROZEN = "2026-09-29T06:10:00+07:00"  # ngay sau mốc cảnh báo MVP 06:00 của bộ sinh (Spec 035)
+KPI_TS = "2026-09-29T06:00:00+07:00"
 KV02_POINTS = ["D05", "D06", "D07", "D08"]  # khu vực thử (dữ liệu tổng hợp): 4 điểm của KV02 trong geo
 STATUS_ARGS = {"view": "vehicle_status_log", "time_from": "2026-09-28 06:10", "time_to": "2026-09-29 06:10",
                "filters": json.dumps({"diem_id": KV02_POINTS})}
@@ -76,12 +76,26 @@ class Script:
         container = container_of(request)
         own = {result["tool_id"] for result in context.get("tool_results", [])}
         if agent == A01:
+            if not context.get("child_results") and not context.get("plan"):
+                # Spec 042: A01 bật `planning: required` — trình kế hoạch trước khi giao việc cho nhiều agent.
+                return FakeResponse(output_parsed=decision(outcome_kind="plan_proposal", summary=None,
+                    plan_title="Tìm nguyên nhân tỷ lệ sẵn sàng thấp (test)", plan_scope=f"Khu vực thử, mốc {FROZEN}",
+                    plan_steps=[
+                        {"step_id": "xe", "title": "Tỷ lệ sẵn sàng và phân rã nguyên nhân", "agent_ref": A02,
+                         "expected_output": "tử số, mẫu số, phân rã 100%"},
+                        {"step_id": "sac", "title": "Trạm sạc: cổng lỗi, thời gian chờ", "agent_ref": A03,
+                         "expected_output": "cổng lỗi, chờ TB/P90"},
+                        {"step_id": "tong-hop", "title": "Đối chiếu và kết luận", "agent_ref": None,
+                         "expected_output": "FleetAssessment"}],
+                    plan_assumptions=["Dữ liệu mock (test)"], plan_open_questions=[]))
             if not context.get("child_results"):
                 return FakeResponse(output_parsed=decision(outcome_kind="delegate", summary=None, delegations=[
                     DelegationRequest(delegation_key="xe", target_agent_id=A02, allowed_scope_ref="ignored",
+                                      plan_step_id="xe",
                                       objective=f"Tỷ lệ sẵn sàng khu vực thử tại {FROZEN}: tử số, mẫu số, phân rã "
                                                 "nguyên nhân tổng 100%, sim_now/data_as_of (test)"),
                     DelegationRequest(delegation_key="sac", target_agent_id=A03, allowed_scope_ref="ignored",
+                                      plan_step_id="sac",
                                       objective=f"Trạm sạc khu vực thử, khung 2 giờ trước {FROZEN}: cổng lỗi, chờ TB/P90 "
                                                 "(test)")]))
             child_refs = sorted({item["source_ref"]["source_id"] for child in context["child_results"].values()
@@ -171,10 +185,22 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
         "target_agent_id": A01, "text": "Vì sao tỷ lệ sẵn sàng đầu ca sáng nay ở Hà Đông thấp? (test)"})
     assert posted.status_code == 202, posted.text
     processed = worker.poll_once()
+    # Spec 042: A01 trình kế hoạch; chưa giao việc trước khi quản lý duyệt.
+    assert processed.status == "waiting_human", processed
+    plan_run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
+    assert plan_run["has_plan"] and plan_run["proposal_id"] == f"{processed.run_id}:plan"
+    with engine.connect() as conn:
+        assert conn.execute(select(assignments.c.assignment_id).where(
+            assignments.c.parent_run_id == processed.run_id)).first() is None
+    approve(client, headers, MANAGER, plan_run["proposal_id"])
+    (processed,) = worker.resume_decided_runs()
     if processed.status == "waiting_children":
         processed = worker.resume_completed_assignments()[0]
     assert processed.status == "succeeded", processed
     root = processed.run_id
+    progress = client.get(f"/api/v1/runs/{root}/plan", headers=headers(MANAGER)).json()["approved"]["steps"]
+    assert [(step["step_id"], step["status"]) for step in progress] == [
+        ("xe", "done"), ("sac", "done"), ("tong-hop", "done")]
 
     with engine.connect() as conn:
         children = dict(conn.execute(select(assignments.c.target_agent_id, assignments.c.child_run_id).where(
@@ -210,10 +236,16 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert tools[A01] == DRIVE
     assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | DRIVE
     assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | DRIVE
-    # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1).
-    corpora = {tuple(item["corpus_refs"]): item for item in request_context(grouped[A02][0]).get("knowledge_results", [])}
-    assert set(corpora) == {("gsm-quy-dinh-chung",), ("gsm-doi-xe",), ("gsm-ky-thuat",)}
+    # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1). Chỉ corpus
+    # full_context (quy định chung) nạp đầu run; quy định phòng ban là `indexed`: chỉ nằm trong danh sách corpus của
+    # retrieve_evidence, mỗi agent đúng corpus của mình.
+    first_a02 = request_context(grouped[A02][0])
+    corpora = {tuple(item["corpus_refs"]): item for item in first_a02.get("knowledge_results", [])}
+    assert set(corpora) == {("gsm-quy-dinh-chung",)}
     assert all(item["status"] == "error" and "chưa nạp (pending)" in item["limitations"][0] for item in corpora.values())
+    assert {item["corpus_id"] for item in first_a02["corpora"]} == {"gsm-doi-xe", "gsm-ky-thuat"}
+    assert {item["corpus_id"] for item in request_context(grouped[A03][0])["corpora"]} == {"gsm-tram-sac"}
+    assert {item["corpus_id"] for item in request_context(grouped[A01][0])["corpora"]} == {"gsm-ke-hoach"}
     assert all(container_of(requests[-1]) for requests in grouped.values())  # mọi agent có sandbox
     # Model của A02 chỉ thấy tóm tắt + meta (sim_now, data_as_of), không thấy nội dung CSV.
     second = request_context(grouped[A02][1])
@@ -275,7 +307,9 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert not first.get("delegates")
     (summary,) = summaries(request_context(a05[1]), "export_kpi")
     assert summary["meta"]["view"] == "api_noti_bot.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]
-    assert summary["rows"] == 8 * 15 * 8  # snapshot 06:05 từ 22/9 tới 29/9: (12 điểm + 3 khu vực) × 8 KPI
+    # Snapshot 06:00/14:00/22:00 trong khung: 21/9 14:00 và 22:00, 22–28/9 mỗi ngày 3, 29/9 06:00 → 24 mốc ×
+    # (12 điểm + 3 khu vực) × 8 KPI.
+    assert summary["rows"] == 24 * 15 * 8
 
     decided = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(MANAGER), json={
         "proposal_revision": proposal["revision"], "expected_version": proposal["version"], "choice": "approve"})

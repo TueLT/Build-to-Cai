@@ -46,13 +46,35 @@ async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<A
   }
 }
 
+const lastTargetKey = (devUser: string) => `cai.lastTargetAgent.${devUser}`;
+
+/** Agent người dùng gửi việc gần nhất (theo trình duyệt, chỉ là tiện ích; storage bị chặn thì như chưa có). */
+export function readLastTargetAgent(devUser: string): string | null {
+  try { return window.localStorage.getItem(lastTargetKey(devUser)); } catch { return null; }
+}
+
+export function rememberTargetAgent(devUser: string, agentId: string): void {
+  try { window.localStorage.setItem(lastTargetKey(devUser), agentId); } catch { /* chỉ là tiện ích */ }
+}
+
 /**
- * Agent đích mặc định: agent đầu tiên (theo agent_id) không báo cáo cho ai trong danh bạ (đỉnh tuyến báo cáo),
- * không có thì agent đầu tiên. Graph hợp nhất (Spec 015) không còn vai coordinator/specialist.
+ * Agent đích mặc định (ô "Giao cho" và hội thoại mới), theo thứ tự: agent gửi việc gần nhất, agent ghim đầu tiên (Spec
+ * 040), agent đỉnh tuyến báo cáo có agent khác báo cáo cho nó (agent điều phối), agent đỉnh tuyến báo cáo bất kỳ, rồi
+ * agent đầu tiên. Agent phải còn trong danh sách được gọi. Agent đỉnh không có ai báo cáo (ví dụ agent cảnh báo chạy
+ * theo lịch) không được ưu tiên hơn agent điều phối dù đứng trước theo agent_id.
  */
-export function defaultTargetAgent(agents: AgentOption[], members: Map<string, MemberView> = new Map()): string {
-  return (agents.find((agent) => members.has(agent.agent_id) && !members.get(agent.agent_id)?.reports_to)
-    ?? agents[0])?.agent_id ?? '';
+export function defaultTargetAgent(
+  agents: AgentOption[],
+  members: Map<string, MemberView> = new Map(),
+  preferred: { lastUsed?: string | null; pins?: readonly string[] } = {},
+): string {
+  const available = (id: string | null | undefined): id is string => !!id && agents.some((agent) => agent.agent_id === id);
+  if (available(preferred.lastUsed)) return preferred.lastUsed;
+  const pinned = preferred.pins?.find(available);
+  if (pinned) return pinned;
+  const roots = agents.filter((agent) => members.has(agent.agent_id) && !members.get(agent.agent_id)?.reports_to);
+  const leads = new Set([...members.values()].map((member) => member.reports_to).filter(Boolean));
+  return (roots.find((agent) => leads.has(agent.agent_id)) ?? roots[0] ?? agents[0])?.agent_id ?? '';
 }
 
 export function useDirectoryResource(devUser: string): Directory {

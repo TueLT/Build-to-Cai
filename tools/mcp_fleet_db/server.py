@@ -20,10 +20,16 @@ chỉ do prompt hay code server):
   khung thời gian. Trần số dòng (`limit`, tối đa `MAX_ROWS`) và byte (`CAI_SANDBOX_MAX_FILE_BYTES`): vượt → cắt,
   `truncated: true` + gợi ý thu hẹp. Metadata (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc…)
   đi trong `structuredContent`; cAI đưa vào tóm tắt file mà model thấy (`meta`).
+- View ảo "trạng thái tại mốc" (`AsOfSpec`, không phải relation trong DB nên không cần `fleet:db:setup` lại):
+  `vehicle_status_asof` của miền tình trạng xe — `export_tinh_trang_xe(view=vehicle_status_asof, time_to=<mốc>)` trả mỗi
+  xe một dòng = lần đổi trạng thái gần nhất ≤ mốc trên **toàn lịch sử** `vehicle_status_log` (view nguồn vẫn áp
+  available_at ≤ sim_now và quyền role miền). Tránh dựng trạng thái từ log trong một khung ngắn (mất xe đổi trạng thái
+  lần cuối trước khung). `filters` áp lên trạng thái tại mốc.
 - Thời gian: giờ Việt Nam. Timestamp trong CSV dạng ISO `YYYY-MM-DDTHH:MM:SS+07:00`.
 - Lỗi đầu vào/DB → `isError` với `{"error": {"code", "message"}}` (mã: `unknown_view`, `time_window_required`,
   `invalid_time`, `invalid_filters`, `unknown_column`, `permission_denied`, `database_unavailable`, `query_timeout`,
-  `query_failed`).
+  `query_failed`). `unknown_view` liệt kê view hợp lệ của miền, `unknown_column` liệt kê cột hợp lệ của view để model
+  tự sửa.
 - Xác thực: mọi request phải có `Authorization: Bearer <CAI_FLEET_DB_MCP_SHARED_TOKEN>`; chỉ lắng nghe loopback.
 - Kết nối DB: `CAI_FLEET_DB_URL_A02|A03|A04|A05` từ môi trường, không có thì từ file credentials do
   `npm run fleet:db:setup` sinh (`CAI_FLEET_DB_CREDENTIALS_FILE`, mặc định `.local/fleet_db/credentials.env`). Server
@@ -102,16 +108,34 @@ class ViewSpec:
 
 
 @dataclass(frozen=True)
+class AsOfSpec:
+    """View ảo "trạng thái tại mốc" (không phải relation trong DB, không cần dựng lại `fleet_mock`): mỗi giá trị của `key`
+    một dòng = dòng mới nhất của view nguồn có cột thời gian ≤ mốc, xét **toàn lịch sử** (không cắt theo cửa sổ). Truy vấn
+    chạy trên view `api_*` nguồn nên quy tắc nhả dữ liệu (available_at ≤ sim_now) và quyền của role miền vẫn do PostgreSQL
+    áp. Mốc là `time_to`; trùng thời điểm thì dòng có `tiebreak` lớn nhất thắng (như job KPI: sự kiện ghi sau cùng)."""
+    short: str
+    source: str     # tên ngắn của view nguồn trong cùng miền
+    key: str        # cột khóa: mỗi giá trị một dòng
+    tiebreak: str   # cột phân thứ tự khi trùng thời điểm
+    description: str
+
+
+@dataclass(frozen=True)
 class Domain:
     key: str
     agent: str
     role: str
     url_env: str
     views: tuple[ViewSpec, ...]
+    as_of_views: tuple[AsOfSpec, ...] = ()
 
 
 EVENT = "Chỉ dòng có available_at ≤ sim_now (sự kiện hệ thống đã biết; available_at > ts = dữ liệu trễ)."
 VERSIONED = "Mỗi khóa lấy phiên bản mới nhất có available_at ≤ sim_now (cột cap_nhat_luc)."
+AS_OF_RELEASE = ("Trạng thái tại mốc time_to: mỗi khóa lấy dòng mới nhất có cột thời gian ≤ mốc trên toàn lịch sử của "
+                 "view nguồn, chỉ trong dữ liệu đã biết tới sim_now (available_at ≤ sim_now). Mốc chỉ có ngày = hết "
+                 "ngày đó; mốc sau sim_now tính tại sim_now. Khóa chưa có dòng nào ≤ mốc thì không có trong kết quả. "
+                 "Cột thời gian = lúc bắt đầu trạng thái đang có tại mốc.")
 DOMAINS: dict[str, Domain] = {domain.key: domain for domain in (
     Domain("tinh_trang_xe", "A02 TINH_TRANG_XE", "fleet_tool_a02", "CAI_FLEET_DB_URL_A02", (
         ViewSpec("api_tinh_trang_xe.vehicle_status_log", "ts", window_required=True, release=EVENT),
@@ -122,6 +146,11 @@ DOMAINS: dict[str, Domain] = {domain.key: domain for domain in (
         ViewSpec("api_tinh_trang_xe.lenh_sua_chua", "ts_vao", release=VERSIONED),
         ViewSpec("api_tinh_trang_xe.ton_kho_phu_tung", "cap_nhat_luc", release=VERSIONED),
         ViewSpec("api_tinh_trang_xe.maintenance_due", "as_of", release="Chỉ dòng có as_of ≤ sim_now (bảng tính sẵn)."),
+    ), (
+        AsOfSpec("vehicle_status_asof", "vehicle_status_log", "vehicle_id", "event_id", (
+            "Trạng thái của từng xe tại một mốc (time_to): 1 dòng = 1 xe, là lần đổi trạng thái gần nhất ≤ mốc trên "
+            "toàn lịch sử vehicle_status_log (gồm xe đổi trạng thái lần cuối từ nhiều ngày trước). Dùng cho câu hỏi "
+            "\"tại mốc t\" (số xe theo trạng thái, tỷ lệ sẵn sàng) thay vì tự dựng từ log trong một khung ngắn.")),
     )),
     Domain("ha_tang_sac", "A03 HA_TANG_SAC", "fleet_tool_a03", "CAI_FLEET_DB_URL_A03", (
         ViewSpec("api_ha_tang_sac.cong_sac_status_log", "ts", release=EVENT + " Cổng chưa có dòng nào = hoạt động."),
@@ -146,7 +175,7 @@ DOMAINS: dict[str, Domain] = {domain.key: domain for domain in (
     )),
     Domain("kpi", "A05 NOTI_BOT", "fleet_tool_a05", "CAI_FLEET_DB_URL_A05", (
         ViewSpec("api_noti_bot.kpi_snapshot", "ts", window_required=True,
-                 release="Chỉ snapshot có ts ≤ sim_now (snapshot đầu ca sáng 06:05)."),
+                 release="Chỉ snapshot có ts ≤ sim_now (snapshot đầu mỗi ca: 06:00, 14:00, 22:00)."),
     )),
 )}
 
@@ -254,13 +283,24 @@ def parse_moment(text: str, field: str) -> Moment | None:
     return Moment(value if value.tzinfo else value.replace(tzinfo=VN), False)
 
 
+def view_names(domain: Domain) -> str:
+    """Tên ngắn mọi view gọi được của miền (view trong DB + view ảo trạng thái tại mốc)."""
+    return ", ".join([spec.short for spec in domain.views] + [spec.short for spec in domain.as_of_views])
+
+
 def resolve_view(domain: Domain, view: str) -> ViewSpec:
     wanted = view.strip()
     for spec in domain.views:
         if wanted in (spec.name, spec.short):
             return spec
-    names = ", ".join(spec.short for spec in domain.views)
-    raise ToolError("unknown_view", f"view {wanted!r} không thuộc miền {domain.key}; view hợp lệ: {names}")
+    raise ToolError("unknown_view", f"view {wanted!r} không thuộc miền {domain.key}; view hợp lệ: "
+                                    f"{view_names(domain)}")
+
+
+def resolve_as_of(domain: Domain, view: str) -> AsOfSpec | None:
+    wanted = view.strip()
+    schema = domain.views[0].name.split(".", 1)[0] if domain.views else ""
+    return next((spec for spec in domain.as_of_views if wanted in (spec.short, f"{schema}.{spec.short}")), None)
 
 
 def parse_filters(raw: str | dict[str, Any] | None) -> dict[str, list[str] | None]:
@@ -328,8 +368,8 @@ class Clock:
 
     def quality(self) -> tuple[str, list[str]]:
         if self.clamped:
-            return "clock_at_data_end", [f"Đồng hồ mô phỏng đã chạm hết dữ liệu ({iso(self.data_end)}): không có dữ "
-                                         "liệu quan sát mới sau mốc này (dự báo/kế hoạch các ngày tới vẫn thấy)."]
+            return "clock_at_data_end", [f"Đồng hồ mô phỏng đã chạm hết dữ liệu ({iso(self.data_end)}): bộ dữ liệu "
+                                         "không có gì sau mốc này."]
         return "ok", []
 
 
@@ -430,14 +470,16 @@ def time_conditions(spec: ViewSpec, start: Moment | None, end: Moment | None) ->
     return conditions, params, applied
 
 
-def filter_conditions(filters: dict[str, list[str] | None], columns: dict[str, Column]) -> tuple[
+def filter_conditions(filters: dict[str, list[str] | None], columns: dict[str, Column], view: str = "") -> tuple[
         list[sql.Composable], list[Any]]:
     conditions: list[sql.Composable] = []
     params: list[Any] = []
     for name, values in filters.items():
         column = columns.get(name)
         if column is None:
-            raise ToolError("unknown_column", f"filters: view không có cột {name!r}; cột: {', '.join(columns)}")
+            where = f"view {view}" if view else "view"
+            raise ToolError("unknown_column", f"filters: {where} không có cột {name!r}; cột hợp lệ: "
+                                              f"{', '.join(columns)}")
         if column.type.endswith("[]"):
             raise ToolError("invalid_filters", f"filters: không lọc được cột mảng {name!r}")
         if values is None:
@@ -463,8 +505,32 @@ def _db_error(error: psycopg.Error) -> ToolError:
     return ToolError("query_failed", f"truy vấn lỗi ({type(error).__name__})")
 
 
+def _key_scan(spec: AsOfSpec, source: ViewSpec) -> sql.Composable:
+    """CTE `k(id)`: các giá trị khóa khác nhau của view nguồn, quét nhảy theo index (vehicle_id, ts, …) thay vì sắp
+    xếp cả bảng — vài chục ms trên bộ đủ ~1,3 triệu dòng."""
+    key = sql.Identifier("s", spec.key)
+    return sql.SQL(
+        "WITH RECURSIVE k(id) AS ((SELECT {key} FROM {src} AS s ORDER BY {key} LIMIT 1) UNION ALL "
+        "SELECT (SELECT {key} FROM {src} AS s WHERE {key} > k.id ORDER BY {key} LIMIT 1) FROM k WHERE k.id IS NOT NULL)"
+    ).format(key=key, src=_identifier(source))
+
+
 def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
-    specs = [resolve_view(domain, view)] if view.strip() else list(domain.views)
+    wanted = view.strip()
+    as_of = resolve_as_of(domain, wanted) if wanted else None
+    if as_of is not None:
+        specs, as_of_specs = [], [as_of]
+    elif wanted:
+        specs, as_of_specs = [resolve_view(domain, wanted)], []
+    else:
+        specs, as_of_specs = list(domain.views), list(domain.as_of_views)
+    detailed = bool(wanted) or len(specs) + len(as_of_specs) == 1
+
+    def columns_of(columns: list[Column]) -> list[Any]:
+        if detailed:
+            return [{"name": c.name, "type": c.type, "comment": c.comment} for c in columns]
+        return [f"{c.name} ({c.type})" for c in columns]
+
     with db.connect(domain) as conn:
         try:
             with conn.transaction():
@@ -475,19 +541,24 @@ def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
                     columns = view_columns(conn, spec)
                     rows = conn.execute(sql.SQL("SELECT count(*) FROM {}").format(_identifier(spec))).fetchone()[0]
                     comment = conn.execute("SELECT obj_description(%s::regclass, 'pg_class')", (spec.name,)).fetchone()[0]
-                    item = {"view": spec.short, "description": comment, "release": spec.release,
-                            "time_column": spec.time_column, "window_required": spec.window_required,
-                            "rows_visible": rows}
-                    if view.strip() or len(specs) == 1:
-                        item["columns"] = [{"name": c.name, "type": c.type, "comment": c.comment} for c in columns]
-                    else:
-                        item["columns"] = [f"{c.name} ({c.type})" for c in columns]
-                    items.append(item)
+                    items.append({"view": spec.short, "description": comment, "release": spec.release,
+                                  "time_column": spec.time_column, "window_required": spec.window_required,
+                                  "rows_visible": rows, "columns": columns_of(columns)})
+                for spec in as_of_specs:
+                    source = resolve_view(domain, spec.source)
+                    keys = conn.execute(sql.SQL("{} SELECT count(id) FROM k").format(_key_scan(spec, source))).fetchone()[0]
+                    items.append({"view": spec.short, "description": spec.description, "release": AS_OF_RELEASE,
+                                  "time_column": source.time_column, "window_required": False,
+                                  "as_of": {"source_view": source.short, "key": spec.key, "moment": "time_to"},
+                                  "rows_visible": keys, "columns": columns_of(view_columns(conn, source))})
         except psycopg.Error as error:
             raise _db_error(error) from None
     quality, limitations = clock.quality()
-    hint = None if view.strip() or len(specs) == 1 else (
-        f"Ý nghĩa từng cột: describe_{domain.key}(view=...). Xuất dữ liệu: export_{domain.key}.")
+    hint = None if detailed else (
+        f"Ý nghĩa từng cột: describe_{domain.key}(view=...) cho từng view trước lần export đầu tiên của view đó. Xuất "
+        f"dữ liệu: export_{domain.key}." + (
+            f" Trạng thái tại một mốc: export_{domain.key}(view={domain.as_of_views[0].short}, time_to=<mốc>)."
+            if domain.as_of_views else ""))
     dictionary = domain_dictionary(domain.key)
     return {"connector": "fleet-db", "domain": domain.key, **clock.meta(), "quality_flag": quality,
             "limitations": limitations, "dataset": clock.dataset, "views": items,
@@ -510,9 +581,71 @@ class Export:
     meta: dict[str, Any]
 
 
+@dataclass
+class _Csv:
+    text: str
+    rows: int
+    truncated: bool
+    reason: str | None
+    latest: str | None
+
+
+def _chosen_columns(spec_short: str, available: dict[str, Column], columns: str) -> list[Column]:
+    chosen_names = parse_columns(columns) or list(available)
+    unknown = [name for name in chosen_names if name not in available]
+    if unknown:
+        raise ToolError("unknown_column", f"view {spec_short} không có cột {', '.join(unknown)}; cột hợp lệ: "
+                                          f"{', '.join(available)}")
+    return [available[name] for name in dict.fromkeys(chosen_names)]
+
+
+def _row_limit(limit: int) -> int:
+    row_limit = limit if limit else MAX_ROWS
+    if not 0 < row_limit <= MAX_ROWS:
+        raise ToolError("invalid_filters", f"limit phải trong 1–{MAX_ROWS}")
+    return row_limit
+
+
+def _stream_csv(conn: psycopg.Connection, query: sql.Composable, params: list[Any], chosen: list[Column], *,
+                row_limit: int, max_bytes: int, time_column: str | None, cutoff: str) -> _Csv:
+    """Chạy truy vấn bằng cursor phía server, ghi CSV tới trần dòng/byte; `latest` = mốc lớn nhất ≤ cutoff."""
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\n").writerow([column.name for column in chosen])
+    size = len(buffer.getvalue().encode("utf-8"))
+    rows, truncated, reason = 0, False, None
+    time_index = next((i for i, c in enumerate(chosen) if c.name == time_column), None)
+    latest: str | None = None
+    line = io.StringIO()
+    line_writer = csv.writer(line, lineterminator="\n")
+    with conn.cursor(name="fleet_export") as cur:
+        cur.itersize = 2000
+        cur.execute(query, params)
+        for row in cur:
+            if rows == row_limit:
+                truncated, reason = True, "row_limit"
+                break
+            line.seek(0)
+            line.truncate()
+            line_writer.writerow(row)  # None → ô trống
+            text = line.getvalue()
+            encoded = len(text) if text.isascii() else len(text.encode("utf-8"))
+            if size + encoded > max_bytes:
+                truncated, reason = True, "byte_limit"
+                break
+            buffer.write(text)
+            size += encoded
+            rows += 1
+            if time_index is not None and row[time_index] is not None and row[time_index] <= cutoff:
+                latest = max(latest or row[time_index], row[time_index])
+    return _Csv(buffer.getvalue(), rows, truncated, reason, latest)
+
+
 def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to: str = "",
            filters: str | dict[str, Any] | None = "",
            columns: str = "", limit: int = 0, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> Export:
+    as_of = resolve_as_of(domain, view)
+    if as_of is not None:
+        return export_as_of(db, domain, as_of, time_from, time_to, filters, columns, limit, max_bytes)
     spec = resolve_view(domain, view)
     start, end = parse_moment(time_from, "time_from"), parse_moment(time_to, "time_to")
     notes: list[str] = []
@@ -525,23 +658,16 @@ def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to
     if start and end and start.value > end.value:
         raise ToolError("invalid_time", "time_from phải trước time_to")
     wanted_filters = parse_filters(filters)
-    row_limit = limit if limit else MAX_ROWS
-    if not 0 < row_limit <= MAX_ROWS:
-        raise ToolError("invalid_filters", f"limit phải trong 1–{MAX_ROWS}")
+    row_limit = _row_limit(limit)
     with db.connect(domain) as conn:
         try:
             with conn.transaction():
                 _session(conn)
                 clock = read_clock(conn)
                 available = {column.name: column for column in view_columns(conn, spec)}
-                chosen_names = parse_columns(columns) or list(available)
-                unknown = [name for name in chosen_names if name not in available]
-                if unknown:
-                    raise ToolError("unknown_column", f"view {spec.short} không có cột {', '.join(unknown)}; cột: "
-                                                      f"{', '.join(available)}")
-                chosen = [available[name] for name in dict.fromkeys(chosen_names)]
+                chosen = _chosen_columns(spec.short, available, columns)
                 time_sql, time_params, applied = time_conditions(spec, start, end)
-                filter_sql, filter_params = filter_conditions(wanted_filters, available)
+                filter_sql, filter_params = filter_conditions(wanted_filters, available, spec.short)
                 where = time_sql + filter_sql
                 order = ([sql.Identifier("v", spec.time_column)] if spec.time_column else []) + [
                     sql.Identifier("v", column.name) for column in chosen]
@@ -549,36 +675,9 @@ def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to
                     sql.SQL(", ").join(_text_expr(column) for column in chosen), _identifier(spec),
                     sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where) if where else sql.SQL(""),
                     sql.SQL(", ").join(order), sql.Literal(row_limit + 1))
-                buffer = io.StringIO()
-                writer = csv.writer(buffer, lineterminator="\n")
-                writer.writerow([column.name for column in chosen])
-                size = len(buffer.getvalue().encode("utf-8"))
-                rows, truncated, reason = 0, False, None
-                time_index = next((i for i, c in enumerate(chosen) if c.name == spec.time_column), None)
                 cutoff = (clock.sim_now.astimezone(VN).date().isoformat() if spec.date_column else iso(clock.sim_now))
-                latest: str | None = None
-                line = io.StringIO()
-                line_writer = csv.writer(line, lineterminator="\n")
-                with conn.cursor(name="fleet_export") as cur:
-                    cur.itersize = 2000
-                    cur.execute(query, time_params + filter_params)
-                    for row in cur:
-                        if rows == row_limit:
-                            truncated, reason = True, "row_limit"
-                            break
-                        line.seek(0)
-                        line.truncate()
-                        line_writer.writerow(row)  # None → ô trống
-                        text = line.getvalue()
-                        encoded = len(text) if text.isascii() else len(text.encode("utf-8"))
-                        if size + encoded > max_bytes:
-                            truncated, reason = True, "byte_limit"
-                            break
-                        buffer.write(text)
-                        size += encoded
-                        rows += 1
-                        if time_index is not None and row[time_index] is not None and row[time_index] <= cutoff:
-                            latest = max(latest or row[time_index], row[time_index])
+                result = _stream_csv(conn, query, time_params + filter_params, chosen, row_limit=row_limit,
+                                     max_bytes=max_bytes, time_column=spec.time_column, cutoff=cutoff)
         except psycopg.Error as error:
             raise _db_error(error) from None
     quality, limitations = clock.quality()
@@ -587,14 +686,67 @@ def export(db: Database, domain: Domain, view: str, time_from: str = "", time_to
     elif end and spec.date_column and end.value.date() >= clock.sim_now.astimezone(VN).date():
         limitations.append("Khung có ngày từ ngày của sim_now trở đi: số thực tế của giờ/ca chưa kết thúc để trống "
                            "(chưa biết, không phải 0).")
-    if truncated:
+    if result.truncated:
         limitations.append(TRUNCATION_HINT)
     meta = {"connector": "fleet-db", "domain": domain.key, "view": spec.name, **clock.meta(),
-            "data_as_of": latest, "rows": rows, "truncated": truncated,
-            **({"truncated_reason": reason} if reason else {}),
+            "data_as_of": result.latest, "rows": result.rows, "truncated": result.truncated,
+            **({"truncated_reason": result.reason} if result.reason else {}),
             "time_filter": applied or None, "filters": wanted_filters or None, "release": spec.release,
             "quality_flag": quality, "limitations": limitations + notes, "dataset": clock.dataset}
-    return Export(buffer.getvalue(), meta)
+    return Export(result.text, meta)
+
+
+def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = "", time_to: str = "",
+                 filters: str | dict[str, Any] | None = "", columns: str = "", limit: int = 0,
+                 max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> Export:
+    """View ảo trạng thái tại mốc (`AsOfSpec`): mỗi khóa một dòng, dòng mới nhất ≤ mốc trên toàn lịch sử của view nguồn.
+    `filters` áp lên trạng thái tại mốc (lọc `trang_thai` = khóa đang ở trạng thái đó tại mốc), không áp lên log."""
+    source = resolve_view(domain, spec.source)
+    moment = parse_moment(time_to, "time_to")
+    if moment is None:
+        raise ToolError("time_window_required", f"view {spec.short}: bắt buộc time_to = mốc cần trạng thái "
+                                                "(YYYY-MM-DD HH:MM giờ VN; chỉ có ngày = hết ngày đó)")
+    notes = ["time_from bỏ qua: trạng thái tại mốc xét toàn lịch sử."] if time_from.strip() else []
+    wanted_filters = parse_filters(filters)
+    row_limit = _row_limit(limit)
+    with db.connect(domain) as conn:
+        try:
+            with conn.transaction():
+                _session(conn)
+                clock = read_clock(conn)
+                # Mốc chỉ có ngày = hết ngày đó (như time_to của view thường); không vượt sim_now (sau đó chưa có gì).
+                requested = moment.value + timedelta(days=1) if moment.date_only else moment.value
+                exclusive = moment.date_only
+                if requested > clock.sim_now:
+                    notes.append(f"Mốc {iso(requested)} sau sim_now: trạng thái tính tại sim_now ({iso(clock.sim_now)}).")
+                    requested, exclusive = clock.sim_now, False
+                available = {column.name: column for column in view_columns(conn, source)}
+                chosen = _chosen_columns(spec.short, available, columns)
+                filter_sql, filter_params = filter_conditions(wanted_filters, available, spec.short)
+                time_col = sql.Identifier("s", source.time_column)
+                latest_row = sql.SQL(
+                    "SELECT s.* FROM {src} AS s WHERE {key} = k.id AND {time} " + ("<" if exclusive else "<=")
+                    + " %s ORDER BY {time} DESC, {tie} DESC LIMIT 1").format(
+                    src=_identifier(source), key=sql.Identifier("s", spec.key), time=time_col,
+                    tie=sql.Identifier("s", spec.tiebreak))
+                where = [sql.SQL("k.id IS NOT NULL")] + filter_sql
+                query = sql.SQL("{} SELECT {} FROM k CROSS JOIN LATERAL ({}) AS v WHERE {} ORDER BY {} LIMIT {}").format(
+                    _key_scan(spec, source), sql.SQL(", ").join(_text_expr(column) for column in chosen), latest_row,
+                    sql.SQL(" AND ").join(where), sql.Identifier("v", spec.key), sql.Literal(row_limit + 1))
+                result = _stream_csv(conn, query, [requested] + filter_params, chosen, row_limit=row_limit,
+                                     max_bytes=max_bytes, time_column=source.time_column, cutoff=iso(clock.sim_now))
+        except psycopg.Error as error:
+            raise _db_error(error) from None
+    quality, limitations = clock.quality()
+    if result.truncated:
+        limitations.append(TRUNCATION_HINT)
+    applied = {"column": source.time_column, ("as_of_exclusive" if exclusive else "as_of"): iso(requested)}
+    meta = {"connector": "fleet-db", "domain": domain.key, "view": spec.short, "source_view": source.name,
+            **clock.meta(), "as_of": iso(requested), "data_as_of": result.latest, "rows": result.rows,
+            "truncated": result.truncated, **({"truncated_reason": result.reason} if result.reason else {}),
+            "time_filter": applied, "filters": wanted_filters or None, "release": AS_OF_RELEASE,
+            "quality_flag": quality, "limitations": limitations + notes, "dataset": clock.dataset}
+    return Export(result.text, meta)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -626,8 +778,13 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
         return result
 
     def add_domain(domain: Domain) -> None:
+        # Chuỗi view trong mô tả tham số `view` chỉ gồm view trong DB: mô tả tham số nằm trong inputSchema mà cAI pin
+        # digest (đổi = tool_drift tới khi seed lại Template). View ảo trạng thái tại mốc nêu ở mô tả tool và describe.
         views = ", ".join(spec.short for spec in domain.views)
         required = ", ".join(spec.short for spec in domain.views if spec.window_required) or "không có"
+        as_of_note = "".join(
+            f" View ảo {spec.short} (không cần time_from): trạng thái mỗi {spec.key} tại mốc time_to, tính trên toàn "
+            f"lịch sử {spec.source}." for spec in domain.as_of_views)
 
         def describe_tool(view: Annotated[str, Field(max_length=80, description=(
                 "Tùy chọn: tên một view để xem đủ ý nghĩa từng cột; bỏ trống = mọi view của miền"))] = "",
@@ -664,12 +821,14 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
         server.tool(name=f"describe_{domain.key}", description=(
             f"{domain.agent}. Danh mục dữ liệu miền {domain.key} trong DB mock đội xe: mỗi view có cột, kiểu, ý nghĩa, "
             f"cột thời gian, quy tắc nhả dữ liệu theo đồng hồ mô phỏng, số dòng thấy được tới sim_now; kèm sim_now hiện "
-            f"tại và từ điển dữ liệu của miền (dictionary). Gọi trước khi export. View: {views}."),
+            f"tại và từ điển dữ liệu của miền (dictionary). Xem cột của từng view trước lần export đầu tiên của view đó "
+            f"(không tham số: cột mọi view; view=...: ý nghĩa từng cột). View: {view_names(domain)}."),
             annotations=READ_ONLY)(describe_tool)
         server.tool(name=f"export_{domain.key}", description=(
             f"{domain.agent}. Xuất một view của miền {domain.key} dạng CSV (dùng với result: file để tính trong sandbox; "
             f"timestamp ISO giờ VN). Chỉ dữ liệu đã có tới sim_now. View bắt buộc time_from/time_to: {required}. "
-            f"Kèm metadata: sim_now, data_as_of, rows, truncated (vượt trần dòng/byte → cắt, cần thu hẹp)."),
+            f"Kèm metadata: sim_now, data_as_of, rows, truncated (vượt trần dòng/byte → cắt, cần thu hẹp).{as_of_note} "
+            f"Cột sai → lỗi unknown_column kèm danh sách cột hợp lệ."),
             annotations=READ_ONLY)(export_tool)
 
     for domain in DOMAINS.values():

@@ -21,6 +21,7 @@ fleet-db): `raw__vehicle_master` (xe, điểm gốc, model), `raw__thong_so_mode
 | lenh_sua_chua | ts_vao | không | phiên bản mới nhất ≤ sim_now | 1 dòng = 1 lệnh (bản mới nhất) |
 | ton_kho_phu_tung | cap_nhat_luc | không | phiên bản mới nhất ≤ sim_now | 1 dòng = 1 mã phụ tùng |
 | maintenance_due | as_of | không | as_of ≤ sim_now | 1 dòng = 1 xe × 1 hạng mục sắp đến hạn |
+| vehicle_status_asof (view ảo) | ts (mốc = time_to) | chỉ time_to | như vehicle_status_log | 1 dòng = 1 xe: trạng thái tại mốc |
 
 ## Cột
 
@@ -28,6 +29,7 @@ fleet-db): `raw__vehicle_master` (xe, điểm gốc, model), `raw__thong_so_mode
   DANG_SAC, SUA_CHUA, KHOA_PHAP_LY…); `trang_thai_con` (SUA_CHUA: dang_sua, cho_phu_tung, cho_ban_giao; KHOA_PHAP_LY:
   het_dang_kiem; CHO_SAC: xep_hang); `diem_id` (điểm của xe lúc đổi trạng thái). Nguồn trạng thái xe. Dòng đến trễ
   (available_at > ts) chỉ hiện khi tới available_at.
+- **vehicle_status_asof** (view ảo của server, không phải bảng): cùng cột với vehicle_status_log; mỗi xe một dòng = lần đổi trạng thái gần nhất có `ts` ≤ mốc `time_to`, xét **toàn lịch sử** (xe đổi trạng thái lần cuối từ nhiều ngày trước vẫn có), chỉ trong dữ liệu đã biết tới `sim_now`. `ts` = lúc bắt đầu trạng thái đang có tại mốc. `filters` lọc trên trạng thái tại mốc. Dùng cho "trạng thái/số xe/tỷ lệ sẵn sàng tại mốc t"; dựng lại từ log trong một khung ngắn sẽ mất xe.
 - **vehicle_live_snapshot**: `vehicle_id`; `ts`; `diem_id_gan_nhat` (vị trí ở mức điểm); `soc_pct` (mức pin %, trống =
   thiếu dữ liệu); `odo_km`. Không có trạng thái.
 - **bien_ban_giao_nhan**: `handover_id`; `vehicle_id`; `diem_id`; `ca`; `loai` (giao | nhan); `ts_du_kien`; `ts_thuc_te`

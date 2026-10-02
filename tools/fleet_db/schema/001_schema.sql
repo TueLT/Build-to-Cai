@@ -8,7 +8,10 @@
 -- Nguyên tắc (giữ từ Spec 028):
 --   - Bảng chứa CẢ dữ liệu tương lai. Tool của agent chỉ đọc view `api_*` (011) của miền mình; view nhả dữ liệu theo
 --     đồng hồ mô phỏng sim.sim_now() (010). View KHÔNG bật security_invoker; role tool không có quyền trên bảng.
---   - Thời gian lưu timestamptz (chuỗi UTC của bộ sinh); ngày/giờ/ca hiểu theo giờ Việt Nam (Asia/Ho_Chi_Minh).
+--   - Thời gian lưu timestamptz (chuỗi UTC của bộ sinh; riêng maintenance_due.due_at/latest_start bộ sinh ghi giờ địa
+--     phương, bộ nạp gắn +07:00); ngày/giờ/ca hiểu theo giờ Việt Nam (Asia/Ho_Chi_Minh).
+--   - Bộ đủ: lịch sử D−395…D và 92 ngày tương lai D+1…D+92 (D = 29/09/2026) đều nằm trong bảng, kể cả số thực tế của ngày
+--     tương lai; view 011 nhả theo đồng hồ.
 --   - 13 danh mục ổn định của v3 (geo, calendar, vehicle_master, thong_so_model, lich_bao_duong, nang_luc_xuong,
 --     ho_so_phap_ly, tram_sac, cong_sac, he_so_nhu_cau, quy_tac_canh_bao, tham_so_mo_phong, tieu_chi_danh_gia) KHÔNG nằm
 --     ở đây: bộ sinh ghi ra CSV, dữ liệu dùng là Google Sheet trên Drive của org (đọc qua connector Google). View v3 không
@@ -67,7 +70,7 @@ CREATE TABLE raw.vehicle_live_snapshot (
     PRIMARY KEY (vehicle_id, ts),
     CHECK (available_at >= ts)
 );
-COMMENT ON TABLE  raw.vehicle_live_snapshot IS 'Telematics. 1 dòng = 1 xe × 1 mốc (mỗi giờ, thêm mốc cảnh báo 06:05). Không có trạng thái.';
+COMMENT ON TABLE  raw.vehicle_live_snapshot IS 'Telematics. 1 dòng = 1 xe × 1 mốc (mỗi giờ tròn). Không có trạng thái.';
 COMMENT ON COLUMN raw.vehicle_live_snapshot.ts IS 'Mốc đo.';
 COMMENT ON COLUMN raw.vehicle_live_snapshot.diem_id_gan_nhat IS 'Điểm vận hành gần nhất (vị trí ở mức điểm).';
 COMMENT ON COLUMN raw.vehicle_live_snapshot.soc_pct IS 'Mức pin %, trống = thiếu dữ liệu.';
@@ -154,8 +157,8 @@ CREATE TABLE derived.maintenance_due (
 COMMENT ON TABLE  derived.maintenance_due IS 'Tính sẵn. 1 dòng = 1 xe × 1 hạng mục bảo dưỡng/đăng kiểm sắp đến hạn, tại mốc as_of.';
 COMMENT ON COLUMN derived.maintenance_due.as_of IS 'Mốc tính (lúc bảng được công bố).';
 COMMENT ON COLUMN derived.maintenance_due.hang_muc IS 'Hạng mục: bao_duong_dinh_ky | dang_kiem… (Sheet raw__lich_bao_duong trên Drive).';
-COMMENT ON COLUMN derived.maintenance_due.due_at IS 'Hạn phải xong.';
-COMMENT ON COLUMN derived.maintenance_due.latest_start IS 'Muộn nhất phải vào xưởng để kịp hạn.';
+COMMENT ON COLUMN derived.maintenance_due.due_at IS 'Hạn phải xong (bộ sinh ghi theo giờ Việt Nam).';
+COMMENT ON COLUMN derived.maintenance_due.latest_start IS 'Muộn nhất phải vào xưởng để kịp hạn (bộ sinh ghi theo giờ Việt Nam).';
 COMMENT ON COLUMN derived.maintenance_due.duration_hours IS 'Số giờ xe nằm xưởng cho hạng mục.';
 COMMENT ON COLUMN derived.maintenance_due.xuong_id IS 'Xưởng dự kiến.';
 COMMENT ON COLUMN derived.maintenance_due.can_defer IS 'Dời lịch được hay không (đăng kiểm: không).';
@@ -205,7 +208,7 @@ CREATE TABLE planning.charging_capacity (
     phut_phuc_vu      integer  NOT NULL CHECK (phut_phuc_vu > 0),
     PRIMARY KEY (station_id, ngay, gio)
 );
-COMMENT ON TABLE  planning.charging_capacity IS 'Kế hoạch năng lực sạc các ngày tới. 1 dòng = 1 trạm × 1 giờ.';
+COMMENT ON TABLE  planning.charging_capacity IS 'Kế hoạch năng lực sạc 92 ngày sau ngày cuối lịch sử. 1 dòng = 1 trạm × 1 giờ.';
 COMMENT ON COLUMN planning.charging_capacity.ngay IS 'Ngày (giờ VN).';
 COMMENT ON COLUMN planning.charging_capacity.gio IS 'Giờ trong ngày 0–23 (giờ VN).';
 COMMENT ON COLUMN planning.charging_capacity.so_cong_san_sang IS 'Số cổng dự kiến sẵn sàng.';
@@ -225,7 +228,7 @@ CREATE TABLE raw.nhu_cau_theo_gio (
     so_yeu_cau_that_bai  integer  CHECK (so_yeu_cau_that_bai >= 0),
     PRIMARY KEY (diem_id, ngay, gio, loai_xe)
 );
-COMMENT ON TABLE  raw.nhu_cau_theo_gio IS '1 dòng = 1 điểm × 1 giờ × 1 loại xe. Có cả ngày dự báo (thực tế trống).';
+COMMENT ON TABLE  raw.nhu_cau_theo_gio IS '1 dòng = 1 điểm × 1 giờ × 1 loại xe. Có cả 92 ngày tương lai: dự báo biết trước, số thực tế nhả khi giờ kết thúc.';
 COMMENT ON COLUMN raw.nhu_cau_theo_gio.diem_id IS 'Điểm vận hành D01–D12 (Sheet raw__geo trên Drive).';
 COMMENT ON COLUMN raw.nhu_cau_theo_gio.ngay IS 'Ngày (giờ VN).';
 COMMENT ON COLUMN raw.nhu_cau_theo_gio.gio IS 'Giờ trong ngày 0–23 (giờ VN).';
@@ -273,11 +276,11 @@ CREATE TABLE derived.kpi_snapshot (
     gia_tri   numeric(10,2) NOT NULL,
     PRIMARY KEY (ts, pham_vi, scope_id, kpi)
 );
-COMMENT ON TABLE  derived.kpi_snapshot IS 'Bảng KPI chung (cảnh báo đầu ca, đối chiếu cung/cầu). Snapshot đầu ca sáng 06:05; cấp điểm và cấp khu vực. Tỷ lệ theo % (0–100).';
+COMMENT ON TABLE  derived.kpi_snapshot IS 'Bảng KPI chung (cảnh báo đầu ca, đối chiếu cung/cầu). Snapshot đầu mỗi ca lúc 06:00, 14:00, 22:00 (giờ VN), mỗi ngày; cấp điểm và cấp khu vực. Tỷ lệ theo % (0–100).';
 COMMENT ON COLUMN derived.kpi_snapshot.ts IS 'Mốc snapshot.';
 COMMENT ON COLUMN derived.kpi_snapshot.pham_vi IS 'diem | khu_vuc. Luôn lọc theo pham_vi.';
 COMMENT ON COLUMN derived.kpi_snapshot.scope_id IS 'diem_id khi pham_vi = diem; khu_vuc_id khi pham_vi = khu_vuc.';
-COMMENT ON COLUMN derived.kpi_snapshot.ca IS 'Ca của snapshot.';
+COMMENT ON COLUMN derived.kpi_snapshot.ca IS 'Ca bắt đầu tại snapshot: sang (06:00) | chieu (14:00) | dem (22:00). ty_le_dap_ung_nhu_cau là của ca vừa kết thúc.';
 COMMENT ON COLUMN derived.kpi_snapshot.kpi IS 'ty_le_san_sang, so_xe_san_sang, so_xe_sua_chua, so_xe_cho_phu_tung, so_xe_bao_duong, so_xe_cho_sac, so_xe_khoa_phap_ly, ty_le_dap_ung_nhu_cau.';
 COMMENT ON COLUMN derived.kpi_snapshot.gia_tri IS 'Giá trị KPI.';
 
@@ -310,7 +313,7 @@ CREATE TABLE derived.summary_cung_cau_ngay (
     ty_le_dap_ung        numeric(5,1),
     PRIMARY KEY (diem_id, ngay, ca)
 );
-COMMENT ON TABLE  derived.summary_cung_cau_ngay IS 'Tổng hợp cung–cầu theo điểm × ca. Có cả ngày dự báo (chỉ so_xe_can).';
+COMMENT ON TABLE  derived.summary_cung_cau_ngay IS 'Tổng hợp cung–cầu theo điểm × ca. Có cả 92 ngày tương lai: so_xe_can biết trước, số thực tế nhả khi ca kết thúc.';
 COMMENT ON COLUMN derived.summary_cung_cau_ngay.ca IS 'sang | chieu | dem (ca đêm thuộc ngày bắt đầu ca).';
 COMMENT ON COLUMN derived.summary_cung_cau_ngay.so_xe_can IS 'Số xe cần của ca (từ dự báo).';
 COMMENT ON COLUMN derived.summary_cung_cau_ngay.so_tai_xe IS 'Số tài xế thực tế; trống = chưa biết.';

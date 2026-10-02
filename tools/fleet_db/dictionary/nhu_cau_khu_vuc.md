@@ -5,8 +5,8 @@ team AI tinh chỉnh; tool describe_nhu_cau_khu_vuc trả cùng thông tin từ 
 # Từ điển dữ liệu — miền nhu cầu khu vực (tool export_nhu_cau_khu_vuc)
 
 Quy ước chung: ngày/giờ/ca theo giờ Việt Nam; ca sang 06–14, chieu 14–22, dem 22–06 hôm sau (ca đêm thuộc ngày bắt đầu
-ca). Ô trống = chưa biết (không phải 0). Dữ liệu tài xế chỉ là số tổng, không có thông tin cá nhân. Có cả các ngày dự báo
-(sau ngày cuối có dữ liệu quan sát): chỉ có số dự báo/đăng ký/số xe cần.
+ca). Ô trống = chưa biết (không phải 0). Dữ liệu tài xế chỉ là số tổng, không có thông tin cá nhân. Ngày tương lai (so với
+`sim_now`) có sẵn số dự báo, số tài xế đăng ký và số xe cần; số thực tế hiện dần khi giờ/ca kết thúc.
 
 Miền này chỉ có **dữ liệu động**. Danh mục ổn định liên quan là Google Sheet trên Drive (đọc bằng tool Drive, không qua
 fleet-db): `raw__geo` (điểm ↔ khu vực), `raw__calendar` (loại ngày, sự kiện), `raw__he_so_nhu_cau` (hệ số theo loại ngày ×

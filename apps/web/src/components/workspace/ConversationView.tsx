@@ -28,6 +28,7 @@ import { InlineAgentThread, firstJoinThreadIds } from './InlineAgentThread';
 import { AgentColorProvider, AgentRefAvatar } from './AgentAvatar';
 import { ApprovalDialog } from './ApprovalDialog';
 import { DebatePanel } from './DebatePanel';
+import { PlanCard } from './PlanCard';
 import { SandboxPanel } from './SandboxPanel';
 import { RunTimeline } from './RunTimeline';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
@@ -51,6 +52,8 @@ import {
   PanelRightClose,
   ListTodo,
   Paperclip,
+  Pause,
+  Play,
   Send,
   Zap,
 } from 'lucide';
@@ -91,6 +94,10 @@ interface ConversationViewProps {
   onReply: (run: RunView, text: string, judgment?: DebateJudgmentCommand) => void;
   /** Spec 030 B1: hủy request đang chờ người (chỉ hiện cho requester); không truyền thì ẩn nút. */
   onCancelWaiting?: (request: RequestView) => void;
+  /** Spec 045: tạm dừng request đang chạy của viewer (nút Tạm dừng thay nút gửi, phím Esc); không truyền thì giữ nút gửi. */
+  onPauseRequest?: (request: RequestView) => void;
+  /** Spec 045: tiếp tục request đã tạm dừng, kèm chỉ dẫn mới (`text`) hoặc không. */
+  onResumeRequest?: (request: RequestView, text?: string) => void;
   currentPersona: Persona;
   /** Nguồn skill cho menu "/"; chỉ gọi khi người dùng gõ "/". */
   loadSkills?: LoadSkills;
@@ -178,6 +185,20 @@ export function replyableWait(requests: RequestView[], runs: Record<string, RunV
   return undefined;
 }
 
+/** Spec 045: request active của chính viewer đang chạy (chưa có run, hoặc cây còn run chạy) và chưa có yêu cầu tạm dừng. */
+export function runningOwnRequest(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RequestView | undefined {
+  return requests.find((request) => {
+    if (request.status !== 'active' || request.requester_id !== viewerId || request.pause_state) return false;
+    const tree = requestTree(request, runs);
+    return tree.length === 0 || tree.some((run) => run.status === 'running' || run.status === 'queued');
+  });
+}
+
+/** Spec 045: request active của chính viewer đang dừng (`pausing`) hoặc đã dừng (`paused`). */
+export function pausedOwnRequest(requests: RequestView[], viewerId: string): RequestView | undefined {
+  return requests.find((request) => request.status === 'active' && request.requester_id === viewerId && !!request.pause_state);
+}
+
 /** Spec 029 §2: dòng mờ dưới tin nhắn đang xếp hàng — vì sao chưa chạy, kèm link tới phiếu duyệt/câu hỏi đang chờ. */
 function QueueStatusLine({ queue, onOpenApproval }: {
   queue: RequestQueueView;
@@ -192,7 +213,8 @@ function QueueStatusLine({ queue, onOpenApproval }: {
         : queue.wait_reason === 'input'
           ? t(queue.waiting_on_viewer ? 'conversation.queue.inputYou' : 'conversation.queue.input')
           : queue.wait_reason === 'access' ? t('conversation.queue.access')
-            : t('conversation.queue.humanTask');
+            : queue.wait_reason === 'paused' ? t('conversation.queue.paused')
+              : t('conversation.queue.humanTask');
   const scrollToQuestion = () => {
     const target = queue.question_message_id ? document.getElementById(`message-${queue.question_message_id}`) : null;
     target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
@@ -310,6 +332,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onSendMessage,
   onReply,
   onCancelWaiting,
+  onPauseRequest,
+  onResumeRequest,
   currentPersona,
   loadSkills,
   agentOptions = [],
@@ -436,9 +460,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const teamThreads = threads
       .filter((thread) => !thread.parent_thread_id && thread.root_run_id === run.run_id)
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    // Kế hoạch (Spec 042): thẻ kế hoạch của run gốc và run con có kế hoạch, luôn hiện (có thể đang chờ người duyệt).
+    const plans = tree.filter((item) => item.has_plan).map((item) => (
+      <PlanCard key={`plan-${item.run_id}`} run={item} runs={runs} devUser={currentPersona.id}
+        onDecided={onDecisionAccepted} />
+    ));
     return (
+      <React.Fragment key={`activity-${run.run_id}`}>
+      {plans}
       <ActivityBlock
-        key={`activity-${run.run_id}`}
         rootRun={run}
         runs={runs}
         onOpenApproval={openApproval}
@@ -462,6 +492,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </>
         }
       />
+      </React.Fragment>
     );
   };
   const hasActiveRootRun = requests.some((request) =>
@@ -522,10 +553,39 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
 
+  /* Spec 045: request của viewer đang chạy → nút Tạm dừng (và Esc); đang dừng → chờ cây tới điểm an toàn; đã dừng → chữ
+     gửi đi là chỉ dẫn mới (tiếp tục cùng run), có nút Tiếp tục. Agent đang hỏi thì chữ vẫn là câu trả lời. */
+  const runningRequest = onPauseRequest ? runningOwnRequest(requests, runs, currentPersona.id) : undefined;
+  const pauseRequest = pausedOwnRequest(requests, currentPersona.id);
+  const pausing = pauseRequest?.pause_state === 'pausing';
+  const pausedRequest = pauseRequest?.pause_state === 'paused' ? pauseRequest : undefined;
+  const guidanceMode = !!pausedRequest && !inputWait && !!onResumeRequest;
+  const showPauseButton = !!runningRequest || pausing;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pauseNow = useRef<() => void>(() => {});
+  pauseNow.current = () => { if (runningRequest) onPauseRequest?.(runningRequest); };
+  // Esc tạm dừng khi focus ở vùng hội thoại (hoặc không ở đâu) và không có dialog/menu nào đang mở: không lấy Esc của
+  // dialog, menu "+", menu "/" (menu "/" tự preventDefault), panel file.
+  const escPauses = !!runningRequest && !composerMenuOpen && !filesPanelOpen && !slash.open;
+  useEffect(() => {
+    if (!escPauses) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], [role="menu"]')) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && !rootRef.current?.contains(active)) return;
+      event.preventDefault();
+      pauseNow.current();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [escPauses]);
+
   const sendText = (text: string) => {
     const value = text.trim();
-    if (!value || sending || replyPending || uploading) return;
+    if (!value || sending || replyPending || uploading || pausing) return;
     if (inputWait) onReply(inputWait, value);
+    else if (guidanceMode) onResumeRequest!(pausedRequest!, value);
     else onSendMessage(value);
     setInputValue('');
     setComposerMenuOpen(false);
@@ -575,7 +635,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   return (
     <AgentColorProvider agents={agentOptions}>
-    <div className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
+    <div ref={rootRef} className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {/* Header mỏng đầu vùng chat (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu): nút bảng tiến độ
           nằm trong luồng bố cục, không đè lên tin nhắn. */}
@@ -638,6 +698,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const askName = askForViewer ? t('approvalDialog.you') : refDisplay(askRequester!).label;
               const askMine = askActive && askForViewer;
               const replyLabel = isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
+              // Spec 042: phiếu duyệt kế hoạch hiện đầy đủ ở thẻ kế hoạch; bong bóng chỉ giữ dòng đầu (tiêu đề kế hoạch).
+              const planApproval = !isOwnMessage && message.kind === 'approval' && !!tiedRun?.has_plan;
               const threadLink = thread && onOpenThread ? (
                 <button type="button" className="text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-[3px] hover:text-[var(--foreground)] hover:decoration-current"
                   onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
@@ -677,7 +739,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                                 : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
                             </p>
                           )}
-                          <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
+                          <Markdown className={AGENT_TEXT}>{planApproval ? messageText.split('
+')[0] : messageText}</Markdown>
                           {askMine && (
                             <div className="mt-3 flex gap-2">
                               {askKind === 'approval' ? (
@@ -796,6 +859,25 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {!wideLayout && sidePanel}
       </div>
 
+      {(pausing || pausedRequest) && (
+        <div className="px-5 pb-2">
+          <div
+            role="status"
+            className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-sm leading-6 text-[var(--foreground)]"
+          >
+            <MorphIcon icon={Pause} size={16} className="flex-none text-[var(--muted-foreground)]" />
+            <span className="min-w-0 flex-1">{pausing ? t('conversation.pause.pausing') : t('conversation.pause.paused')}</span>
+            {pausedRequest && onResumeRequest && (
+              <button type="button" className="btn primary !h-7 gap-1 text-xs" disabled={sending}
+                onClick={() => onResumeRequest(pausedRequest)}>
+                <MorphIcon icon={Play} size={12} />
+                {t('conversation.pause.continue')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div
         className={`relative px-5 pb-3 pt-2 ${isEmpty ? 'bg-[var(--background)]' : 'bg-[var(--card)]'} ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
         data-testid="composer-dropzone"
@@ -860,8 +942,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           value={inputValue}
           onChange={setInputValue}
           onSubmit={handleSubmit}
-          ariaLabel={inputWait ? t('conversation.replyToQuestion') : t('conversation.placeholder')}
-          placeholder={inputWait ? t('conversation.replyToQuestion') : t('conversation.composerPlaceholder')}
+          ariaLabel={inputWait ? t('conversation.replyToQuestion')
+            : guidanceMode ? t('conversation.pause.guidancePlaceholder') : t('conversation.placeholder')}
+          placeholder={inputWait ? t('conversation.replyToQuestion')
+            : guidanceMode ? t('conversation.pause.guidancePlaceholder') : t('conversation.composerPlaceholder')}
           // Menu "+" hiện chỉ khi có mục dùng được (đính kèm); không có thì chừa khoảng trống để chữ không sát mép.
           leading={!canAttach ? <span aria-hidden="true" className="w-1.5 flex-none" /> : (
             <div ref={composerMenuRef} className="relative flex-none">
@@ -914,14 +998,30 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               {!conversation && agentOptions.length > 0 && (
                 <AgentPicker agents={agentOptions} value={targetAgentId} onChange={onChangeTargetAgent} />
               )}
-              <button
-                type="submit"
-                disabled={!inputValue.trim() || sending || replyPending || uploading}
-                aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
-                className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                <MorphIcon icon={Send} size={13} />
-              </button>
+              {/* Spec 045: đang chạy thì nút Tạm dừng thay nút gửi; ô nhập có chữ thì vẫn có nút gửi (tin mới xếp hàng). */}
+              {(!showPauseButton || inputValue.trim()) && (
+                <button
+                  type="submit"
+                  disabled={!inputValue.trim() || sending || replyPending || uploading || pausing}
+                  aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent')
+                    : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
+                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <MorphIcon icon={Send} size={13} />
+                </button>
+              )}
+              {showPauseButton && (
+                <button
+                  type="button"
+                  disabled={pausing}
+                  onClick={() => pauseNow.current()}
+                  aria-label={pausing ? t('conversation.pause.pausing') : t('conversation.pause.action')}
+                  title={pausing ? t('conversation.pause.pausing') : t('conversation.pause.actionHint')}
+                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <MorphIcon icon={Pause} size={13} />
+                </button>
+              )}
             </>
           }
         />

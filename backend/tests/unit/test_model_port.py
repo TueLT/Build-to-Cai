@@ -172,7 +172,11 @@ def test_step_approval_outcome_is_mapped_with_concrete_action(registry):
     assert (result.outcome_kind, result.description, result.reason) == (
         "step_approval", "Đọc số liệu kho-a", "Dữ liệu nhạy cảm")
     assert result.action.outcome_kind == "tool_request" and result.action.knowledge_query.query == "quy định"
-    assert "step_approval" in responses.calls[0]["instructions"]
+    # Port chỉ map; graph trả lại bước chỉ đọc cho model sửa (AB-04, test_step_approval). Prompt chỉ mời xin duyệt
+    # bước rủi ro, không mời xin duyệt khi "chưa rõ" hay bước chỉ đọc; nêu rõ chỉ dùng tool trong danh sách (AB-21).
+    instructions = responses.calls[0]["instructions"]
+    assert "step_approval" in instructions and "rủi ro hoặc chưa rõ" not in instructions
+    assert "Không xin duyệt bước chỉ đọc" in instructions and "Chỉ gọi tool trong danh sách này" in instructions
 
     described = port(registry, FakeResponses(decision(
         outcome_kind="step_approval", step_description="Gửi báo cáo cuối", approval_reason="Chưa chắc kết luận",
@@ -195,6 +199,41 @@ def test_tool_request_drops_query_of_the_other_tool(registry):
     assert result.metric_query.dimensions == {"kho": ["HCM-01"]}
 
 
+KNOWLEDGE = {"query": "xe hết hạn đăng kiểm xử lý thế nào", "corpus_refs": ["gsm-doi-xe"], "filter_refs": []}
+
+
+@pytest.mark.parametrize("confused", [
+    {"outcome_kind": "tool_call", "tool": "retrieve_evidence"},
+    {"outcome_kind": "tool_call", "tool_id": "retrieve_evidence"},
+    {"outcome_kind": "tool_request", "tool": None},
+])
+def test_builtin_tool_confused_with_connector_call_is_normalized(registry, confused):
+    """Trace 01/10: model gọi retrieve_evidence bằng tool_call, hoặc tool_request quên `tool` — ý định không mơ hồ
+    (đúng một query) thì quy về tool_request của tool built-in thay vì làm hỏng lượt."""
+    result = port(registry, FakeResponses(decision(
+        **confused, knowledge_query=KNOWLEDGE, summary=None))).decide(CONTEXT)
+    assert result.outcome_kind == "tool_request" and result.tool == "retrieve_evidence"
+    assert list(result.knowledge_query.corpus_refs) == ["gsm-doi-xe"]
+
+
+def test_connector_tool_call_with_stray_builtin_tool_field_stays_a_tool_call(registry):
+    """Trace 01/10 (sau bản sửa đầu): tool_call `describe_tinh_trang_xe` kèm `tool=read_metrics` thừa không được bị đổi
+    thành tool_request read_metrics."""
+    result = port(registry, FakeResponses(decision(
+        outcome_kind="tool_call", tool="read_metrics", tool_id="describe_tinh_trang_xe", tool_args_json="{}",
+        summary=None))).decide(CONTEXT)
+    assert result.outcome_kind == "tool_call" and result.tool_id == "describe_tinh_trang_xe"
+
+
+def test_tool_request_without_tool_and_two_queries_stays_invalid(registry):
+    metric_query = {"metric_id": "ton-kho", "window_start": "2026-09-08", "window_end": "2026-09-10",
+                    "dimensions": [], "baseline_ref": None}
+    result = port(registry, FakeResponses(decision(
+        outcome_kind="tool_request", tool=None, metric_query=metric_query, knowledge_query=KNOWLEDGE,
+        summary=None))).decide(CONTEXT)
+    assert result.outcome_kind != "tool_request"
+
+
 def test_invalid_output_message_names_field_and_is_logged(registry, caplog):
     import logging
 
@@ -211,3 +250,36 @@ def test_decision_schema_documents_fields_per_outcome_kind():
     properties = _Decision.model_json_schema()["properties"]
     assert "retrieve_evidence" in properties["tool"]["description"]
     assert "wait_reason=input" in properties["summary"]["description"]
+
+
+def test_plan_proposal_is_mapped_and_planning_block_only_when_enabled(registry):
+    """Spec 042: envelope `_Decision` mang kế hoạch (plan_title/plan_steps…); chỉ dẫn kế hoạch chỉ có khi agent bật
+    planning; delegation mang `plan_step_id`."""
+    from harness.runtime.types import PlanningOption
+
+    steps = [{"step_id": "s1", "title": "Đọc số liệu", "agent_ref": ANALYST, "expected_output": "bảng số"},
+             {"step_id": "s2", "title": "Tổng hợp", "agent_ref": None, "expected_output": ""}]
+    responses = FakeResponses(decision(outcome_kind="plan_proposal", summary=None, plan_title="Rà soát",
+                                       plan_scope="kho mẫu", plan_steps=steps, plan_assumptions=["tổng hợp"],
+                                       plan_open_questions=[]))
+    planning = CONTEXT.model_copy(update={"planning": PlanningOption(mode="required", min_steps=2,
+                                                                    explore_before_plan=True, revisions_left=3)})
+    result = port(registry, responses).decide(planning)
+    assert (result.outcome_kind, result.title, result.scope) == ("plan_proposal", "Rà soát", "kho mẫu")
+    assert [(step.step_id, step.agent_ref) for step in result.steps] == [("s1", ANALYST), ("s2", None)]
+    instructions = responses.calls[0]["instructions"]
+    assert "plan_proposal" in instructions and "từ 2 việc trở lên" in instructions
+    assert '"planning"' in request_text(responses.calls[0])
+
+    plain = FakeResponses(decision(outcome_kind="final"))
+    port(registry, plain).decide(CONTEXT)
+    assert "planning: chế độ kế hoạch" not in plain.calls[0]["instructions"]
+    assert '"planning"' not in request_text(plain.calls[0]) and '"plan"' not in request_text(plain.calls[0])
+    # Kế hoạch trùng step_id: output sai contract → failure (graph cho model sửa một lần).
+    dup = port(registry, FakeResponses(decision(outcome_kind="plan_proposal", summary=None, plan_title="x",
+                                                plan_steps=[steps[0], steps[0]]))).decide(planning)
+    assert dup.outcome_kind == "failure" and dup.code == "model_output_invalid"
+    properties = _Decision.model_json_schema()["properties"]
+    assert "plan_proposal" in properties["plan_steps"]["description"]
+    delegation_fields = _Decision.model_json_schema()["$defs"]["DelegationRequest"]["properties"]
+    assert "plan_step_id" in delegation_fields

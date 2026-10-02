@@ -2,7 +2,8 @@
 
 - `KnowledgeRouter` là KnowledgePort của **một agent**: `retrieve_evidence` phân theo `corpus_refs`
   trong các corpus `indexed` được bind cho agent. Bỏ trống `corpus_refs` = tìm mọi corpus được
-  bind và được phép cho run; corpus không được phép bị bỏ qua, không bao giờ được liệt kê.
+  bind và được phép cho run; corpus không được phép bị bỏ qua, không bao giờ được liệt kê. Mỗi corpus lấy ứng viên
+  vector + từ khóa, gộp RRF, rồi rerank LLM chung và cắt `top_k` theo corpus (`knowledge.retrieval`).
 - `FullContextLoader` nạp corpus `full_context` được bind và được phép vào context **đầu run**,
   không qua tool; tài liệu tách theo section heading để citation trỏ tới section; vượt cap
   (min của `max_tokens` corpus và mức tối đa platform) là lỗi, không tự cắt hay chuyển `indexed`.
@@ -19,6 +20,7 @@ Duyệt không thay kiểm quyền: corpus được duyệt vẫn phải đượ
 """
 
 import hashlib
+import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
@@ -27,12 +29,14 @@ from knowledge.chunking import Document, chunk_prefix, split_sections
 from knowledge.documents import SourceUnavailable, corpus_source_ref
 from knowledge.embedding import Embedder, EmbeddingError
 from knowledge.indexed import IndexNotReady, PgCorpusIndex
+from knowledge.retrieval import RetrievalPipeline, rank, rrf_fuse
 from template.model import Corpus, Template
 from template.validate import estimate_tokens
 
 # (scope_ref, action, resource_type, resource_id) → được phép hay không.
 AccessCheck = Callable[[str, str, str, str], bool]
 DocumentsFor = Callable[[Corpus], list[Document]]
+logger = logging.getLogger(__name__)
 
 
 def corpus_permitted(access_check: AccessCheck | None, scope_ref: str, corpus_id: str) -> bool:
@@ -64,8 +68,10 @@ class KnowledgeRouter:
         embedder: Callable[[], Embedder],
         access_check: AccessCheck | None = None,
         full_context_ids: Sequence[str] = (),
+        retrieval: RetrievalPipeline | None = None,
     ) -> None:
         self._org_id = org_id
+        self._retrieval = retrieval or RetrievalPipeline()
         self._corpora = {corpus.corpus_id: corpus for corpus in corpora if corpus.strategy == "indexed"}
         self._index = index
         self._embedder = embedder
@@ -131,13 +137,24 @@ class KnowledgeRouter:
             return KnowledgeResult(status="error", query_id=query_id, strategy="indexed", corpus_refs=targets,
                                    limitations=[f"Không embed được câu hỏi: {error}"])
 
-        passages, generations, errors = [], {}, []
+        settings = self._retrieval.settings
+        lexemes: list[str] = []
+        keyword_failed = False
+        if settings.mode == "hybrid":
+            try:
+                lexemes = self._index.query_lexemes(query.query)
+            except Exception as error:  # noqa: BLE001 — ví dụ DB chưa migrate 0035: vẫn tìm bằng vector
+                logger.warning("không tách được từ khóa câu hỏi (%s); chỉ dùng vector", type(error).__name__)
+                keyword_failed = True
+
+        fused, generations, errors, denied = {}, {}, [], 0
         for corpus_id in targets:
             corpus = self._corpora[corpus_id]
             try:
-                found = self._index.search(
-                    self._org_id, corpus_id, vector, embedding_version=embedder.config.version,
-                    top_k=corpus.top_k or 1, min_similarity=corpus.min_similarity or 0.0)
+                found = self._index.candidates(
+                    self._org_id, corpus_id, vector=vector, lexemes=lexemes,
+                    embedding_version=embedder.config.version, limit=settings.candidates,
+                    min_similarity=corpus.min_similarity or 0.0)
             except IndexNotReady as error:
                 errors.append(str(error))
                 continue
@@ -145,7 +162,15 @@ class KnowledgeRouter:
                 errors.append(f"Truy xuất corpus {corpus_id} lỗi: {type(error).__name__}")
                 continue
             generations[corpus_id] = found.index_generation
-            passages += [(corpus_id, passage) for passage in found.passages]
+            keyword_failed = keyword_failed or found.keyword_error is not None
+            # Passage không thuộc đúng corpus hoặc corpus hết quyền: bỏ trước khi rerank (không gửi đi đâu).
+            permitted = corpus_permitted(self._access_check, scope_ref, corpus_id)
+            lists = []
+            for passages in (found.vector, found.keyword):
+                kept = [passage for passage in passages if permitted and passage.source_ref.source_id == corpus_id]
+                denied += len(passages) - len(kept)
+                lists.append(kept)
+            fused[corpus_id] = rrf_fuse(corpus_id, lists, settings.rrf_k)
         limitations += errors
         generation = (next(iter(generations.values())) if len(generations) == 1
                       else ",".join(f"{key}@{value}" for key, value in generations.items()) or None)
@@ -153,15 +178,34 @@ class KnowledgeRouter:
         if not generations:
             return KnowledgeResult(status="error", query_id=query_id, strategy="indexed", corpus_refs=targets,
                                    limitations=limitations)
+        if keyword_failed:
+            limitations.append("Chưa tìm được theo từ khóa (index từ khóa chưa sẵn sàng); passage chỉ từ tìm vector.")
+        try:
+            reranker = self._retrieval.active_reranker()
+        except Exception as error:  # noqa: BLE001 — dựng reranker lỗi: giữ thứ tự RRF
+            logger.warning("không dựng được reranker (%s)", type(error).__name__)
+            reranker = None
+            limitations.append("Không rerank được (reranker chưa sẵn sàng); passage xếp theo hybrid RRF.")
+        ranking = rank(query.query, fused, top_k={key: self._corpora[key].top_k or 1 for key in searched},
+                       settings=settings, reranker=reranker)
+        limitations += ranking.limitations
+        self._retrieval.record("retrieval.rank", {
+            "query": query.query, "lexemes": lexemes, "corpus_refs": searched, "mode": settings.mode,
+            "candidates_per_list": settings.candidates, "rrf_k": settings.rrf_k,
+            "rerank_model": settings.rerank_model if reranker is not None else None,
+        }, {
+            "method": ranking.method, "kept": [candidate.key for candidate in ranking.kept],
+            "candidates": [candidate.trace() for candidate in sorted(
+                ranking.candidates, key=lambda item: (item.corpus_id, item.rrf_rank or 0))],
+            **({"rerank_usage": {"input_tokens": ranking.rerank.input_tokens,
+                                 "output_tokens": ranking.rerank.output_tokens,
+                                 "duration_ms": ranking.rerank.duration_ms}} if ranking.rerank else {}),
+        })
         now = datetime.now(UTC)
-        evidence, denied = [], 0
-        for corpus_id, passage in sorted(passages, key=lambda item: -item[1].similarity):
-            if passage.source_ref.source_id != corpus_id or not corpus_permitted(self._access_check, scope_ref, corpus_id):
-                denied += 1
-                continue
-            evidence.append(Evidence(
-                evidence_id=f"{corpus_id}/{passage.chunk_id}", source_ref=passage.source_ref,
-                passage_locator=passage.passage_locator, excerpt=passage.content, retrieved_at=now))
+        evidence = [Evidence(
+            evidence_id=candidate.key, source_ref=candidate.passage.source_ref,
+            passage_locator=candidate.passage.passage_locator, excerpt=candidate.passage.content, retrieved_at=now)
+            for candidate in ranking.kept]
         if not evidence:
             return KnowledgeResult(
                 status="denied" if denied else "no_evidence", query_id=query_id, strategy="indexed",
@@ -170,8 +214,16 @@ class KnowledgeRouter:
         return KnowledgeResult(
             status="ok", query_id=query_id, strategy="indexed", corpus_refs=searched, index_generation=generation,
             evidence=evidence,
-            limitations=[*limitations, "Truy xuất vector (baseline ADR 010 §5); passage là trích đoạn, cần đọc trong ngữ cảnh."],
+            limitations=[*limitations, f"{_method_note(settings.mode, ranking.method)}; passage là trích đoạn, cần đọc "
+                                       "trong ngữ cảnh."],
         )
+
+
+def _method_note(mode: str, method: str) -> str:
+    rerank = ", rerank LLM" if method == "rerank" else ""
+    if mode == "vector":
+        return f"Truy xuất vector (CAI_RETRIEVAL_MODE=vector){rerank}"
+    return f"Truy xuất hybrid vector + từ khóa, gộp RRF{rerank} (baseline ADR 010, sửa đổi 01/10/2026)"
 
 
 class FullContextLoader:

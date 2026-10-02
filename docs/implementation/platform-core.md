@@ -97,8 +97,8 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 - **Source registry** (`backend/integrations/source_registry.py`) dựng từ binding của Template version run đã pin: `read_metrics` → file source (`fixtures/*.json` của Template) hoặc Google Sheets; corpus → router theo chiến lược, nguồn `fixture_file` hoặc Google Drive. `GET /sources/{id}` chỉ tra ID có trong binding (không nhận đường dẫn), hash lệch nội dung hiện tại → 409. Thiếu biến `env:` hoặc credential → kết quả `status: error` có cấu trúc, không fallback.
 - Số liệu: `MetricQuery.dimensions` là dict chiều → giá trị do nguồn khai (không có chiều cố định); giá trị tính xác định từ dòng nguồn.
-- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất pgvector qua `retrieve_evidence` với `top_k`, `min_similarity` của corpus. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
-- **Ingest** corpus `indexed`: `npm run google:ingest -- --org <org> --corpus <corpus>` đọc cấu hình từ DB, chunk theo heading (tiền tố tiêu đề + đường dẫn heading, locator duy nhất), embed bằng model pin trong `configs/models.json`, ghi generation mới cho `(org, corpus)` trong một transaction; lỗi thì giữ generation cũ.
+- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất qua `retrieve_evidence` — hybrid vector + từ khóa, RRF, rerank LLM (§37), giữ `top_k` của corpus; `min_similarity` lọc danh sách vector. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
+- **Ingest** corpus `indexed`: `npm run google:ingest -- --org <org> --corpus <corpus>` đọc cấu hình từ DB, chunk theo heading (tiền tố tiêu đề + đường dẫn heading, locator duy nhất; tên heading bỏ markup `**`/`__`/escape của bản export Google Docs), embed bằng model pin trong `configs/models.json`, ghi generation mới cho `(org, corpus)` trong một transaction; lỗi thì giữ generation cũ.
 - **Evidence rule** (`rules.yaml` → `backend/harness/runtime/evidence_rules.py`): khai loại claim (`metric`, `observation`, `hypothesis`) phải cite source do tool nào trả về với status nào **trong chính run**; `on_missing: block` chặn trước phê duyệt (trả model sửa 1 lần, còn vi phạm thì đóng run, không tạo proposal), `add_limitation` thêm câu cảnh báo vào payload/report. Report cuối/routine alert: sau một lần sửa, `block` hạ thành limitation. Bất biến platform (mọi observation phải cite nguồn trả về thật, `backend/harness/runtime/checks.py`) áp cho mọi run. Core không còn luật evidence theo kịch bản.
 
 ## 6. Assignment: delegation, human task, dispatch, cổng, budget
@@ -175,7 +175,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright ba flow Spec 011 §5 chạy với model scripted (§13). E2E không chứng minh chất lượng model thật, truy xuất corpus `indexed` hay nguồn Google; workflow CI chưa chạy E2E (không đầu tư CI theo quyết định 21/09).
 - Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6).
 - Lượt lỗi/crash giữa chừng resume cùng run từ checkpoint (§19 mục 6); chỉ request chết trước khi tạo run gốc mới được xếp lại. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
-- Mất lease khi worker cũ vẫn sống (DB không gia hạn được quá 2/3 lease) chưa dừng lượt cũ (audit A-2): worker khác có thể resume cùng run trong lúc lượt cũ còn chạy.
+- Mất lease khi worker cũ vẫn sống (audit A-2) đã có fencing (§11, Spec 044): lượt cũ dừng ở điểm kiểm kế tiếp và không ghi được trạng thái. Lời gọi model/tool đọc đang dở lúc mất lease vẫn chạy xong (kết quả bị bỏ); hệ ngoài không nhận fencing token nên tool ghi vẫn dựa vào `effect_key` + `unconfirmed`.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
@@ -200,6 +200,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, status mới `failed`; `created_seq` cho `turn_requests`, `routine_occurrences`, `assignments`, `outbox_events`, `decisions`.
 
 - **Lượt xử lý + lease (B3)** (`backend/persistence/queue.py`, `backend/harness/coordination/worker.py`): mỗi lượt — claim request mới hoặc resume sau decision/reply/kết quả human task — giữ lease trên request gốc (`CAI_WORKER_LEASE_SECONDS`, mặc định 600 s) và thread heartbeat gia hạn mỗi 1/3 lease. Lượt tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) thì nhả lease (NULL) và đặt `attempts = 0`. Resume chỉ mở lượt trên request không ai giữ lease, nên hai worker không cùng xử lý một request.
+- **Fencing theo lượt (Spec 044, migration 0038)** (`backend/persistence/lease_fence.py`): mỗi claim/`begin_pass` tăng `turn_requests.fencing_token` (không bao giờ đặt lại; `attempts` về 0 ở điểm ổn định nên không dùng làm token — ABA). "Còn giữ lượt" = `status = 'active'`, đúng token, `lease_expires_at` khác NULL. `renew_lease`, `end_pass`, `lock_for_recovery(token=…)` (lượt lỗi) và `finish(…, fencing_token=…)` (giải phóng slot khi run gốc kết thúc) theo điều kiện đó. Lượt chạy dưới `PassFence` (contextvar do `Worker._heartbeat` đặt; nhánh dispatch song song chép context): câu lệnh đầu của mỗi transaction ghi run (`PgRunStore.create`/`update_in`, kể cả message đăng kèm), assignment (create/dispatch/kết quả/duyệt), human task, proposal, kế hoạch, tranh luận và transaction 1 của effect là `SELECT … FOR SHARE` dòng request theo điều kiện trên; checkpoint ghi qua `FencedPostgresSaver` (giữ `FOR SHARE` trong lúc `put`/`put_writes`; với `durability="sync"` đây là ranh giới giữa các bước graph). Không khớp → `LeaseLost`, không ghi gì. Heartbeat gia hạn thất bại đánh dấu fence nên điểm kiểm kế tiếp dừng ngay không cần DB. `LeaseLost` không phải lỗi của run: lượt bị bỏ (`Processed(status="abandoned", reason="lease_lost")`), không `end_pass`/`_pass_failed`, không đổi attempts, log warning + audit `worker.lease_lost`. Không fence: transaction 2 của effect tool (ghi kết quả thật của lời gọi đã gửi), audit, dòng hoạt động, `attach_run`. Kiểm bằng `tests/unit/test_lease_fence.py`, `tests/integration/test_lease_fencing.py`.
 - **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Chưa có run gốc (lượt chết trước khi tạo run) → đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`). Còn lại (run dở, kể cả `waiting_children` có child còn `running` hoặc dispatch bị cắt giữa chừng) → **resume cùng run từ checkpoint** (§19 mục 6): request giữ slot, nhả lease, giữ attempts, chờ backoff. Trước audit 01/10/2026 nhánh này đóng cây `worker_interrupted` và chạy lại bằng run mới.
 - **Attempts + dead letter (B5):** lỗi trong lượt không lan ra vòng worker: worker xử lý như lease hết hạn, riêng lượt resume lỗi khi run còn chờ (chưa đổi trạng thái) thì nhả lease và giữ attempts để thử lại vòng sau. Hết `CAI_WORKER_MAX_ATTEMPTS` (mặc định 3) lượt liên tiếp → request `failed` (`failure_code = attempts_exhausted`, `RequestView.failure_code`), mọi run chưa kết thúc của request `failed` cùng code, audit `worker.request_failed`, notification `request.failed` cho requester (target = conversation), occurrence routine `failed`, slot conversation được giải phóng. Vòng worker (`runner.py`) chạy từng bước độc lập (routine tick, reclaim, claim, quét lost wake-up và ba loại resume — §18, outbox): lỗi một bước chỉ log. Routine tick dùng savepoint mỗi routine: một routine lỗi không chặn routine khác.
 - **Idempotency (B2):** `POST /conversations` dùng `Idempotency-Key` (operation `conversation.create`, digest theo `target_agent_id`): cùng key + payload trả lại conversation cũ (201), khác payload → 409; quyền `agent.execute` vẫn kiểm khi replay. Các mutation khác: `POST .../messages`, `/runs/{id}/replies`, `/tasks/{id}/result`, `/tasks/{id}/cancel`, routine create/update/trigger, config editor đã replay theo key. `POST /requests/{id}/cancel` và `POST /approvals/{id}/decisions` dựa vào `expected_version`: gửi lại sau khi thành công nhận 409 nhưng không tạo hủy/decision thứ hai; `POST /notifications/{id}/read` idempotent tự nhiên (giữ `read_at` đầu). Các route này không thêm key replay vì retry không tạo side effect trùng.
@@ -239,7 +240,11 @@ Chọn runtime cho corpus vì mọi kiểm quyền đọc nguồn (`AuthorizedCo
 - **Outcome** `step_approval` (`StepApprovalOutcome`, `backend/harness/runtime/types.py`): `description` (việc cụ thể sẽ làm), `reason` (vì sao cần duyệt), `action` tùy chọn = hành động cụ thể (`tool_request` hoặc `delegate`). Structured output (`openai_model.py`): `outcome_kind=step_approval`, `step_description`, `approval_reason`, `step_action` + các field `tool`/`metric_query`/`knowledge_query`/`delegations` sẵn có. Mô tả/lý do rỗng → `model_output_invalid`.
 - **Graph** (`backend/harness/coordination/graphs.py`, graph hợp nhất của mọi agent): `prepare_step_approval` → `await_step_decision` (interrupt wait `approval`) → duyệt + có `action` thì `apply_step` chạy **đúng** hành động trong proposal, không gọi lại model; duyệt không có `action`, từ chối hoặc yêu cầu sửa thì model nhận quyết định ở phase `step_decided` (`feedback` có ghi chú của người duyệt, là dữ liệu). Hành động bị từ chối/yêu cầu sửa được ghi lại: model trả đúng hành động đó (so khớp tool + truy vấn, hoặc người nhận + objective + input_refs; không so khớp ngữ nghĩa) thì được gọi lại một lần kèm cảnh báo, còn lặp lại thì run `failed` với `step_rejected`. Xin duyệt lại thì được; sau `revise`, lần xin kế tiếp là revision mới của cùng proposal.
 - **Proposal** `step.approval` (`backend/harness/runtime/step_approval.py`): ID `<run_id>:step:<n>`, `recipient_ref` = agent làm bước, payload `StepApprovalPayload` (`title`, `summary` = mô tả, `reason`, `origin`, `agent_id`, `action`, `corpus_refs`) nằm trong content digest. Ghi qua `PgProposalRecorder` như mọi proposal: notification `approval.requested` cho requester, event `approval.requested`/`approval.decided`, audit `approval.decided`; message trong conversation nêu bước + lý do.
-- Bước xin duyệt có truy xuất corpus cần duyệt thì proposal ghi `corpus_refs`; duyệt nó cũng là duyệt corpus đó (không hỏi hai lần). Giao việc cho người qua bước đã duyệt vẫn qua admission (rule `assign_to_role`, người ngoài chuỗi) như thường. Bước có hành động `delegate` được duyệt (người duyệt là requester) được tính là xác nhận của cổng "có điều tra không?": cổng không hỏi lại (Project Lead chốt 25/09/2026; `apply_step` trong `graphs.py`). Bước chỉ mô tả bằng lời, hoặc delegate không qua bước duyệt, vẫn qua cổng.
+- **Chỉ bước rủi ro (AB-04, §37):** xin duyệt mà `action` là gọi tool (`tool_request`/`tool_call`) không tạo phiếu: tool
+  gọi trực tiếp được đều chỉ đọc (built-in, connector R/RX; tool ghi chỉ qua effect), nên lỗi được trả lại model sửa như
+  output sai (tool không bind → kèm danh sách tool khả dụng). Corpus cần duyệt vẫn được hỏi qua luật Template khi model gọi
+  thẳng. Nhánh `prepare_step_approval` ghi `corpus_refs` cho bước có truy xuất chỉ còn cho phiếu tạo trước thay đổi này.
+- Giao việc cho người qua bước đã duyệt vẫn qua admission (rule `assign_to_role`, người ngoài chuỗi) như thường. Bước có hành động `delegate` được duyệt (người duyệt là requester) được tính là xác nhận của cổng "có điều tra không?": cổng không hỏi lại (Project Lead chốt 25/09/2026; `apply_step` trong `graphs.py`). Bước chỉ mô tả bằng lời, hoặc delegate không qua bước duyệt, vẫn qua cổng.
 - **Run con** dừng chờ duyệt: `Coordinator._advance` ghi proposal (không có recorder thì fail closed), run con `waiting_human`/`approval`, run cha vẫn `waiting_children`; `Coordinator.decide` resume graph của chính run con rồi giao kết quả cho cha. Worker lấy coordinator theo snapshot của chính run (`Worker._owner_for_run`).
 - **Không cấp quyền:** hành động được duyệt vẫn qua evaluator (requester ∩ agent ∩ scope) và router kiểm quyền corpus; thiếu quyền → wait `access` như cũ.
 
@@ -300,7 +305,7 @@ Model thấy tool connector được bind **và** quyền hiện hành cho gọi
 | 3. Drift | lần gọi đầu mỗi run (`tool_manifest_verified` trong state): origin hiện hành bằng origin đã pin; `tools/list` còn tool, digest `inputSchema` khớp, không `destructiveHint` | run `failed` với `tool_drift`; không gọi |
 | 4. Egress | URL chỉ từ env hoặc mục danh mục của binding (`server_ref: env:NAME` hoặc `directory:<id>`; không userinfo/query), allowlist = danh mục connector (`CAI_MCP_DIRECTORY_FILE`, Spec 016), HTTPS (http chỉ localhost ở `CAI_ENV=local` hoặc `test`), resolve host rồi chặn private/loopback/link-local/reserved (trừ local/test), mọi request cùng origin (không theo redirect sang host khác), timeout `CAI_MCP_TIMEOUT_SECONDS`, trần byte `CAI_MCP_MAX_RESPONSE_BYTES` | `status: error` (`not_allowed`, `egress_blocked`, `timeout`, `response_too_large`…) |
 | 5. Credential | `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header `Authorization` | `credential_missing`; token không vào prompt, log, audit, lỗi, manifest |
-| 6. Kết quả | văn bản (không tin cậy, P-A4) cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`; nội dung không phải văn bản bị bỏ (ghi limitation) | `isError` của server → `tool_error` |
+| 6. Kết quả | văn bản (không tin cậy, P-A4) cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`; nội dung không phải văn bản bị bỏ (ghi limitation) | `isError` của server → `tool_error`; `error.message` của server (một dòng, ≤ 600 ký tự, không tin cậy) đi trong `limitations` của kết quả lỗi để model tự sửa đối số, không vào message lỗi hay audit |
 | 7. Lỗi | server không phản hồi hoặc lỗi giao thức | `status: error` có cấu trúc (`unavailable`, `protocol_error`), run không chết |
 
 Kết quả là `ToolCallResult` trong `tool_results` của run, `ChildResult` và `ModelContext`. Evidence có `source_ref.provider = "mcp"`, `source_id = mcp:<tool_id>:<call_id>` (theo **từng lần gọi**, `backend/domain/sources.py`), `locator = mcp://<tool_id>/<call_id>`, `content_hash` là SHA-256 đoạn đã cắt, `source_version` là digest manifest. Quyền đọc kết quả là `source.read` trên `<tool_id>`: `PlatformServices.authorize` và effect gate quy đổi source_id MCP về tool trước khi kiểm, nên mọi chỗ kiểm `source.read` (context trước mỗi lượt model, message/history, approval, task detail, effect) áp cho evidence MCP như nguồn khác. Evidence cite được (`checks.collect_source_ids`); evidence rule tham chiếu được `tool: <tool_id>` với status `ok` hoặc `error`. Như tool built-in, kết quả tool hiện trong hội thoại qua citation của agent cite nó (report/proposal của agent cha).
@@ -567,7 +572,7 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | 3 | **Định danh khi resume approval:** worker chỉ resume run chờ approval khi decision thuộc đúng wait đang mở (`proposal_id = runs.wait_id`, `revision = runs.wait_revision`) và `decisions.actor_id = proposals.approver_ref`. Phòng thủ nhiều lớp; API đã kiểm approver ở `PlatformServices.decide` | `Worker._decided_waits` | `test_worker_hardening::test_worker_resumes_approval_only_when_wait_identity_and_approver_match` |
 | 4 | **Kết quả con xung đột:** assignment đã có kết quả thì bản trùng giống hệt (so sau khi chuẩn hóa `ChildResult`) là idempotent (`deliver_child_result` trả False, không resume lại); bản khác nội dung raise `ChildResultConflict`, kết quả đầu giữ nguyên, log warning (`cai.coordination`) và worker ghi audit `worker.child_result_conflict` (resource `assignment`, `decision = deny`, chỉ ID, không nội dung). Lượt đó xử lý như lượt lỗi (B5) | `Coordinator.deliver_child_result`, `Worker._audit_child_result_conflict` | `test_harness_topology::test_duplicate_child_result_does_not_trigger_second_synthesis`, `::test_conflicting_child_result_is_rejected_and_first_result_kept`, `test_worker_hardening::test_conflicting_child_result_in_a_pass_is_audited` |
 | 5 | **Race unique composite:** insert `effects` dùng `ON CONFLICT DO NOTHING` không chỉ định target, vì `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`; conflict qua arbiter nào cũng đi vào nhánh đọc effect đã commit, không `IntegrityError` | `persistence/effect.py` | `test_approvals_and_effect::test_concurrent_effect_inserts_all_get_the_committed_receipt` |
-| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi trong tiến trình ở lượt resume sau reply/kết quả con giữ hành vi cũ (`execution_failed`, `fail_on_error`). Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
+| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi trong tiến trình ở lượt resume sau reply/kết quả con: trong lượt worker (có fence, Spec 044 §3 mục 8) lan ra worker và resume cùng run từ checkpoint như mọi đường khác; ngoài lượt (coordinator in-process, run không gắn request) giữ `execution_failed` (`fail_on_error`). Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
 | 7 | **Key delegate theo lượt (D-1).** `delegation_key` do model đặt có thể trùng key của lượt delegate trước trong cùng run; trước đây assignment idempotent theo key trả lại assignment cũ và cha nhận kết quả vòng trước. Nay `await_children` dựng key lưu theo lượt (`delegate_round`): key mới giữ nguyên, key đã có kết quả trong run thành `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); tất định theo state tại node chờ nên ghi lại cùng lượt (retry sau wait access, resume sau crash) cho đúng key cũ và vẫn idempotent; `expected` của `await_children` dùng cùng key nên cha nhận đúng kết quả lượt mới. Chọn cách platform dựng key thay vì trả lỗi cho model sửa: không tốn lượt model, không phụ thuộc model sửa đúng, key model thấy vẫn đọc được (`ask#2`), không đổi node/edge nên không tăng `GRAPH_VERSION` và run đang dở giữ key cũ. Chốt chặn: cùng key mà khác người nhận/objective/input → `DelegationKeyConflict`, run `failed` với `delegation_key_conflict` (Spec 003 §2). Key vòng tranh luận (`debate:`) không đi qua đây | `graphs.delegate_round`, `Coordinator._create_assignment` | `test_harness_topology::test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result`, `::test_rerecording_the_same_delegate_round_stays_idempotent`, `::test_delegate_round_keeps_new_keys_and_renames_only_reused_ones`, `::test_same_key_different_payload_is_a_conflict_not_a_silent_reuse`, `test_harness_recovery::test_reused_delegation_key_on_postgres_creates_a_new_child_per_round` |
 | 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `read_file`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
 
@@ -694,7 +699,7 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 - Kết quả tool ghi chỉ lưu digest trong receipt; chạy lại sau khi đã `succeeded` không có lại nội dung kết quả (agent nhận ghi chú giới hạn).
 - Chống trùng phía server là tùy server (fixture có); cAI chỉ gửi `effect_key` trong `_meta`.
 - Không có OAuth theo người dùng, thông báo không cần duyệt (ngoài phạm vi Spec 022). Tool ghi của Google: §23 (Spec 023). Trang Kết nối không bật tool ghi (chỉ khai trong Template).
-- Hai worker cùng áp một effect tool (lease hết hạn khi lời gọi còn chạy) có thể khiến một bên đánh dấu `unconfirmed` trước khi bên kia ghi kết quả; bên có kết quả vẫn ghi kết quả thật vào effect.
+- Hai worker cùng áp một effect tool (lease hết hạn khi lời gọi còn chạy) có thể khiến một bên đánh dấu `unconfirmed` trước khi bên kia ghi kết quả; bên có kết quả vẫn ghi kết quả thật vào effect. Từ Spec 044 lượt đã mất lease không ghi được `executing` (transaction 1 có fence) nên chỉ còn khoảng giữa lúc commit `executing` và lúc gửi lời gọi; transaction 2 cố ý không fence.
 
 ## 23. Tool ghi Google Workspace (Spec 023)
 
@@ -948,8 +953,10 @@ MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số, đồng bộ Drive) 
   `.local/fleet_db/credentials.env`). Chạy lại = xóa và dựng lại (hỏi xác nhận; có kết nối đang mở thì dừng).
   `fleet:db:verify`: 002 trong transaction (ROLLBACK), số dòng + checksum từng bảng so với `expected_dataset.json`, đăng
   nhập bằng user từng role thử quyền, trạng thái đồng hồ. `fleet:db:reset`: xóa database, user đăng nhập, file
-  credentials. `--slice-from/--slice-to`: chỉ nạp khoảng ngày lịch sử (test); bộ sinh vẫn chạy mọi ngày để giữ chuỗi ngẫu
-  nhiên (tập con đúng của bộ đủ), SQLite của slice cache ở `.local/fleet_db/cache/`.
+  credentials. `--slice-from/--slice-to`: chỉ nạp khoảng ngày (test); bộ sinh chỉ chạy `daily_data` cho ngày trong khoảng
+  (mỗi ngày một chuỗi ngẫu nhiên riêng, tập con đúng của bộ đủ), không còn cache slice. Bộ đủ có 92 ngày tương lai, setup
+  chạy `verify_fleet_sqlite.py` trước khi nạp (kết quả ở `sim.dataset_info.sqlite_verify`; `--drop-sqlite` xóa SQLite sau
+  khi nạp) — bản sửa đổi Spec 035.
 - Số đo bộ đủ: Spec 035 §Kiểm chứng.
 
 ### Đồng hồ mô phỏng (`010_platform_clock.sql`, `clock.py`)
@@ -977,7 +984,14 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
   trong, kiểu lấy từ catalog PostgreSQL. Trần `limit` ≤ 200.000 dòng và byte = `CAI_SANDBOX_MAX_FILE_BYTES` (của server):
   vượt → cắt + gợi ý thu hẹp. Lỗi → `isError` `{"error": {"code"}}`: `unknown_view`, `time_window_required`,
   `invalid_time`, `invalid_filters`, `unknown_column`, `permission_denied`, `database_unavailable`, `query_timeout`,
-  `query_failed`.
+  `query_failed`. `unknown_view` kèm danh sách view hợp lệ của miền, `unknown_column` kèm danh sách cột hợp lệ của view
+  (model thấy qua `limitations` của kết quả lỗi, xem gateway §6).
+- View ảo trạng thái tại mốc (review hành vi agent 01/10/2026, AB-03): `export_tinh_trang_xe(view=vehicle_status_asof,
+  time_to=<mốc>)` → mỗi xe một dòng = lần đổi trạng thái gần nhất ≤ mốc trên toàn lịch sử `vehicle_status_log` (truy vấn
+  chạy trên view `api_*` nên vẫn áp available_at ≤ sim_now và role miền; quét khóa nhảy theo index, ~0,1 s trên bộ đủ).
+  Không có relation mới trong DB (không cần `fleet:db:setup` lại); mô tả tham số `view` trong inputSchema giữ nguyên
+  (digest manifest đã pin không đổi, không cần seed lại Template) — view ảo nêu ở mô tả tool, `describe` và từ điển dữ
+  liệu. Mốc chỉ có ngày = hết ngày đó; mốc sau sim_now tính tại sim_now; `filters` áp lên trạng thái tại mốc.
 - Server khởi động được khi chưa có DB (validate/seed Template chỉ cần `tools/list`); tool trả `database_unavailable`.
 
 ### Template, quan sát, test
@@ -986,14 +1000,14 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
   AI sửa, điều cần biết khi quan sát). `npm run fleet:db:observe` (`tools/fleet_db/observe.py`) thay `fleet:observe`.
 - Test: `tests/unit/test_fleet_db_server.py`, `tests/unit/test_green_sm_template.py`, `tests/unit/test_code_sandbox.py`
   (`meta`), `tests/integration/test_fleet_db.py`, `tests/integration/test_green_sm_flow.py`; fixture phiên
-  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21–29/09/2026 (+ dự
-  báo, tình huống MVP; lần đầu khoảng 50 giây, sau đó dùng cache), server
+  `fleet_test_db` (`tests/integration/conftest.py`) dựng database `<database test>_fleet` với slice 21/09–14/10/2026
+  (8 ngày lịch sử KPI, ngày MVP 29/09, tương lai tới hết đợt E1; vài giây, không cache), server
   kết nối bằng user của database test + `options=-c role=<role miền>` (không tạo user đăng nhập trên cluster).
 
 ### Giới hạn
 
-- Không có simulator gia hạn sau ngày cuối của bộ sinh, không job KPI theo lịch (dữ liệu `derived` tính sẵn; v3 chỉ có
-  snapshot 06:05), không đẩy sự kiện vào cAI.
+- Không có simulator gia hạn sau ngày cuối của bộ sinh, không job KPI theo lịch (dữ liệu `derived` tính sẵn; snapshot
+  06:00/14:00/22:00, mốc cảnh báo MVP END 06:00), không đẩy sự kiện vào cAI.
 - Routine A05 theo giờ thật; tua nhanh thì kích A05 bằng tay.
 - Danh mục ổn định trên Drive không nhả theo đồng hồ (kể cả `raw__ho_so_phap_ly` có `available_at`) và đọc vào context,
   không thành file trong sandbox.
@@ -1014,6 +1028,7 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
 | Claim request | Có | `FOR UPDATE SKIP LOCKED` + partial unique index một request active mỗi hội thoại |
 | Reclaim lease hết hạn | Có | Khóa hàng `SKIP LOCKED` + điều kiện lease đã hết hạn |
 | Resume (decision, reply, human task, kết quả con) | Có | `begin_pass` (UPDATE có điều kiện lease NULL) + CAS trạng thái run |
+| Ghi trạng thái/checkpoint trong lượt | Có | Fencing token (Spec 044): `SELECT … FOR SHARE` dòng request đúng token trong transaction ghi |
 | Routine tick | Có | Khóa hàng routine `SKIP LOCKED`, điều kiện `next_scheduled_at` kiểm lại sau khóa, unique occurrence `(org, routine, scheduled_at)` |
 | Gán `delivery_seq` outbox | Có | `pg_advisory_xact_lock(DELIVERY_LOCK_KEY)` theo transaction |
 | Dọn sandbox trên provider | Chỉ leader | Gọi API provider, không có khóa DB: hai process cùng xóa sẽ ghi audit lỗi giả |
@@ -1500,3 +1515,295 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
   `SandboxPanel` của run con.
 - Test: `tests/unit/test_message_sources.py`, `tests/integration/test_root_and_child_sources.py`; web
   `MessageSources.test.tsx`, `ConversationView.test.tsx`, `RunTimeline.test.tsx`, `AgentThreadView.test.tsx`.
+
+## 36. Lập kế hoạch rồi làm: kế hoạch được duyệt trước, tiến độ theo bước (Spec 042)
+
+[Spec 042](../specs/042-plan-and-execute.md). Chuẩn ngành, quyết định và câu hỏi mở ở spec.
+
+### Harness (`harness/runtime/planning.py`, `harness/coordination/graphs.py`)
+
+- Outcome `plan_proposal` (`PlanProposalOutcome`, nội dung `PlanContent`: tiêu đề, phạm vi, 1–12 bước
+  `{step_id, title, agent_ref|null, expected_output}`, giả định, câu hỏi mở); `DelegationRequest.plan_step_id`.
+- `build_agent_graph(planning=PlanPolicy(config, delegates))` (runner: `plan_policy_for(config)` từ `AgentConfig.planning`
+  đã pin). Node mới: `record_plan` (kiểm agent của bước, revision mới của proposal `<run>:plan`; bản sửa đổi chỉ đổi câu
+  chữ áp dụng ngay) → `await_plan_decision` (interrupt wait `approval`, proposal `plan.approval`) → `approve_plan` (bản
+  người duyệt sửa nếu có; xác nhận cổng điều tra) / `rework_plan` (`revise`, giới hạn `max_revisions`) / `reject_plan`;
+  `plan_blocked` (cổng kế hoạch `gate_notice`; quá 2 lần nhắc → `plan_required`); `link_plan` (gắn bước, ghi lần giao
+  `attempts` với key lưu như `await_children`). Phase mới `plan_decided`; context có `planning` và `plan` (bản đã duyệt +
+  trạng thái từng bước theo `step_statuses`).
+- Không tăng `GRAPH_VERSION` (chỉ thêm node/field; agent không bật planning đi đường cũ).
+
+### Orchestrator, worker, model port
+
+- `Coordinator(plans=PgPlanStore)` lưu `PlanState` sau mỗi lượt graph; phiếu `plan.approval` không kèm report (như
+  `step.approval`). Decision kèm bản sửa: `decisions.payload` → `_decided_waits` → `DecisionInput.plan`.
+- `_Decision`: `plan_proposal` + `plan_title`, `plan_scope`, `plan_steps`, `plan_assumptions`, `plan_open_questions`;
+  khối chỉ dẫn `planning` chỉ khi agent bật; `step_outcome(plan_proposal) = ask` (dòng hoạt động).
+
+### Lưu trữ (migration 0035)
+
+`run_plans` (một dòng mỗi run lập kế hoạch, `plan` = PlanState, audit `plan.<status>`), `decisions.payload` (bản kế hoạch
+người duyệt sửa; audit `plan.edited` cùng transaction với decision).
+
+### API, web, Template
+
+- `GET /runs/{run_id}/plan` (`task_services/plans.py`, quyền đọc như GET run; trạng thái bước suy ra lúc đọc từ lần giao
+  + assignment/run con), `RunView.has_plan`, `DecisionCommand.plan` (422 khi sai/không phải phiếu kế hoạch),
+  `ApprovalView.kind = plan`, `AgentThreadSummary.plan_step`.
+- Web: `PlanCard` (thẻ kế hoạch: duyệt / sửa / từ chối kèm lý do, chỉ xem sau quyết định), bảng Tiến độ theo bước
+  (`PlanProgress`; không có kế hoạch giữ giai đoạn cũ), thẻ giao việc "Bước n", ApprovalPanel hiện phiếu `plan`.
+- Template: `planning` của agent ([template guide §4.3b](../guides/template-guide.md)); `green_sm_fleet` A01 `required`,
+  `min_steps: 2`.
+
+### Test
+
+Unit `test_plan_and_execute.py`, `test_model_port.py`, `test_green_sm_template.py`, `test_run_activity.py`,
+`test_api_v1_routes.py`; integration `test_plan_and_execute_flow.py`; web `PlanCard.test.tsx`, `ConversationView.test.tsx`.
+
+### Giới hạn
+
+- Bước agent tự làm suy ra theo thứ tự (không có tín hiệu tường minh từ model). Bước chỉ nhận agent (chưa nhận human task).
+- Chỉ requester duyệt kế hoạch. Model scripted trong test; chất lượng kế hoạch của model thật cần quan sát run thật.
+
+## 37. Truy xuất hybrid + rerank LLM (ADR 010, sửa đổi 01/10/2026)
+
+[ADR 010 — sửa đổi 01/10/2026](../decisions/010-knowledge-retrieval-strategies.md#sửa-đổi-01102026--baseline-hybrid--rerank):
+baseline của corpus `indexed` là vector + full-text Postgres + RRF + rerank LLM; thay đổi truy xuất sau này đo so với
+baseline này.
+
+### Luồng (`knowledge/indexed.py`, `knowledge/retrieval.py`, `knowledge/router.py`)
+
+1. Embed câu hỏi (như trước); tách lexeme câu hỏi bằng chính Postgres (`to_tsvector('simple', cai_search_text(q))`).
+2. Mỗi corpus đích (`PgCorpusIndex.candidates`, generation hiện hành):
+   - **vector**: top `CAI_RETRIEVAL_CANDIDATES` (20) theo cosine, chỉ passage có similarity ≥ `min_similarity` của corpus;
+   - **từ khóa**: top 20 theo `ts_rank_cd(search_vector, q, 1)`, truy vấn OR các lexeme (tối đa 32), **không** lọc
+     `min_similarity` (khớp mã/tên riêng là bằng chứng riêng).
+3. Passage sai corpus hoặc corpus hết quyền bị bỏ trước khi gộp (không gửi đi rerank). Gộp hai danh sách bằng RRF:
+   Σ 1/(k + hạng), k = `CAI_RETRIEVAL_RRF_K` (60).
+4. Rerank (khi bật): **một** lời gọi Responses API (`responses.parse`, structured output) cho mọi corpus, tối đa
+   `CAI_RERANK_CANDIDATES` (20) ứng viên đầu theo RRF (chia đều giữa corpus); gửi câu hỏi + locator + trích đoạn (cắt 1500
+   ký tự); model chấm 0..3; bỏ passage điểm < `CAI_RERANK_MIN_SCORE` (1). `reasoning.effort=low` (model từ chối thì bỏ).
+   Không có client/lỗi/timeout (`CAI_RERANK_TIMEOUT_SECONDS`, SDK không tự thử lại) → thứ tự RRF + limitation
+   "Không rerank được (…)"; run không bao giờ lỗi vì rerank.
+5. Giữ tối đa `top_k` mỗi corpus; thứ tự cuối: điểm rerank rồi RRF. `evidence_id` = `<corpus>/<chunk_id>` như cũ;
+   limitation cuối ghi cách đã xếp ("Truy xuất hybrid vector + từ khóa, gộp RRF, rerank LLM …").
+
+Hết passage → `no_evidence` (như cũ). DB chưa migrate 0035 → tìm từ khóa lỗi, vẫn trả kết quả vector kèm limitation.
+`CAI_RETRIEVAL_MODE=vector` bỏ bước từ khóa (để so sánh/khắc phục sự cố).
+
+### Index từ khóa (migration 0036)
+
+Extension `unaccent`; hàm `cai_search_text(text)` IMMUTABLE bọc `unaccent` (vốn STABLE) để dùng trong cột generated;
+`knowledge_chunks.search_vector` = `setweight(to_tsvector('simple', cai_search_text(passage_locator)), 'A') ||
+setweight(to_tsvector('simple', cai_search_text(content)), 'B')` (GENERATED … STORED) + GIN index. `simple`: không stemming,
+không stopword; câu hỏi không dấu khớp tài liệu có dấu (`đ` → `d`); `MP007`, `ST05` là một lexeme; `KHOA_PHAP_LY` tách
+`khoa`/`phap`/`ly` giống câu hỏi. Cột generated nên chunk cũ có index ngay khi migrate, ingest không đổi.
+
+### Cấu hình (env, `runtime_config.retrieval_settings`; sai → worker từ chối khởi động)
+
+| Env | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `CAI_RETRIEVAL_MODE` | `hybrid` | `hybrid` \| `vector` |
+| `CAI_RETRIEVAL_CANDIDATES` | 20 (1..100) | ứng viên mỗi danh sách mỗi corpus |
+| `CAI_RETRIEVAL_RRF_K` | 60 (1..1000) | hằng số RRF |
+| `CAI_RERANK_ENABLED` | bật; tắt khi `CAI_ENV=test` | rerank LLM |
+| `CAI_RERANK_MODEL` | `gpt-5.6-luna` | model rerank (cùng `OPENAI_API_KEY`) |
+| `CAI_RERANK_CANDIDATES` | 20 (1..50) | ứng viên gửi rerank mỗi truy vấn |
+| `CAI_RERANK_TIMEOUT_SECONDS` | 20 (1..120) | timeout lời gọi rerank |
+| `CAI_RERANK_MIN_SCORE` | 1 (0..3) | điểm tối thiểu để giữ passage sau rerank |
+
+Giá trị là đề xuất khởi điểm (RRF k = 60, 20 ứng viên theo tài liệu tham khảo của ADR), chưa đo trên eval. Model
+scripted (E2E) không có client OpenAI → không rerank.
+
+### Trace và usage
+
+- Span `tool:retrieve_evidence` là span hiện hành trong lời gọi (`TracedToolPort`), nên lời gọi rerank thành span con
+  `openai.responses` (llm: model, input, token) và router ghi span con `retrieval.rank` (chain: lexeme, thông số; mỗi
+  ứng viên: hạng/similarity vector, hạng/điểm từ khóa, hạng/điểm RRF, điểm rerank; danh sách giữ lại; token rerank).
+  Đi qua masking và `CAI_TRACING_HIDE_*` như mọi span. Tracing tắt: không làm gì.
+- Token rerank: log `rerank <model>: n passage, token vào/ra, ms` và trace; `report_usage` được gọi nhưng node tool của
+  graph chưa mở `usage_capture`, nên **chưa cộng vào `run_usage`/ngân sách cây** (cần sửa nhỏ ở node `run_tool` của
+  `harness/coordination/graphs.py`: bọc `retrieve_evidence` bằng `usage_capture()` rồi `record_tokens` như lượt model).
+
+### Thử từ dòng lệnh (chỉ đọc)
+
+```bash
+npm run knowledge:search -- --org <org> --corpus <corpus_id> --q "<câu hỏi>" [--mode vector|fts|hybrid|rerank] [--top-k N] [--all] [--json]
+```
+
+`knowledge/search_cli.py`: cùng đường đi với `retrieve_evidence` (router + `top_k`/`min_similarity` của corpus trong
+Template hiện hành); in passage giữ lại với hạng/điểm từng bước, `--all` in cả ứng viên bị loại. Mặc định `--mode` theo env
+worker; `fts` không cần embed. Công cụ operator: không qua phân quyền run, coi corpus cần duyệt là đã duyệt, không ghi DB,
+không gửi trace.
+
+### Test
+
+Unit `test_knowledge_retrieval.py` (RRF, truy vấn tsquery, rerank/fallback, env), `test_knowledge_router.py`,
+`test_knowledge_chunking.py` (heading Google Docs), `test_langsmith_tracing.py` (span lồng dưới tool); integration
+`test_knowledge_hybrid.py` (Postgres thật: không dấu, mã, RRF, rerank giả, CLI), `test_migrations.py` (0036 backfill,
+downgrade). Test/E2E không gọi OpenAI (rerank tắt ở `CAI_ENV=test`, reranker giả).
+
+### Giới hạn
+
+- Chưa có retrieval eval: thông số và lợi ích thực tế chưa đo; chất lượng rerank phụ thuộc model.
+- Không IDF: từ phổ biến (tiếng Việt) làm ứng viên từ khóa nhiễu; RRF + rerank bù lại. Mã viết khác dạng (`MP-007` so với
+  `MP007`) không khớp từ khóa.
+- Chiến lược theo corpus (ADR 010 §1) vẫn là env toàn platform, chưa có trường trong Template.
+
+## 38. Sửa sau kiểm thử hành vi agent 01/10/2026 (AB-04, AB-05, AB-06, AB-14, AB-20, AB-21)
+
+Finding ở [review 01/10/2026](../reviews/agent-behavior-test-2026-10-01.md). Không đổi API, schema DB hay `GRAPH_VERSION`
+(chỉ thêm đích cho cạnh điều kiện sẵn có và field state `finish_note`).
+
+### Xin duyệt chỉ cho bước rủi ro; tool không bind (AB-04, AB-21, AB-31)
+
+- Prompt (`openai_model._instructions`): `step_approval` chỉ cho bước thay đổi dữ liệu/hệ thống, không đảo ngược được hoặc
+  vượt phạm vi; không xin duyệt bước chỉ đọc; chưa rõ yêu cầu thì hỏi requester. "Tool khả dụng" nói rõ chỉ gọi tool trong
+  danh sách, kể cả `read_metrics`/`retrieve_evidence`/`read_file` có trong schema output (schema dùng chung mọi agent).
+- Graph (`build_agent_graph.action_problem`, áp sau mỗi lượt model qua `_guarded_model_step(check=…)`): `tool_request` tool
+  built-in không bind, `tool_call` khi agent không bind tool connector nào, `step_approval` mà hành động là gọi tool (tool gọi
+  trực tiếp đều chỉ đọc; không bind → kèm danh sách tool khả dụng) → failure nội bộ `action_not_available`, đi đường sửa như
+  `model_output_invalid`: gửi lỗi cho model đúng một lần (`model.action_invalid_retry`), vẫn sai → lượt cuối không tool. Không
+  tạo phiếu duyệt. Xin duyệt giao việc hoặc bước chỉ mô tả bằng lời giữ như cũ.
+
+### Lượt sửa có thông tin, bí danh citation (AB-05)
+
+- Feedback lượt `repair` = vi phạm (`checks.py`) + danh sách source_id cite được của cây (tối đa
+  `MAX_REPAIR_SOURCE_IDS` = 60, còn lại báo số lượng); chỉ dẫn phase `repair` nói cách sửa.
+- `checks.normalize_claims` (gọi ở `complete` và `record_proposal` trước khi kiểm): id model cite không có trong kết quả mà
+  là `evidence_id`, `call_id` của kết quả tool chỉ có một source, hoặc `<source_id>:<n>` / `<evidence_id>:<n>` → quy đổi về
+  source_id thật. Bí danh trỏ hai source khác nhau bị bỏ (vẫn bị chặn). Citation của run con trả cha cũng đi qua quy đổi này.
+
+### Kết thúc mềm thay cho `failed` (AB-14)
+
+- Hết lượt sửa vi phạm bằng chứng/đề xuất (`repair_or_fail`: `unsupported_claim`, `invalid_effect_proposal`) hoặc hành động
+  cần tool agent không có port (`tool_unavailable`, backstop cho bước đã duyệt từ trước) → `force_finish`
+  (`model_output_invalid`) + `finish_note` → node `act` → lượt cuối `finalize` (feedback mang `finish_note`); `complete` bỏ
+  claim trỏ nguồn không có kèm limitation; run `succeeded` với `partial`. Thay quyết định 19/09 (T08) "vẫn sai thì run
+  `failed`" ở phần sau lượt sửa; lượt sửa đúng một lần giữ nguyên. Lý do hiển thị dùng `model_output_invalid` sẵn có (không
+  thêm giá trị enum API).
+
+### Prompt cache (AB-06)
+
+Request gửi provider đã có dòng ngân sách ở cuối context từ Spec 041 (`_PAYLOAD_ORDER`, §34). Điểm lệch ~11–17k ký tự trong
+review khớp độ dài system instructions + `agent_id`: trace LangSmith lưu context đã parse thành object và hiển thị key theo
+thứ tự chữ cái, nên `budget` đứng ngay sau `agent_id` trong trace (không phải trong request). Test
+`test_request_prefix_byte_identical_across_consecutive_turns_budget_last` khóa bố cục: hai lượt liên tiếp (khác ngân sách,
+thêm kết quả tool) có prefix trùng từng byte gồm instructions, corpus nạp sẵn, tool, objective và kết quả tool lượt trước.
+Tỷ lệ cache thấp đo được (20–40%) cần tìm ở chỗ khác (xem Giới hạn).
+
+### Kế hoạch lập lại (AB-20)
+
+`record_plan`: chưa có bản duyệt mà bản mới là bản lập lại sau `revise` → `revision_of` = bản vừa bị yêu cầu sửa (không có
+`diff`); có bản duyệt → bản duyệt như cũ. Câu hỏi ở hội thoại dùng `plan.question_rework`.
+
+### Test
+
+Unit `test_step_approval.py` (bước chỉ đọc/tool không bind không tạo phiếu, sàn corpus qua luật Template, backstop tool không
+khả dụng), `test_unified_graph.py` (feedback lượt sửa, bí danh citation, kết thúc mềm), `test_context_window.py` (prefix
+request), `test_plan_and_execute.py` (`revision_of`), `test_model_port.py` (prompt); các test cũ kỳ vọng `failed`
+(`unsupported_claim`, `invalid_effect_proposal`, `tool_not_available`) đổi sang kết thúc mềm.
+
+### Giới hạn
+
+- Nhãn web `plan.revisionOf` ghi "Bản sửa đổi của kế hoạch đã duyệt (bản n)" cả khi bản n chưa được duyệt (bản lập lại);
+  sửa câu chữ thuộc phần web.
+- Cache thật chưa đo lại sau thay đổi này. Nghi vấn còn lại: `code_interpreter` chỉ gắn khi sandbox có file (tool đứng trước
+  instructions → mất cache một lần), lược kết quả tool theo đợt (Spec 041), `child_results` đứng trước `tool_results` (kết quả
+  con mới làm lệch phần kết quả tool của chính run), ảnh đính kèm đứng sau context JSON, định tuyến cache của provider khi
+  mọi agent chung phần đầu (schema output) mà không có `prompt_cache_key` (Spec 041 §3 đã chọn không dùng).
+- Schema output vẫn liệt kê cả ba tool built-in cho mọi agent; chặn bằng prompt + kiểm ở graph, chưa thu hẹp schema theo agent.
+
+## 39. Tạm dừng và đổi hướng việc agent đang làm (Spec 045)
+
+[Spec 045](../specs/045-pause-and-redirect.md) (Draft). Người dùng dừng request đang chạy (nút Tạm dừng thay nút gửi, hoặc
+Esc), agent dừng ở điểm an toàn kế tiếp và giữ phần đã làm; gõ chỉ dẫn → cùng run chạy tiếp theo chỉ dẫn; **Tiếp tục** →
+chạy tiếp như cũ; **Hủy yêu cầu đang chờ** (Spec 030 B1) → hủy cả cây. Không đổi `GRAPH_VERSION` (không thêm node/cạnh; state
+thêm `pause_revision`).
+
+### Lưu trữ (migration 0037)
+
+- `turn_requests.pause_requested_at`: cờ tạm dừng của cả cây run; `turn_requests.resume_message_id`: tin chỉ dẫn của lần tiếp
+  tục gần nhất (NULL = không chỉ dẫn). `runs.wait_reason` thêm `paused` (check constraint `ck_runs_wait_reason`).
+- `turn_requests.version` **không đổi** khi tạm dừng/tiếp tục: worker kết thúc request bằng version lúc claim
+  (`TurnQueue.finish`), tăng version giữa lượt sẽ làm request kẹt `active`. Event `request.status_changed` vẫn phát (status
+  `active`, cùng version) để web đọc lại.
+
+### Harness (`harness/coordination/graphs.py`, `orchestrator.py`)
+
+- `build_agent_graph(pause=PausePort)`; runner truyền `PgPauseGate` (`persistence/request_waits.py`: một câu SQL đệ quy lên
+  run gốc → cờ của request `active`). Lỗi đọc cờ → chạy tiếp (không phải cổng quyền).
+- Điểm an toàn: đầu `act`/`synthesize`/`revise`/`repair` (bọc `pausable`) và đầu `run_tool` (trước lời gọi tool). Có cờ →
+  `interrupt({"wait": "waiting_human", "wait_reason": "paused", "wait_id": "<run>:paused:<n>", "wait_revision": n})`,
+  n = `pause_revision + 1`. Không dừng giữa lời gọi model/tool, trước `apply_effect`, trong lượt moderator tranh luận hay ở
+  node chờ. Run cha đang chờ con giữ `waiting_children`; run con được dispatch khi cờ đang đặt dừng trước lượt model đầu.
+- Tiếp tục: `Coordinator.resume_paused(run_id, wait_id, wait_revision, actor_id, guidance)` — CAS `waiting_human/paused →
+  running` rồi `Command(resume={"pause_resume": n, "actor_id", "guidance"})` với `configurable.pause_resume = n`. Node đã
+  dừng chạy lại và gọi lại `interrupt()` vì `pause_resume == pause_revision + 1` (cờ request đã xóa vẫn đi đúng nhánh); node
+  sau có `pause_revision = n` nên không dừng lại vì giá trị này. `retry_from_checkpoint` truyền `pause_resume` khi checkpoint
+  còn interrupt `paused` (lượt tiếp tục bị cắt: giá trị resume đã lưu thì nhận lại chỉ dẫn, chưa lưu thì run dừng lại đúng lần
+  dừng đó).
+- Chỉ dẫn vào `history` của run (`author_ref` = requester, câu `pause.guidance` của platform). Dừng ở `run_tool` mà có chỉ dẫn
+  → bỏ lời gọi tool đã chọn, route về `act` để model quyết định lại; không chỉ dẫn → gọi đúng tool đó.
+- Wait `paused` đi nhánh `WAIT_HUMAN` sẵn có của `_advance` (không message hội thoại; run con mang `publish_to_conversation`
+  để có event `run.status_changed`). `Coordinator.reply` không mở wait `paused`.
+
+### Worker (`harness/coordination/worker.py`, `runner.py`)
+
+`Worker.resume_paused_runs` (bước "resume paused" của vòng worker, sau "resume reply"): run `waiting_human/paused` mà request
+gốc `active` và không còn cờ (`resumable_paused_runs`, kèm chỉ dẫn của `resume_message_id`) → `_in_pass` (lease request gốc),
+kiểm lại `agent.execute` của requester trên agent của run (bị từ chối: run giữ nguyên, requester hủy được), `resume_paused`,
+`dispatch_pending`, giải phóng request khi cây xong. Mọi run đang dừng của cây nhận cùng chỉ dẫn; run dừng ngay sau khi cờ
+được xóa (đua đọc cờ) cũng được tiếp tục ở đây với chỉ dẫn của lần tiếp tục đó.
+
+### API
+
+- `POST /api/v1/requests/{id}/pause` (`PauseRequestCommand`: `expected_version`) → `RequestView`. Quyền như hủy request đang
+  chờ: `authorize(request.cancel, request:<requester>)` bind (request, version). 409 khi request không `active`, sai version,
+  hoặc cây không có gì đang chạy (`blocking_state` ≠ `running`: queued, chờ người). Đã có cờ → 200, không đổi gì. Audit
+  `request.pause_requested`.
+- `POST /api/v1/requests/{id}/resume` (`ResumeRequestCommand`: `expected_version`, `text?`) → `RequestView`. Chỉ requester
+  (`request_not_owner`), rồi `authorize(request.reply, request:<requester>)` bind (request, version, chỉ dẫn). 409 khi không
+  có cờ/sai version. Idempotent theo Idempotency-Key (`idempotency_keys`, operation `request.resume`): cùng key + payload không
+  ghi trùng tin; khác payload 409. Chỉ dẫn thành tin nhắn của requester (`run_id` = run gốc, vào history lượt sau như reply).
+  Audit `request.resumed` (`reason_code = guidance` khi có chỉ dẫn).
+- `RequestView.pause_state`: `pausing` (cờ đặt, cây còn run `queued`/`running` hoặc dispatch dở) / `paused` (cây ở điểm ổn
+  định) / null. Không xét lease (khác `blocking_state`): lượt nhả lease sau khi cây dừng không phát event. Enum `WaitReason`
+  thêm `paused`; contracts và `schema.d.ts` sinh lại. Hai route có dòng trong `tests/route_authorization.py`.
+- Hủy request đã dừng: `cancel-waiting` như cũ (cây ở điểm ổn định). Đang dừng dở → 409 như request đang chạy.
+
+### Ngân sách và tracing
+
+Thời gian cây (Spec 036) là hợp các khoảng `_advance`; lúc dừng không có khoảng nào chạy nên không tính vào
+`CAI_RUN_TREE_MAX_SECONDS`. Lượt model đang chạy khi bấm dừng vẫn được tính. Tracing (Spec 038): lần dừng là span
+`human.wait` (`wait_reason = paused`); lượt tiếp tục là segment `resume:paused` (lần dừng, actor, chỉ dẫn).
+
+### Web (`ConversationView.tsx`, `useConversation.ts`, `ActivityBlock.tsx`)
+
+- Request `active` của chính viewer, cây còn run chạy (hoặc chưa có run), không `pause_state` → nút **Tạm dừng** thay nút gửi
+  (ô nhập có chữ thì nút gửi vẫn hiện bên cạnh: tin mới xếp hàng như Spec 029). **Esc** tạm dừng khi focus trong vùng hội thoại
+  (hoặc không ở đâu) và không có `[role=dialog]`, `[aria-modal=true]`, `[role=menu]`, menu "+", menu "/", panel file đang mở.
+- `pausing` → dòng "Đang dừng…", nút tạm dừng khóa, không gửi được. `paused` → dòng "Đã tạm dừng…" + nút **Tiếp tục**;
+  placeholder "Nhập chỉ dẫn mới cho agent…", gửi = `POST …/resume` với chỉ dẫn. Agent đang hỏi (input/access) thì chữ vẫn là
+  câu trả lời (Spec 030 B3). Khối hoạt động: "Đã tạm dừng"; nút hủy request đang chờ hiện như khi chờ người. Dòng hàng chờ:
+  "yêu cầu trước đang tạm dừng".
+
+### Test
+
+Unit `tests/unit/test_pause_and_redirect.py` (dừng trước tool/lượt model đầu của run con, chỉ dẫn vào history và bỏ tool đã
+chọn, "Tiếp tục" gọi tool, sai lần dừng/reply thường bị từ chối, đếm lần dừng theo run, chạy lại từ checkpoint, không có port
+hoặc port lỗi, segment trace); `test_api_v1_routes.py`, `test_api_schemas.py`, `test_harness_topology.py` (store giả kiểm
+`expected_wait`). Integration `tests/integration/test_pause_and_redirect_flow.py` (runner thật + model scripted: bấm dừng trong
+lượt model của run con → run con `paused`, run cha `waiting_children`, lease NULL; 403/409/idempotent; tiếp tục kèm chỉ dẫn →
+cùng run, tool đã chọn bị bỏ, tin chỉ dẫn + audit; không dừng được request queued/đang chờ input; hủy request đã dừng). Web
+`ConversationView.test.tsx`, `useConversation.test.ts`.
+
+### Giới hạn
+
+- Không hủy lời gọi model/tool đang chạy: dừng sau khi lượt đó xong (có thể vài chục giây với model thật).
+- Run cha đang chờ con không nhận chỉ dẫn trực tiếp; chỉ run đang dừng nhận.
+- Người có grant `request.cancel` dừng được nhưng không tiếp tục được (chỉ requester); họ hủy được.
+- Request đã dừng giữ slot hội thoại vô thời hạn (như chờ người).
+- Tiếp tục lúc request vừa được claim mà run gốc chưa tạo (cửa sổ rất ngắn): tin chỉ dẫn không gắn run và chỉ dẫn không tới
+  run nào (run chưa dừng lần nào).
+- Chưa kiểm bằng model thật hay trình duyệt; bằng chứng hiện là test với model scripted.

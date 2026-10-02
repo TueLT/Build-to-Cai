@@ -132,9 +132,10 @@ def test_parent_citation_validation_unchanged_for_uncited_child_sources():
     _, values = resume_parent(ContextPolicy(), ["mcp:fixture_lookup:c1"])
     assert values["status"] == "succeeded"
     assert "mcp:fixture_lookup:c1" in known_source_ids(values)
-    # Nguồn không có trong cây vẫn bị chặn (được sửa một lần rồi failed như trước).
+    # Nguồn không có trong cây vẫn bị chặn: sửa một lần, rồi lượt cuối (AB-14) — claim trỏ nguồn không có bị bỏ.
     _, bad = resume_parent(ContextPolicy(), ["mcp:khong-co"])
-    assert bad["status"] == "failed" and bad["failure"]["code"] == "unsupported_claim"
+    assert bad["status"] == "succeeded" and bad["partial"]["reason"] == "model_output_invalid"
+    assert "mcp:khong-co" not in json.dumps(bad["report"]["observations"])
 
 
 # --- 2. Lược kết quả tool cũ ---
@@ -256,6 +257,81 @@ def test_instructions_stable_across_phases_step_guidance_in_trailing_developer_m
     assert first["instructions"] == second["instructions"]  # prefix không đổi khi đổi phase
     assert first["input"][-1]["role"] == "developer" and "Bước hiện tại: synthesize" in json.dumps(
         second["input"][-1], ensure_ascii=False)
+
+
+def test_request_prefix_byte_identical_across_consecutive_turns_budget_last():
+    """AB-06 (review 01/10/2026): request thật của hai lượt liên tiếp (graph + OpenAI port, client giả) — lượt sau khác
+    dòng ngân sách và có thêm kết quả tool — có prefix trùng từng byte gồm instructions, schema output, corpus nạp sẵn,
+    danh mục tool, objective và mọi kết quả tool của lượt trước; dòng ngân sách nằm sau kết quả tool, ở cuối context.
+
+    (Điểm lệch ~11–17k ký tự đo trên trace LangSmith khớp độ dài system instructions + `agent_id`: trace hiển thị
+    context đã parse với key theo thứ tự chữ cái nên `budget` đứng ngay sau `agent_id`; request gửi provider không vậy.)"""
+    from harness.runtime.openai_model import OpenAIModelPort, _Decision
+    from harness.runtime.tool_context import ToolContextModel
+    from harness.runtime.types import ToolOption
+    from tests.sandbox_support import FakeOpenAI, FakeResponse
+
+    registry = SimpleNamespace(
+        get=lambda agent_id: SimpleNamespace(instructions="FIXTURE agent " * 200, role="r", model_ref="m",
+                                             tool_ids=("fixture_lookup",), skill_ids=[], delegate_agent_ids=[]),
+        model_binding=lambda ref: SimpleNamespace(model="fixture-model"))
+    client = FakeOpenAI()
+    body = dict.fromkeys(_Decision.model_fields)
+    turns = {"n": 0}
+
+    def handler(request):
+        turns["n"] += 1
+        if turns["n"] <= 3:
+            decided = {**body, "outcome_kind": "tool_call", "tool_id": "fixture_lookup",
+                       "tool_args_json": json.dumps({"n": turns["n"]})}
+        else:
+            decided = {**body, "outcome_kind": "final", "summary": "FIXTURE xong"}
+        return FakeResponse(output_parsed=_Decision.model_validate(decided))
+
+    client.responses.handler = handler
+
+    class Tools:
+        def bound_tools(self, agent_id):
+            return ["fixture_lookup"]
+
+        def call_tool(self, request, *, run_id, agent_id, scope_ref, verify_manifest):
+            return tool_result(f"g{request.args['n']}", text=f"FIXTURE kết quả {request.args['n']} " * 50)
+
+    class Loader:
+        def load(self, agent_id, scope_ref):
+            return [corpus("FIXTURE_corpus")]
+
+    option = ToolOption(tool_id="fixture_lookup", description="FIXTURE tra cứu", risk_tier="R",
+                        input_schema={"type": "object", "properties": {"n": {"type": "integer"}}})
+    model = ToolContextModel(OpenAIModelPort(client, registry, max_output_tokens=10, request_timeout_seconds=1),
+                             lambda agent_id, scope_ref: [option])
+    graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), tools=Tools(), context_loader=Loader(),
+                              max_model_steps=8, context_policy=ContextPolicy())
+    config = thread_config("run-p", 60)
+    graph.invoke({"run_id": "run-p", "agent_id": "a", "objective": "FIXTURE", "scope_ref": "s", "is_root": False},
+                 config)
+    assert graph.get_state(config).values["status"] == "succeeded"
+    calls = client.responses.calls
+    assert len(calls) == 4
+
+    def payload(call) -> str:
+        return call["input"][0]["content"][0]["text"]
+
+    for before, after in zip(calls[1:-1], calls[2:]):  # hai lượt liên tiếp đều đã có kết quả tool
+        first, second = payload(before), payload(after)
+        assert json.loads(first)["budget"] != json.loads(second)["budget"]
+        assert len(json.loads(second)["tool_results"]) == len(json.loads(first)["tool_results"]) + 1
+        # Phần đổi theo lượt bắt đầu ngay sau kết quả tool: bỏ đuôi đó (và dấu đóng mảng tool_results) của lượt trước,
+        # phần còn lại phải là prefix nguyên văn của lượt sau.
+        head = first[:first.index(', "proposal": ')]
+        assert head.endswith("]")
+        stable = before["instructions"] + head[:-1]
+        assert (after["instructions"] + second).startswith(stable)
+        assert before["text_format"] is after["text_format"] and "tools" not in before and "tools" not in after
+        keys = list(json.loads(second))
+        assert keys[-1] == "budget" and keys.index("tool_results") < keys.index("budget")
+        assert keys.index("knowledge_results") < keys.index("tools") < keys.index("objective") < keys.index("tool_results")
+        assert after["input"][-1]["role"] == "developer"
 
 
 # --- 4. Trọng số token cache ---

@@ -13,8 +13,11 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx2
 import pytest
+from mcp.types import CallToolResult, TextContent
 
-from integrations.mcp_client import McpSettings, McpTarget, call_tool, list_tools, remote_error_code
+from integrations.mcp_client import (
+    REMOTE_MESSAGE_MAX_CHARS, McpSettings, McpTarget, call_tool, list_tools, remote_error_code, remote_error_message,
+)
 from tests.fleet_support import FLEET_DB_DIR, load_fleet_db_server, load_fleet_db_tools
 
 server_module = load_fleet_db_server()
@@ -80,6 +83,25 @@ def test_errors_are_structured_and_arguments_checked_before_db(server):
         "invalid_filters"
     # Danh mục ổn định (geo, calendar…) là Google Sheet trên Drive, không còn là view của fleet-db (Spec 035).
     assert code("export_tinh_trang_xe", {"view": "vehicle_master"}) == "unknown_view"
+    # View ảo trạng thái tại mốc: bắt buộc time_to (mốc), kiểm trước khi chạm DB.
+    assert code("export_tinh_trang_xe", {"view": "vehicle_status_asof", "time_from": "2026-09-28"}) == \
+        "time_window_required"
+    # Lỗi kèm lời giải thích để model tự sửa: view sai → liệt kê view hợp lệ (gồm view ảo).
+    result = call_tool(target(server), settings, "export_tinh_trang_xe", {"view": "vehicle_master"})
+    message = remote_error_message(result)
+    assert "vehicle_status_log" in message and "vehicle_status_asof" in message
+
+
+def test_remote_error_message_is_one_capped_line():
+    def result(text):
+        return CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
+
+    body = json.dumps({"error": {"code": "unknown_column", "message": "cột sai\n\x1bcột: a, b" + "x" * 900}})
+    message = remote_error_message(result(body))
+    assert message.startswith("cột sai cột: a, b") and "\n" not in message and "\x1b" not in message
+    assert len(message) == REMOTE_MESSAGE_MAX_CHARS and message.endswith("…")
+    assert remote_error_message(result("không phải JSON")) is None
+    assert remote_error_message(result('{"error": {"code": "x"}}')) is None
 
 
 def test_filters_parse_to_equality_lists_only():
@@ -165,6 +187,28 @@ def test_generator_tables_match_team_schema_by_name(tmp_path):
                    if match.group(1) not in {"PRIMARY", "CHECK", "UNIQUE"}]
         pg_side[table] = [lp.PgColumn(name, "") for name in columns]
     assert lp.schema_mismatches(sqlite_side, pg_side) == []
+
+
+def test_loader_covers_generator_horizon_and_local_time_columns():
+    """Bộ đủ = lịch sử + 92 ngày tương lai; due_at/latest_start của maintenance_due (bộ sinh ghi giờ địa phương) nạp kèm
+    +07:00; mỗi lần nạp bộ sinh là một module riêng (slice thay daily_data không lan sang lần khác)."""
+    generator = lp.load_generator()
+    assert lp.day_range(generator) == (date(2025, 8, 30), date(2026, 12, 30))
+    assert (generator.END, generator.HORIZON_DAYS) == (date(2026, 9, 29), 92)
+    other = lp.load_generator()
+    other.daily_data = None
+    assert generator.daily_data is not None and other is not generator
+    lite = (FLEET_DB_DIR / "fleet_schema.sql").read_text(encoding="utf-8-sig")
+    maintenance = re.search(r"CREATE TABLE derived__maintenance_due\((.*?)\);", lite, re.S).group(1)
+    assert set(lp.LOCAL_TIME_COLUMNS) == {"derived.maintenance_due"}
+    assert all(f"{column} TEXT" in maintenance for column in lp.LOCAL_TIME_COLUMNS["derived.maintenance_due"])
+    convert = lp._converter("timestamp with time zone", local_time=True)
+    assert convert("2026-10-02 18:00:00") == "2026-10-02 18:00:00+07:00" and convert(None) is None
+    assert lp._converter("timestamp with time zone") is None
+    summary = lp.describe_sqlite_verify({"status": "PASS", "tables": 15, "api_views": 15, "reference_csv": 13,
+                                         "future_alerts": {"episodes": {"E1": ["R01", "R05"]}, "kinds": {"moi": 3},
+                                                           "background_days": ["2026-10-01"]}})
+    assert summary[0] == "PASS: 15 bảng, 15 view, 13 CSV danh mục" and "E1" in summary[1]
 
 
 def test_urls_and_credentials_helpers(tmp_path, monkeypatch):

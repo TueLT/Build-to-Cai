@@ -2238,6 +2238,16 @@
             ],
             "title": "Parent Thread Id"
           },
+          "plan_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanStepRefView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "anyOf": [
               {
@@ -2418,6 +2428,16 @@
             ],
             "title": "Parent Thread Id"
           },
+          "plan_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanStepRefView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "anyOf": [
               {
@@ -2545,7 +2565,7 @@
       },
       "ApprovalView": {
         "additionalProperties": false,
-        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).",
+        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở\n`plan`).",
         "properties": {
           "action": {
             "minLength": 1,
@@ -2598,10 +2618,21 @@
             "enum": [
               "effect",
               "assignment",
-              "step"
+              "step",
+              "plan"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanApprovalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "proposal_id": {
             "minLength": 1,
@@ -2851,7 +2882,7 @@
       },
       "ConnectorAccountView": {
         "additionalProperties": false,
-        "description": "Tài khoản của org mà server dùng (Spec 018): chỉ trạng thái và email, không bao giờ có token.",
+        "description": "Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.\n\n`kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`\n(Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi\nđược server), trạng thái từng user nằm ở `/connectors/my`.",
         "properties": {
           "email": {
             "anyOf": [
@@ -2875,15 +2906,42 @@
             ],
             "title": "Error Code"
           },
-          "status": {
+          "kind": {
+            "default": "org",
             "enum": [
-              "not_connected",
-              "connected",
-              "reauth_required",
-              "unavailable"
+              "org",
+              "user"
             ],
-            "title": "Status",
+            "title": "Kind",
             "type": "string"
+          },
+          "linked_accounts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Accounts"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_connected",
+                  "connected",
+                  "reauth_required",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           },
           "write_access": {
             "anyOf": [
@@ -2897,9 +2955,6 @@
             "title": "Write Access"
           }
         },
-        "required": [
-          "status"
-        ],
         "title": "ConnectorAccountView",
         "type": "object"
       },
@@ -4689,7 +4744,7 @@
       },
       "DecisionCommand": {
         "additionalProperties": false,
-        "description": "Choice revise cần feedback, dùng field comment.",
+        "description": "Choice revise cần feedback, dùng field comment. `plan` (Spec 042): chỉ với `approve` của phiếu duyệt kế hoạch —\nngười duyệt sửa kế hoạch rồi duyệt.",
         "properties": {
           "choice": {
             "$ref": "#/components/schemas/DecisionChoice"
@@ -4709,6 +4764,16 @@
             "minimum": 0.0,
             "title": "Expected Version",
             "type": "integer"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanEditCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "proposal_revision": {
             "minimum": 0.0,
@@ -6087,6 +6152,199 @@
         "title": "ModelSettingsView",
         "type": "object"
       },
+      "MyAccountLinkView": {
+        "additionalProperties": false,
+        "description": "Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032).",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "authorization_url"
+        ],
+        "title": "MyAccountLinkView",
+        "type": "object"
+      },
+      "MyAccountUnlinkReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả ngắt tài khoản cá nhân của chính mình: server đã thu hồi token với Google chưa.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MyAccountView"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connector_id",
+          "revoked",
+          "account"
+        ],
+        "title": "MyAccountUnlinkReceipt",
+        "type": "object"
+      },
+      "MyAccountView": {
+        "additionalProperties": false,
+        "description": "Trạng thái tài khoản Google cá nhân của chính người gọi ở server (chỉ trạng thái và email, không token).",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "kind": {
+            "const": "user",
+            "default": "user",
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_connected",
+              "connected",
+              "reauth_required",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "write_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Access"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "MyAccountView",
+        "type": "object"
+      },
+      "MyConnectorView": {
+        "additionalProperties": false,
+        "description": "Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MyAccountView"
+          },
+          "allow_write": {
+            "default": false,
+            "title": "Allow Write",
+            "type": "boolean"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "risk_tier": {
+            "enum": [
+              "R",
+              "RX"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
+          "tool_ids": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Tool Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector_id",
+          "name",
+          "description",
+          "risk_tier",
+          "account"
+        ],
+        "title": "MyConnectorView",
+        "type": "object"
+      },
+      "MyConnectorsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MyConnectorView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "subject": {
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 0.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_version",
+          "subject",
+          "items"
+        ],
+        "title": "MyConnectorsView",
+        "type": "object"
+      },
       "NotificationPage": {
         "additionalProperties": false,
         "properties": {
@@ -6227,6 +6485,22 @@
         "title": "Observation",
         "type": "object"
       },
+      "PauseRequestCommand": {
+        "additionalProperties": false,
+        "description": "Tạm dừng request đang chạy (Spec 045); bind đúng version của request.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "PauseRequestCommand",
+        "type": "object"
+      },
       "PendingJudgmentView": {
         "additionalProperties": false,
         "description": "Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`.",
@@ -6257,6 +6531,584 @@
           "can_judge"
         ],
         "title": "PendingJudgmentView",
+        "type": "object"
+      },
+      "PendingPlanDecisionView": {
+        "additionalProperties": false,
+        "description": "Bản kế hoạch đang chờ duyệt: quyết định qua `POST /approvals/{proposal_id}/decisions` (kèm `plan` khi sửa) với\nđúng `revision`/`version`; `can_decide` = viewer là người duyệt của phiếu.",
+        "properties": {
+          "allowed_agents": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Allowed Agents",
+            "type": "array"
+          },
+          "approver_ref": {
+            "minLength": 1,
+            "title": "Approver Ref",
+            "type": "string"
+          },
+          "can_decide": {
+            "title": "Can Decide",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "revision",
+          "version",
+          "expires_at",
+          "approver_ref",
+          "can_decide",
+          "allowed_agents"
+        ],
+        "title": "PendingPlanDecisionView",
+        "type": "object"
+      },
+      "PlanApprovalView": {
+        "additionalProperties": false,
+        "description": "Kế hoạch đang xin duyệt (`kind = plan`, Spec 042); lấy từ canonical payload đã bind digest.",
+        "properties": {
+          "agent_ref": {
+            "minLength": 1,
+            "title": "Agent Ref",
+            "type": "string"
+          },
+          "allowed_agents": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Allowed Agents",
+            "type": "array"
+          },
+          "assumptions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanDiffView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_questions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "revision_of": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Of"
+          },
+          "scope": {
+            "default": "",
+            "title": "Scope",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStepView"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_ref",
+          "title",
+          "steps"
+        ],
+        "title": "PlanApprovalView",
+        "type": "object"
+      },
+      "PlanDecisionView": {
+        "additionalProperties": false,
+        "description": "Quyết định của con người trên một bản kế hoạch (từ `decisions`): ai quyết định, chọn gì, có sửa không.",
+        "properties": {
+          "actor_ref": {
+            "minLength": 1,
+            "title": "Actor Ref",
+            "type": "string"
+          },
+          "choice": {
+            "$ref": "#/components/schemas/DecisionChoice"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "choice",
+          "actor_ref",
+          "decided_at"
+        ],
+        "title": "PlanDecisionView",
+        "type": "object"
+      },
+      "PlanDiffView": {
+        "additionalProperties": false,
+        "description": "Bản sửa đổi so với kế hoạch đã duyệt (theo step_id).",
+        "properties": {
+          "added": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "changed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "reassigned": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reassigned",
+            "type": "array"
+          },
+          "removed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "reordered": {
+            "default": false,
+            "title": "Reordered",
+            "type": "boolean"
+          }
+        },
+        "title": "PlanDiffView",
+        "type": "object"
+      },
+      "PlanEditCommand": {
+        "additionalProperties": false,
+        "description": "Kế hoạch người duyệt sửa rồi duyệt (Spec 042): bản này là kế hoạch được duyệt. Agent của từng bước phải là agent\nlập kế hoạch hoặc một agent trong `allowed_agents` của phiếu (kiểm ở server).",
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "open_questions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "scope": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Scope",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStepCommand"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "steps"
+        ],
+        "title": "PlanEditCommand",
+        "type": "object"
+      },
+      "PlanStepCommand": {
+        "additionalProperties": false,
+        "description": "Một bước của kế hoạch người duyệt sửa (Spec 042); `agent_ref` None = agent lập kế hoạch tự làm.",
+        "properties": {
+          "agent_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Ref"
+          },
+          "expected_output": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Expected Output",
+            "type": "string"
+          },
+          "step_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+            "title": "Step Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "title"
+        ],
+        "title": "PlanStepCommand",
+        "type": "object"
+      },
+      "PlanStepRefView": {
+        "additionalProperties": false,
+        "description": "Bước kế hoạch mà một việc giao thực hiện (Spec 042): `number` là thứ tự bước (từ 1) trong kế hoạch đã duyệt.",
+        "properties": {
+          "number": {
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "number",
+          "title"
+        ],
+        "title": "PlanStepRefView",
+        "type": "object"
+      },
+      "PlanStepView": {
+        "additionalProperties": false,
+        "description": "Một bước của kế hoạch (Spec 042). `agent_ref` None = agent lập kế hoạch tự làm. `status` suy ra từ việc giao của\nbước + kết quả con (bản đang chờ duyệt: luôn `pending`); `thread_ids`: trao đổi giữa agent của các lần giao bước này\n(giao lại sau lỗi là lần mới của cùng bước).",
+        "properties": {
+          "agent_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Ref"
+          },
+          "attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "expected_output": {
+            "default": "",
+            "title": "Expected Output",
+            "type": "string"
+          },
+          "number": {
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "in_progress",
+              "done",
+              "partial",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "thread_ids": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Thread Ids",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "number",
+          "title"
+        ],
+        "title": "PlanStepView",
+        "type": "object"
+      },
+      "PlanVersionView": {
+        "additionalProperties": false,
+        "description": "Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc\n`not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt.",
+        "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "enum": [
+                  "human",
+                  "not_required"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
+          "assumptions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanDiffView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "open_questions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "",
+            "title": "Scope",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStepView"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "title",
+          "steps"
+        ],
+        "title": "PlanVersionView",
+        "type": "object"
+      },
+      "PlanView": {
+        "additionalProperties": false,
+        "description": "Kế hoạch của một run (Spec 042, plan & execute): bản đã duyệt kèm trạng thái từng bước (tiến độ), bản đang chờ\nduyệt (nếu có) và lịch sử quyết định.",
+        "properties": {
+          "agent_ref": {
+            "minLength": 1,
+            "title": "Agent Ref",
+            "type": "string"
+          },
+          "approved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanVersionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlanDecisionView"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanVersionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingPlanDecisionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_id": {
+            "minLength": 1,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "revising",
+              "approved",
+              "rejected",
+              "not_approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "agent_ref",
+          "plan_id",
+          "status",
+          "updated_at"
+        ],
+        "title": "PlanView",
         "type": "object"
       },
       "PostMessageCommand": {
@@ -6494,6 +7346,21 @@
             ],
             "title": "Next Attempt At"
           },
+          "pause_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pausing",
+                  "paused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause State"
+          },
           "queue": {
             "anyOf": [
               {
@@ -6594,6 +7461,33 @@
           "display_name"
         ],
         "title": "ResolvedIdentityView",
+        "type": "object"
+      },
+      "ResumeRequestCommand": {
+        "additionalProperties": false,
+        "description": "Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =\nchạy tiếp như cũ.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ResumeRequestCommand",
         "type": "object"
       },
       "RoutinePage": {
@@ -7276,6 +8170,11 @@
           "has_debate": {
             "default": false,
             "title": "Has Debate",
+            "type": "boolean"
+          },
+          "has_plan": {
+            "default": false,
+            "title": "Has Plan",
             "type": "boolean"
           },
           "has_sandbox": {
@@ -8995,7 +9894,8 @@
         "enum": [
           "approval",
           "access",
-          "input"
+          "input",
+          "paused"
         ],
         "title": "WaitReason",
         "type": "string"
@@ -11818,6 +12718,330 @@
           }
         },
         "summary": "List Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my": {
+      "get": {
+        "description": "Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).",
+        "operationId": "list_my_connectors",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConnectorsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List My Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my/{connector_id}/account": {
+      "delete": {
+        "description": "Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).",
+        "operationId": "unlink_my_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAccountUnlinkReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Unlink My Account",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my/{connector_id}/account-link": {
+      "post": {
+        "description": "Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,\nPKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.",
+        "operationId": "start_my_account_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAccountLinkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start My Account Link",
         "tags": [
           "connectors"
         ]
@@ -14802,6 +16026,266 @@
         ]
       }
     },
+    "/api/v1/requests/{request_id}/pause": {
+      "post": {
+        "description": "Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),\ngiữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +\n`expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.",
+        "operationId": "pause_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseRequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Pause Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/resume": {
+      "post": {
+        "description": "Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong\nhội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +\nversion + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.",
+        "operationId": "resume_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeRequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Resume Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/routines": {
       "get": {
         "operationId": "list_routines",
@@ -15681,6 +17165,106 @@
           }
         },
         "summary": "Get Run Debate",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/plan": {
+      "get": {
+        "description": "Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.\n\nQuyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập\nlại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.",
+        "operationId": "get_run_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Run Plan",
         "tags": [
           "runs"
         ]

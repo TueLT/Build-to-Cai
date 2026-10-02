@@ -24,6 +24,7 @@ from persistence.message_kinds import published_message_kind
 from persistence.schema import assignments, messages, proposals, runs
 from task_services.message_sources import source_ref_dicts
 from task_services.platform import NotFound
+from task_services.plans import step_refs_for
 
 OBJECTIVE_PREVIEW_CHARS = 160
 
@@ -189,7 +190,7 @@ class AgentThreadServices:
         parent, child = aliased(runs), aliased(runs)
         rows = conn.execute(
             select(assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.child_run_id,
-                   assignments.c.target_agent_id, assignments.c.objective, assignments.c.status,
+                   assignments.c.delegation_key, assignments.c.target_agent_id, assignments.c.objective, assignments.c.status,
                    assignments.c.result, assignments.c.created_at, assignments.c.updated_at,
                    assignments.c.created_seq, parent.c.agent_id.label("parent_agent_id"), parent.c.request_id.label("parent_request_id"),
                    parent.c.status.label("parent_status"),
@@ -208,6 +209,8 @@ class AgentThreadServices:
         ).all()
         by_child = {row.child_run_id: row for row in rows if row.child_run_id}
         child_runs = list(by_child)
+        # Spec 042: việc giao theo kế hoạch đã duyệt của run cha → bước kế hoạch (thẻ giao việc trỏ tới bước).
+        step_refs = step_refs_for(conn, org_id, {row.parent_run_id for row in rows}) if rows else {}
         activity: dict[str, tuple[int, Any]] = {}
         results: dict[str, dict[str, Any]] = {}
         approvers: dict[str, str] = {}
@@ -268,6 +271,7 @@ class AgentThreadServices:
                 "result_preview": _preview(final["text"]) if final and final.get("text") else None,
                 "message_count": count, "created_at": row.created_at, "updated_at": updated,
                 "created_seq": row.created_seq,
+                "plan_step": step_refs.get((row.parent_run_id, row.delegation_key)),
             })
         return result
 

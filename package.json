@@ -18,6 +18,7 @@
     "dev:worker": "uv run --env-file ../.env --directory backend python -m harness.coordination.runner",
     "dev:telegram": "uv run --env-file ../.env --directory backend python -m gateways.telegram",
     "google:ingest": "uv run --env-file ../.env --directory backend python ../tools/google/ingest_demo_corpus.py",
+    "knowledge:search": "uv run --env-file ../.env --directory backend python -m knowledge.search_cli",
     "template:seed": "uv run --env-file ../.env --directory backend python -m template.cli seed",
     "template:seed-samples": "npm run template:seed -- templates/_sample --org org-sample --people configs/environments/local/people.yaml --skip-existing && npm run template:seed -- templates/_sample_b --org org-sample-b --people configs/environments/local/people.yaml --skip-existing",
     "mcp:fixture": "uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765",

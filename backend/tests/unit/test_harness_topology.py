@@ -242,9 +242,12 @@ class FakeRunStore:
     def get(self, run_id: str) -> RunRecord:
         return self.rows[run_id]
 
-    def update(self, run_id: str, *, expected_status: set[str] | None = None, **changes: Any) -> RunRecord | None:
+    def update(self, run_id: str, *, expected_status: set[str] | None = None,
+               expected_wait: tuple[str, int] | None = None, **changes: Any) -> RunRecord | None:
         current = self.rows[run_id]
         if expected_status is not None and current.status not in expected_status:
+            return None
+        if expected_wait is not None and (current.wait_id, current.wait_revision) != expected_wait:
             return None
         self.rows[run_id] = current.model_copy(update=changes)
         return self.rows[run_id]
@@ -379,6 +382,7 @@ def make_harness(
     max_model_steps: int | None = None,
     answer_stream: Any = None,
     activity: Any = None,
+    pause: Any = None,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
@@ -395,7 +399,7 @@ def make_harness(
     effect = effect or FakeEffectPort()
     common = dict(model=model, effect=effect, checkpointer=checkpointer, effect_catalog=effect_catalog,
                   tree_budget=tree_budget, evidence_rules=evidence_rules, max_model_steps=max_model_steps,
-                  answer_stream=answer_stream, activity=activity)
+                  answer_stream=answer_stream, activity=activity, pause=pause)
     # Một builder cho mọi agent (Spec 015); port theo binding của từng agent.
     coordinator_graph = build_agent_graph(**common)
     specialists = {
@@ -841,14 +845,14 @@ def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():
     bad = make_harness(
         {(COORDINATOR, "synthesize"): synthesize_overclaims, (COORDINATOR, "repair"): synthesize_overclaims}
     )
-    failed = run_to_approval(bad)
+    done = run_to_approval(bad)
 
-    assert failed.status == "failed"
-    assert failed.failure["code"] == "unsupported_claim"
-    assert failed.proposal is None
+    # Sửa đúng 1 lần; vẫn vi phạm → lượt cuối không tool (AB-14): không phiếu duyệt, không effect, kết quả một phần.
+    assert done.status == "succeeded" and done.output["partial"]["reason"] == "model_output_invalid"
+    assert done.proposal is None
     assert bad.effect.calls == []
-    assert bad.model.phases(COORDINATOR) == ["act", "synthesize", "repair"]  # sửa đúng 1 lần
-    repair_context = bad.model.calls[-1]
+    assert bad.model.phases(COORDINATOR) == ["act", "synthesize", "repair", "finalize"]
+    repair_context = next(ctx for ctx in bad.model.calls if ctx.phase == "repair")
     assert "FIXTURE_unverified_weather_news" in repair_context.feedback
 
 

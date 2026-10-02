@@ -118,7 +118,7 @@ def test_callback_rejects_unknown_expired_and_reused_state_and_reports_denial(go
     now[0] += 601
     assert sessions.consume(expired) is None and sessions.peek(expired) is None
     fresh, verifier = sessions.create(ORG_A, "google-workspace")
-    assert sessions.consume(fresh) == (ORG_A, verifier, "google-workspace") and sessions.consume(fresh) is None
+    assert sessions.consume(fresh) == (ORG_A, None, verifier, "google-workspace") and sessions.consume(fresh) is None
     for field in ({"return_hint": "../evil"}, {"return_hint": "https://evil.example"}):
         assert httpx2.post(f"{google.origin}/admin/oauth/start", json=field,
                            headers=auth(google, ORG_A)).status_code == 400
@@ -265,7 +265,8 @@ def _id_token(email):
     return f"eyJhbGciOiJSUzI1NiJ9.{payload}.sig"
 
 
-SCOPE = "openid email https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets.readonly"
+SCOPE = ("openid email https://www.googleapis.com/auth/drive.readonly "
+         "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/calendar.readonly")
 
 
 def test_google_oauth_client_uses_pkce_offline_access_and_read_write_scopes():
@@ -280,12 +281,14 @@ def test_google_oauth_client_uses_pkce_offline_access_and_read_write_scopes():
         "code", "offline", "consent", "S256")
     assert query["scope"].split() == ["openid", "email", "https://www.googleapis.com/auth/drive.readonly",
                                       "https://www.googleapis.com/auth/spreadsheets.readonly",
+                                      "https://www.googleapis.com/auth/calendar.readonly",
                                       "https://www.googleapis.com/auth/spreadsheets",
-                                      "https://www.googleapis.com/auth/drive.file"]
+                                      "https://www.googleapis.com/auth/drive.file",
+                                      "https://www.googleapis.com/auth/calendar.events"]
     assert "secret-1" not in url
-    org, verifier, hint = accounts.sessions.consume(query["state"])
+    org, subject, verifier, hint = accounts.sessions.consume(query["state"])
     assert oauth.pkce_challenge(verifier) == query["code_challenge"] and (org, hint) == (ORG_A, "google-workspace")
-    assert accounts.complete(ORG_A, "code-1", verifier) == "agent@example.test"
+    assert accounts.complete(ORG_A, None, "code-1", verifier) == "agent@example.test"
     sent = http.form(0)
     assert (sent["grant_type"], sent["code"], sent["code_verifier"]) == ("authorization_code", "code-1", verifier)
     # Google chỉ cấp scope đọc (SCOPE): vẫn kết nối, đọc được; chưa có quyền ghi (Spec 023).
@@ -320,7 +323,7 @@ def test_invalid_grant_on_refresh_and_revoke_on_disconnect_with_real_client():
     client = oauth.GoogleOAuthClient("client-1", "secret-1", "http://127.0.0.1:8766/oauth/callback", opener=http)
     now = [0.0]
     accounts = oauth.OrgAccounts(client, oauth.MemoryTokenStore(), clock=lambda: now[0])
-    accounts.complete(ORG_A, "code-1", "v" * 64)
+    accounts.complete(ORG_A, None, "code-1", "v" * 64)
     assert accounts.access_token(ORG_A) == "at-2" and accounts.access_token(ORG_A) == "at-2"  # cache
     assert calls["refresh"] == 1
     now[0] += 4000  # access token hết hạn → làm mới → invalid_grant
@@ -330,7 +333,7 @@ def test_invalid_grant_on_refresh_and_revoke_on_disconnect_with_real_client():
     assert accounts.status(ORG_A)["status"] == "reauth_required"
     assert "refresh_token" not in accounts.store.get(ORG_A)
     # Kết nối lại rồi ngắt: thu hồi đúng refresh token với Google, xóa bản ghi.
-    accounts.complete(ORG_A, "code-2", "v" * 64)
+    accounts.complete(ORG_A, None, "code-2", "v" * 64)
     assert accounts.disconnect(ORG_A) == {"status": "not_connected", "email": None, "had_account": True,
                                           "revoked": True}
     revoke = [r for r in http.requests if r.full_url == oauth.REVOKE_URL]

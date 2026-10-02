@@ -163,5 +163,8 @@ def test_disabled_tool_never_executes(editor, engine, database_url, monkeypatch)
     settings = runner.RunnerSettings(CONFIG, ORG, .1, 10, 100, timedelta(hours=1), 100)
     with postgres_checkpointer(database_url) as cp:
         result = runner.build_worker(engine, cp, settings).poll_once()
-    assert result.status == "failed"  # tool bị tắt: specialist không có MetricsPort
-    assert services.get_run(MANAGER, run_id=result.run_id)["failure"]["code"] == "tool_not_available"
+    # Tool bị tắt: specialist không có MetricsPort → lời gọi bị trả lại model sửa, vẫn gọi → lượt cuối không tool
+    # (AB-14/AB-21); tool không bao giờ chạy và run kết thúc mềm thay vì failed `tool_not_available`.
+    assert result.status == "succeeded"
+    run = services.get_run(MANAGER, run_id=result.run_id)
+    assert run["output"]["partial"]["reason"] == "model_output_invalid" and run.get("failure") is None

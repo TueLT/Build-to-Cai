@@ -1,4 +1,4 @@
-# Tool của Template: hai nguồn (Spec 032).
+# Tool của Template: hai nguồn (Spec 032), cộng built-in `retrieve_evidence` (corpus indexed) và `code_sandbox`.
 # 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028; bộ sinh v3, Spec 035) —
 #    mô phỏng nền tảng ngoài stream dữ liệu GSM, chỉ dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch);
 #    tính số trong sandbox chạy code (Spec 024). Danh mục ổn định (điểm, lịch ngày, xe, trạm, cổng, quy tắc…) là Google
@@ -21,6 +21,10 @@
 # - Mỗi agent chỉ bind tool của miền mình (agents/*.yaml).
 # - code_sandbox cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local) và model OpenAI.
 tools:
+  # Built-in: tìm đoạn trích trong corpus `indexed` được bind cho agent (corpora.yaml, ADR 010); không khai connector.
+  - tool_id: retrieve_evidence
+    description: Tìm đoạn trích quy định phòng ban (corpus indexed của agent) để trích dẫn
+
   - tool_id: code_sandbox
     description: Chạy Python (pandas) không mạng trên file của run để tính chỉ số (phân tích thăm dò, cite sandbox:)
 

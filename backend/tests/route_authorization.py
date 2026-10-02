@@ -78,12 +78,19 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 030 B1: hủy request đang chờ người cần `request.cancel` trên requester (owner rule hoặc grant Template).
     ("POST", f"{V1}/requests/{{request_id}}/cancel-waiting"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel-waiting", {"expected_version": 1}),
+    # Spec 045: tạm dừng cần `request.cancel` trên requester (như hủy); tiếp tục chỉ requester + `request.reply`.
+    ("POST", f"{V1}/requests/{{request_id}}/pause"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/pause", {"expected_version": 1}),
+    ("POST", f"{V1}/requests/{{request_id}}/resume"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/resume", {"expected_version": 1, "text": "Chỉ dẫn tổng hợp"}),
     # --- Run / task ---
     ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
         403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),
     ("GET", f"{V1}/runs/{{run_id}}"): Expectation(403, f"{V1}/runs/{{run_id}}"),
     # Spec 019: cùng quyền đọc như GET run (membership conversation + grant) trước khi đọc tranh luận.
     ("GET", f"{V1}/runs/{{run_id}}/debate"): Expectation(403, f"{V1}/runs/{{run_id}}/debate"),
+    # Spec 042: kế hoạch của run, cùng quyền đọc như GET run (quyết định đi qua route approval hiện có).
+    ("GET", f"{V1}/runs/{{run_id}}/plan"): Expectation(403, f"{V1}/runs/{{run_id}}/plan"),
     # Spec 024: cùng quyền đọc như GET run trước khi đọc code/output sandbox (nội dung còn kiểm source.read).
     ("GET", f"{V1}/runs/{{run_id}}/sandbox-executions"): Expectation(403, f"{V1}/runs/{{run_id}}/sandbox-executions"),
     # Spec 025: dòng hoạt động (bước, args tool rút gọn, tóm tắt suy nghĩ) theo đúng quyền đọc run.
@@ -170,6 +177,19 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
+    # --- Tài khoản cá nhân của chính mình (Spec 032): self-service qua owner rule S2 (identity.read/link trên
+    # principal của chính viewer); trả 200 cho no-role member như Telegram ---
+    ("GET", f"{V1}/connectors/my"): Expectation(200, f"{V1}/connectors/my", reason=(
+        "200: owner rule S2 — ai cũng xem được trạng thái tài khoản cá nhân của chính mình (identity.read trên "
+        "resource = principal của mình); danh mục của test không có mục user_oauth → items rỗng.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/account-link"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/account-link", reason=(
+            "404: owner rule S2 cho phép tự link tài khoản của chính mình; 'google-personal' chưa có trong danh "
+            "mục của môi trường test → che tồn tại. Khi mục tồn tại, user thường link được mà không cần role.")),
+    ("DELETE", f"{V1}/connectors/my/{{connector_id}}/account"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/account", reason=(
+            "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "
+            "mục của môi trường test → che tồn tại.")),
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),

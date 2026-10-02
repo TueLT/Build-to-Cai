@@ -13,6 +13,7 @@ import math
 import random
 import sqlite3
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -20,8 +21,13 @@ ROOT = Path(__file__).resolve().parent
 SEED = 250929
 END = date(2026, 9, 29)
 START = END - timedelta(days=395)
-FORECAST_END = END + timedelta(days=7)
-DAYS = (END - START).days + 1
+HORIZON_DAYS = 92  # future days already stored in raw; the PostgreSQL views release them by the simulated clock
+PLAN_DAYS = 7  # planning window of use case 5.2 counted from END
+FORECAST_END = END + timedelta(days=HORIZON_DAYS)
+PLAN_END = END + timedelta(days=PLAN_DAYS)
+DAYS = (END - START).days + 1  # history up to END
+TOTAL_DAYS = (FORECAST_END - START).days + 1
+FIXED_EVENT_DAYS = {date(2026, 10, 1)}
 ALERT_PREVIOUS = None
 ALERT_CURRENT = None
 MODELS = [
@@ -81,8 +87,92 @@ def utc(day: date, hour: int = 0, minute: int = 0) -> str:
     return (datetime(day.year, day.month, day.day) + timedelta(hours=hour - 7, minutes=minute)).strftime("%Y-%m-%d %H:%M:%S")
 
 
-ALERT_PREVIOUS = utc(END - timedelta(days=1), 6, 5)
-ALERT_CURRENT = utc(END, 6, 5)
+def utc_at(moment: datetime) -> str:
+    return (moment - timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def local(day: date, hour: int = 0, minute: int = 0) -> datetime:
+    return datetime(day.year, day.month, day.day) + timedelta(hours=hour, minutes=minute)
+
+
+# KPI snapshots are written at the start of each shift (06:00, 14:00, 22:00 local).
+KPI_HOURS = (("sang", 6), ("chieu", 14), ("dem", 22))
+ALERT_PREVIOUS = utc(END - timedelta(days=1), 6)
+ALERT_CURRENT = utc(END, 6)
+READY_STATES = ("SAN_SANG", "DANG_CHAY", "DANG_SAC")
+
+
+@dataclass(frozen=True)
+class Outage:
+    """A vehicle is out of service in `state` from `start` until `end` (local time), then SAN_SANG.
+
+    For waiting_charge outages, `charge` = (station, port, begin, finish, session_id, kwh): the vehicle
+    queues from `start`, charges from `begin` until `finish` and leaves the station at `end`.
+    """
+    vehicle: int
+    start: datetime
+    end: datetime
+    state: str
+    substate: str | None
+    charge: tuple | None = None
+
+    def covers(self, moment: datetime) -> bool:
+        return self.start <= moment <= self.end
+
+
+@dataclass(frozen=True)
+class PortFault:
+    station: int
+    ports: tuple[int, ...]
+    start: datetime
+    end: datetime
+
+    def overlaps(self, begin: datetime, finish: datetime) -> bool:
+        return self.start < finish and self.end > begin
+
+
+@dataclass(frozen=True)
+class DemandShock:
+    """Unforecast demand surge and driver shortfall in one region; forecasts stay unchanged."""
+    day: date
+    region: int
+    hours: tuple[int, ...]
+    demand_factor: float
+    driver_factor: float
+    name: str
+
+
+@dataclass(frozen=True)
+class Episode:
+    """A scheduled incident with its cross-domain evidence; `expected_rules` is checked by verify."""
+    code: str
+    title: str
+    start: datetime
+    end: datetime
+    expected_rules: tuple[str, ...]
+    outages: tuple[Outage, ...] = ()
+    port_faults: tuple[PortFault, ...] = ()
+    demand_shocks: tuple[DemandShock, ...] = ()
+    workshop: str | None = None
+    part: str | None = None
+    part_arrives: datetime | None = None
+    handover_due: datetime | None = None
+
+
+def by_vehicle(outages: list[Outage]) -> dict[int, list[Outage]]:
+    grouped: dict[int, list[Outage]] = defaultdict(list)
+    for outage in outages:
+        grouped[outage.vehicle].append(outage)
+    for vehicle, items in grouped.items():
+        items.sort(key=lambda item: item.start)
+        for before, after in zip(items, items[1:]):
+            assert before.end < after.start, f"overlapping outages for vehicle {vehicle}"
+    return grouped
+
+
+def day_rng(day: date) -> random.Random:
+    # One stream per calendar day: adding or removing days never shifts the data of other days.
+    return random.Random(f"{SEED}:{day.isoformat()}")
 
 
 def put(db: sqlite3.Connection, table: str, rows) -> None:
@@ -219,11 +309,13 @@ def shift_for_hour(hour: int) -> str:
     return "dem"
 
 
-def calendar_row(day: date, event: bool, holiday: bool, weekend: bool, rainy: bool) -> tuple:
+def calendar_row(day: date, event: bool, holiday: bool, weekend: bool, rainy: bool,
+                 event_name: str | None = None) -> tuple:
+    event = event or event_name is not None
     kind = "su_kien" if event else ("le" if holiday else ("cuoi_tuan" if weekend else "thuong"))
     return (
         day.isoformat(), day.isoweekday(), kind,
-        "Sự kiện cộng đồng tổng hợp" if event else None, int(rainy),
+        (event_name or "Sự kiện cộng đồng tổng hợp") if event else None, int(rainy),
     )
 
 
@@ -233,8 +325,10 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
     holiday = (day.month, day.day) in ((1, 1), (4, 30), (5, 1), (9, 2))
     rainy_season = day.month in (5, 6, 7, 8, 9, 10)
     rainy = rng.random() < (.32 if rainy_season else .10)
-    event = rng.random() < .035
-    references["raw__calendar"].append(calendar_row(day, event, holiday, weekend, rainy))
+    event = rng.random() < .035 or day in FIXED_EVENT_DAYS
+    shocks = {shock.region: shock for shock in DEMAND_SHOCKS if shock.day == day}
+    shock_name = next((shock.name for shock in shocks.values()), None)
+    references["raw__calendar"].append(calendar_row(day, event, holiday, weekend, rainy, shock_name))
     seasonality = 1 + .075 * math.sin(2 * math.pi * (day.timetuple().tm_yday - 110) / 365.25)
     day_factor = seasonality * rng.uniform(.96, 1.04) * (rng.uniform(1.07, 1.15) if rainy else 1)
     event_region = rng.randrange(3) if event else None
@@ -250,6 +344,9 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
             registered = (20 if shift == "dem" else 30) + (p % 4)
             absent = rng.choice((1, 2, 3, 4)) + (rng.choice((0, 1, 2)) if rainy else 0)
             actual_driver = max(6, registered - absent + rng.choice(JITTER))
+            shock = shocks.get(region)
+            if shock and shift == shift_for_hour(shock.hours[0]):
+                actual_driver = max(6, round(actual_driver * shock.driver_factor))
             driver_by_shift[shift] = (registered, actual_driver)
             drivers.append((point, ds, shift, "taxi", registered, actual_driver))
         for hour in range(24):
@@ -261,9 +358,9 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
             event_factor = rng.uniform(1.28, 1.48) if event and region == event_region and hour in (18, 19, 20, 21) else 1
             forecast = max(0, round(base * day_factor * event_factor))
             requests = max(0, forecast + rng.choice(JITTER))
+            if region in shocks and hour in shocks[region].hours:
+                requests = round(requests * shocks[region].demand_factor)
             capacity = max(5, driver_by_shift[shift_for_hour(hour)][1] + rng.choice(JITTER) - (1 if rainy else 0))
-            if rng.random() < .001:
-                capacity = max(4, capacity - rng.randint(5, 10))
             served = min(requests, capacity)
             row = (point, ds, hour, "taxi", forecast, served, requests - served)
             demand.append(row)
@@ -284,11 +381,14 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
     status, snapshots, sessions, works = [], [], [], []
     charging_by_station_hour: dict[tuple[int, int], list[int]] = {}
     faulty = END - timedelta(days=8) <= day < END - timedelta(days=6)
+    day_start = local(day)
+    next_day = day_start + timedelta(days=1)
     for i in range(400):
         vid = f"TX{i + 1:04}"
         point = f"D{i % 12 + 1:02}"
         port_number = i % 60 + 1
         station_number = (port_number - 1) // 8 + 1
+        outages = [o for o in OUTAGES.get(i, ()) if o.start < next_day and o.end >= day_start]
         charging = (i + day_no) % 2 == 0 and not (faulty and 17 <= port_number <= 19)
         charge_hour = max(0, min(20, (i // 60) * 3 + rng.choice((-1, 0, 1))))
         state_changes = [
@@ -299,23 +399,53 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
             (22 + rng.choice((-1, 0, 1)), 0, "SAN_SANG", None),
         ]
         if charging:
+            # Random draws happen even when an outage cancels the session, so other vehicles keep their data.
             wait = 8 + rng.choice(JITTER)
             duration = 43 + rng.choice(JITTER)
-            arrival = utc(day, charge_hour)
-            begin = utc(day, charge_hour, wait)
-            finish = utc(day, charge_hour, wait + duration)
-            departure = utc(day, charge_hour, wait + duration + 10)
-            sessions.append((
-                f"S{day_no:03}{i + 1:04}", vid, f"ST{station_number:02}", f"P{port_number:02}",
-                arrival, begin, finish, departure, round(30 + (i % 12) * .8, 1),
-            ))
-            charging_by_station_hour.setdefault((station_number, charge_hour), []).append(wait)
-            state_changes += [
-                (charge_hour, 0, "CHO_SAC", "xep_hang"),
-                (charge_hour, wait, "DANG_SAC", None),
-                (charge_hour + 1, 0, "SAN_SANG", None),
-            ]
-        for n, (hour, minute, state, substate) in enumerate(sorted(state_changes)):
+            window = (local(day, charge_hour), local(day, charge_hour + 1, 10))
+            clash = any(o.start <= window[1] and o.end >= window[0] or o.charge for o in outages) or any(
+                fault.station == station_number and port_number in fault.ports and fault.overlaps(*window)
+                for fault in PORT_FAULTS
+            )
+            if not clash:
+                # Routine arrivals at hh:05: a routine queue never straddles a KPI snapshot (hh:00).
+                arrival = utc(day, charge_hour, 5)
+                begin = utc(day, charge_hour, 5 + wait)
+                finish = utc(day, charge_hour, 5 + wait + duration)
+                departure = utc(day, charge_hour, 5 + wait + duration + 10)
+                sessions.append((
+                    f"S{day_no:03}{i + 1:04}", vid, f"ST{station_number:02}", f"P{port_number:02}",
+                    arrival, begin, finish, departure, round(30 + (i % 12) * .8, 1),
+                ))
+                charging_by_station_hour.setdefault((station_number, charge_hour), []).append(wait)
+                state_changes += [
+                    (charge_hour, 5, "CHO_SAC", "xep_hang"),
+                    (charge_hour, 5 + wait, "DANG_SAC", None),
+                    (charge_hour + 1, 0, "SAN_SANG", None),
+                ]
+        state_changes = [
+            change for change in state_changes
+            if not any(o.covers(local(day, change[0], change[1])) for o in outages)
+        ]
+        for o in outages:
+            if o.start >= day_start:
+                state_changes.append((o.start.hour, o.start.minute, o.state, o.substate))
+            if o.charge:
+                station, port, begin_at, finish_at, session_id, kwh = o.charge
+                if day_start <= begin_at < next_day:
+                    state_changes.append((begin_at.hour, begin_at.minute, "DANG_SAC", None))
+                if o.start >= day_start:
+                    sessions.append((
+                        session_id, vid, station, port, utc_at(o.start), utc_at(begin_at),
+                        utc_at(finish_at), utc_at(o.end), kwh,
+                    ))
+                    wait_minutes = int((begin_at - o.start).total_seconds() // 60)
+                    charging_by_station_hour.setdefault((int(station[2:]), o.start.hour), []).append(wait_minutes)
+            if o.end < next_day:
+                state_changes.append((o.end.hour, o.end.minute, "SAN_SANG", None))
+        state_changes.sort(key=lambda change: (change[0], change[1]))
+        assert len(state_changes) <= 10, (vid, day)
+        for n, (hour, minute, state, substate) in enumerate(state_changes):
             ts = utc(day, hour, minute)
             available = utc(day, hour + 2, minute) if day_no % 31 == 0 and i == 0 and n == 0 else ts
             status.append((day_no * 4000 + i * 10 + n + 1, vid, ts, state, substate, point, available))
@@ -324,8 +454,10 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
             ts = utc(day, hour)
             base_soc = max(11, 83 - ((hour - charge_hour) % 24) * 2.5) if charging else max(12, 75 - hour * 1.8)
             soc = round(min(100, max(0, base_soc + rng.choice(JITTER))), 1)
-            available = utc(day, hour + 3) if day_no >= DAYS - 8 and i == 2 and hour == 9 else ts
+            available = utc(day, hour + 3) if DAYS - 8 <= day_no < DAYS and i == 2 and hour == 9 else ts
             odo = base_odo + hour * 6 + rng.choice(JITTER)
+            if (i, ts) in SNAPSHOT_OVERRIDES:
+                soc, odo = SNAPSHOT_OVERRIDES[(i, ts)]
             snapshots.append((vid, ts, point, soc, odo, available))
         if day_no % 14 == i % 14:
             start = utc(day, 8)
@@ -341,7 +473,11 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
                     None, utc(day, 11), utc(day, 11), "Đã hoàn tất kiểm tra",
                 ),
             ))
-        if day_no == 0 or day_no % 180 == i % 180:
+        locked = any(
+            o.state == "KHOA_PHAP_LY" and o.start.date() - timedelta(days=2) <= day <= o.end.date()
+            for o in OUTAGES.get(i, ())
+        )
+        if (day_no == 0 or day_no % 180 == i % 180) and not locked:  # a locked vehicle renews only when re-inspected
             references["raw__ho_so_phap_ly"].append((
                 vid, utc(day, 7), (day + timedelta(days=360)).isoformat(),
                 (day + timedelta(days=330)).isoformat(), (day + timedelta(days=340)).isoformat(),
@@ -353,13 +489,14 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
     put(db, "raw__lenh_sua_chua", works)
 
     if day_no == 0 or day_no % 7 == 0:
-        put(db, "raw__ton_kho_phu_tung", (
-            (
-                f"MP{i + 1:03}", utc(day, 5), f"Phụ tùng tổng hợp {i + 1:03}", "ALL",
-                max(0, 20 + (i * 7 + day_no) % 30 + rng.choice(JITTER)), 10, 5,
-            )
-            for i in range(30)
-        ))
+        stock = []
+        for i in range(30):
+            part = f"MP{i + 1:03}"
+            on_hand = max(0, 20 + (i * 7 + day_no) % 30 + rng.choice(JITTER))
+            if any(first <= day < last for first, last in PART_SHORTAGES.get(part, ())):
+                on_hand = 0
+            stock.append((part, utc(day, 5), f"Phụ tùng tổng hợp {i + 1:03}", "ALL", on_hand, 10, 5))
+        put(db, "raw__ton_kho_phu_tung", stock)
     if day == END - timedelta(days=8):
         put(db, "raw__cong_sac_status_log", (
             (f"P{i + 1:02}", utc(day, 8), "loi", utc(day, 8)) for i in range(16, 19)
@@ -368,10 +505,19 @@ def daily_data(db: sqlite3.Connection, references: dict[str, list[tuple]], day: 
         put(db, "raw__cong_sac_status_log", (
             (f"P{i + 1:02}", utc(day, 9), "hoat_dong", utc(day, 9)) for i in range(16, 19)
         ))
+    for fault in PORT_FAULTS:
+        for moment, state in ((fault.start, "loi"), (fault.end, "hoat_dong")):
+            if moment.date() == day:
+                put(db, "raw__cong_sac_status_log", (
+                    (f"P{port:02}", utc_at(moment), state, utc_at(moment)) for port in fault.ports
+                ))
     charge_summary = []
     for station in range(1, 9):
-        active = (4 if station == 8 else 8) - (3 if faulty and station == 3 else 0)
         for hour in range(24):
+            active = (4 if station == 8 else 8) - (3 if faulty and station == 3 else 0) - sum(
+                len(fault.ports) for fault in PORT_FAULTS
+                if fault.station == station and fault.overlaps(local(day, hour), local(day, hour + 1))
+            )
             waits = charging_by_station_hour.get((station, hour), [])
             occupied = min(active, len(waits))
             charge_summary.append((
@@ -391,38 +537,15 @@ def planning_data(db: sqlite3.Connection, references: dict[str, list[tuple]], rn
             allocation.append((point, shift, "taxi", target, minimum))
     put(db, "raw__ke_hoach_phan_bo", allocation)
 
-    demand, drivers, summaries, charging_capacity = [], [], [], []
-    for offset in range(1, (FORECAST_END - END).days + 1):
-        day = END + timedelta(days=offset)
-        ds = day.isoformat()
-        weekend = day.weekday() >= 5
-        holiday = (day.month, day.day) in ((1, 1), (4, 30), (5, 1), (9, 2))
-        event = day == date(2026, 10, 1)
-        references["raw__calendar"].append(calendar_row(day, event, holiday, weekend, False))
-        for p in range(12):
-            point = f"D{p + 1:02}"
-            point_rows = []
-            for hour in range(24):
-                peak = 48 if 8 <= hour < 12 or 14 <= hour < 18 else 36
-                if event and 14 <= hour < 20:
-                    peak = 52
-                forecast = peak + (p % 3) * 2
-                row = (point, ds, hour, "taxi", forecast, None, None)
-                demand.append(row)
-                point_rows.append(row)
-            for shift, begin, finish in SHIFTS:
-                hours = {hour % 24 for hour in range(begin, finish)}
-                required = max(math.ceil(row[4] / 2) for row in point_rows if row[2] in hours)
-                registered = 26 if shift != "dem" else 20
-                drivers.append((point, ds, shift, "taxi", registered, None))
-                summaries.append((point, ds, shift, required, None, None, None, None))
+    # Future demand, drivers and calendar come from daily_data (actuals are released by the clock);
+    # only the planned charging capacity is a separate plan, covering the whole horizon.
+    charging_capacity = []
+    for offset in range(1, HORIZON_DAYS + 1):
+        ds = (END + timedelta(days=offset)).isoformat()
         for station in range(1, 9):
             for hour in range(24):
                 ports = 4 if station == 8 else 8
                 charging_capacity.append((f"ST{station:02}", ds, hour, ports, 2, 60))
-    put(db, "raw__nhu_cau_theo_gio", demand)
-    put(db, "raw__tai_xe_san_sang", drivers)
-    put(db, "derived__summary_cung_cau_ngay", summaries)
     put(db, "planning__charging_capacity", charging_capacity)
 
 
@@ -440,64 +563,242 @@ def incident_reason(index: int, current: bool) -> str | None:
     return None
 
 
-def status_for_reason(reason: str | None) -> tuple[str, str | None]:
-    return {
-        None: ("SAN_SANG", None),
-        "repair": ("SUA_CHUA", "dang_sua"),
-        "waiting_part": ("SUA_CHUA", "cho_phu_tung"),
-        "late_handover": ("SUA_CHUA", "cho_ban_giao"),
-        "expired_inspection": ("KHOA_PHAP_LY", "het_dang_kiem"),
-        "waiting_charge": ("CHO_SAC", "xep_hang"),
-    }[reason]
+MVP_REPAIR_DONE = local(END, 18)
+MVP_PART_ARRIVES = local(END + timedelta(days=17), 12)
+MVP_REINSPECTED = local(END + timedelta(days=3), 12)
+MVP_REASON = {"dang_sua": "repair", "cho_phu_tung": "waiting_part", "cho_ban_giao": "late_handover"}
+
+
+def mvp_outages() -> list[Outage]:
+    """Use case 5.1: 60 vehicles out at ALERT_PREVIOUS, 100 at ALERT_CURRENT; every vehicle recovers later."""
+    two_days_before, day_before = END - timedelta(days=2), END - timedelta(days=1)
+    outages = []
+    for i in range(300, 330):
+        opened = two_days_before if i < 315 else day_before
+        outages.append(Outage(i, local(opened, 8), MVP_REPAIR_DONE, "SUA_CHUA", "dang_sua"))
+    for i in range(330, 355):
+        opened = two_days_before if i < 340 else day_before
+        outages.append(Outage(i, local(opened, 8), MVP_PART_ARRIVES, "SUA_CHUA", "cho_phu_tung"))
+    for i in range(355, 365):
+        opened = two_days_before if i < 360 else day_before
+        outages.append(Outage(i, local(opened, 8), MVP_REPAIR_DONE, "SUA_CHUA", "cho_ban_giao"))
+    for i in range(365, 375):
+        expiry = END - timedelta(days=2 if i < 370 else 1)
+        outages.append(Outage(
+            i, local(expiry + timedelta(days=1)), MVP_REINSPECTED, "KHOA_PHAP_LY", "het_dang_kiem",
+        ))
+    for offset, i in enumerate(range(375, 400)):
+        kwh = round(28 + offset * .3, 1)
+        # Morning before the alert: a long queue at the vehicle's usual station.
+        port = i % 60 + 1
+        begin = local(day_before, 6, 10 + offset % 11)
+        finish = begin + timedelta(minutes=45)
+        outages.append(Outage(
+            i, local(day_before, 5, 20 + offset % 5), finish + timedelta(minutes=10), "CHO_SAC", "xep_hang",
+            (f"ST{(port - 1) // 8 + 1:02}", f"P{port:02}", begin, finish, f"MVP-CP{offset + 1:03}", kwh),
+        ))
+        # Alert morning: 25 vehicles queue at ST03 while three of its ports are down.
+        wait = 40 + offset % 11
+        outages.append(Outage(
+            i, local(END, 5, offset % 5), local(END, 7, 30 + wait), "CHO_SAC", "xep_hang",
+            ("ST03", f"P{17 + offset % 5:02}", local(END, 6, 20 + wait), local(END, 7, 20 + wait),
+             f"MVP-CS{offset + 1:03}", kwh),
+        ))
+    return outages
+
+
+def mvp_snapshot_overrides() -> dict[tuple[int, str], tuple[float | None, int]]:
+    overrides = {}
+    for as_of, current in ((ALERT_PREVIOUS, False), (ALERT_CURRENT, True)):
+        for i in range(400):
+            soc = 12 + i % 7 if incident_reason(i, current) == "waiting_charge" else 35 + i % 50
+            if current and i in (301, 302):
+                soc = None
+            odo = 71_800 + i if current and i < 36 else 71_300 + i * 31
+            overrides[(i, as_of)] = (soc, odo)
+    return overrides
+
+
+def vehicle_pool(point: int) -> list[int]:
+    """Vehicles of point D{point+1} untouched by use cases 5.1 (TX0301–TX0400) and 5.2 (TX0001–TX0042)."""
+    return [i for i in range(48, 300) if i % 12 == point]
+
+
+def future_episodes() -> list[Episode]:
+    """Incidents inside D+1…D+92 so a clock-driven demo meets every alert rule (R01–R08)."""
+    def day(month: int, day_of_month: int) -> date:
+        return date(2026, month, day_of_month)
+
+    # E1 — three ST05 ports fail overnight; 12 KV02 vehicles queue through the morning snapshot.
+    e1_day = day(10, 13)
+    working_ports = (34, 36, 38, 39, 40)
+    e1_vehicles = vehicle_pool(4)[:3] + vehicle_pool(5)[:6] + vehicle_pool(6)[:3]
+    e1_outages = []
+    for n, i in enumerate(e1_vehicles):
+        begin = local(e1_day, 6, 20) + timedelta(minutes=55 * (n // len(working_ports)))
+        finish = begin + timedelta(minutes=45)
+        e1_outages.append(Outage(
+            i, local(e1_day, 4, 30 + n * 5), finish + timedelta(minutes=10), "CHO_SAC", "xep_hang",
+            ("ST05", f"P{working_ports[n % len(working_ports)]:02}", begin, finish, f"E1-CS{n + 1:03}",
+             round(30 + n * .5, 1)),
+        ))
+    e1 = Episode(
+        "E1", "Lỗi 3 cổng sạc ST05, xe KV02 xếp hàng đầu ca sáng", local(e1_day, 3), local(e1_day, 10),
+        ("R05", "R01"), outages=tuple(e1_outages),
+        port_faults=(PortFault(5, (33, 35, 37), local(e1_day, 3), local(e1_day, 10)),),
+    )
+
+    # E2 — part MP007 runs out at workshop X01; KV01 vehicles pile up for days, then recover.
+    waves = {  # point -> [(entry day, vehicles entering at 08:00)]
+        0: [(day(11, 2), 2), (day(11, 3), 5)],
+        1: [(day(11, 2), 2), (day(11, 3), 4), (day(11, 4), 3)],  # 6 out (R01) then 9 out (R02)
+        2: [(day(11, 2), 2), (day(11, 3), 1)],
+        3: [(day(11, 2), 2), (day(11, 3), 1)],
+    }
+    e2_outages = []
+    for point, entries in waves.items():
+        pool = iter(vehicle_pool(point))
+        for k, entry in enumerate(entry for entry, count in entries for _ in range(count)):
+            done = local(day(11, 8), 16) if k % 2 == 0 else local(day(11, 9), 12)
+            e2_outages.append(Outage(next(pool), local(entry, 8), done, "SUA_CHUA", "cho_phu_tung"))
+    e2 = Episode(
+        "E2", "Hết phụ tùng MP007 ở xưởng X01, xe KV01 nằm chờ", local(day(11, 2), 8), local(day(11, 9), 12),
+        ("R04", "R01", "R02", "R03"), outages=tuple(e2_outages),
+        workshop="X01", part="MP007", part_arrives=local(day(11, 8), 10),
+    )
+
+    # E3 — festival evenings in KV03: unforecast demand and missing drivers, worse on day two.
+    festival = "Lễ hội tổng hợp Long Biên"
+    evening = (17, 18, 19, 20, 21)
+    e3 = Episode(
+        "E3", "Lễ hội Long Biên: nhu cầu tối tăng vọt, thiếu tài xế KV03", local(day(11, 20), 14),
+        local(day(11, 21), 22), ("R06", "R07"),
+        demand_shocks=(
+            DemandShock(day(11, 20), 2, evening, 1.35, .8, festival),
+            DemandShock(day(11, 21), 2, evening, 1.45, .75, festival),
+        ),
+    )
+
+    # E4 — four vehicles miss their inspection; D11 also waits for handovers from workshop X03.
+    e4_day = day(12, 10)
+    locked = [vehicle_pool(1)[-1], vehicle_pool(2)[-1], vehicle_pool(10)[-1], vehicle_pool(10)[-2]]
+    late = vehicle_pool(10)[-6:-2]
+    e4 = Episode(
+        "E4", "Xe hết hạn đăng kiểm và chậm bàn giao từ xưởng X03", local(e4_day), local(day(12, 12), 12),
+        ("R08", "R01"),
+        outages=tuple(
+            [Outage(i, local(e4_day), local(day(12, 12), 12), "KHOA_PHAP_LY", "het_dang_kiem") for i in locked]
+            + [Outage(i, local(e4_day, 8), local(day(12, 11), 18), "SUA_CHUA", "cho_ban_giao") for i in late]
+        ),
+        workshop="X03", handover_due=local(e4_day, 18),
+    )
+    return [e1, e2, e3, e4]
+
+
+EPISODES = future_episodes()
+MVP_OUTAGES = mvp_outages()
+OUTAGES = by_vehicle(MVP_OUTAGES + [outage for episode in EPISODES for outage in episode.outages])
+PORT_FAULTS = [fault for episode in EPISODES for fault in episode.port_faults]
+DEMAND_SHOCKS = [shock for episode in EPISODES for shock in episode.demand_shocks]
+SNAPSHOT_OVERRIDES = mvp_snapshot_overrides()
+PART_SHORTAGES = defaultdict(list, {"MP001": [(END - timedelta(days=1), MVP_PART_ARRIVES.date())]})
+for _episode in EPISODES:
+    if _episode.part:
+        PART_SHORTAGES[_episode.part].append((_episode.start.date(), _episode.part_arrives.date()))
+
+
+def inject_episode_evidence(db: sqlite3.Connection, references: dict[str, list[tuple]], episode: Episode) -> None:
+    """Work orders, handovers, legal records and stock that let A01 trace the cause of an episode."""
+    orders, handovers = [], []
+    for outage in episode.outages:
+        i = outage.vehicle
+        vid = f"TX{i + 1:04}"
+        opened, done = utc_at(outage.start), utc_at(outage.end)
+        if outage.state == "SUA_CHUA":
+            part = episode.part if outage.substate == "cho_phu_tung" else None
+            expected = utc_at(episode.part_arrives + timedelta(hours=6)) if part else utc_at(episode.handover_due)
+            kind = "kiem_tra_2_tuan" if outage.substate == "cho_ban_giao" else "sua_chua"
+            head = (vid, kind, episode.workshop, opened)
+            wid = f"{episode.code}-WO{i + 1:04}"
+            orders += [
+                (wid, opened, *head, outage.substate, part, expected, None, episode.title),
+                (wid, done, *head, "hoan_thanh", part, expected, done, "Đã hoàn tất"),
+            ]
+            if outage.substate == "cho_ban_giao":
+                handovers.append((
+                    f"{episode.code}-HO{i + 1:04}", vid, f"D{i % 12 + 1:02}",
+                    shift_for_hour(episode.handover_due.hour), "nhan", utc_at(episode.handover_due), done, 1,
+                    "Xe đã xong nhưng chưa bàn giao",
+                ))
+        elif outage.state == "KHOA_PHAP_LY":
+            expiry = outage.start.date() - timedelta(days=1)
+            renewed = outage.end.date()
+            references["raw__ho_so_phap_ly"] += [
+                (vid, utc(expiry), expiry.isoformat(), (expiry + timedelta(days=120)).isoformat(),
+                 (expiry + timedelta(days=130)).isoformat(), f"PH{i + 1:04}",
+                 (expiry + timedelta(days=135)).isoformat(), 1, 1),
+                (vid, done, (renewed + timedelta(days=365)).isoformat(), (expiry + timedelta(days=120)).isoformat(),
+                 (expiry + timedelta(days=130)).isoformat(), f"PH{i + 1:04}",
+                 (expiry + timedelta(days=135)).isoformat(), 1, 1),
+            ]
+    put(db, "raw__lenh_sua_chua", orders)
+    put(db, "raw__bien_ban_giao_nhan", handovers)
+    if episode.part:
+        name = f"Phụ tùng tổng hợp {episode.part[2:]}"
+        lead = (episode.part_arrives - episode.start).days
+        put(db, "raw__ton_kho_phu_tung", [
+            (episode.part, utc_at(episode.start), name, "ALL", 0, 10, lead),
+            (episode.part, utc_at(episode.part_arrives), name, "ALL", 30, 10, 5),
+        ])
 
 
 def inject_mvp_cases(db: sqlite3.Connection, references: dict[str, list[tuple]]) -> None:
-    statuses, snapshots, orders, handovers = [], [], [], []
-    for i in range(400):
+    """Evidence rows of use case 5.1/5.2; vehicle states and sessions come from MVP_OUTAGES in daily_data."""
+    orders, handovers = [], []
+    for outage in MVP_OUTAGES:
+        if outage.state != "SUA_CHUA":
+            continue
+        i, substate = outage.vehicle, outage.substate
         vid = f"TX{i + 1:04}"
-        point = f"D{i % 12 + 1:02}"
-        old_reason = incident_reason(i, False)
-        new_reason = incident_reason(i, True)
-        for seq, (as_of, reason) in enumerate(((ALERT_PREVIOUS, old_reason), (ALERT_CURRENT, new_reason))):
-            state, substate = status_for_reason(reason)
-            statuses.append((9_000_000 + seq * 1000 + i, vid, as_of, state, substate, point, as_of))
-            soc = 12 + i % 7 if reason == "waiting_charge" else 35 + i % 50
-            if as_of == ALERT_CURRENT and i in (301, 302):
-                soc = None
-            odo = 71_800 + i if as_of == ALERT_CURRENT and i < 36 else 71_300 + i * 31
-            snapshots.append((vid, as_of, point, soc, odo, as_of))
-        if new_reason in ("repair", "waiting_part", "late_handover"):
-            opened = utc(END - timedelta(days=2 if old_reason == new_reason else 1), 8)
-            expected = utc(END, 18) if new_reason in ("repair", "late_handover") else utc(END + timedelta(days=17), 12)
-            orders.append((
-                f"MVP-WO{i + 1:04}", ALERT_CURRENT, vid,
-                "sua_chua" if new_reason != "late_handover" else "kiem_tra_2_tuan",
-                f"X{i % 4 + 1:02}", opened,
-                {"repair": "dang_sua", "waiting_part": "cho_phu_tung", "late_handover": "cho_ban_giao"}[new_reason],
-                "MP001" if new_reason == "waiting_part" else None,
-                expected, None, f"Tình huống tổng hợp {new_reason}",
-            ))
-        if new_reason == "late_handover":
+        opened = utc_at(outage.start)
+        expected = utc_at(MVP_PART_ARRIVES) if substate == "cho_phu_tung" else utc(END, 18)
+        head = (vid, "kiem_tra_2_tuan" if substate == "cho_ban_giao" else "sua_chua", f"X{i % 4 + 1:02}", opened)
+        part = "MP001" if substate == "cho_phu_tung" else None
+        note = f"Tình huống tổng hợp {MVP_REASON[substate]}"
+        wid = f"MVP-WO{i + 1:04}"
+        done = utc_at(outage.end)
+        orders += [
+            (wid, opened, *head, substate, part, expected, None, note),
+            (wid, ALERT_CURRENT, *head, substate, part, expected, None, note),
+            (wid, done, *head, "hoan_thanh", part, expected, done, "Đã hoàn tất"),
+        ]
+        if substate == "cho_ban_giao":
             handovers.append((
-                f"MVP-HO{i + 1:04}", vid, point, "sang", "nhan",
-                utc(END, 5), None, 1, "Xe đã xong nhưng chưa bàn giao",
+                f"MVP-HO{i + 1:04}", vid, f"D{i % 12 + 1:02}", "sang", "nhan",
+                utc(END, 5), done, 1, "Xe đã xong nhưng chưa bàn giao",
             ))
-    put(db, "raw__vehicle_status_log", statuses)
-    put(db, "raw__vehicle_live_snapshot", snapshots)
     put(db, "raw__lenh_sua_chua", orders)
     put(db, "raw__bien_ban_giao_nhan", handovers)
 
     put(db, "raw__ton_kho_phu_tung", [
         ("MP001", ALERT_CURRENT, "Phụ tùng tổng hợp 001", "ALL", 0, 10, 17),
+        ("MP001", utc_at(MVP_PART_ARRIVES - timedelta(hours=2)), "Phụ tùng tổng hợp 001", "ALL", 30, 10, 17),
     ])
 
     for i in range(365, 375):
         expiry = END - timedelta(days=2 if i < 370 else 1)
-        references["raw__ho_so_phap_ly"].append((
-            f"TX{i + 1:04}", ALERT_CURRENT, expiry.isoformat(),
-            (END + timedelta(days=330)).isoformat(), (END + timedelta(days=340)).isoformat(),
-            f"PH{i + 1:04}", (END + timedelta(days=345)).isoformat(), 1, 1,
-        ))
+        references["raw__ho_so_phap_ly"] += [
+            (
+                f"TX{i + 1:04}", utc(expiry), expiry.isoformat(),
+                (END + timedelta(days=330)).isoformat(), (END + timedelta(days=340)).isoformat(),
+                f"PH{i + 1:04}", (END + timedelta(days=345)).isoformat(), 1, 1,
+            ),
+            (
+                f"TX{i + 1:04}", utc_at(MVP_REINSPECTED), (MVP_REINSPECTED.date() + timedelta(days=365)).isoformat(),
+                (END + timedelta(days=330)).isoformat(), (END + timedelta(days=340)).isoformat(),
+                f"PH{i + 1:04}", (END + timedelta(days=345)).isoformat(), 1, 1,
+            ),
+        ]
     for i in range(36, 42):
         references["raw__ho_so_phap_ly"].append((
             f"TX{i + 1:04}", ALERT_CURRENT, (END + timedelta(days=3)).isoformat(),
@@ -505,19 +806,6 @@ def inject_mvp_cases(db: sqlite3.Connection, references: dict[str, list[tuple]])
             f"PH{i + 1:04}", (END + timedelta(days=345)).isoformat(), 1, 1,
         ))
 
-    sessions = []
-    for offset, i in enumerate(range(375, 400)):
-        arrival = utc(END, 5, offset % 5)
-        wait = 40 + offset % 11
-        begin = utc(END, 6, 20 + wait)
-        finish = utc(END, 7, 20 + wait)
-        leave = utc(END, 7, 30 + wait)
-        port = 17 + offset % 5
-        sessions.append((
-            f"MVP-CS{offset + 1:03}", f"TX{i + 1:04}", "ST03", f"P{port:02}",
-            arrival, begin, finish, leave, round(28 + offset * .3, 1),
-        ))
-    put(db, "raw__phien_sac", sessions)
     put(db, "raw__cong_sac_status_log", [
         (f"P{port:02}", utc(END, 5, 30), "loi", utc(END, 5, 30)) for port in (17, 18, 19)
     ] + [
@@ -548,60 +836,62 @@ def inject_mvp_cases(db: sqlite3.Connection, references: dict[str, list[tuple]])
         for i in range(36, 42)
     ]
     put(db, "derived__maintenance_due", maintenance)
-    build_kpi_snapshots(db)
+
+
+KPI_NAMES = (
+    "ty_le_san_sang", "so_xe_san_sang", "so_xe_sua_chua", "so_xe_cho_phu_tung",
+    "so_xe_bao_duong", "so_xe_cho_sac", "so_xe_khoa_phap_ly", "ty_le_dap_ung_nhu_cau",
+)
 
 
 def build_kpi_snapshots(db: sqlite3.Connection) -> None:
+    """KPI job at 06:00/14:00/22:00 local: fleet states at the snapshot, service level of the shift just ended."""
+    points = [f"D{p + 1:02}" for p in range(12)]
+    scopes = [("diem", point, [point]) for point in points] + [
+        ("khu_vuc", f"KV{r + 1:02}", points[r * 4:r * 4 + 4]) for r in range(3)
+    ]
+    vehicles_by_point = defaultdict(list)
+    for i in range(400):
+        vehicles_by_point[f"D{i % 12 + 1:02}"].append(f"TX{i + 1:04}")
+    supply = {
+        (point, day, shift): (served, failed)
+        for point, day, shift, served, failed in db.execute(
+            "SELECT diem_id,ngay,ca,so_chuyen,so_yeu_cau_that_bai FROM derived__summary_cung_cau_ngay"
+        )
+    }
+    state = {vehicle: ("SAN_SANG", None) for members in vehicles_by_point.values() for vehicle in members}
+    events = db.execute(
+        "SELECT ts,vehicle_id,trang_thai,trang_thai_con FROM raw__vehicle_status_log ORDER BY ts,event_id"
+    )
+    pending = next(events, None)
     rows = []
-    for offset in range(7, -1, -1):
-        day = END - timedelta(days=offset)
-        ts = utc(day, 6, 5)
-        if offset == 1:
-            current = False
-            reason_by_vehicle = {i: incident_reason(i, False) for i in range(400)}
-        elif offset == 0:
-            current = True
-            reason_by_vehicle = {i: incident_reason(i, True) for i in range(400)}
-        else:
-            current = None
-            reason_by_vehicle = {i: ("waiting_part" if i in range(330, 336) else None) for i in range(400)}
-        by_point: dict[str, list[str | None]] = defaultdict(list)
-        for i, reason in reason_by_vehicle.items():
-            by_point[f"D{i % 12 + 1:02}"].append(reason)
-        for point, reasons in by_point.items():
-            total = len(reasons)
-            counts = Counter(reasons)
-            available = counts[None]
-            values = {
-                "ty_le_san_sang": round(100 * available / total, 2),
-                "so_xe_san_sang": available,
-                "so_xe_sua_chua": counts["repair"] + counts["waiting_part"] + counts["late_handover"],
-                "so_xe_cho_phu_tung": counts["waiting_part"],
-                "so_xe_bao_duong": 0,
-                "so_xe_cho_sac": counts["waiting_charge"],
-                "so_xe_khoa_phap_ly": counts["expired_inspection"],
-                "ty_le_dap_ung_nhu_cau": 96 if current is not True else 92,
-            }
-            for kpi, value in values.items():
-                rows.append((ts, "diem", point, "sang", kpi, value))
-        for region in range(3):
-            points = [f"D{i:02}" for i in range(region * 4 + 1, region * 4 + 5)]
-            reasons = [reason for point in points for reason in by_point[point]]
-            total = len(reasons)
-            counts = Counter(reasons)
-            available = counts[None]
-            values = {
-                "ty_le_san_sang": round(100 * available / total, 2),
-                "so_xe_san_sang": available,
-                "so_xe_sua_chua": counts["repair"] + counts["waiting_part"] + counts["late_handover"],
-                "so_xe_cho_phu_tung": counts["waiting_part"],
-                "so_xe_bao_duong": 0,
-                "so_xe_cho_sac": counts["waiting_charge"],
-                "so_xe_khoa_phap_ly": counts["expired_inspection"],
-                "ty_le_dap_ung_nhu_cau": 96 if current is not True else 92,
-            }
-            for kpi, value in values.items():
-                rows.append((ts, "khu_vuc", f"KV{region + 1:02}", "sang", kpi, value))
+    for day_no in range(TOTAL_DAYS):
+        day = START + timedelta(days=day_no)
+        for shift, hour in KPI_HOURS:
+            ts = utc(day, hour)
+            while pending is not None and pending[0] <= ts:
+                state[pending[1]] = (pending[2], pending[3])
+                pending = next(events, None)
+            ended = {"sang": (day - timedelta(days=1), "dem"), "chieu": (day, "sang"), "dem": (day, "chieu")}[shift]
+            for scope_type, scope_id, members in scopes:
+                current = [state[vehicle] for point in members for vehicle in vehicles_by_point[point]]
+                count = Counter(value[0] for value in current)
+                ready = sum(count[name] for name in READY_STATES)
+                values = {
+                    "ty_le_san_sang": round(100 * ready / len(current), 2),
+                    "so_xe_san_sang": ready,
+                    "so_xe_sua_chua": count["SUA_CHUA"],
+                    "so_xe_cho_phu_tung": sum(1 for value in current if value == ("SUA_CHUA", "cho_phu_tung")),
+                    "so_xe_bao_duong": count["BAO_DUONG"],
+                    "so_xe_cho_sac": count["CHO_SAC"],
+                    "so_xe_khoa_phap_ly": count["KHOA_PHAP_LY"],
+                }
+                served_failed = [supply.get((point, ended[0].isoformat(), ended[1])) for point in members]
+                if all(served_failed):
+                    served = sum(value[0] for value in served_failed)
+                    total = served + sum(value[1] for value in served_failed)
+                    values["ty_le_dap_ung_nhu_cau"] = round(100 * served / total, 1) if total else 100.0
+                rows += [(ts, scope_type, scope_id, shift, kpi, value) for kpi, value in values.items()]
     put(db, "derived__kpi_snapshot", rows)
 
 
@@ -616,16 +906,20 @@ def generate(path: Path, reference_dir: Path) -> None:
     db.execute("PRAGMA temp_store=MEMORY")
     db.execute("PRAGMA cache_size=-65536")
     references = reference_data()
-    rng = random.Random(SEED)
     try:
         db.executescript(schema)
-        for day_no in range(DAYS):
-            daily_data(db, references, START + timedelta(days=day_no), day_no, rng)
+        for day_no in range(TOTAL_DAYS):
+            day = START + timedelta(days=day_no)
+            daily_data(db, references, day, day_no, day_rng(day))
             if day_no % 10 == 9:
                 db.commit()
-                print(f"{day_no + 1}/{DAYS} historical days", flush=True)
-        planning_data(db, references, rng)
+                print(f"{day_no + 1}/{TOTAL_DAYS} days", flush=True)
+        planning_data(db, references, random.Random(f"{SEED}:planning"))
         inject_mvp_cases(db, references)
+        for episode in EPISODES:
+            inject_episode_evidence(db, references, episode)
+        db.commit()
+        build_kpi_snapshots(db)
         db.commit()
         db.executescript("CREATE INDEX idx_status_vehicle_ts" + indexes)
         db.execute("ANALYZE")

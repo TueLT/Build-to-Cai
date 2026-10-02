@@ -41,6 +41,7 @@ from task_services.agent_pins import AgentPinServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
+from task_services.plans import PlanServices
 from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
 from task_services.files import FileServices, too_large
@@ -51,7 +52,9 @@ from api.schemas.commands import (
     CancelTaskCommand,
     CreateConversationCommand,
     DecisionCommand,
+    PauseRequestCommand,
     PostMessageCommand,
+    ResumeRequestCommand,
     RunReplyCommand,
     SubmitTaskResultCommand,
 )
@@ -81,6 +84,7 @@ from api.schemas.views import (
     ConversationFileView,
     ConversationPage,
     DebateView,
+    PlanView,
     ConversationView,
     SandboxExecutionsView,
     RunActivityView,
@@ -345,6 +349,49 @@ def cancel_waiting_request(
     return mappers.request_view(row)
 
 
+@router.post(
+    "/requests/{request_id}/pause",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def pause_request(
+    request_id: OpaqueId,
+    body: PauseRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    """Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),
+    giữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +
+    `expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.
+    """
+    row = services.pause_request(caller, request_id=request_id, expected_version=body.expected_version)
+    return mappers.request_view(row)
+
+
+@router.post(
+    "/requests/{request_id}/resume",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def resume_request(
+    request_id: OpaqueId,
+    body: ResumeRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    """Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong
+    hội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +
+    version + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.
+    """
+    row = services.resume_request(caller, request_id=request_id, expected_version=body.expected_version,
+                                  text=body.text, idempotency_key=idempotency_key)
+    return mappers.request_view(row)
+
+
 # --- File tải lên hội thoại (Spec 026) ---
 
 # Phần dư cho boundary/header của multipart khi so `Content-Length` với trần byte của file.
@@ -518,6 +565,16 @@ def get_run_debate(run_id: OpaqueId, caller: Caller, services: Services) -> Deba
     return DebateView.model_validate(DebateServices(services).get(caller, run_id))
 
 
+@router.get("/runs/{run_id}/plan", response_model=PlanView, responses=_READ_ERRORS, tags=["runs"])
+def get_run_plan(run_id: OpaqueId, caller: Caller, services: Services) -> PlanView:
+    """Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
+
+    Quyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập
+    lại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.
+    """
+    return PlanView.model_validate(PlanServices(services).get(caller, run_id))
+
+
 @router.get("/runs/{run_id}/sandbox-executions", response_model=SandboxExecutionsView, responses=_READ_ERRORS,
             tags=["runs"])
 def list_run_sandbox_executions(run_id: OpaqueId, caller: Caller, services: Services) -> SandboxExecutionsView:
@@ -665,6 +722,7 @@ def post_decision(
         expected_version=body.expected_version,
         choice=body.choice.value,
         comment=body.comment,
+        plan=body.plan.model_dump(mode="json") if body.plan is not None else None,
     )
     return DecisionReceipt(
         decision_id=receipt["decision_id"],

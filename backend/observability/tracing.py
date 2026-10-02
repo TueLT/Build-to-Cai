@@ -8,12 +8,14 @@ cũng tạo/đóng đúng span đó mà không cần lưu ngữ cảnh trace ở
 Cây span:
 
     <agent gốc> (chain, = trace)
-      ├─ start | resume:approval | resume:reply | resume:children | resume   (mỗi lượt graph.invoke, chain)
+      ├─ start | resume:approval | resume:reply | resume:paused | resume:children | resume   (mỗi lượt graph.invoke)
       │    ├─ openai.responses (llm: model, input, output, token usage, tóm tắt suy nghĩ)
       │    │    └─ code_sandbox (tool: code + output rút gọn)
       │    ├─ tool:<tool_id> (tool: args + kết quả như harness đã cắt)
+      │    │    ├─ openai.responses (llm: rerank passage của retrieve_evidence, khi bật)
+      │    │    └─ retrieval.rank (chain: hạng vector/từ khóa, RRF, điểm rerank từng passage)
       │    ├─ effect:<tool_id> (tool: tool ghi của effect đã duyệt)
-      │    └─ human.wait (lượt dừng chờ người: wait_reason, câu hỏi, proposal)
+      │    └─ human.wait (lượt dừng chờ người: wait_reason, câu hỏi, proposal; `paused` = tạm dừng, Spec 045)
       └─ delegation:<delegation_key> (chain)
            └─ <agent con> (chain) …
 
@@ -37,7 +39,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from datetime import datetime, timezone
@@ -246,6 +248,9 @@ class NoopTracer:
     def wrap_effect_call(self, call: Callable[[Any], Any]) -> Callable[[Any], Any]:
         return call
 
+    def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
+        return None
+
     def flush(self, timeout: float = 5.0) -> bool:
         return True
 
@@ -306,6 +311,11 @@ class Tracer:
             return result
 
         return traced
+
+    def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
+        """Một bước đã xong bên trong span hiện hành (ví dụ xếp hạng truy xuất dưới `tool:retrieve_evidence`): span con
+        `chain` mở và đóng ngay; ngoài một lượt run (không có span cha) thì bỏ qua."""
+        self.end(self.start_child(name, "chain", inputs=inputs), outputs=outputs)
 
     # --- Span trong cùng process ---
 
@@ -584,6 +594,10 @@ def _segment_input(graph_input: Any) -> tuple[str, dict[str, Any]]:
         if "choice" in resume and "proposal_revision" in resume:
             return "resume:approval", {"decision": {key: resume.get(key) for key in
                                                     ("choice", "proposal_revision", "comment")}}
+        if "pause_resume" in resume:
+            # Spec 045: tiếp tục sau tạm dừng, có/không chỉ dẫn.
+            return "resume:paused", {"pause_revision": resume.get("pause_resume"), "actor_id": resume.get("actor_id"),
+                                     "guidance": resume.get("guidance")}
         if "actor_id" in resume and "text" in resume:
             return "resume:reply", {"actor_id": resume.get("actor_id"), "text": resume.get("text"),
                                     "judgment": resume.get("judgment")}
@@ -636,7 +650,9 @@ class TracedToolPort:
             span = None if described is None else tracer.start_child(described[0], "tool", inputs=described[1])
             started = time.monotonic()
             try:
-                result = attribute(*args, **kwargs)
+                # Span tool là span hiện hành trong lời gọi: bước con (rerank, xếp hạng truy xuất) nằm dưới nó.
+                with use_span(span) if span is not None else nullcontext():
+                    result = attribute(*args, **kwargs)
             except Exception as exc:
                 tracer.end(span, error=exc)
                 raise

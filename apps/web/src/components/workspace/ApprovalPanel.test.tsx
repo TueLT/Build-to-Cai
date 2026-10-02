@@ -54,6 +54,30 @@ describe('ApprovalPanel', () => {
     expect(stub.callsTo('/effect')).toHaveLength(0);
   });
 
+  it('plan: tiêu đề dùng tên hiển thị của agent, bỏ mã trích dẫn thô, lựa chọn duyệt bằng lời thường', async () => {
+    renderPanel(approval({
+      proposal_id: 'run-2:plan', kind: 'plan', action: 'plan.approval', recipient_ref: 'sample-orchestrator',
+      canonical_payload: { title: 'Kế hoạch của sample-orchestrator: Rà soát kho A', summary: 'Kho A' },
+      plan: {
+        title: 'Rà soát kho A', agent_ref: 'sample-orchestrator', allowed_agents: ['sample-orchestrator'],
+        scope: 'Kho A, tuần này [51c3c6cba2364ac6b28efde5864f464c:0]',
+        steps: [{ step_id: 's1', number: 1, title: 'Đọc số liệu [mau-ke-hoach/1o4mAbCdEf#**4\\. Nguyên tắc chung**]',
+                  agent_ref: null, expected_output: 'Bảng số liệu' }],
+        assumptions: ['Dữ liệu tổng hợp [51c3c6cba2364ac6b28efde5864f464c:1, mcp:export_kpi:0123456789abcdef0123456789abcdef]'],
+        open_questions: ['Có so tuần trước?'],
+      },
+    }));
+    expect(await screen.findByRole('heading', { name: 'Kế hoạch của Điều phối mẫu: Rà soát kho A' })).toBeInTheDocument();
+    const details = screen.getByLabelText('Duyệt kế hoạch');
+    expect(details).toHaveTextContent('Kho A, tuần này');
+    expect(details).toHaveTextContent('Đọc số liệu');
+    expect(details).toHaveTextContent('Dữ liệu tổng hợp');
+    expect(details.textContent).not.toMatch(/51c3c6|mau-ke-hoach|mcp:|\[/);
+    expect(screen.getByLabelText(/Duyệt/, { selector: 'input[value="approve"]' })).toBeInTheDocument();
+    expect(screen.getByText('Đồng ý cho thực hiện đúng nội dung đề xuất đang hiển thị, không thêm bớt.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('canonical payload');
+  });
+
   it('step: mô tả, lý do, nguồn duyệt, hành động giao việc và corpus cần duyệt; revise bắt buộc góp ý', async () => {
     const view = approval({
       proposal_id: 'run-1:step:1', kind: 'step', action: 'step.approval', recipient_ref: 'sample-orchestrator',

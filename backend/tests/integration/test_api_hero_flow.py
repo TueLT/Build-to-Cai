@@ -197,6 +197,9 @@ def test_hero_flow_over_http(client, worker, engine):
     approval = client.get(f"/api/v1/approvals/{proposal_id}", headers=as_user(OPS))
     assert approval.status_code == 200
     approval_body = approval.json()
+    # Dòng thông báo mang tiêu đề phiếu (phân biệt các phiếu trong danh sách Việc), không phải câu chung.
+    (notice,) = [n for n in pending_notifications if n['target_ref'] == proposal_id]
+    assert notice['summary'] == f"Cần duyệt: {approval_body['canonical_payload']['title']}"
     assert approval_body["status"] == "pending" and approval_body["recipient_ref"] == HR
     assert approval_body["canonical_payload"]["title"]
 

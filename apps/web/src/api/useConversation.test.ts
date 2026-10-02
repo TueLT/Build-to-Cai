@@ -112,6 +112,36 @@ describe('useConversation', () => {
     expect(hook.result.current.error?.status).toBe(409);
   });
 
+  it('tạm dừng / tiếp tục (Spec 045) gửi đúng version và chỉ dẫn, cập nhật pause_state rồi đọc lại; 409 hiện lỗi', async () => {
+    let conflict = false;
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/pause') && init?.method === 'POST') {
+        return conflict ? errorResponse(409, 'conflict', 'request không có việc đang chạy')
+          : jsonResponse({ ...REQUEST, status: 'active', run_id: 'run-1', pause_state: 'pausing' });
+      }
+      if (url.includes('/resume') && init?.method === 'POST') {
+        return jsonResponse({ ...REQUEST, status: 'active', run_id: 'run-1', pause_state: null });
+      }
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    const active = { ...REQUEST, status: 'active', version: 2, run_id: 'run-1' };
+    await act(() => hook.result.current.pause(active));
+    expect(stub.callsTo('/requests/req-1/pause').map((call) => call.body)).toEqual([{ expected_version: 2 }]);
+
+    await act(() => hook.result.current.resume(active, 'Chỉ xét kho B'));
+    await act(() => hook.result.current.resume(active));
+    expect(stub.callsTo('/requests/req-1/resume').map((call) => call.body)).toEqual([
+      { expected_version: 2, text: 'Chỉ xét kho B' }, { expected_version: 2 }]);
+    conflict = true;
+    await act(() => hook.result.current.pause(active));
+    expect(hook.result.current.error?.status).toBe(409);
+  });
+
   it('agent đích mặc định lấy từ danh sách agent khi có; không có agent thì không gửi', async () => {
     stubConversation();
     const hook = renderHook(({ agent }) => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }, agent),

@@ -134,6 +134,7 @@ export function ActivityBlock({
       : humanWait?.wait_reason === 'approval' ? t('activity.waitApproval', { progress })
       : humanWait?.wait_reason === 'input' ? t('activity.waitInput', { name: agentName(humanWait.agent_ref), progress })
       : humanWait?.wait_reason === 'access' ? t('activity.waitAccess', { name: agentName(humanWait.agent_ref), progress })
+      : humanWait?.wait_reason === 'paused' ? t('activity.paused', { progress })
       : total ? t('activity.coordinating', { name, total, progress })
       : t('activity.working', { name }));
 

@@ -20,6 +20,9 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
   log hay kết quả.
 - Org của lời gọi đi trong header `X-Cai-Org-Id` (Spec 018 §2) khi caller biết org: server dùng chung cho nhiều org
   (ví dụ MCP server Google giữ token OAuth theo org) chọn credential theo org. Org ID không phải secret.
+- Subject của lời gọi đi trong header `X-Cai-Subject-Id` (Spec 032) khi binding khai `account: user`: server
+  chọn credential cá nhân của requester (initiator của run, cAI suy ra từ run — model không truyền). Subject ID
+  không phải secret; server chỉ tin header vì request đã qua bearer của cAI.
 - Binding khai `allowed_folders` (Spec 032 §2): id thư mục đã resolve đi trong header `X-Cai-Allowed-Folders` của mọi
   request của phiên; server Google tự kiểm. Biến `env:` chưa đặt → `config_error`, không gọi (`resolve_drive_refs`).
   Spec 039: phạm vi hiệu lực (agent ∩ binding) do `integrations.tool_scopes` tính, gửi trong header của mục danh mục.
@@ -66,6 +69,9 @@ MAX_LIST_PAGES = 20
 CLIENT_NAME = "cai-platform"
 # Header mang org của lời gọi (Spec 018 §2).
 ORG_HEADER = "X-Cai-Org-Id"
+# Header mang subject (principal id của requester) cho binding `account: user` (Spec 032).
+SUBJECT_HEADER = "X-Cai-Subject-Id"
+SUBJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,126}$")
 # Header mang thư mục được phép của binding (Spec 032 §2); do cAI đặt, model không điều khiển được.
 ALLOWED_FOLDERS_HEADER = "X-Cai-Allowed-Folders"
 # Khóa trong `_meta` của `tools/call` mang `effect_key` của effect tool ghi (Spec 022 §2).
@@ -234,15 +240,20 @@ def resolve_drive_refs(refs: tuple[str, ...] | list[str], *, field: str = "allow
 
 
 def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True,
-                   org_id: str | None = None, allowed_folders: tuple[str, ...] | None = None,
+                   org_id: str | None = None, subject_id: str | None = None,
+                   allowed_folders: tuple[str, ...] | None = None,
                    scope_header: str = ALLOWED_FOLDERS_HEADER) -> McpTarget:
     """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì.
 
-    `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên. `allowed_folders` (Spec 032 §2, id đã
-    resolve) đi trong header `scope_header` (mặc định `X-Cai-Allowed-Folders`; Spec 039: header do mục danh mục khai
-    trong `resource_scope`); None = không gửi (không giới hạn).
+    `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên. `subject_id` (nếu có) đi trong
+    header `X-Cai-Subject-Id` (Spec 032, binding `account: user`); sai định dạng → lỗi `invalid_argument`.
+    `allowed_folders` (Spec 032 §2, id đã resolve) đi trong header `scope_header` (mặc định
+    `X-Cai-Allowed-Folders`; Spec 039: header do mục danh mục khai trong `resource_scope`); None = không gửi
+    (không giới hạn).
     """
     environment = environment or deployment_environment()
+    if subject_id is not None and not SUBJECT_ID_RE.match(subject_id):
+        raise McpCallError("invalid_argument", "subject_id không hợp lệ")
     url, name = _server_url(params.server_ref)
     parts = urlsplit(url)
     if parts.username or parts.password or parts.query or parts.fragment:
@@ -267,6 +278,8 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
         headers["Authorization"] = f"Bearer {token}"
     if org_id:
         headers[ORG_HEADER] = org_id
+    if subject_id:
+        headers[SUBJECT_HEADER] = subject_id
     if allowed_folders is not None:
         headers[scope_header] = ",".join(allowed_folders)
     port = parts.port or (443 if scheme == "https" else 80)
@@ -479,6 +492,30 @@ def remote_error_code(result: CallToolResult) -> str | None:
         code = error.get("code") if isinstance(error, dict) else None
         if isinstance(code, str) and _REMOTE_CODE.match(code):
             return code
+    return None
+
+
+REMOTE_MESSAGE_MAX_CHARS = 600
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def remote_error_message(result: CallToolResult, max_chars: int = REMOTE_MESSAGE_MAX_CHARS) -> str | None:
+    """`error.message` server tự khai trong kết quả `isError` (cùng dạng `{"error": {"code", "message"}}`): một dòng, cắt
+    `max_chars` ký tự. Là dữ liệu không tin cậy của server (như output thành công, P-A4) — dùng để model tự sửa đối số
+    (ví dụ danh sách cột hợp lệ khi `unknown_column`), không phải chỉ dẫn; không đưa vào audit."""
+    for block in result.content:
+        if getattr(block, "type", None) != "text":
+            continue
+        try:
+            body = json.loads(block.text)
+        except ValueError:
+            continue
+        error = body.get("error") if isinstance(body, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        if isinstance(message, str):
+            text = " ".join(_CONTROL_CHARS.sub(" ", message).split())
+            if text:
+                return text if len(text) <= max_chars else text[:max_chars - 1] + "…"
     return None
 
 

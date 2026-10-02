@@ -175,6 +175,39 @@ export function SidebarThreadList({ conversationId, viewer, activeThreadId, onOp
   );
 }
 
+/** Thẻ giao việc trong hội thoại chính: "A01 giao việc cho A02 → Xem trao đổi", kèm trạng thái sống. */
+export function HandoffCard({ thread, viewer, onOpenThread }: {
+  thread: AgentThreadSummary;
+  viewer: string;
+  onOpenThread: (conversationId: string, threadId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-xs" data-testid="handoff-card">
+      {/* Spec 042: việc giao theo kế hoạch đã duyệt ghi bước của kế hoạch. */}
+      {thread.plan_step && (
+        <span className="max-w-[45%] flex-none truncate rounded bg-[var(--secondary)] px-1 text-[10px] text-[var(--muted-foreground)]"
+          data-testid="handoff-plan-step" title={thread.plan_step.title}>
+          {t('plan.handoffStep', { number: thread.plan_step.number, title: thread.plan_step.title })}
+        </span>
+      )}
+      <span className="min-w-0 truncate text-[var(--foreground)]" title={thread.objective_preview}>
+        {t('threads.handoff', { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label })}
+      </span>
+      <ThreadStatusBadge status={thread.status} />
+      <ThreadHolder thread={thread} viewer={viewer} className="min-w-0 text-[11px]" />
+      <button
+        type="button"
+        className="flex-none text-[var(--blue)] underline-offset-2 hover:underline"
+        onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}
+      >
+        {t('threads.open')} →
+      </button>
+    </div>
+  );
+}
+
 /** Bảng "Tiến độ/Đầu ra" (Q37.4): mỗi kết quả của agent con một dòng (agent, trạng thái, trích đoạn) mở trao đổi. */
 export function ChildResultRows({ threads, viewer, onOpenThread }: {
   threads: AgentThreadSummary[];

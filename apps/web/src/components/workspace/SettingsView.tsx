@@ -74,13 +74,14 @@ export function useModelSettingsAccess(devUser: string): boolean {
   return probe.data === true;
 }
 
-export function SettingsView({ devUser, canEditModel, canManageConnections }: {
-  devUser: string; canEditModel: boolean; canManageConnections: boolean;
-}) {
+export function SettingsView({ devUser }: { devUser: string }) {
+  const canEditModel = useModelSettingsAccess(devUser);
   const { t } = useTranslation();
+  // Mục Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" dành cho mọi member; phần quản trị trong trang
+  // tự ẩn khi GET /connectors trả 403). Mục Model chỉ hiện khi có quyền xem cấu hình model.
   const sections = [
     ...(canEditModel ? [{ to: '/settings', end: true, label: t('settings.nav.model'), icon: Cpu }] : []),
-    ...(canManageConnections ? [{ to: '/settings/connectors', end: false, label: t('settings.nav.connectors'), icon: Plug }] : []),
+    { to: '/settings/connectors', end: false, label: t('settings.nav.connectors'), icon: Plug },
   ];
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
@@ -95,9 +96,9 @@ export function SettingsView({ devUser, canEditModel, canManageConnections }: {
       </nav>
       <div className="min-w-0 flex-1">
         <Routes>
-          {/* Chỉ có quyền Kết nối thì vào thẳng mục đó; còn lại trang Model tự báo lỗi quyền từ server. */}
-          <Route index element={!canEditModel && canManageConnections
-            ? <Navigate to="/settings/connectors" replace /> : <ModelSettingsPanel devUser={devUser} />} />
+          {/* Có quyền Model thì vào thẳng mục đó; không thì vào Kết nối (luôn xem được phần của mình). */}
+          <Route index element={canEditModel
+            ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
           <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
           <Route path="*" element={<Navigate to="/settings" replace />} />
         </Routes>

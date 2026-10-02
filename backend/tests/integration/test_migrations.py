@@ -144,3 +144,24 @@ def test_0020_numbers_existing_runs_proposals_and_audit(engine, alembic_config):
         after = conn.execute(text("SELECT created_seq FROM runs WHERE run_id = 'run-20-after'")).scalar_one()
         audit_after = conn.execute(text("SELECT created_seq FROM audit_events WHERE event_id = 'audit-20-after'")).scalar_one()
     assert after > new and audit_after > existing
+
+
+def test_0035_backfills_keyword_index_for_existing_chunks_and_downgrades(engine, alembic_config):
+    """Chunk ingest trước 0036 có `search_vector` ngay sau migrate (cột generated), không cần ingest lại."""
+    command.downgrade(alembic_config, "0035")
+    try:
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'knowledge_chunks'"
+                                     " AND column_name = 'search_vector'")).scalar_one() == 0
+            conn.execute(text(
+                "INSERT INTO knowledge_chunks (org_id, corpus_id, chunk_id, document_id, source_version, passage_locator,"
+                " content, content_hash, source_ref_json, embedding, embedding_config_version, index_generation)"
+                " VALUES ('org-35', 'kb-35', 'c1', 'd1', 'v1', 'Quy định > Khóa pháp lý', 'Xe MP007 bị khóa pháp lý',"
+                " 'h', '{}'::jsonb, array_fill(0.1::real, ARRAY[1536])::vector, 'e1', 'g1')"))
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        matched = conn.execute(text(
+            "SELECT chunk_id FROM knowledge_chunks WHERE org_id = 'org-35'"
+            " AND search_vector @@ to_tsquery('simple', 'khoa & phap & ly & mp007')")).scalars().all()
+    assert matched == ["c1"]

@@ -100,6 +100,8 @@ class ToolCallError(_Model):
 
     code: Literal["invalid_args", "tool_not_bound", "not_allowed", "egress_blocked", "credential_missing",
                   "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error",
+                  # Spec 032: binding `account: user` thiếu subject (run không tra được initiator).
+                  "subject_missing",
                   # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
                   "scope_denied", "scope_required"]
     message: str
@@ -233,6 +235,102 @@ class StepApprovalPayload(_Model):
     corpus_refs: list[str] = []
 
 
+# --- Kế hoạch (Spec 042, plan & execute) ---
+
+# Action của proposal duyệt kế hoạch; có dấu chấm nên không trùng effect_type của Template.
+PLAN_APPROVAL_ACTION = "plan.approval"
+# Trần số bước của một kế hoạch và số dòng giả định/câu hỏi mở (giữ thẻ kế hoạch đọc được trong một màn hình).
+PLAN_MAX_STEPS = 12
+PLAN_MAX_ITEMS = 10
+PlanStepId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")]
+PlanStepStatus = Literal["pending", "in_progress", "done", "partial", "failed"]
+
+
+def _clean_lines(items: list[str]) -> list[str]:
+    return [item.strip() for item in items if item.strip()]
+
+
+class PlanningConfig(_Model):
+    """`planning` của agent trong Template (Spec 042 §4), pin trong snapshot của run; validator Template kiểm giới hạn.
+
+    - `mode`: `required` = yêu cầu nhiều bước phải có kế hoạch được duyệt trước khi giao việc/đề xuất effect (platform
+      chặn từ đơn vị việc thứ `min_steps`); `optional` = agent được đề xuất kế hoạch khi thấy cần, không bị chặn.
+      Không khai (hoặc `off` ở Template) = không có chế độ kế hoạch.
+    - `min_steps`: số đơn vị việc (assignment giao cho agent/người + proposal effect) tính từ đó trở lên thì cần kế
+      hoạch; dưới ngưỡng (câu hỏi một miền, một lần giao việc) agent làm thẳng, không có thẻ kế hoạch.
+    - `max_revisions`: số lần người duyệt được yêu cầu lập lại kế hoạch trước khi yêu cầu dừng.
+    - `explore_before_plan`: được gọi tool chỉ đọc (tool_request, tool_call R/RX, sandbox) để lập kế hoạch.
+    """
+
+    mode: Literal["required", "optional"]
+    min_steps: int = Field(default=2, ge=1, le=PLAN_MAX_STEPS)
+    max_revisions: int = Field(default=3, ge=1, le=10)
+    explore_before_plan: bool = True
+
+
+class PlanStep(_Model):
+    """Một bước của kế hoạch: `agent_ref` = agent được giao bước này (một delegate của agent lập kế hoạch) hoặc None =
+    chính agent lập kế hoạch làm (đọc dữ liệu, tổng hợp)."""
+
+    step_id: PlanStepId
+    title: str = Field(min_length=1, max_length=300)
+    agent_ref: str | None = None
+    expected_output: str = Field(default="", max_length=1000)
+
+
+class PlanContent(_Model):
+    """Nội dung kế hoạch (do agent đề xuất hoặc người duyệt sửa): tiêu đề, phạm vi, các bước theo thứ tự, giả định và
+    câu hỏi mở. Agent nhận việc của từng bước kiểm ở harness (`planning.validate_plan`) vì cần danh sách delegate."""
+
+    title: str = Field(min_length=1, max_length=300)
+    scope: str = Field(default="", max_length=2000)
+    steps: list[PlanStep] = Field(min_length=1, max_length=PLAN_MAX_STEPS)
+    assumptions: list[str] = Field(default=[], max_length=PLAN_MAX_ITEMS)
+    open_questions: list[str] = Field(default=[], max_length=PLAN_MAX_ITEMS)
+
+    @model_validator(mode="after")
+    def _well_formed(self):
+        if not self.title.strip() or any(not step.title.strip() for step in self.steps):
+            raise ValueError("kế hoạch và từng bước cần tiêu đề")
+        ids = [step.step_id for step in self.steps]
+        if len(ids) != len(set(ids)):
+            raise ValueError("step_id trùng trong kế hoạch")
+        if len(_clean_lines(self.assumptions)) != len(self.assumptions) or len(
+                _clean_lines(self.open_questions)) != len(self.open_questions):
+            raise ValueError("giả định/câu hỏi mở không được để trống")
+        return self
+
+
+class PlanDiff(_Model):
+    """Khác biệt của một bản kế hoạch so với bản đã duyệt (theo step_id). `structural` (thêm/bỏ bước, đổi agent nhận,
+    đổi thứ tự) thì phải duyệt lại; chỉ đổi câu chữ thì áp dụng ngay (Spec 042 §3)."""
+
+    added: list[str] = []
+    removed: list[str] = []
+    reassigned: list[str] = []
+    changed: list[str] = []
+    reordered: bool = False
+
+    @property
+    def structural(self) -> bool:
+        return bool(self.added or self.removed or self.reassigned or self.reordered)
+
+
+class PlanApprovalPayload(_Model):
+    """Nội dung proposal duyệt kế hoạch (`plan.approval`). `allowed_agents` là agent_ref hợp lệ cho các bước (chính
+    agent + delegate trong Template version đã pin) để API kiểm bản người duyệt sửa mà không cần dựng registry.
+    `revision_of`/`diff`: bản sửa đổi giữa chừng so với kế hoạch đã duyệt (`diff` chỉ có khi đó); bản lập lại theo yêu
+    cầu sửa khi chưa có bản duyệt thì `revision_of` = bản vừa bị yêu cầu sửa (AB-20), không có `diff`."""
+
+    title: str
+    summary: str
+    agent_id: str
+    plan: PlanContent
+    allowed_agents: list[str]
+    revision_of: int | None = None
+    diff: PlanDiff | None = None
+
+
 class Proposal(_Model):
     proposal_id: str
     run_id: str
@@ -242,19 +340,25 @@ class Proposal(_Model):
     # Ứng viên người nhận platform đã giải từ role lúc đề xuất (Spec 009 §4); rỗng khi proposal
     # không qua routing theo role (duyệt giao việc cho người, duyệt một bước).
     candidates: list[str] = []
-    # Effect/giao việc dùng EffectPayload; duyệt một bước (`step.approval`) dùng StepApprovalPayload.
-    payload: EffectPayload | StepApprovalPayload
+    # Effect/giao việc dùng EffectPayload; duyệt một bước (`step.approval`) dùng StepApprovalPayload; duyệt kế hoạch
+    # (`plan.approval`, Spec 042) dùng PlanApprovalPayload.
+    payload: EffectPayload | StepApprovalPayload | PlanApprovalPayload
 
 
 class DecisionInput(_Model):
     choice: Literal["approve", "reject", "revise"]
     proposal_revision: int
     comment: str | None = None
+    # Spec 042: người duyệt sửa kế hoạch rồi duyệt — bản sửa là kế hoạch được duyệt. Chỉ đi với `approve` của proposal
+    # `plan.approval`.
+    plan: PlanContent | None = None
 
     @model_validator(mode="after")
     def _revise_needs_feedback(self) -> "DecisionInput":
         if self.choice == "revise" and not self.comment:
             raise ValueError("revise cần feedback trong comment")
+        if self.plan is not None and self.choice != "approve":
+            raise ValueError("kế hoạch sửa chỉ đi với approve")
         return self
 
 
@@ -294,6 +398,9 @@ class DelegationRequest(_Model):
     objective: str
     input_refs: list[str] = []
     allowed_scope_ref: str
+    # Spec 042: bước của kế hoạch đã duyệt mà việc giao này thực hiện; None = không theo kế hoạch (hoặc platform tự
+    # gắn khi agent nhận khớp đúng một bước chưa xong).
+    plan_step_id: str | None = None
 
 
 class ToolRequestOutcome(_Model):
@@ -560,9 +667,77 @@ class DebateOption(_Model):
     judge: str
 
 
+class PlanProposalOutcome(PlanContent):
+    """Agent đề xuất kế hoạch (Spec 042): run dừng chờ người giao việc duyệt / sửa / yêu cầu lập lại trước khi giao việc
+    hay đề xuất effect. Đề xuất khi đã có kế hoạch được duyệt = bản sửa đổi (phải duyệt lại nếu đổi bước/agent)."""
+
+    outcome_kind: Literal["plan_proposal"] = "plan_proposal"
+
+
+class PlanVersion(PlanContent):
+    """Một bản kế hoạch trong run: `revision` tăng theo mỗi bản agent đề xuất; `edited` = bản được duyệt là bản người
+    duyệt sửa; `approval`: `human` = con người duyệt, `not_required` = bản sửa đổi chỉ đổi câu chữ (áp dụng ngay)."""
+
+    revision: int = Field(ge=1)
+    edited: bool = False
+    approval: Literal["human", "not_required"] | None = None
+    diff: PlanDiff | None = None
+
+
+class PlanAttempt(_Model):
+    """Một lần giao việc thực hiện một bước (giao lại sau lỗi là lần mới của cùng bước)."""
+
+    step_id: str
+    delegation_key: str
+    target_agent_id: str
+
+
+class PlanState(_Model):
+    """Kế hoạch của run (state graph; orchestrator lưu bền để hiển thị). `status`: `proposed` (chờ duyệt), `revising`
+    (người duyệt yêu cầu lập lại, agent đang soạn bản mới), `approved`, `rejected` (người duyệt từ chối, yêu cầu dừng),
+    `not_approved` (hết số lần lập lại). Trạng thái từng bước suy ra từ `attempts` + kết quả con (`planning.step_statuses`)."""
+
+    plan_id: str
+    status: Literal["proposed", "revising", "approved", "rejected", "not_approved"]
+    approved: PlanVersion | None = None
+    pending: PlanVersion | None = None
+    last_revision: int = 0
+    rejections: int = 0
+    attempts: list[PlanAttempt] = []
+
+
+class PlanStepProgress(PlanStep):
+    status: PlanStepStatus = "pending"
+    attempts: int = 0
+
+
+class PlanContext(_Model):
+    """Kế hoạch trong context lượt model (dữ liệu, không phải chỉ dẫn hệ thống): bản đã duyệt kèm trạng thái từng bước,
+    hoặc bản đang chờ/đang được yêu cầu lập lại."""
+
+    status: Literal["proposed", "revising", "approved", "rejected", "not_approved"]
+    revision: int
+    title: str
+    scope: str = ""
+    steps: list[PlanStepProgress]
+    assumptions: list[str] = []
+    open_questions: list[str] = []
+    edited: bool = False
+
+
+class PlanningOption(_Model):
+    """Chế độ kế hoạch của agent trong run (Template `planning`); dữ liệu tham khảo cho model."""
+
+    mode: Literal["required", "optional"]
+    min_steps: int
+    explore_before_plan: bool
+    revisions_left: int
+
+
 Outcome = Annotated[
     Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
-          FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome],
+          FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome,
+          PlanProposalOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -783,8 +958,10 @@ class ModelContext(_Model):
     # Tranh luận (Spec 019): `debate_assess` = đánh giá đồng thuận sau một vòng; `debate_summarize` =
     # lập bản tổng hợp khi tranh luận kết thúc.
     # Spec 036: `finalize` = lượt cuối không tool (hết ngân sách, lặp lỗi tool, output sai): chỉ trả `final`.
+    # Spec 042: `plan_decided` = lượt ngay sau khi người duyệt quyết định kế hoạch, hoặc platform chặn một bước vì cần
+    # kế hoạch (`feedback` mang quyết định/thông báo).
     phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize",
-                   "finalize"]
+                   "finalize", "plan_decided"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -814,3 +991,6 @@ class ModelContext(_Model):
     # Spec 036: dòng ngân sách còn lại (lượt model, token, thời gian) do platform sinh cho lượt này; None = không có
     # budget nào được cấu hình (test).
     budget: str | None = None
+    # Spec 042: chế độ kế hoạch của agent (Template `planning`; None = không dùng) và kế hoạch hiện có của run.
+    planning: PlanningOption | None = None
+    plan: PlanContext | None = None

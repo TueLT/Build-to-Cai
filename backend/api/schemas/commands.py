@@ -25,6 +25,20 @@ class CancelRequestCommand(CommandModel):
     expected_version: Version
 
 
+class PauseRequestCommand(CommandModel):
+    """Tạm dừng request đang chạy (Spec 045); bind đúng version của request."""
+
+    expected_version: Version
+
+
+class ResumeRequestCommand(CommandModel):
+    """Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =
+    chạy tiếp như cũ."""
+
+    expected_version: Version
+    text: str | None = None
+
+
 class DebateJudgmentCommand(CommandModel):
     """Phân xử của requester cho wait phân xử tranh luận (Spec 019 §2): dữ liệu cho moderator.
 
@@ -65,16 +79,40 @@ class CancelTaskCommand(CommandModel):
     reason: str | None = None
 
 
+class PlanStepCommand(CommandModel):
+    """Một bước của kế hoạch người duyệt sửa (Spec 042); `agent_ref` None = agent lập kế hoạch tự làm."""
+
+    step_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
+    title: str = Field(min_length=1, max_length=300)
+    agent_ref: OpaqueId | None = None
+    expected_output: str = Field(default="", max_length=1000)
+
+
+class PlanEditCommand(CommandModel):
+    """Kế hoạch người duyệt sửa rồi duyệt (Spec 042): bản này là kế hoạch được duyệt. Agent của từng bước phải là agent
+    lập kế hoạch hoặc một agent trong `allowed_agents` của phiếu (kiểm ở server)."""
+
+    title: str = Field(min_length=1, max_length=300)
+    scope: str = Field(default="", max_length=2000)
+    steps: list[PlanStepCommand] = Field(min_length=1, max_length=12)
+    assumptions: list[str] = Field(default_factory=list, max_length=10)
+    open_questions: list[str] = Field(default_factory=list, max_length=10)
+
+
 class DecisionCommand(CommandModel):
-    """Choice revise cần feedback, dùng field comment."""
+    """Choice revise cần feedback, dùng field comment. `plan` (Spec 042): chỉ với `approve` của phiếu duyệt kế hoạch —
+    người duyệt sửa kế hoạch rồi duyệt."""
 
     proposal_revision: Revision
     expected_version: Version
     choice: DecisionChoice
     comment: str | None = None
+    plan: PlanEditCommand | None = None
 
     @model_validator(mode="after")
     def _revise_requires_feedback(self) -> "DecisionCommand":
         if self.choice is DecisionChoice.REVISE and not (self.comment and self.comment.strip()):
             raise ValueError("choice = revise cần comment làm feedback")
+        if self.plan is not None and self.choice is not DecisionChoice.APPROVE:
+            raise ValueError("plan (kế hoạch đã sửa) chỉ đi với choice = approve")
         return self

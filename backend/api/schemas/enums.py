@@ -23,6 +23,8 @@ class WaitReason(StrEnum):
     APPROVAL = "approval"
     ACCESS = "access"
     INPUT = "input"
+    # Spec 045: run dừng ở điểm an toàn theo yêu cầu tạm dừng của request; requester tiếp tục bằng route resume.
+    PAUSED = "paused"
 
 
 class TaskStatus(StrEnum):

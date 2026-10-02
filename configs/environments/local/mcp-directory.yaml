@@ -34,10 +34,27 @@ connectors:
     preview_tool: sheets_preview_write
     # Bảng HTML của sheets_read_rendered (tối đa 2000 ô) dài hơn trần chung 8000 ký tự.
     max_output_chars: 30000
+    # drive_search / đọc Sheet lớn đo được 9–20 giây (nhiều request Google mỗi lời gọi) → timeout chung 20 giây cắt giữa
+    # chừng; trong trần CAI_MCP_TIMEOUT_SECONDS_CEILING (mặc định 120).
+    timeout_seconds: 60
     # Spec 039: server tự giới hạn theo cây thư mục; agent khai connector_scopes.google-workspace.read|write (id thư mục
     # hoặc env:NAME), cAI gửi phạm vi hiệu lực trong header này. required: false = agent/binding không khai phạm vi thì
     # gọi không giới hạn như trước (Template đã khai phạm vi cho connector ở một agent thì agent khác không khai bị từ chối).
     resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
+
+  - connector_id: google-personal
+    name: Google Workspace cá nhân
+    description: >-
+      Cùng MCP server với google-workspace nhưng dùng tài khoản Google CÁ NHÂN của từng người dùng (Spec 032):
+      mỗi member tự Kết nối tài khoản của mình ở phần "Tài khoản Google của bạn"; agent chạy task do ai yêu cầu
+      thì dùng Google của người đó (header subject do cAI gửi, model không thấy token). Tool có prefix `personal_`
+      (personal_drive_read, personal_calendar_create_event, ...) và không bao giờ fallback sang tài khoản của org.
+      Người dùng chưa liên kết tài khoản → tool trả lỗi user_account_not_connected, run không chết.
+    url: http://127.0.0.1:8766/mcp
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    user_oauth: true
+    risk_tier: RX
+    allow_write: true
 
   - connector_id: fleet-db
     name: DB mock đội xe Green SM

@@ -28,6 +28,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -35,14 +36,14 @@ from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
 
 from harness.coordination.graphs import (
-    ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, thread_config,
+    ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PAUSED, thread_config,
 )
 from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    DEBATE_KEY_PREFIX, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo,
-    HumanTaskResult, Proposal,
+    DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest,
+    EffectPayload, FailureInfo, HumanTaskResult, Proposal,
 )
 
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
@@ -194,6 +195,13 @@ class DebateRecorder(Protocol):
     def save(self, run: "RunRecord", debate: dict[str, Any]) -> None: ...
 
 
+class PlanRecorder(Protocol):
+    """Lưu bền kế hoạch của run (Spec 042) để hiển thị tiến độ và thẻ kế hoạch; gọi sau mỗi lượt graph của run có kế
+    hoạch, ghi đè bằng bản mới nhất (nguồn sự thật là checkpoint)."""
+
+    def save(self, run: "RunRecord", plan: dict[str, Any]) -> None: ...
+
+
 class InvalidRunState(Exception):
     pass
 
@@ -256,6 +264,7 @@ class Coordinator:
         debates: DebateRecorder | None = None,
         activity: ActivityPort | None = None,
         budget: Any = None,
+        plans: PlanRecorder | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -278,6 +287,8 @@ class Coordinator:
         # Spec 036: `TreeBudgetPort` để tính thời gian chạy của cây (mỗi lượt `_advance` là một khoảng chạy; lúc chờ
         # người hay nằm trong hàng chờ không tính). None = không đo.
         self._budget = budget
+        # Spec 042: lưu kế hoạch của run sau mỗi lượt graph; None = không lưu (test không cần).
+        self._plans = plans
 
     @property
     def agent_id(self) -> str:
@@ -406,6 +417,24 @@ class Coordinator:
             resume["judgment"] = judgment
         return self._advance(run_id, Command(resume=resume), fail_on_error=True)
 
+    def resume_paused(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str,
+                      guidance: str | None = None) -> RunRecord:
+        """Tiếp tục run đã dừng ở điểm an toàn (Spec 045), cùng run_id và thread; worker gọi sau khi cờ tạm dừng của
+        request đã xóa và quyền hiện hành đã kiểm lại. `guidance`: chỉ dẫn của requester (None = chạy tiếp như cũ).
+
+        Node đã dừng chạy lại và nhận giá trị resume qua `interrupt()` (`configurable.pause_resume` = lần dừng).
+        """
+        run = self._runs.get(run_id)
+        if run.status != "waiting_human" or run.wait_reason != WAIT_PAUSED or (
+                run.wait_id, run.wait_revision) != (wait_id, wait_revision):
+            raise InvalidRunState("run không còn dừng ở lần tạm dừng này")
+        claimed = self._runs.update(run_id, expected_status={"waiting_human"}, expected_wait=(wait_id, wait_revision),
+                                    status="running", wait_reason=None, wait_id=None, wait_revision=None, output=None)
+        if claimed is None:
+            raise InvalidRunState("lần tạm dừng này đã được worker khác tiếp tục")
+        resume = {"pause_resume": wait_revision, "actor_id": actor_id, "guidance": guidance or None}
+        return self._advance(run_id, Command(resume=resume), fail_on_error=True, pause_resume=wait_revision)
+
     def retry_from_checkpoint(self, run_id: str, *,
                               history: Callable[[], list[dict[str, str]]] | None = None) -> RunRecord:
         """Chạy tiếp run `running` bị gián đoạn (worker chết hoặc lượt lỗi giữa chừng) từ checkpoint cuối, cùng run_id
@@ -423,14 +452,19 @@ class Coordinator:
         if run.status != "running":
             raise InvalidRunState(f"run {run_id} không ở running (status={run.status})")
         graph = self._graph(run.agent_id)
-        if graph.get_state(thread_config(run_id)).created_at is None:
+        snapshot = graph.get_state(thread_config(run_id))
+        if snapshot.created_at is None:
             if run.parent_run_id is None:
                 state = self._root_state(run, history=history() if history is not None else [], input_refs=[])
             else:
                 state = self._child_state(run, next(item for item in self._assignments.list_for_parent(
                     run.parent_run_id) if item.child_run_id == run.run_id))
             return self._advance(run_id, state)
-        return self._advance(run_id, None)
+        # Spec 045: lượt tiếp tục sau tạm dừng bị cắt giữa chừng → node dở chạy lại đúng nhánh interrupt (giá trị resume
+        # đã lưu thì nhận lại chỉ dẫn; chưa lưu thì run dừng lại ở đúng lần dừng đó).
+        paused = next((item.value.get("wait_revision") for item in snapshot.interrupts or ()
+                       if isinstance(item.value, dict) and item.value.get("wait_reason") == WAIT_PAUSED), None)
+        return self._advance(run_id, None, pause_resume=paused)
 
     def resume_dispatch(self, assignment_id: str) -> None:
         """Assignment agent đã `dispatched` nhưng run con chưa được tạo (lượt chết giữa hai bước của `dispatch`): tạo
@@ -465,7 +499,8 @@ class Coordinator:
             return
         with ThreadPoolExecutor(max_workers=min(len(pending), self._dispatch_concurrency),
                                 thread_name_prefix="cai-dispatch") as pool:
-            futures = [pool.submit(self.dispatch, assignment_id) for assignment_id in pending]
+            # Mỗi nhánh chạy trên bản sao contextvar của lượt (fence của worker, Spec 044).
+            futures = [pool.submit(copy_context().run, self.dispatch, assignment_id) for assignment_id in pending]
         errors = [future.exception() for future in futures if future.exception() is not None]
         if errors:
             raise errors[0]
@@ -630,8 +665,9 @@ class Coordinator:
             **fields,
         )
 
-    def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False) -> RunRecord:
-        config = thread_config(run_id, self._recursion_limit)
+    def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False,
+                 pause_resume: int | None = None) -> RunRecord:
+        config = thread_config(run_id, self._recursion_limit, pause_resume=pause_resume)
         record = self._runs.get(run_id)
         graph = self._graph(record.agent_id)
         try:
@@ -639,7 +675,11 @@ class Coordinator:
                 graph.invoke(graph_input, config, durability="sync")
                 snapshot = graph.get_state(config)
         except Exception:
-            if not fail_on_error:
+            from persistence.lease_fence import current as current_fence
+            # Spec 044 §3 mục 8: trong lượt worker (có fence) lỗi lan ra worker để resume cùng run từ checkpoint như mọi
+            # đường khác (C-1), và `LeaseLost` không bao giờ thành `execution_failed`. Ngoài lượt (in-process, run không
+            # gắn request — không có cơ chế resume) giữ `execution_failed`.
+            if not fail_on_error or current_fence() is not None:
                 raise
             run = self._runs.update(run_id, status="failed", wait_reason=None,
                 wait_id=None, wait_revision=None, output=None, failure={"code": "execution_failed",
@@ -650,6 +690,9 @@ class Coordinator:
         if self._debates is not None and snapshot.values.get("debate"):
             # Lưu vòng/đánh giá/tổng hợp/phân xử trước khi đổi trạng thái run (API đọc bản bền).
             self._debates.save(self._runs.get(run_id), snapshot.values["debate"])
+        if self._plans is not None and snapshot.values.get("plan"):
+            # Kế hoạch + lần giao việc của từng bước, trước khi đổi trạng thái run (API đọc bản bền).
+            self._plans.save(self._runs.get(run_id), snapshot.values["plan"])
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
             if wait["wait"] == WAIT_CHILDREN:
@@ -689,8 +732,8 @@ class Coordinator:
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 wait_id, wait_revision = self._wait_identity(run_id, wait)
                 output = {"question": wait["question"]} if wait.get("question") else {}
-                # Proposal duyệt một bước (Phase H) không kèm report của proposal effect.
-                is_step = (wait.get("proposal") or {}).get("action") == STEP_APPROVAL_ACTION
+                # Proposal duyệt một bước (Phase H) / duyệt kế hoạch (Spec 042) không kèm report của proposal effect.
+                is_step = (wait.get("proposal") or {}).get("action") in {STEP_APPROVAL_ACTION, PLAN_APPROVAL_ACTION}
                 if snapshot.values.get("report") and not is_step:
                     output["report"] = snapshot.values["report"]
                 if self._runs.get(run_id).parent_run_id:
