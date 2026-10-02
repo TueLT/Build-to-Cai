@@ -179,15 +179,15 @@ export function ActivityBlock({
           className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
         >
           <StatusIcon tone={headerTone} size="md" />
-          <span className={`flex-none truncate ${teamTitle || headerTone === 'waiting' ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
+          <span className={`min-w-0 truncate ${teamTitle || headerTone === 'waiting' ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
           {crew.length > 0 && (
-            <span className="flex flex-none items-end gap-px" aria-hidden="true">
+            <span className="hidden flex-none items-end gap-px sm:flex" aria-hidden="true">
               {crew.map((ref) => <AgentRefAvatar key={ref} agentRef={ref} size={14} />)}
             </span>
           )}
           {teamLatest && (
             <span data-testid="activity-latest"
-              className={`min-w-0 truncate text-xs ${waitingThread?.with_ref === viewer ? 'font-medium text-[var(--amber)]' : ''}`}>
+              className={`hidden min-w-0 truncate text-xs sm:inline ${waitingThread?.with_ref === viewer ? 'font-medium text-[var(--amber)]' : ''}`}>
               {teamLatest}
             </span>
           )}

@@ -17,7 +17,9 @@ import { MessageSources } from './MessageSources';
 import { RunTimeline } from './RunTimeline';
 import { SandboxPanel } from './SandboxPanel';
 import { markThreadSeen, ThreadHolder, ThreadStatusBadge } from './AgentThreads';
-import { useRefDisplay } from './identityDisplay';
+import { RefAvatar, useRefDisplay } from './identityDisplay';
+import { AgentRefAvatar } from './AgentAvatar';
+import { Markdown } from '../common/Markdown';
 
 const BUBBLE = 'whitespace-pre-wrap break-words rounded-[18px] px-4 py-2.5 text-sm leading-6';
 
@@ -120,17 +122,44 @@ export function AgentThreadView({ conversationId, threadId, devUser, onOpenThrea
   );
 }
 
-/** Một mục của trao đổi. `onOpenMain` bỏ trống khi đang hiện ngay trong hội thoại chính (không cần link về đó). */
-export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOpenMain }: {
+/** Một mục của trao đổi. `onOpenMain` bỏ trống khi đang hiện ngay trong hội thoại chính (không cần link về đó).
+ *  `compact`: dạng gọn trong khối hoạt động của hội thoại chính — avatar + tên + động từ, nội dung markdown, không bong bóng. */
+export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOpenMain, compact = false }: {
   item: AgentThreadItem;
   fromRef: string;
   devUser: string;
   name: (ref: string) => string;
   onOpenSubThread: (threadId: string) => void;
   onOpenMain?: () => void;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
   const author = name(item.author_ref);
+  if (compact && item.kind !== 'delegation' && item.kind !== 'human_task') {
+    const verb = item.kind === 'handoff'
+      ? t('threads.verb.handoff', { to: name(item.to_agent_ref ?? '') })
+      : t(`threads.verb.${item.kind}`);
+    const isPerson = refDisplay(item.author_ref).kind === 'user';
+    return (
+      <article data-testid="thread-item" data-kind={item.kind} aria-label={`${author} ${verb}`} className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          {isPerson ? <RefAvatar refId={item.author_ref} size="tiny" /> : <AgentRefAvatar agentRef={item.author_ref} size={16} />}
+          <span className="flex-none font-medium text-[var(--foreground)]">{author}</span>
+          <span className={`min-w-0 truncate ${item.kind === 'failure' ? 'text-[var(--red)]' : ''}`}>{verb}</span>
+        </div>
+        {item.text && (
+          <Markdown className={`pl-6 text-[13px] leading-relaxed ${item.kind === 'failure' ? 'text-[var(--red)]' : 'text-[var(--foreground)]'}`}>
+            {item.text}
+          </Markdown>
+        )}
+        <div className="pl-6">
+          <MessageAttachments attachments={item.attachments} devUser={devUser} />
+          <MessageSources sources={item.source_refs ?? []} devUser={devUser} />
+        </div>
+      </article>
+    );
+  }
   if (item.kind === 'delegation' || item.kind === 'human_task') {
     return (
       <div data-testid="thread-item" data-kind={item.kind} className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[var(--border)] px-3 py-2 text-xs">

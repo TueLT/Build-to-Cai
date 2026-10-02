@@ -630,6 +630,11 @@ function WorkspaceApp({
                     uploading={chat.uploading}
                     threads={chat.threads}
                     onOpenThread={openThread}
+                    onDecisionAccepted={chat.followDecision}
+                    onApprovalClosed={() => {
+                      tasksResource.reload();
+                      notificationsResource.reload();
+                    }}
                   />
                 }
               />

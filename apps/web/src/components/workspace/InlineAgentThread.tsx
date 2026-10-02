@@ -45,7 +45,7 @@ function ThreadState({ thread, viewer }: { thread: AgentThreadSummary; viewer: s
     : thread.status === 'waiting_human' ? 'text-[var(--foreground)]'
     : 'text-[var(--muted-foreground)]';
   return (
-    <span data-testid="thread-holder" className={`flex min-w-0 flex-none items-center gap-1.5 text-xs ${tone}`}>
+    <span data-testid="thread-holder" className={`flex min-w-0 max-w-[45%] flex-none items-center gap-1.5 pr-1 text-xs ${tone}`}>
       {icon}<span className="truncate">{label}</span>
     </span>
   );
@@ -85,8 +85,8 @@ export function InlineAgentThread({ thread, threadsById, firstJoins, viewer, exp
           <MorphIcon icon={ChevronDown} size={13}
             className={`flex-none text-[var(--muted-foreground)] transition-transform ${expanded ? '' : '-rotate-90'}`} />
           <AgentRefAvatar agentRef={thread.to_agent_ref} size={18} />
-          <span className="flex-none font-medium text-[var(--foreground)]">{names.to}</span>
-          <span className="min-w-0 truncate text-[var(--muted-foreground)]">{thread.objective_preview}</span>
+          <span className="min-w-0 truncate font-medium text-[var(--foreground)]">{names.to}</span>
+          <span className="hidden min-w-0 flex-1 truncate text-[var(--muted-foreground)] sm:inline">{thread.objective_preview}</span>
         </button>
         <ThreadState thread={thread} viewer={viewer} />
       </div>
@@ -130,7 +130,7 @@ function InlineThreadBody({ thread, threadsById, firstJoins, viewer, onOpenThrea
           );
         }
         return (
-          <ThreadItem key={item.item_id} item={item} fromRef={detail.from_agent_ref} devUser={viewer} name={name}
+          <ThreadItem key={item.item_id} item={item} fromRef={detail.from_agent_ref} devUser={viewer} name={name} compact
             onOpenSubThread={(threadId) => openFull?.(threadId)} />
         );
       })}
