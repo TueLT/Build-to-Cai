@@ -358,7 +358,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     const asked = screen.getByRole('article', { name: 'Tin nhắn từ sample-analyst' });
     expect(within(asked).getByTestId('message-author')).toHaveTextContent('sample-analyst');
     expect(screen.getByTestId('asked-by')).toHaveTextContent('hỏi bạn');
-    // Đang chờ chính viewer: thẻ vàng "Cần bạn trả lời", nút Trả lời đưa con trỏ vào khung soạn.
+    // Đang chờ chính viewer: thẻ "Cần bạn trả lời", nút Trả lời đưa con trỏ vào khung soạn.
     const card = screen.getByTestId('ask-card');
     expect(card).toHaveAttribute('data-active', 'true');
     expect(card).toHaveTextContent('Cần bạn trả lời');

@@ -669,15 +669,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       <div className="flex w-full min-w-0 flex-col items-start gap-1 pl-7">
                       {askKind ? (
                         <div data-testid="ask-card" data-active={askActive}
-                          className={`w-full rounded-xl px-4 py-3 ${askMine ? 'bg-[var(--amber-soft)]' : 'bg-[var(--secondary)]'}`}>
+                          className="w-full">
                           {askActive && (
-                            <p className={`mb-1 text-xs font-semibold ${askMine ? 'text-[var(--amber)]' : 'text-[var(--foreground)]'}`}>
+                            <p className="mb-1 text-xs font-semibold text-[var(--foreground)]">
                               {askMine
                                 ? t(askKind === 'question' ? 'conversation.ask.needAnswer' : 'conversation.ask.needApproval')
                                 : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
                             </p>
                           )}
-                          <Markdown className="text-sm leading-relaxed text-[var(--foreground)]">{messageText}</Markdown>
+                          <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
                           {askMine && (
                             <div className="mt-3 flex gap-2">
                               {askKind === 'approval' ? (
