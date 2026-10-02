@@ -133,6 +133,8 @@ Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.googl
 | --- | --- |
 | Trang Kết nối báo "Không truy cập được" | Server có chạy ở cổng 8766 không; URL trong danh mục đúng không (kết quả kiểm tra cache 30 giây) |
 | "Cấu hình thiếu" | `.env` của cAI thiếu `CAI_GOOGLE_MCP_SHARED_TOKEN`, hoặc khác giá trị của server (server trả 401) |
+| Đã so token khớp (hash hai file giống nhau) mà vẫn 401 | Env chỉ đọc lúc khởi động: restart cả API (`npm run dev:api`) lẫn server (`npm run mcp:google`) sau khi đổi `.env` hoặc `.local/mcp_google/server.env` |
+| 401 lặp lại, audit không có dòng `authorization:connector.manage` mới khi bấm Kết nối | Request không chạm tới backend này: trình duyệt đang gọi một stack khác (thường do stack dev cục bộ chiếm cổng forwarded 5173/8000/8766 khi dùng port forwarding). Kiểm process đang nghe cổng trên máy mở trình duyệt (`ss -ltnp`, `lsof -iTCP -sTCP:LISTEN`, `netstat -ano`) |
 | "Bị chặn" | Origin không nằm trong danh mục, hoặc `http://` ngoài `CAI_ENV=local|test` |
 | Google báo `redirect_uri_mismatch` | Redirect URI ở A3 khác `CAI_GOOGLE_MCP_REDIRECT_URI` (kể cả `localhost` so với `127.0.0.1`, cổng, dấu `/` cuối) |
 | Google báo `access_denied` / "app is being tested" | Tài khoản đăng nhập chưa có trong Test users (A2 bước 3) |
