@@ -1381,6 +1381,61 @@
         "title": "AdminToolCallView",
         "type": "object"
       },
+      "AgentActivityItem": {
+        "additionalProperties": false,
+        "description": "Một agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con).\n\n`working`: có run đang chạy, đang xếp hàng hoặc đang chờ việc đã giao; `waiting`: chỉ còn run chờ người.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "waiting"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "waiting_runs": {
+            "minimum": 0.0,
+            "title": "Waiting Runs",
+            "type": "integer"
+          },
+          "working_runs": {
+            "minimum": 0.0,
+            "title": "Working Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "state",
+          "working_runs",
+          "waiting_runs"
+        ],
+        "title": "AgentActivityItem",
+        "type": "object"
+      },
+      "AgentActivityView": {
+        "additionalProperties": false,
+        "description": "Trạng thái làm việc của agent theo run của chính viewer; agent không có trong danh sách là không có việc.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AgentActivityView",
+        "type": "object"
+      },
       "AgentConfigurationRevisionView": {
         "additionalProperties": false,
         "properties": {
@@ -11244,6 +11299,96 @@
         "summary": "Get Admin Template Diff",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/agent-activity": {
+      "get": {
+        "description": "Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con), qua owner rule S2 `request.read`;\nkhông lộ việc của người khác. `working` = đang chạy/xếp hàng/chờ việc đã giao, `waiting` = chỉ còn chờ người.",
+        "operationId": "get_agent_activity",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentActivityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Agent Activity",
+        "tags": [
+          "agents"
         ]
       }
     },

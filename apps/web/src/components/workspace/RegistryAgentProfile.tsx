@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, getAgentConfiguration, type TaskView } from '../../api/client';
+import { ApiError, getAgentConfiguration, type AgentActivityItem, type TaskView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
+import { useAgentActivity } from '../../api/useAgentActivity';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
 import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
@@ -20,6 +21,19 @@ export function agentStatusFromTasks(agentId: string, tasks: TaskView[]): Diagra
   if (mine.some((task) => task.status === 'in_progress')) return 'working';
   if (mine.some((task) => task.status === 'waiting' || task.status === 'open')) return 'waiting';
   return 'idle';
+}
+
+/**
+ * Trạng thái agent trên sơ đồ/hồ sơ (AGENT.md §9.12): ưu tiên run đang hoạt động do viewer khởi tạo (`GET
+ * /agent-activity`, gồm cả agent con — task chỉ sinh cho run gốc); agent không có run hoạt động thì theo task như cũ
+ * (ví dụ task do effect tạo, đang chờ người nhận).
+ */
+export function agentStatus(
+  agentId: string, activity: ReadonlyMap<string, AgentActivityItem>, tasks: TaskView[],
+): DiagramAgentStatus {
+  const active = activity.get(agentId);
+  if (active) return active.state;
+  return agentStatusFromTasks(agentId, tasks);
 }
 
 /**
@@ -59,7 +73,8 @@ export function RegistryAgentProfile({
   const parentId = hierarchy.parentOf[agentId];
   const delegates = config.data?.delegate_agent_ids ?? details?.delegate_ids ?? hierarchy.delegatesOf[agentId] ?? [];
   const agentTasks = tasks.filter((task) => task.assignee_ref === agentId);
-  const status = AGENT_STATUS_VIEW[agentStatusFromTasks(agentId, tasks)];
+  const activity = useAgentActivity(devUser);
+  const status = AGENT_STATUS_VIEW[agentStatus(agentId, activity, tasks)];
   const mascotColor = agentMascotColor(Math.max(0, hierarchy.agents.findIndex((agent) => agent.agent_id === agentId)));
   const model = config.data
     ? (config.data.model_labels?.[config.data.model_ref] ?? config.data.model_ref)

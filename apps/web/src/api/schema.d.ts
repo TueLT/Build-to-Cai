@@ -70,6 +70,14 @@ export interface paths {
      */
     get: operations["get_admin_template_diff"];
   };
+  "/api/v1/agent-activity": {
+    /**
+     * Get Agent Activity
+     * @description Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con), qua owner rule S2 `request.read`;
+     * không lộ việc của người khác. `working` = đang chạy/xếp hàng/chờ việc đã giao, `waiting` = chỉ còn chờ người.
+     */
+    get: operations["get_agent_activity"];
+  };
   "/api/v1/agent-pins": {
     /**
      * Get Agent Pins
@@ -1025,6 +1033,33 @@ export interface components {
       target_origin?: string | null;
       /** Tool Id */
       tool_id: string;
+    };
+    /**
+     * AgentActivityItem
+     * @description Một agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con).
+     *
+     * `working`: có run đang chạy, đang xếp hàng hoặc đang chờ việc đã giao; `waiting`: chỉ còn run chờ người.
+     */
+    AgentActivityItem: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "working" | "waiting";
+      /** Waiting Runs */
+      waiting_runs: number;
+      /** Working Runs */
+      working_runs: number;
+    };
+    /**
+     * AgentActivityView
+     * @description Trạng thái làm việc của agent theo run của chính viewer; agent không có trong danh sách là không có việc.
+     */
+    AgentActivityView: {
+      /** Items */
+      items: components["schemas"]["AgentActivityItem"][];
     };
     /** AgentConfigurationRevisionView */
     AgentConfigurationRevisionView: {
@@ -4614,6 +4649,56 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Activity
+   * @description Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con), qua owner rule S2 `request.read`;
+   * không lộ việc của người khác. `working` = đang chạy/xếp hàng/chờ việc đã giao, `waiting` = chỉ còn chờ người.
+   */
+  get_agent_activity: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AgentActivityView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

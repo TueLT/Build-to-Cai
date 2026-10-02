@@ -55,6 +55,7 @@ READ_ROUTES = [
     # Thiết lập model của org (Spec 033).
     ("get", "/api/v1/agent-pins"),
     ("put", "/api/v1/agent-pins"),
+    ("get", "/api/v1/agent-activity"),
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),
