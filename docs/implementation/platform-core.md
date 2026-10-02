@@ -145,6 +145,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` |
 | `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (duyệt 25/09/2026) | Trần token (ước lượng) của một skill |
 | `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 6000 (duyệt 25/09/2026) | Trần tổng skill của một agent; runtime áp lại khi dựng prompt |
+| `CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS` | 2000 (đề xuất, Spec 048) | Trần token (ước lượng) của quy ước chung `AGENTS.md`; kiểm lúc load/seed/sửa Template |
 | `CAI_CONFIG_DIR` | `configs/` của repo | Chỉ để tìm `models.json` |
 | `CAI_DISPATCH_MAX_CONCURRENCY` | 4 (duyệt 25/09/2026; trần 16) | Dispatch song song mỗi run cha |
 | `CAI_RUN_MAX_MODEL_STEPS` | 16 (duyệt 25/09/2026) | Loop budget mỗi run |
@@ -1899,3 +1900,50 @@ integration `test_green_sm_flow.py`, `test_native_protocol_flow.py`.
   lược). Instructions đổi khi file đính kèm xuất hiện giữa run.
 - Transcript nằm trong checkpoint: dung lượng tăng theo tổng input của run.
 - Org zero data retention: tham chiếu bị từ chối → reasoning không được trả lại (Q46.3).
+
+## 42. Quy ước chung của team trong Template — `AGENTS.md` (Spec 048)
+
+[Spec 048](../specs/048-template-shared-conventions.md). Quy tắc mọi agent của Template phải theo viết một lần ở
+`templates/<name>/AGENTS.md`, platform đặt đầu system instructions của mọi agent. Chỉ dẫn, không cấp quyền.
+
+### Luồng
+
+- **Loader** (`template/loader.py`): `AGENTS.md` (tùy chọn, Markdown, UTF-8, bỏ khoảng trắng đầu/cuối) →
+  `Template.shared_instructions`; file rỗng/không UTF-8/là thư mục → lỗi. Export ghi lại `AGENTS.md`.
+- **Model** (`template/model.py`): field `shared_instructions` của `Template`; rỗng thì serializer bỏ khỏi nội dung, nên
+  Template không có file giữ nguyên `template_versions.content`/digest. Config editor và tạo agent dựng Template mới từ
+  `model_dump()` nên giữ field. Không migration.
+- **Validate** (`template/validate.py` `_shared_instruction_issues`, áp cả Template từ DB): cap
+  `CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS` (mặc định 2000, ước lượng `estimate_tokens`), secret theo `scan_text` như thân
+  skill. Runtime không áp lại cap.
+- **Pin** (`agents/snapshot.py`): `RuntimeSnapshot.shared_instructions` lấy từ `TemplateAgentRegistry.shared_instructions`
+  lúc tạo request, chỉ ghi khi khác rỗng (snapshot cũ giữ digest); `SnapshotAgentRegistry.shared_instructions` cho port. Run
+  con thừa kế snapshot của cha.
+- **Prompt** (`harness/runtime/skills.py` `shared_block`, gọi đầu `_instructions` của `openai_model.py`): khối
+  `<<<quy ước chung>>> … <<<hết quy ước chung>>>` có nhãn "không cấp quyền, không thêm tool hay nguồn; chỉ dẫn riêng cụ thể
+  hơn thì theo chỉ dẫn riêng", đứng trước `instructions` của agent. Hai protocol dùng chung phần đầu này (native nối
+  `native_rules`, decision nối luật envelope). Văn bản từ snapshot nên y hệt mọi lượt (prefix ổn định, Spec 046).
+- **API** (chỉ đọc): `shared_instructions` trong `AgentConfigurationView` (`task_services/agent_configuration.py`) và
+  `AgentCreationOptions` (`task_services/agent_lifecycle.py`). Không route mới.
+- **FE**: `SharedInstructions` (`components/workspace/AgentFormParts.tsx`) — "Quy ước chung của team" chỉ đọc trên ô
+  Instructions của form tạo (`AgentCreateForm`) và form sửa (`AgentsView`); không gửi khi lưu.
+
+### Template
+
+- `templates/green_sm_fleet/AGENTS.md`: giờ VN, ngày theo sim_now, số liệu (tử số/mẫu số/công thức/sim_now/data_as_of, chỉ
+  từ tool/sandbox, `truncated`, thăm dò), describe/export/sandbox, ranh giới miền + câu từ chối, danh mục và phạm vi, tra
+  quy định và Drive, sửa Sheet qua effect, ranh giới hành động. Instructions của 5 agent giảm từ 25 817 xuống 13 721 ký tự
+  (`AGENTS.md` ≈ 4 100 ký tự); prompt mỗi agent dài hơn trước (xem Spec 048 §Thay đổi GSM).
+- `templates/_sample/AGENTS.md`: ví dụ ngắn; `_sample_b` không có file.
+
+### Test
+
+`test_template_shared_instructions.py` (load/export/digest, file rỗng/secret/UTF-8/thư mục, cap env, prompt hai protocol,
+pin), `test_context_window.py` (append-only có quy ước chung), `test_green_sm_template.py` (wording chuyển sang
+`AGENTS.md`, không lặp ở agent), integration `test_agent_lifecycle.py` (API), `AgentsView.test.tsx` (UI chỉ đọc).
+
+### Giới hạn
+
+- Sửa quy ước chung chỉ qua Template (seed version mới); chưa có UI sửa.
+- Một file cho cả Template; chưa có quy ước theo nhóm agent.
+- Chưa đo hành vi GSM với model thật sau khi rút gọn instructions.

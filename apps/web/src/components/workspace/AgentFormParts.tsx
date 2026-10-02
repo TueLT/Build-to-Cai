@@ -78,3 +78,17 @@ export function StickyActionBar({ highlight = false, children }: { highlight?: b
     {children}
   </div>;
 }
+
+/**
+ * Quy ước chung của team (Spec 048): `AGENTS.md` của Template, đứng trước instructions riêng của mọi agent. Chỉ đọc —
+ * sửa trong Template (seed version mới); không cấp quyền. Template không có quy ước chung thì không hiện gì.
+ */
+export function SharedInstructions({ text }: { text?: string | null }) {
+  const { t } = useTranslation();
+  if (!text) return null;
+  return <section className="space-y-1 text-xs" aria-label={t('agents.sharedInstructions')}>
+    <div className="font-medium">{t('agents.sharedInstructions')}</div>
+    <p className="text-[var(--muted-foreground)]">{t('agents.sharedInstructionsHint')}</p>
+    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-2 text-xs font-normal">{text}</pre>
+  </section>;
+}

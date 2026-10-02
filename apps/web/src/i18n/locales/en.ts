@@ -738,6 +738,8 @@ export const en: Translations = {
     positionPlaceholder: 'Internal policy specialist',
     descriptionPlaceholder: 'What this agent does and when to hand work to it',
     responsibilitiesPlaceholder: 'What this agent is responsible for',
+    sharedInstructions: 'Team shared conventions',
+    sharedInstructionsHint: 'Applies to every agent in the Template, placed before the instructions below. Read-only: edit it in the Template (AGENTS.md). Grants no permissions.',
     instructionsPlaceholder: 'Instructions for the model: role, how to answer, allowed sources and limits',
     displayName: 'Agent name',
     position: 'Expertise',

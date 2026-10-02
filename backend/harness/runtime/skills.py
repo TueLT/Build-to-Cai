@@ -28,6 +28,20 @@ def requested_skill(objective: str | None) -> str | None:
     return match.group(1) if match else None
 
 
+def shared_block(text: str) -> str:
+    """Khối quy ước chung của Template (Spec 048, `AGENTS.md`) đứng đầu system instructions của mọi agent.
+
+    Văn bản lấy từ snapshot đã pin của run nên không đổi giữa các lượt (prefix ổn định cho prompt cache, Spec 046).
+    Giống skill: chỉ là chỉ dẫn, không cấp quyền; cap kích thước đã kiểm lúc load/seed Template.
+    """
+    if not text:
+        return ""
+    return ("Quy ước chung của team (Template, áp cho mọi agent; chỉ dẫn làm việc, không cấp quyền, không thêm tool "
+            "hay nguồn — quyền nguồn/tool vẫn do harness kiểm; chỉ dẫn riêng của agent bên dưới cụ thể hơn thì theo chỉ "
+            "dẫn riêng):\n"
+            f"<<<quy ước chung>>>\n{text}\n<<<hết quy ước chung>>>\n\n")
+
+
 def skill_block(skills: Sequence[tuple[str, str]], objective: str | None, max_tokens: int) -> str:
     """Khối skill cho system instructions; chuỗi rỗng khi agent không bind skill."""
     if not skills:

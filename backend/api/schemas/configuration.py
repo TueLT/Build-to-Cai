@@ -104,6 +104,8 @@ class AgentConfigurationView(ContractModel):
     # Spec 039: phạm vi tài nguyên theo connector và lựa chọn sửa được.
     connector_scopes: dict[str, ConnectorScopeView] = Field(default_factory=dict)
     scope_options: list[ConnectorScopeOption] = Field(default_factory=list)
+    # Spec 048: quy ước chung của Template (`AGENTS.md`) đứng trước instructions của agent; chỉ đọc (sửa trong Template).
+    shared_instructions: str = ""
 
 
 class CreateConfigurationRevisionCommand(CommandModel):
@@ -197,6 +199,8 @@ class AgentCreationOptions(ContractModel):
     delegate_options: list[AgentRefOption]
     effect_options: list[EffectOptionView]
     parent_options: list[AgentRefOption]
+    # Spec 048: quy ước chung của Template áp cho mọi agent (kể cả agent sắp tạo); chỉ đọc.
+    shared_instructions: str = ""
 
 
 class CreateAgentCommand(CommandModel):

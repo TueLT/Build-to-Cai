@@ -153,6 +153,8 @@ class AgentLifecycleServices:
                                 "recipient_role": e.recipient_role}
                                for e in template.effects if e.effect_type in grant["effects"] and e.kind == "task"],
             "parent_options": ref(grant["parents"]),
+            # Spec 048: quy ước chung của Template, agent mới cũng nhận (chỉ đọc).
+            "shared_instructions": template.shared_instructions,
         }
 
     # --- Tạo ---

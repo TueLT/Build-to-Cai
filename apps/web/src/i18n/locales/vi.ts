@@ -739,6 +739,8 @@ export const vi = {
     positionPlaceholder: 'Chuyên môn',
     descriptionPlaceholder: 'Agent này làm gì và khi nào nên giao việc cho nó',
     responsibilitiesPlaceholder: 'Những việc agent này chịu trách nhiệm',
+    sharedInstructions: 'Quy ước chung của team',
+    sharedInstructionsHint: 'Áp cho mọi agent của Template, đứng trước instructions bên dưới. Chỉ đọc: sửa trong Template (AGENTS.md). Không cấp quyền.',
     instructionsPlaceholder: 'Chỉ dẫn cho model: vai trò, cách trả lời, nguồn được dùng và giới hạn',
     displayName: 'Tên agent',
     position: 'Chuyên môn',

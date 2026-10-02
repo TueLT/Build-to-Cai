@@ -4,7 +4,7 @@ import { ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleRe
   type CreateAgentCommand } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
-import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 
@@ -90,6 +90,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
                 ...options.parent_options.map(agent => ({ value: agent.agent_id, label: agent.name }))]} />
           </div>
         </div>
+        <SharedInstructions text={options.shared_instructions} />
         <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={8} required
           maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
       </section>

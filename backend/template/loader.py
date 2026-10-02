@@ -5,6 +5,7 @@ templates/<template_id>/
   template.yaml  roles.yaml  agents/<member_id>.yaml
   corpora.yaml  tools.yaml  rules.yaml  triggers.yaml  effects.yaml   # tuỳ chọn
   skills/<skill_id>.md                                                # tuỳ chọn: front matter YAML + thân
+  AGENTS.md                                                           # tuỳ chọn: quy ước chung (Spec 048)
   fixtures/  eval/                                                    # tuỳ chọn, file text UTF-8
 ```
 
@@ -37,6 +38,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_FILE = "template.yaml"
 AGENTS_DIR = "agents"
 SKILLS_DIR = "skills"
+# Spec 048: quy ước chung của team (Markdown thường, không front matter) → `Template.shared_instructions`.
+SHARED_INSTRUCTIONS_FILE = "AGENTS.md"
 FRONT_MATTER = "---"
 DATA_DIRS = ("fixtures", "eval")
 # Đề xuất: file fixture/eval lưu kèm version trong DB nên giới hạn kích thước từng file.
@@ -201,8 +204,25 @@ def _read_skill(path: Path, label: str) -> tuple[Skill | None, list[Issue]]:
         return None, pydantic_issues(label, exc)
 
 
+def _read_shared_instructions(directory: Path) -> tuple[str, list[Issue]]:
+    """`AGENTS.md` (Spec 048): Markdown thường, bỏ khoảng trắng đầu/cuối. Không có file → chuỗi rỗng.
+
+    Cap kích thước và secret do `validate_template` kiểm (áp cả cho Template đọc từ DB).
+    """
+    path = directory / SHARED_INSTRUCTIONS_FILE
+    if not path.is_file():
+        return "", []
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        return "", [Issue(SHARED_INSTRUCTIONS_FILE, "", "chỉ nhận file text UTF-8")]
+    if not text:
+        return "", [Issue(SHARED_INSTRUCTIONS_FILE, "", "AGENTS.md rỗng; bỏ file nếu Template không có quy ước chung")]
+    return text, []
+
+
 def _check_layout(directory: Path) -> list[Issue]:
-    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, *SECTION_FILES, *DATA_DIRS}
+    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, SHARED_INSTRUCTIONS_FILE, *SECTION_FILES, *DATA_DIRS}
     issues = [
         Issue(entry.name, "", "không thuộc layout Template")
         for entry in sorted(directory.iterdir())
@@ -218,6 +238,9 @@ def _check_layout(directory: Path) -> list[Issue]:
             for entry in sorted(agents_dir.iterdir())
             if not entry.name.startswith(".") and not (entry.is_file() and entry.suffix == ".yaml")
         ]
+    shared = directory / SHARED_INSTRUCTIONS_FILE
+    if shared.exists() and not shared.is_file():
+        issues.append(Issue(SHARED_INSTRUCTIONS_FILE, "", "AGENTS.md phải là file"))
     skills_dir = directory / SKILLS_DIR
     if skills_dir.exists():
         if not skills_dir.is_dir():
@@ -294,12 +317,15 @@ def load_template_dir(
                 issues.append(Issue(label, "skill_id", f"skill_id '{skill.skill_id}' phải trùng tên file '{path.stem}'"))
             skills.append(skill)
 
+    shared_instructions, shared_issues = _read_shared_instructions(directory)
+    issues += shared_issues
     files, file_issues = _read_data_files(directory)
     issues += file_issues
     if issues or meta is None:
         raise TemplateError(issues)
 
-    template = Template(**meta.model_dump(), **sections, agents=tuple(agents), skills=tuple(skills), files=files)
+    template = Template(**meta.model_dump(), **sections, agents=tuple(agents), skills=tuple(skills), files=files,
+                        shared_instructions=shared_instructions)
     if discover and any(tool.connector == "mcp" for tool in template.tools):
         from template.discovery import discover_tool_manifests
 
@@ -391,6 +417,8 @@ def export_template_dir(template: Template, directory: Path) -> list[Path]:
     for skill in template.skills:
         header = skill.model_dump(mode="json", exclude={"instructions"})
         emit(f"{SKILLS_DIR}/{skill.skill_id}.md", f"{FRONT_MATTER}\n{_dump(header)}{FRONT_MATTER}\n\n{skill.instructions}\n")
+    if template.shared_instructions:
+        emit(SHARED_INSTRUCTIONS_FILE, f"{template.shared_instructions}\n")
     for relative, text in sorted(template.files.items()):
         emit(relative, text)
     return written

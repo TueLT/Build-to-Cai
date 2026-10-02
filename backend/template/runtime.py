@@ -18,7 +18,8 @@ Mọi agent chạy cùng một graph (Spec 015), không còn vai coordinator/spe
 (con người) nằm ở `member_profiles`, không nằm trong AgentConfig.
 
 Skill bind cho agent vào `RuntimeSnapshot.skills` (skill_id → văn bản skill đã dựng) lúc tạo
-request, nên run giữ đúng nội dung skill của Template version đã pin.
+request, nên run giữ đúng nội dung skill của Template version đã pin. Quy ước chung `AGENTS.md` (Spec 048) pin cùng cách
+vào `RuntimeSnapshot.shared_instructions`.
 """
 
 from pathlib import Path
@@ -110,6 +111,11 @@ class TemplateAgentRegistry(AgentRegistry):
         self.template_pin = pin
         # Spec 032 §1: snapshot hiện hành của corpus Drive; RuntimeSnapshot.capture ghim vào run.
         self.corpus_pins: dict[str, str] = dict(corpus_pins or {})
+
+    @property
+    def shared_instructions(self) -> str:
+        """Quy ước chung của Template (`AGENTS.md`, Spec 048); RuntimeSnapshot.capture pin vào run."""
+        return self.template.shared_instructions
 
     def skill_instructions(self) -> dict[str, str]:
         """Skill mà agent trong registry đang bind; snapshot chỉ giữ phần cần cho run."""

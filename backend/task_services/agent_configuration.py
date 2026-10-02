@@ -151,7 +151,7 @@ class AgentConfigurationServices:
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
-            template_version=registry.template_pin.version)
+            template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions)
 
     def save(self, caller, agent_id, body, idempotency_key):
         context = self._context(caller)

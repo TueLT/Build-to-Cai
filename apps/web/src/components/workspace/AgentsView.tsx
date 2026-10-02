@@ -6,7 +6,7 @@ import { ApiError, getAgentConfiguration, getAgentCreationOptions, listAgents, s
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { AgentCreateForm } from './AgentCreateForm';
-import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
@@ -255,6 +255,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
                 options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
             </div>
           </div>
+          <SharedInstructions text={view.shared_instructions} />
           <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
         </section>
         <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>

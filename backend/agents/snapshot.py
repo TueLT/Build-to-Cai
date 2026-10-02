@@ -53,13 +53,16 @@ class RuntimeSnapshot(BaseModel):
     # Spec 043: giao thức quyết định của model, pin lúc tạo run (run không đổi protocol giữa chừng; run con thừa kế).
     # Chỉ ghi khi `native`; thiếu = `decision` (run tạo trước spec giữ nguyên digest và hành vi).
     model_protocol: Literal["decision", "native"] | None = None
+    # Spec 048: quy ước chung của Template (`AGENTS.md`) run pin cùng Template version; đứng trước instructions của mọi
+    # agent. Chỉ ghi khi Template có quy ước chung (run/Template cũ giữ nguyên digest).
+    shared_instructions: str | None = Field(default=None, min_length=1)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
                       "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds",
-                      "model_protocol"):
+                      "model_protocol", "shared_instructions"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -114,6 +117,9 @@ class RuntimeSnapshot(BaseModel):
         corpus_pins = getattr(registry, "corpus_pins", None)
         if corpus_pins:
             extra["corpus_snapshots"] = dict(corpus_pins)
+        shared = getattr(registry, "shared_instructions", None)
+        if shared:
+            extra["shared_instructions"] = shared
         return cls(**extra, graph_version=GRAPH_VERSION, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
@@ -149,6 +155,11 @@ class SnapshotAgentRegistry:
     def corpus_pins(self) -> dict[str, str]:
         """Snapshot corpus Drive run đã ghim (Spec 032 §1)."""
         return dict(self._snapshot.corpus_snapshots)
+
+    @property
+    def shared_instructions(self) -> str:
+        """Quy ước chung của Template run đã pin (Spec 048); rỗng khi Template không có `AGENTS.md`."""
+        return self._snapshot.shared_instructions or ""
 
     def skills_for_agent(self, agent_id) -> list[tuple[str, str]]:
         """(skill_id, văn bản) theo thứ tự bind của agent, lấy từ snapshot đã pin của run."""

@@ -1636,6 +1636,11 @@
             "title": "Scope Options",
             "type": "array"
           },
+          "shared_instructions": {
+            "default": "",
+            "title": "Shared Instructions",
+            "type": "string"
+          },
           "skill_catalog": {
             "items": {
               "minLength": 1,
@@ -1769,6 +1774,11 @@
             },
             "title": "Parent Options",
             "type": "array"
+          },
+          "shared_instructions": {
+            "default": "",
+            "title": "Shared Instructions",
+            "type": "string"
           },
           "skill_options": {
             "items": {

@@ -16,7 +16,7 @@ from runtime_config import ConfigurationError, positive_number, run_budgets_from
 from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS
 from template.errors import Issue, field_path, pydantic_issues
 from template.model import BUILTIN_TOOLS, Template
-from template.secret_scan import scan_data, scan_file_text
+from template.secret_scan import scan_data, scan_file_text, scan_text
 
 FULL_CONTEXT_MAX_ENV = "CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS"
 # Đề xuất, chưa chốt: mức tối đa cứng của platform cho một corpus full_context (ADR 010 §8).
@@ -30,6 +30,11 @@ SKILL_MAX_ENV = "CAI_TEMPLATE_SKILL_MAX_TOKENS"
 DEFAULT_SKILL_MAX_TOKENS = 2_000
 AGENT_SKILLS_MAX_ENV = "CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS"
 DEFAULT_AGENT_SKILLS_MAX_TOKENS = 6_000
+# Spec 048 (đề xuất, chưa chốt): trần token (ước lượng như trên) của quy ước chung `AGENTS.md`. Văn bản này đứng trước
+# instructions của **mọi** agent ở mọi lượt model nên giữ nhỏ như một skill.
+SHARED_INSTRUCTIONS_MAX_ENV = "CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS"
+DEFAULT_SHARED_INSTRUCTIONS_MAX_TOKENS = 2_000
+SHARED_INSTRUCTIONS_FILE = "AGENTS.md"
 # Spec 015 (Q15.4): độ sâu tối đa của chuỗi delegate (số cạnh agent → agent), validate từ env.
 DELEGATION_MAX_DEPTH_ENV = "CAI_DELEGATION_MAX_DEPTH"
 DEFAULT_DELEGATION_MAX_DEPTH = 3
@@ -79,6 +84,10 @@ def skill_max_tokens() -> int:
 
 def agent_skills_max_tokens() -> int:
     return positive_number(AGENT_SKILLS_MAX_ENV, integer=True, default=str(DEFAULT_AGENT_SKILLS_MAX_TOKENS))
+
+
+def shared_instructions_max_tokens() -> int:
+    return positive_number(SHARED_INSTRUCTIONS_MAX_ENV, integer=True, default=str(DEFAULT_SHARED_INSTRUCTIONS_MAX_TOKENS))
 
 
 def delegation_max_depth() -> int:
@@ -199,6 +208,7 @@ def validate_template(
     skill_max: int | None = None, agent_skills_max: int | None = None, max_delegation_depth: int | None = None,
     max_debate_rounds: int | None = None, model_providers: dict[str, str] | None = None,
     sandbox_on: bool | None = None, run_budget_ceilings: tuple[int, int] | None = None,
+    shared_max: int | None = None,
 ) -> list[Issue]:
     """`model_providers` (model_ref → provider): có thì kiểm `code_sandbox` chỉ bind cho agent model OpenAI.
     `run_budget_ceilings` (lượt model, token của một run; Spec 036): trần env cho `budget` của agent; None = đọc env khi
@@ -416,10 +426,32 @@ def validate_template(
             issues.append(Issue(file, "instructions", f"skill ước lượng {size} token, vượt cap {skill_max}"))
         issues += [Issue(file, field_path(loc), reason) for loc, reason in scan_data(skill.model_dump(mode="json"))]
 
+    issues += _shared_instruction_issues(template, shared_max)
+
     for path, text in sorted(template.files.items()):
         reason = scan_file_text(text)
         if reason:
             issues.append(Issue(path, "", reason))
+    return issues
+
+
+def _shared_instruction_issues(template: Template, shared_max: int | None) -> list[Issue]:
+    """Quy ước chung `AGENTS.md` (Spec 048): không chỉ khoảng trắng, trong cap, không chứa secret."""
+    text = template.shared_instructions
+    if not text:
+        return []
+    if not text.strip():
+        return [Issue(SHARED_INSTRUCTIONS_FILE, "", "AGENTS.md rỗng; bỏ file nếu Template không có quy ước chung")]
+    shared_max = shared_max if shared_max is not None else shared_instructions_max_tokens()
+    issues = []
+    size = estimate_tokens(text)
+    if size > shared_max:
+        issues.append(Issue(SHARED_INSTRUCTIONS_FILE, "", f"quy ước chung ước lượng {size} token, vượt cap {shared_max} "
+                                                          f"({SHARED_INSTRUCTIONS_MAX_ENV})"))
+    # Cùng luật secret như thân skill (prompt đi tới model ở mọi lượt).
+    reason = scan_text(text)
+    if reason:
+        issues.append(Issue(SHARED_INSTRUCTIONS_FILE, "", reason))
     return issues
 
 

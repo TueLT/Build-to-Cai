@@ -79,6 +79,9 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]
     assert {p["agent_id"] for p in data["parent_options"]} == {ORCH, ANALYST, READER}
+    # Spec 048: quy ước chung của Template (AGENTS.md) — agent mới cũng nhận; form chỉ hiển thị (không sửa).
+    shared = load_template_dir(REPO / "templates" / "_sample").shared_instructions
+    assert shared and data["shared_instructions"] == shared
     # org-admin mẫu có toàn quyền để kiểm thử, kể cả agent.create.
     assert client.get("/api/v1/agents/creation-options", headers=headers(ADMIN)).status_code == 200
     for user in (DIRECTOR, REVIEWER, NO_ROLE):
@@ -118,6 +121,7 @@ def test_create_agent_new_version_audit_idempotency_and_conflict(sample, engine)
     config = client.get(f"/api/v1/agents/{NEW}/configuration", headers=headers(MANAGER)).json()
     assert config["tool_ids"] == ["read_metrics"] and config["delegate_agent_ids"] == [READER]
     assert config["model_ref"] == "model-specialist" and config["disabled"] is False
+    assert config["shared_instructions"].startswith("# Quy ước chung")  # Spec 048: chỉ đọc
     orch = client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(MANAGER)).json()
     assert orch["delegate_agent_ids"][-1] == NEW
     member = client.get(f"/api/v1/members/{NEW}", headers=headers(MANAGER)).json()

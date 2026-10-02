@@ -280,7 +280,9 @@ def _append_only_run(protocol: str):
     registry = SimpleNamespace(
         get=lambda agent_id: SimpleNamespace(instructions="FIXTURE agent " * 200, role="r", model_ref="m",
                                              tool_ids=("fixture_lookup",), skill_ids=[], delegate_agent_ids=[]),
-        model_binding=lambda ref: SimpleNamespace(model="fixture-model"))
+        model_binding=lambda ref: SimpleNamespace(model="fixture-model"),
+        # Spec 048: quy ước chung của Template (pin theo run) đứng đầu instructions, không đổi giữa các lượt.
+        shared_instructions="FIXTURE quy ước chung " * 50)
     client = FakeOpenAI()
     body = dict.fromkeys(_Decision.model_fields)
     pause = _FlagPause()
@@ -360,6 +362,9 @@ def test_each_turn_input_starts_with_previous_turn_input_byte_identical(protocol
     history thêm, kết quả con, ngân sách) chỉ nối ở cuối."""
     calls, values = _append_only_run(protocol)
     assert len(calls) == 4
+    # Spec 048: quy ước chung đứng đầu instructions (trước instructions riêng của agent) ở mọi lượt — byte giống nhau.
+    assert all(call["instructions"].startswith("Quy ước chung của team") for call in calls)
+    assert calls[0]["instructions"].index("FIXTURE quy ước chung") < calls[0]["instructions"].index("FIXTURE agent")
     dump = lambda items: json.dumps(items, ensure_ascii=False)  # noqa: E731
     for before, after in zip(calls, calls[1:]):
         assert after["instructions"] == before["instructions"]

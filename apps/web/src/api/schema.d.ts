@@ -1142,6 +1142,11 @@ export interface components {
       role: string;
       /** Scope Options */
       scope_options?: components["schemas"]["ConnectorScopeOption"][];
+      /**
+       * Shared Instructions
+       * @default
+       */
+      shared_instructions?: string;
       /** Skill Catalog */
       skill_catalog: string[];
       /** Skill Ids */
@@ -1183,6 +1188,11 @@ export interface components {
       };
       /** Parent Options */
       parent_options: components["schemas"]["AgentRefOption"][];
+      /**
+       * Shared Instructions
+       * @default
+       */
+      shared_instructions?: string;
       /** Skill Options */
       skill_options: components["schemas"]["SkillOption"][];
       /** Supervisor Roles */

@@ -66,6 +66,7 @@ templates/<ten-use-case>/
   effects.yaml        tùy chọn — việc có tác động thật tới người
   triggers.yaml       tùy chọn — routine theo lịch
   skills/<id>.md      tùy chọn — quy trình mẫu cho agent
+  AGENTS.md           tùy chọn — quy ước chung của team, áp cho mọi agent (Spec 048)
   fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu) cho Template mẫu/test
   eval/               tùy chọn — bộ câu hỏi đánh giá cho team AI
 ```
@@ -459,6 +460,29 @@ required_tools: [read_metrics]
 - Người dùng gọi skill trong chat bằng `/<skill_id>`.
 - Giới hạn: mỗi skill ~2.000 token, tổng skill của một agent ~6.000 token.
 
+### 4.6a. `AGENTS.md` — quy ước chung của team (Spec 048)
+
+Quy tắc mà **mọi** agent của Template phải theo (giờ, cách nêu số liệu, cách trích nguồn, ranh giới hành động…) viết một
+lần ở `AGENTS.md` (Markdown thường, không front matter), thay vì chép vào `instructions` của từng agent. Cùng ý tưởng với
+[AGENTS.md](https://agents.md) / CLAUDE.md của các coding agent.
+
+```markdown
+# Quy ước chung — kho mẫu
+
+- Số liệu chỉ lấy từ kết quả tool hoặc kết quả agent khác, kèm nguồn; không tự tính nhẩm hay đoán.
+- Ngày giờ theo giờ Việt Nam (UTC+7); khoảng ngày không rõ thì hỏi lại người giao việc.
+```
+
+- Platform đặt quy ước chung **đầu** system instructions của mọi agent (kể cả agent tạo mới trên UI), trước `instructions`
+  riêng. Chỉ dẫn riêng của agent cụ thể hơn thì agent theo chỉ dẫn riêng.
+- Chỉ là chỉ dẫn: **không cấp quyền**, không thêm tool hay nguồn. Luật bắt buộc vẫn đặt ở `rules.yaml`/`roles.yaml`.
+- Giữ ngắn: văn bản vào prompt của mọi agent ở mọi lượt. Trần `CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS` (mặc định
+  2.000 token ước lượng, ~3 ký tự/token). File rỗng hoặc chứa secret bị từ chối.
+- Thứ chỉ một agent cần (miền dữ liệu, tool, thư mục đọc/ghi, quy trình điều phối) để ở `instructions` của agent đó; quy
+  trình theo tác vụ để ở skill.
+- Màn tạo/sửa agent hiện quy ước chung **chỉ đọc**. Sửa = sửa file rồi seed version mới; run đang chạy giữ bản đã pin.
+- Ví dụ: `templates/_sample/AGENTS.md` (ngắn), `templates/green_sm_fleet/AGENTS.md` (quy ước dùng chung của 5 agent).
+
 ### 4.7. `rules.yaml` — luật chơi
 
 ```yaml
@@ -616,6 +640,7 @@ Local chỉ dùng người demo tổng hợp.
 - [ ] Agent có tool đọc dữ liệu nhạy cảm chỉ cấp `agent.execute` cho đúng nhóm người được xem dữ liệu đó.
 - [ ] Agent có `code_sandbox`: deployment bật sandbox, model OpenAI, có tool `result: file` cho dữ liệu cần tính, instructions phân biệt chỉ số chính thức (tool) và phân tích thăm dò (sandbox).
 - [ ] Agent cần đọc file văn bản người dùng đính kèm có `read_file`; agent điều phối biết truyền file cho agent con qua `input_refs` (`file:<file_id>`).
+- [ ] Quy tắc lặp ở nhiều agent đã gom vào `AGENTS.md`; `instructions` của agent chỉ còn phần riêng.
 - [ ] `npm run template:validate` không báo lỗi.
 - [ ] Đăng nhập bằng từng persona để thử cả trường hợp **được** và **bị từ chối**.
 

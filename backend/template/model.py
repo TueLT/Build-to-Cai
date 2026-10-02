@@ -483,6 +483,10 @@ class Template(TemplateMeta):
 
     `skills` giữ skill đã parse từ `skills/*.md` (không nằm trong `files`). `tool_manifests` do
     discovery ghi lúc seed/validate (Spec 012 §3), không đọc từ file nào của thư mục Template.
+
+    `shared_instructions` (Spec 048): nội dung `AGENTS.md` ở gốc thư mục Template — quy ước chung của team, đứng trước
+    instructions riêng của mọi agent trong Template. Chỉ là chỉ dẫn, không cấp quyền. Rỗng = không có file; khi đó
+    không ghi vào nội dung, để Template cũ giữ nguyên nội dung/digest.
     """
 
     roles: tuple[Role, ...] = ()
@@ -495,3 +499,11 @@ class Template(TemplateMeta):
     skills: tuple[Skill, ...] = ()
     tool_manifests: tuple[ToolManifest, ...] = ()
     files: dict[str, str] = Field(default_factory=dict)
+    shared_instructions: str = ""
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        if not self.shared_instructions:
+            value.pop("shared_instructions", None)
+        return value

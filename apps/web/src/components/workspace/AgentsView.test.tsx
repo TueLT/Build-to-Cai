@@ -45,6 +45,29 @@ describe('AgentsView', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('Spec 048: form sửa agent hiện quy ước chung chỉ đọc, không gửi khi lưu', async () => {
+    const config = { ...CONFIG, shared_instructions: '# Quy ước chung\n- Giờ Việt Nam (UTC+7).' };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...config, ...body, revision: 1, version: 1, status: 'applied', created_at: new Date().toISOString() }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    const shared = await screen.findByRole('region', { name: 'Quy ước chung của team' }, { timeout: 3000 });
+    expect(shared).toHaveTextContent('Giờ Việt Nam (UTC+7).');
+    expect(within(shared).queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn mới' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).toMatchObject({ instructions: 'Chỉ dẫn mới' });
+    expect(save.body).not.toHaveProperty('shared_instructions');
+  });
+
   it('tool chọn trong tool đã bind của Template, kèm connector', async () => {
     const config = { ...CONFIG, tool_ids: [], tool_catalog: ['read_metrics', 'ticket_lookup'], tool_options: [
       { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', risk_tier: 'R' },
@@ -149,6 +172,7 @@ describe('AgentsView', () => {
       corpus_options: [], skill_options: [], effect_options: [],
       delegate_options: [{ agent_id: 'policy-reader', name: 'Đọc quy định', description: 'Quy định kho' }],
       parent_options: [{ agent_id: 'sample-orchestrator', name: 'Điều phối', description: '' }],
+      shared_instructions: '# Quy ước chung\n- Số liệu chỉ lấy từ tool.',
     };
     const stub = stubFetch((url, init) => {
       if (url.includes('/creation-options')) return jsonResponse(options);
@@ -164,6 +188,10 @@ describe('AgentsView', () => {
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={onSaved} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tạo agent' }));
     const form = screen.getByRole('form', { name: 'Tạo agent mới' });
+    // Spec 048: quy ước chung của Template hiện chỉ đọc, không phải trường của body tạo agent.
+    const shared = within(form).getByRole('region', { name: 'Quy ước chung của team' });
+    expect(shared).toHaveTextContent('Số liệu chỉ lấy từ tool.');
+    expect(within(shared).queryByRole('textbox')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/ID agent/), { target: { value: 'kho-moi' } });
     fireEvent.change(screen.getByLabelText('Tên agent'), { target: { value: 'Kho mới' } });
     fireEvent.change(screen.getByLabelText('Chuyên môn'), { target: { value: 'Tra cứu' } });
@@ -178,6 +206,7 @@ describe('AgentsView', () => {
     const [created] = stub.calls.filter(call => call.method === 'POST');
     expect(created.body).toMatchObject({ expected_template_version: 4, member_id: 'kho-moi', supervisor_role: 'ops-manager',
       model_ref: 'model-specialist', tools: ['read_metrics'], delegates: ['policy-reader'], reports_to: null });
+    expect(created.body).not.toHaveProperty('shared_instructions');
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 

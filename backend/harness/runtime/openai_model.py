@@ -40,7 +40,7 @@ from harness.runtime.transcript import (
 from harness.runtime.budget import report_usage
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
-from harness.runtime.skills import skill_block
+from harness.runtime.skills import shared_block, skill_block
 from domain.sources import sandbox_source_id
 from template.validate import agent_skills_max_tokens
 
@@ -600,8 +600,9 @@ class OpenAIModelPort:
             return stream.get_final_response()
 
     def _instructions(self, agent_instructions: str, context: ModelContext, turn: SandboxTurn | None = None) -> str:
-        """System instructions **ổn định trong run** (Spec 041 §3: đứng đầu prefix để prompt cache dùng lại): agent,
-        role, skill, tool/agent được phép, quy tắc chung và khối theo loại context. Phần đổi theo lượt (phase, file
+        """System instructions **ổn định trong run** (Spec 041 §3: đứng đầu prefix để prompt cache dùng lại): quy ước chung
+        của Template (Spec 048), agent, role, skill, tool/agent được phép, quy tắc chung và khối theo loại context. Hai
+        protocol (decision, native) dùng chung phần đầu này. Phần đổi theo lượt (phase, file
         trong sandbox) nằm ở message `developer` cuối input (`_step_instructions`). `turn` giữ cho tương thích."""
         config = self._registry.get(context.agent_id)
         # Chỉ agent được phép trong run này (delegates ∩ quyền, Spec 015); không lấy thẳng từ config.
@@ -609,6 +610,8 @@ class OpenAIModelPort:
         tools = ", ".join(effective_tools(config)) or "không có"
         skills = self._registry.skills_for_agent(context.agent_id) if hasattr(self._registry, "skills_for_agent") else []
         head = (
+            # Spec 048: quy ước chung của Template (pin theo run) đứng trước instructions riêng của agent.
+            f"{shared_block(getattr(self._registry, 'shared_instructions', '') or '')}"
             f"{agent_instructions}\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
             f"{skill_block(skills, getattr(context, 'objective', None), agent_skills_max_tokens())}"
