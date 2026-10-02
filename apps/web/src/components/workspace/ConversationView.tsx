@@ -900,8 +900,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
         <ChatComposer
           compact
-          header={inputWait ? (
-            /* Chế độ trả lời: một dòng trong khung soạn (thay banner vàng) — trả lời ai, trích câu hỏi, ✕ để gửi yêu cầu mới. */
+          header={inputWait && (replyPending || debateJudgment || inputWait.wait_reason === 'access' || investigateGate) ? (
+            /* Dòng trạng thái trong khung soạn, chỉ khi cần (đang gửi trả lời, tranh luận, chờ quyền, nút trả lời nhanh);
+               trả lời câu hỏi thường thì không có dòng "Trả lời <agent>" — nút Trả lời trên thẻ hỏi đưa con trỏ vào ô soạn. */
             <div role="status" data-testid="reply-to" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 text-xs">
               <MorphIcon icon={CornerUpLeft} size={13} className="flex-none text-[var(--amber)]" />
               <span className="flex-none font-semibold text-[var(--amber)]">
