@@ -5,6 +5,7 @@ import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
+import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import {
@@ -996,5 +997,41 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
         queue: { position: 1, ahead_active: true, ahead_request_id: 'req-1', ahead_status: 'waiting_human',
           wait_reason: 'paused', waiting_on_viewer: true, proposal_id: null, question_message_id: null } } as RequestView] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước — yêu cầu trước đang tạm dừng')).toBeInTheDocument();
+  });
+});
+
+describe('Spec 051: run chờ provider model', () => {
+  const RESUME_AFTER = '2026-10-03T03:05:30Z';
+  const PROVIDER_RUN = run({ status: 'waiting_human', wait_reason: 'provider_backoff', wait_id: 'run-1:provider_backoff:1',
+    wait_revision: 1, resume_after: RESUME_AFTER });
+
+  afterEach(async () => { await changeLanguage('vi'); });
+
+  it.each(['vi', 'en'] as const)('dòng trạng thái hiện đúng "API status: down" (%s); giờ thử lại là phần tử riêng', async (language) => {
+    await changeLanguage(language);
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': PROVIDER_RUN } });
+    const summary = screen.getByTestId('activity-summary');
+    expect(within(summary).getByTestId('provider-down')).toHaveTextContent('API status: down');
+    const retry = within(summary).getByTestId('provider-retry-at');
+    expect(retry).toHaveAttribute('dateTime', RESUME_AFTER);
+    expect(retry.textContent).not.toContain('API status: down');
+  });
+
+  it('không phải chờ người: không có nút Tiếp tục; vẫn hủy và tạm dừng được', () => {
+    const onCancelWaiting = vi.fn();
+    const onPauseRequest = vi.fn();
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': PROVIDER_RUN }, onCancelWaiting, onPauseRequest,
+      onResumeRequest: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Tiếp tục' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tạm dừng' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hủy' }));
+    expect(onCancelWaiting).toHaveBeenCalledWith(REQUEST);
+  });
+
+  it('run chờ người không hiện "API status: down"', () => {
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'waiting_human',
+      wait_reason: 'input', wait_id: 'run-1:input:1', wait_revision: 1 }) } });
+    expect(screen.queryByTestId('provider-down')).toBeNull();
   });
 });

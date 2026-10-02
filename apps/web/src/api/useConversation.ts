@@ -365,6 +365,8 @@ export function useConversation(
 export function isRunQuiescent(id: string, runs: Record<string, RunView>, visited = new Set<string>()): boolean {
   const run = runs[id];
   if (!run || visited.has(id)) return false;
+  // Spec 051: run chờ provider tự chạy tiếp (không chờ người) nên chưa đứng yên: tiếp tục đọc lại.
+  if (run.status === 'waiting_human' && run.wait_reason === 'provider_backoff') return false;
   if (TERMINAL_RUN_STATUSES.includes(run.status) || run.status === 'waiting_human') return true;
   if (run.status !== 'waiting_children' || !run.child_refs.length) return false;
   const next = new Set(visited).add(id);

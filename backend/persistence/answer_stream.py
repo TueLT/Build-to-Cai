@@ -94,6 +94,14 @@ class PgAnswerSink:
         if self._clock() - self._last_flush >= self._flush_seconds:
             self._flush()
 
+    def restart(self) -> None:
+        """Lần thử lỗi giữa stream (Spec 051 §2): bỏ phần đã phát (`done`, `final=false`), lần thử sau phát trên
+        stream mới (`stream_id` mới, seq từ 0) — web thay phần tạm cũ như lượt sửa."""
+        self.finish(final=False)
+        self._base = {**self._base, "stream_id": uuid.uuid4().hex}
+        self._buffer, self._seq, self._sent, self._broken = [], 0, False, False
+        self._last_flush = self._clock()
+
     def finish(self, *, final: bool) -> None:
         if self._broken:
             return

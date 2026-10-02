@@ -229,6 +229,49 @@ describe('RunTimeline', () => {
       .toHaveTextContent('Dừng sớm do hết ngân sách bước — kết quả một phần (platform tổng hợp)');
   });
 
+  it.each(['vi', 'en'] as const)('Spec 051: run con chờ provider hiện đúng "API status: down" (%s), giờ thử lại là phần tử riêng', async (language) => {
+    await changeLanguage(language);
+    const view = runningView();
+    view.items = view.items.map((entry): RunActivityItem => entry.status === 'running'
+      ? { ...entry, status: 'error', outcome_kind: 'failed', finished_at: at(30), duration_ms: 10000 } : entry);
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
+    const resumeAfter = new Date(Date.UTC(2026, 8, 29, 8, 1, 30)).toISOString();
+    const parked = {
+      [ROOT]: run({ run_id: ROOT, status: 'waiting_children', child_refs: [CHILD] }),
+      [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'waiting_human', wait_reason: 'provider_backoff',
+        wait_id: `${CHILD}:provider_backoff:1`, wait_revision: 1, resume_after: resumeAfter }),
+    };
+    renderTimeline(parked[ROOT], parked);
+    const summary = await screen.findByTestId('timeline-summary');
+    expect(summary).toHaveTextContent('API status: down');
+    const retry = screen.getByTestId('provider-retry-at');
+    expect(retry).toHaveAttribute('dateTime', resumeAfter);
+    expect(summary).not.toContainElement(retry);
+  });
+
+  it('Spec 051: run chờ người vẫn là "đang chờ", không phải "API status: down"', async () => {
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(runningView()) : undefined);
+    const waiting = {
+      [ROOT]: run({ run_id: ROOT, status: 'waiting_children', child_refs: [CHILD] }),
+      [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'waiting_human', wait_reason: 'input',
+        wait_id: `${CHILD}:input:1`, wait_revision: 1 }),
+    };
+    renderTimeline(waiting[ROOT], waiting);
+    const summary = await screen.findByTestId('timeline-summary');
+    expect(summary).not.toHaveTextContent('API status: down');
+    expect(screen.queryByTestId('provider-retry-at')).toBeNull();
+  });
+
+  it('Spec 051: kết quả một phần vì dịch vụ model không phản hồi có nhãn riêng', async () => {
+    stubFetch((url) => url.includes('/activity') ? jsonResponse(runningView()) : undefined);
+    const done = { [ROOT]: run({ run_id: ROOT, status: 'succeeded', child_refs: [CHILD],
+      partial: { reason: 'provider_unavailable', budget: null, finished_by: 'platform' } }),
+    [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'succeeded' }) };
+    renderTimeline(done[ROOT], done);
+    expect(await screen.findByTestId('timeline-partial'))
+      .toHaveTextContent('Dừng sớm do dịch vụ model không phản hồi — kết quả một phần (platform tổng hợp)');
+  });
+
   it('kết quả đầy đủ hoặc run chưa xong: không có nhãn một phần', async () => {
     stubFetch((url) => url.includes('/activity') ? jsonResponse(runningView()) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);

@@ -253,7 +253,10 @@ class AgentThreadServices:
             parent_thread = by_child.get(row.parent_run_id)
             count, latest = activity.get(row.assignment_id, (0, None))
             updated = max(value for value in (row.updated_at, row.child_updated_at, latest) if value is not None)
-            status = thread_status(row.status, row.result, row.child_status)
+            # Spec 051: run con chờ provider vẫn đang làm (không phải chờ người).
+            child_status = ("running" if row.child_status == "waiting_human"
+                            and row.child_wait_reason == "provider_backoff" else row.child_status)
+            status = thread_status(row.status, row.result, child_status)
             wait_reason = row.child_wait_reason if status == "waiting_human" else None
             with_state, with_ref = current_holder(
                 status, wait_reason, row.child_status, row.parent_status, from_agent=row.parent_agent_id,

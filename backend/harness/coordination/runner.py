@@ -34,7 +34,7 @@ from runtime_config import (
     tree_reserve_from_env, cached_input_weight, context_policy_from_env, DEFAULT_BUDGET_CACHED_INPUT_WEIGHT,
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
-    upload_table_preview_rows, RetrievalSettings, retrieval_settings,
+    upload_table_preview_rows, RetrievalSettings, retrieval_settings, ProviderRetrySettings, provider_retry_settings,
 )
 
 from agents.effective import effective_registry
@@ -44,7 +44,7 @@ from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistr
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
 )
-from harness.coordination.graphs import build_agent_graph, recursion_limit_for
+from harness.coordination.graphs import ProviderBackoff, build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
 from harness.runtime.attachments import AttachmentContextModel, FileReader
@@ -56,6 +56,7 @@ from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.planning import PlanPolicy
+from harness.runtime.provider_errors import TransientPolicy, model_client
 from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.sandbox.runtime import SandboxRuntime
@@ -83,6 +84,7 @@ from persistence.effect_gates import PolicyEffectGates
 from persistence.leader import WorkerLeader
 from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.model_settings import EnvDefaults, current_model_settings
+from persistence.model_rate_limits import PgModelRateLimiter
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
 from persistence.sandbox import PgSandboxStore, SandboxCleaner
@@ -237,6 +239,9 @@ class RunnerSettings:
     retrieval: RetrievalSettings | None = None
     # Spec 043: giao thức quyết định của model cho run mới (CAI_MODEL_PROTOCOL: native|decision), pin trong snapshot.
     model_protocol: str = DEFAULT_MODEL_PROTOCOL
+    # Spec 051: retry trong lượt, lịch chờ provider ngoài lượt, trần TPM ban đầu (CAI_MODEL_TRANSIENT_*,
+    # CAI_MODEL_BACKOFF_SCHEDULE_SECONDS, CAI_MODEL_TPM_LIMITS); None = đọc env lúc dựng worker.
+    provider_retry: ProviderRetrySettings | None = None
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -283,6 +288,7 @@ class RunnerSettings:
             reasoning_summary_max_chars=reasoning_summary_max_chars(),
             retrieval=retrieval_settings(),
             model_protocol=model_protocol(),
+            provider_retry=provider_retry_settings(),
         )
 
 
@@ -563,12 +569,20 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         script = None
         client = OpenAI(api_key=_required("OPENAI_API_KEY"))
         embedder = make_embedder(settings, client)
+    # Spec 051: model port và sandbox dùng client `max_retries=0` (port tự thử lại, mọi lần thử hiện trong trace) có event
+    # hook ghi header rate limit; embedding/rerank giữ client thường.
+    provider_client = model_client(_required("OPENAI_API_KEY"), factory=OpenAI) if client is not None else None
+    retry = settings.provider_retry or provider_retry_settings()
+    transient = TransientPolicy(max_attempts=retry.max_attempts, max_wait_seconds=retry.max_wait_seconds)
+    provider_backoff = ProviderBackoff(schedule=retry.backoff_schedule)
+    # Bucket TPM dùng chung theo (khóa API deployment, model), bền trên PostgreSQL (nhiều process worker).
+    rate_limiter = PgModelRateLimiter(engine, limits=retry.tpm_limits)
     retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), client, tracer)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
                           tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard)))
     sandbox_config = settings.sandbox or sandbox_settings()
     run_files = sandbox_store(engine, sandbox_config)
-    sandbox = sandbox_runtime(engine, guard, client, sandbox_config, run_files)
+    sandbox = sandbox_runtime(engine, guard, provider_client, sandbox_config, run_files)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
@@ -634,8 +648,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         else:
             # Sandbox (Spec 024) chỉ truyền khi bật, để port không có sandbox giữ đúng chữ ký cũ.
             # Tóm tắt suy nghĩ (Spec 025) chỉ truyền khi bật, như sandbox.
-            model = OpenAIModelPort(tracer.wrap_openai(client), registry, max_output_tokens=snapshot.max_output_tokens,
-                request_timeout_seconds=snapshot.model_timeout_seconds,
+            model = OpenAIModelPort(tracer.wrap_openai(provider_client), registry,
+                max_output_tokens=snapshot.max_output_tokens, request_timeout_seconds=snapshot.model_timeout_seconds,
+                transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step,
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
                 attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
@@ -680,7 +695,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
-                pause=pause_gate),
+                pause=pause_gate, provider_backoff=provider_backoff),
                 metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
@@ -819,6 +834,7 @@ def main() -> None:
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume paused", worker.resume_paused_runs),
+                                 ("resume provider backoff", worker.resume_backoff_runs),
                                  ("resume human task", worker.resume_human_results)):
                 for resumed in run_stage(name, resume, []):
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)

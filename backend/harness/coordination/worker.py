@@ -758,6 +758,48 @@ class Worker:
         self._release_request(resumed.run_id, status)
         return Processed(request_id=paused.request_id, run_id=resumed.run_id, status=status, reason="resume_paused")
 
+    def resume_backoff_runs(self) -> list[Processed]:
+        """Chạy tiếp run đã chờ provider (Spec 051 §3) khi tới `resume_after`.
+
+        Mỗi run `waiting_human/provider_backoff` có `resume_after ≤ now()`, request gốc `active` và không cờ tạm dừng: mở
+        lượt dưới lease request gốc (`_in_pass`, fencing token mới), kiểm lại `agent.execute` của requester trên agent của
+        run (bị từ chối thì run giữ nguyên, requester hủy được), rồi `Coordinator.resume_backoff` — cùng run_id, cùng
+        thread; lượt model chạy lại, tool đã xong và việc đã giao không chạy lại. Trước đó: run chờ provider của request
+        đã có cờ tạm dừng chuyển sang `paused` (requester tiếp tục kèm chỉ dẫn như mọi run dừng).
+        """
+        from persistence.request_waits import pause_flagged_backoff_runs, resumable_backoff_runs
+
+        pause_flagged_backoff_runs(self._engine, self._org_id)
+        processed = []
+        for waiting in resumable_backoff_runs(self._engine, self._org_id):
+            result = self._in_pass(waiting.run_id, lambda waiting=waiting: self._resume_backoff(waiting))
+            if result is not None:
+                processed.append(result)
+        return processed
+
+    def _resume_backoff(self, waiting) -> Processed | None:
+        try:
+            context = self._services.viewer(waiting.requester_id)
+            self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, waiting.agent_id)
+            coordinator = self._owner_for_run(waiting.run_id)
+            resumed = coordinator.resume_backoff(waiting.run_id, wait_id=waiting.wait_id,
+                                                 wait_revision=waiting.wait_revision, waited_ms=waiting.waited_ms)
+        except MissingRunConfiguration as exc:
+            self._fail_missing_config(waiting.run_id, exc)
+            return Processed(request_id=waiting.request_id, run_id=waiting.run_id, status="failed", reason=exc.code)
+        except PolicyNotFound:
+            self._fail_missing_config(waiting.run_id, code="template_not_configured",
+                                      message="Org chưa có Template hiện hành. Cần seed Template rồi tạo request mới.")
+            return Processed(request_id=waiting.request_id, run_id=waiting.run_id, status="failed",
+                             reason="template_not_configured")
+        except (Denied, InvalidRunState):
+            return None
+        coordinator.dispatch_pending(resumed.run_id)
+        status = self._runs_status(resumed.run_id)
+        self._release_request(resumed.run_id, status)
+        return Processed(request_id=waiting.request_id, run_id=resumed.run_id, status=status,
+                         reason="resume_provider_backoff")
+
     def resume_human_results(self) -> list[Processed]:
         """Đưa kết quả human task (người nhận gửi hoặc requester hủy, S4) vào run cha.
 

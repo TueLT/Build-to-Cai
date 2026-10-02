@@ -32,18 +32,20 @@ class AgentActivityServices:
         self.services.authorize(context, Action.REQUEST_READ, ResourceType.REQUEST, viewer)
         with self.engine.connect() as conn:
             rows = conn.execute(
-                select(runs.c.agent_id, runs.c.status, func.count())
+                select(runs.c.agent_id, runs.c.status, runs.c.wait_reason, func.count())
                 .where(
                     runs.c.org_id == context.org_id,
                     runs.c.initiator_id == viewer,
                     runs.c.status.in_(WORKING_STATUSES + WAITING_STATUSES),
                 )
-                .group_by(runs.c.agent_id, runs.c.status)
+                .group_by(runs.c.agent_id, runs.c.status, runs.c.wait_reason)
             ).all()
         by_agent: dict[str, dict[str, Any]] = {}
-        for agent_id, status, count in rows:
+        for agent_id, status, wait_reason, count in rows:
             entry = by_agent.setdefault(agent_id, {"agent_id": agent_id, "working_runs": 0, "waiting_runs": 0})
-            entry["working_runs" if status in WORKING_STATUSES else "waiting_runs"] += count
+            # Spec 051: run chờ provider vẫn là đang làm (không phải chờ người).
+            working = status in WORKING_STATUSES or wait_reason == "provider_backoff"
+            entry["working_runs" if working else "waiting_runs"] += count
         items = [
             {**entry, "state": "working" if entry["working_runs"] else "waiting"}
             for entry in sorted(by_agent.values(), key=lambda item: item["agent_id"])

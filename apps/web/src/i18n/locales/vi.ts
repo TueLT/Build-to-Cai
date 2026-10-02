@@ -89,6 +89,8 @@ export const vi = {
       access: 'chờ cấp quyền truy cập',
       input: 'chờ bổ sung thông tin',
       paused: 'đã tạm dừng',
+      // Spec 051: chuỗi cố định, không dịch (Project Lead chốt 03/10/2026).
+      provider_backoff: 'API status: down',
     },
   },
   nav: {
@@ -1016,6 +1018,9 @@ export const vi = {
     waitInput: '{{name}} cần thêm thông tin{{progress}}',
     waitAccess: '{{name}} đang chờ cấp quyền{{progress}}',
     paused: 'Đã tạm dừng{{progress}}',
+    // Spec 051: run chờ provider model; chuỗi cố định, không dịch. Giờ thử lại là phần tử riêng.
+    providerDown: 'API status: down',
+    providerRetryAt: 'thử lại lúc {{time}}',
     coordinating: '{{name}} đang điều phối {{total}} việc{{progress}}',
     working: '{{name}} đang xử lý…',
     workingWith: '{{name}} đang làm việc với {{count}} agent',
@@ -1037,6 +1042,7 @@ export const vi = {
       tree_time: 'Dừng sớm do hết ngân sách thời gian — kết quả một phần',
       repeated_tool_error: 'Dừng sớm do agent lặp lại lời gọi tool lỗi — kết quả một phần',
       model_output_invalid: 'Dừng sớm do output của model không hợp lệ — kết quả một phần',
+      provider_unavailable: 'Dừng sớm do dịch vụ model không phản hồi — kết quả một phần',
     },
     partialPlatform: '(platform tổng hợp)',
     actionThinking: 'đang suy nghĩ…',

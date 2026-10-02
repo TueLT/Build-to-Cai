@@ -111,6 +111,10 @@ class TreeBudgetPort(Protocol):
     - `segment`: một khoảng worker chạy graph của run; thời gian chạy của cây là hợp các khoảng này (không tính lúc
       chờ người hay nằm trong hàng chờ).
     - `usage`: usage hiện tại của cây (đọc).
+    - `release` (Spec 051, tùy chọn): hoàn lượt vừa `consume` khi lời gọi lỗi tạm thời và run chờ provider rồi chạy lại
+      lượt đó — lượt cây không tính hai lần. `record_provider_wait` (tùy chọn): số lần thử lại và thời gian chờ provider
+      của run (`run_usage.model_retries`, `run_usage.provider_wait_ms`). Graph gọi qua `getattr` nên port không có hai
+      hàm này vẫn dùng được.
     """
 
     limits: TreeLimits

@@ -56,7 +56,8 @@
         "approval",
         "access",
         "input",
-        "paused"
+        "paused",
+        "provider_backoff"
       ],
       "title": "WaitReason",
       "type": "string"

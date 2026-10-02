@@ -88,6 +88,8 @@ export const en: Translations = {
       access: 'waiting for access',
       input: 'waiting for more information',
       paused: 'paused',
+      // Spec 051: fixed string in every locale (not translated).
+      provider_backoff: 'API status: down',
     },
   },
   nav: {
@@ -1015,6 +1017,9 @@ export const en: Translations = {
     waitInput: '{{name}} needs more information{{progress}}',
     waitAccess: '{{name}} is waiting for access{{progress}}',
     paused: 'Paused{{progress}}',
+    // Spec 051: the run is waiting for the model provider; fixed string, the retry time is a separate element.
+    providerDown: 'API status: down',
+    providerRetryAt: 'retry at {{time}}',
     coordinating: '{{name}} is coordinating {{total}} tasks{{progress}}',
     working: '{{name}} is working…',
     workingWith: '{{name}} is working with {{count}} agents',
@@ -1036,6 +1041,7 @@ export const en: Translations = {
       tree_time: 'Stopped early: time budget exhausted — partial result',
       repeated_tool_error: 'Stopped early: the agent kept repeating a failing tool call — partial result',
       model_output_invalid: 'Stopped early: the model output was invalid — partial result',
+      provider_unavailable: 'Stopped early: the model service did not respond — partial result',
     },
     partialPlatform: '(compiled by the platform)',
     actionThinking: 'thinking…',

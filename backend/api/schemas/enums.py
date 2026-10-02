@@ -25,6 +25,9 @@ class WaitReason(StrEnum):
     INPUT = "input"
     # Spec 045: run dừng ở điểm an toàn theo yêu cầu tạm dừng của request; requester tiếp tục bằng route resume.
     PAUSED = "paused"
+    # Spec 051: lỗi tạm thời của provider hết retry trong lượt; worker chạy tiếp cùng run sau `RunView.resume_after`.
+    # Không phải chờ người: không vào "Cần xử lý", không có nút Tiếp tục.
+    PROVIDER_BACKOFF = "provider_backoff"
 
 
 class TaskStatus(StrEnum):

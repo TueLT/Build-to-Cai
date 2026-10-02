@@ -353,3 +353,21 @@ def test_answer_streaming_env_rejects_unknown_value(monkeypatch):
     monkeypatch.setenv("CAI_ANSWER_STREAMING", "yes")
     with pytest.raises(ConfigurationError):
         answer_streaming_enabled()
+
+
+def test_sink_restart_drops_partial_text_and_continues_on_a_new_stream():
+    """Spec 051 §2: lần thử lỗi giữa stream → bỏ phần đã phát, lần thử sau phát trên stream mới."""
+    now = [0.0]
+    engine = FakeEngine()
+    sink = PgAnswerSink(engine, org_id="o", conversation_id="c", run_id="r", clock=lambda: now[0])
+    first = sink.stream_id
+    now[0] = 1.0
+    sink.emit("phần tạm")
+    sink.restart()
+    now[0] = 2.0
+    sink.emit("bản mới")
+    sink.finish(final=True)
+    assert [(item["stream_id"] == first, item["seq"], item["delta"], item["done"], item.get("final"))
+            for item in engine.notified] == [
+        (True, 0, "phần tạm", False, None), (True, 1, "", True, False),
+        (False, 0, "bản mới", False, None), (False, 1, "", True, True)]
