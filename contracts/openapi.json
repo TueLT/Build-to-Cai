@@ -6485,6 +6485,22 @@
         "title": "Observation",
         "type": "object"
       },
+      "PauseRequestCommand": {
+        "additionalProperties": false,
+        "description": "Tạm dừng request đang chạy (Spec 045); bind đúng version của request.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "PauseRequestCommand",
+        "type": "object"
+      },
       "PendingJudgmentView": {
         "additionalProperties": false,
         "description": "Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`.",
@@ -7330,6 +7346,21 @@
             ],
             "title": "Next Attempt At"
           },
+          "pause_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pausing",
+                  "paused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause State"
+          },
           "queue": {
             "anyOf": [
               {
@@ -7430,6 +7461,33 @@
           "display_name"
         ],
         "title": "ResolvedIdentityView",
+        "type": "object"
+      },
+      "ResumeRequestCommand": {
+        "additionalProperties": false,
+        "description": "Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =\nchạy tiếp như cũ.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ResumeRequestCommand",
         "type": "object"
       },
       "RoutinePage": {
@@ -9836,7 +9894,8 @@
         "enum": [
           "approval",
           "access",
-          "input"
+          "input",
+          "paused"
         ],
         "title": "WaitReason",
         "type": "string"
@@ -15962,6 +16021,266 @@
           }
         },
         "summary": "Cancel Waiting Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/pause": {
+      "post": {
+        "description": "Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),\ngiữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +\n`expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.",
+        "operationId": "pause_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseRequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Pause Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/resume": {
+      "post": {
+        "description": "Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong\nhội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +\nversion + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.",
+        "operationId": "resume_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeRequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Resume Request",
         "tags": [
           "requests"
         ]

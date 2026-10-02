@@ -327,6 +327,25 @@ export function cancelWaitingRequest(requestId: string, expectedVersion: number,
   });
 }
 
+/** Spec 045: tạm dừng request đang chạy; mọi run dừng ở điểm an toàn kế tiếp (`pause_state` pausing → paused). */
+export function pauseRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/pause`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
+}
+
+/** Spec 045: tiếp tục request đã tạm dừng; `text` = chỉ dẫn mới (bỏ trống = chạy tiếp như cũ). */
+export function resumeRequest(requestId: string, expectedVersion: number, text: string | undefined,
+  options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/resume`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion, ...(text ? { text } : {}) },
+  });
+}
+
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
   return request<RunView>(`/runs/${encodeURIComponent(runId)}`, options);
 }

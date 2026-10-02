@@ -52,7 +52,9 @@ from api.schemas.commands import (
     CancelTaskCommand,
     CreateConversationCommand,
     DecisionCommand,
+    PauseRequestCommand,
     PostMessageCommand,
+    ResumeRequestCommand,
     RunReplyCommand,
     SubmitTaskResultCommand,
 )
@@ -344,6 +346,49 @@ def cancel_waiting_request(
     được Template cấp quyền hủy), bind request + `expected_version`; request đang được xử lý → 409.
     """
     row = services.cancel_waiting_request(caller, request_id=request_id, expected_version=body.expected_version)
+    return mappers.request_view(row)
+
+
+@router.post(
+    "/requests/{request_id}/pause",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def pause_request(
+    request_id: OpaqueId,
+    body: PauseRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    """Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),
+    giữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +
+    `expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.
+    """
+    row = services.pause_request(caller, request_id=request_id, expected_version=body.expected_version)
+    return mappers.request_view(row)
+
+
+@router.post(
+    "/requests/{request_id}/resume",
+    response_model=RequestView,
+    responses=_MUTATION_ERRORS,
+    tags=["requests"],
+)
+def resume_request(
+    request_id: OpaqueId,
+    body: ResumeRequestCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> RequestView:
+    """Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong
+    hội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +
+    version + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.
+    """
+    row = services.resume_request(caller, request_id=request_id, expected_version=body.expected_version,
+                                  text=body.text, idempotency_key=idempotency_key)
     return mappers.request_view(row)
 
 

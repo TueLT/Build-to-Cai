@@ -617,6 +617,8 @@ function WorkspaceApp({
                     onOpenApproval={setActiveProposalId}
                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
                     onCancelWaiting={(request) => void chat.cancelWaiting(request)}
+                    onPauseRequest={(request) => void chat.pause(request)}
+                    onResumeRequest={(request, text) => void chat.resume(request, text)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}

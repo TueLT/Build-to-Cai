@@ -327,7 +327,7 @@ def _waiting_on_decision(e, conversation_id, body, *, decided=True, expires="now
         status="waiting_human", wait_reason="approval", wait_id=wait_id or proposal_id, wait_revision=wait_revision,
         proposal={"proposal_id": proposal_id, "revision": 1}))
     queue.attach_run(claimed.request_id, run.run_id)
-    assert queue.end_pass(claimed.request_id, claimed.attempt)
+    assert queue.end_pass(claimed.request_id, claimed.fencing_token)
     with e["engine"].begin() as conn:
         conn.execute(text(
             "INSERT INTO proposals (proposal_id, revision, org_id, run_id, action, recipient_ref, approver_ref,"
@@ -476,7 +476,7 @@ def test_expired_approval_of_child_run_closes_whole_tree(env):
         status="waiting_human", wait_reason="approval", wait_id=proposal_id, wait_revision=1,
         proposal={"proposal_id": proposal_id, "revision": 1}))
     queue.attach_run(claimed.request_id, root.run_id)
-    assert queue.end_pass(claimed.request_id, claimed.attempt)
+    assert queue.end_pass(claimed.request_id, claimed.fencing_token)
     with e["engine"].begin() as conn:
         conn.execute(text(
             "INSERT INTO proposals (proposal_id, revision, org_id, run_id, action, recipient_ref, approver_ref,"

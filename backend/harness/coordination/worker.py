@@ -30,11 +30,17 @@ tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) t
 - Backoff (Phase H): lượt thử kế tiếp của request (xếp lại hoặc resume lỗi) không bắt đầu trước
   `retry_backoff[attempts - 1]` giây (lấy phần tử cuối khi vượt danh sách); queue bỏ qua request
   chưa tới giờ, FIFO trong conversation giữ nguyên.
+- Fencing (Spec 044): mỗi lượt mang fencing token (`turn_requests.fencing_token`, tăng đơn điệu) và chạy dưới
+  `PassFence` (`persistence.lease_fence`). Gia hạn, kết thúc lượt, xử lý lượt lỗi và giải phóng slot theo token; mọi lần
+  ghi trạng thái cây run và checkpoint trong lượt kiểm còn giữ lượt. Mất lease (heartbeat gia hạn thất bại hoặc lần kiểm
+  thất bại) → `LeaseLost` ở điểm kiểm kế tiếp: lượt bị bỏ (`abandoned`/`lease_lost`, audit `worker.lease_lost`), không
+  ghi trạng thái cuối, không đổi attempts; lượt của worker mới là lượt hợp lệ duy nhất.
 """
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,6 +55,7 @@ from harness.runtime.types import ChildResult, DecisionInput, HumanTaskResult
 from persistence.audit import append_audit
 from persistence.human_tasks import TERMINAL_TASK_STATUSES, human_result_of
 from persistence.identity import PgContextResolver
+from persistence.lease_fence import LeaseLost, PassFence, current as current_fence, holding
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.queue import DEFAULT_LEASE_SECONDS, ClaimedRequest, TurnQueue
@@ -78,6 +85,8 @@ WORKER_INTERRUPTED = "worker_interrupted"
 # Lượt bị gián đoạn được resume cùng run từ checkpoint (C-1).
 RESUME_FROM_CHECKPOINT = "resume_from_checkpoint"
 APPROVAL_EXPIRED = "approval_expired"
+# Lượt bị bỏ vì worker khác đã nhận lượt mới của request (Spec 044).
+LEASE_LOST = "lease_lost"
 
 
 @dataclass(frozen=True)
@@ -92,13 +101,16 @@ class Processed:
 class LeaseHeartbeat:
     """Gia hạn lease của một lượt trong thread nền cho tới khi lượt kết thúc.
 
-    Lỗi DB khi gia hạn chỉ log rồi thử ở nhịp sau; gia hạn trả False (lượt đã bị reclaim) thì dừng.
+    Lỗi DB khi gia hạn chỉ log rồi thử ở nhịp sau; gia hạn trả False (lượt đã bị reclaim) thì dừng và gọi `on_lost`
+    (fence của lượt: điểm kiểm kế tiếp dừng lượt, Spec 044).
     """
 
-    def __init__(self, renew: Callable[[], bool], interval_seconds: float, *, label: str) -> None:
+    def __init__(self, renew: Callable[[], bool], interval_seconds: float, *, label: str,
+                 on_lost: Callable[[], None] | None = None) -> None:
         self._renew = renew
         self._interval = interval_seconds
         self._label = label
+        self._on_lost = on_lost
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.lost = False
@@ -113,6 +125,8 @@ class LeaseHeartbeat:
             try:
                 if not self._renew():
                     self.lost = True
+                    if self._on_lost is not None:
+                        self._on_lost()
                     logger.warning("mất lease của %s (đã bị reclaim hoặc kết thúc)", self._label)
                     return
             except Exception:  # lỗi tạm thời của DB: thử lại ở nhịp sau
@@ -166,14 +180,17 @@ class Worker:
         claimed = self._queue.claim_next(org_id=self._org_id, lease_seconds=self._lease_seconds)
         if claimed is None:
             return None
+        token = claimed.fencing_token
         try:
-            with self._heartbeat(claimed.request_id, claimed.attempt):
+            with self._heartbeat(claimed.request_id, token):
                 processed = self._process(claimed)
+        except LeaseLost:
+            return self._lease_lost(claimed.request_id, token, None)
         except Exception as exc:
             self._audit_child_result_conflict(exc)
-            logger.exception("request %s lỗi ở lượt %s", claimed.request_id, claimed.attempt)
-            return self._pass_failed(claimed.request_id, claimed.attempt)
-        self._queue.end_pass(claimed.request_id, claimed.attempt)
+            logger.exception("request %s lỗi ở lượt %s", claimed.request_id, token)
+            return self._pass_failed(claimed.request_id, token)
+        self._queue.end_pass(claimed.request_id, token)
         return processed
 
     def reclaim_expired(self) -> list[Processed]:
@@ -192,10 +209,32 @@ class Worker:
 
     # --- Lượt xử lý: lease, lỗi, dead letter ---
 
-    def _heartbeat(self, request_id: str, attempt: int) -> LeaseHeartbeat:
-        return LeaseHeartbeat(
-            lambda: self._queue.renew_lease(request_id, attempt, lease_seconds=self._lease_seconds),
-            self._heartbeat_seconds, label=f"request {request_id} lượt {attempt}")
+    @contextmanager
+    def _heartbeat(self, request_id: str, token: int) -> Iterator[PassFence]:
+        """Lượt `token`: heartbeat gia hạn lease + fence cho mọi lần ghi trong lượt (Spec 044). Ra khỏi khối thì fence
+        không còn hiệu lực, nên xử lý lượt lỗi (`_pass_failed`) chạy ngoài fence."""
+        fence = PassFence(self._engine, request_id, token)
+        heartbeat = LeaseHeartbeat(
+            lambda: self._queue.renew_lease(request_id, token, lease_seconds=self._lease_seconds),
+            self._heartbeat_seconds, label=f"request {request_id} lượt {token}", on_lost=fence.mark_lost)
+        with heartbeat, holding(fence):
+            yield fence
+
+    def _lease_lost(self, request_id: str, token: int, run_id: str | None) -> Processed:
+        """Lượt mất lease (Spec 044): bỏ lượt, không ghi trạng thái, không đổi attempts; chỉ log + audit."""
+        logger.warning("request %s: lượt %s mất lease (worker khác đã nhận lượt mới); bỏ lượt, không ghi trạng thái",
+                       request_id, token)
+        try:
+            with self._engine.begin() as conn:
+                row = conn.execute(select(turn_requests.c.org_id, turn_requests.c.requester_id,
+                                          turn_requests.c.target_agent_id, turn_requests.c.run_id)
+                                   .where(turn_requests.c.request_id == request_id)).one()
+                append_audit(conn, org_id=row.org_id, actor_id=row.requester_id, event="worker.lease_lost",
+                             resource_type="request", resource_id=request_id, decision="abandoned",
+                             run_id=run_id or row.run_id, agent_id=row.target_agent_id, reason_code=LEASE_LOST)
+        except Exception:
+            logger.exception("ghi audit mất lease của request %s lỗi", request_id)
+        return Processed(request_id=request_id, run_id=run_id, status="abandoned", reason=LEASE_LOST)
 
     def _in_pass(self, run_id: str, work: Callable[[], Processed | None]) -> Processed | None:
         """Chạy một lượt resume dưới lease của request gốc; None nếu worker khác đang giữ lượt."""
@@ -208,17 +247,19 @@ class Worker:
                 self._audit_child_result_conflict(exc)
                 logger.exception("resume run %s lỗi", run_id)
                 return None
-        attempt = self._queue.begin_pass(request_id, lease_seconds=self._lease_seconds)
-        if attempt is None:
+        token = self._queue.begin_pass(request_id, lease_seconds=self._lease_seconds)
+        if token is None:
             return None
         try:
-            with self._heartbeat(request_id, attempt):
+            with self._heartbeat(request_id, token):
                 result = work()
+        except LeaseLost:
+            return self._lease_lost(request_id, token, run_id)
         except Exception as exc:
             self._audit_child_result_conflict(exc)
-            logger.exception("resume run %s (request %s) lỗi ở lượt %s", run_id, request_id, attempt)
-            return self._pass_failed(request_id, attempt)
-        self._queue.end_pass(request_id, attempt)
+            logger.exception("resume run %s (request %s) lỗi ở lượt %s", run_id, request_id, token)
+            return self._pass_failed(request_id, token)
+        self._queue.end_pass(request_id, token)
         return result
 
     def _audit_child_result_conflict(self, exc: Exception) -> None:
@@ -235,9 +276,9 @@ class Worker:
         except Exception:
             logger.exception("ghi audit kết quả con xung đột (assignment %s) lỗi", exc.assignment_id)
 
-    def _pass_failed(self, request_id: str, attempt: int) -> Processed:
+    def _pass_failed(self, request_id: str, token: int) -> Processed:
         with self._engine.begin() as conn:
-            row = TurnQueue.lock_for_recovery(conn, request_id, attempt=attempt)
+            row = TurnQueue.lock_for_recovery(conn, request_id, token=token)
             if row is None:
                 # Lượt đã bị reclaim hoặc request đã kết thúc bằng đường khác.
                 return Processed(request_id=request_id, run_id=None, status="abandoned")
@@ -676,6 +717,47 @@ class Worker:
         self._release_request(resumed.run_id, status)
         return Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status)
 
+    def resume_paused_runs(self) -> list[Processed]:
+        """Tiếp tục run đã tạm dừng (Spec 045) khi requester đã gọi resume (cờ tạm dừng của request đã xóa).
+
+        Mỗi run `waiting_human/paused` của request `active` không còn cờ: mở lượt dưới lease request gốc (`_in_pass`),
+        kiểm lại `agent.execute` của requester trên agent của run (quyền có thể đã đổi trong lúc dừng; bị từ chối thì run
+        giữ nguyên, requester hủy được), rồi `Coordinator.resume_paused` với chỉ dẫn của lần tiếp tục gần nhất. Mọi run
+        đang dừng trong cây nhận cùng chỉ dẫn; run dừng ngay sau khi cờ được xóa (đua) cũng được tiếp tục ở đây.
+        """
+        from persistence.request_waits import resumable_paused_runs
+
+        processed = []
+        for paused in resumable_paused_runs(self._engine, self._org_id):
+            result = self._in_pass(paused.run_id, lambda paused=paused: self._resume_paused(paused))
+            if result is not None:
+                processed.append(result)
+        return processed
+
+    def _resume_paused(self, paused) -> Processed | None:
+        try:
+            context = self._services.viewer(paused.requester_id)
+            self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, paused.agent_id)
+            coordinator = self._owner_for_run(paused.run_id)
+            resumed = coordinator.resume_paused(paused.run_id, wait_id=paused.wait_id,
+                                                wait_revision=paused.wait_revision, actor_id=paused.requester_id,
+                                                guidance=paused.guidance)
+        except MissingRunConfiguration as exc:
+            self._fail_missing_config(paused.run_id, exc)
+            return Processed(request_id=paused.request_id, run_id=paused.run_id, status="failed", reason=exc.code)
+        except PolicyNotFound:
+            # Như reply: org không còn Template hiện hành thì không kiểm được quyền (fail closed).
+            self._fail_missing_config(paused.run_id, code="template_not_configured",
+                                      message="Org chưa có Template hiện hành. Cần seed Template rồi tạo request mới.")
+            return Processed(request_id=paused.request_id, run_id=paused.run_id, status="failed",
+                             reason="template_not_configured")
+        except (Denied, InvalidRunState):
+            return None
+        coordinator.dispatch_pending(resumed.run_id)
+        status = self._runs_status(resumed.run_id)
+        self._release_request(resumed.run_id, status)
+        return Processed(request_id=paused.request_id, run_id=resumed.run_id, status=status, reason="resume_paused")
+
     def resume_human_results(self) -> list[Processed]:
         """Đưa kết quả human task (người nhận gửi hoặc requester hủy, S4) vào run cha.
 
@@ -813,13 +895,15 @@ class Worker:
             # Kết thúc request với lý do rõ ràng thay vì lỗi lặp lại mỗi vòng (không có fallback
             # file, Spec 009 Phase F).
             logger.warning("request %s thất bại: %s", claimed.request_id, exc)
-            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
+                              fencing_token=claimed.fencing_token)
             self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="failed",
                              reason="template_not_configured")
         if allowed and self._agent_disabled(claimed.org_id, claimed.target_agent_id):
             # Agent bị tắt sau khi request xếp hàng (Spec 014 §3): không chạy, giải phóng slot, ghi audit.
-            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
+                              fencing_token=claimed.fencing_token)
             self._deny_routine_occurrence(claimed)
             with self._engine.begin() as conn:
                 append_audit(conn, org_id=claimed.org_id, actor_id=claimed.requester_id, event="worker.request_skipped",
@@ -829,7 +913,8 @@ class Worker:
         if not allowed:
             # Quyền có thể đã bị thu hồi sau khi request xếp hàng: không chạy, giải phóng slot.
             self._queue.finish(
-                org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version
+                org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
+                fencing_token=claimed.fencing_token,
             )
             self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
@@ -837,7 +922,8 @@ class Worker:
         try:
             history = self._services.history_for_request(claimed.requester_id, request_id=claimed.request_id)
         except Denied:
-            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version)
+            self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
+                              fencing_token=claimed.fencing_token)
             self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
         scope_ref = self._services.prepare_execution_scope(
@@ -860,7 +946,8 @@ class Worker:
         status = self._runs_status(run.run_id)
         if status in {"succeeded", "failed", "cancelled"}:
             self._queue.finish(
-                org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version
+                org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
+                fencing_token=claimed.fencing_token,
             )
         return Processed(request_id=claimed.request_id, run_id=run.run_id, status=status)
 
@@ -968,7 +1055,11 @@ class Worker:
             request = conn.execute(
                 select(turn_requests).where(turn_requests.c.request_id == run.request_id)
             ).one()
-        self._queue.finish(org_id=run.org_id, request_id=run.request_id, expected_version=request.version)
+        # Spec 044: trong lượt, chỉ giải phóng slot khi lượt còn giữ lease (worker cũ không nhả slot của lượt khác).
+        fence = current_fence()
+        token = fence.token if fence is not None and fence.request_id == run.request_id else None
+        self._queue.finish(org_id=run.org_id, request_id=run.request_id, expected_version=request.version,
+                           fencing_token=token)
 
     def _agent_of(self, run_id: str) -> str:
         with self._engine.connect() as conn:

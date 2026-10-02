@@ -87,6 +87,19 @@ MUTATIONS = [
         "/api/v1/requests/r1/cancel-waiting",
         {"expected_version": 1},
     ),
+    # Spec 045: tạm dừng / tiếp tục request.
+    (
+        "post",
+        "/api/v1/requests/{request_id}/pause",
+        "/api/v1/requests/r1/pause",
+        {"expected_version": 1},
+    ),
+    (
+        "post",
+        "/api/v1/requests/{request_id}/resume",
+        "/api/v1/requests/r1/resume",
+        {"expected_version": 1, "text": "Chỉ dẫn"},
+    ),
     (
         "post",
         "/api/v1/runs/{run_id}/replies",
@@ -182,6 +195,8 @@ IMPLEMENTED = {
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
+    ("post", "/api/v1/requests/{request_id}/pause"),
+    ("post", "/api/v1/requests/{request_id}/resume"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/runs/{run_id}/debate"),
     ("get", "/api/v1/runs/{run_id}/plan"),

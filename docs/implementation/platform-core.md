@@ -175,7 +175,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - **FE:** đã nối API thật theo Spec 011 (§13); E2E Playwright ba flow Spec 011 §5 chạy với model scripted (§13). E2E không chứng minh chất lượng model thật, truy xuất corpus `indexed` hay nguồn Google; workflow CI chưa chạy E2E (không đầu tư CI theo quyết định 21/09).
 - Governance gaps (bước 5) đã đóng, xem §10; hardening B2/B3/B5/B7/B8 xem §11. Còn lại của bước 5: chunk ID trùng (B6).
 - Lượt lỗi/crash giữa chừng resume cùng run từ checkpoint (§19 mục 6); chỉ request chết trước khi tạo run gốc mới được xếp lại. Backoff giữa các lượt thử xem §12: với 3 lượt, lỗi kéo dài dẫn tới dead letter sau khoảng 2,5 phút.
-- Mất lease khi worker cũ vẫn sống (DB không gia hạn được quá 2/3 lease) chưa dừng lượt cũ (audit A-2): worker khác có thể resume cùng run trong lúc lượt cũ còn chạy.
+- Mất lease khi worker cũ vẫn sống (audit A-2) đã có fencing (§11, Spec 044): lượt cũ dừng ở điểm kiểm kế tiếp và không ghi được trạng thái. Lời gọi model/tool đọc đang dở lúc mất lease vẫn chạy xong (kết quả bị bỏ); hệ ngoài không nhận fencing token nên tool ghi vẫn dựa vào `effect_key` + `unconfirmed`.
 - Run không gắn request (không có slot) không có lease/attempt: lỗi resume chỉ được log.
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
@@ -200,6 +200,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, status mới `failed`; `created_seq` cho `turn_requests`, `routine_occurrences`, `assignments`, `outbox_events`, `decisions`.
 
 - **Lượt xử lý + lease (B3)** (`backend/persistence/queue.py`, `backend/harness/coordination/worker.py`): mỗi lượt — claim request mới hoặc resume sau decision/reply/kết quả human task — giữ lease trên request gốc (`CAI_WORKER_LEASE_SECONDS`, mặc định 600 s) và thread heartbeat gia hạn mỗi 1/3 lease. Lượt tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) thì nhả lease (NULL) và đặt `attempts = 0`. Resume chỉ mở lượt trên request không ai giữ lease, nên hai worker không cùng xử lý một request.
+- **Fencing theo lượt (Spec 044, migration 0038)** (`backend/persistence/lease_fence.py`): mỗi claim/`begin_pass` tăng `turn_requests.fencing_token` (không bao giờ đặt lại; `attempts` về 0 ở điểm ổn định nên không dùng làm token — ABA). "Còn giữ lượt" = `status = 'active'`, đúng token, `lease_expires_at` khác NULL. `renew_lease`, `end_pass`, `lock_for_recovery(token=…)` (lượt lỗi) và `finish(…, fencing_token=…)` (giải phóng slot khi run gốc kết thúc) theo điều kiện đó. Lượt chạy dưới `PassFence` (contextvar do `Worker._heartbeat` đặt; nhánh dispatch song song chép context): câu lệnh đầu của mỗi transaction ghi run (`PgRunStore.create`/`update_in`, kể cả message đăng kèm), assignment (create/dispatch/kết quả/duyệt), human task, proposal, kế hoạch, tranh luận và transaction 1 của effect là `SELECT … FOR SHARE` dòng request theo điều kiện trên; checkpoint ghi qua `FencedPostgresSaver` (giữ `FOR SHARE` trong lúc `put`/`put_writes`; với `durability="sync"` đây là ranh giới giữa các bước graph). Không khớp → `LeaseLost`, không ghi gì. Heartbeat gia hạn thất bại đánh dấu fence nên điểm kiểm kế tiếp dừng ngay không cần DB. `LeaseLost` không phải lỗi của run: lượt bị bỏ (`Processed(status="abandoned", reason="lease_lost")`), không `end_pass`/`_pass_failed`, không đổi attempts, log warning + audit `worker.lease_lost`. Không fence: transaction 2 của effect tool (ghi kết quả thật của lời gọi đã gửi), audit, dòng hoạt động, `attach_run`. Kiểm bằng `tests/unit/test_lease_fence.py`, `tests/integration/test_lease_fencing.py`.
 - **Reclaim** (`Worker.reclaim_expired`, mỗi vòng worker): request `active` có lease hết hạn được khóa `FOR UPDATE SKIP LOCKED` với điều kiện lease vẫn hết hạn (heartbeat kịp gia hạn thì bỏ qua). Run gốc đã kết thúc → kết thúc request. Run gốc `waiting_human`/`waiting_children` mà cả cây run không còn run `queued`/`running` và không có assignment dispatch dở → **không reclaim**, chỉ nhả lease (chờ hợp lệ giữ slot). Chưa có run gốc (lượt chết trước khi tạo run) → đưa request về `queued` ở đúng vị trí FIFO cũ (giữ `enqueue_sequence`). Còn lại (run dở, kể cả `waiting_children` có child còn `running` hoặc dispatch bị cắt giữa chừng) → **resume cùng run từ checkpoint** (§19 mục 6): request giữ slot, nhả lease, giữ attempts, chờ backoff. Trước audit 01/10/2026 nhánh này đóng cây `worker_interrupted` và chạy lại bằng run mới.
 - **Attempts + dead letter (B5):** lỗi trong lượt không lan ra vòng worker: worker xử lý như lease hết hạn, riêng lượt resume lỗi khi run còn chờ (chưa đổi trạng thái) thì nhả lease và giữ attempts để thử lại vòng sau. Hết `CAI_WORKER_MAX_ATTEMPTS` (mặc định 3) lượt liên tiếp → request `failed` (`failure_code = attempts_exhausted`, `RequestView.failure_code`), mọi run chưa kết thúc của request `failed` cùng code, audit `worker.request_failed`, notification `request.failed` cho requester (target = conversation), occurrence routine `failed`, slot conversation được giải phóng. Vòng worker (`runner.py`) chạy từng bước độc lập (routine tick, reclaim, claim, quét lost wake-up và ba loại resume — §18, outbox): lỗi một bước chỉ log. Routine tick dùng savepoint mỗi routine: một routine lỗi không chặn routine khác.
 - **Idempotency (B2):** `POST /conversations` dùng `Idempotency-Key` (operation `conversation.create`, digest theo `target_agent_id`): cùng key + payload trả lại conversation cũ (201), khác payload → 409; quyền `agent.execute` vẫn kiểm khi replay. Các mutation khác: `POST .../messages`, `/runs/{id}/replies`, `/tasks/{id}/result`, `/tasks/{id}/cancel`, routine create/update/trigger, config editor đã replay theo key. `POST /requests/{id}/cancel` và `POST /approvals/{id}/decisions` dựa vào `expected_version`: gửi lại sau khi thành công nhận 409 nhưng không tạo hủy/decision thứ hai; `POST /notifications/{id}/read` idempotent tự nhiên (giữ `read_at` đầu). Các route này không thêm key replay vì retry không tạo side effect trùng.
@@ -571,7 +572,7 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | 3 | **Định danh khi resume approval:** worker chỉ resume run chờ approval khi decision thuộc đúng wait đang mở (`proposal_id = runs.wait_id`, `revision = runs.wait_revision`) và `decisions.actor_id = proposals.approver_ref`. Phòng thủ nhiều lớp; API đã kiểm approver ở `PlatformServices.decide` | `Worker._decided_waits` | `test_worker_hardening::test_worker_resumes_approval_only_when_wait_identity_and_approver_match` |
 | 4 | **Kết quả con xung đột:** assignment đã có kết quả thì bản trùng giống hệt (so sau khi chuẩn hóa `ChildResult`) là idempotent (`deliver_child_result` trả False, không resume lại); bản khác nội dung raise `ChildResultConflict`, kết quả đầu giữ nguyên, log warning (`cai.coordination`) và worker ghi audit `worker.child_result_conflict` (resource `assignment`, `decision = deny`, chỉ ID, không nội dung). Lượt đó xử lý như lượt lỗi (B5) | `Coordinator.deliver_child_result`, `Worker._audit_child_result_conflict` | `test_harness_topology::test_duplicate_child_result_does_not_trigger_second_synthesis`, `::test_conflicting_child_result_is_rejected_and_first_result_kept`, `test_worker_hardening::test_conflicting_child_result_in_a_pass_is_audited` |
 | 5 | **Race unique composite:** insert `effects` dùng `ON CONFLICT DO NOTHING` không chỉ định target, vì `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`; conflict qua arbiter nào cũng đi vào nhánh đọc effect đã commit, không `IntegrityError` | `persistence/effect.py` | `test_approvals_and_effect::test_concurrent_effect_inserts_all_get_the_committed_receipt` |
-| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi trong tiến trình ở lượt resume sau reply/kết quả con giữ hành vi cũ (`execution_failed`, `fail_on_error`). Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
+| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi trong tiến trình ở lượt resume sau reply/kết quả con: trong lượt worker (có fence, Spec 044 §3 mục 8) lan ra worker và resume cùng run từ checkpoint như mọi đường khác; ngoài lượt (coordinator in-process, run không gắn request) giữ `execution_failed` (`fail_on_error`). Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
 | 7 | **Key delegate theo lượt (D-1).** `delegation_key` do model đặt có thể trùng key của lượt delegate trước trong cùng run; trước đây assignment idempotent theo key trả lại assignment cũ và cha nhận kết quả vòng trước. Nay `await_children` dựng key lưu theo lượt (`delegate_round`): key mới giữ nguyên, key đã có kết quả trong run thành `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); tất định theo state tại node chờ nên ghi lại cùng lượt (retry sau wait access, resume sau crash) cho đúng key cũ và vẫn idempotent; `expected` của `await_children` dùng cùng key nên cha nhận đúng kết quả lượt mới. Chọn cách platform dựng key thay vì trả lỗi cho model sửa: không tốn lượt model, không phụ thuộc model sửa đúng, key model thấy vẫn đọc được (`ask#2`), không đổi node/edge nên không tăng `GRAPH_VERSION` và run đang dở giữ key cũ. Chốt chặn: cùng key mà khác người nhận/objective/input → `DelegationKeyConflict`, run `failed` với `delegation_key_conflict` (Spec 003 §2). Key vòng tranh luận (`debate:`) không đi qua đây | `graphs.delegate_round`, `Coordinator._create_assignment` | `test_harness_topology::test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result`, `::test_rerecording_the_same_delegate_round_stays_idempotent`, `::test_delegate_round_keeps_new_keys_and_renames_only_reused_ones`, `::test_same_key_different_payload_is_a_conflict_not_a_silent_reuse`, `test_harness_recovery::test_reused_delegation_key_on_postgres_creates_a_new_child_per_round` |
 | 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `read_file`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
 
@@ -698,7 +699,7 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 - Kết quả tool ghi chỉ lưu digest trong receipt; chạy lại sau khi đã `succeeded` không có lại nội dung kết quả (agent nhận ghi chú giới hạn).
 - Chống trùng phía server là tùy server (fixture có); cAI chỉ gửi `effect_key` trong `_meta`.
 - Không có OAuth theo người dùng, thông báo không cần duyệt (ngoài phạm vi Spec 022). Tool ghi của Google: §23 (Spec 023). Trang Kết nối không bật tool ghi (chỉ khai trong Template).
-- Hai worker cùng áp một effect tool (lease hết hạn khi lời gọi còn chạy) có thể khiến một bên đánh dấu `unconfirmed` trước khi bên kia ghi kết quả; bên có kết quả vẫn ghi kết quả thật vào effect.
+- Hai worker cùng áp một effect tool (lease hết hạn khi lời gọi còn chạy) có thể khiến một bên đánh dấu `unconfirmed` trước khi bên kia ghi kết quả; bên có kết quả vẫn ghi kết quả thật vào effect. Từ Spec 044 lượt đã mất lease không ghi được `executing` (transaction 1 có fence) nên chỉ còn khoảng giữa lúc commit `executing` và lúc gửi lời gọi; transaction 2 cố ý không fence.
 
 ## 23. Tool ghi Google Workspace (Spec 023)
 
@@ -1027,6 +1028,7 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
 | Claim request | Có | `FOR UPDATE SKIP LOCKED` + partial unique index một request active mỗi hội thoại |
 | Reclaim lease hết hạn | Có | Khóa hàng `SKIP LOCKED` + điều kiện lease đã hết hạn |
 | Resume (decision, reply, human task, kết quả con) | Có | `begin_pass` (UPDATE có điều kiện lease NULL) + CAS trạng thái run |
+| Ghi trạng thái/checkpoint trong lượt | Có | Fencing token (Spec 044): `SELECT … FOR SHARE` dòng request đúng token trong transaction ghi |
 | Routine tick | Có | Khóa hàng routine `SKIP LOCKED`, điều kiện `next_scheduled_at` kiểm lại sau khóa, unique occurrence `(org, routine, scheduled_at)` |
 | Gán `delivery_seq` outbox | Có | `pg_advisory_xact_lock(DELIVERY_LOCK_KEY)` theo transaction |
 | Dọn sandbox trên provider | Chỉ leader | Gọi API provider, không có khóa DB: hai process cùng xóa sẽ ghi audit lỗi giả |
@@ -1711,3 +1713,97 @@ request), `test_plan_and_execute.py` (`revision_of`), `test_model_port.py` (prom
   con mới làm lệch phần kết quả tool của chính run), ảnh đính kèm đứng sau context JSON, định tuyến cache của provider khi
   mọi agent chung phần đầu (schema output) mà không có `prompt_cache_key` (Spec 041 §3 đã chọn không dùng).
 - Schema output vẫn liệt kê cả ba tool built-in cho mọi agent; chặn bằng prompt + kiểm ở graph, chưa thu hẹp schema theo agent.
+
+## 39. Tạm dừng và đổi hướng việc agent đang làm (Spec 045)
+
+[Spec 045](../specs/045-pause-and-redirect.md) (Draft). Người dùng dừng request đang chạy (nút Tạm dừng thay nút gửi, hoặc
+Esc), agent dừng ở điểm an toàn kế tiếp và giữ phần đã làm; gõ chỉ dẫn → cùng run chạy tiếp theo chỉ dẫn; **Tiếp tục** →
+chạy tiếp như cũ; **Hủy yêu cầu đang chờ** (Spec 030 B1) → hủy cả cây. Không đổi `GRAPH_VERSION` (không thêm node/cạnh; state
+thêm `pause_revision`).
+
+### Lưu trữ (migration 0037)
+
+- `turn_requests.pause_requested_at`: cờ tạm dừng của cả cây run; `turn_requests.resume_message_id`: tin chỉ dẫn của lần tiếp
+  tục gần nhất (NULL = không chỉ dẫn). `runs.wait_reason` thêm `paused` (check constraint `ck_runs_wait_reason`).
+- `turn_requests.version` **không đổi** khi tạm dừng/tiếp tục: worker kết thúc request bằng version lúc claim
+  (`TurnQueue.finish`), tăng version giữa lượt sẽ làm request kẹt `active`. Event `request.status_changed` vẫn phát (status
+  `active`, cùng version) để web đọc lại.
+
+### Harness (`harness/coordination/graphs.py`, `orchestrator.py`)
+
+- `build_agent_graph(pause=PausePort)`; runner truyền `PgPauseGate` (`persistence/request_waits.py`: một câu SQL đệ quy lên
+  run gốc → cờ của request `active`). Lỗi đọc cờ → chạy tiếp (không phải cổng quyền).
+- Điểm an toàn: đầu `act`/`synthesize`/`revise`/`repair` (bọc `pausable`) và đầu `run_tool` (trước lời gọi tool). Có cờ →
+  `interrupt({"wait": "waiting_human", "wait_reason": "paused", "wait_id": "<run>:paused:<n>", "wait_revision": n})`,
+  n = `pause_revision + 1`. Không dừng giữa lời gọi model/tool, trước `apply_effect`, trong lượt moderator tranh luận hay ở
+  node chờ. Run cha đang chờ con giữ `waiting_children`; run con được dispatch khi cờ đang đặt dừng trước lượt model đầu.
+- Tiếp tục: `Coordinator.resume_paused(run_id, wait_id, wait_revision, actor_id, guidance)` — CAS `waiting_human/paused →
+  running` rồi `Command(resume={"pause_resume": n, "actor_id", "guidance"})` với `configurable.pause_resume = n`. Node đã
+  dừng chạy lại và gọi lại `interrupt()` vì `pause_resume == pause_revision + 1` (cờ request đã xóa vẫn đi đúng nhánh); node
+  sau có `pause_revision = n` nên không dừng lại vì giá trị này. `retry_from_checkpoint` truyền `pause_resume` khi checkpoint
+  còn interrupt `paused` (lượt tiếp tục bị cắt: giá trị resume đã lưu thì nhận lại chỉ dẫn, chưa lưu thì run dừng lại đúng lần
+  dừng đó).
+- Chỉ dẫn vào `history` của run (`author_ref` = requester, câu `pause.guidance` của platform). Dừng ở `run_tool` mà có chỉ dẫn
+  → bỏ lời gọi tool đã chọn, route về `act` để model quyết định lại; không chỉ dẫn → gọi đúng tool đó.
+- Wait `paused` đi nhánh `WAIT_HUMAN` sẵn có của `_advance` (không message hội thoại; run con mang `publish_to_conversation`
+  để có event `run.status_changed`). `Coordinator.reply` không mở wait `paused`.
+
+### Worker (`harness/coordination/worker.py`, `runner.py`)
+
+`Worker.resume_paused_runs` (bước "resume paused" của vòng worker, sau "resume reply"): run `waiting_human/paused` mà request
+gốc `active` và không còn cờ (`resumable_paused_runs`, kèm chỉ dẫn của `resume_message_id`) → `_in_pass` (lease request gốc),
+kiểm lại `agent.execute` của requester trên agent của run (bị từ chối: run giữ nguyên, requester hủy được), `resume_paused`,
+`dispatch_pending`, giải phóng request khi cây xong. Mọi run đang dừng của cây nhận cùng chỉ dẫn; run dừng ngay sau khi cờ
+được xóa (đua đọc cờ) cũng được tiếp tục ở đây với chỉ dẫn của lần tiếp tục đó.
+
+### API
+
+- `POST /api/v1/requests/{id}/pause` (`PauseRequestCommand`: `expected_version`) → `RequestView`. Quyền như hủy request đang
+  chờ: `authorize(request.cancel, request:<requester>)` bind (request, version). 409 khi request không `active`, sai version,
+  hoặc cây không có gì đang chạy (`blocking_state` ≠ `running`: queued, chờ người). Đã có cờ → 200, không đổi gì. Audit
+  `request.pause_requested`.
+- `POST /api/v1/requests/{id}/resume` (`ResumeRequestCommand`: `expected_version`, `text?`) → `RequestView`. Chỉ requester
+  (`request_not_owner`), rồi `authorize(request.reply, request:<requester>)` bind (request, version, chỉ dẫn). 409 khi không
+  có cờ/sai version. Idempotent theo Idempotency-Key (`idempotency_keys`, operation `request.resume`): cùng key + payload không
+  ghi trùng tin; khác payload 409. Chỉ dẫn thành tin nhắn của requester (`run_id` = run gốc, vào history lượt sau như reply).
+  Audit `request.resumed` (`reason_code = guidance` khi có chỉ dẫn).
+- `RequestView.pause_state`: `pausing` (cờ đặt, cây còn run `queued`/`running` hoặc dispatch dở) / `paused` (cây ở điểm ổn
+  định) / null. Không xét lease (khác `blocking_state`): lượt nhả lease sau khi cây dừng không phát event. Enum `WaitReason`
+  thêm `paused`; contracts và `schema.d.ts` sinh lại. Hai route có dòng trong `tests/route_authorization.py`.
+- Hủy request đã dừng: `cancel-waiting` như cũ (cây ở điểm ổn định). Đang dừng dở → 409 như request đang chạy.
+
+### Ngân sách và tracing
+
+Thời gian cây (Spec 036) là hợp các khoảng `_advance`; lúc dừng không có khoảng nào chạy nên không tính vào
+`CAI_RUN_TREE_MAX_SECONDS`. Lượt model đang chạy khi bấm dừng vẫn được tính. Tracing (Spec 038): lần dừng là span
+`human.wait` (`wait_reason = paused`); lượt tiếp tục là segment `resume:paused` (lần dừng, actor, chỉ dẫn).
+
+### Web (`ConversationView.tsx`, `useConversation.ts`, `ActivityBlock.tsx`)
+
+- Request `active` của chính viewer, cây còn run chạy (hoặc chưa có run), không `pause_state` → nút **Tạm dừng** thay nút gửi
+  (ô nhập có chữ thì nút gửi vẫn hiện bên cạnh: tin mới xếp hàng như Spec 029). **Esc** tạm dừng khi focus trong vùng hội thoại
+  (hoặc không ở đâu) và không có `[role=dialog]`, `[aria-modal=true]`, `[role=menu]`, menu "+", menu "/", panel file đang mở.
+- `pausing` → dòng "Đang dừng…", nút tạm dừng khóa, không gửi được. `paused` → dòng "Đã tạm dừng…" + nút **Tiếp tục**;
+  placeholder "Nhập chỉ dẫn mới cho agent…", gửi = `POST …/resume` với chỉ dẫn. Agent đang hỏi (input/access) thì chữ vẫn là
+  câu trả lời (Spec 030 B3). Khối hoạt động: "Đã tạm dừng"; nút hủy request đang chờ hiện như khi chờ người. Dòng hàng chờ:
+  "yêu cầu trước đang tạm dừng".
+
+### Test
+
+Unit `tests/unit/test_pause_and_redirect.py` (dừng trước tool/lượt model đầu của run con, chỉ dẫn vào history và bỏ tool đã
+chọn, "Tiếp tục" gọi tool, sai lần dừng/reply thường bị từ chối, đếm lần dừng theo run, chạy lại từ checkpoint, không có port
+hoặc port lỗi, segment trace); `test_api_v1_routes.py`, `test_api_schemas.py`, `test_harness_topology.py` (store giả kiểm
+`expected_wait`). Integration `tests/integration/test_pause_and_redirect_flow.py` (runner thật + model scripted: bấm dừng trong
+lượt model của run con → run con `paused`, run cha `waiting_children`, lease NULL; 403/409/idempotent; tiếp tục kèm chỉ dẫn →
+cùng run, tool đã chọn bị bỏ, tin chỉ dẫn + audit; không dừng được request queued/đang chờ input; hủy request đã dừng). Web
+`ConversationView.test.tsx`, `useConversation.test.ts`.
+
+### Giới hạn
+
+- Không hủy lời gọi model/tool đang chạy: dừng sau khi lượt đó xong (có thể vài chục giây với model thật).
+- Run cha đang chờ con không nhận chỉ dẫn trực tiếp; chỉ run đang dừng nhận.
+- Người có grant `request.cancel` dừng được nhưng không tiếp tục được (chỉ requester); họ hủy được.
+- Request đã dừng giữ slot hội thoại vô thời hạn (như chờ người).
+- Tiếp tục lúc request vừa được claim mà run gốc chưa tạo (cửa sổ rất ngắn): tin chỉ dẫn không gắn run và chỉ dẫn không tới
+  run nào (run chưa dừng lần nào).
+- Chưa kiểm bằng model thật hay trình duyệt; bằng chứng hiện là test với model scripted.

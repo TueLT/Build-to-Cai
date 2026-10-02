@@ -23,6 +23,7 @@ from functools import partial
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict
 
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
@@ -52,7 +53,7 @@ from harness.runtime.messages import platform_message
 from harness.runtime.sandbox import sandbox_results
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MetricsPort, ModelPort,
-    RetrievalApprovalPort, ToolDrift, TreeBudgetPort,
+    PausePort, RetrievalApprovalPort, ToolDrift, TreeBudgetPort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -104,6 +105,9 @@ RunStatus = Literal["running", "succeeded", "failed"]
 
 WAIT_CHILDREN = "waiting_children"
 WAIT_HUMAN = "waiting_human"
+# Spec 045: run dừng ở điểm an toàn theo yêu cầu tạm dừng của request; lượt resume mang `configurable.pause_resume`.
+WAIT_PAUSED = "paused"
+PAUSE_RESUME_KEY = "pause_resume"
 ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08). Vẫn sai sau lượt sửa
@@ -118,12 +122,16 @@ TREE_BUDGET_EXCEEDED = "tree_budget_exceeded"
 EFFECT_OUTCOME_UNCONFIRMED = "effect_outcome_unconfirmed"
 
 
-def thread_config(run_id: str, recursion_limit: int | None = None) -> dict[str, Any]:
+def thread_config(run_id: str, recursion_limit: int | None = None, *, pause_resume: int | None = None) -> dict[str, Any]:
     """Mỗi run là một LangGraph thread riêng: thread_id = run_id (P03.1).
 
     `recursion_limit` (số superstep mỗi lượt invoke) đặt theo loop budget, xem `recursion_limit_for`.
+    `pause_resume` (Spec 045): lượt này tiếp tục lần dừng thứ n của run; node đã dừng chạy lại đúng nhánh interrupt để
+    nhận giá trị resume dù cờ tạm dừng của request đã được xóa.
     """
     config: dict[str, Any] = {"configurable": {"thread_id": run_id}}
+    if pause_resume is not None:
+        config["configurable"][PAUSE_RESUME_KEY] = pause_resume
     if recursion_limit is not None:
         config["recursion_limit"] = recursion_limit
     return config
@@ -626,6 +634,8 @@ class AgentState(TypedDict, total=False):
     plan_decision: dict[str, Any] | None
     plan_feedback: str | None
     plan_notices: int
+    # Spec 045: số lần run đã dừng theo yêu cầu tạm dừng (wait `<run>:paused:<n>`); thiếu = 0 (checkpoint cũ).
+    pause_revision: int
 
 
 def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
@@ -769,6 +779,7 @@ def build_agent_graph(
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
+    pause: PausePort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -803,6 +814,10 @@ def build_agent_graph(
       `plan_proposal` → chờ con người duyệt / sửa / yêu cầu lập lại (proposal `plan.approval`); trước khi kế hoạch được
       duyệt, cổng kế hoạch chặn giao việc/effect vượt ngưỡng; sau khi duyệt, mỗi việc giao phải gắn một bước. None =
       agent không có chế độ kế hoạch (`plan_proposal` bị trả lại với thông báo).
+    - `pause` (Spec 045): cờ tạm dừng của request. Điểm an toàn là đầu các node có lượt model (`act`, `synthesize`,
+      `revise`, `repair`) và đầu `run_tool` (trước lời gọi tool): có cờ → interrupt `wait_reason = paused`; tiếp tục kèm chỉ
+      dẫn → chỉ dẫn vào `history` của run, dừng ở `run_tool` thì bỏ lời gọi tool đã chọn để lượt model quyết định lại.
+      None = không tạm dừng được.
     """
 
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
@@ -862,6 +877,51 @@ def build_agent_graph(
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
         return _base_context(state, phase, feedback, debate_config=debate, policy=context_policy,
                              plan_policy=planning)
+
+    # --- Tạm dừng (Spec 045) ---
+
+    def pause_point(state: AgentState) -> dict[str, Any] | None:
+        """Điểm an toàn: None = chạy tiếp; ngược lại run đã dừng rồi được tiếp tục, trả update (lần dừng, chỉ dẫn).
+
+        Không side effect trước `interrupt`. Lượt resume (`configurable.pause_resume` = lần dừng này) luôn đi nhánh
+        interrupt để nhận giá trị resume, kể cả khi cờ của request đã xóa; node sau đó có `pause_revision` mới nên không
+        dừng lại vì giá trị này. Cờ đọc lỗi → chạy tiếp (không phải cổng quyền).
+        """
+        if pause is None:
+            return None
+        revision = state.get("pause_revision", 0) + 1
+        try:
+            resuming = (get_config().get("configurable") or {}).get(PAUSE_RESUME_KEY) == revision
+        except RuntimeError:
+            resuming = False
+        if not resuming:
+            try:
+                requested = pause.pause_requested(state["run_id"])
+            except Exception:
+                logger.warning("run %s: không đọc được cờ tạm dừng; chạy tiếp", state["run_id"], exc_info=True)
+                requested = False
+            if not requested:
+                return None
+        resumed = interrupt({"wait": WAIT_HUMAN, "wait_reason": WAIT_PAUSED,
+                             "wait_id": f"{state['run_id']}:paused:{revision}", "wait_revision": revision})
+        update: dict[str, Any] = {"pause_revision": revision}
+        resumed = resumed if isinstance(resumed, dict) else {}
+        guidance = str(resumed.get("guidance") or "").strip()
+        if guidance:
+            update["history"] = [*state.get("history", []), {
+                "author_ref": resumed.get("actor_id") or "requester",
+                "text": platform_message("pause.guidance", text=guidance)}]
+        return update
+
+    def pausable(node: Callable[[AgentState], dict[str, Any]]) -> Callable[[AgentState], dict[str, Any]]:
+        """Node có lượt model: dừng ở đầu node; tiếp tục thì chạy node trên state đã có chỉ dẫn."""
+        def wrapped(state: AgentState) -> dict[str, Any]:
+            paused = pause_point(state)
+            if paused is None:
+                return node(state)
+            return {**paused, **node({**state, **paused})}  # type: ignore[typeddict-item]
+        wrapped.__name__ = node.__name__
+        return wrapped
 
     # --- Lượt model ---
 
@@ -955,6 +1015,16 @@ def build_agent_graph(
         return {"model_tokens": state.get("model_tokens", 0) + usage.weighted(budgets.cached_input_weight)}
 
     def run_tool(state: AgentState) -> dict[str, Any]:
+        """Điểm an toàn trước lời gọi tool (Spec 045): tiếp tục kèm chỉ dẫn thì bỏ lời gọi tool model đã chọn (route về
+        `act`, lượt model quyết định lại theo chỉ dẫn); tiếp tục không chỉ dẫn thì gọi đúng tool đó."""
+        paused = pause_point(state)
+        if paused is None:
+            return call_tool(state)
+        if "history" in paused:
+            return paused
+        return {**paused, **call_tool({**state, **paused})}  # type: ignore[typeddict-item]
+
+    def call_tool(state: AgentState) -> dict[str, Any]:
         """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
         (args rút gọn, trạng thái, cờ chất lượng, số ký tự kết quả; không kèm nội dung kết quả)."""
         step_no = state.get("model_steps", 0)
@@ -1765,7 +1835,8 @@ def build_agent_graph(
 
     builder = StateGraph(AgentState)
     nodes = [
-        ("act", act), ("synthesize", synthesize), ("revise", revise), ("repair", repair),
+        ("act", pausable(act)), ("synthesize", pausable(synthesize)), ("revise", pausable(revise)),
+        ("repair", pausable(repair)),
         ("run_tool", run_tool), ("prepare_input", prepare_input), ("await_input", await_input),
         ("prepare_access", prepare_access), ("await_access", await_access),
         ("await_children", await_children), ("await_investigate", await_investigate),

@@ -365,6 +365,14 @@ Số liệu chuẩn (SQL trên `fleet_mock`, KV01 = D01–D04, trạng thái m�
   ảo. Tỷ lệ cache 20–40% vẫn có thật nhưng **chưa rõ nguyên nhân**; nghi vấn còn lại ghi ở platform-core §38 "Giới hạn"
   (gắn `code_interpreter` khi sandbox có file, dọn kết quả tool theo lô của Spec 041, `child_results` đứng trước
   `tool_results`, ảnh đính kèm sau context JSON, không dùng `prompt_cache_key`). Có test cố định tiền tố byte-identical.
+- **AB-06 — nguyên nhân thật (02/10, đo trực tiếp với OpenAI):** gửi lại đúng input lượt 1 → cache 24.067/24.070 token;
+  input lượt 2 (giống lượt 1 tới ký tự 55.995/56.310, chỉ khác phần kết quả mới) → cache chỉ 3.390 (≈ system prompt); tách
+  context thành message ổn định + message thay đổi cũng không đổi. Gửi X = system + context ổn định, rồi Y = X + kết quả
+  mới → cache 23.945. Kết luận: OpenAI chỉ dùng lại tiền tố đã từng là **toàn bộ input của một request trước**, không
+  dùng lại một phần của request dài hơn. Harness dựng lại một JSON mỗi lượt và chèn kết quả mới trước `budget` → không
+  lượt nào kết thúc ở ranh giới phần ổn định → mỗi lượt chỉ cache system prompt. Hướng sửa (cần spec): input chỉ nối
+  thêm (append-only) — lượt N+1 = nguyên input lượt N + message mới (kết quả mới, ngân sách lượt này); hợp với Spec 043
+  (item function_call/function_call_output vốn append-only).
 - **AB-44 · Low — seed lại Template nạp lại (embed) corpus `indexed` dù snapshot không đổi:** mỗi lần file Template đổi,
   `dev:all` seed version mới và ingest lại 5 corpus (tốn embedding; khi hết credit thì `ingest_failed`, generation cũ giữ
   nguyên, corpus vẫn `ready`). Trái với ý "tài liệu tĩnh"; nên bỏ qua ingest khi `snapshot_id` + `embedding_config_version`

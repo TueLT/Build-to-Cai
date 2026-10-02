@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from harness.runtime.types import DebateState
 from persistence.audit import append_audit
+from persistence.lease_fence import check_in
 from persistence.schema import run_debate_arguments, run_debates
 
 
@@ -31,6 +32,7 @@ class PgDebateStore:
             "judgments": [item.model_dump(mode="json") for item in state.judgments],
         }
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             conn.execute(insert(run_debates).values(run_id=run.run_id, **values).on_conflict_do_update(
                 index_elements=[run_debates.c.run_id], set_={**values, "updated_at": func.now()}))
             for item in state.rounds:

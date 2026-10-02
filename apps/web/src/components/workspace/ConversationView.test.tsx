@@ -765,3 +765,93 @@ describe('Spec 042: kế hoạch trong hội thoại chính', () => {
     expect(stub.callsTo('/plan')).toHaveLength(0);
   });
 });
+
+describe('Spec 045: tạm dừng và đổi hướng', () => {
+  const composer = (name = 'Nhập yêu cầu gửi cho agent…') => screen.getByRole('combobox', { name });
+  const PAUSED_RUN = run({ status: 'waiting_human', wait_reason: 'paused', wait_id: 'run-1:paused:1', wait_revision: 1 });
+
+  it('request của viewer đang chạy: nút Tạm dừng thay nút gửi; có chữ thì vẫn gửi được (xếp hàng)', () => {
+    const onPauseRequest = vi.fn();
+    const onSendMessage = vi.fn();
+    view({ ...RUNNING, onPauseRequest, onSendMessage });
+    expect(screen.queryByRole('button', { name: 'Gửi' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạm dừng' }));
+    expect(onPauseRequest).toHaveBeenCalledWith(REQUEST);
+
+    fireEvent.change(composer(), { target: { value: 'tin tiếp theo' } });
+    expect(screen.getByRole('button', { name: 'Tạm dừng' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    expect(onSendMessage).toHaveBeenCalledWith('tin tiếp theo');
+  });
+
+  it('không có gì đang chạy, hoặc request của người khác: giữ nút gửi, Esc không làm gì', () => {
+    const onPauseRequest = vi.fn();
+    const { update } = view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [{ ...REQUEST, status: 'finished' }],
+      runs: { 'run-1': run({ status: 'succeeded' }) }, onPauseRequest });
+    expect(screen.queryByRole('button', { name: 'Tạm dừng' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Gửi' })).toBeInTheDocument();
+    fireEvent.keyDown(composer(), { key: 'Escape' });
+    update({ ...RUNNING, requests: [{ ...REQUEST, requester_id: 'user-khac' }], onPauseRequest });
+    expect(screen.queryByRole('button', { name: 'Tạm dừng' })).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onPauseRequest).not.toHaveBeenCalled();
+  });
+
+  it('Esc tạm dừng khi focus trong hội thoại; không lấy Esc khi dialog mở hoặc focus ở ngoài', () => {
+    const onPauseRequest = vi.fn();
+    view({ ...RUNNING, onPauseRequest });
+    const input = composer();
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onPauseRequest).toHaveBeenCalledTimes(1);
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    dialog.remove();
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    outside.remove();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onPauseRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('đang dừng: báo "Đang dừng…", nút tạm dừng khóa, không gửi được', () => {
+    const onPauseRequest = vi.fn();
+    view({ ...RUNNING, requests: [{ ...REQUEST, pause_state: 'pausing' }], onPauseRequest });
+    expect(screen.getByText(/^Đang dừng…/)).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /^Đang dừng…/ });
+    expect(button).toBeDisabled();
+  });
+
+  it('đã dừng: Tiếp tục không chỉ dẫn, chữ gửi đi là chỉ dẫn (không tạo tin mới), vẫn hủy được', () => {
+    const onResumeRequest = vi.fn();
+    const onSendMessage = vi.fn();
+    const onCancelWaiting = vi.fn();
+    const paused = { ...REQUEST, pause_state: 'paused' } as RequestView;
+    view({ history: [USER_MESSAGE], requests: [paused], runs: { 'run-1': PAUSED_RUN }, onPauseRequest: vi.fn(),
+      onResumeRequest, onSendMessage, onCancelWaiting });
+    expect(screen.getByText(/^Đã tạm dừng\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạm dừng' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    expect(onResumeRequest).toHaveBeenLastCalledWith(paused);
+
+    fireEvent.change(composer('Nhập chỉ dẫn mới cho agent…'), { target: { value: 'Chỉ xét kho B' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi chỉ dẫn và tiếp tục' }));
+    expect(onResumeRequest).toHaveBeenLastCalledWith(paused, 'Chỉ xét kho B');
+    expect(onSendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
+  });
+
+  it('tin đang xếp hàng sau request đã dừng ghi rõ lý do', () => {
+    const QUEUED = message({ message_id: 'msg-q', request_id: 'req-2', sequence: 3, text: 'Tin sau' });
+    view({ history: [USER_MESSAGE, QUEUED], runs: { 'run-1': PAUSED_RUN }, requests: [{ ...REQUEST, pause_state: 'paused' },
+      { ...REQUEST, request_id: 'req-2', status: 'queued', run_id: null, enqueue_sequence: 2,
+        queue: { position: 1, ahead_active: true, ahead_request_id: 'req-1', ahead_status: 'waiting_human',
+          wait_reason: 'paused', waiting_on_viewer: true, proposal_id: null, question_message_id: null } } as RequestView] });
+    expect(screen.getByText('Đang xếp hàng sau yêu cầu trước — yêu cầu trước đang tạm dừng')).toBeInTheDocument();
+  });
+});

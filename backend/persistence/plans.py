@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from harness.runtime.types import PlanState
 from persistence.audit import append_audit
+from persistence.lease_fence import check_in
 from persistence.schema import run_plans
 
 
@@ -26,6 +27,7 @@ class PgPlanStore:
         values = {"org_id": run.org_id, "agent_id": run.agent_id, "status": state.status,
                   "plan": state.model_dump(mode="json")}
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             previous = conn.execute(select(run_plans.c.status, run_plans.c.plan).where(
                 run_plans.c.org_id == run.org_id, run_plans.c.run_id == run.run_id).with_for_update()).one_or_none()
             conn.execute(insert(run_plans).values(run_id=run.run_id, **values).on_conflict_do_update(

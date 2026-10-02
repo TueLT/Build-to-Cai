@@ -208,6 +208,11 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "request.cancelled_waiting": (
         "Yêu cầu đã bị hủy khi đang chờ người xử lý; phần việc dở và đề xuất chờ duyệt không được thực hiện."
     ),
+    # Tạm dừng và đổi hướng (Spec 045): chỉ dẫn của requester khi tiếp tục run đã tạm dừng, vào history của run.
+    "pause.guidance": (
+        "[Người yêu cầu đã tạm dừng việc đang làm và gửi chỉ dẫn mới. Chỉ dẫn này ưu tiên hơn hướng làm trước đó; "
+        "phần việc đã làm vẫn giữ.] {text}"
+    ),
     # Tranh luận có điều phối (Spec 019): câu chữ platform, không gắn use case.
     "debate.round_header": "[Tranh luận có điều phối — vòng {round}/{max_rounds}]",
     "debate.question": "Câu hỏi tranh luận: {question}",

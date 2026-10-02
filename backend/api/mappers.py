@@ -92,6 +92,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         failure_code=row.get("failure_code"),
         next_attempt_at=row.get("next_attempt_at"),
         queue=row.get("queue"),
+        pause_state=row.get("pause_state"),
     )
 
 

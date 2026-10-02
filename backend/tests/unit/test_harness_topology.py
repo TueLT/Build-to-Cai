@@ -242,9 +242,12 @@ class FakeRunStore:
     def get(self, run_id: str) -> RunRecord:
         return self.rows[run_id]
 
-    def update(self, run_id: str, *, expected_status: set[str] | None = None, **changes: Any) -> RunRecord | None:
+    def update(self, run_id: str, *, expected_status: set[str] | None = None,
+               expected_wait: tuple[str, int] | None = None, **changes: Any) -> RunRecord | None:
         current = self.rows[run_id]
         if expected_status is not None and current.status not in expected_status:
+            return None
+        if expected_wait is not None and (current.wait_id, current.wait_revision) != expected_wait:
             return None
         self.rows[run_id] = current.model_copy(update=changes)
         return self.rows[run_id]
@@ -379,6 +382,7 @@ def make_harness(
     max_model_steps: int | None = None,
     answer_stream: Any = None,
     activity: Any = None,
+    pause: Any = None,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
     journal: list[str] = []
@@ -395,7 +399,7 @@ def make_harness(
     effect = effect or FakeEffectPort()
     common = dict(model=model, effect=effect, checkpointer=checkpointer, effect_catalog=effect_catalog,
                   tree_budget=tree_budget, evidence_rules=evidence_rules, max_model_steps=max_model_steps,
-                  answer_stream=answer_stream, activity=activity)
+                  answer_stream=answer_stream, activity=activity, pause=pause)
     # Một builder cho mọi agent (Spec 015); port theo binding của từng agent.
     coordinator_graph = build_agent_graph(**common)
     specialists = {

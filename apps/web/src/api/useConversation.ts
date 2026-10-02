@@ -1,8 +1,8 @@
 /** Chat dùng history bền; khi đổi conversation, bỏ mọi response của lựa chọn cũ. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ApiError, cancelWaitingRequest, createConversation, postMessage, postRunReply, listAgentThreads, listMessages, listRequests,
-  loadRunTree, uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
+  ApiError, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunReply, listAgentThreads, listMessages,
+  listRequests, loadRunTree, resumeRequest, uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
   type AgentThreadSummary, type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
   type RunView,
 } from './client';
@@ -311,6 +311,44 @@ export function useConversation(
     }
   }, [devUser, startPolling]);
 
+  /** Spec 045: tạm dừng request đang chạy của viewer; theo dõi tới khi cây dừng ở điểm an toàn (`pause_state` = paused). */
+  const pause = useCallback(async (request: RequestView) => {
+    if (busy.current) return;
+    busy.current = true;
+    const current = generation.current;
+    setError(null);
+    try {
+      const view = await pauseRequest(request.request_id, request.version, { devUser });
+      if (current === generation.current) {
+        setRequests(items => items.map(item => item.request_id === view.request_id ? { ...item, ...view } : item));
+        startPolling();
+      }
+    } catch (cause) {
+      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      if (current === generation.current) busy.current = false;
+    }
+  }, [devUser, startPolling]);
+
+  /** Spec 045: tiếp tục request đã tạm dừng; `text` = chỉ dẫn mới (thành tin nhắn), không có thì chạy tiếp như cũ. */
+  const resume = useCallback(async (request: RequestView, text?: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    const current = generation.current;
+    setSending(true); setError(null);
+    try {
+      const view = await resumeRequest(request.request_id, request.version, text, { devUser });
+      if (current === generation.current) {
+        setRequests(items => items.map(item => item.request_id === view.request_id ? { ...item, ...view } : item));
+        changed.current(); startPolling();
+      }
+    } catch (cause) {
+      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      if (current === generation.current) { busy.current = false; setSending(false); }
+    }
+  }, [devUser, startPolling]);
+
   const followDecision = useCallback((runId: string, revision: number) => {
     const run = runs[runId];
     setPendingWait({ runId, waitId: run?.wait_id ?? null, revision });
@@ -319,7 +357,7 @@ export function useConversation(
 
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs, threads,
     sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
-    cancelWaiting,
+    cancelWaiting, pause, resume,
     attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }
 

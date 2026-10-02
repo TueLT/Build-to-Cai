@@ -337,6 +337,24 @@ export interface paths {
      */
     post: operations["cancel_waiting_request"];
   };
+  "/api/v1/requests/{request_id}/pause": {
+    /**
+     * Pause Request
+     * @description Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),
+     * giữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +
+     * `expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.
+     */
+    post: operations["pause_request"];
+  };
+  "/api/v1/requests/{request_id}/resume": {
+    /**
+     * Resume Request
+     * @description Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong
+     * hội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +
+     * version + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.
+     */
+    post: operations["resume_request"];
+  };
   "/api/v1/routines": {
     /** List Routines */
     get: operations["list_routines"];
@@ -2848,6 +2866,14 @@ export interface components {
       statement: string;
     };
     /**
+     * PauseRequestCommand
+     * @description Tạm dừng request đang chạy (Spec 045); bind đúng version của request.
+     */
+    PauseRequestCommand: {
+      /** Expected Version */
+      expected_version: number;
+    };
+    /**
      * PendingJudgmentView
      * @description Wait phân xử đang mở: reply `POST /runs/{run_id}/replies` với đúng wait và `judgment`.
      */
@@ -3216,6 +3242,8 @@ export interface components {
       failure_code?: string | null;
       /** Next Attempt At */
       next_attempt_at?: string | null;
+      /** Pause State */
+      pause_state?: ("pausing" | "paused") | null;
       queue?: components["schemas"]["RequestQueueView"] | null;
       /** Request Id */
       request_id: string;
@@ -3248,6 +3276,17 @@ export interface components {
       org_id: string;
       /** Principal Id */
       principal_id: string;
+    };
+    /**
+     * ResumeRequestCommand
+     * @description Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =
+     * chạy tiếp như cũ.
+     */
+    ResumeRequestCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Text */
+      text?: string | null;
     };
     /** RoutinePage */
     RoutinePage: {
@@ -4061,7 +4100,7 @@ export interface components {
      * @description Spec 003 §3: wait_reason của waiting_human.
      * @enum {string}
      */
-    WaitReason: "approval" | "access" | "input";
+    WaitReason: "approval" | "access" | "input" | "paused";
   };
   responses: never;
   parameters: never;
@@ -6863,6 +6902,138 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["CancelRequestCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Pause Request
+   * @description Tạm dừng request đang chạy (Spec 045): mọi run của cây dừng ở điểm an toàn kế tiếp (trước lượt model/lời gọi tool),
+   * giữ phần đã làm; `pause_state` = `pausing` rồi `paused`. `request.cancel` trên requester, bind request +
+   * `expected_version`; request không có việc đang chạy (queued, chờ người, đã kết thúc) → 409; đã tạm dừng → trả như cũ.
+   */
+  pause_request: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PauseRequestCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Resume Request
+   * @description Tiếp tục request đã tạm dừng (Spec 045): worker chạy tiếp cùng run(s); `text` = chỉ dẫn mới (thành tin nhắn trong
+   * hội thoại, vào context của run), bỏ trống = chạy tiếp như cũ. Chỉ requester (`request.reply`, bind request +
+   * version + chỉ dẫn); không đang tạm dừng → 409. Idempotent theo Idempotency-Key.
+   */
+  resume_request: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResumeRequestCommand"];
       };
     };
     responses: {

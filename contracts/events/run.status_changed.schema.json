@@ -55,7 +55,8 @@
       "enum": [
         "approval",
         "access",
-        "input"
+        "input",
+        "paused"
       ],
       "title": "WaitReason",
       "type": "string"

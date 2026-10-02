@@ -123,3 +123,10 @@ class TreeBudgetPort(Protocol):
                       cached_input_tokens: int = 0) -> None: ...
 
     def segment(self, run_id: str, *, agent_id: str) -> AbstractContextManager[None]: ...
+
+
+class PausePort(Protocol):
+    """Cờ tạm dừng của request gốc của cây chứa `run_id` (Spec 045). Graph hỏi ở điểm an toàn (đầu lượt model, trước
+    lời gọi tool); True → run dừng (`wait_reason = paused`). Adapter lỗi thì trả False (tạm dừng không phải cổng quyền)."""
+
+    def pause_requested(self, run_id: str) -> bool: ...

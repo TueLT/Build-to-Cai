@@ -76,6 +76,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
 from persistence.debates import PgDebateStore
 from persistence.plans import PgPlanStore
+from persistence.request_waits import PgPauseGate
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
@@ -673,10 +674,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
-                cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config)),
+                cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
+                pause=pause_gate),
                 metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
+        # Spec 045: cờ tạm dừng của request gốc, đọc ở điểm an toàn của graph.
+        pause_gate = PgPauseGate(engine)
         trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
 
         agents = registry.agents()
@@ -808,6 +812,7 @@ def main() -> None:
                                  ("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
                                  ("resume reply", worker.resume_replied_runs),
+                                 ("resume paused", worker.resume_paused_runs),
                                  ("resume human task", worker.resume_human_results)):
                 for resumed in run_stage(name, resume, []):
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)

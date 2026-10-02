@@ -25,6 +25,20 @@ class CancelRequestCommand(CommandModel):
     expected_version: Version
 
 
+class PauseRequestCommand(CommandModel):
+    """Tạm dừng request đang chạy (Spec 045); bind đúng version của request."""
+
+    expected_version: Version
+
+
+class ResumeRequestCommand(CommandModel):
+    """Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =
+    chạy tiếp như cũ."""
+
+    expected_version: Version
+    text: str | None = None
+
+
 class DebateJudgmentCommand(CommandModel):
     """Phân xử của requester cho wait phân xử tranh luận (Spec 019 §2): dữ liệu cho moderator.
 

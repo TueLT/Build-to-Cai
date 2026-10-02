@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.canonical import content_digest, proposal_content_digest
 from governance.approvals.records import ProposalRecord, ProposalStatus
+from persistence.lease_fence import check_in
 from persistence.schema import decisions, notifications, proposals
 from persistence.notifications import next_notification_sequence
 from persistence.audit import append_audit
@@ -71,6 +72,7 @@ class PgApprovalStore:
     ) -> ProposalRecord:
         """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction."""
         with self._engine.begin() as conn:
+            check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             conn.execute(
                 update(proposals)
                 .where(

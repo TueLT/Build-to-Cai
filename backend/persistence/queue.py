@@ -7,7 +7,11 @@
 - Lease/attempt (B3/B5, migration 0017): mỗi lượt xử lý (claim hoặc resume) giữ lease trên request
   gốc và worker gia hạn khi đang chạy. Lease NULL nghĩa là không worker nào giữ (request queued,
   run đang chờ human/children hoặc đã kết thúc) nên không bao giờ bị reclaim. Mọi chuyển trạng thái
-  của lease là UPDATE có điều kiện (`attempts` của lượt, hoặc lease đã hết hạn) dưới row lock.
+  của lease là UPDATE có điều kiện (fencing token của lượt, hoặc lease đã hết hạn) dưới row lock.
+- Fencing token (Spec 044, migration 0038): `fencing_token` tăng ở mỗi claim/`begin_pass` và không bao giờ đặt lại
+  (`attempts` về 0 ở điểm ổn định nên không dùng làm token được — ABA). Lượt còn giữ lease = `status = 'active'`, đúng
+  token, `lease_expires_at` khác NULL; gia hạn, kết thúc lượt, khóa xử lý lượt lỗi và giải phóng slot đều theo điều kiện
+  đó. Lần ghi trạng thái trong lượt kiểm cùng điều kiện qua `persistence.lease_fence`.
 - Backoff (Phase H, migration 0018): request xếp lại sau lượt lỗi, hoặc lượt resume lỗi được thử
   lại, mang `next_attempt_at`; claim và mở lượt resume bỏ qua request chưa tới giờ. Request đầu
   hàng đang chờ backoff vẫn chặn request sau của cùng conversation (FIFO giữ nguyên).
@@ -55,8 +59,10 @@ class ClaimedRequest:
     message_id: str
     target_agent_id: str
     version: int
-    # Số thứ tự lượt xử lý (giá trị `attempts` sau claim); mọi thao tác lease của lượt đối chiếu số này.
+    # Số thứ tự lượt thử (giá trị `attempts` sau claim), dùng cho dead letter.
     attempt: int = 1
+    # Fencing token của lượt (Spec 044): mọi thao tác lease và lần ghi trạng thái của lượt đối chiếu số này.
+    fencing_token: int = 0
 
 
 def _new_id(prefix: str) -> str:
@@ -251,6 +257,7 @@ class TurnQueue:
                         version=turn_requests.c.version + 1,
                         lease_expires_at=func.now() + timedelta(seconds=lease_seconds),
                         attempts=turn_requests.c.attempts + 1,
+                        fencing_token=turn_requests.c.fencing_token + 1,
                         next_attempt_at=None,
                     )
                     .returning(turn_requests)
@@ -278,25 +285,31 @@ class TurnQueue:
             target_agent_id=row.target_agent_id,
             version=row.version,
             attempt=row.attempts,
+            fencing_token=row.fencing_token,
         )
 
     # --- Lease của lượt xử lý (B3/B5) ---
 
-    def renew_lease(self, request_id: str, attempt: int, *, lease_seconds: float) -> bool:
-        """Heartbeat: gia hạn lease của đúng lượt; False nếu lượt đã bị reclaim/kết thúc."""
+    @staticmethod
+    def _held(request_id: str, token: int):
+        """Lượt `token` còn giữ lease của request (Spec 044): active, đúng token, lease khác NULL."""
+        return (turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
+                turn_requests.c.fencing_token == token, turn_requests.c.lease_expires_at.is_not(None))
+
+    def renew_lease(self, request_id: str, token: int, *, lease_seconds: float) -> bool:
+        """Heartbeat: gia hạn lease của đúng lượt (fencing token); False nếu lượt đã bị reclaim/kết thúc."""
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(turn_requests)
-                .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
-                       turn_requests.c.attempts == attempt, turn_requests.c.lease_expires_at.is_not(None))
+                .where(*self._held(request_id, token))
                 .values(lease_expires_at=func.now() + timedelta(seconds=lease_seconds))
                 .returning(turn_requests.c.request_id)
             ).one_or_none()
         return row is not None
 
     def begin_pass(self, request_id: str, *, lease_seconds: float) -> int | None:
-        """Mở lượt resume trên request active không ai giữ lease; None nếu worker khác đang giữ
-        hoặc lượt thử lại chưa tới giờ backoff (`next_attempt_at`)."""
+        """Mở lượt resume trên request active không ai giữ lease; trả fencing token của lượt mới. None nếu worker khác
+        đang giữ hoặc lượt thử lại chưa tới giờ backoff (`next_attempt_at`)."""
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(turn_requests)
@@ -304,13 +317,15 @@ class TurnQueue:
                        turn_requests.c.lease_expires_at.is_(None),
                        (turn_requests.c.next_attempt_at.is_(None)) | (turn_requests.c.next_attempt_at <= func.now()))
                 .values(lease_expires_at=func.now() + timedelta(seconds=lease_seconds),
-                        attempts=turn_requests.c.attempts + 1, next_attempt_at=None)
-                .returning(turn_requests.c.attempts)
+                        attempts=turn_requests.c.attempts + 1, next_attempt_at=None,
+                        fencing_token=turn_requests.c.fencing_token + 1)
+                .returning(turn_requests.c.fencing_token)
             ).one_or_none()
-        return None if row is None else row.attempts
+        return None if row is None else row.fencing_token
 
-    def end_pass(self, request_id: str, attempt: int, *, reset_attempts: bool = True) -> bool:
-        """Kết thúc lượt ở điểm ổn định (run chờ human/children): nhả lease, slot giữ nguyên.
+    def end_pass(self, request_id: str, token: int, *, reset_attempts: bool = True) -> bool:
+        """Kết thúc lượt `token` ở điểm ổn định (run chờ human/children): nhả lease, slot giữ nguyên; False nếu lượt đã
+        mất lease (Spec 044).
 
         `reset_attempts=False` khi lượt lỗi nhưng item còn resume được: lượt sau tính tiếp attempts.
         """
@@ -321,8 +336,7 @@ class TurnQueue:
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(turn_requests)
-                .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active",
-                       turn_requests.c.attempts == attempt)
+                .where(*self._held(request_id, token))
                 .values(**values)
                 .returning(turn_requests.c.request_id)
             ).one_or_none()
@@ -343,11 +357,11 @@ class TurnQueue:
             return list(conn.execute(statement).scalars())
 
     @staticmethod
-    def lock_for_recovery(conn: Connection, request_id: str, *, attempt: int | None = None,
+    def lock_for_recovery(conn: Connection, request_id: str, *, token: int | None = None,
                           expired: bool = False):
         """Khóa request active để xử lý lượt lỗi/lease hết hạn; None nếu điều kiện không còn đúng.
 
-        `attempt`: chỉ khi vẫn là lượt đó (lượt lỗi trong tiến trình). `expired`: chỉ khi lease đã
+        `token`: chỉ khi lượt đó còn giữ lease (lượt lỗi trong tiến trình, Spec 044). `expired`: chỉ khi lease đã
         hết hạn — heartbeat kịp gia hạn trước khi khóa thì không reclaim. SKIP LOCKED để hai worker
         không cùng xử lý một request.
         """
@@ -356,8 +370,8 @@ class TurnQueue:
             .where(turn_requests.c.request_id == request_id, turn_requests.c.status == "active")
             .with_for_update(skip_locked=True)
         )
-        if attempt is not None:
-            statement = statement.where(turn_requests.c.attempts == attempt)
+        if token is not None:
+            statement = statement.where(*TurnQueue._held(request_id, token))
         if expired:
             statement = statement.where(turn_requests.c.lease_expires_at.is_not(None),
                                         turn_requests.c.lease_expires_at < func.now())
@@ -423,11 +437,15 @@ class TurnQueue:
         """Chỉ hủy request còn queued và đúng version; False nếu đã bị claim/đổi version."""
         return self._transition(org_id, request_id, expected_version, frm="queued", to="cancelled")
 
-    def finish(self, *, org_id: str, request_id: str, expected_version: int) -> bool:
-        """Run terminal giải phóng slot để claim request kế tiếp."""
-        return self._transition(org_id, request_id, expected_version, frm="active", to="finished")
+    def finish(self, *, org_id: str, request_id: str, expected_version: int, fencing_token: int | None = None) -> bool:
+        """Run terminal giải phóng slot để claim request kế tiếp. Trong lượt worker: chỉ khi lượt `fencing_token` còn
+        giữ lease (Spec 044) — worker đã mất lease không giải phóng slot của lượt khác."""
+        return self._transition(org_id, request_id, expected_version, frm="active", to="finished",
+                                fencing_token=fencing_token)
 
-    def _transition(self, org_id: str, request_id: str, expected_version: int, *, frm: str, to: str) -> bool:
+    def _transition(self, org_id: str, request_id: str, expected_version: int, *, frm: str, to: str,
+                    fencing_token: int | None = None) -> bool:
+        held = () if fencing_token is None else self._held(request_id, fencing_token)
         with self._engine.begin() as conn:
             row = conn.execute(
                 update(turn_requests)
@@ -436,6 +454,7 @@ class TurnQueue:
                     turn_requests.c.request_id == request_id,
                     turn_requests.c.status == frm,
                     turn_requests.c.version == expected_version,
+                    *held,
                 )
                 .values(status=to, updated_at=func.now(), version=turn_requests.c.version + 1,
                         lease_expires_at=None)

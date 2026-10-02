@@ -78,6 +78,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 030 B1: hủy request đang chờ người cần `request.cancel` trên requester (owner rule hoặc grant Template).
     ("POST", f"{V1}/requests/{{request_id}}/cancel-waiting"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel-waiting", {"expected_version": 1}),
+    # Spec 045: tạm dừng cần `request.cancel` trên requester (như hủy); tiếp tục chỉ requester + `request.reply`.
+    ("POST", f"{V1}/requests/{{request_id}}/pause"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/pause", {"expected_version": 1}),
+    ("POST", f"{V1}/requests/{{request_id}}/resume"): Expectation(
+        403, f"{V1}/requests/{{request_id}}/resume", {"expected_version": 1, "text": "Chỉ dẫn tổng hợp"}),
     # --- Run / task ---
     ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
         403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),

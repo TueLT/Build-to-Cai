@@ -46,7 +46,8 @@ metadata = MetaData(
 )
 
 RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled")
-WAIT_REASONS = ("approval", "access", "input")
+# `paused` (Spec 045, migration 0037): run dừng ở điểm an toàn theo yêu cầu tạm dừng của request, chờ requester tiếp tục.
+WAIT_REASONS = ("approval", "access", "input", "paused")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
 # `failed`: dead letter sau khi hết lượt xử lý (B5, migration 0017), kèm `failure_code`.
@@ -297,6 +298,12 @@ turn_requests = Table(
     _created_seq(),
     # Backoff (Phase H, migration 0018): lượt thử kế tiếp không bắt đầu trước thời điểm này.
     Column("next_attempt_at", TIMESTAMP(timezone=True)),
+    # Tạm dừng và đổi hướng (Spec 045, migration 0037): cờ tạm dừng của cả cây run (NULL = không dừng) và message chỉ
+    # dẫn của lần tiếp tục gần nhất (NULL = tiếp tục không chỉ dẫn).
+    Column("pause_requested_at", TIMESTAMP(timezone=True)),
+    Column("resume_message_id", Text),
+    # Fencing token của lượt (Spec 044, migration 0038): tăng mỗi lượt, không đặt lại.
+    Column("fencing_token", BigInteger, nullable=False, server_default=text("0")),
     UniqueConstraint("org_id", "request_id"),
     UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
     CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),

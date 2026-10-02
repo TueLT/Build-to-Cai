@@ -250,6 +250,9 @@ class RequestView(ContractModel):
     next_attempt_at: UtcDatetime | None = None
     # Spec 029 §2: chỉ có khi status = queued.
     queue: RequestQueueView | None = None
+    # Spec 045: request active có yêu cầu tạm dừng — `pausing` (cây còn chạy tới điểm an toàn), `paused` (đã dừng, chờ
+    # requester tiếp tục/hủy). None = không tạm dừng.
+    pause_state: Literal["pausing", "paused"] | None = None
 
 
 class RequestPage(ContractModel):
