@@ -21,8 +21,12 @@ import {
 import { useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageSources } from './MessageSources';
+import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
+import { InlineAgentThread, firstJoinThreadIds } from './InlineAgentThread';
+import { AgentColorProvider, AgentRefAvatar } from './AgentAvatar';
+import { ApprovalDialog } from './ApprovalDialog';
 import { DebatePanel } from './DebatePanel';
 import { PlanCard } from './PlanCard';
 import { SandboxPanel } from './SandboxPanel';
@@ -40,6 +44,8 @@ import {
   AlertCircle,
   ArrowDown,
   BarChart3,
+  CornerUpLeft,
+  X,
   FileText,
   FolderOpen,
   PanelRight,
@@ -51,6 +57,13 @@ import {
   Send,
   Zap,
 } from 'lucide';
+
+/** Bản sao của tập id đã đổi trạng thái mở/thu của `id`. */
+function toggled(current: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(current);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
 
 export interface SentMessage {
   localId: string;
@@ -102,8 +115,10 @@ interface ConversationViewProps {
   /** Spec 037: trao đổi giữa agent của hội thoại (thẻ giao việc) và mở trang trao đổi. */
   threads?: AgentThreadSummary[];
   onOpenThread?: (conversationId: string, threadId: string) => void;
-  /** Spec 042: quyết định trên thẻ kế hoạch đã được ghi nhận → theo dõi tiếp run (như sau khi duyệt ở ApprovalPanel). */
+  /** Đã gửi quyết định ở pop-up phiếu duyệt: theo dõi run sau quyết định. */
   onDecisionAccepted?: (runId: string, revision: number) => void;
+  /** Pop-up phiếu duyệt đóng (tải lại task/thông báo). */
+  onApprovalClosed?: () => void;
 }
 
 /** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
@@ -261,9 +276,23 @@ const starterCards = [
 /* Tin người dùng: bong bóng bo tròn đều bên phải. Tin agent (render markdown, cả bản nháp đang stream): văn bản trải
    hết chiều rộng cột, không nền/không bo, để bảng và code block không bị bóp hẹp. */
 const SENT_BUBBLE = 'rounded-[18px] bg-[var(--sidebar-accent)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words';
-const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-7 text-[var(--foreground)]';
+const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-[1.75] text-[var(--foreground)]';
 /** Nhãn phụ phía trên tin nhắn (ai hỏi, trả lời ai): chữ thường, nhỏ, màu mờ. */
 const MESSAGE_LABEL = 'flex items-center gap-1 px-1 text-xs text-[var(--muted-foreground)]';
+
+/** Đầu tin của agent: mascot + tên (nhiều agent cùng hội thoại nên luôn ghi rõ ai nói). Ref đầy đủ trong tooltip. */
+function AgentHead({ agentRef, suffix }: { agentRef: string; suffix?: React.ReactNode }) {
+  const refDisplay = useRefDisplay();
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="flex items-center gap-2" data-testid="message-author">
+        <AgentRefAvatar agentRef={agentRef} size={20} />
+        <span className="text-[13px] font-semibold text-[var(--foreground)]" title={agentRef}>{refDisplay(agentRef).label}</span>
+      </span>
+      {suffix}
+    </div>
+  );
+}
 
 /** Cách đáy vùng tin nhắn dưới ngưỡng này (px) thì coi như đang ở đáy: tin mới tới sẽ tự cuộn theo. */
 const STICK_TO_BOTTOM_PX = 80;
@@ -318,9 +347,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   threads = [],
   onOpenThread,
   onDecisionAccepted,
+  onApprovalClosed,
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
+  /* Phiếu duyệt trong hội thoại mở thành pop-up tối giản (ApprovalDialog); "Xem chi tiết đầy đủ" mới mở màn duyệt đầy đủ
+     (`onOpenApproval`). Agent xin duyệt lấy từ run đang chờ phiếu đó. */
+  const [dialogProposalId, setDialogProposalId] = useState<string | null>(null);
+  const openApproval = (proposalId: string) => setDialogProposalId(proposalId);
+  const closeApproval = () => { setDialogProposalId(null); onApprovalClosed?.(); };
+  const dialogProposer = dialogProposalId
+    ? Object.values(runs).find((item) => item.proposal_id === dialogProposalId)?.agent_ref : undefined;
   const [inputValue, setInputValue] = useState('');
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const composerMenuRef = useRef<HTMLDivElement>(null);
@@ -352,7 +389,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // Mặc định đóng ở mọi kích thước (khối hoạt động trong luồng tin đã có tiến độ); bấm nút trên header thì mở.
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const composerInputRef = useRef<HTMLInputElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
   // Người dùng đang ở đáy (hoặc vừa gửi tin) thì tin mới kéo theo; đã cuộn lên đọc tin cũ thì giữ nguyên chỗ.
   const stickToBottom = useRef(true);
   const lastScrollTop = useRef(0);
@@ -367,11 +404,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
     return map;
   }, [history]);
-
-  const topLevelRunIds = React.useMemo(
-    () => new Set(requests.map((request) => request.run_id).filter((id): id is string => !!id)),
-    [requests]
-  );
 
   /* Spec 037: kết quả cuối của run con nằm trong trao đổi giữa agent (API không trả ở hội thoại chính); câu agent con
      hỏi người / xin duyệt và câu người trả lời vẫn ở đây, gắn `thread_id` của trao đổi. */
@@ -388,17 +420,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const request = requestId ? requests.find((item) => item.request_id === requestId) : undefined;
     return request?.run_id ? runs[request.run_id] : undefined;
   };
-  /* Khối hoạt động (Spec 025): trong lúc chạy nằm dưới tin giao việc (chỗ câu trả lời sẽ tới); run xong và đã có câu
-     trả lời thì thu lại ngay dưới tin nhắn cuối của run gốc. */
-  const timelineUnderAnswer = (run: RunView) =>
-    TERMINAL_RUN_STATUSES.includes(run.status) && messageByRunId.has(run.run_id);
-  // Mở/thu khối hoạt động theo run gốc; giữ ở đây để không mất khi khối chuyển xuống dưới câu trả lời.
+  // Mở/thu khối hoạt động theo run gốc. Khối đứng yên ngay dưới tin giao việc (không chuyển chỗ khi run xong).
   const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleActivity = (runId: string) => setExpandedActivity((current) => {
-    const next = new Set(current);
-    if (!next.delete(runId)) next.add(runId);
-    return next;
-  });
+  const toggleActivity = (runId: string) => setExpandedActivity((current) => toggled(current, runId));
+  const [expandedThreads, setExpandedThreads] = useState<ReadonlySet<string>>(() => new Set());
+
+  /* Trao đổi giữa agent (Spec 037/040) nằm trong khối hoạt động của request: mỗi việc agent gốc giao là một dòng thu gọn;
+     việc agent con giao tiếp là dòng lồng bên trong. Dòng "A đã thêm B vào cuộc trò chuyện" chỉ ở lần đầu B vào hội thoại. */
+  const firstJoins = React.useMemo(() => firstJoinThreadIds(threads), [threads]);
+  const renderThread = (thread: AgentThreadSummary) => (
+    <InlineAgentThread key={`thread-${thread.thread_id}`} thread={thread} threadsById={threadById} firstJoins={firstJoins}
+      viewer={currentPersona.id} expanded={expandedThreads.has(thread.thread_id)}
+      onToggle={() => setExpandedThreads((current) => toggled(current, thread.thread_id))} onOpenThread={onOpenThread} />
+  );
   /* Một khối duy nhất cho mỗi request: dòng tóm tắt thu gọn; mở ra mới thấy bước chạy, tranh luận, sandbox. Mục cần
      người dùng hành động (phân xử tranh luận đang chờ, hủy request đang chờ) luôn hiện. */
   const renderActivity = (run: RunView) => {
@@ -423,6 +457,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         )}
       </>
     ) : undefined;
+    const teamThreads = threads
+      .filter((thread) => !thread.parent_thread_id && thread.root_run_id === run.run_id)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     // Kế hoạch (Spec 042): thẻ kế hoạch của run gốc và run con có kế hoạch, luôn hiện (có thể đang chờ người duyệt).
     const plans = tree.filter((item) => item.has_plan).map((item) => (
       <PlanCard key={`plan-${item.run_id}`} run={item} runs={runs} devUser={currentPersona.id}
@@ -434,12 +471,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       <ActivityBlock
         rootRun={run}
         runs={runs}
-        devUser={currentPersona.id}
-        onOpenApproval={onOpenApproval}
+        onOpenApproval={openApproval}
         tasks={tasks}
         onOpenTask={onOpenTask}
-        threads={threads}
-        onOpenThread={onOpenThread}
+        threads={teamThreads}
+        threadRows={teamThreads.map(renderThread)}
+        viewer={currentPersona.id}
         expanded={expandedActivity.has(run.run_id)}
         onToggle={() => toggleActivity(run.run_id)}
         actions={actions}
@@ -489,7 +526,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Spec 030 B3: chỉ khi chính viewer là người được hỏi (requester của request đang chờ) thì khung soạn thành câu trả lời;
   // còn lại tin gửi đi vẫn xếp hàng như tin mới. Chờ duyệt (approval) không bao giờ thành câu trả lời.
-  const inputWait = replyableWait(requests, runs, currentPersona.id);
+  // Người dùng bấm ✕ ở dòng "Đang trả lời …" thì tin gửi đi là yêu cầu mới (xếp hàng sau yêu cầu đang chờ, Spec 029);
+  // bấm "Trả lời" ở câu hỏi thì quay lại chế độ trả lời.
+  const pendingWait = replyableWait(requests, runs, currentPersona.id);
+  const [dismissedWait, setDismissedWait] = useState<string | null>(null);
+  const waitKey = (run: RunView) => `${run.wait_id}:${run.wait_revision}`;
+  const inputWait = pendingWait && waitKey(pendingWait) !== dismissedWait ? pendingWait : undefined;
+  const waitQuestion = pendingWait
+    ? [...history].reverse().find((item) => item.run_id === pendingWait.run_id && item.kind === 'question')?.text ?? null
+    : null;
   /* Chỉ báo "đang viết": chỉ khi request đang hoạt động chưa có khối hoạt động (vừa gửi, chưa có run); có run rồi thì
      dòng tóm tắt của khối hoạt động đã cho biết agent đang làm gì. */
   const awaitingRun = requests.some((request) => request.status === 'active' && !(request.run_id && runs[request.run_id]));
@@ -589,6 +634,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   ) : null;
 
   return (
+    <AgentColorProvider agents={agentOptions}>
     <div ref={rootRef} className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {/* Header mỏng đầu vùng chat (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu): nút bảng tiến độ
@@ -632,7 +678,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {visibleHistory.map(message => {
               const isOwnMessage = message.author_ref === currentPersona.id;
               const messageText = message.text ?? t('conversation.attachment');
-              const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
               const ownRequest = isOwnMessage && message.request_id
                 ? requests.find((item) => item.request_id === message.request_id)
@@ -640,16 +685,26 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const queued = ownRequest?.status === 'queued' ? ownRequest : undefined;
               // Spec 037: câu hỏi/phiếu duyệt của agent con ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai.
               const thread = message.thread_id ? threadById.get(message.thread_id) : undefined;
-              const askedLabel = !isOwnMessage && message.thread_id && (message.kind === 'question' || message.kind === 'approval')
-                ? t(message.kind === 'question' ? 'threads.askedBy' : 'threads.approvalBy', { name: refDisplay(message.author_ref).label })
-                : null;
+              const askKind = !isOwnMessage && (message.kind === 'question' || message.kind === 'approval') ? message.kind : null;
+              /* Câu hỏi/phiếu còn chờ người (run của tin đang waiting_human đúng lý do): thẻ vàng có nút hành động. Đã trả
+                 lời/đã duyệt thì thẻ xám, không nút. Người được hỏi/người duyệt là requester (approver = người khởi tạo run). */
+              const askRun = askKind && message.run_id ? runs[message.run_id] : undefined;
+              const askActive = !!askRun && askRun.status === 'waiting_human' && (askKind === 'approval'
+                ? askRun.wait_reason === 'approval' && !!askRun.proposal_id
+                : askRun.wait_reason === 'input' || askRun.wait_reason === 'access');
+              const askRequester = message.request_id
+                ? requests.find((item) => item.request_id === message.request_id)?.requester_id : undefined;
+              const askForViewer = !askRequester || askRequester === currentPersona.id;
+              const askName = askForViewer ? t('approvalDialog.you') : refDisplay(askRequester!).label;
+              const askMine = askActive && askForViewer;
               const replyLabel = isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
               // Spec 042: phiếu duyệt kế hoạch hiện đầy đủ ở thẻ kế hoạch; bong bóng chỉ giữ dòng đầu (tiêu đề kế hoạch).
+              const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const planApproval = !isOwnMessage && message.kind === 'approval' && !!tiedRun?.has_plan;
               const threadLink = thread && onOpenThread ? (
-                <button type="button" className="px-1 text-[11px] text-[var(--blue)] hover:underline"
+                <button type="button" className="text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-[3px] hover:text-[var(--foreground)] hover:decoration-current"
                   onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
-                  {t('threads.open')} →
+                  {t('threads.open')}
                 </button>
               ) : null;
 
@@ -667,28 +722,60 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
                   ) : (
-                    <div className="flex w-full min-w-0 flex-col items-start gap-1">
-                      {askedLabel && (
-                        <div className={MESSAGE_LABEL} data-testid="asked-by">
-                          <span>{askedLabel}</span>{threadLink}
+                    <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
+                      <AgentHead agentRef={message.author_ref} suffix={askKind ? (
+                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted-foreground)]" data-testid="asked-by">
+                          <span>{t(askKind === 'question' ? 'conversation.ask.asks' : 'conversation.ask.asksApproval', { name: askName })}</span>
+                          {threadLink}
+                        </span>
+                      ) : null} />
+                      <div className="flex w-full min-w-0 flex-col items-start gap-1 pl-7">
+                      {askKind ? (
+                        <div data-testid="ask-card" data-active={askActive}
+                          className="w-full">
+                          {askActive && (
+                            <p className="mb-1 text-xs font-semibold text-[var(--foreground)]">
+                              {askMine
+                                ? t(askKind === 'question' ? 'conversation.ask.needAnswer' : 'conversation.ask.needApproval')
+                                : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
+                            </p>
+                          )}
+                          <Markdown className={AGENT_TEXT}>{planApproval ? messageText.split('\n')[0] : messageText}</Markdown>
+                          {askMine && (
+                            <div className="mt-3 flex gap-2">
+                              {askKind === 'approval' ? (
+                                <button type="button" className="btn primary !h-8 !px-3 text-xs" onClick={() => openApproval(askRun!.proposal_id!)}>
+                                  {t('activity.openApproval')}
+                                </button>
+                              ) : (
+                                <button type="button" className="btn !h-8 !px-3 text-xs"
+                                  onClick={() => { setDismissedWait(null); composerInputRef.current?.focus(); }}>
+                                  {t('conversation.ask.answer')}
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
+                      ) : (
+                        <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
                       )}
-                      <Markdown className={AGENT_TEXT}>{planApproval ? messageText.split('\n')[0] : messageText}</Markdown>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
                       {/* Spec 040: một chip "N nguồn"; nguồn agent con thu thập (agent gốc không tự dẫn) xem trong trao đổi. */}
                       <MessageSources sources={message.source_refs} devUser={currentPersona.id}
                         hiddenIds={message.child_source_ids ?? []} />
+                      {message.kind !== 'question' && message.kind !== 'approval' && message.text && (
+                        <AnswerActions text={message.text} fileName={`cai-${message.message_id}.md`} />
+                      )}
+                      </div>
                     </div>
                   )}
                 </article>
                 {queued?.queue && (queued.queue.ahead_active || queued.queue.position > 1) && (
-                  <QueueStatusLine queue={queued.queue} onOpenApproval={onOpenApproval} />
+                  <QueueStatusLine queue={queued.queue} onOpenApproval={openApproval} />
                 )}
-                {activityRun && !timelineUnderAnswer(activityRun) && renderActivity(activityRun)}
+                {activityRun && renderActivity(activityRun)}
                 {/* Lỗi/backoff của request đặt ngay dưới tin giao việc (và khối hoạt động) của chính request đó. */}
                 {ownRequest && <RequestNotices requests={[ownRequest]} />}
-                {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
-                  && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderActivity(tiedRun)}
                 </React.Fragment>
               );
             })}
@@ -710,7 +797,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {requests
               .filter((request) => !userRequestIds.has(request.request_id))
               .map((request) => rootRunOf(request.request_id))
-              .filter((run): run is RunView => !!run && !timelineUnderAnswer(run))
+              .filter((run): run is RunView => !!run)
               .map((run) => renderActivity(run))}
 
             {answerDrafts.map((draft) => {
@@ -723,10 +810,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   aria-busy="true"
                 >
                   {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
-                  <div className="w-full min-w-0" data-testid="answer-draft">
-                    <Markdown className={AGENT_TEXT} trailing={
-                      <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
-                    }>{draft.text}</Markdown>
+                  <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
+                    <AgentHead agentRef={author} />
+                    <div className="w-full min-w-0 pl-7" data-testid="answer-draft">
+                      <Markdown className={AGENT_TEXT} trailing={
+                        <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
+                      }>{draft.text}</Markdown>
+                    </div>
                   </div>
                 </article>
               );
@@ -769,38 +859,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {!wideLayout && sidePanel}
       </div>
 
-      {inputWait && (
-        <div className="px-5 pb-2">
-          <div
-            role="status"
-            className="mx-auto flex max-w-3xl items-start gap-2 rounded-2xl border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)]"
-          >
-            <MorphIcon icon={AlertCircle} size={16} className="mt-0.5 flex-none text-[var(--amber)]" />
-            <span>
-              {replyPending
-                ? t('conversation.wait.replyPending')
-                : inputWait.wait_reason === 'access'
-                  ? t('conversation.wait.access')
-                  : debateJudgment
-                    ? t('debate.waitBanner')
-                    : t('conversation.wait.input')}
-            </span>
-          </div>
-          {investigateGate && !replyPending && (
-            <div className="mx-auto mt-2 flex max-w-3xl gap-2" role="group" aria-label={t('conversation.quickReplies')}>
-              <button type="button" className="btn primary !h-7 text-xs" disabled={sending}
-                onClick={() => onReply(inputWait!, t('conversation.investigateYes'))}>
-                {t('conversation.investigateYes')}
-              </button>
-              <button type="button" className="btn ghost !h-7 text-xs" disabled={sending}
-                onClick={() => onReply(inputWait!, t('conversation.investigateNo'))}>
-                {t('conversation.investigateNo')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       {(pausing || pausedRequest) && (
         <div className="px-5 pb-2">
           <div
@@ -842,6 +900,40 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
         <ChatComposer
           compact
+          header={inputWait ? (
+            /* Chế độ trả lời: một dòng trong khung soạn (thay banner vàng) — trả lời ai, trích câu hỏi, ✕ để gửi yêu cầu mới. */
+            <div role="status" data-testid="reply-to" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 text-xs">
+              <MorphIcon icon={CornerUpLeft} size={13} className="flex-none text-[var(--amber)]" />
+              <span className="flex-none font-semibold text-[var(--amber)]">
+                {replyPending ? t('conversation.wait.replyPending')
+                  : debateJudgment ? t('debate.waitBanner')
+                  : inputWait.wait_reason === 'access' ? t('conversation.wait.access')
+                  : t('conversation.replyingTo', { name: refDisplay(inputWait.agent_ref).label })}
+              </span>
+              {waitQuestion && !replyPending && !debateJudgment && inputWait.wait_reason === 'input' && (
+                <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">“{waitQuestion}”</span>
+              )}
+              {investigateGate && !replyPending && (
+                <span className="flex gap-1.5" role="group" aria-label={t('conversation.quickReplies')}>
+                  <button type="button" className="btn primary !h-6 !px-2 text-xs" disabled={sending}
+                    onClick={() => onReply(inputWait!, t('conversation.investigateYes'))}>
+                    {t('conversation.investigateYes')}
+                  </button>
+                  <button type="button" className="btn ghost !h-6 !px-2 text-xs" disabled={sending}
+                    onClick={() => onReply(inputWait!, t('conversation.investigateNo'))}>
+                    {t('conversation.investigateNo')}
+                  </button>
+                </span>
+              )}
+              {!replyPending && (
+                <button type="button" onClick={() => { setDismissedWait(waitKey(inputWait)); composerInputRef.current?.focus(); }}
+                  aria-label={t('conversation.leaveReply')} title={t('conversation.leaveReply')}
+                  className="ml-auto grid h-6 w-6 flex-none place-items-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+                  <MorphIcon icon={X} size={13} />
+                </button>
+              )}
+            </div>
+          ) : null}
           inputRef={composerInputRef}
           onKeyDown={slash.onKeyDown}
           inputProps={slash.inputProps}
@@ -955,5 +1047,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
     {wideLayout && sidePanel}
     </div>
+    {dialogProposalId && (
+      <ApprovalDialog
+        key={dialogProposalId}
+        proposalId={dialogProposalId}
+        devUser={currentPersona.id}
+        proposerRef={dialogProposer}
+        onClose={closeApproval}
+        onDecided={(view) => onDecisionAccepted?.(view.run_id, view.revision)}
+        onOpenFull={() => { const id = dialogProposalId; setDialogProposalId(null); onOpenApproval(id); }}
+      />
+    )}
+    </AgentColorProvider>
   );
 };

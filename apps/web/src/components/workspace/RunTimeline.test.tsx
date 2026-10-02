@@ -88,7 +88,7 @@ const RUNS = { [ROOT]: run({ run_id: ROOT, status: 'waiting_children', child_ref
 describe('RunTimeline', () => {
   afterEach(async () => { vi.useRealTimers(); await changeLanguage('vi'); });
 
-  it('Spec 040 (hội thoại chính): chỉ bước của agent gốc; giao việc là một dòng có "Xem trao đổi →", bước của agent con không hiện', async () => {
+  it('Spec 040 (hội thoại chính): chỉ bước của agent gốc; giao việc là một dòng có "Xem trao đổi", bước của agent con không hiện', async () => {
     stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
     const onOpenThread = vi.fn();
     const thread = { thread_id: 'asg_1', conversation_id: 'conv-1', child_run_id: CHILD } as AgentThreadSummary;
@@ -101,7 +101,7 @@ describe('RunTimeline', () => {
     );
     const summary = await screen.findByTestId('timeline-summary');
     // Agent gốc đang chờ agent con (không phải "Phân tích mẫu · đang suy nghĩ…"); budget vẫn là của cả cây.
-    expect(summary).toHaveTextContent(/^Điều phối mẫu · đang giao việc cho Phân tích mẫu · [\d:]+ · 6\/48 bước$/);
+    expect(summary).toHaveTextContent(/^Điều phối mẫu · đang giao việc cho Phân tích mẫu · 6\/48 bước$/);
     fireEvent.click(summary);
     const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
     expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
@@ -112,11 +112,12 @@ describe('RunTimeline', () => {
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg_1');
   });
 
-  it('thu gọn một dòng: agent, việc đang làm, thời gian, budget cây; bấm mở cây đầy đủ', async () => {
+  it('thu gọn một dòng: agent, việc đang làm, budget cây (thời lượng chỉ ở tooltip); bấm mở cây đầy đủ', async () => {
     const stub = stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);
     const summary = await screen.findByTestId('timeline-summary');
-    expect(summary).toHaveTextContent(/^Phân tích mẫu · đang suy nghĩ… · [\d:]+ · 6\/48 bước$/);
+    expect(summary).toHaveTextContent(/^Phân tích mẫu · đang suy nghĩ… · 6\/48 bước$/);
+    expect(summary.getAttribute('title')).toMatch(/^[\d:]+$/);
     expect(stub.callsTo('/activity')[0].headers['X-Dev-User']).toBe(USER);
     expect(screen.queryByTestId('timeline-tool')).not.toBeInTheDocument();
 
@@ -187,7 +188,8 @@ describe('RunTimeline', () => {
     const done = { [ROOT]: run({ run_id: ROOT, status: 'succeeded', child_refs: [CHILD] }),
       [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'succeeded' }) };
     const first = renderTimeline(done[ROOT], done);
-    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent('Xem các bước · 3 bước suy nghĩ · 01:02');
+    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent('Xem các bước · 3 bước suy nghĩ · 6/48 bước');
+    expect(screen.getByTestId('timeline-summary')).toHaveAttribute('title', '01:02');
     first.unmount();
 
     renderTimeline(done[ROOT], done);
@@ -197,13 +199,15 @@ describe('RunTimeline', () => {
     expect(screen.getByTestId('timeline-tool')).toBeInTheDocument();
   });
 
-  it('dòng thu gọn có token của cả cây cạnh số bước (Spec 036)', async () => {
+  it('token của cả cây nằm ở tooltip của dòng thu gọn, cạnh thời lượng (Spec 036)', async () => {
     const view = runningView();
     view.items = view.items.map((entry) => entry.kind === 'model_step'
       ? { ...entry, tree_tokens_used: 123_400, tree_token_budget: 1_200_000 } : entry);
     stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);
-    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent(/ · 6\/48 bước · 123k\/1\.2M token$/);
+    const summary = await screen.findByTestId('timeline-summary');
+    expect(summary).toHaveTextContent(/ · 6\/48 bước$/);
+    expect(summary.getAttribute('title')).toMatch(/^[\d:]+ · 123k\/1\.2M token$/);
   });
 
   it('kết quả một phần: nhãn lý do dưới dòng thu gọn và cạnh việc giao cho run con dừng sớm (Spec 036)', async () => {

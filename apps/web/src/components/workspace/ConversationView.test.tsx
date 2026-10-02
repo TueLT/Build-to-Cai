@@ -14,6 +14,20 @@ import {
 const AGENT = 'sample-orchestrator';
 const REPLY_TEXT = 'Ket qua tong hop cho kho mau: so lieu da doc xong, khong co bat thuong nao can xu ly them.';
 
+/** Phiếu duyệt ghi sheet (effect tool) có bản xem trước, người duyệt là viewer. */
+const APPROVAL_VIEW = {
+  proposal_id: 'prop-1', run_id: 'run-1', revision: 2, version: 5, status: 'pending', kind: 'effect',
+  action: 'tool.write', approver_ref: MANAGER, recipient_ref: AGENT, candidates: [], content_digest: 'digest',
+  expires_at: '2099-01-01T00:00:00Z', source_refs: [], effect_ref: null, step: null,
+  canonical_payload: { title: 'Cập nhật giá 12 SKU', summary: 'Giảm trung bình 6% cho nhóm Gia dụng.', fields: { range: 'F2:F6' } },
+  tool_effect: {
+    connector: 'mcp', connector_id: 'gsheets', input_schema: {}, remote_tool: 'update_cells', risk_tier: 'W',
+    server_origin: 'https://sheets.example.test', tool_id: 'sheets.update_cells',
+    preview: { status: 'ok', name: 'Giá bán', target: 'Sheet1!F2:F6', changes_total: 5, changes_truncated: false,
+      changes: [2, 3, 4, 5, 6].map((row) => ({ cell: `F${row}`, before: `${row}00000`, after: `${row}50000` })) },
+  },
+};
+
 function message(overrides: Partial<Message> & Pick<Message, 'message_id'>): Message {
   return {
     conversation_id: 'conv-1', author_ref: MANAGER, text: 'Xin chao', created_at: '2026-09-25T00:00:00Z',
@@ -58,7 +72,7 @@ function view(initial: Partial<Props>) {
 /** Chữ đang hiện trong tin nhắn của agent (văn bản markdown trải rộng, không bong bóng). */
 function agentText(): string {
   const article = screen.getAllByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' })[0];
-  return article?.querySelector('.leading-7')?.textContent ?? '';
+  return article?.querySelector('.markdown')?.textContent ?? '';
 }
 
 afterEach(() => vi.useRealTimers());
@@ -210,14 +224,21 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
     enqueue_sequence: 2, version: 0, run_id: null, queue,
   } as RequestView);
 
-  it('tin đang xếp hàng sau request chờ duyệt: hiện lý do và link mở đúng phiếu', () => {
+  it('tin đang xếp hàng sau request chờ duyệt: hiện lý do và link mở đúng phiếu (pop-up trong hội thoại)', async () => {
     const onOpenApproval = vi.fn();
+    const stub = stubFetch((url) => (url.endsWith('/approvals/prop-1') ? jsonResponse(APPROVAL_VIEW) : undefined));
     view({ history: [USER_MESSAGE, QUEUED_MESSAGE], runs: { 'run-1': approval }, onOpenApproval, requests: [REQUEST,
       queued({ position: 1, ahead_active: true, ahead_request_id: 'req-1', ahead_status: 'waiting_human',
         wait_reason: 'approval', waiting_on_viewer: true, proposal_id: 'prop-1' })] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước — đang chờ bạn duyệt')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt đang chờ' }));
+    expect(await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' })).toBeInTheDocument();
+    expect(stub.callsTo('/approvals/prop-1')).toHaveLength(1);
+    // Màn duyệt đầy đủ chỉ mở khi người dùng chọn "Xem chi tiết đầy đủ".
+    expect(onOpenApproval).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết đầy đủ' }));
     expect(onOpenApproval).toHaveBeenCalledWith('prop-1');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('không có quyền xem request phía trước: chỉ "đang xếp hàng", không link; câu hỏi đang chờ có link cuộn', () => {
@@ -258,19 +279,24 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
 });
 
 describe('ConversationView — bong bóng chat', () => {
-  it('không hiện avatar và tên agent; danh sách tin nhắn là role="log"', () => {
+  it('tin agent ghi rõ agent nào nói (mascot + tên); danh sách tin nhắn là role="log"', () => {
     view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
     expect(screen.getByRole('log', { name: 'Nội dung hội thoại' })).toBeInTheDocument();
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
-    expect(within(agent).queryByText('AI')).toBeNull();
-    expect(within(agent).queryByText('Điều phối mẫu')).toBeNull();
+    const author = within(agent).getByTestId('message-author');
+    expect(author).toHaveTextContent('Điều phối mẫu');
+    expect(author.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // Tin của chính mình không có dòng tác giả.
+    expect(within(screen.getByRole('article', { name: /Tin nhắn từ (?!Điều phối mẫu)/ })).queryByTestId('message-author')).toBeNull();
   });
 
   it('tin agent không bong bóng, trải hết cột; tin người dùng vẫn là bong bóng; không còn nhãn "Kết luận"', () => {
     view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
-    expect(agent.querySelector('.leading-7')).toHaveClass('w-full');
-    expect(agent.querySelector('[class*="bg-"]')).toBeNull();
+    expect(agent.querySelector('.markdown')).toHaveClass('w-full');
+    // Nút hành động (chép, tải) chỉ có nền khi hover; khung chứa câu trả lời thì không có nền.
+    expect(agent.querySelector('[class*="bg-"]:not(button)')).toBeNull();
+    expect(within(agent).getByTestId('answer-actions')).toBeInTheDocument();
     expect(screen.getByText('Xin chao')).toHaveClass('rounded-[18px]');
     expect(screen.queryByText('Kết luận')).toBeNull();
   });
@@ -324,41 +350,112 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     result_preview: null,
   } as const;
 
-  it('câu agent con hỏi người ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai; có link sang trao đổi', () => {
+  it('câu agent con hỏi người ghi rõ agent nào hỏi ai; câu người trả lời ghi trả lời ai; có link sang trao đổi', () => {
     const onOpenThread = vi.fn();
     const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
       wait_id: 'run-child:input:1', wait_revision: 1 });
     view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread });
-    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    const asked = screen.getByRole('article', { name: 'Tin nhắn từ sample-analyst' });
+    expect(within(asked).getByTestId('message-author')).toHaveTextContent('sample-analyst');
+    expect(screen.getByTestId('asked-by')).toHaveTextContent('hỏi bạn');
+    // Đang chờ chính viewer: thẻ "Cần bạn trả lời", nút Trả lời đưa con trỏ vào khung soạn.
+    const card = screen.getByTestId('ask-card');
+    expect(card).toHaveAttribute('data-active', 'true');
+    expect(card).toHaveTextContent('Cần bạn trả lời');
+    expect(card).toHaveTextContent(QUESTION);
+    fireEvent.click(within(card).getByRole('button', { name: 'Trả lời' }));
+    expect(screen.getByRole('combobox', { name: 'Trả lời câu hỏi của agent' })).toHaveFocus();
     expect(screen.getByText(HUMAN_REPLY)).toBeInTheDocument();
-    expect(screen.getByTestId('asked-by')).toHaveTextContent('sample-analyst hỏi');
-    expect(screen.getByText('Trả lời sample-analyst')).toBeInTheDocument();
-    fireEvent.click(within(screen.getByTestId('asked-by')).getByRole('button', { name: 'Xem trao đổi →' }));
+    // Nhãn của câu người đã trả lời, và dòng "Trả lời …" trong khung soạn (đang ở chế độ trả lời).
+    expect(screen.getAllByText('Trả lời sample-analyst')).toHaveLength(2);
+    expect(screen.getByTestId('reply-to')).toHaveTextContent(QUESTION);
+    fireEvent.click(within(screen.getByTestId('asked-by')).getByRole('button', { name: 'Xem trao đổi' }));
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
   });
 
-  it('khối hoạt động hiện thẻ giao việc "A giao việc cho B" có trạng thái và đang ở chỗ ai, mở trang trao đổi', () => {
-    const onOpenThread = vi.fn();
-    const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
-    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done },
-      threads: [{ ...thread, status: 'done', wait_reason: null, with_state: 'synthesizing', with_ref: AGENT }], onOpenThread });
-    // Khối hoạt động mặc định thu gọn: mở ra mới thấy thẻ giao việc.
-    expect(screen.queryByTestId('handoff-card')).toBeNull();
+  it('câu hỏi đã được trả lời: thẻ xám, không nút', () => {
+    const answered = run({ run_id: 'run-child', agent_ref: CHILD, status: 'running' });
+    view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': answered }, threads: [thread], onOpenThread: vi.fn() });
+    const card = screen.getByTestId('ask-card');
+    expect(card).toHaveAttribute('data-active', 'false');
+    expect(within(card).queryByRole('button')).toBeNull();
+  });
+
+  const at = (minute: number) => `2026-09-25T00:0${minute}:00Z`;
+  const threadItem = (kind: string, author: string, text: string, extra: Record<string, unknown> = {}) => ({
+    item_id: `${kind}-1`, kind, author_ref: author, text, created_at: at(1), message_id: null, source_refs: [],
+    attachments: [], in_main_conversation: false, to_agent_ref: null, sub_thread_id: null, task_id: null,
+    failure_code: null, ...extra,
+  });
+  const doneThread = { ...thread, created_at: at(1), status: 'done', wait_reason: null, with_state: 'synthesizing',
+    with_ref: AGENT } as const;
+  const doneRuns = { 'run-1': run({ status: 'succeeded', child_refs: ['run-child'] }),
+    'run-child': run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' }) };
+  const answer = message({ message_id: 'msg-a', author_ref: AGENT, text: REPLY_TEXT, sequence: 2, run_id: 'run-1',
+    created_at: at(5) });
+  const flow = [{ ...USER_MESSAGE, created_at: at(0) }, answer];
+  const follows = (first: Element, second: Element) =>
+    !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('việc agent gốc giao nằm trong khối hoạt động: khối thu gọn ghi "đã làm việc với N agent", không tải trao đổi', () => {
+    const stub = stubFetch(() => undefined);
+    view({ history: flow, requests: [REQUEST], runs: doneRuns, threads: [doneThread], onOpenThread: vi.fn() });
+    const summary = screen.getByTestId('activity-summary');
+    expect(summary).toHaveTextContent('Điều phối mẫu đã làm việc với 1 agent');
+    expect(summary).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('agent-thread-row')).toBeNull();
+    // Khối đứng yên: sau tin giao việc của người, trước câu trả lời của agent gốc.
+    expect(follows(screen.getByText('Xin chao'), summary)).toBe(true);
+    expect(follows(summary, screen.getByText(REPLY_TEXT))).toBe(true);
+
+    fireEvent.click(summary);
+    const block = screen.getByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
+    expect(within(block).getByText(/Chỉ xem/)).toBeInTheDocument();
+    expect(within(block).getByTestId('agent-joined')).toHaveTextContent('Điều phối mẫu đã thêm sample-analyst vào cuộc trò chuyện');
+    const row = within(block).getByTestId('agent-thread-row');
+    expect(row).toHaveTextContent('sample-analyst');
+    expect(row).toHaveTextContent('Doc so lieu kho');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(within(block).getByTestId('thread-holder')).toHaveTextContent('chờ Điều phối mẫu tổng hợp');
+    expect(stub.callsTo('/threads/asg-1')).toHaveLength(0);
+  });
+
+  it('"đã thêm … vào cuộc trò chuyện" chỉ ở lần đầu agent vào hội thoại', () => {
+    stubFetch(() => undefined);
+    const again = { ...doneThread, thread_id: 'asg-9', created_at: at(3) };
+    view({ history: flow, requests: [REQUEST], runs: doneRuns, threads: [doneThread, again], onOpenThread: vi.fn() });
     fireEvent.click(screen.getByTestId('activity-summary'));
-    const card = screen.getByTestId('handoff-card');
-    expect(card).toHaveTextContent('Điều phối mẫu giao việc cho sample-analyst');
-    expect(within(card).getByTestId('thread-status')).toHaveTextContent('xong');
-    expect(within(card).getByTestId('thread-holder')).toHaveTextContent('chờ Điều phối mẫu tổng hợp');
-    fireEvent.click(within(card).getByRole('button', { name: 'Xem trao đổi →' }));
-    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
+    expect(screen.getAllByTestId('agent-thread-row')).toHaveLength(2);
+    expect(screen.getAllByTestId('agent-joined')).toHaveLength(1);
   });
 
-  it('câu hỏi đang chờ chính viewer: thẻ ghi "chờ bạn trả lời"', () => {
+  it('mở dòng trao đổi thì đọc đoạn chat A ↔ B tại chỗ; "Mở toàn trang" sang trang trao đổi; bấm lại thì thu gọn', async () => {
+    const onOpenThread = vi.fn();
+    stubFetch((url) => (url.includes('/conversations/conv-1/threads/asg-1') ? jsonResponse({ ...doneThread,
+      objective: 'Doc so lieu kho', items: [
+        threadItem('handoff', AGENT, 'Doc so lieu kho', { to_agent_ref: CHILD }),
+        threadItem('result', CHILD, 'So lieu kho a on dinh'),
+      ] }) : undefined));
+    view({ history: flow, requests: [REQUEST], runs: doneRuns, threads: [doneThread], onOpenThread });
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    fireEvent.click(screen.getByTestId('agent-thread-row'));
+    const chat = await screen.findByRole('log', { name: 'Trao đổi giữa Điều phối mẫu và sample-analyst' });
+    expect(within(chat).getAllByTestId('thread-item').map((node) => node.getAttribute('data-kind'))).toEqual(['handoff', 'result']);
+    expect(within(chat).getByText('So lieu kho a on dinh')).toBeInTheDocument();
+    fireEvent.click(within(chat).getByRole('button', { name: 'Mở toàn trang' }));
+    expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
+    fireEvent.click(screen.getByTestId('agent-thread-row'));
+    expect(screen.queryByRole('log', { name: 'Trao đổi giữa Điều phối mẫu và sample-analyst' })).toBeNull();
+  });
+
+  it('câu hỏi đang chờ chính viewer: khối thu gọn vẫn ghi "chờ bạn trả lời"; dòng trao đổi cũng vậy', () => {
     const waiting = run({ run_id: 'run-child', agent_ref: CHILD, status: 'waiting_human', wait_reason: 'input',
       wait_id: 'run-child:input:1', wait_revision: 1 });
     view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread: vi.fn() });
+    expect(screen.getByTestId('activity-summary')).toHaveTextContent('Điều phối mẫu đang làm việc với 1 agent');
+    expect(screen.getByTestId('activity-latest')).toHaveTextContent('chờ bạn trả lời');
     fireEvent.click(screen.getByTestId('activity-summary'));
-    expect(within(screen.getByTestId('handoff-card')).getByTestId('thread-holder')).toHaveTextContent('chờ bạn trả lời');
+    expect(within(screen.getByTestId('agent-thread-inline')).getByTestId('thread-holder')).toHaveTextContent('chờ bạn trả lời');
   });
 
   it('bảng Tiến độ/Đầu ra: mỗi kết quả con một dòng (agent, trạng thái, trích đoạn) mở trao đổi, không chép toàn văn', () => {
@@ -418,15 +515,46 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
     expect(within(sources).queryByText(/drive_search|sheets_outline|kho-quy-dinh/)).toBeNull();
   });
 
-  it('sandbox của agent con không hiện ở hội thoại chính (không gọi API); chỉ có thẻ giao việc cho agent con trực tiếp', () => {
+  it('sandbox của agent con không hiện ở hội thoại chính (không gọi API); chỉ có dòng cho agent con trực tiếp', () => {
     const stub = stubFetch(() => undefined);
     view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(stub.callsTo('/sandbox-executions')).toHaveLength(0);
     expect(screen.queryByRole('region', { name: /Chạy code trong sandbox/ })).toBeNull();
-    const cards = screen.getAllByTestId('handoff-card');
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toHaveTextContent(`Điều phối mẫu giao việc cho ${CHILD}`);
+    const rows = screen.getAllByTestId('agent-thread-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent(CHILD);
+    expect(screen.getByTestId('agent-joined')).toHaveTextContent(`Điều phối mẫu đã thêm ${CHILD} vào cuộc trò chuyện`);
+  });
+
+  it('việc agent con giao tiếp là chip lồng trong đoạn chat của agent con, mở được', async () => {
+    const item = (id: string, kind: string, author: string, text: string, extra: Record<string, unknown> = {}) => ({
+      item_id: id, kind, author_ref: author, text, created_at: '2026-09-25T00:00:00Z', message_id: null, source_refs: [],
+      attachments: [], in_main_conversation: false, to_agent_ref: null, sub_thread_id: null, task_id: null,
+      failure_code: null, ...extra,
+    });
+    const stub = stubFetch((url) => {
+      if (url.includes('/threads/asg-1')) return jsonResponse({ ...THREADS[0], objective: 'Viec tong hop', items: [
+        item('h1', 'handoff', AGENT, 'Viec tong hop', { to_agent_ref: CHILD }),
+        item('d1', 'delegation', CHILD, 'Doc quy dinh', { to_agent_ref: GRANDCHILD, sub_thread_id: 'asg-2' }),
+      ] });
+      if (url.includes('/threads/asg-2')) return jsonResponse({ ...THREADS[1], objective: 'Doc quy dinh', items: [
+        item('h2', 'handoff', CHILD, 'Doc quy dinh', { to_agent_ref: GRANDCHILD }),
+        item('r2', 'result', GRANDCHILD, 'Quy dinh kho da doc'),
+      ] });
+      return undefined;
+    });
+    view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    fireEvent.click(screen.getByTestId('agent-thread-row'));
+    const chat = await screen.findByRole('log', { name: `Trao đổi giữa Điều phối mẫu và ${CHILD}` });
+    expect(within(chat).getByTestId('agent-joined')).toHaveTextContent(`${CHILD} đã thêm ${GRANDCHILD} vào cuộc trò chuyện`);
+    const nested = within(chat).getByTestId('agent-thread-row');
+    expect(nested).toHaveTextContent(GRANDCHILD);
+    expect(stub.callsTo('/threads/asg-2')).toHaveLength(0);
+    fireEvent.click(nested);
+    const inner = await screen.findByRole('log', { name: `Trao đổi giữa ${CHILD} và ${GRANDCHILD}` });
+    expect(within(inner).getByText('Quy dinh kho da doc')).toBeInTheDocument();
   });
 
   it('khối hoạt động chỉ có bước của agent gốc; câu hỏi của agent cháu vẫn ở hội thoại chính', async () => {
@@ -451,7 +579,9 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
     view({ history: [USER_MESSAGE, question], requests: [REQUEST],
       runs: { 'run-1': waitingRoot, 'run-child': waitingChild, 'run-grand': asking }, threads: THREADS, onOpenThread: vi.fn() });
     expect(screen.getByText('Kho nao can doc?')).toBeInTheDocument();
-    expect(screen.getByTestId('asked-by')).toHaveTextContent(`${GRANDCHILD} hỏi`);
+    expect(within(screen.getByRole('article', { name: `Tin nhắn từ ${GRANDCHILD}` })).getByTestId('message-author'))
+      .toHaveTextContent(GRANDCHILD);
+    expect(screen.getByTestId('asked-by')).toHaveTextContent('hỏi bạn');
     fireEvent.click(screen.getByTestId('activity-summary'));
     fireEvent.click(await screen.findByTestId('timeline-summary'));
     const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
@@ -491,33 +621,36 @@ describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
 });
 
 describe('ConversationView — một khối hoạt động thu gọn cho mỗi request', () => {
-  it('mặc định chỉ một dòng tóm tắt, không tải bước chạy; mục cần hành động (duyệt, hủy) vẫn hiện', () => {
-    const stub = stubFetch(() => undefined);
+  it('mặc định chỉ một dòng tóm tắt, không tải bước chạy; mục cần hành động (duyệt, hủy) vẫn hiện', async () => {
+    const stub = stubFetch((url) => (url.endsWith('/approvals/prop-1') ? jsonResponse(APPROVAL_VIEW) : undefined));
     const approval = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'prop-1', wait_revision: 1,
       proposal_id: 'prop-1' });
-    const onOpenApproval = vi.fn();
-    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': approval }, onOpenApproval, onCancelWaiting: vi.fn() });
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': approval }, onCancelWaiting: vi.fn() });
     expect(screen.getAllByRole('region', { name: /^Hoạt động của / })).toHaveLength(1);
     expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Chờ bạn duyệt đề xuất');
     expect(stub.callsTo('/activity')).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt' }));
-    expect(onOpenApproval).toHaveBeenCalledWith('prop-1');
+    const dialog = await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' });
+    // Agent xin duyệt lấy từ run đang chờ phiếu.
+    expect(dialog).toHaveTextContent('Điều phối mẫu xin bạn duyệt');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
     expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1);
   });
 
-  it('run xong có câu trả lời: khối chuyển xuống dưới câu trả lời, giữ trạng thái mở', () => {
+  it('run xong có câu trả lời: khối đứng yên dưới tin giao việc (trên câu trả lời), giữ trạng thái mở', () => {
     stubFetch(() => undefined);
     const { update } = view(RUNNING);
     fireEvent.click(screen.getByTestId('activity-summary'));
     update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 2 }) } });
     const block = screen.getByRole('region', { name: /^Hoạt động của / });
     const answer = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
-    expect(answer.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
   });
 });

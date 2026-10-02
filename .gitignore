@@ -27,5 +27,7 @@ NOTES-*.md
 .codex/
 .claude/
 .zcode/
+# Bản vẽ, báo cáo đánh giá và cấu hình của skill thiết kế (impeccable)
+.impeccable/
 .DS_Store
 Thumbs.db
