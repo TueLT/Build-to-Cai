@@ -32,7 +32,11 @@ const PREVIEW = {
   ],
 };
 
+/** Danh mục connector cá nhân mặc định của test: rỗng (Spec 032; test riêng thêm mục google-personal). */
+const MY_EMPTY = { template_version: 4, subject: ADMIN, items: [] };
+
 function handler(url: string, init?: RequestInit) {
+  if (url.endsWith('/api/v1/connectors/my')) return jsonResponse(MY_EMPTY);
   if (url.endsWith('/api/v1/connectors')) return jsonResponse(LISTING);
   if (url.includes('/connectors/google-workspace/tools')) return jsonResponse(PREVIEW);
   if (url.includes('/connectors/google-workspace/enable') && init?.method === 'POST') {
@@ -393,3 +397,69 @@ describe('ConnectionsView — phạm vi theo agent (Spec 039)', () => {
     expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:GSM_DRIVE_CANH_BAO; ghi: không');
   });
 });
+
+/** Spec 032: phần "Tài khoản Google của bạn" — member thường thấy, tự link/ngắt tài khoản cá nhân của mình. */
+const MY_EMAIL = 'minh@example.test';
+const myWith = (account: Record<string, unknown>, enabled = true) => ({
+  template_version: 4, subject: ADMIN, items: [
+    { connector_id: 'google-personal', name: 'Google Workspace cá nhân', description: 'Tài khoản của riêng bạn',
+      risk_tier: 'RX', allow_write: true, enabled, tool_ids: enabled ? ['personal_calendar_list_events'] : [],
+      account: { kind: 'user', ...account } },
+  ],
+});
+
+describe('ConnectionsView — tài khoản cá nhân (Spec 032)', () => {
+  it('hiện trạng thái tài khoản cá nhân và tool đã bật; chưa kết nối thì hiện nút Kết nối', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors/my') ? jsonResponse(myWith({
+      status: 'connected', email: MY_EMAIL, error_code: null, write_access: true })) : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
+    expect(card).toHaveTextContent(`Đã kết nối với ${MY_EMAIL}`);
+    expect(card).toHaveTextContent('personal_calendar_list_events');
+    expect(within(card).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+    unmountAll();
+  });
+
+  it('Kết nối tài khoản cá nhân: gọi route /my (không cần connector.manage) rồi chuyển trình duyệt', async () => {
+    const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s2';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors/my')) return jsonResponse(myWith({ status: 'not_connected', email: null }));
+      if (requested.includes('/connectors/my/google-personal/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-personal', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    render(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết nối' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('tài khoản cá nhân của riêng bạn');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/connectors/my/google-personal/account-link')[0].headers['X-Dev-User']).toBe(ADMIN);
+  });
+
+  it('Ngắt tài khoản cá nhân: xác nhận rồi DELETE, báo kết quả thu hồi', async () => {
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors/my')) return jsonResponse(myWith({
+        status: 'connected', email: MY_EMAIL, error_code: null, write_access: true }));
+      if (requested.includes('/connectors/my/google-personal/account') && init?.method === 'DELETE') {
+        return jsonResponse({ connector_id: 'google-personal', revoked: true,
+          account: { kind: 'user', status: 'not_connected', email: null, error_code: null, write_access: false } });
+      }
+      return handler(requested, init);
+    });
+    render(<ConnectionsView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ngắt kết nối' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(`Tài khoản ${MY_EMAIL} sẽ bị thu hồi quyền truy cập`);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ngắt kết nối' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Đã ngắt tài khoản cá nhân.'));
+    expect(stub.callsTo('/connectors/my/google-personal/account')[0].headers['X-Dev-User']).toBe(ADMIN);
+  });
+});
+
+function unmountAll() {
+  // RTL tự dọn giữa các test; helper giữ ý đồ rõ ràng khi test dừng ngay sau một render.
+  document.body.textContent = '';
+}

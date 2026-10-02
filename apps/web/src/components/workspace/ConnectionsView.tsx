@@ -3,16 +3,21 @@ import { useTranslation } from 'react-i18next';
 import { Check, Plus, Search } from 'lucide';
 import {
   ApiError,
+  deleteMyAccount,
   disableConnector,
   enableConnector,
   listConnectors,
+  listMyConnectors,
   previewConnectorTools,
   startConnectorAccountLink,
+  startMyAccountLink,
   type ConnectorPreviewView,
   type ConnectorReceipt,
   type ConnectorView,
+  type MyAccountUnlinkReceipt,
+  type MyConnectorView,
 } from '../../api/client';
-import { useApiResource } from '../../api/useApiResource';
+import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
@@ -21,16 +26,19 @@ import { ConnectorTile } from './TemplateCatalog';
 import { CorporaSection } from './CorporaSection';
 
 /**
- * Mục "Kết nối" trong Cài đặt (`/settings/connectors`; Spec 016 §5, Spec 018 §5): danh mục connector MCP do deployment
- * cấu hình, dạng lưới thẻ với hai tab "Của org" / "Khám phá" và ô tìm kiếm. Thẻ có ＋ để Kết nối (xem trước tool rồi
- * xác nhận); bấm thẻ mở chi tiết (trạng thái, giới hạn, tài khoản, tool, Ngắt kết nối). Không có nút thêm connector
- * theo URL: allowlist là danh mục của deployment (`CAI_MCP_DIRECTORY_FILE`). Chỉ hiện khi `GET /connectors` trả 200
- * (`connector.manage`); mọi quyền vẫn kiểm ở server.
+ * Mục "Kết nối" trong Cài đặt (`/settings/connectors`; Spec 016 §5, Spec 018 §5, Spec 032): hai phần.
+ *
+ * - **Tài khoản Google của bạn** (Spec 032): mọi member đều thấy — kết nối/ngắt tài khoản Google cá nhân của
+ *   chính mình cho connector `user_oauth` (route `/connectors/my`, owner rule S2 trên principal của mình).
+ * - **Quản lý connector** (Spec 016): chỉ hiện khi `GET /connectors` trả 200 (`connector.manage`) — danh mục
+ *   connector MCP dạng lưới thẻ với hai tab "Của org" / "Khám phá" và ô tìm kiếm; thẻ có ＋ để Kết nối (xem trước
+ *   tool rồi xác nhận), bấm thẻ mở chi tiết. Không có nút thêm connector theo URL: allowlist là danh mục của
+ *   deployment (`CAI_MCP_DIRECTORY_FILE`).
  *
  * Connector có `account` (danh mục khai `org_oauth`, ví dụ Google): Kết nối = cảnh báo tài khoản dùng chung → trình
- * duyệt đi tới màn đăng nhập (authorization URL do server của connector tạo) → server nhận token và đưa trình duyệt
- * về trang này với `?connector=<id>&oauth=connected|denied|error` → mở hộp thoại chọn tool như Spec 016. cAI không
- * thấy token; trang chỉ hiện trạng thái và email tài khoản.
+ * duyệt sang màn đăng nhập; connector `user_oauth` không có tài khoản org — "bật" là chọn tool, còn tài khoản cá
+ * nhân từng người tự liên kết ở phần trên. Kết quả OAuth quay về trang này với
+ * `?connector=<id>&oauth=connected|denied|error`; cAI không thấy token.
  */
 
 interface ConnectionsViewProps {
@@ -42,6 +50,9 @@ interface ConnectionsViewProps {
 type Notice = { tone: 'ok' | 'warn'; text: string };
 interface OAuthReturn { connector: string; result: string; reason: string | null }
 
+const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber' };
+const ACCOUNT_TONE: Record<string, string> = { connected: 'green', reauth_required: 'red', not_connected: '', unavailable: 'amber' };
+
 type Tab = 'yours' | 'discover';
 const TABS: Tab[] = ['yours', 'discover'];
 /** "Của org": connector đã bật tool, hoặc đã có tài khoản của org (kể cả cần kết nối lại) mà chưa bật. */
@@ -49,9 +60,6 @@ const isYours = (item: ConnectorView) => item.enabled
   || item.account?.status === 'connected' || item.account?.status === 'reauth_required';
 /** Nút tên connector phủ cả thẻ (after:inset-0) để bấm vào đâu trên thẻ cũng mở chi tiết. */
 const STRETCHED_BUTTON = "block max-w-full truncate text-left text-[15px] font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-[var(--blue)]";
-
-const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber' };
-const ACCOUNT_TONE: Record<string, string> = { connected: 'green', reauth_required: 'red', not_connected: '', unavailable: 'amber' };
 
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
@@ -77,7 +85,7 @@ function clearOAuthReturn() {
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
 }
 
-/** Mục "Kết nối" chỉ hiện khi API cho phép: thử GET /connectors, 403 thì ẩn. */
+/** Mục quản trị chỉ hiện khi API cho phép: thử GET /connectors, 403 thì ẩn (Spec 032: trang vẫn hiện phần cá nhân). */
 export function useConnectionsAccess(devUser: string): boolean {
   const probe = useApiResource((signal) => listConnectors({ devUser, signal }).then(() => true), [devUser]);
   return probe.data === true;
@@ -85,27 +93,247 @@ export function useConnectionsAccess(devUser: string): boolean {
 
 export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }: ConnectionsViewProps) {
   const { t } = useTranslation();
-  const listing = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser], undefined, `connectors:${devUser}`);
-  const [connecting, setConnecting] = useState<ConnectorView | null>(null);
-  const [linking, setLinking] = useState<ConnectorView | null>(null);
-  const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);
   const [returned, setReturned] = useState<OAuthReturn | null>(readOAuthReturn);
   const [notice, setNotice] = useState<Notice | null>(() => (returned ? returnNotice(returned, t) : null));
-  const [tab, setTab] = useState<Tab | null>(null);
-  const [query, setQuery] = useState('');
-  const [detail, setDetail] = useState<string | null>(null);
+  const my = useApiResource((signal) => listMyConnectors({ devUser, signal }), [devUser]);
+  const admin = useConnectionsAccess(devUser);
 
   useEffect(() => {
     if (readOAuthReturn()) clearOAuthReturn();
   }, []);
 
-  // Quay về từ màn đăng nhập: tài khoản đã kết nối mà connector chưa bật tool → mở ngay hộp thoại chọn tool.
+  // Quay về từ màn đăng nhập: connector cá nhân (Spec 032) → reload trạng thái của mình; connector org → giao
+  // cho phần quản trị (autoConnectId) để mở hộp thoại chọn tool như Spec 016.
+  const inMy = returned && my.data?.items.some((entry) => entry.connector_id === returned.connector);
+  const [autoConnectId, setAutoConnectId] = useState<string | null>(null);
   useEffect(() => {
-    if (!returned || !listing.data) return;
-    const item = listing.data.items.find((entry) => entry.connector_id === returned.connector);
-    if (returned.result === 'connected' && item && !item.enabled && item.account?.status === 'connected') setConnecting(item);
-    setReturned(null);
-  }, [returned, listing.data]);
+    if (!returned || !my.data) return;
+    if (inMy) {
+      my.reload();
+      setReturned(null);
+    } else if (admin) {
+      setAutoConnectId(returned.connector);
+      setReturned(null);
+    }
+  }, [returned, my.data, admin]);
+
+  return (
+    <div className="max-w-4xl space-y-4">
+      <header className="space-y-1">
+        <p className="text-sm text-[var(--muted-foreground)]">{t('connections.intro')}</p>
+        <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.warning')}</p>
+      </header>
+      {notice && (
+        <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
+          {notice.text}
+        </div>
+      )}
+      <MyAccountsSection devUser={devUser} resource={my} navigate={navigateExternal} onNotice={setNotice} />
+      {admin && <AdminConnectorsSection devUser={devUser} navigate={navigateExternal} onNotice={setNotice}
+        autoConnectId={autoConnectId} onAutoConnectDone={() => setAutoConnectId(null)} />}
+    </div>
+  );
+}
+
+function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<string, unknown>) => string): Notice {
+  if (returned.result === 'connected') return { tone: 'ok', text: t('connections.account.returnConnected') };
+  if (returned.result === 'denied') return { tone: 'warn', text: t('connections.account.returnDenied') };
+  return { tone: 'warn', text: t('connections.account.returnError', { reason: returned.reason ?? 'error' }) };
+}
+
+
+
+// --- Tài khoản Google của bạn (Spec 032) ---
+
+type MyConnectorsData = { template_version: number; subject: string; items: MyConnectorView[] };
+
+function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
+  devUser: string;
+  resource: ApiResource<MyConnectorsData>;
+  navigate: (url: string) => void;
+  onNotice: (notice: Notice | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [linking, setLinking] = useState<MyConnectorView | null>(null);
+  const [unlinking, setUnlinking] = useState<MyConnectorView | null>(null);
+  const data = resource.data;
+  if (resource.error) return <ApiErrorBanner error={resource.error} onRetry={resource.reload} />;
+  if (resource.loading || !data) return <ApiLoading label={t('connections.loading')} />;
+  return (
+    <section className="space-y-3" aria-label={t('connections.my.title')}>
+      <div className="space-y-0.5">
+        <h2 className="text-sm font-semibold">{t('connections.my.title')}</h2>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.my.intro')}</p>
+      </div>
+      {data.items.length === 0 ? (
+        <p className="text-sm text-[var(--muted-foreground)]">{t('connections.my.empty')}</p>
+      ) : (
+        <ul className="space-y-3">
+          {data.items.map((item) => (
+            <li key={item.connector_id}>
+              <MyConnectorCard item={item}
+                onLink={() => { onNotice(null); setLinking(item); }}
+                onUnlink={() => { onNotice(null); setUnlinking(item); }} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {linking && (
+        <MyLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigate} />
+      )}
+      {unlinking && (
+        <MyUnlinkDialog devUser={devUser} connector={unlinking} onClose={() => setUnlinking(null)}
+          onDone={(receipt) => {
+            setUnlinking(null);
+            onNotice({ tone: receipt.revoked ? 'ok' : 'warn',
+              text: t(receipt.revoked ? 'connections.my.unlinked' : 'connections.account.unlinkFailed') });
+            resource.reload();
+          }} />
+      )}
+    </section>
+  );
+}
+
+function MyConnectorCard({ item, onLink, onUnlink }: {
+  item: MyConnectorView; onLink: () => void; onUnlink: () => void;
+}) {
+  const { t } = useTranslation();
+  const account = item.account;
+  const writeMissing = item.allow_write && account.status === 'connected' && account.write_access === false;
+  return (
+    <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={item.name}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold">{item.name}</h3>
+          <p className="text-xs text-[var(--muted-foreground)]">{item.description}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
+          <span className="badge">{t('connections.riskTier', { tier: item.risk_tier })}</span>
+          {item.allow_write && <span className="badge red">{t('connections.allowWrite')}</span>}
+        </div>
+      </div>
+      <p className="text-xs flex flex-wrap items-center gap-2">
+        <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
+        <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`} title={account.error_code ?? undefined}>
+          {account.status === 'connected' && account.email
+            ? t('connections.account.connectedAs', { email: account.email })
+            : t(`connections.account.status.${account.status}`)}
+        </span>
+      </p>
+      {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
+      {item.enabled && (item.tool_ids ?? []).length > 0 && (
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {t('connections.my.tools')}: <span className="mono">{(item.tool_ids ?? []).join(', ')}</span>
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        {account.status !== 'not_connected' && (
+          <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
+        )}
+        <button type="button" className="btn primary" onClick={onLink}>
+          {account.status === 'reauth_required' ? t('connections.account.reconnect')
+            : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Cảnh báo rồi chuyển trình duyệt tới màn đăng nhập của nhà cung cấp cho tài khoản cá nhân (Spec 032). */
+function MyLinkDialog({ devUser, connector, onClose, navigate }: {
+  devUser: string; connector: MyConnectorView; onClose: () => void; navigate: (url: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const proceed = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const link = await startMyAccountLink(connector.connector_id, { devUser });
+      navigate(link.authorization_url);
+    } catch (cause) {
+      setError(toApiError(cause));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="md" title={t('connections.my.linkTitle', { name: connector.name })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('connections.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void proceed()}>
+            {t('connections.account.proceed')}
+          </button>
+        </>
+      )}>
+      <div className="space-y-2 text-sm">
+        <p role="note" className="text-[var(--amber,inherit)]">{t('connections.my.privateNote')}</p>
+        <p>{t('connections.my.linkBody')}</p>
+      </div>
+      {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
+    </Modal>
+  );
+}
+
+function MyUnlinkDialog({ devUser, connector, onClose, onDone }: {
+  devUser: string; connector: MyConnectorView; onClose: () => void;
+  onDone: (receipt: MyAccountUnlinkReceipt) => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(await deleteMyAccount(connector.connector_id, { devUser }));
+    } catch (cause) {
+      setError(toApiError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="sm" title={t('connections.my.disconnectTitle', { name: connector.name })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('connections.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void confirm()}>
+            {t('connections.confirmDisconnect')}
+          </button>
+        </>
+      )}>
+      <p className="text-sm">{t('connections.my.disconnectBody', { email: connector.account.email ?? '—' })}</p>
+      {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
+    </Modal>
+  );
+}
+
+// --- Quản lý connector (Spec 016, connector.manage) ---
+
+function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, onAutoConnectDone }: {
+  devUser: string; navigate: (url: string) => void; onNotice: (notice: Notice | null) => void;
+  autoConnectId: string | null; onAutoConnectDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const listing = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser], undefined, `connectors:${devUser}`);
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<ConnectorView | null>(null);
+  const [linking, setLinking] = useState<ConnectorView | null>(null);
+  const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);
+
+  // Quay về từ màn đăng nhập của org (autoConnectId do trang truyền vì connector không thuộc phần cá nhân):
+  // tài khoản đã kết nối mà connector chưa bật tool → mở hộp thoại chọn tool như Spec 016.
+  useEffect(() => {
+    if (!autoConnectId || !listing.data) return;
+    const item = listing.data.items.find((entry) => entry.connector_id === autoConnectId);
+    if (item && !item.enabled && item.account?.status === 'connected') setConnecting(item);
+    onAutoConnectDone();
+  }, [autoConnectId, listing.data]);
 
   if (listing.error) return <ApiErrorBanner error={listing.error} onRetry={listing.reload} />;
   if (listing.loading || !listing.data) return <ApiLoading label={t('connections.loading')} />;
@@ -114,8 +342,8 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   const finished = (receipt: Pick<ConnectorReceipt, 'template_version'> & { account_unlinked?: boolean | null }, changed = true) => {
     setConnecting(null);
     setDisconnecting(null);
-    if (receipt.account_unlinked === false) setNotice({ tone: 'warn', text: t('connections.account.unlinkFailed') });
-    else setNotice({ tone: 'ok', text: changed ? t('connections.done', { version: receipt.template_version })
+    if (receipt.account_unlinked === false) onNotice({ tone: 'warn', text: t('connections.account.unlinkFailed') });
+    else onNotice({ tone: 'ok', text: changed ? t('connections.done', { version: receipt.template_version })
       : t('connections.account.unlinked') });
     listing.reload();
   };
@@ -127,19 +355,23 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
     || `${item.name} ${item.description} ${item.connector_id}`.toLocaleLowerCase().includes(needle));
   const detailItem = detail ? items.find((item) => item.connector_id === detail) ?? null : null;
   const connect = (item: ConnectorView) => {
-    setNotice(null);
+    onNotice(null);
     setDetail(null);
-    if (item.account && item.account.status !== 'connected') setLinking(item);
+    // Connector user_oauth (Spec 032) không có tài khoản org: "bật" là chọn tool, không qua OAuth org.
+    if (item.account?.kind !== 'user' && item.account && item.account.status !== 'connected') setLinking(item);
     else setConnecting(item);
   };
-  const reconnect = (item: ConnectorView) => { setNotice(null); setDetail(null); setLinking(item); };
-  const disconnect = (item: ConnectorView) => { setNotice(null); setDetail(null); setDisconnecting(item); };
+  const reconnect = (item: ConnectorView) => { onNotice(null); setDetail(null); setLinking(item); };
+  const disconnect = (item: ConnectorView) => { onNotice(null); setDetail(null); setDisconnecting(item); };
 
   return (
-    <div className="space-y-5">
+    <section className="space-y-5" aria-label={t('connections.listLabel')}>
+      <div className="space-y-0.5">
+        <h2 className="text-sm font-semibold">{t('connections.admin.title')}</h2>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.templateVersion', { version })}</p>
+      </div>
       <header className="flex flex-wrap items-center gap-3">
-        <h2 className="text-xl font-semibold">{t('connections.title')}</h2>
-        <div className="tabs" role="tablist" aria-label={t('connections.title')}>
+        <div className="tabs" role="tablist" aria-label={t('connections.admin.title')}>
           {TABS.map((item) => (
             <button key={item} type="button" role="tab" aria-selected={activeTab === item}
               className={`tab ${activeTab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
@@ -155,11 +387,6 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
             aria-label={t('connections.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </header>
-      {notice && (
-        <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
-          {notice.text}
-        </div>
-      )}
       <div className="flex items-center gap-2">
         <h3 className="text-base font-semibold">{t(`connections.headings.${activeTab}`)}</h3>
         <span className="badge">{shown.length}</span>
@@ -185,7 +412,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
       )}
       <CorporaSection devUser={devUser} />
       {linking && (
-        <AccountLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigateExternal} />
+        <AccountLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigate} />
       )}
       {connecting && (
         <ConnectDialog devUser={devUser} connector={connecting} onClose={() => setConnecting(null)}
@@ -196,14 +423,8 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
           onClose={() => setDisconnecting(null)}
           onDone={(receipt) => finished(receipt, receipt.template_version !== version)} />
       )}
-    </div>
+    </section>
   );
-}
-
-function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<string, unknown>) => string): Notice {
-  if (returned.result === 'connected') return { tone: 'ok', text: t('connections.account.returnConnected') };
-  if (returned.result === 'denied') return { tone: 'warn', text: t('connections.account.returnDenied') };
-  return { tone: 'warn', text: t('connections.account.returnError', { reason: returned.reason ?? 'error' }) };
 }
 
 /** Máy chủ của connector hiển thị gọn (host), như dòng "by …" của thẻ. */
@@ -219,7 +440,10 @@ function hostOf(origin: string): string {
 function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; onOpen: () => void; onConnect: () => void }) {
   const { t } = useTranslation();
   const reauth = item.account?.status === 'reauth_required';
-  const connectLabel = reauth ? t('connections.account.reconnect') : t('connections.connect');
+  // Connector user_oauth (Spec 032) không có tài khoản org: "bật" là chọn tool.
+  const userAccount = item.account?.kind === 'user';
+  const connectLabel = reauth ? t('connections.account.reconnect')
+    : userAccount ? t('connections.enableTools') : t('connections.connect');
   const attention = item.reachability !== 'reachable' || reauth;
   return (
     <section aria-label={item.name}
@@ -266,15 +490,17 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
   const accountOnly = !item.enabled && (account?.status === 'connected' || account?.status === 'reauth_required');
   // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
   const writeMissing = item.allow_write && account?.status === 'connected' && account.write_access === false;
+  // Connector user_oauth (Spec 032): không có tài khoản org — chỉ đếm account cá nhân đã liên kết.
+  const userAccount = account?.kind === 'user';
   return (
     <Modal isOpen onClose={onClose} size="md" title={item.name} description={item.description}
       footer={(
         <>
-          {item.enabled && account?.status === 'reauth_required' && (
+          {item.enabled && !userAccount && account?.status === 'reauth_required' && (
             <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.reconnect')}</button>
           )}
           {/* Template đã bind tool của connector (đã bật) nhưng org chưa có tài khoản: chỉ liên kết tài khoản, giữ binding. */}
-          {item.enabled && account?.status === 'not_connected' && (
+          {item.enabled && !userAccount && account?.status === 'not_connected' && (
             <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.link')}</button>
           )}
           {writeMissing && (
@@ -283,10 +509,13 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
           {(item.enabled || accountOnly) && (
             <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>
           )}
-          {!item.enabled && (
+          {!item.enabled && !userAccount && (
             <button type="button" className="btn primary" onClick={onConnect}>
               {account?.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
             </button>
+          )}
+          {!item.enabled && userAccount && (
+            <button type="button" className="btn primary" onClick={onConnect}>{t('connections.enableTools')}</button>
           )}
         </>
       )}>
@@ -307,10 +536,18 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
             {(item.limits.custom ?? []).length > 0 && ` ${t('connections.limitsCustom', { names: (item.limits.custom ?? []).join(', ') })}`}
           </p>
         )}
-        {account && (
+        {account && userAccount && (
+          <p className="text-xs flex flex-wrap items-center gap-2">
+            <span className="text-[var(--muted-foreground)]">{t('connections.my.linkedAccounts')}:</span>
+            <span className={`badge ${account.linked_accounts ? 'green' : ''}`}>
+              {account.linked_accounts ?? t('connections.my.linkedUnknown')}
+            </span>
+          </p>
+        )}
+        {account && !userAccount && (
           <p className="text-xs flex flex-wrap items-center gap-2">
             <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
-            <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`} title={account.error_code ?? undefined}>
+            <span className={`badge ${ACCOUNT_TONE[account.status ?? 'not_connected'] ?? ''}`} title={account.error_code ?? undefined}>
               {account.status === 'connected' && account.email
                 ? t('connections.account.connectedAs', { email: account.email })
                 : t(`connections.account.status.${account.status}`)}
@@ -318,7 +555,7 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
           </p>
         )}
         {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
-        {account && !item.enabled && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
+        {account && !item.enabled && !userAccount && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
         {item.enabled && (
           <div className="text-xs space-y-1">
             <div className="text-[var(--muted-foreground)]">{t('connections.tools')}</div>
@@ -363,6 +600,7 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
     </Modal>
   );
 }
+
 
 /** Cảnh báo tài khoản dùng chung (Spec 018 Q3) rồi chuyển trình duyệt tới màn đăng nhập của nhà cung cấp. */
 function AccountLinkDialog({ devUser, connector, onClose, navigate }: {
@@ -506,7 +744,10 @@ function DisconnectDialog({ devUser, connector, templateVersion, onClose, onDone
       {connector.tools.length > 0 && (
         <p className="text-xs mono mt-2">{connector.tools.map((tool) => tool.tool_id).join(', ')}</p>
       )}
-      {account && account.status !== 'not_connected' && (
+      {account && account.kind === 'user' && (account.linked_accounts ?? 0) > 0 && (
+        <p className="text-sm mt-2">{t('connections.my.disconnectAllBody', { count: account.linked_accounts ?? 0 })}</p>
+      )}
+      {account && account.kind !== 'user' && account.status !== 'not_connected' && (
         <p className="text-sm mt-2">{t('connections.account.disconnectBody', { email: account.email ?? '—' })}</p>
       )}
       {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}

@@ -1,4 +1,4 @@
-"""Truy xuất hybrid trên PostgreSQL thật (ADR 010, sửa đổi 01/10/2026; migration 0035): full-text `simple` + `unaccent`
+"""Truy xuất hybrid trên PostgreSQL thật (ADR 010, sửa đổi 01/10/2026; migration 0036): full-text `simple` + `unaccent`
 khớp câu hỏi gõ không dấu và mã (`MP007`, `KHOA_PHAP_LY`), gộp RRF với vector, rerank giả, CLI `knowledge:search`.
 
 Embedder giả bag-of-words tất định (không gọi OpenAI): từ không dấu khác từ có dấu nên vector không tìm ra câu hỏi gõ

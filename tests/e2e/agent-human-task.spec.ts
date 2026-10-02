@@ -19,6 +19,9 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
 
   // triage-lead (agent) giao kỹ thuật viên khả dụng (người) — hiện trong khối hoạt động.
   const activity = page.getByRole('region', { name: 'Hoạt động của Điều phối bàn dịch vụ' });
+  // Việc giao cho người chưa xong luôn hiện; run con nằm trong khối thu gọn.
+  await expect(activity.getByRole('button', { name: /Kỹ thuật viên 1/ })).toBeVisible();
+  await activity.getByTestId('activity-summary').click();
   await expect(activity).toContainText('Dẫn nhóm phân loại sự cố');
   await expect(activity).toContainText('Việc giao cho người');
   await expect(activity.getByRole('button', { name: /Kỹ thuật viên 1/ })).toContainText('Kiểm tra máy in mạng tại chỗ (E2E)');

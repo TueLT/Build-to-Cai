@@ -155,7 +155,7 @@ Context lượt model mang `plan` (bản đã duyệt + trạng thái từng bư
 (mode, ngưỡng, còn bao nhiêu lần lập lại); dữ liệu, không phải chỉ dẫn hệ thống. Instruction chung (platform, không theo
 use case) hướng dẫn hình dạng kế hoạch và làm theo kế hoạch.
 
-## 6. Lưu trữ (migration 0034)
+## 6. Lưu trữ (migration 0035)
 
 - `run_plans(run_id PK, org_id, agent_id, status, plan JSONB, created_at, updated_at)`, FK `(org_id, run_id)` → `runs`;
   `plan` = `PlanState` (bản đã duyệt, bản đang chờ, `last_revision`, số lần lập lại, `attempts`). Orchestrator ghi sau
@@ -163,7 +163,7 @@ use case) hướng dẫn hình dạng kế hoạch và làm theo kế hoạch.
   `plan.<status>` (actor = agent, chỉ ID + revision).
 - `decisions.payload JSONB NULL`: bản kế hoạch người duyệt sửa (append-only như decision). Worker đọc kèm decision và
   chuyển vào `DecisionInput.plan`.
-- Lịch sử các bản đề xuất ở `proposals` (`<run>:plan`, revision) + `decisions`. Đánh số 0034 (0035 dành cho Spec 043).
+- Lịch sử các bản đề xuất ở `proposals` (`<run>:plan`, revision) + `decisions`. Đánh số 0035 (0034 là `tool_call_subject` của Spec 032).
 - Không tăng `GRAPH_VERSION`: chỉ thêm node/edge/field state mới, tên node cũ không đổi, agent không bật planning đi đúng
   đường cũ; run đang dở resume được.
 

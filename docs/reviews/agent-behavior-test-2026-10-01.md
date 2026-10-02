@@ -325,7 +325,7 @@ Số liệu chuẩn (SQL trên `fleet_mock`, KV01 = D01–D04, trạng thái m�
   hybrid/rerank/eval (ADR 010 §5).
 - **AB-39 đã sửa** (chuẩn hóa outcome tool built-in).
 - **Truy xuất hybrid + rerank làm baseline** (quyết định Project Lead 01/10, ADR 010 bổ sung): vector (top 20, lọc
-  `min_similarity`) + full-text Postgres (`simple` + `unaccent`, migration 0035, cột `search_vector` sinh tự động) → RRF
+  `min_similarity`) + full-text Postgres (`simple` + `unaccent`, migration 0036, cột `search_vector` sinh tự động) → RRF
   (k=60) → rerank bằng LLM OpenAI (`gpt-5.6-luna`, điểm 0..3, bỏ < 1) → `top_k`; lỗi rerank thì giữ thứ tự RRF kèm
   giới hạn. Công cụ thử: `npm run knowledge:search`.
 - **AB-41 đã sửa:** heading/tiêu đề làm sạch markup (cả khi nạp lại từ snapshot cũ); 5 corpus đã ingest lại.

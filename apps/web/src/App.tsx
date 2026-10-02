@@ -35,8 +35,7 @@ import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
-import { useConnectionsAccess } from './components/workspace/ConnectionsView';
-import { SettingsView, useModelSettingsAccess } from './components/workspace/SettingsView';
+import { SettingsView } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
@@ -253,10 +252,8 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
-  // Mục "Cài đặt" có hai phần, mỗi phần hiện theo probe riêng (403 thì ẩn): Model (Spec 033, agent.configure trên mọi
-  // agent: GET /settings/model) và Kết nối (Spec 016 §5, connector.manage: GET /connectors).
-  const canManageConnections = useConnectionsAccess(devUser);
-  const canEditModelSettings = useModelSettingsAccess(devUser);
+  // Mục "Cài đặt" hiện cho mọi member (Spec 032: phần "Tài khoản Google của bạn" ai cũng dùng được); từng mục
+  // con tự probe quyền (403 thì ẩn): Model (Spec 033) và phần quản trị Kết nối (Spec 016 §5).
 
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
@@ -515,7 +512,7 @@ function WorkspaceApp({
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
-        showSettings={canEditModelSettings || canManageConnections}
+        showSettings
         activeThreadId={activeThreadId}
         onOpenThread={openThread}
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
@@ -699,7 +696,7 @@ function WorkspaceApp({
               <Route path="/connections" element={<ConnectionsRedirect />} />
 
               <Route path="/settings/*" element={
-                <SettingsView devUser={devUser} canEditModel={canEditModelSettings} canManageConnections={canManageConnections} />
+                <SettingsView devUser={devUser} />
               } />
 
               <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />

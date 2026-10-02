@@ -159,6 +159,9 @@ class McpParams(_Params):
     remote_tool: Annotated[str, StringConstraints(pattern=REMOTE_TOOL_PATTERN)]
     auth_ref: EnvRef | None = None
     risk_tier: Literal["R", "RX", "W", "X"]
+    # Spec 032: loại account của server khi gọi tool — `org` (mặc định, account chung của org, bỏ qua subject) hoặc
+    # `user` (account cá nhân của requester; cAI gửi `X-Cai-Subject-Id` = initiator của run, thiếu → fail closed).
+    account: Literal["org", "user"] = "org"
     allowed_folders: tuple[DriveRef, ...] | None = Field(default=None, min_length=1, max_length=MAX_FOLDER_REFS)
 
     @property

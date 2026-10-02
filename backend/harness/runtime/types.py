@@ -100,6 +100,8 @@ class ToolCallError(_Model):
 
     code: Literal["invalid_args", "tool_not_bound", "not_allowed", "egress_blocked", "credential_missing",
                   "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error",
+                  # Spec 032: binding `account: user` thiếu subject (run không tra được initiator).
+                  "subject_missing",
                   # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
                   "scope_denied", "scope_required"]
     message: str

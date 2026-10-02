@@ -147,8 +147,8 @@ def test_0020_numbers_existing_runs_proposals_and_audit(engine, alembic_config):
 
 
 def test_0035_backfills_keyword_index_for_existing_chunks_and_downgrades(engine, alembic_config):
-    """Chunk ingest trước 0035 có `search_vector` ngay sau migrate (cột generated), không cần ingest lại."""
-    command.downgrade(alembic_config, "0034")
+    """Chunk ingest trước 0036 có `search_vector` ngay sau migrate (cột generated), không cần ingest lại."""
+    command.downgrade(alembic_config, "0035")
     try:
         with engine.begin() as conn:
             assert conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'knowledge_chunks'"

@@ -1,19 +1,28 @@
-"""Kết nối Google bằng OAuth của org (Spec 018): phiên đăng nhập, lưu refresh token, làm mới, thu hồi.
+"""Kết nối Google bằng OAuth của org (Spec 018) và của từng người dùng (Spec 032): phiên đăng nhập, lưu refresh
+token, làm mới, thu hồi.
 
-Mỗi org (`org_id` do cAI gửi trong header) kết nối **một** tài khoản Google; refresh token chỉ nằm phía server
-này (file mã hóa ngoài git, `EncryptedFileTokenStore`), không bao giờ đi qua cAI, không vào log hay lỗi.
+Refresh token chỉ nằm phía server này (file mã hóa ngoài git, `EncryptedFileTokenStore`), không bao giờ đi qua
+cAI, không vào log hay lỗi. Có hai loại tài khoản, phân biệt bởi account key trong store:
 
-- `LoginSessions`: `state` ngẫu nhiên dùng một lần, hết hạn sau `STATE_TTL_SECONDS`, kèm PKCE verifier.
+- **Org account** (Spec 018): key = `org_id` (giữ nguyên dạng cũ để bản ghi hiện có đọc lại được). cAI gửi
+  `org_id` trong header, không gửi subject — một org một tài khoản, admin kết nối.
+- **User account** (Spec 032): key = `"<org_id>/<subject>"`; subject là principal id của người dùng do cAI gửi
+  trong `X-Cai-Subject-Id` khi gọi tool họ `personal_*` (subject có thể tin vì request đã qua bearer của cAI).
+  Mỗi member tự kết nối tài khoản Google của mình; subject chưa link → `user_account_not_connected`.
+
+- `LoginSessions`: `state` ngẫu nhiên dùng một lần, hết hạn sau `STATE_TTL_SECONDS`, kèm PKCE verifier và
+  subject của phiên.
 - `GoogleOAuthClient`: authorization URL, đổi code lấy token (PKCE), làm mới access token, thu hồi token. Gọi
   endpoint Google bằng `urllib` qua `opener` (test truyền HTTP giả).
 - `FakeOAuthClient`: luồng OAuth giả cho test/E2E, không gọi Google; "màn đồng ý" là trang của chính server.
-- `OrgAccounts`: ghép ba phần trên; `access_token(org_id)` làm mới từ refresh token, Google trả `invalid_grant`
-  (hết 7 ngày ở chế độ Testing, bị thu hồi) → xóa refresh token của org, đánh dấu `reauth_required`, lỗi có cấu
-  trúc `google_reauth_required`. Org chưa kết nối → `google_not_connected`.
+- `OrgAccounts`: ghép ba phần trên; `access_token(org_id, subject)` làm mới từ refresh token, Google trả
+  `invalid_grant` (hết 7 ngày ở chế độ Testing, bị thu hồi) → xóa refresh token của account, đánh dấu
+  `reauth_required`, lỗi có cấu trúc `google_reauth_required`. Org chưa kết nối → `google_not_connected`; user
+  chưa link → `user_account_not_connected`. `subjects(org_id)` liệt kê user đã link (Spec 032, tắt connector).
 
-Scope (Spec 023): xin scope đọc (bắt buộc) + scope ghi `WRITE_SCOPES`; lưu tập scope Google đã cấp theo org. Người
-dùng bỏ chọn quyền ghi ở màn đồng ý, hoặc org kết nối trước Spec 023 (bản ghi không có `scopes`) → vẫn đọc được,
-`write_access: false` ở trạng thái, tool ghi trả `insufficient_scope` (admin kết nối lại để cấp quyền ghi).
+Scope (Spec 023, Spec 032): xin scope đọc (bắt buộc) + scope ghi `WRITE_SCOPES`; lưu tập scope Google đã cấp theo
+account. Người dùng bỏ chọn quyền ghi ở màn đồng ý, hoặc kết nối trước Spec 023 (bản ghi không có `scopes`) → vẫn
+đọc được, `write_access: false` ở trạng thái, tool ghi trả `insufficient_scope` (kết nối lại để cấp quyền ghi).
 """
 
 import base64
@@ -37,9 +46,11 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 OAUTH_SCOPES = ("openid", "email", *SCOPES, *WRITE_SCOPES)
-# `org_id` của cAI (Slug của Template) và gợi ý trang trả về (connector_id của danh mục).
+# `org_id` của cAI (Slug của Template), gợi ý trang trả về (connector_id của danh mục) và subject — principal id
+# của người dùng (Spec 032; cAI gửi trong `X-Cai-Subject-Id`).
 ORG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 RETURN_HINT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+SUBJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,126}$")
 # Hằng số (đề xuất khởi điểm): phiên đăng nhập ngắn, số phiên chờ tối đa để không phình bộ nhớ.
 STATE_TTL_SECONDS = 600
 MAX_PENDING_STATES = 200
@@ -69,6 +80,21 @@ def check_org_id(value: str | None) -> str:
     return value
 
 
+def check_subject(value: str | None) -> str | None:
+    """Subject hợp lệ hoặc None; sai định dạng coi như không có (tool personal trả `subject_missing`)."""
+    if value is None:
+        return None
+    return value if SUBJECT_ID_RE.match(value) else None
+
+
+def account_key(org_id: str, subject: str | None) -> str:
+    """Key của account trong token store: org giữ nguyên dạng cũ (đọc lại bản ghi Spec 018); user thêm `/<subject>`.
+
+    Subject không chứa `/` (SUBJECT_ID_RE) nên không đè lên key org.
+    """
+    return org_id if subject is None else f"{org_id}/{subject}"
+
+
 # --- Lưu token ---
 
 
@@ -78,6 +104,8 @@ class TokenStore(Protocol):
     def put(self, org_id: str, record: dict[str, Any]) -> None: ...
 
     def delete(self, org_id: str) -> None: ...
+
+    def keys(self) -> tuple[str, ...]: ...
 
 
 class MemoryTokenStore:
@@ -99,6 +127,10 @@ class MemoryTokenStore:
     def delete(self, org_id: str) -> None:
         with self._lock:
             self._data.pop(org_id, None)
+
+    def keys(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(self._data)
 
 
 class EncryptedFileTokenStore:
@@ -149,6 +181,10 @@ class EncryptedFileTokenStore:
             if self._data.pop(org_id, None) is not None:
                 self._save()
 
+    def keys(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(self._data)
+
 
 # --- Phiên đăng nhập (state + PKCE) ---
 
@@ -162,22 +198,22 @@ def pkce_challenge(verifier: str) -> str:
 
 
 class LoginSessions:
-    """`state` → (org, PKCE verifier, gợi ý trang trả về); dùng một lần, hết hạn ngắn."""
+    """`state` → (org, subject, PKCE verifier, gợi ý trang trả về); dùng một lần, hết hạn ngắn."""
 
     def __init__(self, *, ttl_seconds: float = STATE_TTL_SECONDS, clock: Callable[[], float] = time.monotonic) -> None:
         self._ttl = ttl_seconds
         self._clock = clock
-        self._pending: dict[str, tuple[float, str, str, str | None]] = {}
+        self._pending: dict[str, tuple[float, str, str | None, str, str | None]] = {}
         self._lock = threading.Lock()
 
-    def create(self, org_id: str, return_hint: str | None) -> tuple[str, str]:
+    def create(self, org_id: str, return_hint: str | None, subject: str | None = None) -> tuple[str, str]:
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         now = self._clock()
         with self._lock:
             self._pending = {key: value for key, value in self._pending.items() if value[0] > now}
             if len(self._pending) >= MAX_PENDING_STATES:
                 raise OAuthError("too_many_pending_logins")
-            self._pending[state] = (now + self._ttl, org_id, verifier, return_hint)
+            self._pending[state] = (now + self._ttl, org_id, subject, verifier, return_hint)
         return state, verifier
 
     def peek(self, state: str) -> tuple[str, str | None] | None:
@@ -186,15 +222,15 @@ class LoginSessions:
             entry = self._pending.get(state)
         if entry is None or entry[0] <= self._clock():
             return None
-        return entry[1], entry[3]
+        return entry[1], entry[4]
 
-    def consume(self, state: str) -> tuple[str, str, str | None] | None:
-        """(org, verifier, gợi ý) và xóa state; None nếu không có, đã dùng hoặc hết hạn."""
+    def consume(self, state: str) -> tuple[str, str | None, str, str | None] | None:
+        """(org, subject, verifier, gợi ý) và xóa state; None nếu không có, đã dùng hoặc hết hạn."""
         with self._lock:
             entry = self._pending.pop(state, None)
         if entry is None or entry[0] <= self._clock():
             return None
-        return entry[1], entry[2], entry[3]
+        return entry[1], entry[2], entry[3], entry[4]
 
 
 # --- Client OAuth ---
@@ -264,8 +300,13 @@ class GoogleOAuthClient:
         except (urllib.error.URLError, OSError, ValueError):
             raise OAuthError("google_unreachable") from None
         granted = set(str(payload.get("scope", "")).split())
-        # `spreadsheets` bao quyền của `spreadsheets.readonly` (Sheets API: scope ghi cũng đọc được).
-        readable = granted | ({SCOPES[1]} if WRITE_SCOPES[0] in granted else set())
+        # Scope ghi bao quyền đọc tương ứng ở màn đồng ý: `spreadsheets` ⊃ `spreadsheets.readonly` (Sheets API) và
+        # `calendar.events` đọc/sửa được sự kiện, tha cho `calendar.readonly` (Spec 023/032).
+        implied_read = {
+            "https://www.googleapis.com/auth/spreadsheets": "https://www.googleapis.com/auth/spreadsheets.readonly",
+            "https://www.googleapis.com/auth/calendar.events": "https://www.googleapis.com/auth/calendar.readonly",
+        }
+        readable = granted | {read for write, read in implied_read.items() if write in granted}
         if not set(SCOPES) <= readable:
             # Màn đồng ý của Google cho bỏ chọn từng quyền: thiếu quyền đọc Drive/Sheets thì không lưu gì.
             refresh = payload.get("refresh_token") or payload.get("access_token")
@@ -356,7 +397,12 @@ class FakeOAuthClient:
 
 
 class OrgAccounts:
-    """Tài khoản Google của từng org: đăng nhập, trạng thái, access token, ngắt kết nối."""
+    """Tài khoản Google của từng org (Spec 018) và của từng người dùng (Spec 032).
+
+    Mọi method nhận `(org_id, subject)`: subject None = org account (key `org_id`), subject không None = user
+    account (key `"<org>/<subject>"`). Lỗi khi chưa kết nối phân biệt hai loại: `google_not_connected` (org) và
+    `user_account_not_connected` (user).
+    """
 
     def __init__(self, client: OAuthClient, store: TokenStore, *, sessions: LoginSessions | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
@@ -364,77 +410,92 @@ class OrgAccounts:
         self.store = store
         self.sessions = sessions or LoginSessions()
         self._clock = clock
-        self._access: dict[str, tuple[str, str, float]] = {}  # org → (refresh token, access token, hết hạn)
+        self._access: dict[str, tuple[str, str, float]] = {}  # account key → (refresh token, access token, hết hạn)
         self._lock = threading.Lock()
 
-    def start(self, org_id: str, return_hint: str | None) -> str:
-        state, verifier = self.sessions.create(org_id, return_hint)
+    @staticmethod
+    def _not_connected(subject: str | None) -> BackendError:
+        if subject is None:
+            return BackendError("google_not_connected", "org chưa kết nối tài khoản Google (trang Kết nối của cAI)")
+        return BackendError("user_account_not_connected",
+                            "bạn chưa kết nối tài khoản Google cá nhân (trang Kết nối của cAI, mục Tài khoản của bạn)")
+
+    def start(self, org_id: str, return_hint: str | None, subject: str | None = None) -> str:
+        state, verifier = self.sessions.create(org_id, return_hint, subject)
         return self.client.authorization_url(state, pkce_challenge(verifier))
 
-    def complete(self, org_id: str, code: str, verifier: str) -> str:
-        """Đổi code lấy token, lưu theo org (thay tài khoản cũ nếu có, thu hồi token cũ); trả email."""
+    def complete(self, org_id: str, subject: str | None, code: str, verifier: str) -> str:
+        """Đổi code lấy token, lưu theo account (thay tài khoản cũ nếu có, thu hồi token cũ); trả email."""
+        key = account_key(org_id, subject)
         refresh_token, email, scopes = self.client.exchange(code, verifier)
-        previous = self.store.get(org_id)
-        self.store.put(org_id, {"status": STATUS_CONNECTED, "email": email, "refresh_token": refresh_token,
-                                "scopes": sorted(scopes), "updated_at": int(time.time())})
+        previous = self.store.get(key)
+        self.store.put(key, {"status": STATUS_CONNECTED, "email": email, "refresh_token": refresh_token,
+                             "scopes": sorted(scopes), "updated_at": int(time.time())})
         with self._lock:
-            self._access.pop(org_id, None)
+            self._access.pop(key, None)
         if previous and previous.get("refresh_token") and previous["refresh_token"] != refresh_token:
             self.client.revoke(str(previous["refresh_token"]))
         return email
 
-    def status(self, org_id: str) -> dict[str, Any]:
+    def status(self, org_id: str, subject: str | None = None) -> dict[str, Any]:
         """Trạng thái + email; `write_access`: tài khoản đang kết nối đã cấp đủ scope ghi (Spec 023)."""
-        record = self.store.get(org_id)
+        record = self.store.get(account_key(org_id, subject))
         if record is None:
             return {"status": STATUS_NOT_CONNECTED, "email": None, "write_access": False}
         status = record.get("status", STATUS_NOT_CONNECTED)
         return {"status": status, "email": record.get("email"),
                 "write_access": status == STATUS_CONNECTED and has_write_scopes(record)}
 
-    def require_write(self, org_id: str) -> None:
-        """Lỗi có cấu trúc nếu tài khoản của org chưa cấp scope ghi (kết nối trước Spec 023 hoặc bỏ chọn quyền ghi)."""
-        record = self.store.get(org_id)
-        if record is not None and record.get("status") == STATUS_CONNECTED and not has_write_scopes(record):
-            raise BackendError("insufficient_scope", "kết nối Google của org chỉ có quyền đọc; admin cần kết nối lại ở "
-                                                     "trang Kết nối của cAI và cho phép quyền ghi Google Sheets/Drive")
+    def subjects(self, org_id: str) -> list[str]:
+        """Các subject đã link của org (Spec 032): key user có dạng `"<org>/<subject>"`."""
+        prefix = f"{org_id}/"
+        return sorted(key[len(prefix):] for key in self.store.keys() if key.startswith(prefix))
 
-    def disconnect(self, org_id: str) -> dict[str, Any]:
-        """Thu hồi token với Google (nếu còn) rồi xóa bản ghi của org; `revoked` = Google nhận lệnh thu hồi."""
-        record = self.store.get(org_id)
+    def require_write(self, org_id: str, subject: str | None = None) -> None:
+        """Lỗi có cấu trúc nếu account chưa cấp scope ghi (kết nối trước Spec 023 hoặc bỏ chọn quyền ghi)."""
+        record = self.store.get(account_key(org_id, subject))
+        if record is not None and record.get("status") == STATUS_CONNECTED and not has_write_scopes(record):
+            raise BackendError("insufficient_scope", "kết nối Google chỉ có quyền đọc; cần kết nối lại ở trang Kết "
+                                                     "nối của cAI và cho phép quyền ghi Google Sheets/Drive/Calendar")
+
+    def disconnect(self, org_id: str, subject: str | None = None) -> dict[str, Any]:
+        """Thu hồi token với Google (nếu còn) rồi xóa bản ghi của account; `revoked` = Google nhận lệnh thu hồi."""
+        key = account_key(org_id, subject)
+        record = self.store.get(key)
         revoked = False
         if record and record.get("refresh_token"):
             revoked = self.client.revoke(str(record["refresh_token"]))
-        self.store.delete(org_id)
+        self.store.delete(key)
         with self._lock:
-            self._access.pop(org_id, None)
+            self._access.pop(key, None)
         return {"status": STATUS_NOT_CONNECTED, "email": None, "had_account": record is not None, "revoked": revoked}
 
-    def access_token(self, org_id: str) -> str:
-        record = self.store.get(org_id)
+    def access_token(self, org_id: str, subject: str | None = None) -> str:
+        key = account_key(org_id, subject)
+        record = self.store.get(key)
         if record is None:
-            raise BackendError("google_not_connected", "org chưa kết nối tài khoản Google (trang Kết nối của cAI)")
+            raise self._not_connected(subject)
         refresh_token = record.get("refresh_token")
         if record.get("status") != STATUS_CONNECTED or not refresh_token:
-            raise BackendError("google_reauth_required", "kết nối Google của org đã hết hạn hoặc bị thu hồi; "
-                                                         "admin cần kết nối lại ở trang Kết nối của cAI")
+            raise BackendError("google_reauth_required", "kết nối Google đã hết hạn hoặc bị thu hồi; cần kết nối lại "
+                                                         "ở trang Kết nối của cAI")
         now = self._clock()
         with self._lock:
-            cached = self._access.get(org_id)
+            cached = self._access.get(key)
         if cached is not None and cached[0] == refresh_token and now < cached[2]:
             return cached[1]
         try:
             token, expires_in = self.client.refresh(str(refresh_token))
         except InvalidGrant:
             # Hết hạn 7 ngày (app Testing) hoặc bị thu hồi: bỏ refresh token, giữ email để trang báo "cần kết nối lại".
-            self.store.put(org_id, {"status": STATUS_REAUTH, "email": record.get("email"),
-                                    "scopes": record.get("scopes") or [], "updated_at": int(time.time())})
+            self.store.put(key, {"status": STATUS_REAUTH, "email": record.get("email"),
+                                 "scopes": record.get("scopes") or [], "updated_at": int(time.time())})
             with self._lock:
-                self._access.pop(org_id, None)
-            raise BackendError("google_reauth_required", "kết nối Google của org đã hết hạn hoặc bị thu hồi; "
-                                                         "admin cần kết nối lại ở trang Kết nối của cAI") from None
+                self._access.pop(key, None)
+            raise BackendError("google_reauth_required", "kết nối Google đã hết hạn hoặc bị thu hồi; cần kết nối lại "
+                                                         "ở trang Kết nối của cAI") from None
         with self._lock:
-            self._access[org_id] = (str(refresh_token), token, now + expires_in - TOKEN_SKEW_SECONDS)
+            self._access[key] = (str(refresh_token), token, now + expires_in - TOKEN_SKEW_SECONDS)
         return token
 
 
@@ -444,11 +505,13 @@ def has_write_scopes(record: dict[str, Any]) -> bool:
 
 
 class OrgAccessToken:
-    """Nguồn access token của một org cho `GoogleApiBackend` (cùng giao diện `ServiceAccountToken.get`)."""
+    """Nguồn access token của một account (org hoặc user, Spec 032) cho `GoogleApiBackend`
+    (cùng giao diện `ServiceAccountToken.get`)."""
 
-    def __init__(self, accounts: OrgAccounts, org_id: str) -> None:
+    def __init__(self, accounts: OrgAccounts, org_id: str, subject: str | None = None) -> None:
         self._accounts = accounts
         self._org_id = org_id
+        self._subject = subject
 
     def get(self) -> str:
-        return self._accounts.access_token(self._org_id)
+        return self._accounts.access_token(self._org_id, self._subject)

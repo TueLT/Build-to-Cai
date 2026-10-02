@@ -3,7 +3,7 @@
 Hai danh sách ứng viên cho truy xuất hybrid (`knowledge.retrieval` gộp bằng RRF rồi rerank):
 
 - **vector**: cosine pgvector, chỉ lấy passage có similarity ≥ `min_similarity` của corpus;
-- **từ khóa**: Postgres full-text trên `search_vector` (migration 0035: cấu hình `simple` + `unaccent`, tiêu đề/đường dẫn
+- **từ khóa**: Postgres full-text trên `search_vector` (migration 0036: cấu hình `simple` + `unaccent`, tiêu đề/đường dẫn
   heading trọng số A, nội dung B), truy vấn OR các lexeme của câu hỏi, xếp theo `ts_rank_cd` (ưu tiên các từ đứng gần
   nhau). `min_similarity` không áp cho danh sách này: khớp từ khóa (mã, tên riêng) là bằng chứng riêng.
 
@@ -54,7 +54,7 @@ class SearchResult:
 
 @dataclass(frozen=True)
 class CandidateLists:
-    """Hai danh sách ứng viên đã xếp hạng của một corpus. `keyword_error`: tìm từ khóa lỗi (ví dụ chưa migrate 0035) —
+    """Hai danh sách ứng viên đã xếp hạng của một corpus. `keyword_error`: tìm từ khóa lỗi (ví dụ chưa migrate 0036) —
     vẫn dùng được danh sách vector."""
 
     index_generation: str
@@ -177,7 +177,7 @@ class PgCorpusIndex:
             try:
                 with self._engine.connect() as conn:
                     keyword = self._keyword(conn, org_id, corpus_id, generation, tsquery, vector, limit=limit)
-            except Exception as exc:  # noqa: BLE001 — ví dụ DB chưa migrate 0035: vẫn trả danh sách vector
+            except Exception as exc:  # noqa: BLE001 — ví dụ DB chưa migrate 0036: vẫn trả danh sách vector
                 logger.warning("tìm từ khóa corpus %s lỗi (%s); chỉ dùng vector", corpus_id, type(exc).__name__)
                 error = type(exc).__name__
         return CandidateLists(generation, dense, keyword, error)

@@ -1538,7 +1538,7 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
 - `_Decision`: `plan_proposal` + `plan_title`, `plan_scope`, `plan_steps`, `plan_assumptions`, `plan_open_questions`;
   khối chỉ dẫn `planning` chỉ khi agent bật; `step_outcome(plan_proposal) = ask` (dòng hoạt động).
 
-### Lưu trữ (migration 0034)
+### Lưu trữ (migration 0035)
 
 `run_plans` (một dòng mỗi run lập kế hoạch, `plan` = PlanState, audit `plan.<status>`), `decisions.payload` (bản kế hoạch
 người duyệt sửa; audit `plan.edited` cùng transaction với decision).
@@ -1589,7 +1589,7 @@ baseline này.
 Hết passage → `no_evidence` (như cũ). DB chưa migrate 0035 → tìm từ khóa lỗi, vẫn trả kết quả vector kèm limitation.
 `CAI_RETRIEVAL_MODE=vector` bỏ bước từ khóa (để so sánh/khắc phục sự cố).
 
-### Index từ khóa (migration 0035)
+### Index từ khóa (migration 0036)
 
 Extension `unaccent`; hàm `cai_search_text(text)` IMMUTABLE bọc `unaccent` (vốn STABLE) để dùng trong cột generated;
 `knowledge_chunks.search_vector` = `setweight(to_tsvector('simple', cai_search_text(passage_locator)), 'A') ||
@@ -1638,7 +1638,7 @@ không gửi trace.
 
 Unit `test_knowledge_retrieval.py` (RRF, truy vấn tsquery, rerank/fallback, env), `test_knowledge_router.py`,
 `test_knowledge_chunking.py` (heading Google Docs), `test_langsmith_tracing.py` (span lồng dưới tool); integration
-`test_knowledge_hybrid.py` (Postgres thật: không dấu, mã, RRF, rerank giả, CLI), `test_migrations.py` (0035 backfill,
+`test_knowledge_hybrid.py` (Postgres thật: không dấu, mã, RRF, rerank giả, CLI), `test_migrations.py` (0036 backfill,
 downgrade). Test/E2E không gọi OpenAI (rerank tắt ở `CAI_ENV=test`, reranker giả).
 
 ### Giới hạn

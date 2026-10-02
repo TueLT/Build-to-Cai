@@ -31,22 +31,19 @@ import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { MorphIcon } from '../common/MorphIcon';
-import { Dropdown } from '../common/Dropdown';
 import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
-import { usePinnedAgents } from '../../api/usePinnedAgents';
+import { AgentPicker } from './AgentPicker';
 import {
   AlertCircle,
+  ArrowDown,
   BarChart3,
   FileText,
   FolderOpen,
-  Grid2X2,
   PanelRight,
   PanelRightClose,
-  Pin,
-  PinOff,
   ListTodo,
   Paperclip,
   Send,
@@ -240,14 +237,15 @@ const starterCards = [
   { key: 'tools', icon: Zap },
 ] as const;
 
-/* Bong bóng chat: bo tròn rộng, góc phía người nói bo hẹp làm "đuôi". Nhận: nền trung tính nhạt, bên trái;
-   gửi: nền trung tính đậm hơn, bên phải. */
-const BUBBLE_SHAPE = 'rounded-[18px]';
-const RECEIVED_FILL = 'rounded-bl-md bg-[var(--secondary)] text-[var(--foreground)]';
-const BUBBLE_TEXT = 'whitespace-pre-wrap break-words px-4 py-2.5 text-sm leading-6';
-// Tin nhận được (agent viết) render markdown: không dùng whitespace-pre-wrap của BUBBLE_TEXT, <Markdown> tự giữ xuống dòng.
-const RECEIVED_BUBBLE = `${BUBBLE_SHAPE} ${RECEIVED_FILL} break-words px-4 py-2.5 text-sm leading-6`;
-const SENT_BUBBLE = `${BUBBLE_SHAPE} rounded-br-md bg-[var(--sidebar-accent)] text-[var(--foreground)] ${BUBBLE_TEXT}`;
+/* Tin người dùng: bong bóng bo tròn đều bên phải. Tin agent (render markdown, cả bản nháp đang stream): văn bản trải
+   hết chiều rộng cột, không nền/không bo, để bảng và code block không bị bóp hẹp. */
+const SENT_BUBBLE = 'rounded-[18px] bg-[var(--sidebar-accent)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)] whitespace-pre-wrap break-words';
+const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-7 text-[var(--foreground)]';
+/** Nhãn phụ phía trên tin nhắn (ai hỏi, trả lời ai): chữ thường, nhỏ, màu mờ. */
+const MESSAGE_LABEL = 'flex items-center gap-1 px-1 text-xs text-[var(--muted-foreground)]';
+
+/** Cách đáy vùng tin nhắn dưới ngưỡng này (px) thì coi như đang ở đáy: tin mới tới sẽ tự cuộn theo. */
+const STICK_TO_BOTTOM_PX = 80;
 
 /** Bảng tiến độ đặt cạnh khung chat từ độ rộng này; hẹp hơn thì thành lớp phủ trong vùng tin nhắn. */
 const SIDE_PANEL_WIDE_QUERY = '(min-width: 1280px)';
@@ -328,10 +326,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     };
   }, [composerMenuOpen]);
   const wideLayout = useMediaQuery(SIDE_PANEL_WIDE_QUERY);
-  // null = theo bố cục (rộng: mở cạnh chat; hẹp: đóng, không che khung soạn tin); bấm nút thì theo người dùng.
-  const [sidePanelPreference, setSidePanelPreference] = useState<boolean | null>(null);
-  const sidePanelOpen = sidePanelPreference ?? wideLayout;
-  const feedEndRef = useRef<HTMLDivElement>(null);
+  // Mặc định đóng ở mọi kích thước (khối hoạt động trong luồng tin đã có tiến độ); bấm nút trên header thì mở.
+  const [sidePanelOpen, setSidePanelOpen] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
+  // Người dùng đang ở đáy (hoặc vừa gửi tin) thì tin mới kéo theo; đã cuộn lên đọc tin cũ thì giữ nguyên chỗ.
+  const stickToBottom = useRef(true);
+  const lastScrollTop = useRef(0);
+  const [atBottom, setAtBottom] = useState(true);
   const answerDrafts = useAnswerDrafts(conversation?.conversation_id ?? null, history, runs, currentPersona.id);
 
   const messageByRunId = React.useMemo(() => {
@@ -363,20 +365,49 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const request = requestId ? requests.find((item) => item.request_id === requestId) : undefined;
     return request?.run_id ? runs[request.run_id] : undefined;
   };
-  /* Dòng hoạt động (Spec 025): trong lúc chạy nằm dưới khối hoạt động (chỗ câu trả lời sẽ tới); run xong và đã có câu
-     trả lời thì thu lại ngay dưới tin nhắn cuối của run gốc ("Xem các bước"). */
+  /* Khối hoạt động (Spec 025): trong lúc chạy nằm dưới tin giao việc (chỗ câu trả lời sẽ tới); run xong và đã có câu
+     trả lời thì thu lại ngay dưới tin nhắn cuối của run gốc. */
   const timelineUnderAnswer = (run: RunView) =>
     TERMINAL_RUN_STATUSES.includes(run.status) && messageByRunId.has(run.run_id);
-  const renderTimeline = (run: RunView) => (
-    <RunTimeline key={`timeline-${run.run_id}`} rootRun={run} runs={runs} devUser={currentPersona.id} ownStepsOnly
-      threads={threads} onOpenThread={onOpenThread} />
-  );
+  // Mở/thu khối hoạt động theo run gốc; giữ ở đây để không mất khi khối chuyển xuống dưới câu trả lời.
+  const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleActivity = (runId: string) => setExpandedActivity((current) => {
+    const next = new Set(current);
+    if (!next.delete(runId)) next.add(runId);
+    return next;
+  });
+  /* Một khối duy nhất cho mỗi request: dòng tóm tắt thu gọn; mở ra mới thấy bước chạy, tranh luận, sandbox. Mục cần
+     người dùng hành động (phân xử tranh luận đang chờ, hủy request đang chờ) luôn hiện. */
   const renderActivity = (run: RunView) => {
     const request = requests.find((item) => item.run_id === run.run_id);
     const cancellable = !!onCancelWaiting && !!request && request.requester_id === currentPersona.id
       && isWaitingRequest(request, runs);
+    const tree = [run, ...descendantRuns(run, runs).map((item) => item.run)];
+    const judging = (item: RunView) => item.status === 'waiting_human' && item.wait_reason === 'input'
+      && (item.wait_id ?? '').includes(':debate-judgment:');
+    // Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester.
+    const debate = (item: RunView) => (
+      <DebatePanel key={`debate-${item.run_id}`} run={item} devUser={currentPersona.id}
+        busy={sending || replyPending} onJudge={onReply} />
+    );
+    const debates = tree.filter((item) => item.has_debate);
+    const pendingDebates = debates.filter(judging);
+    const actions = pendingDebates.length > 0 || cancellable ? (
+      <>
+        {pendingDebates.map(debate)}
+        {cancellable && (
+          <CancelWaitingControl disabled={sending || replyPending} onConfirm={() => onCancelWaiting!(request!)} />
+        )}
+      </>
+    ) : undefined;
+    // Kế hoạch (Spec 042): thẻ kế hoạch của run gốc và run con có kế hoạch, luôn hiện (có thể đang chờ người duyệt).
+    const plans = tree.filter((item) => item.has_plan).map((item) => (
+      <PlanCard key={`plan-${item.run_id}`} run={item} runs={runs} devUser={currentPersona.id}
+        onDecided={onDecisionAccepted} />
+    ));
     return (
-    <React.Fragment key={`activity-${run.run_id}`}>
+      <React.Fragment key={`activity-${run.run_id}`}>
+      {plans}
       <ActivityBlock
         rootRun={run}
         runs={runs}
@@ -386,52 +417,61 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onOpenTask={onOpenTask}
         threads={threads}
         onOpenThread={onOpenThread}
+        expanded={expandedActivity.has(run.run_id)}
+        onToggle={() => toggleActivity(run.run_id)}
+        actions={actions}
+        details={
+          <>
+            {/* Spec 040: chỉ bước của agent gốc; bước của agent con nằm trong trao đổi của nó. */}
+            <RunTimeline rootRun={run} runs={runs} devUser={currentPersona.id} ownStepsOnly
+              threads={threads} onOpenThread={onOpenThread} />
+            {debates.filter((item) => !judging(item)).map(debate)}
+            {/* Sandbox chạy code (Spec 024): code + output, thu gọn mặc định. Spec 040: chỉ lần chạy của agent gốc; lần
+                chạy của agent con nằm trong trao đổi của nó. */}
+            {run.has_sandbox && <SandboxPanel key={`sandbox-${run.run_id}`} run={run} devUser={currentPersona.id} />}
+          </>
+        }
       />
-      {/* Kế hoạch (Spec 042): thẻ kế hoạch của run gốc và run con có kế hoạch; duyệt / sửa / từ chối kèm lý do khi chờ
-          người duyệt, chỉ xem sau quyết định. */}
-      {[run, ...descendantRuns(run, runs).map((item) => item.run)]
-        .filter((item) => item.has_plan)
-        .map((item) => (
-          <PlanCard key={`plan-${item.run_id}`} run={item} runs={runs} devUser={currentPersona.id}
-            onDecided={onDecisionAccepted} />
-        ))}
-      {!timelineUnderAnswer(run) && renderTimeline(run)}
-      {/* Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester. */}
-      {[run, ...descendantRuns(run, runs).map((item) => item.run)]
-        .filter((item) => item.has_debate)
-        .map((item) => (
-          <DebatePanel key={`debate-${item.run_id}`} run={item} devUser={currentPersona.id}
-            busy={sending || replyPending} onJudge={onReply} />
-        ))}
-      {/* Sandbox chạy code (Spec 024): code + output, thu gọn mặc định. Spec 040: chỉ lần chạy của agent gốc; lần chạy
-          của agent con nằm trong trao đổi của nó. */}
-      {run.has_sandbox && <SandboxPanel key={`sandbox-${run.run_id}`} run={run} devUser={currentPersona.id} />}
-      {cancellable && (
-        <CancelWaitingControl disabled={sending || replyPending} onConfirm={() => onCancelWaiting!(request!)} />
-      )}
-    </React.Fragment>
+      </React.Fragment>
     );
   };
   const hasActiveRootRun = requests.some((request) =>
     request.run_id && runs[request.run_id] && !TERMINAL_RUN_STATUSES.includes(runs[request.run_id].status)
   );
 
-  useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [history, outbox, runs]);
+  const scrollToBottom = React.useCallback((behavior: ScrollBehavior) => {
+    const element = scrollRef.current;
+    if (!element) return;
+    if (typeof element.scrollTo === 'function') element.scrollTo({ top: element.scrollHeight, behavior });
+    else element.scrollTop = element.scrollHeight;
+  }, []);
+  // Chỉ cuộn lên mới bỏ bám đáy: cuộn xuống do chương trình (smooth) đi qua vị trí giữa không làm mất bám đáy.
+  const handleScroll = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_TO_BOTTOM_PX;
+    if (nearBottom) stickToBottom.current = true;
+    else if (element.scrollTop < lastScrollTop.current) stickToBottom.current = false;
+    lastScrollTop.current = element.scrollTop;
+    setAtBottom(nearBottom);
+  };
   // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
   const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
   useEffect(() => {
-    if (draftLength) feedEndRef.current?.scrollIntoView?.({ block: 'end' });
-  }, [draftLength]);
+    if (stickToBottom.current) scrollToBottom('smooth');
+  }, [history.length, outbox.length, scrollToBottom]);
+  useEffect(() => {
+    if (draftLength && stickToBottom.current) scrollToBottom('auto');
+  }, [draftLength, scrollToBottom]);
 
   // Spec 030 B3: chỉ khi chính viewer là người được hỏi (requester của request đang chờ) thì khung soạn thành câu trả lời;
   // còn lại tin gửi đi vẫn xếp hàng như tin mới. Chờ duyệt (approval) không bao giờ thành câu trả lời.
   const inputWait = replyableWait(requests, runs, currentPersona.id);
-  /* Chỉ báo "đang viết": agent đang chạy (hoặc vừa nhận tin), chưa stream chữ và không chờ người. */
+  /* Chỉ báo "đang viết": chỉ khi request đang hoạt động chưa có khối hoạt động (vừa gửi, chưa có run); có run rồi thì
+     dòng tóm tắt của khối hoạt động đã cho biết agent đang làm gì. */
+  const awaitingRun = requests.some((request) => request.status === 'active' && !(request.run_id && runs[request.run_id]));
   const agentTyping = answerDrafts.length === 0
-    && !Object.values(runs).some((run) => run.status === 'waiting_human')
-    && (hasActiveRootRun || (polling && outbox.length > 0));
+    && (awaitingRun || (!hasActiveRootRun && polling && outbox.some((message) => !message.error)));
 
   /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
   const latestRootRun = React.useMemo(() => {
@@ -444,18 +484,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const showSidePanel = sidePanelOpen && !!latestRootRun;
 
   const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
-  // Agent ghim (Spec 040, lưu trên server theo tài khoản, tối đa maxPins): hàng chip chọn nhanh agent đích khi mở hội
-  // thoại mới; dropdown đẩy agent đã ghim lên đầu. Agent không có trong danh bạ đang tải thì bỏ qua.
-  const pinnedAgents = usePinnedAgents();
-  const pinnedOptions = pinnedAgents.pins
-    .map((id) => agentOptions.find((agent) => agent.agent_id === id))
-    .filter((agent): agent is AgentOption => Boolean(agent));
-  const sortedAgentOptions = [...pinnedOptions,
-    ...agentOptions.filter((agent) => !pinnedAgents.isPinned(agent.agent_id))];
-  const targetPinned = pinnedAgents.isPinned(targetAgentId);
-  const pinLimitReached = !targetPinned && pinnedAgents.isFull;
-  const pinTitle = targetPinned ? t('conversation.pinned.unpin')
-    : pinLimitReached ? t('conversation.pinned.limit', { max: pinnedAgents.maxPins }) : t('conversation.pinned.pin');
 
   const sendText = (text: string) => {
     const value = text.trim();
@@ -464,6 +492,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     else onSendMessage(value);
     setInputValue('');
     setComposerMenuOpen(false);
+    // Tự gửi tin thì luôn kéo về đáy để thấy tin vừa gửi, kể cả khi đang đọc tin cũ.
+    stickToBottom.current = true;
+    scrollToBottom('smooth');
   };
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -471,7 +502,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     sendText(inputValue);
   };
 
+  /** Thẻ gợi ý chỉ điền sẵn vào ô nhập để người dùng sửa trước khi gửi. */
+  const fillPrompt = (prompt: string) => {
+    setInputValue(prompt);
+    composerInputRef.current?.focus();
+  };
+
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
+
+  // Khối hoạt động/bảng mở rộng (poll cập nhật run) làm nội dung cao lên: vẫn bám đáy nếu người dùng đang ở đáy.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => { if (stickToBottom.current) scrollToBottom('auto'); });
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    return () => observer.disconnect();
+  }, [scrollToBottom, isEmpty]);
   const targetMascotColor = agentMascotColor(Math.max(0, agentOptions.findIndex((agent) => agent.agent_id === targetAgentId)));
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
@@ -481,7 +528,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       aria-label={t('conversation.sidePanel.region')}
       className={wideLayout
         ? 'no-scrollbar max-h-full w-[300px] flex-none self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)]'
-        : 'no-scrollbar absolute bottom-2 right-2 top-12 z-20 w-[min(300px,calc(100%-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg'}
+        : 'no-scrollbar absolute bottom-2 right-2 top-2 z-20 w-[min(300px,calc(100%-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg'}
     >
       <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId}
         threads={threads.filter((thread) => thread.root_run_id === latestRootRun.run_id)} viewer={currentPersona.id}
@@ -490,119 +537,40 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   ) : null;
 
   return (
-    <div className={`relative mx-auto flex h-[calc(100vh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
+    <div className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
-      {latestRootRun && (
-        <button
-          type="button"
-          onClick={() => setSidePanelPreference(!sidePanelOpen)}
-          aria-pressed={sidePanelOpen}
-          aria-label={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-          title={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-          className={`absolute right-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-lg transition ${
-            sidePanelOpen
-              ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
-              : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
-          }`}
-        >
-          <MorphIcon icon={sidePanelOpen ? PanelRightClose : PanelRight} size={16} />
-        </button>
+      {/* Header mỏng đầu vùng chat (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu): nút bảng tiến độ
+          nằm trong luồng bố cục, không đè lên tin nhắn. */}
+      {!isEmpty && (
+        <div className="flex h-10 flex-none items-center justify-end border-b border-[var(--border)] bg-[var(--background)] px-3">
+          {latestRootRun && (
+            <button
+              type="button"
+              onClick={() => setSidePanelOpen(!sidePanelOpen)}
+              aria-pressed={sidePanelOpen}
+              aria-label={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+              title={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                sidePanelOpen
+                  ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                  : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <MorphIcon icon={sidePanelOpen ? PanelRightClose : PanelRight} size={16} />
+            </button>
+          )}
+        </div>
       )}
 
       {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className={`flex-1 bg-[var(--background)] px-5 py-6 md:px-8 ${isEmpty ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+      <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] px-5 md:px-8 ${isEmpty ? 'pb-5 pt-6' : 'py-6'}`}>
+        {/* Màn trống: lời chào nằm sát trên khung soạn; khung soạn và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
         {isEmpty && (
-          <div className="flex min-h-full flex-col items-center justify-center pt-2 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--secondary)] shadow-inner">
-              <CaiMascot color={targetMascotColor} anim="wave" scale={3} />
-            </div>
-            <h3 className="text-lg font-bold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
-            {!conversation && pinnedOptions.length > 0 && (
-              <div role="group" aria-label={t('conversation.pinned.label')} className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
-                {pinnedOptions.map((agent) => {
-                  const selected = agent.agent_id === targetAgentId;
-                  const color = agentMascotColor(agentOptions.findIndex((item) => item.agent_id === agent.agent_id));
-                  return (
-                    <button
-                      key={agent.agent_id}
-                      type="button"
-                      aria-pressed={selected}
-                      title={agent.agent_id}
-                      onClick={() => onChangeTargetAgent(agent.agent_id)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 text-xs font-medium transition ${selected
-                        ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
-                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--blue)]'}`}
-                    >
-                      <CaiMascot color={color} anim="idle" scale={2} className="h-[14px] w-[20px] flex-none" />
-                      {agent.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {!conversation && agentOptions.length > 0 && (
-              <div className="mt-4 w-full max-w-xs text-left">
-                <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">{t('conversation.targetAgent')}</span>
-                <div className="flex items-center gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <Dropdown
-                      aria-label={t('conversation.targetAgent')}
-                      width="full"
-                      showCheckmark
-                      value={targetAgentId}
-                      onChange={onChangeTargetAgent}
-                      placeholder={t('conversation.chooseAgent')}
-                      options={sortedAgentOptions.map((agent) => ({
-                        value: agent.agent_id, label: agent.name,
-                        sublabel: pinnedAgents.isPinned(agent.agent_id) ? `${t('conversation.pinned.badge')} · ${agent.agent_id}` : agent.agent_id,
-                      }))}
-                    />
-                  </div>
-                  {targetAgentId && (
-                    <button
-                      type="button"
-                      aria-pressed={targetPinned}
-                      aria-label={targetPinned ? t('conversation.pinned.unpin') : t('conversation.pinned.pin')}
-                      title={pinTitle}
-                      disabled={pinLimitReached}
-                      onClick={() => void pinnedAgents.togglePin(targetAgentId)}
-                      className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-40 ${targetPinned
-                        ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
-                        : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}
-                    >
-                      <MorphIcon icon={targetPinned ? PinOff : Pin} size={15} />
-                    </button>
-                  )}
-                </div>
-                {pinnedAgents.error && (
-                  <p role="alert" className="mt-1.5 text-[11px] text-[var(--red)]">
-                    {t('conversation.pinned.saveFailed')} {pinnedAgents.error.message}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="mt-6 grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {starterCards.map((card) => (
-                <button
-                  key={card.key}
-                  type="button"
-                  disabled={sending || replyPending}
-                  onClick={() => sendText(t(`conversation.starters.${card.key}.prompt`))}
-                  className="group min-h-[124px] rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-[var(--blue)] hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--blue-soft)] text-[var(--blue)]">
-                    <MorphIcon icon={card.icon} size={18} />
-                  </span>
-                  <strong className="block text-sm font-bold leading-snug text-[var(--foreground)]">
-                    {t(`conversation.starters.${card.key}.title`)}
-                  </strong>
-                  <span className="mt-2 block text-xs leading-5 text-[var(--muted-foreground)]">
-                    {t(`conversation.starters.${card.key}.description`)}
-                  </span>
-                </button>
-              ))}
+          <div className="flex min-h-full flex-col items-center justify-end text-center">
+            <div className="flex items-center gap-2.5">
+              <CaiMascot color={targetMascotColor} anim="wave" scale={3} className="flex-none" />
+              <h3 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
             </div>
           </div>
         )}
@@ -613,11 +581,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const isOwnMessage = message.author_ref === currentPersona.id;
               const messageText = message.text ?? t('conversation.attachment');
               const tiedRun = message.run_id ? runs[message.run_id] : undefined;
-              const isConclusion = !isOwnMessage && !!tiedRun && topLevelRunIds.has(message.run_id!) && tiedRun.status === 'succeeded';
               const activityRun = isOwnMessage ? rootRunOf(message.request_id) : undefined;
-              const queued = isOwnMessage && message.request_id
-                ? requests.find((item) => item.request_id === message.request_id && item.status === 'queued')
+              const ownRequest = isOwnMessage && message.request_id
+                ? requests.find((item) => item.request_id === message.request_id)
                 : undefined;
+              const queued = ownRequest?.status === 'queued' ? ownRequest : undefined;
               // Spec 037: câu hỏi/phiếu duyệt của agent con ghi rõ agent nào hỏi; câu người trả lời ghi trả lời ai.
               const thread = message.thread_id ? threadById.get(message.thread_id) : undefined;
               const askedLabel = !isOwnMessage && message.thread_id && (message.kind === 'question' || message.kind === 'approval')
@@ -642,26 +610,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 >
                   {isOwnMessage ? (
                     <div className="flex max-w-[75%] flex-col items-end gap-1">
-                      {replyLabel && (
-                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{replyLabel}</div>
-                      )}
+                      {replyLabel && <div className={MESSAGE_LABEL}>{replyLabel}</div>}
                       <div className={SENT_BUBBLE}>{messageText}</div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
                     </div>
                   ) : (
-                    <div className="flex min-w-0 max-w-[75%] flex-col items-start gap-1">
-                      {isConclusion && (
-                        <div className="px-1 text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
-                          {t('conversation.conclusion')}
-                        </div>
-                      )}
+                    <div className="flex w-full min-w-0 flex-col items-start gap-1">
                       {askedLabel && (
-                        <div className="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--amber)]"
-                          data-testid="asked-by">
+                        <div className={MESSAGE_LABEL} data-testid="asked-by">
                           <span>{askedLabel}</span>{threadLink}
                         </div>
                       )}
-                      <div className={RECEIVED_BUBBLE}><Markdown>{planApproval ? messageText.split('\n')[0] : messageText}</Markdown></div>
+                      <Markdown className={AGENT_TEXT}>{planApproval ? messageText.split('\n')[0] : messageText}</Markdown>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
                       {/* Spec 040: một chip "N nguồn"; nguồn agent con thu thập (agent gốc không tự dẫn) xem trong trao đổi. */}
                       <MessageSources sources={message.source_refs} devUser={currentPersona.id}
@@ -672,9 +632,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 {queued?.queue && (queued.queue.ahead_active || queued.queue.position > 1) && (
                   <QueueStatusLine queue={queued.queue} onOpenApproval={onOpenApproval} />
                 )}
-                {activityRun && renderActivity(activityRun)}
+                {activityRun && !timelineUnderAnswer(activityRun) && renderActivity(activityRun)}
+                {/* Lỗi/backoff của request đặt ngay dưới tin giao việc (và khối hoạt động) của chính request đó. */}
+                {ownRequest && <RequestNotices requests={[ownRequest]} />}
                 {!isOwnMessage && tiedRun && topLevelRunIds.has(tiedRun.run_id) && timelineUnderAnswer(tiedRun)
-                  && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderTimeline(tiedRun)}
+                  && messageByRunId.get(tiedRun.run_id)?.message_id === message.message_id && renderActivity(tiedRun)}
                 </React.Fragment>
               );
             })}
@@ -682,8 +644,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {outbox.map((message) => (
               <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>
                 <div className="flex max-w-[75%] flex-col items-end gap-1">
+                  {/* Tin đang gửi chỉ mờ đi (nhãn của article đã báo cho trình đọc màn hình); chấm "đang viết" bên dưới cho biết đã nhận. */}
                   <div className={`${SENT_BUBBLE} opacity-70`}>{message.text}</div>
-                  <span className="px-1 text-[11px] text-[var(--muted-foreground)]">{t('conversation.sendingStatus')}</span>
                   {message.error && (
                     <div className="mt-1 w-full text-left">
                       <ApiErrorBanner error={message.error} />
@@ -696,8 +658,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {requests
               .filter((request) => !userRequestIds.has(request.request_id))
               .map((request) => rootRunOf(request.request_id))
-              .filter((run): run is RunView => !!run)
-              .map(renderActivity)}
+              .filter((run): run is RunView => !!run && !timelineUnderAnswer(run))
+              .map((run) => renderActivity(run))}
 
             {answerDrafts.map((draft) => {
               const author = runs[draft.runId]?.agent_ref ?? conversation?.target_agent_id ?? '';
@@ -708,10 +670,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   aria-label={t('conversation.streamingFrom', { name: refDisplay(author).label })}
                   aria-busy="true"
                 >
-                  {/* Phần tạm khi stream: chữ thô + con trỏ, giữ xuống dòng; tin nhắn thật thay vào sẽ render markdown. */}
-                  <div className={`${RECEIVED_BUBBLE} max-w-[75%] whitespace-pre-wrap`} data-testid="answer-draft">
-                    {draft.text}
-                    <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
+                  {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
+                  <div className="w-full min-w-0" data-testid="answer-draft">
+                    <Markdown className={AGENT_TEXT} trailing={
+                      <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
+                    }>{draft.text}</Markdown>
                   </div>
                 </article>
               );
@@ -719,7 +682,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
             {agentTyping && (
               <div role="status" aria-label={t('conversation.thinking')} className="flex justify-start" data-testid="typing-indicator">
-                <div className={`${BUBBLE_SHAPE} ${RECEIVED_FILL} flex items-center gap-1 px-4 py-3.5`}>
+                <div className="flex items-center gap-1 py-2">
+
                   {[0, 1, 2].map((dot) => (
                     <span key={dot} aria-hidden="true" className="typing-dot h-1.5 w-1.5 rounded-full bg-[var(--muted-foreground)]" />
                   ))}
@@ -727,7 +691,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </div>
             )}
 
-            <RequestNotices requests={requests} />
+            <RequestNotices requests={requests.filter((request) => !userRequestIds.has(request.request_id))} />
             {error && <ApiErrorBanner error={error} onRetry={onResumePolling} />}
             {pollExhausted && (
               <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[11px] text-[var(--amber)]">
@@ -738,8 +702,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
-        <div ref={feedEndRef} />
       </div>
+      {!isEmpty && !atBottom && (
+        <button
+          type="button"
+          onClick={() => { stickToBottom.current = true; scrollToBottom('smooth'); }}
+          aria-label={t('conversation.scrollToBottom')}
+          title={t('conversation.scrollToBottom')}
+          className="absolute bottom-3 left-1/2 z-10 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] shadow-md transition hover:text-[var(--foreground)]"
+        >
+          <MorphIcon icon={ArrowDown} size={16} />
+        </button>
+      )}
       {!wideLayout && sidePanel}
       </div>
 
@@ -776,7 +750,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       )}
 
       <div
-        className={`relative bg-[var(--card)] px-5 pb-3 pt-2 ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
+        className={`relative px-5 pb-3 pt-2 ${isEmpty ? 'bg-[var(--background)]' : 'bg-[var(--card)]'} ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
         data-testid="composer-dropzone"
         {...drop.handlers}
       >
@@ -797,6 +771,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
         <ChatComposer
           compact
+          inputRef={composerInputRef}
           onKeyDown={slash.onKeyDown}
           inputProps={slash.inputProps}
           popover={slash.menu}
@@ -806,7 +781,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           onSubmit={handleSubmit}
           ariaLabel={inputWait ? t('conversation.replyToQuestion') : t('conversation.placeholder')}
           placeholder={inputWait ? t('conversation.replyToQuestion') : t('conversation.composerPlaceholder')}
-          leading={
+          // Menu "+" hiện chỉ khi có mục dùng được (đính kèm); không có thì chừa khoảng trống để chữ không sát mép.
+          leading={!canAttach ? <span aria-hidden="true" className="w-1.5 flex-none" /> : (
             <div ref={composerMenuRef} className="relative flex-none">
               <button
                 ref={composerMenuButtonRef}
@@ -822,14 +798,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 <div className="absolute bottom-10 left-0 z-20 w-44 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg">
                   <button
                     type="button"
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!canAttach}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
                     onClick={() => { setComposerMenuOpen(false); fileInputRef.current?.click(); }}
                   >
                     <MorphIcon icon={Paperclip} size={16} />
                     <span>{t('conversation.attach')}</span>
                   </button>
-                  {canAttach && conversation && (
+                  {conversation && (
                     <button
                       type="button"
                       className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
@@ -839,14 +814,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       <span>{t('files.openPanel')}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
-                    onClick={() => setComposerMenuOpen(false)}
-                  >
-                    <MorphIcon icon={Grid2X2} size={16} />
-                    <span>{t('conversation.tools')}</span>
-                  </button>
                 </div>
               )}
               {filesPanelOpen && conversation && (
@@ -859,19 +826,43 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 />
               )}
             </div>
-          }
+          )}
           trailing={
-            <button
-              type="submit"
-              disabled={!inputValue.trim() || sending || replyPending || uploading}
-              aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
-              className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <MorphIcon icon={Send} size={13} />
-            </button>
+            <>
+              {/* Hội thoại mới: chọn agent đích ngay cạnh nút gửi (như bộ chọn model). */}
+              {!conversation && agentOptions.length > 0 && (
+                <AgentPicker agents={agentOptions} value={targetAgentId} onChange={onChangeTargetAgent} />
+              )}
+              <button
+                type="submit"
+                disabled={!inputValue.trim() || sending || replyPending || uploading}
+                aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent') : t('conversation.send')}
+                className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <MorphIcon icon={Send} size={13} />
+              </button>
+            </>
           }
         />
       </div>
+      {/* Màn trống: gợi ý là chip nhỏ một dòng dưới khung soạn; vùng này cao bằng vùng lời chào nên khung soạn nằm giữa. */}
+      {isEmpty && (
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--background)] px-5 pb-6 pt-1">
+          <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-2">
+            {starterCards.map((card) => (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => fillPrompt(t(`conversation.starters.${card.key}.prompt`))}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:border-[var(--blue)] hover:text-[var(--blue)]"
+              >
+                <MorphIcon icon={card.icon} size={14} className="flex-none text-[var(--muted-foreground)]" />
+                {t(`conversation.starters.${card.key}.title`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
     {wideLayout && sidePanel}
     </div>

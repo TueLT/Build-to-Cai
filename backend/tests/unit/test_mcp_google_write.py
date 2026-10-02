@@ -211,20 +211,20 @@ def test_write_ledger_expires_and_bounds_entries():
         calls.append(1)
         return {"n": len(calls)}
 
-    assert not ledger.run("org", "a", "f", write).is_error and len(calls) == 1
-    assert json.loads(ledger.run("org", "a", "f", write).content[0].text) == {"n": 1, "replayed": True}
-    ledger.run("org", "b", "f", write)
-    ledger.run("org", "c", "f", write)  # vượt 2 mục → bỏ mục cũ nhất ("a")
+    assert not ledger.run("org", None, "a", "f", write).is_error and len(calls) == 1
+    assert json.loads(ledger.run("org", None, "a", "f", write).content[0].text) == {"n": 1, "replayed": True}
+    ledger.run("org", None, "b", "f", write)
+    ledger.run("org", None, "c", "f", write)  # vượt 2 mục → bỏ mục cũ nhất ("a")
     assert len(calls) == 3
-    ledger.run("org", "a", "f", write)
+    ledger.run("org", None, "a", "f", write)
     assert len(calls) == 4
     now[0] = 11  # hết hạn
-    ledger.run("org", "c", "f", write)
+    ledger.run("org", None, "c", "f", write)
     assert len(calls) == 5
     # Lỗi không được nhớ: lần sau cùng khóa vẫn thử ghi.
     with pytest.raises(backend_module.BackendError):
-        ledger.run("org", "e", "f", lambda: (_ for _ in ()).throw(backend_module.BackendError("google_error", "x")))
-    ledger.run("org", "e", "f", write)
+        ledger.run("org", None, "e", "f", lambda: (_ for _ in ()).throw(backend_module.BackendError("google_error", "x")))
+    ledger.run("org", None, "e", "f", write)
     assert len(calls) == 6
 
 

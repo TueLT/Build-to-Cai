@@ -774,6 +774,8 @@ audit_events = Table(
     Column("connector", Text),
     Column("target_origin", Text),
     Column("duration_ms", Integer),
+    # Spec 032 (migration 0028): subject (principal id) khi binding `account: user` — chủ thể token phía server.
+    Column("subject_id", Text),
     _created(),
     # Thứ tự ghi cho tìm kiếm audit của dashboard quản trị (Spec 013 §2, migration 0020).
     _created_seq(),
@@ -821,7 +823,7 @@ corpora = Table(
 # Chunk của corpus `indexed` theo (org_id, corpus_id), kèm vector và provenance (ADR 010 §7).
 # Ghi qua `knowledge.ingest` (raw SQL với cast(:v as vector)); generation cũ bị thay trọn vẹn
 # trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
-# `search_vector` (migration 0035, ADR 010 sửa đổi 01/10/2026): tsvector `simple` + `unaccent` (hàm IMMUTABLE
+# `search_vector` (migration 0036, ADR 010 sửa đổi 01/10/2026): tsvector `simple` + `unaccent` (hàm IMMUTABLE
 # `cai_search_text`) của tiêu đề/đường dẫn heading (A) và nội dung (B), cột generated nên ingest không phải ghi.
 KNOWLEDGE_SEARCH_VECTOR_SQL = (
     "setweight(to_tsvector('simple'::regconfig, cai_search_text(passage_locator)), 'A') || "

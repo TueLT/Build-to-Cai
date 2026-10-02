@@ -2,15 +2,17 @@
 
 Hai backend cùng giao diện, trả dict thuần để `server.py` đóng gói thành kết quả tool:
 
-- `GoogleApiBackend`: gọi Drive v3 / Sheets v4 bằng `urllib` (stdlib, như `backend/integrations/google_*`) với
-  access token từ một nguồn có `.get()`: OAuth của org (`oauth.OrgAccessToken`, Spec 018, mặc định) hoặc service
-  account (`ServiceAccountToken`: JWT RS256 → access token). Scope đọc `drive.readonly` + `spreadsheets.readonly`;
-  tool ghi (Spec 023) cần thêm `WRITE_SCOPES` (OAuth: `spreadsheets` + `drive.file`) hoặc `SERVICE_ACCOUNT_SCOPES`
-  (service account: `drive` + `spreadsheets`, bị giới hạn bởi file/thư mục được chia sẻ cho service account).
+- `GoogleApiBackend`: gọi Drive v3 / Sheets v4 / Calendar v3 bằng `urllib` (stdlib, như `backend/integrations/google_*`)
+  với access token từ một nguồn có `.get()`: OAuth của org hoặc của người dùng (`oauth.OrgAccessToken`, Spec 018/032,
+  mặc định) hoặc service account (`ServiceAccountToken`: JWT RS256 → access token). Scope đọc `drive.readonly` +
+  `spreadsheets.readonly` + `calendar.readonly`; tool ghi (Spec 023/032) cần thêm `WRITE_SCOPES` (OAuth:
+  `spreadsheets` + `drive.file` + `calendar.events`) hoặc `SERVICE_ACCOUNT_SCOPES` (service account: `drive` +
+  `spreadsheets`, bị giới hạn bởi file/thư mục được chia sẻ cho service account).
   Ký JWT dùng `pyjwt[crypto]` có sẵn trong môi trường backend qua dependency của MCP SDK (không thêm
   dependency mới). Key đọc từ file ngoài repo (`CAI_GOOGLE_SA_KEY_FILE`); token chỉ nằm trong bộ nhớ process,
   không log, không vào kết quả hay lỗi.
-- `FakeBackend`: dữ liệu tổng hợp trong `fixtures/drive.json`, không gọi mạng (test, E2E, dev không có key).
+- `FakeBackend`: dữ liệu tổng hợp trong `fixtures/drive.json` và `fixtures/calendar.json` (Spec 032, mỗi account
+  một instance), không gọi mạng (test, E2E, dev không có key).
 
 Không import code của backend cAI (server chạy tách biệt, chỉ nói chuyện với cAI qua MCP). Logic gọi API
 viết lại gọn ở đây vì `backend/integrations/google_*` dùng OAuth refresh token của tài khoản ingestion và
@@ -33,11 +35,15 @@ from typing import Any
 
 from sheet_layout import Cell, SheetGrid, column_index, column_letters, display_value, parse_bounded
 
-# Scope đọc (Spec 016/018): bắt buộc khi org kết nối OAuth.
-SCOPES = ("https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly")
-# Scope ghi (Spec 023) của OAuth: `spreadsheets` (sửa Sheets có sẵn mà tài khoản có quyền Editor) + `drive.file` (chỉ
-# file app tạo/được mở bằng app: tạo Docs/Sheets/text mới). Org kết nối trước Spec 023 không có hai scope này.
-WRITE_SCOPES = ("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.file")
+# Scope đọc (Spec 016/018/032): bắt buộc khi kết nối OAuth. `calendar.readonly` thêm từ Spec 032 — account kết
+# nối trước Spec 032 phải kết nối lại một lần để nhận scope này.
+SCOPES = ("https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly",
+          "https://www.googleapis.com/auth/calendar.readonly")
+# Scope ghi (Spec 023, Spec 032) của OAuth: `spreadsheets` (sửa Sheets có sẵn mà tài khoản có quyền Editor) +
+# `drive.file` (chỉ file app tạo/được mở bằng app: tạo Docs/Sheets/text mới) + `calendar.events` (tạo/sửa/xóa sự
+# kiện). Account kết nối trước không có các scope này.
+WRITE_SCOPES = ("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.file",
+                "https://www.googleapis.com/auth/calendar.events")
 # Service account không có màn đồng ý; nó chỉ thấy file/thư mục được chia sẻ cho chính nó, nên `drive` bị giới hạn bởi
 # việc chia sẻ (ghi được khi được chia sẻ quyền Editor, kể cả tạo file trong thư mục chia sẻ — `drive.file` không cho).
 SERVICE_ACCOUNT_SCOPES = ("https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/spreadsheets")
@@ -49,12 +55,15 @@ TEXT_MIME_PREFIX = "text/"
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
 DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"
+CALENDAR_URL = "https://www.googleapis.com/calendar/v3"
 HTTP_TIMEOUT_SECONDS = 20
 # Trần byte đọc một file text từ Drive trước khi cắt theo ký tự (tránh tải file lớn vào bộ nhớ).
 MAX_DOWNLOAD_BYTES = 512_000
 # Số sheet tối đa đọc trong `drive_read` của một spreadsheet.
 MAX_SHEETS_PER_FILE = 10
 FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+# calendar_id: "primary", id của calendar, hoặc id nhóm (vd `en.vietnam#holiday@group.v.calendar.google.com`).
+CALENDAR_ID_RE = re.compile(r"^[A-Za-z0-9_.@#-]{1,200}$")
 TOKEN_SKEW_SECONDS = 120
 # Trần số trang `files.list` khi liệt kê một thư mục (200 file/trang).
 MAX_LIST_PAGES = 10
@@ -75,6 +84,20 @@ def check_file_id(value: str) -> str:
     value = value.strip()
     if not FILE_ID_RE.match(value):
         raise BackendError("invalid_argument", "file_id không hợp lệ")
+    return value
+
+
+def check_calendar_id(value: str) -> str:
+    value = value.strip() or "primary"
+    if not CALENDAR_ID_RE.match(value):
+        raise BackendError("invalid_argument", "calendar_id không hợp lệ")
+    return value
+
+
+def check_event_id(value: str) -> str:
+    value = value.strip()
+    if not FILE_ID_RE.match(value):
+        raise BackendError("invalid_argument", "event_id không hợp lệ")
     return value
 
 
@@ -347,6 +370,44 @@ class GoogleApiBackend:
                              f"multipart/related; boundary={boundary}", folder_id=folder_id)
         return _file_view(payload if isinstance(payload, dict) else {})
 
+    # --- Calendar (Spec 032) ---
+
+    def calendar_list(self) -> list[dict[str, Any]]:
+        payload = self._json(f"{CALENDAR_URL}/users/me/calendarList?{urllib.parse.urlencode({'maxResults': 100})}")
+        items = payload.get("items", []) if isinstance(payload, dict) else []
+        return [_calendar_view(item if isinstance(item, dict) else {}) for item in items]
+
+    def calendar_events(self, calendar_id: str, time_min: str | None, time_max: str | None,
+                        limit: int) -> list[dict[str, Any]]:
+        params: dict[str, str] = {"maxResults": str(limit), "singleEvents": "true", "orderBy": "startTime"}
+        if time_min:
+            params["timeMin"] = time_min
+        if time_max:
+            params["timeMax"] = time_max
+        payload = self._json(f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events?"
+                             f"{urllib.parse.urlencode(params)}")
+        items = payload.get("items", []) if isinstance(payload, dict) else []
+        return [_event_view(item if isinstance(item, dict) else {}) for item in items]
+
+    def calendar_get(self, calendar_id: str, event_id: str) -> dict[str, Any]:
+        return _event_view(self._json(f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/"
+                                      f"{urllib.parse.quote(event_id)}"))
+
+    def calendar_insert(self, calendar_id: str, event: dict[str, Any]) -> dict[str, Any]:
+        payload = self._send("POST", f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events",
+                             json.dumps(event, ensure_ascii=False).encode("utf-8"), "application/json")
+        return _event_view(payload if isinstance(payload, dict) else {})
+
+    def calendar_patch(self, calendar_id: str, event_id: str, event: dict[str, Any]) -> dict[str, Any]:
+        payload = self._send("PATCH", f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/"
+                                      f"{urllib.parse.quote(event_id)}",
+                             json.dumps(event, ensure_ascii=False).encode("utf-8"), "application/json")
+        return _event_view(payload if isinstance(payload, dict) else {})
+
+    def calendar_delete(self, calendar_id: str, event_id: str) -> None:
+        self._send("DELETE", f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/"
+                             f"{urllib.parse.quote(event_id)}", b"", "application/json")
+
 
 def _error_body(error: urllib.error.HTTPError) -> str:
     try:
@@ -395,6 +456,20 @@ def _file_view(item: dict[str, Any]) -> dict[str, Any]:
     return {"file_id": str(item.get("id", "")), "name": str(item.get("name", "")),
             "mime_type": str(item.get("mimeType", "")), "modified_time": str(item.get("modifiedTime", "")),
             "link": item.get("webViewLink")}
+
+
+def _calendar_view(item: dict[str, Any]) -> dict[str, Any]:
+    return {"calendar_id": str(item.get("id", "")), "summary": str(item.get("summary", "")),
+            "primary": bool(item.get("primary", False)), "access_role": str(item.get("accessRole", "reader"))}
+
+
+def _event_view(item: dict[str, Any]) -> dict[str, Any]:
+    return {"event_id": str(item.get("id", "")), "summary": str(item.get("summary", "")),
+            "description": str(item.get("description", "")), "location": str(item.get("location", "")),
+            "start": item.get("start") or {}, "end": item.get("end") or {},
+            "attendees": [str(entry.get("email", "")) for entry in item.get("attendees", []) if isinstance(entry, dict)]
+            if isinstance(item.get("attendees"), list) else [],
+            "status": str(item.get("status", "confirmed")), "link": item.get("htmlLink")}
 
 
 def _sheet_view(properties: dict[str, Any]) -> dict[str, Any]:
@@ -460,6 +535,7 @@ def grid_from_api(sheet: dict[str, Any]) -> SheetGrid:
 # --- Fake (dữ liệu tổng hợp) ---
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "drive.json"
+CALENDAR_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "calendar.json"
 _A1_CELL = re.compile(r"^([A-Za-z]{1,3})([0-9]{1,7})?$")
 
 
@@ -569,21 +645,117 @@ def _trim(rows: list[list[Any]]) -> list[list[Any]]:
     return trimmed
 
 
+class FakeCalendars:
+    """Calendar tổng hợp của một account (Spec 032): mỗi account (org hoặc user) một bản sao từ fixture.
+
+    Sự kiện lưu ở dạng wire của Google API để dùng chung `_event_view`. Ghi chạy trên bản sao trong bộ nhớ;
+    calendar khai `"access": "reader"` giả lập tài khoản chỉ xem (`permission_denied`). `writes` là nhật ký lời
+    gọi ghi calendar cho test. Chỉ dùng qua `FakeBackend` (đã giữ khóa của backend).
+    """
+
+    def __init__(self, fixtures: Path = CALENDAR_FIXTURES) -> None:
+        self._fixtures = fixtures
+        self.writes: list[tuple[str, str]] = []  # (thao tác, calendar_id)
+        self.reset()
+
+    def reset(self) -> None:
+        data = json.loads(self._fixtures.read_text(encoding="utf-8"))
+        self._calendars = {}
+        for item in data.get("calendars", []):
+            # Fixture dùng key `calendar_id`; normalize về dạng wire của Google Calendar API (`id`).
+            item["id"] = str(item.get("id") or item.pop("calendar_id", ""))
+            if item["id"] == "primary":
+                item["primary"] = True
+            self._calendars[item["id"]] = item
+        self._created = 0
+        self.writes.clear()
+
+    def _item(self, calendar_id: str) -> dict[str, Any]:
+        item = self._calendars.get(calendar_id)
+        if item is None:
+            raise BackendError("not_found", "không tìm thấy calendar, hoặc tài khoản Google đã kết nối không thấy "
+                                            "calendar này")
+        return item
+
+    def _writable(self, calendar_id: str) -> dict[str, Any]:
+        item = self._item(calendar_id)
+        if item.get("access", "writer") != "writer":
+            raise BackendError("permission_denied", "tài khoản Google đã kết nối không có quyền sửa calendar này "
+                                                    "(cần quyền Editor)")
+        return item
+
+    @staticmethod
+    def _start_key(event: dict[str, Any]) -> str:
+        start = event.get("start") or {}
+        return str(start.get("dateTime") or start.get("date") or "")
+
+    def list_calendars(self) -> list[dict[str, Any]]:
+        return [_calendar_view(item) for item in self._calendars.values()]
+
+    def events(self, calendar_id: str, time_min: str | None, time_max: str | None, limit: int) -> list[dict[str, Any]]:
+        found = [event for event in self._item(calendar_id).get("events", [])
+                 if (not time_min or self._start_key(event) >= time_min)
+                 and (not time_max or self._start_key(event) <= time_max)]
+        found.sort(key=self._start_key)
+        return [_event_view(event) for event in found[:limit]]
+
+    def get(self, calendar_id: str, event_id: str) -> dict[str, Any]:
+        for event in self._item(calendar_id).get("events", []):
+            if event.get("id") == event_id:
+                return _event_view(event)
+        raise BackendError("not_found", "không tìm thấy sự kiện này trong calendar")
+
+    def insert(self, calendar_id: str, event: dict[str, Any]) -> dict[str, Any]:
+        item = self._writable(calendar_id)
+        self._created += 1
+        stored = dict(event)
+        stored["id"] = f"fake-evt-{self._created}"
+        stored["status"] = "confirmed"
+        stored.setdefault("htmlLink", f"https://calendar.example.invalid/event/{stored['id']}")
+        item.setdefault("events", []).append(stored)
+        self.writes.append(("insert", calendar_id))
+        return _event_view(stored)
+
+    def patch(self, calendar_id: str, event_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        item = self._writable(calendar_id)
+        for event in item.get("events", []):
+            if event.get("id") == event_id:
+                event.update({key: value for key, value in fields.items() if value is not None})
+                self.writes.append(("patch", calendar_id))
+                return _event_view(event)
+        raise BackendError("not_found", "không tìm thấy sự kiện này trong calendar")
+
+    def delete(self, calendar_id: str, event_id: str) -> None:
+        item = self._writable(calendar_id)
+        events = item.get("events", [])
+        for index, event in enumerate(events):
+            if event.get("id") == event_id:
+                events.pop(index)
+                self.writes.append(("delete", calendar_id))
+                return
+        raise BackendError("not_found", "không tìm thấy sự kiện này trong calendar")
+
+
 class FakeBackend:
-    """Drive/Sheets tổng hợp từ fixture; cùng giao diện `GoogleApiBackend`, không gọi mạng.
+    """Drive/Sheets/Calendar tổng hợp từ fixture; cùng giao diện `GoogleApiBackend`, không gọi mạng.
 
     Ghi (Spec 023) chạy trên bản sao trong bộ nhớ của fixture: file khai `"access": "reader"` giả lập tài khoản chỉ có
     quyền xem (`permission_denied`); thư mục khai `"app_access": false` giả lập thư mục mà scope `drive.file` không
     thấy (`folder_not_accessible`). `writes` là nhật ký lời gọi ghi cho test; `reset()` về dữ liệu ban đầu.
+
+    Calendar (Spec 032) ủy quyền cho một `FakeCalendars` — mỗi account một instance (Spec 032): FakeWorkspace
+    dựng một FakeBackend cho org account và một FakeBackend riêng cho mỗi user account, dữ liệu Drive/Sheets/Calendar
+    giống fixture nhưng state ghi độc lập theo account.
 
     Spec 032: file khai `parents` (cây thư mục tổng hợp); sheet là lưới ô có định dạng (`load_fake_sheet`: ô gộp, màu,
     ghi chú, công thức, hàng/cột ẩn) để thử `sheets_outline`/`sheets_read_rendered` và tool ghi có cấu trúc.
     `lookups` đếm lời gọi `parents()` (test cache tổ tiên). `edit_content(file_id, text)` giả lập người sửa file.
     """
 
-    def __init__(self, fixtures: Path = FIXTURES) -> None:
+    def __init__(self, fixtures: Path = FIXTURES, calendars: FakeCalendars | None = None) -> None:
         self._fixtures = fixtures
         self._lock = threading.RLock()
+        self._calendars = calendars or FakeCalendars()
         self.writes: list[tuple[str, str]] = []  # (thao tác, file_id)
         self.lookups = 0
         self.reset()
@@ -599,6 +771,7 @@ class FakeBackend:
             self._clock = 0
             self.lookups = 0
             self.writes.clear()
+            self._calendars.reset()
 
     def edit_content(self, file_id: str, text: str) -> None:
         """Giả lập người sửa nội dung Docs/text trên Drive (đổi `modified_time`)."""
@@ -881,3 +1054,30 @@ class FakeBackend:
             self._files[file_id] = item
             self._touch(item, "create")
             return self.metadata(file_id)
+
+    # --- Calendar (Spec 032) — ủy quyền cho FakeCalendars của account ---
+
+    def calendar_list(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._calendars.list_calendars()
+
+    def calendar_events(self, calendar_id: str, time_min: str | None, time_max: str | None,
+                        limit: int) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._calendars.events(calendar_id, time_min, time_max, limit)
+
+    def calendar_get(self, calendar_id: str, event_id: str) -> dict[str, Any]:
+        with self._lock:
+            return self._calendars.get(calendar_id, event_id)
+
+    def calendar_insert(self, calendar_id: str, event: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            return self._calendars.insert(calendar_id, event)
+
+    def calendar_patch(self, calendar_id: str, event_id: str, event: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            return self._calendars.patch(calendar_id, event_id, event)
+
+    def calendar_delete(self, calendar_id: str, event_id: str) -> None:
+        with self._lock:
+            self._calendars.delete(calendar_id, event_id)

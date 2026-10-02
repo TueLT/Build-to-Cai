@@ -48,7 +48,7 @@ def keyword_only(index: PgCorpusIndex, org_id: str, corpus_ids: list[str], query
         found = index.candidates(org_id, corpus_id, vector=None, lexemes=lexemes, embedding_version=embedding_version,
                                  limit=settings.candidates, min_similarity=0.0)
         if found.keyword_error:
-            raise RuntimeError(f"Tìm từ khóa lỗi ({found.keyword_error}); DB đã migrate 0035 chưa?")
+            raise RuntimeError(f"Tìm từ khóa lỗi ({found.keyword_error}); DB đã migrate 0036 chưa?")
         for candidate in rrf_fuse(corpus_id, [[], found.keyword], settings.rrf_k)[:top_k[corpus_id]]:
             rows.append(candidate.trace() | {"excerpt": candidate.passage.content})
     return {"mode": "fts", "lexemes": lexemes, "passages": rows, "candidates": [], "limitations": []}

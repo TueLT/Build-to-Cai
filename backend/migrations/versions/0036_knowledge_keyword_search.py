@@ -8,13 +8,12 @@
   ingest lại) và ingest không phải đổi.
 - GIN index trên `search_vector`.
 
-Số 0035: nối sau 0034 theo thứ tự merge; ghi chú cũ "0035 dành cho Spec 043" của 0034 không còn giữ được (Spec 043 dùng
-số kế tiếp). SQL tường minh, không import `persistence.schema`.
+Số 0036: nối sau 0035 (run_plans, Spec 042); Spec 043 dùng số kế tiếp.
 """
 from alembic import op
 
-revision = "0035"
-down_revision = "0034"
+revision = "0036"
+down_revision = "0035"
 branch_labels = None
 depends_on = None
 

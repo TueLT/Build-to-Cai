@@ -6,12 +6,12 @@
 - `decisions.payload`: nội dung người duyệt gửi kèm quyết định — bản kế hoạch đã sửa khi duyệt `plan.approval`; NULL với
   mọi quyết định khác (dòng cũ giữ NULL, không backfill).
 
-Đánh số 0034 vì 0035 dành cho Spec 043. SQL tường minh, không import `persistence.schema`.
+Đánh số 0035, nối sau 0034 (tool_call_subject, Spec 032) khi gộp main. SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
-revision = "0034"
-down_revision = "0033"
+revision = "0035"
+down_revision = "0034"
 branch_labels = None
 depends_on = None
 
