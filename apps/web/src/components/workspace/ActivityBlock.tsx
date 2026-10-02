@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, RunView, TaskView } from '../../api/client';
 import { TASK_STATUS_LABEL } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
-import { HandoffCard } from './AgentThreads';
 import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, Check, ChevronDown, ShieldCheck, X } from 'lucide';
 
@@ -59,30 +58,27 @@ const CLOSED_TASK_STATUSES: TaskView['status'][] = ['completed', 'failed', 'canc
 
 /**
  * Khối "hoạt động" duy nhất của một yêu cầu: một dòng tóm tắt trạng thái run gốc, mặc định thu gọn; mở ra thì thấy
- * từng run con trực tiếp và `details` (dòng bước, tranh luận, sandbox). Spec 037: mỗi run con là một thẻ giao việc trỏ
- * tới trao đổi giữa agent (việc giao, kết quả của agent con nằm ở đó, không ở hội thoại chính). Spec 040: việc agent
- * con giao tiếp (agent cháu) chỉ hiện trong trao đổi của agent con; trạng thái chờ người và nút mở phiếu duyệt vẫn tính
- * cả cây.
+ * `details` (dòng bước, tranh luận, sandbox). Run con trực tiếp có trao đổi giữa agent (Spec 037) hiện thành chip "A đã
+ * thêm B vào cuộc trò chuyện" trong luồng tin (`InlineAgentThread`), không lặp lại ở đây; chỉ run con chưa có trao đổi
+ * hiện thành dòng trạng thái. Spec 040: việc agent con giao tiếp (agent cháu) chỉ hiện trong trao đổi của agent con;
+ * tiến độ, trạng thái chờ người và nút mở phiếu duyệt vẫn tính cả cây.
  *
  * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người (human task,
  * `source_run_id`, mọi run trong cây) chưa xong, và `actions` (phân xử tranh luận, hủy yêu cầu đang chờ). Trạng thái
  * mở/thu do nơi dùng giữ (`expanded`) để không mất khi khối đổi chỗ trong luồng tin.
  */
 export function ActivityBlock({
-  rootRun, runs, devUser, onOpenApproval, tasks = [], onOpenTask, threads = [], onOpenThread, expanded, onToggle, details,
+  rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], expanded, onToggle, details,
   actions,
 }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
-  /** Danh tính đang xem (nhãn "chờ bạn trả lời"). */
-  devUser: string;
   onOpenApproval: (proposalId: string) => void;
   /** Task viewer được xem; lọc theo `source_run_id` thuộc cây run này. */
   tasks?: TaskView[];
   onOpenTask?: (task: TaskView) => void;
-  /** Spec 037: trao đổi giữa agent của hội thoại; run con có trao đổi hiện thành thẻ "A giao việc cho B → Xem trao đổi". */
+  /** Spec 037: trao đổi giữa agent của hội thoại; run con có trao đổi đã hiện thành chip trong luồng tin. */
   threads?: AgentThreadSummary[];
-  onOpenThread?: (conversationId: string, threadId: string) => void;
   expanded: boolean;
   onToggle: () => void;
   /** Chi tiết kỹ thuật, chỉ hiện khi mở khối. */
@@ -106,7 +102,8 @@ export function ActivityBlock({
   const tree = [rootRun, ...descendants.map(({ run }) => run)];
   const humanWait = tree.find((run) => run.status === 'waiting_human');
   const approvalRun = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
-  const threadByChildRun = new Map(threads.flatMap((thread) => (thread.child_run_id ? [[thread.child_run_id, thread] as const] : [])));
+  const threadChildRuns = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
+  const listedChildren = children.filter(({ run }) => !threadChildRuns.has(run.run_id));
 
   const name = agentName(rootRun.agent_ref);
   const progress = total ? t('activity.progress', { done, total }) : '';
@@ -192,20 +189,10 @@ export function ActivityBlock({
 
       {expanded && (
         <div className="ml-[7px] mt-1.5 space-y-2 border-l border-[var(--border)] pl-4">
-          {(children.length > 0 || closedTasks.length > 0) && (
+          {(listedChildren.length > 0 || closedTasks.length > 0) && (
             <ul className="space-y-0.5">
-              {children.map(({ run }) => {
+              {listedChildren.map(({ run }) => {
                 const tone = toneOf(run);
-                const thread = threadByChildRun.get(run.run_id);
-                // Spec 037: việc của agent con nằm trong trao đổi giữa agent; ở đây chỉ còn thẻ giao việc + trạng thái.
-                if (thread && onOpenThread) {
-                  return (
-                    <li key={run.run_id} className="flex items-start gap-2 px-1.5">
-                      <span className="mt-[7px] flex flex-none"><StatusIcon tone={tone} /></span>
-                      <span className="min-w-0 flex-1"><HandoffCard thread={thread} viewer={devUser} onOpenThread={onOpenThread} /></span>
-                    </li>
-                  );
-                }
                 const summary = run.status === 'waiting_human' && run.wait_reason
                   ? t(`labels.waitReason.${run.wait_reason}`) : t(`labels.runStatus.${run.status}`);
                 return (

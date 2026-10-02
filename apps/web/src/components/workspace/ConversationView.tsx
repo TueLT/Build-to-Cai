@@ -23,6 +23,7 @@ import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageSources } from './MessageSources';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
+import { InlineAgentThread } from './InlineAgentThread';
 import { DebatePanel } from './DebatePanel';
 import { SandboxPanel } from './SandboxPanel';
 import { RunTimeline } from './RunTimeline';
@@ -48,6 +49,13 @@ import {
   Send,
   Zap,
 } from 'lucide';
+
+/** Bản sao của tập id đã đổi trạng thái mở/thu của `id`. */
+function toggled(current: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(current);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
 
 export interface SentMessage {
   localId: string;
@@ -367,11 +375,34 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     TERMINAL_RUN_STATUSES.includes(run.status) && messageByRunId.has(run.run_id);
   // Mở/thu khối hoạt động theo run gốc; giữ ở đây để không mất khi khối chuyển xuống dưới câu trả lời.
   const [expandedActivity, setExpandedActivity] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleActivity = (runId: string) => setExpandedActivity((current) => {
-    const next = new Set(current);
-    if (!next.delete(runId)) next.add(runId);
-    return next;
-  });
+  const toggleActivity = (runId: string) => setExpandedActivity((current) => toggled(current, runId));
+  const [expandedThreads, setExpandedThreads] = useState<ReadonlySet<string>>(() => new Set());
+
+  /* Chip "A đã thêm B vào cuộc trò chuyện" (Spec 037/040) cho mỗi việc agent gốc giao trực tiếp, đặt trong luồng tin theo
+     thời điểm giao việc: trước tin đầu tiên tạo sau đó, nhưng không trước tin mở đầu request của chính nó. Chưa có tin
+     nào sau thì ở cuối luồng tin. Việc agent con giao tiếp là chip lồng bên trong đoạn chat của agent con. */
+  const threadPlacement = React.useMemo(() => {
+    const before = new Map<string, AgentThreadSummary[]>();
+    const trailing: AgentThreadSummary[] = [];
+    const topThreads = threads.filter((thread) => !thread.parent_thread_id)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    for (const thread of topThreads) {
+      const start = thread.request_id ? visibleHistory.findIndex((m) => m.request_id === thread.request_id) + 1 : 0;
+      const at = Date.parse(thread.created_at);
+      const next = visibleHistory.findIndex((m, index) => index >= start && Date.parse(m.created_at) > at);
+      if (next === -1) trailing.push(thread);
+      else {
+        const id = visibleHistory[next].message_id;
+        before.set(id, [...(before.get(id) ?? []), thread]);
+      }
+    }
+    return { before, trailing };
+  }, [threads, visibleHistory]);
+  const renderThread = (thread: AgentThreadSummary) => (
+    <InlineAgentThread key={`thread-${thread.thread_id}`} thread={thread} threadsById={threadById} viewer={currentPersona.id}
+      expanded={expandedThreads.has(thread.thread_id)}
+      onToggle={() => setExpandedThreads((current) => toggled(current, thread.thread_id))} onOpenThread={onOpenThread} />
+  );
   /* Một khối duy nhất cho mỗi request: dòng tóm tắt thu gọn; mở ra mới thấy bước chạy, tranh luận, sandbox. Mục cần
      người dùng hành động (phân xử tranh luận đang chờ, hủy request đang chờ) luôn hiện. */
   const renderActivity = (run: RunView) => {
@@ -401,12 +432,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         key={`activity-${run.run_id}`}
         rootRun={run}
         runs={runs}
-        devUser={currentPersona.id}
         onOpenApproval={onOpenApproval}
         tasks={tasks}
         onOpenTask={onOpenTask}
         threads={threads}
-        onOpenThread={onOpenThread}
         expanded={expandedActivity.has(run.run_id)}
         onToggle={() => toggleActivity(run.run_id)}
         actions={actions}
@@ -590,6 +619,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
               return (
                 <React.Fragment key={message.message_id}>
+                {threadPlacement.before.get(message.message_id)?.map(renderThread)}
                 <article
                   id={`message-${message.message_id}`}
                   className={isOwnMessage ? 'flex justify-end' : 'flex justify-start'}
@@ -627,6 +657,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 </React.Fragment>
               );
             })}
+            {threadPlacement.trailing.map(renderThread)}
 
             {outbox.map((message) => (
               <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>

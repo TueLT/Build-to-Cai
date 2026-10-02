@@ -21,16 +21,8 @@ import { useRefDisplay } from './identityDisplay';
 
 const BUBBLE = 'whitespace-pre-wrap break-words rounded-[18px] px-4 py-2.5 text-sm leading-6';
 
-export function AgentThreadView({ conversationId, threadId, devUser, onOpenThread, onOpenConversation }: {
-  conversationId: string;
-  threadId: string;
-  devUser: string;
-  onOpenThread: (conversationId: string, threadId: string) => void;
-  onOpenConversation: (conversationId: string) => void;
-}) {
-  const { t } = useTranslation();
-  const refDisplay = useRefDisplay();
-  const name = (ref: string) => refDisplay(ref).label;
+/** Đọc một trao đổi và giữ cập nhật theo stream (stream lỗi thì polling); đánh dấu đã xem khi có dữ liệu mới. */
+export function useAgentThread(conversationId: string, threadId: string, devUser: string) {
   const stream = useStreamUpdates();
   const [activityTick, setActivityTick] = React.useState(0);
   const resource = useApiResource(
@@ -47,6 +39,22 @@ export function AgentThreadView({ conversationId, threadId, devUser, onOpenThrea
   React.useEffect(() => {
     if (thread) markThreadSeen(devUser, thread.thread_id, thread.updated_at);
   }, [devUser, thread?.thread_id, thread?.updated_at]);
+  return resource;
+}
+
+export function AgentThreadView({ conversationId, threadId, devUser, onOpenThread, onOpenConversation }: {
+  conversationId: string;
+  threadId: string;
+  devUser: string;
+  onOpenThread: (conversationId: string, threadId: string) => void;
+  onOpenConversation: (conversationId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const name = (ref: string) => refDisplay(ref).label;
+  const stream = useStreamUpdates();
+  const resource = useAgentThread(conversationId, threadId, devUser);
+  const thread = resource.data;
 
   const [stepsOpen, setStepsOpen] = React.useState(false);
   // Run con: các bước (khi mở) và lần chạy code trong sandbox của agent con (Spec 040: không còn ở hội thoại chính).
@@ -112,13 +120,14 @@ export function AgentThreadView({ conversationId, threadId, devUser, onOpenThrea
   );
 }
 
-function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOpenMain }: {
+/** Một mục của trao đổi. `onOpenMain` bỏ trống khi đang hiện ngay trong hội thoại chính (không cần link về đó). */
+export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOpenMain }: {
   item: AgentThreadItem;
   fromRef: string;
   devUser: string;
   name: (ref: string) => string;
   onOpenSubThread: (threadId: string) => void;
-  onOpenMain: () => void;
+  onOpenMain?: () => void;
 }) {
   const { t } = useTranslation();
   const author = name(item.author_ref);
@@ -161,7 +170,7 @@ function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOpenMain 
       <div className={`flex min-w-0 max-w-[80%] flex-col gap-1 ${outgoing ? 'items-end' : 'items-start'}`}>
         <div className="flex flex-wrap items-center gap-x-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
           <span>{label}</span>
-          {item.in_main_conversation && (
+          {item.in_main_conversation && onOpenMain && (
             <button type="button" className="normal-case font-normal text-[var(--blue)] hover:underline" onClick={onOpenMain}>
               {t('threads.item.inMain')}
             </button>
