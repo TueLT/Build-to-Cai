@@ -271,6 +271,7 @@ export const vi = {
       nothingVisible: 'Không có mục nào bạn được xem.',
       fullContext: 'Nạp toàn văn',
       indexed: 'Truy xuất theo chỉ mục',
+      outline: 'Mục lục, đọc section khi cần',
       tools: 'Tool',
       toolCount: '{{count}} tool',
       otherConnector: 'Connector khác',

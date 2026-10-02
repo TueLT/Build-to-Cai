@@ -184,7 +184,7 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
         args = outcome.get("file_query") or {}
     else:
         query = outcome.get("knowledge_query") or {}
-        args = {key: query[key] for key in ("query", "corpus_refs") if query.get(key)}
+        args = {key: query[key] for key in ("query", "corpus_refs", "section_refs") if query.get(key)}
     return tool, truncate(_json(args), TOOL_ARGS_PREVIEW_CHARS)
 
 

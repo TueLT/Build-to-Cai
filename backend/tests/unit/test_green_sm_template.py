@@ -65,8 +65,10 @@ WRITE_FOLDERS = {A01: ["PHUONG_AN", "BAO_CAO"], A02: ["DOI_XE", "KY_THUAT", "BAO
 CORPORA = {A01: {"gsm-quy-dinh-chung", "gsm-ke-hoach"}, A02: {"gsm-quy-dinh-chung", "gsm-doi-xe", "gsm-ky-thuat"},
            A03: {"gsm-quy-dinh-chung", "gsm-tram-sac"}, A04: {"gsm-quy-dinh-chung", "gsm-dieu-phoi"},
            A05: {"gsm-canh-bao"}}
-# RAG cơ bản: định nghĩa dùng chung + chính sách cảnh báo nạp nguyên văn; quy định phòng ban tìm qua retrieve_evidence.
-FULL_CONTEXT = {"gsm-quy-dinh-chung", "gsm-canh-bao"}
+# RAG cơ bản: chính sách cảnh báo nạp nguyên văn; định nghĩa dùng chung là mục lục (Spec 053, đọc section khi cần); quy
+# định phòng ban tìm qua retrieve_evidence.
+FULL_CONTEXT = {"gsm-canh-bao"}
+OUTLINE = {"gsm-quy-dinh-chung"}
 INDEXED = {"gsm-doi-xe", "gsm-ky-thuat", "gsm-tram-sac", "gsm-dieu-phoi", "gsm-ke-hoach"}
 
 
@@ -139,8 +141,9 @@ def test_corpus_isolation_follows_folder_ownership(loaded):
 
 
 def test_shared_definitions_stay_in_context_and_department_rules_are_retrieved(loaded):
-    """Corpus quy định chung (~8.400 token ước lượng) phải nạp được (trước đây trần 6.000 làm corpus bị bỏ mỗi run);
-    corpus phòng ban `indexed` chỉ tìm qua retrieve_evidence của agent đọc chúng."""
+    """Corpus quy định chung (~8.400 token ước lượng) là `outline` (Spec 053): mục lục đầu run, cap như full_context
+    (trước đây trần 6.000 làm corpus bị bỏ mỗi run); corpus phòng ban `indexed` chỉ tìm qua retrieve_evidence của agent
+    đọc chúng."""
     from integrations.source_registry import TemplateSources
     from knowledge.router import bound_corpora
     from template.validate import full_context_max_tokens
@@ -148,6 +151,7 @@ def test_shared_definitions_stay_in_context_and_department_rules_are_retrieved(l
     template = loaded[0]
     corpora = {corpus.corpus_id: corpus for corpus in template.corpora}
     assert {key for key, corpus in corpora.items() if corpus.strategy == "full_context"} == FULL_CONTEXT
+    assert {key for key, corpus in corpora.items() if corpus.strategy == "outline"} == OUTLINE
     assert {key for key, corpus in corpora.items() if corpus.strategy == "indexed"} == INDEXED
     assert 12_000 <= corpora["gsm-quy-dinh-chung"].max_tokens <= full_context_max_tokens()
     assert all((corpora[key].top_k, corpora[key].min_similarity) == (5, 0.3) for key in INDEXED)
@@ -161,7 +165,12 @@ def test_shared_definitions_stay_in_context_and_department_rules_are_retrieved(l
         assert {option.corpus_id for option in sources.corpus_options(agent_id, "scope")} == indexed
         if indexed:
             assert "retrieve_evidence" in members[agent_id].instructions
-            assert "đã nạp sẵn vào context (corpus gsm-quy-dinh-chung)." in members[agent_id].instructions
+            assert "đã nạp sẵn vào context (corpus gsm-quy-dinh-chung)" not in members[agent_id].instructions
+            assert ("Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có "
+                    "sẵn" in " ".join(members[agent_id].instructions.split()))
+            # Agent bind corpus outline phải có retrieve_evidence để đọc section (validate Template).
+            outline = {corpus.corpus_id for corpus in bound_corpora(template, agent_id, "outline")}
+            assert outline == expected & OUTLINE
 
 
 def test_template_holds_configuration_only():

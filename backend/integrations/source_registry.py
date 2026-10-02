@@ -132,6 +132,10 @@ class TemplateSources:
             access_check=self._access_check,
             full_context_ids=[c.corpus_id for c in bound_corpora(self.template, agent_id, "full_context")],
             retrieval=self._retrieval,
+            # Spec 053: đọc section corpus `outline` từ cùng nguồn và cùng cap với thẻ mục lục.
+            outline_corpora=bound_corpora(self.template, agent_id, "outline"),
+            documents_for=self.documents_for,
+            platform_max_tokens=full_context_max_tokens(),
         )
 
     def context_loader(self) -> FullContextLoader:
@@ -149,7 +153,8 @@ class TemplateSources:
                 if corpus_permitted(self._access_check, scope_ref, corpus.corpus_id)]
 
     def context_refs(self, agent_id: str) -> list[SourceRef]:
-        """SourceRef của corpus full_context `fixture_file` / `workspace_drive` mà agent được nạp đầu run.
+        """SourceRef của corpus full_context / outline (Spec 053) `fixture_file` / `workspace_drive` mà agent được nạp đầu
+        run (section outline mà agent đọc mang cùng SourceRef cấp corpus).
 
         Nội dung nằm trong Template version run đã pin (fixture) hoặc snapshot run đã ghim (Drive qua kết nối của org,
         Spec 032) nên tái lập được đúng SourceRef; dùng làm lineage cho citation của chính agent đề xuất (không có
@@ -157,7 +162,8 @@ class TemplateSources:
         lineage (fail closed).
         """
         refs = []
-        for corpus in bound_corpora(self.template, agent_id, "full_context"):
+        for corpus in [*bound_corpora(self.template, agent_id, "full_context"),
+                       *bound_corpora(self.template, agent_id, "outline")]:
             if corpus.source.connector not in {"fixture_file", WORKSPACE_DRIVE}:
                 continue
             try:

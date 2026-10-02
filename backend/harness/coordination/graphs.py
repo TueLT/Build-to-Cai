@@ -83,6 +83,7 @@ from harness.runtime.types import (
     FailureOutcome,
     FinalOutcome,
     HumanRequestOutcome,
+    KnowledgeResult,
     ModelContext,
     OpenDebateOutcome,
     PartialResult,
@@ -95,6 +96,7 @@ from harness.runtime.types import (
     StepApprovalOutcome,
     ToolCallOutcome,
     ToolRequestOutcome,
+    preloaded_knowledge,
     validation_summary,
 )
 
@@ -592,7 +594,7 @@ class AgentState(TypedDict, total=False):
     last_outcome: dict[str, Any] | None
     # Kết quả delegate (agent con hoặc human task), keyed theo assignment_id.
     child_results: dict[str, dict[str, Any]]
-    # Kết quả tool của chính run; corpus full_context nạp đầu run nằm trong `knowledge_results`.
+    # Kết quả tool của chính run; corpus full_context và thẻ mục lục outline nạp đầu run nằm trong `knowledge_results`.
     metrics_results: list[dict[str, Any]]
     knowledge_results: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
@@ -831,7 +833,7 @@ def build_agent_graph(
     - `effect_catalog`: proposal effect phải khớp catalog của Template version run đã pin và ứng
       viên theo role; None thì mọi proposal bị trả model sửa (fail closed). Evidence rule áp ở agent
       đề xuất effect (mọi cấp); report cuối chỉ kiểm ở run gốc (Q15.11).
-    - `context_loader` nạp corpus full_context của agent trước lượt model đầu tiên.
+    - `context_loader` nạp corpus full_context và thẻ mục lục outline của agent trước lượt model đầu tiên.
     - Delegate: graph chỉ trả outcome và chờ (`WAIT_CHILDREN`); orchestrator ghi assignment, dispatch
       song song và resume run bằng kết quả khi đủ (Q15.2).
     - `debate` (Spec 019): `interaction` của agent moderator; None = agent không mở tranh luận được
@@ -1180,9 +1182,15 @@ def build_agent_graph(
             else:
                 if knowledge is None:
                     return tool_unavailable(state, "retrieve_evidence", "agent không được bind retrieve_evidence")
+                # Spec 053: đọc section corpus outline đối chiếu với thẻ mục lục đã nạp đầu run (phiên bản tài liệu).
+                outlines = ({"outlines": [KnowledgeResult.model_validate(item)
+                                          for item in state.get("knowledge_results", [])
+                                          if item.get("strategy") == "outline" and preloaded_knowledge(item)]}
+                            if request.knowledge_query.section_refs else {})
                 with usage_capture() as side_usage:
                     result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"],
-                                                         approved_corpora=frozenset(state.get("approved_corpora", [])))
+                                                         approved_corpora=frozenset(state.get("approved_corpora", [])),
+                                                         **outlines)
                 side_tokens = record_side_tokens(state, side_usage)
                 field = "knowledge_results"
         except Denied:

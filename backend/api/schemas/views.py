@@ -870,7 +870,7 @@ class TemplateAgentView(ContractModel):
 class TemplateCorpusView(ContractModel):
     corpus_id: str
     description: str
-    strategy: Literal["full_context", "indexed"]
+    strategy: Literal["full_context", "indexed", "outline"]
     # Approval rule corpus nhạy cảm (Phase H): truy xuất dừng chờ requester duyệt.
     requires_approval: bool = False
 

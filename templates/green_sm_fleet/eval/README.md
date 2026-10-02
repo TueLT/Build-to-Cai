@@ -46,7 +46,8 @@ effect `sheet_*` dùng chung (con người duyệt, thẻ duyệt có diff). Thi
 
 \* Corpus `indexed` (RAG cơ bản): không nạp vào context; agent tìm đoạn trích bằng `retrieve_evidence` (vector cosine,
 `top_k: 5`, `min_similarity: 0.3`) và cite source_id của corpus. `gsm-quy-dinh-chung` (định nghĩa trạng thái xe, KPI,
-ca; ~8.400 token ước lượng, trần 12.000) và `gsm-canh-bao` (~600) vẫn `full_context`. Tài liệu coi là tĩnh: corpus
+ca; ~8.400 token ước lượng, trần 12.000) là `outline` (Spec 053): agent thấy mục lục section đầu run và đọc section cần
+bằng `retrieve_evidence` với `section_refs`; `gsm-canh-bao` (~600) vẫn `full_context`. Tài liệu coi là tĩnh: corpus
 indexed được ingest vào pgvector một lần — tự động khi seed (cần `OPENAI_API_KEY` và Google đã kết nối), hoặc chạy tay
 sau khi seed: `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>` cho từng corpus (đọc snapshot đã nạp,
 không gọi lại Drive). Sửa Doc trên Drive thì làm mới corpus (mục 7 bên dưới) để nạp và ingest lại. Hybrid/rerank và

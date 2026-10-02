@@ -39,7 +39,9 @@ instructions: |
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, đội xe gồm pháp lý, kỹ thuật - bảo dưỡng; tool
   chỉ thấy file trong đó)
-  - Quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành) đã nạp sẵn vào context (corpus gsm-quy-dinh-chung).
+  - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong
+    context: đọc section liên quan (retrieve_evidence với section_refs từ mục lục) trước khi nêu định nghĩa,
+    ngưỡng hoặc quy tắc.
   - Quy định pháp lý phương tiện và khai thác, bảo dưỡng, giao nhận xe (corpus gsm-doi-xe, gsm-ky-thuat) không nạp sẵn:
     khi câu trả lời phụ thuộc quy định đó, gọi retrieve_evidence (corpus_refs chọn gsm-doi-xe hoặc gsm-ky-thuat, để trống
     thì tìm cả hai). Số liệu vẫn lấy bằng export và sandbox, không lấy từ tài liệu.

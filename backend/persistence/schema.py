@@ -810,7 +810,7 @@ class PgVector(UserDefinedType):
 
 # Registry corpus theo org + Template version (Spec 009 §7, migration 0014): nguồn, chiến lược,
 # mô tả, cap. Seed và config editor ghi cùng version Template; `source` là binding connector.
-CORPUS_STRATEGIES = ("full_context", "indexed")
+CORPUS_STRATEGIES = ("full_context", "indexed", "outline")  # outline: Spec 053, migration 0039
 corpora = Table(
     "corpora", metadata,
     Column("org_id", Text, primary_key=True),

@@ -237,27 +237,29 @@ class Corpus(_Model):
     corpus_id: Slug
     description: NonEmpty
     source: Source
-    strategy: Literal["full_context", "indexed"]
+    # `outline` (Spec 053): mục lục section nạp đầu run, model đọc section qua `retrieve_evidence(section_refs)`.
+    strategy: Literal["full_context", "indexed", "outline"]
     max_tokens: int | None = Field(default=None, gt=0)
     top_k: int | None = Field(default=None, gt=0)
     min_similarity: float | None = Field(default=None, ge=0, le=1)
     readers: tuple[Slug, ...] = ()
     # Approval rule "corpus nhạy cảm" (Phase H): truy xuất corpus này dừng chờ requester duyệt trước
-    # khi chạy (một lần mỗi run). Chỉ hỗ trợ `indexed` (truy xuất qua retrieve_evidence).
+    # khi chạy (một lần mỗi run). Chỉ hỗ trợ `indexed` (truy xuất qua retrieve_evidence; `outline` chưa hỗ trợ).
     requires_approval: bool = False
 
     @model_validator(mode="after")
     def _strategy_fields(self) -> "Corpus":
-        if self.strategy == "full_context":
+        if self.strategy in ("full_context", "outline"):
+            # `outline` dùng `max_tokens` như full_context: trần cỡ tài liệu, vượt là lỗi khi nạp (Spec 053 §1).
             if self.max_tokens is None:
-                raise ValueError("full_context cần max_tokens")
+                raise ValueError(f"{self.strategy} cần max_tokens")
             if self.top_k is not None or self.min_similarity is not None:
                 raise ValueError("top_k/min_similarity chỉ dùng cho indexed")
         else:
             if self.top_k is None:
                 raise ValueError("indexed cần top_k")
             if self.max_tokens is not None:
-                raise ValueError("max_tokens chỉ dùng cho full_context")
+                raise ValueError("max_tokens chỉ dùng cho full_context/outline")
         return self
 
 

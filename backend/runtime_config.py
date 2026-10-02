@@ -405,6 +405,10 @@ RERANK_TIMEOUT_CEILING = 120
 RERANK_MAX_SCORE = 3
 DEFAULT_RERANK_MIN_SCORE = 1
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+# Spec 053: đọc section corpus `outline`. Mặc định theo spec (6), trần cứng đề xuất, chưa chốt.
+OUTLINE_MAX_SECTIONS_ENV = "CAI_OUTLINE_MAX_SECTIONS_PER_CALL"
+DEFAULT_OUTLINE_MAX_SECTIONS = 6
+OUTLINE_MAX_SECTIONS_CEILING = 20
 
 
 @dataclass(frozen=True)
@@ -419,6 +423,8 @@ class RetrievalSettings:
     rerank_candidates: int = DEFAULT_RERANK_CANDIDATES
     rerank_timeout_seconds: float = DEFAULT_RERANK_TIMEOUT_SECONDS
     rerank_min_score: int = DEFAULT_RERANK_MIN_SCORE
+    # Spec 053: số section tối đa một lời gọi `retrieve_evidence(section_refs)` đọc từ corpus `outline`.
+    outline_max_sections: int = DEFAULT_OUTLINE_MAX_SECTIONS
 
 
 def retrieval_settings() -> RetrievalSettings:
@@ -430,6 +436,8 @@ def retrieval_settings() -> RetrievalSettings:
     - `CAI_RERANK_ENABLED` (`true`/`false`): không đặt thì bật, trừ `CAI_ENV=test` (test/E2E không gọi OpenAI).
     - `CAI_RERANK_MODEL` (mặc định `gpt-5.6-luna`), `CAI_RERANK_CANDIDATES` (1..50, mặc định 20),
       `CAI_RERANK_TIMEOUT_SECONDS` (1..120, mặc định 20), `CAI_RERANK_MIN_SCORE` (0..3, mặc định 1).
+    - `CAI_OUTLINE_MAX_SECTIONS_PER_CALL` (1..20, mặc định 6): số section tối đa mỗi lời gọi đọc corpus `outline`
+      (Spec 053).
     """
     mode = os.environ.get(RETRIEVAL_MODE_ENV, "hybrid").strip().lower() or "hybrid"
     if mode not in RETRIEVAL_MODES:
@@ -451,4 +459,6 @@ def retrieval_settings() -> RetrievalSettings:
         rerank_candidates=_bounded_int(RERANK_CANDIDATES_ENV, DEFAULT_RERANK_CANDIDATES, RERANK_CANDIDATES_CEILING),
         rerank_timeout_seconds=_bounded_int(RERANK_TIMEOUT_ENV, DEFAULT_RERANK_TIMEOUT_SECONDS, RERANK_TIMEOUT_CEILING),
         rerank_min_score=min_score,
+        outline_max_sections=_bounded_int(OUTLINE_MAX_SECTIONS_ENV, DEFAULT_OUTLINE_MAX_SECTIONS,
+                                          OUTLINE_MAX_SECTIONS_CEILING),
     )

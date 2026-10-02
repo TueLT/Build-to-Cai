@@ -104,7 +104,8 @@ class AgentLifecycleServices:
         tools = set()
         for binding in template.tools:
             if binding.tool_id == "retrieve_evidence":
-                ok = any(c.strategy == "indexed" for c in corpora.values())
+                # retrieve_evidence tìm corpus `indexed` và đọc section corpus `outline` (Spec 053).
+                ok = any(c.strategy in ("indexed", "outline") for c in corpora.values())
             else:
                 ok = binding.tool_id in usable
             if ok:
@@ -216,7 +217,8 @@ class AgentLifecycleServices:
             if corpus in corpus_ids and corpus not in grant["corpora"]:
                 raise Denied(f"corpus_not_held:{corpus}")
         if "retrieve_evidence" in body.tools and not any(
-                grant["corpora"].get(c) is not None and grant["corpora"][c].strategy == "indexed" for c in body.corpora):
+                grant["corpora"].get(c) is not None and grant["corpora"][c].strategy in ("indexed", "outline")
+                for c in body.corpora):
             raise Denied("tool_not_held:retrieve_evidence")
         agent_ids = {a.member_id for a in template.agents}
         for target in body.delegates:

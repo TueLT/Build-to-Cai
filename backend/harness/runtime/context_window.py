@@ -9,7 +9,8 @@ luật evidence, quyền nguồn và kết quả trả run cha vẫn dựa trên
 - Kết quả tool của chính run (`clear_consumed`): khi tổng kết quả còn nguyên vượt `clear_trigger_chars`, lược một đợt
   mọi kết quả cũ đã được model xem, giữ `keep_tool_results` kết quả gần nhất và kết quả mới từ lượt trước: `excerpt`
   thay bằng một dòng tóm tắt (tool, args, kích thước, bước) — `source_ref`/`source_id` giữ nguyên nên vẫn cite được.
-  Corpus `full_context`, metrics, file đính kèm và kết quả lỗi không bị lược (nhỏ hoặc là tài liệu nền). Lược theo đợt
+  Corpus `full_context`, thẻ mục lục `outline` (Spec 053), metrics, file đính kèm và kết quả lỗi không bị lược (nhỏ hoặc
+  là tài liệu nền); section đọc từ corpus `outline` là kết quả tool thường, lược được. Lược theo đợt
   để không phá prompt cache mỗi lượt (Spec 041 §2).
 - Kết quả con (`condense_child`) giữ thêm nguồn chưa cite của nhánh con dưới dạng chỉ `source_ref` (không nội dung).
 
@@ -22,7 +23,7 @@ from typing import Any
 
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    ATTACHMENT_TOOL_ID, ChildResult, Evidence, KnowledgeResult, ModelContext, ToolCallResult,
+    ATTACHMENT_TOOL_ID, ChildResult, Evidence, KnowledgeResult, ModelContext, ToolCallResult, preloaded_knowledge,
 )
 
 # Field kết quả của chính run có thể bị lược, theo thứ tự xếp khi cùng thứ tự gọi.
@@ -71,7 +72,8 @@ def condense_child(result: ChildResult, max_chars: int) -> ChildResult:
     - Nguồn con đã cite: evidence giữ, `excerpt` cắt theo `max_chars` (0 = không trích).
     - Nguồn khác của nhánh con (kết quả tool, truy xuất): chỉ còn `source_ref`, nội dung thay bằng một dòng — cha vẫn
       biết nguồn nào tồn tại (và nguồn đó vẫn qua kiểm quyền trước lượt model) nhưng không nhận nội dung thô.
-    - Corpus full_context con nạp đầu run: bỏ, trừ đoạn con đã cite (tài liệu nền; cha có corpus của mình).
+    - Corpus full_context con nạp đầu run: bỏ, trừ đoạn con đã cite (tài liệu nền; cha có corpus của mình). Thẻ mục lục
+      outline của con: bỏ (không có nội dung; section con đã đọc đi theo kết quả tool thường).
     - Metrics: giữ nguyên (đã là con số gọn: giá trị, đơn vị, công thức, nguồn).
     """
     cited = set(result.citations)
@@ -89,6 +91,8 @@ def condense_child(result: ChildResult, max_chars: int) -> ChildResult:
     tools = [r.model_copy(update={"evidence": view(r.evidence, keep_uncited=True)}) for r in result.tool_results]
     knowledge = []
     for r in result.knowledge_results:
+        if r.strategy == "outline" and r.preloaded:
+            continue
         if r.strategy != "full_context":
             knowledge.append(r.model_copy(update={"evidence": view(r.evidence, keep_uncited=True)}))
             continue
@@ -157,7 +161,7 @@ def _clearable(field: str, result: Mapping[str, Any]) -> bool:
         return False  # lỗi/không có nội dung: đã nhỏ
     if field == "tool_results":
         return result.get("tool_id") != ATTACHMENT_TOOL_ID and result.get("status") == "ok"
-    return result.get("strategy") != "full_context"  # corpus nạp đầu run là tài liệu nền
+    return not preloaded_knowledge(result)  # corpus/mục lục nạp đầu run là tài liệu nền
 
 
 def _stub(field: str, result: dict[str, Any], note: Mapping[str, Any] | None) -> dict[str, Any]:

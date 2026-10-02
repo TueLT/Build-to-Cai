@@ -8,10 +8,11 @@
 # `POST /api/v1/corpora/{corpus_id}/refresh`) thành snapshot; run ghim snapshot lúc tạo request. Org chưa kết nối Google
 # hoặc biến thư mục chưa đặt → corpus `pending` (agent vẫn chạy, context ghi rõ corpus chưa nạp).
 #
-# Chiến lược (ADR 010 §1): định nghĩa dùng chung mà mọi agent cần (trạng thái xe, KPI, ca) và chính sách cảnh báo của
-# A05 (nhỏ, đánh giá trọn mỗi ca) là `full_context`; quy định của 5 phòng ban còn lại là `indexed` — agent tìm đoạn cần
-# bằng `retrieve_evidence` thay vì nạp cả tài liệu mỗi run. Tài liệu coi là tĩnh: corpus indexed được ingest vào pgvector
-# một lần lúc seed (cần OPENAI_API_KEY) hoặc bằng `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>`
+# Chiến lược (ADR 010 §1): định nghĩa dùng chung mà mọi agent cần (trạng thái xe, KPI, ca) là `outline` (Spec 053) — agent
+# thấy mục lục section ngay đầu run và đọc nguyên văn section cần bằng `retrieve_evidence(section_refs)`, không nạp cả
+# tài liệu mỗi lượt; chính sách cảnh báo của A05 (nhỏ, đánh giá trọn mỗi ca) là `full_context`; quy định của 5 phòng ban
+# còn lại là `indexed` — agent tìm đoạn cần bằng `retrieve_evidence` thay vì nạp cả tài liệu mỗi run. Tài liệu coi là
+# tĩnh: corpus indexed được ingest vào pgvector một lần lúc seed (cần OPENAI_API_KEY) hoặc bằng `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>`
 # (xem docs/guides/template-guide.md). top_k/min_similarity là mặc định đơn giản như `_sample_b`; hybrid/rerank và eval
 # để sau (ADR 010 §5).
 #
@@ -25,15 +26,16 @@
 # Quyền của MODEL agent đi theo binding trong agents/*.yaml: A01 → quy định chung + kế hoạch - phương án; A02 → quy định
 # chung + đội xe + kỹ thuật - bảo dưỡng; A03 → quy định chung + trạm sạc; A04 → quy định chung + điều phối; A05 → cảnh báo
 # vận hành. `readers` là role người: người hỏi A01 phải đọc được corpus của agent được giao việc (quyền run = requester ∩
-# agent). max_tokens (chỉ full_context) là trần của từng corpus (ước lượng ~3 ký tự/token): vượt thì corpus báo lỗi trong
-# context và không được nạp, không tự cắt — để trần có dư so với cỡ hiện tại (quy định chung ~8.400, cảnh báo ~600).
+# agent). max_tokens (chỉ full_context/outline) là trần cỡ tài liệu của từng corpus (ước lượng ~3 ký tự/token): vượt thì
+# corpus báo lỗi trong context và không được nạp (outline: không có mục lục), không tự cắt — để trần có dư so với cỡ hiện
+# tại (quy định chung ~8.400, cảnh báo ~600).
 corpora:
   - corpus_id: gsm-quy-dinh-chung
     description: Quy định chung (thư mục 01. Quy định chung) — định nghĩa trạng thái xe, định nghĩa KPI và ca vận hành
     source:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_QUY_DINH_CHUNG", file_types: [document]}
-    strategy: full_context
+    strategy: outline
     max_tokens: 12000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 

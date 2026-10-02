@@ -1921,7 +1921,7 @@ export interface components {
        * Strategy
        * @enum {string}
        */
-      strategy: "full_context" | "indexed";
+      strategy: "full_context" | "indexed" | "outline";
     };
     /**
      * CorpusRefreshReceipt
@@ -1993,7 +1993,7 @@ export interface components {
        * Strategy
        * @enum {string}
        */
-      strategy: "full_context" | "indexed";
+      strategy: "full_context" | "indexed" | "outline";
     };
     /** CreateAgentCommand */
     CreateAgentCommand: {
@@ -3865,7 +3865,7 @@ export interface components {
        * Strategy
        * @enum {string}
        */
-      strategy: "full_context" | "indexed";
+      strategy: "full_context" | "indexed" | "outline";
     };
     /** TemplateEffectView */
     TemplateEffectView: {

@@ -172,7 +172,7 @@ class AgentRefOption(ContractModel):
 class CorpusOptionView(ContractModel):
     corpus_id: OpaqueId
     description: str
-    strategy: Literal["full_context", "indexed"]
+    strategy: Literal["full_context", "indexed", "outline"]
 
 
 class EffectOptionView(ContractModel):

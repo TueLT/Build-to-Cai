@@ -22,7 +22,8 @@ templates/<template_id>/
   fixtures/  eval/     # dữ liệu tổng hợp / dataset cho team AI (tùy chọn)
 ```
 
-YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo (`backend/template/validate.py`). Mỗi lỗi báo dạng `<file>: <đường dẫn trường>: <message>` và loader gom mọi lỗi, không tự sửa. Luật chính: ID duy nhất; mọi tham chiếu (delegate, supervisor_role, reports_to, corpus, tool, role trong rule/effect, target của trigger) phải tồn tại; tuyến báo cáo và delegation không có vòng; chuỗi delegate không sâu quá `CAI_DELEGATION_MAX_DEPTH` cạnh (mặc định 3, Spec 015); agent không tự delegate và không khai trùng delegate; con người không báo cáo cho agent; mỗi agent có `supervisor_role` là role của con người; skill của agent phải tồn tại và agent có đủ `required_tools`; `full_context` không vượt `max_tokens` và trần platform `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS`; connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
+YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo (`backend/template/validate.py`). Mỗi lỗi báo dạng `<file>: <đường dẫn trường>: <message>` và loader gom mọi lỗi, không tự sửa. Luật chính: ID duy nhất; mọi tham chiếu (delegate, supervisor_role, reports_to, corpus, tool, role trong rule/effect, target của trigger) phải tồn tại; tuyến báo cáo và delegation không có vòng; chuỗi delegate không sâu quá `CAI_DELEGATION_MAX_DEPTH` cạnh (mặc định 3, Spec 015); agent không tự delegate và không khai trùng delegate; con người không báo cáo cho agent; mỗi agent có `supervisor_role` là role của con người; skill của agent phải tồn tại và agent có đủ `required_tools`; `full_context`/`outline` không vượt `max_tokens` và trần platform `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` (agent bind
+corpus `outline` phải có `retrieve_evidence`, §43); connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
 
 **Format 2 (Spec 015):** agent khai `delegates: [...]` trực tiếp; `tools`, `corpora`, `effects`, `skills`, `delegates` đều tùy chọn và kết hợp tự do (agent vừa gọi tool vừa giao việc vừa đề xuất effect được). Không còn `delegation: {role, delegates}`, luật "specialist không delegate", "tool connector chỉ ở specialist", "chỉ coordinator bind effect". `format_version: 1` bị loader từ chối bằng một lỗi rõ (`template.yaml: format_version: format_version 1 không còn được hỗ trợ…`); Template version format 1 còn trong DB (seed trước Spec 015) cũng không đọc được: reset DB rồi seed lại, không có đường chuyển tự động.
 
@@ -97,7 +98,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 - **Source registry** (`backend/integrations/source_registry.py`) dựng từ binding của Template version run đã pin: `read_metrics` → file source (`fixtures/*.json` của Template) hoặc Google Sheets; corpus → router theo chiến lược, nguồn `fixture_file` hoặc Google Drive. `GET /sources/{id}` chỉ tra ID có trong binding (không nhận đường dẫn), hash lệch nội dung hiện tại → 409. Thiếu biến `env:` hoặc credential → kết quả `status: error` có cấu trúc, không fallback.
 - Số liệu: `MetricQuery.dimensions` là dict chiều → giá trị do nguồn khai (không có chiều cố định); giá trị tính xác định từ dòng nguồn.
-- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất qua `retrieve_evidence` — hybrid vector + từ khóa, RRF, rerank LLM (§37), giữ `top_k` của corpus; `min_similarity` lọc danh sách vector. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
+- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất qua `retrieve_evidence` — hybrid vector + từ khóa, RRF, rerank LLM (§37), giữ `top_k` của corpus; `min_similarity` lọc danh sách vector; `outline` (Spec 053, §43) nạp mục lục section đầu run, model đọc nguyên văn section bằng `retrieve_evidence(section_refs)`. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
 - **Ingest** corpus `indexed`: `npm run google:ingest -- --org <org> --corpus <corpus>` đọc cấu hình từ DB, chunk theo heading (tiền tố tiêu đề + đường dẫn heading, locator duy nhất; tên heading bỏ markup `**`/`__`/escape của bản export Google Docs), embed bằng model pin trong `configs/models.json`, ghi generation mới cho `(org, corpus)` trong một transaction; lỗi thì giữ generation cũ.
 - **Evidence rule** (`rules.yaml` → `backend/harness/runtime/evidence_rules.py`): khai loại claim (`metric`, `observation`, `hypothesis`) phải cite source do tool nào trả về với status nào **trong chính run**; `on_missing: block` chặn trước phê duyệt (trả model sửa 1 lần, còn vi phạm thì đóng run, không tạo proposal), `add_limitation` thêm câu cảnh báo vào payload/report. Report cuối/routine alert: sau một lần sửa, `block` hạ thành limitation. Bất biến platform (mọi observation phải cite nguồn trả về thật, `backend/harness/runtime/checks.py`) áp cho mọi run. Core không còn luật evidence theo kịch bản.
 
@@ -142,7 +143,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
-| `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` |
+| `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` và `outline` (Spec 053) |
 | `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (duyệt 25/09/2026) | Trần token (ước lượng) của một skill |
 | `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` | 6000 (duyệt 25/09/2026) | Trần tổng skill của một agent; runtime áp lại khi dựng prompt |
 | `CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS` | 2000 (đề xuất, Spec 048) | Trần token (ước lượng) của quy ước chung `AGENTS.md`; kiểm lúc load/seed/sửa Template |
@@ -227,7 +228,7 @@ approval_rules:
   - {kind: assign_to_role, role: reviewer}
 ```
 
-Validate (`backend/template/model.py`, `validate.py`, lỗi dạng `<file>: <trường>: <message>`): `kind` chỉ nhận `assign_to_role`; `role` phải tồn tại, không lặp; field lạ bị từ chối; `requires_approval` trên corpus `full_context` là lỗi (corpus nạp nguyên văn đầu run, không có bước truy xuất để dừng).
+Validate (`backend/template/model.py`, `validate.py`, lỗi dạng `<file>: <trường>: <message>`): `kind` chỉ nhận `assign_to_role`; `role` phải tồn tại, không lặp; field lạ bị từ chối; `requires_approval` trên corpus `full_context` hoặc `outline` là lỗi (corpus nạp nguyên văn/mục lục đầu run; đọc section `outline` chưa có luật duyệt).
 
 | Loại | Thực thi | Hành vi |
 | --- | --- | --- |
@@ -1612,6 +1613,7 @@ không stopword; câu hỏi không dấu khớp tài liệu có dấu (`đ` → 
 | `CAI_RERANK_CANDIDATES` | 20 (1..50) | ứng viên gửi rerank mỗi truy vấn |
 | `CAI_RERANK_TIMEOUT_SECONDS` | 20 (1..120) | timeout lời gọi rerank |
 | `CAI_RERANK_MIN_SCORE` | 1 (0..3) | điểm tối thiểu để giữ passage sau rerank |
+| `CAI_OUTLINE_MAX_SECTIONS_PER_CALL` | 6 (1..20) | số section tối đa một lời gọi đọc corpus `outline` (Spec 053, §43) |
 
 Giá trị là đề xuất khởi điểm (RRF k = 60, 20 ứng viên theo tài liệu tham khảo của ADR), chưa đo trên eval. Model
 scripted (E2E) không có client OpenAI → không rerank.
@@ -1960,3 +1962,86 @@ pin), `test_context_window.py` (append-only có quy ước chung), `test_green_s
 - Sửa quy ước chung chỉ qua Template (seed version mới); chưa có UI sửa.
 - Một file cho cả Template; chưa có quy ước theo nhóm agent.
 - Chưa đo hành vi GSM với model thật sau khi rút gọn instructions.
+
+## 43. Corpus dạng mục lục `outline` (Spec 053)
+
+[Spec 053](../specs/053-outline-corpus-strategy.md). Chiến lược thứ ba của corpus: agent thấy **mục lục** của corpus ngay đầu
+run và chỉ trả token cho section đọc qua `retrieve_evidence(section_refs)`. Không embed, không tìm, không rerank; corpus
+`outline` không ingest/index.
+
+### Template
+
+- `Corpus.strategy` nhận `outline` (`template/model.py`): cần `max_tokens` (trần cỡ tài liệu, cùng mức tối đa platform
+  `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` như `full_context`); `top_k`/`min_similarity`/`requires_approval` là lỗi.
+- `template/validate.py`: cap như `full_context` (file `fixture_file` vượt cap là lỗi validate); agent bind corpus `outline`
+  mà thiếu tool `retrieve_evidence` là lỗi (`agents/<id>.yaml: corpora[j]: corpus outline '<id>' cần tool retrieve_evidence
+  để đọc section`) — không có tool thì agent chỉ thấy mục lục mà không đọc được nội dung.
+- Registry `corpora` (DB): migration 0039 mở ràng buộc `ck_corpora_strategy` cho `outline`. Seed Template có corpus
+  `outline` cần DB đã migrate tới 0039.
+- Tạo agent (Spec 014): `retrieve_evidence` gắn được khi người tạo có corpus `indexed` **hoặc** `outline`.
+
+### Thẻ mục lục (`knowledge/router.py` `FullContextLoader.outline_card`)
+
+- Cùng loader với `full_context`, cùng kiểm `corpus_permitted` (không được phép → không có thẻ, không lộ metadata); corpus
+  `full_context` và `outline` nạp theo thứ tự trong binding của agent.
+- Tài liệu đọc như `full_context` (`documents_for`: file của Template, snapshot Drive đã ghim theo run); tách section bằng
+  `split_sections` (ADR 010 §10). `section_ref` = `<corpus_id>#<n>`, n đánh từ 1 theo thứ tự tài liệu rồi section.
+- `KnowledgeResult(strategy="outline", query_id="outline:<corpus_id>", outline=[{section_ref, document, path, chars}],
+  source_ref=<SourceRef cấp corpus>, index_generation=source_version)`; không có `evidence`/`excerpt`/`retrieved_at` nên
+  cùng phiên bản tài liệu → thẻ giống từng byte giữa các run (prompt cache, Spec 046). Thời điểm nạp nằm ở span
+  `load_context` của trace.
+- Vượt cap (min `max_tokens` corpus, mức tối đa platform) hoặc không đọc được nguồn → thẻ `status=error` với `outline: []`,
+  không tự cắt. Corpus rỗng → `no_evidence`, `outline: []`.
+- `KnowledgeResult.outline`/`source_ref` chỉ có ở thẻ (serializer bỏ khi `None`), nên JSON của kết quả `full_context`/
+  `indexed` không đổi. `preloaded_knowledge(item)` (`harness/runtime/types.py`) = `full_context` hoặc thẻ `outline`.
+
+### Đọc section (`KnowledgeRouter.retrieve_evidence` với `KnowledgeQuery.section_refs`)
+
+- `section_refs` rỗng = hành vi cũ (field không ghi khi rỗng: khóa hành động/approval digest cũ không đổi). Có
+  `section_refs` thì `query` được rỗng; `corpus_refs`/`filter_refs` bị bỏ qua; `approval_targets` trả rỗng.
+- Thứ tự kiểm: trần `CAI_OUTLINE_MAX_SECTIONS_PER_CALL` (mặc định 6, 1..20, `runtime_config.retrieval_settings`) → ref
+  phải là `<corpus outline bind cho agent>#<số>` (sai → `error` nêu ref, không đoán) → `corpus_permitted` (sai →
+  `denied`, run chờ quyền như `indexed`, không lộ nội dung/tên section) → đọc tài liệu (cùng cap) và đối chiếu thẻ.
+- Graph truyền thẻ đã nạp trong state (`outlines=`) khi query có `section_refs`. Cùng phiên bản → ref theo vị trí; tài
+  liệu đổi so với thẻ → tìm lại theo (tiêu đề tài liệu, locator) của mục trong thẻ, kèm limitation "đã đổi so với mục lục
+  đầu run"; không còn → `error`. Không dựng lại thẻ giữa run.
+- Evidence cùng định dạng `full_context` (`evidence_id`, `passage_locator`, `excerpt` = tiêu đề + đường dẫn heading + thân
+  section, `source_ref` cấp corpus): cite và qua luật evidence như kết quả `retrieve_evidence` khác. Kết quả có
+  `strategy="outline"`, không có `outline`.
+- `TemplateSources.knowledge_port` truyền `outline_corpora`, `documents_for`, `platform_max_tokens`; `context_refs` gồm
+  corpus `outline` (lineage khi agent đề xuất cite section tự đọc).
+- Hỏi bằng `query` (không `section_refs`) trên corpus `outline` → `no_evidence` + limitation hướng dẫn dùng `section_refs`
+  (như `full_context`).
+
+### Input model
+
+- Thẻ nằm trong message ổn định (`transcript.stable_body`, `knowledge_results`) cạnh corpus `full_context`; kết quả đọc
+  section là kết quả tool thường (`function_call_output`/`retrieved_knowledge`), append-only, lược theo đợt (Spec 041).
+  Decision protocol: `_payload_body` tách tương tự.
+- `context_window`: thẻ không bị lược; `condense_child` bỏ thẻ của run con (section con đã đọc đi theo kết quả tool).
+- Chỉ dẫn: native (`native_rules`) và decision (`_instructions`) thêm câu "knowledge_results có strategy=outline là MỤC LỤC
+  … gọi retrieve_evidence với section_refs … không suy ra nội dung từ tên section" khi context có thẻ outline
+  (`has_outline`, ổn định trong run). Function `retrieve_evidence` (strict) thêm tham số bắt buộc `section_refs` (rỗng =
+  tìm theo query); mô tả function đổi một lần cho mọi agent.
+- Hoạt động run: args rút gọn hiện `section_refs`.
+
+### Template GSM
+
+`gsm-quy-dinh-chung` là `outline` (giữ `max_tokens: 12000`, `readers`); instructions A01–A04 thay "đã nạp sẵn vào context"
+bằng "mục lục … có sẵn; đọc section liên quan trước khi nêu định nghĩa, ngưỡng hoặc quy tắc". `gsm-canh-bao` vẫn
+`full_context`. Seed lại Template GSM để áp dụng.
+
+### Test
+
+`tests/unit/test_outline_corpus.py` (validate, thẻ giống từng byte, quyền, cap, đọc section ok/ref sai/denied/trần/đổi
+phiên bản, query trên corpus outline, graph, transcript/payload, run con, schema native, chỉ dẫn hai protocol, lineage),
+`test_native_protocol.py` (bảng ánh xạ có `section_refs`), `test_green_sm_template.py`; integration
+`tests/integration/test_outline_corpus_flow.py` (seed org riêng có corpus `outline` qua migration 0039, run thật đọc
+section và cite; requester không thuộc `readers` không có thẻ và đọc section thì run chờ quyền).
+
+### Giới hạn
+
+- Chưa đo bằng model thật (Spec 053 tiêu chí 7–8: số token S1/S4/S10 và bộ câu hỏi quy định so với baseline
+  `full_context`); không đạt thì đổi `gsm-quy-dinh-chung` về `full_context`.
+- Không tìm kiếm trong corpus `outline`, không tóm tắt section; một thẻ cho mọi agent bind corpus (câu hỏi mở 1, 2 của spec).
+- Corpus `outline` chưa hỗ trợ `requires_approval`.

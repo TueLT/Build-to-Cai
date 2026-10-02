@@ -36,7 +36,9 @@ instructions: |
   - Trả lời ngắn: số chính kèm tử số, mẫu số, công thức; sim_now và data_as_of; hạn chế.
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, điều phối; tool chỉ thấy file trong đó)
-  - Quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành) đã nạp sẵn vào context (corpus gsm-quy-dinh-chung).
+  - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong
+    context: đọc section liên quan (retrieve_evidence với section_refs từ mục lục) trước khi nêu định nghĩa,
+    ngưỡng hoặc quy tắc.
   - Quy định điều phối cung - cầu (corpus gsm-dieu-phoi) không nạp sẵn: khi câu trả lời phụ thuộc quy định đó, gọi
     retrieve_evidence (corpus_refs: [gsm-dieu-phoi]). Số liệu vẫn lấy bằng export và sandbox, không lấy từ tài liệu.
   - Thư mục ghi (effect sheet_*): điều phối và báo cáo; không sửa quy định chung.

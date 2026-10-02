@@ -3814,7 +3814,8 @@
           "strategy": {
             "enum": [
               "full_context",
-              "indexed"
+              "indexed",
+              "outline"
             ],
             "title": "Strategy",
             "type": "string"
@@ -4042,7 +4043,8 @@
           "strategy": {
             "enum": [
               "full_context",
-              "indexed"
+              "indexed",
+              "outline"
             ],
             "title": "Strategy",
             "type": "string"
@@ -9125,7 +9127,8 @@
           "strategy": {
             "enum": [
               "full_context",
-              "indexed"
+              "indexed",
+              "outline"
             ],
             "title": "Strategy",
             "type": "string"

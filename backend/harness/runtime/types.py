@@ -4,6 +4,7 @@ Field theo contract logic Spec 003/004/006 (v0.2). Đây chưa phải schema API
 đã chốt; canonical serializer, digest và enum lỗi còn mở (Spec 004 §1).
 """
 
+from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Union
 
@@ -76,6 +77,9 @@ class KnowledgeQuery(_Model):
     # Bỏ trống = mọi corpus `indexed` được bind và được phép cho run (ADR 010 §12).
     corpus_refs: list[str] = []
     filter_refs: list[str] = []
+    # Spec 053: đọc nguyên văn section của corpus `outline` theo `section_ref` trong thẻ mục lục (`<corpus_id>#<n>`);
+    # có section_refs thì `query` được để rỗng. Rỗng = hành vi cũ; không ghi khi rỗng để query/khóa hành động cũ không đổi.
+    section_refs: list[str] = Field(default=[], exclude_if=lambda value: not value)
 
 
 class FileQuery(_Model):
@@ -124,17 +128,48 @@ class ToolCallResult(_Model):
     limitations: list[str] = []
 
 
+class OutlineEntry(_Model):
+    """Một mục của thẻ mục lục corpus `outline` (Spec 053 §2): section đọc được bằng `retrieve_evidence(section_refs)`."""
+
+    section_ref: str
+    document: str
+    path: str
+    chars: int
+
+
 class KnowledgeResult(_Model):
     # Provenance của retrieval; adapter ghi, model không tự khai capability.
     corpus_refs: list[str] = []
-    # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua retrieve_evidence.
+    # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua retrieve_evidence, `outline` (Spec 053)
+    # = thẻ mục lục nạp đầu run (có `outline`) hoặc section đọc qua `retrieve_evidence(section_refs)` (không có `outline`).
     # None khi adapter không gắn chiến lược (ví dụ port giả trong test).
-    strategy: Literal["full_context", "indexed"] | None = None
+    strategy: Literal["full_context", "indexed", "outline"] | None = None
     status: Literal["ok", "no_evidence", "denied", "error"]
     query_id: str
     index_generation: str | None = None
     evidence: list[Evidence] = []
     limitations: list[str] = []
+    # Spec 053: chỉ thẻ mục lục có hai field này (thẻ lỗi có `outline` rỗng); kết quả khác không ghi để JSON gửi model
+    # của full_context/indexed không đổi. `source_ref` là nguồn của cả corpus — cite được sau khi đọc section.
+    outline: list[OutlineEntry] | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_ref: SourceRef | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def preloaded(self) -> bool:
+        """Xem `preloaded_knowledge`."""
+        return self.strategy == "full_context" or (self.strategy == "outline" and self.outline is not None)
+
+
+def has_outline(context: "ModelContext") -> bool:
+    """Agent có thẻ mục lục corpus `outline` nạp đầu run (Spec 053): điều kiện ổn định trong run cho chỉ dẫn model."""
+    return any(item.strategy == "outline" and item.preloaded for item in getattr(context, "knowledge_results", []) or [])
+
+
+def preloaded_knowledge(result: Mapping[str, Any]) -> bool:
+    """Kết quả knowledge nạp đầu run (corpus `full_context`, thẻ mục lục `outline`): nằm ở message ổn định, không bị
+    lược; khác kết quả `retrieve_evidence` (lớn dần theo lượt)."""
+    strategy = result.get("strategy")
+    return strategy == "full_context" or (strategy == "outline" and result.get("outline") is not None)
 
 
 # --- Report và nội dung effect (Spec 006 §5, Spec 009 §5) ---
@@ -922,7 +957,7 @@ class EffectOption(_Model):
 class CorpusOption(_Model):
     """Corpus `retrieve_evidence` được dùng trong run: bind cho agent và được phép (ADR 010 §12).
 
-    Chỉ gồm corpus `indexed`; corpus `full_context` đã nằm trong `knowledge_results` từ đầu run.
+    Chỉ gồm corpus `indexed`; corpus `full_context` và thẻ mục lục `outline` đã nằm trong `knowledge_results` từ đầu run.
     Dữ liệu tham khảo, không cấp quyền: router vẫn kiểm lại lúc truy xuất.
     """
 

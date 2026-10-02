@@ -1,5 +1,6 @@
 """Port inject vào graph; adapter thật (OpenAI, source registry, Task Services) nằm ngoài harness."""
 
+from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from typing import Protocol
 
@@ -37,10 +38,14 @@ class KnowledgePort(Protocol):
     `approved_corpora`: corpus cần duyệt (Template `requires_approval`) mà con người đã duyệt truy
     xuất trong run này. Adapter không truy xuất corpus cần duyệt nằm ngoài tập này (fail closed);
     duyệt không thay kiểm quyền.
+
+    `outlines` (Spec 053): thẻ mục lục corpus `outline` đã nạp đầu run; graph chỉ truyền khi query có `section_refs`
+    (port không đọc section thì không cần nhận tham số này).
     """
 
     def retrieve_evidence(self, query: KnowledgeQuery, *, scope_ref: str,
-                          approved_corpora: frozenset[str] = frozenset()) -> KnowledgeResult: ...
+                          approved_corpora: frozenset[str] = frozenset(),
+                          outlines: Sequence[KnowledgeResult] = ()) -> KnowledgeResult: ...
 
 
 class ToolDrift(RuntimeError):
@@ -75,9 +80,11 @@ class RetrievalApprovalPort(Protocol):
 
 
 class ContextKnowledgePort(Protocol):
-    """Nạp corpus `full_context` được bind và được phép vào context đầu run (ADR 010 §1).
+    """Nạp corpus `full_context` và thẻ mục lục corpus `outline` (Spec 053) được bind và được phép vào context đầu run
+    (ADR 010 §1).
 
-    Trả kết quả theo từng corpus (evidence tách theo section); corpus không được phép bị bỏ qua.
+    Trả kết quả theo từng corpus (evidence tách theo section; thẻ outline chỉ có mục lục); corpus không được phép bị bỏ
+    qua.
     """
 
     def load(self, agent_id: str, scope_ref: str) -> list[KnowledgeResult]: ...

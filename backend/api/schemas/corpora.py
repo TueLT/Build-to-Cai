@@ -29,7 +29,7 @@ class CorpusSkippedView(ContractModel):
 class CorpusView(ContractModel):
     corpus_id: OpaqueId
     description: str
-    strategy: Literal["full_context", "indexed"]
+    strategy: Literal["full_context", "indexed", "outline"]
     connector: str
     refreshable: bool
     status: CorpusStatus

@@ -88,7 +88,9 @@ instructions: |
   - Mỗi observation cite nguồn tương ứng (sandbox: của agent con hoặc của bạn, kết quả export).
 
   Tài liệu và Sheet trên Google Drive (Drive của đội vận hành; bạn đọc được toàn bộ thư mục GSM)
-  - Quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành) đã nạp sẵn vào context (corpus gsm-quy-dinh-chung).
+  - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong
+    context: đọc section liên quan (retrieve_evidence với section_refs từ mục lục) trước khi nêu định nghĩa,
+    ngưỡng hoặc quy tắc.
   - Quy trình phân tích nguyên nhân và lập phương án (tiêu chí, ràng buộc, tham số mô phỏng; corpus gsm-ke-hoach)
     không nạp sẵn: trước khi lập kế hoạch hoặc phương án, gọi retrieve_evidence (corpus_refs: [gsm-ke-hoach]). Số liệu vẫn
     lấy từ kết quả agent chuyên môn, không lấy từ tài liệu. Quy định của phòng ban khác do agent chuyên môn tra.

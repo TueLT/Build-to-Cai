@@ -183,7 +183,11 @@ TABLE = [
      "read_metrics", METRIC_ARGS),
     ("act", dict(outcome_kind="tool_request", tool="retrieve_evidence",
                  knowledge_query={"query": "FIXTURE", "corpus_refs": ["c1"], "filter_refs": []}),
-     "retrieve_evidence", {"query": "FIXTURE", "corpus_refs": ["c1"], "filter_refs": []}),
+     "retrieve_evidence", {"query": "FIXTURE", "corpus_refs": ["c1"], "filter_refs": [], "section_refs": []}),
+    # Spec 053: đọc section corpus outline — query rỗng, section_refs từ mục lục.
+    ("act", dict(outcome_kind="tool_request", tool="retrieve_evidence",
+                 knowledge_query={"query": "", "corpus_refs": [], "filter_refs": [], "section_refs": ["c1#2"]}),
+     "retrieve_evidence", {"query": "", "corpus_refs": [], "filter_refs": [], "section_refs": ["c1#2"]}),
     ("act", dict(outcome_kind="tool_request", tool="read_file",
                  file_query={"file_id": "f1", "offset": None, "limit": 200}),
      "read_file", {"file_id": "f1", "offset": None, "limit": 200}),

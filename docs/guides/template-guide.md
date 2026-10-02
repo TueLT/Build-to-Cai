@@ -383,7 +383,7 @@ corpora:
     source:
       connector: fixture_file              # hoặc workspace_drive (Drive qua kết nối Google của org, xem dưới)
       params: {path: fixtures/stock-policy.md}
-    strategy: full_context                 # hoặc indexed
+    strategy: full_context                 # hoặc indexed, outline
     max_tokens: 4000
     readers: [ops-manager, reviewer]       # role được đọc corpus này
     requires_approval: false               # true = truy xuất phải được requester duyệt
@@ -416,13 +416,15 @@ corpora:
   lần nạp (seed, Làm mới) còn ingest snapshot vào pgvector nếu API/lệnh seed có `OPENAI_API_KEY`; thiếu key thì snapshot
   vẫn lưu, corpus báo lỗi `ingest_failed`. Ingest tay một lần từ snapshot đã nạp (không gọi lại Drive):
   `npm run google:ingest -- --org <org_id> --corpus <corpus_id>`. Retrieval dùng generation index hiện hành (không ghim
-  theo run). Ví dụ: Template `green_sm_fleet` (quy định phòng ban là `indexed`, định nghĩa dùng chung là `full_context`).
+  theo run). Ví dụ: Template `green_sm_fleet` (quy định phòng ban là `indexed`, định nghĩa dùng chung là `outline`, chính sách cảnh
+  báo là `full_context`).
 
 **Chọn `strategy`:**
 
 | Tài liệu | Strategy | Ghi chú |
 | --- | --- | --- |
 | Nhỏ, ổn định, luôn cần (glossary, policy chính) | `full_context` | Đưa nguyên văn vào context. Khai `max_tokens`; vượt trần là lỗi validate |
+| Vừa, nhiều mục, mỗi câu hỏi chỉ cần vài mục (định nghĩa, quy định chung) | `outline` | Agent thấy mục lục section ngay đầu run, đọc nguyên văn section cần bằng `retrieve_evidence` với `section_refs` (Spec 053). Khai `max_tokens` như `full_context`; agent phải bind `retrieve_evidence`; không nhận `top_k`, `min_similarity`, `requires_approval` |
 | Lớn (sổ tay, quy trình, biên bản) | `indexed` | Agent tìm qua `retrieve_evidence`. Khai `top_k`, `min_similarity` |
 | Số liệu, bảng | **Không dùng corpus** | Dùng tool `read_metrics` |
 

@@ -5,7 +5,7 @@ OpenAI chỉ dùng lại phần đầu prompt đã từng là **toàn bộ** inp
 cache được system prompt. Module này giữ **transcript** của một run (một agent) trong state của graph (checkpoint) và
 mỗi lượt chỉ nối thêm:
 
-1. Message `user` đầu (phần ổn định trong run: agent, corpus nạp sẵn, danh mục, history, objective, file đính kèm) —
+1. Message `user` đầu (phần ổn định trong run: agent, corpus nạp sẵn và thẻ mục lục outline, danh mục, history, objective, file đính kèm) —
    dựng một lần ở lượt đầu, giữ nguyên từng byte. Phần ổn định đổi giữa run: danh sách chỉ dài thêm (history, file đính
    kèm) → nối phần thêm; đổi kiểu khác (danh bạ/quyền/khóa bị gỡ, history bị lược vì mất quyền nguồn) → dựng lại
    transcript (một lần mất cache), không giữ nội dung cũ.
@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from harness.runtime.types import ModelContext
+from harness.runtime.types import ModelContext, preloaded_knowledge
 
 TRANSCRIPT_VERSION = 1
 # Khóa của message ổn định, theo thứ tự (Spec 041 §3); field rỗng không gửi.
@@ -98,11 +98,11 @@ def _images(attachments: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def stable_body(context: ModelContext, protocol: str) -> dict[str, Any]:
-    """Phần ổn định trong run: corpus `full_context` (không gồm kết quả `retrieve_evidence`), danh mục, history, objective,
-    file đính kèm. Protocol native không gửi `tools` (đã là function)."""
+    """Phần ổn định trong run: corpus `full_context` và thẻ mục lục `outline` (Spec 053; không gồm kết quả
+    `retrieve_evidence`), danh mục, history, objective, file đính kèm. Protocol native không gửi `tools` (đã là
+    function)."""
     body = context.model_dump(mode="json", include=set(STABLE_KEYS))
-    body["knowledge_results"] = [item for item in body.get("knowledge_results", [])
-                                 if item.get("strategy") == "full_context"]
+    body["knowledge_results"] = [item for item in body.get("knowledge_results", []) if preloaded_knowledge(item)]
     if protocol == "native":
         body.pop("tools", None)
     ordered = {key: body[key] for key in STABLE_KEYS if key in body}
@@ -115,7 +115,7 @@ def _results(context: ModelContext) -> list[tuple[str, str, dict[str, Any]]]:
     for field, key in RESULT_FIELDS:
         for index, item in enumerate(getattr(context, field)):
             value = item.model_dump(mode="json")
-            if field == "knowledge_results" and value.get("strategy") == "full_context":
+            if field == "knowledge_results" and preloaded_knowledge(value):
                 continue
             out.append((f"{field}:{index}", key, value))
     return out

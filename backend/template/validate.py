@@ -222,6 +222,7 @@ def validate_template(
     role_ids = {role.role_id for role in template.roles}
     agents = {agent.member_id: agent for agent in template.agents}
     corpus_ids = {corpus.corpus_id for corpus in template.corpora}
+    outline_ids = {corpus.corpus_id for corpus in template.corpora if corpus.strategy == "outline"}
     tool_ids = {tool.tool_id for tool in template.tools}
     effect_types = {effect.effect_type for effect in template.effects}
     skills = {skill.skill_id: skill for skill in template.skills}
@@ -323,6 +324,10 @@ def validate_template(
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
+            elif corpus in outline_ids and "retrieve_evidence" not in agent.tools:
+                # Spec 053: agent chỉ thấy mục lục; nội dung section đọc qua retrieve_evidence(section_refs).
+                issues.append(Issue(file, f"corpora[{j}]", f"corpus outline '{corpus}' cần tool retrieve_evidence để "
+                                                           "đọc section"))
         for j, effect_type in enumerate(agent.effects):
             if effect_type not in effect_types:
                 issues.append(Issue(file, f"effects[{j}]", f"effect '{effect_type}' không có trong effects.yaml"))
@@ -343,11 +348,11 @@ def validate_template(
     if not cycles:
         issues += _depth_issues(delegate_edges, max_delegation_depth)
 
-    # Corpus: connector, cap full_context, reader.
+    # Corpus: connector, cap full_context/outline (cùng mức tối đa platform, Spec 053 §1), reader.
     for i, corpus in enumerate(template.corpora):
         loc = ("corpora", i)
         issues += _connector_issues(CORPORA_FILE, (*loc, "source"), corpus.source.connector, corpus.source.params, "corpus", template)
-        if corpus.strategy == "full_context" and corpus.max_tokens is not None:
+        if corpus.strategy in ("full_context", "outline") and corpus.max_tokens is not None:
             if corpus.max_tokens > full_context_max:
                 issues.append(Issue(CORPORA_FILE, field_path((*loc, "max_tokens")),
                                     f"max_tokens {corpus.max_tokens} vượt mức tối đa của platform {full_context_max}"))
@@ -361,7 +366,8 @@ def validate_template(
             if reader not in role_ids:
                 issues.append(Issue(CORPORA_FILE, field_path((*loc, "readers", j)), f"role '{reader}' không tồn tại"))
         if corpus.requires_approval and corpus.strategy != "indexed":
-            # full_context nạp nguyên văn đầu run, không qua bước truy xuất để dừng chờ duyệt (v1).
+            # full_context nạp nguyên văn đầu run, không qua bước truy xuất để dừng chờ duyệt (v1); outline chưa hỗ trợ
+            # (Spec 053 §1).
             issues.append(Issue(CORPORA_FILE, field_path((*loc, "requires_approval")),
                                 "requires_approval chỉ hỗ trợ corpus indexed (truy xuất qua retrieve_evidence)"))
 

@@ -270,6 +270,7 @@ export const en: Translations = {
       nothingVisible: 'Nothing visible to you.',
       fullContext: 'Full context',
       indexed: 'Indexed retrieval',
+      outline: 'Outline, sections read on demand',
       tools: 'Tools',
       toolCount: 'Tools: {{count}}',
       otherConnector: 'Other connectors',

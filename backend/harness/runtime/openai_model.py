@@ -30,6 +30,8 @@ from harness.runtime.types import (
     ModelContext,
     ModelProtocol,
     Outcome,
+    has_outline,
+    preloaded_knowledge,
     validation_summary,
 )
 from harness.runtime.activity import ReasoningCapture, current_reasoning_sink
@@ -681,6 +683,11 @@ class OpenAIModelPort:
                "knowledge_results có strategy=full_context là nguyên văn corpus đã nạp sẵn, trích theo section; kết "
                "quả retrieve_evidence nằm ở retrieved_knowledge."
                if getattr(context, "corpora", None) else "")
+            # Spec 053: điều kiện là thẻ mục lục nạp đầu run — ổn định trong run (Spec 046).
+            + (" knowledge_results có strategy=outline là MỤC LỤC corpus (section_ref, document, path, chars), chưa có "
+               "nội dung. Cần định nghĩa, ngưỡng, quy tắc trong corpus đó thì trả tool_request retrieve_evidence với "
+               "knowledge_query.section_refs lấy từ mục lục (query có thể rỗng) trước khi dùng hoặc cite; không suy ra "
+               "nội dung từ tên section. Nội dung section nằm ở retrieved_knowledge." if has_outline(context) else "")
             + (" tools là tool connector bạn được gọi: trả outcome_kind=tool_call với tool_id và tool_args_json "
                "(một JSON object đúng input_schema của tool)." if getattr(context, "tools", None) else "")
             # Spec 046: không phụ thuộc đã có kết quả hay chưa, để instructions không đổi sau kết quả tool đầu tiên.
@@ -851,9 +858,10 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("transcript", None)  # Spec 046: input lượt trước, không phải context
     body.pop("native_calls", None)  # Spec 043: vị trí kết quả của lời gọi native, không gửi như context
     knowledge = body.pop("knowledge_results", [])
-    # Corpus full_context nạp đầu run (ổn định) đứng đầu; kết quả retrieve_evidence (lớn dần) đứng sau.
-    body["knowledge_results"] = [item for item in knowledge if item.get("strategy") == "full_context"]
-    body["retrieved_knowledge"] = [item for item in knowledge if item.get("strategy") != "full_context"]
+    # Corpus full_context và thẻ mục lục outline nạp đầu run (ổn định) đứng đầu; kết quả retrieve_evidence (lớn dần)
+    # đứng sau.
+    body["knowledge_results"] = [item for item in knowledge if preloaded_knowledge(item)]
+    body["retrieved_knowledge"] = [item for item in knowledge if not preloaded_knowledge(item)]
     ordered = {key: body.pop(key) for key in _PAYLOAD_ORDER if key in body}
     ordered.update(body)  # field mới chưa xếp: cuối (an toàn cho cache)
     return {key: value for key, value in ordered.items() if key not in _OMIT_EMPTY or value}

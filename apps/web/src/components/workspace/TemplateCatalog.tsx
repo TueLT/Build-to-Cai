@@ -273,7 +273,8 @@ export function TemplateCatalog({ devUser, view, onSelectMember }: {
 
   const corpora: CatalogItem[] = view.corpora.map(corpus => ({
     key: corpus.corpus_id, icon: BookOpen, tone: 'amber', title: corpus.corpus_id,
-    meta: t(corpus.strategy === 'indexed' ? 'members.template.indexed' : 'members.template.fullContext'),
+    meta: t(corpus.strategy === 'indexed' ? 'members.template.indexed'
+      : corpus.strategy === 'outline' ? 'members.template.outline' : 'members.template.fullContext'),
     description: corpus.description,
     badges: corpus.requires_approval ? approval : undefined,
   }));
