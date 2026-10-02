@@ -1,6 +1,7 @@
 # SPEC 050 — Handle nguồn ngắn trong view model (metadata nguồn gọn, cache ổn định)
 
-- Trạng thái: **Draft — Project Lead đồng ý hướng ngày 02/10/2026, chưa duyệt thiết kế, chưa cài đặt.**
+- Trạng thái: **Draft — mọi câu hỏi mở đã được Project Lead chốt 03/10/2026 (đánh dấu "chốt 03/10/2026" trong spec);
+  chờ duyệt để cài đặt.**
 - Issue/PR: chưa có.
 - Owner và nhóm phối hợp: chưa phân công.
 - Người/ngày phê duyệt: chưa có.
@@ -28,6 +29,8 @@ vào, 47 lượt model) và **38%** ở S10 (hỏi tiếp). Mô phỏng (viết 
   `source_refs`. Message lưu lineage của mọi kết quả con (`persistence/harness_stores.py:151-188`), nên message đề xuất
   và message "Đã chuyển việc…" mang cùng bộ nguồn. S10: history của A01 102.560 ký tự/lượt, text chỉ ~3,7k, còn lại 80
   `source_refs` × ~500 ký tự, chép 2 lần.
+  Message dài hơn phần trần còn lại làm vòng lặp `break` (`platform.py:603-604`): một message dài chặn mọi message cũ hơn.
+  Mặc định `CAI_CONTEXT_HISTORY_MESSAGES=20`, `CAI_CONTEXT_HISTORY_CHARS=12000` (`.env.example:277-278`).
 - **Corpus `full_context`:** `corpus_result` gắn **cùng một** `source_ref` cấp corpus vào từng section và
   `retrieved_at = now()` (`knowledge/router.py:268-280`; `knowledge/documents.py:76-92`). 28 section → 42% của 44.688 ký
   tự corpus là metadata. `retrieve_evidence` cũng ghi `retrieved_at = now()` (`router.py:204-208`).
@@ -55,8 +58,14 @@ kiểm citation và audit — như Spec 041: chỉ đổi view.
 - Mọi chỗ view đang có `SourceRef` (evidence của tool/knowledge, `metrics_results[].source_refs`, `history[].source_refs`,
   kết quả con, citation tranh luận) thay bằng handle: evidence = `{source: "S7", passage_locator, excerpt}`; danh sách
   nguồn = `["S7", "S9"]`. File đính kèm mang `source: "S4"` thay `source_id`.
-- **Chú giải** (`sources`): một dòng mỗi nguồn, mỗi nguồn **một lần** trong transcript của run:
-  `S7: <citation_ref rút gọn ≤ 60 ký tự> (<provider>)` (~40–80 ký tự). Bỏ bản chép lặp (history 2×, section corpus).
+- **Chú giải** (`sources`): một dòng mỗi nguồn, mỗi nguồn **một lần** trong transcript của run. Một dãy `S` duy nhất,
+  không tiền tố theo loại (Project Lead chốt 03/10/2026). Bỏ bản chép lặp (history 2×, section corpus). Nhãn tất định,
+  tối đa 120 ký tự (cắt cuối bằng `…`):
+  - Nguồn tool (`mcp`, `sandbox`): `tool_id` + args rút gọn, ví dụ
+    `S12: export_tinh_trang_xe(view=vehicle_status_asof, time_to=2026-09-29T06:00)`. Args lấy từ `args` có cấu trúc của lời gọi
+    trong state (không dùng chuỗi rút gọn `result_notes`), khóa xếp theo alphabet, giá trị scalar viết nguyên, giá trị lồng thay bằng `…`, mỗi giá trị
+    tối đa 40 ký tự (Project Lead chốt 03/10/2026).
+  - Nguồn khác: `S7: <citation_ref rút gọn> (<provider>)`; file: tên file.
 - Bỏ khỏi view (giữ trong state): `retrieved_at`, `content_hash`, `source_version`, `connection_ref`, `access_ref`,
   `synthetic`, `locator`, `evidence_id`, `query_id`, `index_generation`. `passage_locator` và `excerpt` giữ nguyên.
 - Một hàm chung `harness/runtime/source_handles.py` biến JSON đã dump thành view (dùng ở `stable_body`, `_results`, kết quả
@@ -79,15 +88,16 @@ kiểm citation và audit — như Spec 041: chỉ đổi view.
 
 ### 3. Luật handle
 
-- Gán khi nguồn **xuất hiện lần đầu** trong view của bất kỳ run nào thuộc hội thoại: `handle_no = max + 1` dưới khóa dòng
-  `conversations` (như `_publish_message`), `INSERT … ON CONFLICT DO NOTHING`; gán lặp là idempotent. Không đánh số lại,
-  không xóa. Worker bị fence (Spec 044) gán thừa chỉ để lại số không dùng.
+- Gán **theo lô một lần trước mỗi lượt model**: mọi nguồn chưa có handle trong context đã kiểm được gán trong một
+  transaction (khóa dòng `conversations` một lần như `_publish_message`, số tiếp theo `max + 1`, thứ tự trong lô theo thứ
+  tự xuất hiện trong view, `INSERT … ON CONFLICT DO NOTHING`); không khóa theo từng kết quả. Gán lặp là idempotent. Không
+  đánh số lại, không xóa. Worker bị fence (Spec 044) gán thừa chỉ để lại số không dùng.
 - Khóa là `(source_id, source_version)`: version mới (corpus đổi nội dung, manifest tool đổi) ⇒ handle mới.
 - Gán ở lớp context của harness (cùng chỗ có `services`, sau `check`), truyền vào `ModelContext.source_handles`
   (`"<source_id>@<source_version>" → "S7"`, loại khỏi `collect` của kiểm quyền như `transcript`).
-- **Run con:** cùng hội thoại nên dùng chung namespace. Kết quả con về cha được render lại từ `ChildResult` trong state
-  (SourceRef đủ) và tra handle theo `(source_id, source_version)` — không parse handle từ text; handle con viết trong
-  summary vẫn đúng nghĩa ở cha.
+- **Một namespace cho cả hội thoại** (Project Lead chốt 03/10/2026): run gốc, run con và request sau dùng chung một dãy;
+  không ánh xạ lại, không viết lại text. Kết quả con về cha được render từ `ChildResult` trong state (SourceRef đủ) và tra
+  handle theo `(source_id, source_version)` — cùng số con đã thấy.
 
 ### 4. Kiểm citation
 
@@ -97,6 +107,16 @@ kiểm citation và audit — như Spec 041: chỉ đổi view.
   history) = citation không hợp lệ → lượt sửa như hiện nay; **không đoán**. Lượt sửa liệt kê handle cite được.
 - `source_id` nguyên văn và bí danh AB-05 vẫn được chấp nhận (transcript cũ, model scripted).
 - Kiểm quyền không đổi: requester được kiểm lại ở mỗi lượt trên `SourceRef` đủ; handle không cấp quyền gì.
+- **Handle không vào văn bản cho người đọc** (Project Lead chốt 03/10/2026, phương án c): instructions và mô tả function
+  dặn model chỉ đặt handle trong field citation (`source_refs`), không bao giờ viết trong summary, statement, câu hỏi,
+  limitation hay nội dung đề xuất. UI giữ cách hiện nguồn hiện nay (`messages.source_refs`), không render handle.
+- Model vẫn viết handle trong văn bản: port (cùng bước quy đổi handle) **bỏ** cụm citation dạng ngoặc chỉ gồm handle có
+  trong map của lượt — `[S7]`, `(S7)`, `[S7, S9]`, `(S7; S9)` — khỏi mọi field văn bản của output (summary, report, câu
+  hỏi, payload đề xuất kể cả `fields` chuỗi của effect tool), rồi ghi cờ `handle_in_text` (số cụm đã bỏ) vào trace
+  LangSmith và log; không thêm lượt sửa. Token trần (`S7` không ngoặc) giữ nguyên và chỉ ghi cờ. Lý do: handle không có
+  nghĩa với người đọc và không được lọt ra hệ thống ngoài qua effect; nguồn đã có ở `messages.source_refs` nên bỏ cụm
+  ngoặc không mất thông tin; lượt sửa tốn thêm một lượt model (đúng vấn đề Q-04); token trần có thể là mã dữ liệu thật
+  (mã trạm, mã ca) nên không xóa mù.
 
 ### 5. Cache ổn định
 
@@ -117,7 +137,20 @@ giữ nguyên state; `retrieved_at` không vào view.
 `condense_child` view: summary, report (citation là handle), evidence của nguồn đã cite (handle + locator + trích), nguồn
 chưa cite chỉ còn `uncited_sources: ["S12", …]` (bỏ stub và `source_ref`). Stub lược kết quả cũ (`_stub`) giữ handle.
 
-### 8. Tương thích
+### 8. Trần history (Project Lead chốt 03/10/2026)
+
+- Trần ký tự history tính **mọi thứ gửi model** của message: `text` + danh sách handle + dòng chú giải lần đầu do message
+  đó đưa vào (`platform.py:603-606` hôm nay chỉ đếm `text`).
+- Message không vừa phần trần còn lại: **bỏ qua** và thay bằng một dòng ghi chú ngắn (tác giả, số ký tự, "vượt trần
+  history, không đưa vào"), rồi **tiếp tục** với message cũ hơn — thay cho `break`. Chọn bỏ qua có ghi chú, không cắt kèm
+  "[đã rút gọn]", vì giữ quy tắc hiện hành không cắt giữa một chỉ dẫn/câu trả lời
+  (`docs/implementation/basic-conversation-flows.md:10`, `platform.py:604`); ghi chú giữ thứ tự hội thoại để model biết
+  có khoảng trống; với trần mới, message mới nhất chỉ bị bỏ khi một mình vượt 40.000 ký tự.
+- Mặc định mới: `CAI_CONTEXT_HISTORY_MESSAGES` 20 → 40, `CAI_CONTEXT_HISTORY_CHARS` 12000 → 40000 (code, `.env.example`,
+  `docker-compose.container-local.yml`, bảng cấu hình trong `docs/implementation/platform-core.md`).
+- Kiểm quyền nguồn của history (`platform.py:598-602`, `context_access.py:96-113`) không đổi.
+
+### 9. Tương thích
 
 - `TRANSCRIPT_VERSION` 1 → 2: run đang chạy có transcript cũ dựng lại một lần (mất cache một lần), từ đó dùng handle.
 - Hội thoại cũ chưa có handle: gán lười ở run đầu tiên sau khi cài; không backfill. Message cũ giữ `source_refs` đủ.
@@ -129,7 +162,9 @@ chưa cite chỉ còn `uncited_sources: ["S12", …]` (bỏ stub và `source_ref
 `backend/harness/runtime/{source_handles.py (mới), transcript.py, context_window.py, context_access.py, types.py,
 openai_model.py, native_protocol.py, messages.py, checks.py}`, `backend/harness/coordination/graphs.py` (repair notice,
 normalize), `backend/persistence/{schema.py, harness_stores.py hoặc store mới cho handle}`,
-`backend/migrations/versions/0039_*.py`, test tương ứng. Không sửa `knowledge/router.py` (state giữ nguyên).
+`backend/migrations/versions/0039_*.py`, `backend/task_services/platform.py` (trần history), `.env.example`,
+`docker-compose.container-local.yml`, `docs/implementation/{platform-core.md, basic-conversation-flows.md}` (mặc định và
+luật history), test tương ứng. Không sửa `knowledge/router.py` (state giữ nguyên).
 
 ## Chuẩn ngành (đã tra cứu)
 
@@ -161,12 +196,14 @@ normalize), `backend/persistence/{schema.py, harness_stores.py hoặc store mớ
   `prompt_cache_key`.
 - Đổi `SourceRef`, API, UI hiển thị citation; handle cấp document trong corpus (corpus hiện có một `SourceRef` cấp corpus).
 - `input_refs` dạng `file:<file_id>` của assignment và `sandbox:turn-<n>` giữ nguyên.
+- Nén (compaction) các lượt đã ra khỏi cửa sổ history: spec riêng, đang thảo luận. Spec này chỉ đổi cách đếm trần, cách xử
+  lý message dài và giá trị mặc định.
 
 ## Acceptance criteria
 
 1. Chạy lại S1, S10, S4 trên Template GSM (model thật, trace LangSmith): ký tự thuộc provenance (chú giải + handle + khóa
    provenance còn lại) ≤ ~3% ký tự input mỗi kịch bản. Tham khảo: tổng ký tự input giảm gần mức mô phỏng (−18/−36/−18%).
-2. S10: history của A01 ≤ ~10k ký tự mỗi lượt (hôm nay 102.560).
+2. S10: history của A01 ≤ ~10k ký tự mỗi lượt (hôm nay 102.560), đo theo cách đếm mới (text + handle + chú giải).
 3. Không item input nào gửi provider chứa khóa `content_hash`, `access_ref`, `connection_ref`, `retrieved_at`,
    `source_version`, `query_id`, `index_generation`, `evidence_id`; mỗi nguồn có đúng một dòng chú giải trong transcript.
 4. Corpus `full_context`: không `source_ref` theo section; khối corpus giống từng byte giữa hai hội thoại khác nhau.
@@ -179,13 +216,21 @@ normalize), `backend/persistence/{schema.py, harness_stores.py hoặc store mớ
 8. Cache: giao lại cùng agent trong cùng hội thoại (S1) có `cached_tokens` ≥ token của system + tools + message ổn định tới
    trước `objective` (~27k, hôm nay 7.629).
 9. Transcript v1 → dựng lại một lần (`rebuilds` +1); các test append-only của Spec 046 vẫn qua.
+10. Handle không bao giờ hiện trong `messages.text`, câu hỏi, phiếu duyệt hay payload effect gửi ra ngoài: model scripted
+    viết `[S7]`, `(S7; S9)` trong summary/statement/payload → text lưu không còn cụm đó, `source_refs` vẫn đủ, trace có cờ
+    `handle_in_text`, không thêm lượt model; token `S7` không ngoặc giữ nguyên và có cờ.
+11. Nhãn nguồn tool tất định (cùng args → cùng chuỗi byte, khóa theo alphabet), ≤ 120 ký tự.
+12. Gán handle: mỗi lượt model tối đa một transaction gán; run con song song cùng hội thoại không sinh trùng số.
+13. History: trần đếm text + handle + chú giải; message vượt phần trần còn lại được thay bằng ghi chú và vòng lặp tiếp tục với
+    message cũ hơn (không `break`); không message nào bị cắt giữa nội dung; mặc định 40 message / 40.000 ký tự.
 
 ## Verification
 
 Chưa chạy test nào; mọi mục dưới đây là **dự kiến**.
 
 - Unit mới `backend/tests/unit/test_source_handles.py`: render view (khóa bị bỏ, chú giải tất định, mỗi nguồn một lần),
-  handle theo `(source_id, version)`, handle lạ không quy đổi.
+  handle theo `(source_id, version)`, handle lạ không quy đổi, nhãn tool tất định/giới hạn độ dài, bỏ cụm handle trong
+  văn bản (ngoặc bị bỏ, token trần giữ, cờ ghi).
 - Mở rộng `backend/tests/unit/test_context_window.py`: input lượt N+1 bắt đầu bằng nguyên văn lượt N khi có handle;
   `STABLE_KEYS` không có `run_id`; `condense_child` → `uncited_sources`; transcript v1 dựng lại.
 - Mở rộng `backend/tests/unit/test_unified_graph.py` (cạnh `test_citation_aliases_skip_ambiguous_and_unknown_ids`) và
@@ -194,24 +239,19 @@ Chưa chạy test nào; mọi mục dưới đây là **dự kiến**.
   dòng nguồn, state không đổi).
 - Integration: `backend/tests/integration/test_migrations.py` (0039 lên/xuống), `test_cached_context_access.py` (thu quyền
   vẫn chặn khi view dùng handle), `test_history_file_sources.py` (history có handle; message bị deny không có chú giải),
-  `test_green_sm_flow.py` và `test_native_protocol_flow.py` (output/message giữ `SourceRef` đủ, handle ổn định qua run con).
+  `test_green_sm_flow.py` và `test_native_protocol_flow.py` (output/message giữ `SourceRef` đủ, handle ổn định qua run con,
+  `messages.text` không có handle), `test_api_conversations_and_replies.py` (trần history: đếm đủ, message dài thành ghi
+  chú, không `break`), test gán theo lô với hai run con song song (file đặt cạnh `test_migrations.py`, tên chốt khi cài).
 - Lệnh: `npm run test:api`; `npm run db:up`, `npm run db:migrate`, `npm run test:db`.
 - Đo: chạy lại S1/S10/S4 với model thật, đọc trace LangSmith và `npm run usage:report -- --org <org>`; `context_breakdown`
   thêm mục provenance. Test scripted chỉ chứng minh hình dạng request, không chứng minh số cache của provider.
 
 ## Câu hỏi mở
 
-1. **Vị trí chú giải:** trong message ổn định (khóa `sources`, nối thêm) + đi cùng item kết quả đầu tiên (đề xuất), hay
-   một khối chú giải riêng ở message của lượt?
-2. **Namespace:** một namespace cho cả hội thoại (đề xuất, không phải viết lại text của con), hay riêng theo agent/run rồi
-   ánh xạ khi trả về cha? Riêng theo agent giữ prefix của con độc lập với thứ tự gán của hội thoại.
-3. **UI:** model có thể viết `S7` trong summary; giữ nguyên, render thành link nguồn (cần map handle trong API), hay dặn model
-   không viết handle trong văn bản?
-4. **Nhãn chú giải:** `citation_ref` của nguồn MCP là `source_id` theo lần gọi (`integrations/mcp_gateway.py:483-491`) —
-   có nên dùng `tool_id` + args rút gọn để model phân biệt các lần gọi?
-5. **Tranh chấp khóa** dòng `conversations` khi nhiều run con song song gán handle cùng lúc: chấp nhận, hay gán theo lô
-   một lần trước lượt model?
-6. Có cần tiền tố riêng cho nguồn theo loại (`K` corpus, `F` file) để model dễ đọc, hay giữ một dãy `S`?
+Không còn. Project Lead chốt 03/10/2026: chú giải nằm trong message ổn định (khóa `sources`, nối thêm, đi cùng item kết quả
+đầu tiên chứa nguồn đó) — giữ prefix cache; cùng các mục đã chốt trước: namespace một cho cả hội thoại (§3); handle không
+vào văn bản cho người đọc (§4); nhãn tool = `tool_id` + args rút gọn (§1); gán theo lô trước mỗi lượt model (§3); một dãy
+`S`, không tiền tố (§1); trần history (§8).
 
 ## Kết quả review
 
