@@ -699,6 +699,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               const askMine = askActive && askForViewer;
               const replyLabel = isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
               // Spec 042: phiếu duyệt kế hoạch hiện đầy đủ ở thẻ kế hoạch; bong bóng chỉ giữ dòng đầu (tiêu đề kế hoạch).
+              const tiedRun = message.run_id ? runs[message.run_id] : undefined;
               const planApproval = !isOwnMessage && message.kind === 'approval' && !!tiedRun?.has_plan;
               const threadLink = thread && onOpenThread ? (
                 <button type="button" className="text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-[3px] hover:text-[var(--foreground)] hover:decoration-current"
@@ -739,8 +740,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                                 : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
                             </p>
                           )}
-                          <Markdown className={AGENT_TEXT}>{planApproval ? messageText.split('
-')[0] : messageText}</Markdown>
+                          <Markdown className={AGENT_TEXT}>{planApproval ? messageText.split('\n')[0] : messageText}</Markdown>
                           {askMine && (
                             <div className="mt-3 flex gap-2">
                               {askKind === 'approval' ? (
