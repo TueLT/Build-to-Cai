@@ -389,6 +389,16 @@ export function getRunDebate(runId: string, options: CallOptions): Promise<Debat
   return request(`/runs/${encodeURIComponent(runId)}/debate`, options);
 }
 
+// --- Kế hoạch của run (Spec 042, plan & execute): đọc theo quyền đọc run; quyết định qua postDecision (kèm `plan` khi sửa) ---
+export type PlanView = Schemas['PlanView'];
+export type PlanVersionView = Schemas['PlanVersionView'];
+export type PlanStepView = Schemas['PlanStepView'];
+export type PlanEditCommand = Schemas['PlanEditCommand'];
+export type PlanStepStatus = Schemas['PlanStepView']['status'];
+export function getRunPlan(runId: string, options: CallOptions): Promise<PlanView> {
+  return request(`/runs/${encodeURIComponent(runId)}/plan`, options);
+}
+
 // --- Sandbox chạy code (Spec 024): đọc theo quyền đọc run; code/output ẩn khi mất quyền nguồn ---
 export type SandboxExecutionsView = Schemas['SandboxExecutionsView'];
 export type SandboxExecutionView = Schemas['SandboxExecutionView'];

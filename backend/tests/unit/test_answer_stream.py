@@ -235,9 +235,10 @@ def test_evidence_repair_streams_again_and_failed_run_keeps_no_temporary_answer(
     }, answer_stream=stream)
     root = topo.start(h)
 
-    assert root.status == "failed" and root.failure["code"] == "unsupported_claim"
-    assert [sink.text for sink in stream.sinks] == ["không nguồn", "vẫn sai"]
-    # Hai stream riêng: FE thay phần tạm theo stream mới, rồi bỏ khi run failed (không có tin nhắn final).
+    # AB-14: còn vi phạm sau lượt sửa → lượt cuối không tool (kịch bản không khai: kết quả một phần tổng hợp).
+    assert root.status == "succeeded" and root.output["partial"]["reason"] == "model_output_invalid"
+    assert [sink.text for sink in stream.sinks][:2] == ["không nguồn", "vẫn sai"] and len(stream.sinks) == 3
+    # Mỗi lượt một stream riêng: FE thay phần tạm theo stream mới; lượt bị chặn không thành tin nhắn final.
     assert all(sink.finished is True for sink in stream.sinks)
 
 

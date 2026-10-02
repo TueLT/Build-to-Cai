@@ -474,8 +474,10 @@ def test_specialist_graph_denied_waits_access_and_drift_fails_run():
     assert interrupt.value["wait_reason"] == "access" and not denied.values.get("tool_results")
     drift = run_specialist(FakeTools("drift"), CALL_TWICE)
     assert drift.values["status"] == "failed" and drift.values["failure"]["code"] == "tool_drift"
+    # Không bind tool connector: lời gọi bị trả lại model sửa một lần, vẫn gọi → lượt cuối không tool (AB-14, AB-21).
     no_port = run_specialist(None, CALL_TWICE)
-    assert no_port.values["failure"]["code"] == "tool_not_available"
+    assert no_port.values["status"] == "succeeded" and not no_port.values.get("failure")
+    assert no_port.values["partial"]["reason"] == "model_output_invalid"
 
 
 def test_scripted_placeholder_cites_tool_sources():

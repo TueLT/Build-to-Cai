@@ -11,6 +11,52 @@
   [Spec 032](032-green-sm-google-drive.md) (Template chỉ chứa cấu hình; nội dung ở Drive/connector; từ điển dữ liệu theo
   connector), ADR 007, ADR 010.
 - Liên quan: Spec 034 (bố cục thư mục Google Drive của Template) — nơi đặt 13 danh mục ổn định dạng Google Sheet.
+- **Đã sửa đổi:** bộ sinh mới có 92 ngày tương lai, snapshot KPI 06:00/14:00/22:00 — xem
+  [Bản sửa đổi](#bản-sửa-đổi-bộ-sinh-có-dữ-liệu-tương-lai-thay-bộ-sinh-v3); các mục bên dưới mô tả bản v3 ban đầu.
+
+## Bản sửa đổi: bộ sinh có dữ liệu tương lai (thay bộ sinh v3)
+
+Team AI thay `generate_fleet_sqlite.py` (schema `fleet_schema.sql` không đổi, `PRAGMA user_version=3`) và thêm
+`verify_fleet_sqlite.py`; chép nguyên vào `tools/fleet_db/`. Quyết định của Project Lead: chỉ cập nhật dữ liệu trong
+PostgreSQL; CSV danh mục và Docs trên Drive không đổi trong lượt này (CSV mới chỉ nằm ở `.local/`). Phần dưới thay các
+điểm tương ứng ở §1, §3, §5, §7, §8; phần còn lại của spec giữ nguyên.
+
+- **Dữ liệu:** lịch sử END−395…END (END = 29/09/2026) và **92 ngày tương lai** END+1…END+92 (tới 30/12/2026) nằm sẵn
+  trong bảng, kể cả số thực tế; view nhả theo đồng hồ. Kế hoạch sạc phủ đủ 92 ngày. Mỗi ngày một chuỗi ngẫu nhiên
+  (`day_rng`): dữ liệu một ngày không phụ thuộc ngày nào được sinh.
+- **KPI:** snapshot đầu mỗi ca 06:00, 14:00, 22:00 (giờ VN) mọi ngày; mốc cảnh báo MVP = END 06:00 (trước là 06:05).
+  `ty_le_dap_ung_nhu_cau` của snapshot là của ca vừa kết thúc.
+- **Tình huống:** MVP 5.1/5.2 dựng lại bằng các đợt xe ngừng có phục hồi; bốn đợt tương lai E1 (13/10, lỗi 3 cổng ST05),
+  E2 (02–09/11, hết phụ tùng MP007 ở X01), E3 (20–21/11, lễ hội KV03), E4 (10–12/12, hết đăng kiểm + chậm bàn giao X03),
+  mỗi đợt kỳ vọng kích các quy tắc R01–R08 nhất định (verify của team AI kiểm).
+- **Giờ địa phương:** `derived.maintenance_due.due_at/latest_start` bộ sinh ghi theo giờ VN → bộ nạp gắn `+07:00`
+  (`LOCAL_TIME_COLUMNS`). Đóng ghi nhận cũ ở §8 (trước hiểu là UTC).
+- **Bộ nạp đơn giản hóa:** bỏ slice chạy mọi ngày và cache `.local/fleet_db/cache/`. Bộ đủ: setup sinh SQLite vào
+  `.local/fleet_db/green_sm_fleet_mock.sqlite` (`CAI_FLEET_DB_SQLITE_FILE`) + 13 CSV vào `.local/fleet_db/reference/`,
+  chạy `verify_fleet_sqlite.py` (hỏng → dừng, không đụng database), rồi mới xóa/tạo database và nạp. Kết quả kiểm tra
+  ghi vào `sim.dataset_info.sqlite_verify`. SQLite giữ lại cho verify (`--drop-sqlite` để xóa sau khi nạp). Slice
+  (`--slice-from/--slice-to`, test) vẫn gọi nguyên `generate()` nhưng `daily_data` chỉ chạy cho ngày trong khoảng (vài
+  giây), xóa KPI ngoài khoảng; ngày đầu nằm giữa một đợt xe ngừng → lỗi (KPI sẽ lệch bộ đủ). Slice là tập con đúng của bộ
+  đủ (đối chiếu từng dòng; chỉ thiếu `ty_le_dap_ung_nhu_cau` ở snapshot đầu tiên vì ca đêm trước ngày đầu không có).
+- **Verify:** `npm run fleet:db:verify` chạy `verify_fleet_sqlite.py` trên SQLite còn giữ và so số dòng 15 bảng với
+  PostgreSQL; SQLite đã xóa → in kết quả ghi lúc setup (báo lỗi nếu bộ sinh đã đổi). Tiếp theo là 002, digest,
+  `expected_dataset.json`, thử quyền như trước.
+- **Đồng hồ:** `data_end` = 0:00 giờ VN sau ngày cuối đã nạp (bộ đủ: 31/12/2026 00:00). Chế độ real hiện chạy theo giờ
+  thật trong khoảng dữ liệu. Quan sát tình huống MVP: `npm run fleet:clock -- --freeze "2026-09-29 06:10"`.
+- **Quy tắc nhả dữ liệu (§3) không đổi:** đã rà từng view với dữ liệu tương lai — log/snapshot/cổng theo `available_at`;
+  lệnh sửa chữa/tồn kho phiên bản mới nhất ≤ sim_now; biên bản theo `ts_du_kien`, kết quả theo `ts_thuc_te`; phiên sạc
+  theo `ts_den`, mốc sau sim_now và `kwh` để trống; nhu cầu: dự báo thấy trước, thực tế khi giờ kết thúc; tài xế: đăng ký
+  thấy trước, thực tế khi ca kết thúc; `summary_cung_cau_ngay`: `so_xe_can` thấy trước, số thực tế khi ca kết thúc;
+  KPI theo `ts`; summary trạm khi giờ kết thúc; `maintenance_due` theo `as_of`; kế hoạch phân bổ/năng lực sạc luôn thấy.
+  Test `test_future_rows_stay_hidden_until_the_clock_reaches_them` thử trước/trong/sau đợt E1 và bằng chứng E2/E4.
+
+Ghi nhận mới cho team AI (không sửa bộ sinh):
+
+- `verify_fleet_sqlite.py` chạy khoảng 10,5 phút trên bộ đủ (phần lớn là phát lại quy tắc cảnh báo), gấp ba thời gian
+  sinh; setup và mỗi lần verify có SQLite đều trả chi phí này.
+- Phiên sạc MVP ở ST03: xe đến 05:00–05:04, bắt đầu sạc 07:00–07:10 (chờ khoảng 2 giờ) trong khi summary giờ 6 của ST03
+  ghi `phut_cho_tb = 45` (vẫn như ghi nhận cũ).
+- `planning_data` nhận `rng` nhưng không dùng (vô hại).
 
 ## Mục tiêu
 

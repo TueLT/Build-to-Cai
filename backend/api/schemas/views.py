@@ -123,6 +123,14 @@ AgentThreadItemKind = Literal[
 ]
 
 
+class PlanStepRefView(ContractModel):
+    """Bước kế hoạch mà một việc giao thực hiện (Spec 042): `number` là thứ tự bước (từ 1) trong kế hoạch đã duyệt."""
+
+    step_id: str
+    number: int = Field(ge=1)
+    title: str
+
+
 class AgentThreadSummary(ContractModel):
     """Trao đổi giữa agent (Spec 037): một assignment giao cho agent, `thread_id` = `assignment_id`.
 
@@ -156,6 +164,8 @@ class AgentThreadSummary(ContractModel):
     message_count: int = Field(ge=0)
     created_at: UtcDatetime
     updated_at: UtcDatetime
+    # Spec 042: bước của kế hoạch đã duyệt mà việc giao này thực hiện (None = không theo kế hoạch).
+    plan_step: PlanStepRefView | None = None
 
 
 class AgentThreadPage(ContractModel):
@@ -324,6 +334,8 @@ class RunView(ContractModel):
     version: Version
     # Spec 019: run này điều phối một cuộc tranh luận (đọc chi tiết ở `GET /runs/{run_id}/debate`).
     has_debate: bool = False
+    # Spec 042: run này có kế hoạch (đọc ở `GET /runs/{run_id}/plan`).
+    has_plan: bool = False
     # Spec 024: run này có lần chạy code trong sandbox (đọc ở `GET /runs/{run_id}/sandbox-executions`).
     has_sandbox: bool = False
     # Spec 036: run `succeeded` nhưng dừng sớm (hết ngân sách, lặp lỗi tool, output sai); None = kết quả đầy đủ.
@@ -423,6 +435,89 @@ class DebateView(ContractModel):
     summary_withheld: bool = False
     judgments: list[DebateJudgmentView] = []
     pending_judgment: PendingJudgmentView | None = None
+
+
+PlanStepStatusView = Literal["pending", "in_progress", "done", "partial", "failed"]
+PlanStatusView = Literal["proposed", "revising", "approved", "rejected", "not_approved"]
+
+
+class PlanStepView(ContractModel):
+    """Một bước của kế hoạch (Spec 042). `agent_ref` None = agent lập kế hoạch tự làm. `status` suy ra từ việc giao của
+    bước + kết quả con (bản đang chờ duyệt: luôn `pending`); `thread_ids`: trao đổi giữa agent của các lần giao bước này
+    (giao lại sau lỗi là lần mới của cùng bước)."""
+
+    step_id: str
+    number: int = Field(ge=1)
+    title: str
+    agent_ref: OpaqueId | None = None
+    expected_output: str = ""
+    status: PlanStepStatusView = "pending"
+    attempts: int = Field(default=0, ge=0)
+    thread_ids: list[OpaqueId] = []
+
+
+class PlanDiffView(ContractModel):
+    """Bản sửa đổi so với kế hoạch đã duyệt (theo step_id)."""
+
+    added: list[str] = []
+    removed: list[str] = []
+    reassigned: list[str] = []
+    changed: list[str] = []
+    reordered: bool = False
+
+
+class PlanVersionView(ContractModel):
+    """Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc
+    `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt."""
+
+    revision: Revision
+    title: str
+    scope: str = ""
+    steps: list[PlanStepView]
+    assumptions: list[str] = []
+    open_questions: list[str] = []
+    edited: bool = False
+    approval: Literal["human", "not_required"] | None = None
+    diff: PlanDiffView | None = None
+
+
+class PlanDecisionView(ContractModel):
+    """Quyết định của con người trên một bản kế hoạch (từ `decisions`): ai quyết định, chọn gì, có sửa không."""
+
+    revision: Revision
+    choice: DecisionChoice
+    actor_ref: OpaqueId
+    comment: str | None = None
+    edited: bool = False
+    decided_at: UtcDatetime
+
+
+class PendingPlanDecisionView(ContractModel):
+    """Bản kế hoạch đang chờ duyệt: quyết định qua `POST /approvals/{proposal_id}/decisions` (kèm `plan` khi sửa) với
+    đúng `revision`/`version`; `can_decide` = viewer là người duyệt của phiếu."""
+
+    proposal_id: OpaqueId
+    revision: Revision
+    version: Version
+    expires_at: UtcDatetime
+    approver_ref: OpaqueId
+    can_decide: bool
+    allowed_agents: list[OpaqueId]
+
+
+class PlanView(ContractModel):
+    """Kế hoạch của một run (Spec 042, plan & execute): bản đã duyệt kèm trạng thái từng bước (tiến độ), bản đang chờ
+    duyệt (nếu có) và lịch sử quyết định."""
+
+    run_id: OpaqueId
+    agent_ref: OpaqueId
+    plan_id: OpaqueId
+    status: PlanStatusView
+    approved: PlanVersionView | None = None
+    pending: PlanVersionView | None = None
+    pending_decision: PendingPlanDecisionView | None = None
+    decisions: list[PlanDecisionView] = []
+    updated_at: UtcDatetime
 
 
 class FileSheetView(ContractModel):
@@ -626,11 +721,26 @@ class ToolEffectView(ContractModel):
     preview: ToolWritePreviewView | None = None
 
 
+class PlanApprovalView(ContractModel):
+    """Kế hoạch đang xin duyệt (`kind = plan`, Spec 042); lấy từ canonical payload đã bind digest."""
+
+    agent_ref: OpaqueId
+    title: str
+    scope: str = ""
+    steps: list[PlanStepView]
+    assumptions: list[str] = []
+    open_questions: list[str] = []
+    allowed_agents: list[OpaqueId] = []
+    revision_of: Revision | None = None
+    diff: PlanDiffView | None = None
+
+
 class ApprovalView(ContractModel):
     """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
 
     `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
-    khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
+    khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở
+    `plan`).
     """
 
     proposal_id: OpaqueId
@@ -649,8 +759,9 @@ class ApprovalView(ContractModel):
     # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng khi proposal không qua
     # routing theo role (duyệt giao việc cho người, duyệt một bước).
     candidates: list[OpaqueId] = []
-    kind: Literal["effect", "assignment", "step"] = "effect"
+    kind: Literal["effect", "assignment", "step", "plan"] = "effect"
     step: StepApprovalView | None = None
+    plan: PlanApprovalView | None = None
     # Effect gọi tool ghi (Spec 022): connector, tool, tier; None với effect task/giao việc/một bước.
     tool_effect: ToolEffectView | None = None
 

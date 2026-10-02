@@ -1,6 +1,7 @@
 # ADR 010 — Knowledge: chiến lược truy xuất theo corpus
 
-- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 24/09/2026
+- Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 24/09/2026. **Sửa đổi 01/10/2026** (§5, §9: baseline
+  truy xuất `indexed` là hybrid + rerank) — xem [cuối file](#sửa-đổi-01102026--baseline-hybrid--rerank).
 - Ngày soạn: 24/09/2026
 - Decision owner: Project Lead
 - Người/ngày phê duyệt: Project Lead, 24/09/2026 (trong trao đổi); văn bản chờ Project Lead review khi mở PR
@@ -31,7 +32,7 @@ Khảo sát nền tảng khác (tài liệu nghiên cứu, không phải quyết
 2. **Nguồn và chiến lược là hai trục độc lập.** Nguồn là nơi chứa nội dung: Drive, file local/fixture, nguồn khác sau này. Chiến lược là cách phục vụ nội dung đó. Agent không biết chiến lược nằm sau corpus.
 3. **Quyền theo corpus, thiết kế corpus theo audience.** Ai có grant `knowledge.retrieve` trên một corpus thì được xem mọi tài liệu trong corpus đó. Tài liệu hạn chế phải nằm ở corpus riêng. Kiểm ACL của nguồn (crawl ACL, hoặc xác minh live top-k) để sau khi có identity thật (SSO).
 4. **Freshness.** Hiện giữ ingest thủ công, không xây pipeline end-to-end. Tài liệu bị xóa ở nguồn sẽ biến mất sau lần ingest kế tiếp nhờ cơ chế đổi generation. Mục tiêu sau này: sync incremental theo lịch (thêm/sửa/xóa), có ngưỡng chặn xóa hàng loạt, chu kỳ đặt theo corpus trong Template.
-5. **Đo trước khi cải tiến.** Mọi thay đổi truy xuất (hybrid, reranker, chunking, embedding) phải vượt baseline trên bộ retrieval eval: câu hỏi → passage đúng, theo từng corpus. Eval runner do team AI xây ngoài scope platform. Trước khi có eval, giữ vector làm baseline.
+5. **Đo trước khi cải tiến.** *(Baseline đổi ngày 01/10/2026 — xem sửa đổi cuối file.)* Mọi thay đổi truy xuất (hybrid, reranker, chunking, embedding) phải vượt baseline trên bộ retrieval eval: câu hỏi → passage đúng, theo từng corpus. Eval runner do team AI xây ngoài scope platform. Trước khi có eval, giữ vector làm baseline.
 6. **Ép grounding.** Template khai báo luật evidence theo loại claim, ví dụ:
    - mọi con số phải đến từ `read_metrics` trong run này;
    - mọi giả thuyết nguyên nhân phải cite passage KB.
@@ -39,7 +40,7 @@ Khảo sát nền tảng khác (tài liệu nghiên cứu, không phải quyết
    Claim bắt buộc mà thiếu evidence thì bị chặn trước phê duyệt; claim khác thì được đánh dấu cho người duyệt. Evidence ID được cite phải thực sự được trả về trong chính run đó.
 7. **`org_id` và Template sở hữu** được thêm vào corpus và chunk ngay trong việc hỗ trợ nhiều corpus (bước 4 của ADR 009).
 8. **Giới hạn `full_context`.** Template khai báo cap kích thước; platform có mức tối đa cứng (tính theo phần context window của model). Vượt cap là lỗi validate Template khi load, không tự chuyển sang `indexed`. Tài liệu vẫn được tách theo section heading để citation trỏ tới section.
-9. **`indexed` khi được cải tiến** (sau khi có eval): vector + keyword trong cùng Postgres (cấu hình `simple` + `unaccent` để khớp cả câu hỏi gõ không dấu), gộp bằng RRF. Chỉ thêm reranker khi eval cho thấy có lợi.
+9. **`indexed` khi được cải tiến** *(đã làm ngày 01/10/2026, kèm reranker — xem sửa đổi cuối file)* (sau khi có eval): vector + keyword trong cùng Postgres (cấu hình `simple` + `unaccent` để khớp cả câu hỏi gõ không dấu), gộp bằng RRF. Chỉ thêm reranker khi eval cho thấy có lợi.
 10. **Chunking.** Giữ chunk theo heading. Thêm tiền tố tiêu đề tài liệu + đường dẫn heading trước khi embed. Locator phải duy nhất (section + số thứ tự phần), sửa B6. Context do LLM sinh cho từng chunk chỉ thêm nếu eval cho thấy có lợi.
 11. **Embedding model:** giữ `text-embedding-3-small`.
     - Embedding model độc lập với model của agent; chỉ cần giống nhau giữa lúc index và lúc query.
@@ -78,3 +79,27 @@ Khảo sát nền tảng khác (tài liệu nghiên cứu, không phải quyết
 - Bổ sung [ADR 005](005-persistence-and-rag-stack.md): pgvector giữ nguyên; thêm keyword search trong cùng Postgres.
 - Giữ [ADR 008](008-google-workspace-demo-source.md): Drive/Sheets là nguồn demo.
 - Thuộc [ADR 009](009-platform-first-scope-reset.md). Connector và integrations do thành viên team phụ trách, quyết định riêng.
+
+## Sửa đổi 01/10/2026 — baseline hybrid + rerank
+
+- Trạng thái: Accepted — Project Lead quyết trong trao đổi ngày 01/10/2026: "Just add reranker now and treat the hybrid
+  search + reranker stack as baseline." Reranker: **LLM rerank qua OpenAI** (dùng OpenAI key sẵn có; không thêm tài khoản
+  hay dependency).
+- **Baseline mới của corpus `indexed`** thay vector-only của §5: vector (pgvector cosine) + full-text Postgres (cấu hình
+  `simple` + `unaccent`, như §9) gộp bằng RRF, rồi rerank bằng LLM. Thêm reranker ngay, không chờ eval như §9 viết.
+- **§5 vẫn áp dụng cho mọi thay đổi sau:** chunking, embedding, tham số hybrid/RRF, model rerank... phải vượt baseline
+  mới này trên retrieval eval (câu hỏi → passage đúng, theo corpus).
+- Hành vi, tham số mặc định và cách thử: [platform core §37](../implementation/platform-core.md#37-truy-xuất-hybrid--rerank-llm-adr-010-sửa-đổi-01102026).
+  Tóm tắt: mỗi corpus lấy tối đa 20 ứng viên vector (lọc `min_similarity` của corpus) + 20 ứng viên từ khóa (không lọc
+  `min_similarity`), RRF k = 60; một lời gọi model chấm 0..3 tối đa 20 ứng viên, bỏ passage < 1, giữ `top_k` mỗi corpus;
+  rerank lỗi/timeout thì giữ thứ tự RRF (ghi limitation), không làm hỏng run. Thông số qua env (`CAI_RETRIEVAL_*`,
+  `CAI_RERANK_*`), là đề xuất khởi điểm chưa đo trên eval.
+- Nguồn tham khảo (khảo sát của người dùng, 01/10/2026):
+  - Canonical, *Hybrid search and reranking: a deeper look at RAG* — https://ubuntu.com/blog/hybrid-search-and-reranking-a-deeper-look-at-rag
+  - dbi services, *RAG series: hybrid search with re-ranking* — https://www.dbi-services.com/blog/rag-series-hybrid-search-with-re-ranking/
+  - Future AGI, *Best rerankers for RAG (2026)* — https://futureagi.com/blog/best-rerankers-for-rag-2026/
+  - Rerank cho tiếng Việt — https://arxiv.org/pdf/2509.09131
+  - BGE, *Reranking* tutorial — https://bge-model.com/tutorial/5_Reranking/5.2.html
+- Hệ quả: mỗi lần `retrieve_evidence` có thêm một lời gọi model (token rerank ghi log + trace; chưa cộng vào ngân sách
+  run — xem platform core §37). Câu hỏi còn mở: thông số tối ưu, model rerank riêng/cross-encoder, chọn chiến lược theo
+  corpus trong Template (§1) — chờ retrieval eval.

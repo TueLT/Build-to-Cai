@@ -6,6 +6,8 @@
 - Locator duy nhất trong tài liệu (sửa B6): đường dẫn heading + số thứ tự khi heading lặp lại +
   số phần khi section bị tách. Không còn locator trùng kiểu `"{heading} (tiếp)"`.
 - Text đem embed có tiền tố tiêu đề tài liệu + đường dẫn heading.
+- Tên heading bỏ markup Markdown mà bản export Google Docs để lại (`**đậm**`, `__đậm__`, escape `\\.`) trước khi vào
+  locator/tiền tố (AB-41); thân section giữ nguyên.
 """
 
 import hashlib
@@ -19,6 +21,13 @@ CHUNK_OVERLAP_CHARS = 400
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 PREAMBLE_LOCATOR = "Mở đầu"
 PATH_SEPARATOR = " > "
+_EMPHASIS_RE = re.compile(r"(\*\*|__)(.+?)\1")
+_ESCAPE_RE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|~<>])")
+
+
+def clean_heading(text: str) -> str:
+    """Tên heading không còn markup nhấn mạnh/escape của Markdown: `**1\\. Mục đích**` → `1. Mục đích`."""
+    return _ESCAPE_RE.sub(r"\1", _EMPHASIS_RE.sub(r"\2", text)).strip()
 
 
 @dataclass(frozen=True)
@@ -61,8 +70,8 @@ def document_title(markdown: str, fallback: str) -> str:
         if not line.strip():
             continue
         match = _HEADING_RE.match(line)
-        if match and len(match.group(1)) == 1 and match.group(2):
-            return match.group(2)
+        if match and len(match.group(1)) == 1 and clean_heading(match.group(2)):
+            return clean_heading(match.group(2))
         break
     return fallback
 
@@ -91,9 +100,9 @@ def split_sections(markdown: str) -> list[Section]:
         if index == title_line:
             continue
         match = _HEADING_RE.match(line)
-        if match and match.group(2):
+        if match and clean_heading(match.group(2)):
             raw.append((path, display, current))
-            level, name = len(match.group(1)), match.group(2)
+            level, name = len(match.group(1)), clean_heading(match.group(2))
             while stack and stack[-1][0] >= level:
                 stack.pop()
             parent = tuple(label for _, _, label in stack)

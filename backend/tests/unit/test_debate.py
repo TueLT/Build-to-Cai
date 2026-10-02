@@ -412,10 +412,11 @@ def test_evidence_rule_applies_to_participant_argument():
 
     assert run.status == "succeeded"
     pro_run = next(r for r in h.runs.rows.values() if r.agent_id == PRO)
-    assert pro_run.status == "failed" and pro_run.failure["code"] == "unsupported_claim"
-    assert "repair" in h.model.phases(PRO)
+    # AB-14: còn vi phạm sau lượt sửa → lượt cuối không tool; lập luận cite nguồn không có không vào tranh luận.
+    assert pro_run.status == "succeeded" and pro_run.output["partial"]["reason"] == "model_output_invalid"
+    assert h.model.phases(PRO)[-2:] == ["repair", "finalize"]
     argument = next(a for a in debate_of(h, run.run_id).rounds[0].arguments if a.participant_id == PRO)
-    assert argument.status == "failed" and argument.failure_code == "unsupported_claim"
+    assert argument.status == "succeeded" and argument.citations == []
 
 
 def test_effect_after_debate_still_needs_human_approval():

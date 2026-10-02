@@ -266,6 +266,7 @@ def test_step_outcome_vocabulary():
     assert step_outcome({"outcome_kind": "human_request", "wait_reason": "input"}) == "ask"
     assert step_outcome({"outcome_kind": "human_request", "wait_reason": "approval"}) == "effect"
     assert step_outcome({"outcome_kind": "step_approval"}) == "ask"
+    assert step_outcome({"outcome_kind": "plan_proposal"}) == "ask"  # Spec 042
     assert step_outcome({"outcome_kind": "debate_summary"}) == "final"
     assert step_outcome({"outcome_kind": "failure"}) == "failed" == step_outcome(None)
     assert first_code_line("\n\nimport pandas as pd\nprint(1)") == "import pandas as pd"

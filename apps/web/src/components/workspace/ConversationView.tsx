@@ -24,6 +24,7 @@ import { MessageSources } from './MessageSources';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { DebatePanel } from './DebatePanel';
+import { PlanCard } from './PlanCard';
 import { SandboxPanel } from './SandboxPanel';
 import { RunTimeline } from './RunTimeline';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
@@ -98,6 +99,8 @@ interface ConversationViewProps {
   /** Spec 037: trao đổi giữa agent của hội thoại (thẻ giao việc) và mở trang trao đổi. */
   threads?: AgentThreadSummary[];
   onOpenThread?: (conversationId: string, threadId: string) => void;
+  /** Spec 042: quyết định trên thẻ kế hoạch đã được ghi nhận → theo dõi tiếp run (như sau khi duyệt ở ApprovalPanel). */
+  onDecisionAccepted?: (runId: string, revision: number) => void;
 }
 
 /** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
@@ -293,6 +296,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   uploading = false,
   threads = [],
   onOpenThread,
+  onDecisionAccepted,
 }) => {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -383,6 +387,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         threads={threads}
         onOpenThread={onOpenThread}
       />
+      {/* Kế hoạch (Spec 042): thẻ kế hoạch của run gốc và run con có kế hoạch; duyệt / sửa / từ chối kèm lý do khi chờ
+          người duyệt, chỉ xem sau quyết định. */}
+      {[run, ...descendantRuns(run, runs).map((item) => item.run)]
+        .filter((item) => item.has_plan)
+        .map((item) => (
+          <PlanCard key={`plan-${item.run_id}`} run={item} runs={runs} devUser={currentPersona.id}
+            onDecided={onDecisionAccepted} />
+        ))}
       {!timelineUnderAnswer(run) && renderTimeline(run)}
       {/* Tranh luận (Spec 019): tổng hợp mặc định, mở rộng theo vòng, phân xử khi chờ requester. */}
       {[run, ...descendantRuns(run, runs).map((item) => item.run)]
@@ -612,6 +624,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 ? t(message.kind === 'question' ? 'threads.askedBy' : 'threads.approvalBy', { name: refDisplay(message.author_ref).label })
                 : null;
               const replyLabel = isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
+              // Spec 042: phiếu duyệt kế hoạch hiện đầy đủ ở thẻ kế hoạch; bong bóng chỉ giữ dòng đầu (tiêu đề kế hoạch).
+              const planApproval = !isOwnMessage && message.kind === 'approval' && !!tiedRun?.has_plan;
               const threadLink = thread && onOpenThread ? (
                 <button type="button" className="px-1 text-[11px] text-[var(--blue)] hover:underline"
                   onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
@@ -647,7 +661,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                           <span>{askedLabel}</span>{threadLink}
                         </div>
                       )}
-                      <div className={RECEIVED_BUBBLE}><Markdown>{messageText}</Markdown></div>
+                      <div className={RECEIVED_BUBBLE}><Markdown>{planApproval ? messageText.split('\n')[0] : messageText}</Markdown></div>
                       <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
                       {/* Spec 040: một chip "N nguồn"; nguồn agent con thu thập (agent gốc không tự dẫn) xem trong trao đổi. */}
                       <MessageSources sources={message.source_refs} devUser={currentPersona.id}

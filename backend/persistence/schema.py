@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Computed,
     Double,
     ForeignKeyConstraint,
     Identity,
@@ -25,7 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.types import UserDefinedType
 from sqlalchemy.dialects.postgresql import JSONB as _PgJSONB
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy.dialects.postgresql import TIMESTAMP, TSVECTOR
 
 from domain.approval import ProposalStatus
 
@@ -552,6 +553,23 @@ run_debate_arguments = Table(
     _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
 
+# Spec 042: kế hoạch của run (plan & execute). Một dòng theo run lập kế hoạch; `plan` = PlanState của graph (bản đã
+# duyệt, bản đang chờ, lần giao việc của từng bước). Orchestrator ghi sau mỗi lượt graph; trạng thái từng bước suy ra lúc
+# đọc từ lần giao việc + assignment/run con.
+PLAN_STATUSES = ("proposed", "revising", "approved", "rejected", "not_approved")
+run_plans = Table(
+    "run_plans", metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("plan", JSONB(), nullable=False),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("status", PLAN_STATUSES), name="status"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+)
+
 proposals = Table(
     "proposals",
     metadata,
@@ -597,6 +615,8 @@ decisions = Table(
     Column("comment", Text),
     _created(),
     _created_seq(),
+    # Spec 042: nội dung người duyệt gửi kèm quyết định — kế hoạch đã sửa khi duyệt `plan.approval`; NULL = không có.
+    Column("payload", JSONB()),
     CheckConstraint(_in("choice", DECISION_CHOICES), name="choice"),
     CheckConstraint("choice <> 'revise' OR (comment IS NOT NULL AND comment <> '')", name="revise_has_comment"),
     _same_org_fk(["proposal_id", "revision"], "proposals", ["proposal_id", "revision"]),
@@ -801,6 +821,12 @@ corpora = Table(
 # Chunk của corpus `indexed` theo (org_id, corpus_id), kèm vector và provenance (ADR 010 §7).
 # Ghi qua `knowledge.ingest` (raw SQL với cast(:v as vector)); generation cũ bị thay trọn vẹn
 # trong một transaction, ingest lỗi giữ nguyên generation hiện hành (Spec 006 §4).
+# `search_vector` (migration 0035, ADR 010 sửa đổi 01/10/2026): tsvector `simple` + `unaccent` (hàm IMMUTABLE
+# `cai_search_text`) của tiêu đề/đường dẫn heading (A) và nội dung (B), cột generated nên ingest không phải ghi.
+KNOWLEDGE_SEARCH_VECTOR_SQL = (
+    "setweight(to_tsvector('simple'::regconfig, cai_search_text(passage_locator)), 'A') || "
+    "setweight(to_tsvector('simple'::regconfig, cai_search_text(content)), 'B')"
+)
 knowledge_chunks = Table(
     "knowledge_chunks", metadata,
     Column("org_id", Text, primary_key=True),
@@ -816,7 +842,9 @@ knowledge_chunks = Table(
     Column("embedding_config_version", Text, nullable=False),
     Column("index_generation", Text, nullable=False),
     Column("ingested_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("search_vector", TSVECTOR, Computed(KNOWLEDGE_SEARCH_VECTOR_SQL, persisted=True)),
     Index("ix_knowledge_chunks_org_id_corpus_id_index_generation", "org_id", "corpus_id", "index_generation"),
+    Index("ix_knowledge_chunks_search_vector", "search_vector", postgresql_using="gin"),
 )
 
 knowledge_index_current = Table(

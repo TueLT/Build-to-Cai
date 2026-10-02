@@ -427,8 +427,11 @@ def test_reauth_required_keeps_run_alive_and_page_asks_to_reconnect(connectors, 
     (row,) = [r for r in audits(engine, "tool_call") if r["run_id"] == child_of(client, headers, processed.run_id)]
     assert (row["decision"], row["reason_code"]) == ("allow", "tool_error")
     child_context = [c for c in DriveModel.contexts if c.agent_id == KB_RESEARCHER][-1]
-    (error,) = [result.error for result in child_context.tool_results if result.error]
-    assert error.code == "tool_error" and "google_reauth_required" in error.message
+    (failed,) = [result for result in child_context.tool_results if result.error]
+    assert failed.error.code == "tool_error" and "google_reauth_required" in failed.error.message
+    # Lời giải thích của server (không tin cậy, cắt ngắn) đi trong limitations để model tự xử lý; không có token.
+    (said,) = failed.limitations
+    assert said.startswith("Server báo") and "hết hạn hoặc bị thu hồi" in said
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
     account = item(listing, GOOGLE)["account"]
     assert (account["status"], account["email"]) == ("reauth_required", google_server.workspace.fake_client.email)

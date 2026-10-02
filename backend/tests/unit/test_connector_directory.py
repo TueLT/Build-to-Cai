@@ -85,7 +85,7 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
         False, "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", "R", 60)
     # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
     google = directory.get("google-workspace")
-    assert (google.org_oauth, google.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
+    assert (google.org_oauth, google.auth_ref, google.timeout_seconds) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN", 60)
     assert directory.get("servicedesk").org_oauth is False
 
 

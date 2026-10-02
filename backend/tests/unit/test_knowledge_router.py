@@ -12,7 +12,7 @@ from harness.coordination.graphs import build_agent_graph, thread_config
 from harness.runtime.types import FinalOutcome, KnowledgeQuery, SourceRef
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import EmbeddingConfig
-from knowledge.indexed import IndexNotReady, Passage, SearchResult
+from knowledge.indexed import CandidateLists, IndexNotReady, Passage
 from knowledge.router import FullContextLoader, KnowledgeRouter, bound_corpora
 from template.loader import load_template_dir
 
@@ -41,13 +41,16 @@ class FakeIndex:
         self.source_id = source_id
         self.not_ready = not_ready
 
-    def search(self, org_id, corpus_id, vector, *, embedding_version, top_k, min_similarity):
-        self.calls.append((org_id, corpus_id, top_k, min_similarity, embedding_version))
+    def query_lexemes(self, query):
+        return query.lower().split()
+
+    def candidates(self, org_id, corpus_id, *, vector, lexemes, embedding_version, limit, min_similarity):
+        self.calls.append((org_id, corpus_id, limit, min_similarity, embedding_version))
         if self.not_ready:
             raise IndexNotReady(f"Corpus {corpus_id} chưa được ingest")
-        return SearchResult("g-test", [Passage(
-            chunk_id="service-handbook#1. Máy in", passage_locator="Sổ tay > 1. Máy in",
-            content="Nội dung passage RIÊNG TƯ", similarity=0.9, source_ref=_ref(self.source_id))])
+        passage = Passage(chunk_id="service-handbook#1. Máy in", passage_locator="Sổ tay > 1. Máy in",
+                          content="Nội dung passage RIÊNG TƯ", similarity=0.9, source_ref=_ref(self.source_id))
+        return CandidateLists("g-test", [passage], [passage] if lexemes else [])
 
 
 def access(allowed: set[str]):
@@ -77,7 +80,8 @@ def test_omitted_corpus_refs_searches_all_permitted_bound_corpora():
     result = router({HANDBOOK}, index).retrieve_evidence(KnowledgeQuery(query="máy in mất kết nối"), scope_ref="scope",
                                                          approved_corpora=frozenset({HANDBOOK}))
     assert result.status == "ok" and result.strategy == "indexed" and result.corpus_refs == [HANDBOOK]
-    assert index.calls == [(SAMPLE_B.org_id, HANDBOOK, 5, 0.3, "v-test")]  # top_k/min_similarity của corpus
+    # Ứng viên mỗi danh sách = CAI_RETRIEVAL_CANDIDATES (mặc định 20), min_similarity của corpus; top_k cắt sau RRF.
+    assert index.calls == [(SAMPLE_B.org_id, HANDBOOK, 20, 0.3, "v-test")]
     (evidence,) = result.evidence
     assert evidence.source_ref.source_id == HANDBOOK and evidence.evidence_id.startswith(f"{HANDBOOK}/")
 

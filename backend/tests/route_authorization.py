@@ -84,6 +84,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/runs/{{run_id}}"): Expectation(403, f"{V1}/runs/{{run_id}}"),
     # Spec 019: cùng quyền đọc như GET run (membership conversation + grant) trước khi đọc tranh luận.
     ("GET", f"{V1}/runs/{{run_id}}/debate"): Expectation(403, f"{V1}/runs/{{run_id}}/debate"),
+    # Spec 042: kế hoạch của run, cùng quyền đọc như GET run (quyết định đi qua route approval hiện có).
+    ("GET", f"{V1}/runs/{{run_id}}/plan"): Expectation(403, f"{V1}/runs/{{run_id}}/plan"),
     # Spec 024: cùng quyền đọc như GET run trước khi đọc code/output sandbox (nội dung còn kiểm source.read).
     ("GET", f"{V1}/runs/{{run_id}}/sandbox-executions"): Expectation(403, f"{V1}/runs/{{run_id}}/sandbox-executions"),
     # Spec 025: dòng hoạt động (bước, args tool rút gọn, tóm tắt suy nghĩ) theo đúng quyền đọc run.

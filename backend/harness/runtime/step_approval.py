@@ -2,8 +2,9 @@
 
 Hai nguồn yêu cầu duyệt, cùng một proposal `step.approval`:
 
-- **agent_request**: agent trả outcome `step_approval` cho bước nó thấy rủi ro/chưa rõ (lớp thêm,
-  agent không bỏ được điểm duyệt bắt buộc);
+- **agent_request**: agent trả outcome `step_approval` cho bước nó thấy rủi ro (lớp thêm, agent không
+  bỏ được điểm duyệt bắt buộc). Xin duyệt gọi tool (chỉ đọc) không thành phiếu: graph trả lại model sửa
+  (AB-04, `build_agent_graph.action_problem`);
 - **approval_rule**: luật duyệt của Template (corpus `requires_approval`), harness tự dừng trước
   bước dù model không xin (lớp sàn).
 

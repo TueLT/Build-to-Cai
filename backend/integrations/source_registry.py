@@ -27,6 +27,7 @@ from knowledge.documents import DriveLoader, SourceUnavailable, corpus_source_re
 from knowledge.drive_corpus import WORKSPACE_DRIVE, CorpusSnapshotStore, pinned_documents
 from knowledge.embedding import Embedder
 from knowledge.indexed import PgCorpusIndex
+from knowledge.retrieval import RetrievalPipeline
 from knowledge.router import AccessCheck, FullContextLoader, KnowledgeRouter, bound_corpora, corpus_permitted
 from template.connectors import GoogleSheetsParams
 from template.model import Corpus, Template, ToolBinding
@@ -63,9 +64,11 @@ class TemplateSources:
         drive_loader: DriveLoader | None = None,
         sheets_credentials: Callable[[], Any] | None = None,
         corpus_pins: dict[str, str] | None = None,
+        retrieval: RetrievalPipeline | None = None,
     ) -> None:
         """`corpus_pins` (Spec 032 §1): snapshot corpus Drive mà run đã ghim; None = ngoài run (source viewer) → snapshot
-        hiện hành. Corpus `workspace_drive` cần `engine` (snapshot nằm trong DB)."""
+        hiện hành. Corpus `workspace_drive` cần `engine` (snapshot nằm trong DB). `retrieval`: thông số/reranker/trace của
+        truy xuất corpus `indexed` (None = hybrid RRF, không rerank)."""
         self.template = template
         self._engine = engine
         self._access_check = access_check
@@ -73,6 +76,7 @@ class TemplateSources:
         self._drive_loader = drive_loader
         self._sheets_credentials = sheets_credentials
         self._corpus_pins = corpus_pins
+        self._retrieval = retrieval
         self._corpora = {corpus.corpus_id: corpus for corpus in template.corpora}
         self._tools = {tool.tool_id: tool for tool in template.tools}
 
@@ -127,6 +131,7 @@ class TemplateSources:
             embedder=self._embedder,
             access_check=self._access_check,
             full_context_ids=[c.corpus_id for c in bound_corpora(self.template, agent_id, "full_context")],
+            retrieval=self._retrieval,
         )
 
     def context_loader(self) -> FullContextLoader:

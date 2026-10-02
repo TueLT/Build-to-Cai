@@ -17,6 +17,7 @@ READ_ROUTES = [
     ("get", "/api/v1/sources/{source_id}"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/runs/{run_id}/debate"),
+    ("get", "/api/v1/runs/{run_id}/plan"),
     ("get", "/api/v1/runs/{run_id}/sandbox-executions"),
     ("get", "/api/v1/runs/{run_id}/activity"),
     # File tải lên hội thoại (Spec 026).
@@ -180,6 +181,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/runs/{run_id}/debate"),
+    ("get", "/api/v1/runs/{run_id}/plan"),
     ("get", "/api/v1/runs/{run_id}/sandbox-executions"),
     ("get", "/api/v1/runs/{run_id}/activity"),
     ("get", "/api/v1/tasks"),

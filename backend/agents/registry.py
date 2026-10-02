@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from domain.canonical import canonical_json
-from harness.runtime.types import DebateConfig
+from harness.runtime.types import DebateConfig, PlanningConfig
 
 
 class ModelBinding(BaseModel):
@@ -77,13 +77,15 @@ class AgentConfig(BaseModel):
     interaction: DebateConfig | None = None
     # Spec 036: budget một run riêng của agent (Template `budget`), chỉ hạ trần.
     budget: AgentBudget | None = None
+    # Spec 042: chế độ kế hoạch của agent (Template `planning`, trừ `off`), pin trong snapshot của run.
+    planning: PlanningConfig | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         # Field không khai thì không ghi (snapshot gọn, digest ổn định).
         for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids",
-                      "disabled", "interaction", "budget"):
+                      "disabled", "interaction", "budget", "planning"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

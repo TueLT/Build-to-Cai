@@ -12,6 +12,9 @@ backend; không gọi Google/OpenAI.
    (không ghi); cho phép → ghi đúng một lần, kết quả có dữ liệu hoàn tác.
 4. Spec 039: cùng luồng với phạm vi khai ở agent (`connector_scopes`, binding không khai `allowed_folders`): server nhận
    phạm vi đọc/ghi của agent; agent không có phạm vi ghi → bị từ chối trước khi gọi (`scope_denied`), có audit.
+5. Corpus Drive `indexed` (RAG cơ bản, tài liệu tĩnh): làm mới nạp snapshot rồi ingest vào pgvector (embedder giả);
+   lệnh ingest một lần (`npm run google:ingest`) đọc snapshot đã nạp, không gọi lại Drive; corpus không nạp đầu run mà
+   chỉ nằm trong danh sách corpus của retrieve_evidence.
 """
 
 import json
@@ -22,18 +25,24 @@ import pytest
 from sqlalchemy import func, select, update
 
 from harness.coordination import runner
-from harness.runtime.types import EffectPayload, FinalOutcome, HumanRequestOutcome, ProposalDraft, ToolCallOutcome
+from harness.runtime.types import (
+    EffectPayload, FinalOutcome, HumanRequestOutcome, KnowledgeQuery, ProposalDraft, ToolCallOutcome,
+)
 from integrations.source_registry import TemplateSources
+from knowledge.drive_corpus import WorkspaceDriveLoader, refresh_corpus
+from knowledge.ingest import ingest_corpus
 from persistence.checkpoint import postgres_checkpointer
 from persistence.run_configs import load_snapshot
 from persistence.schema import audit_events, corpus_states, effects, template_current, turn_requests
 from template.effects import pinned_template
 from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
+from template.repository import current_pin, load_template
 from template.store import TemplateStore
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, ORG_B, PEOPLE, REPO, api, approve, seed_template, start_chat, worker_for,
 )
+from test_routine_followup_runner import FakeEmbedder  # pytest thêm integration directory vào import path
 from tests.mcp_support import link_fake_account, load_google_server
 
 ADMIN_B = "user-b-admin"
@@ -84,11 +93,14 @@ def agent_scopes_yaml(write: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
-def drive_template(tmp_path, *, agent_scopes: bool = False, write_scope: bool = True):
+def drive_template(tmp_path, *, agent_scopes: bool = False, write_scope: bool = True, indexed: bool = False):
     directory = tmp_path / "_sample_b_drive"
     shutil.copytree(REPO / "templates" / "_sample_b", directory)
     tools_yaml = TOOLS_YAML.replace(f', allowed_folders: ["env:{FOLDER_ENV}"]', "") if agent_scopes else TOOLS_YAML
-    for name, extra in (("corpora.yaml", CORPUS_YAML), ("tools.yaml", tools_yaml), ("effects.yaml", EFFECT_YAML)):
+    corpus_yaml = (CORPUS_YAML.replace("strategy: full_context\n    max_tokens: 4000",
+                                       "strategy: indexed\n    top_k: 3\n    min_similarity: 0.1")
+                   if indexed else CORPUS_YAML)
+    for name, extra in (("corpora.yaml", corpus_yaml), ("tools.yaml", tools_yaml), ("effects.yaml", EFFECT_YAML)):
         with open(directory / name, "a", encoding="utf-8") as handle:
             handle.write(extra)
     agent = directory / "agents" / "kb-researcher.yaml"
@@ -131,7 +143,8 @@ class DriveModel:
 
 @pytest.fixture
 def flow(request, api, engine, database_url, monkeypatch, tmp_path, google_fake_server):
-    """`request.param` (tùy chọn, `indirect`): tham số của `drive_template` (Spec 039: `agent_scopes`, `write_scope`)."""
+    """`request.param` (tùy chọn, `indirect`): tham số của `drive_template` (Spec 039: `agent_scopes`, `write_scope`;
+    `indexed`)."""
     client, headers = api
     fake = google_fake_server.workspace
     fake.data.reset()
@@ -239,6 +252,39 @@ def test_drive_corpus_pending_then_refresh_and_runs_pin_snapshots(flow, engine, 
         refreshed = conn.execute(select(func.count()).where(
             audit_events.c.org_id == ORG_B, audit_events.c.event == "corpus.refreshed")).scalar_one()
     assert refreshed >= 4
+
+
+
+@pytest.mark.parametrize("flow", [{"indexed": True}], indirect=True, ids=["indexed"])
+def test_indexed_drive_corpus_ingests_once_and_is_retrieved_not_preloaded(flow, engine, google_fake_server):
+    client, headers, worker, fake = flow
+    assert link_fake_account(google_fake_server, ORG_B).status_code == 303
+    with engine.connect() as conn:
+        template = load_template(conn, ORG_B, current_pin(conn, ORG_B).version)
+    corpus = next(item for item in template.corpora if item.corpus_id == CORPUS)
+    assert corpus.strategy == "indexed"
+
+    # Nạp (seed/Làm mới dùng cùng hàm) → snapshot + ingest vào pgvector.
+    loaded = refresh_corpus(engine, template, corpus, actor="test", loader=WorkspaceDriveLoader(), embedder=FakeEmbedder)
+    assert loaded["ok"] and loaded["index"]["chunks"] >= 2, loaded
+    # Lệnh ingest một lần đọc snapshot đã nạp: ngắt kết nối Google vẫn ingest được, cùng generation (tài liệu tĩnh).
+    fake.accounts.disconnect(ORG_B)
+    again = ingest_corpus(engine, org_id=ORG_B, corpus_id=CORPUS, embedder=FakeEmbedder())
+    assert again["index_generation"] == loaded["index"]["index_generation"]
+    assert again["chunks"] == loaded["index"]["chunks"]
+
+    # Truy xuất qua router của agent: đoạn trích đúng corpus, có locator tài liệu > mục.
+    sources = TemplateSources(template, engine=engine, embedder=FakeEmbedder)
+    found = sources.knowledge_port(KB_RESEARCHER).retrieve_evidence(
+        KnowledgeQuery(query="Mức pin khi vào ca", corpus_refs=[CORPUS]), scope_ref="test")
+    assert found.status == "ok" and found.corpus_refs == [CORPUS]
+    assert found.evidence[0].source_ref.source_id == CORPUS and "60%" in found.evidence[0].excerpt
+    assert found.evidence[0].passage_locator == "Quy định khai thác xe (tổng hợp) > Mức pin khi vào ca"
+
+    # Run: corpus indexed không nạp đầu run; model thấy nó trong danh sách corpus của retrieve_evidence.
+    _, context = chat(client, headers, worker)
+    assert all(result.corpus_refs != [CORPUS] for result in context.knowledge_results)
+    assert CORPUS in {option.corpus_id for option in context.corpora}
 
 
 AGENT_SCOPES = {"agent_scopes": True}

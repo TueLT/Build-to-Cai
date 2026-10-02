@@ -16,7 +16,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Send } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
-import { useRefDisplay } from './identityDisplay';
+import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { agentStatusFromTasks } from './RegistryAgentProfile';
 
@@ -95,6 +95,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
   } = props;
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
+  const humanize = useHumanizeRefs();
   const { agents } = useDirectory();
   const [prompt, setPrompt] = useState('');
   const [scope, setScope] = useState<'all' | 'mine' | 'assigned'>('all');
@@ -180,7 +181,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                         <li key={item.notification_id} className="flex items-center gap-3 py-2.5">
                           <MorphIcon icon={AlertCircle} size={16} className="flex-none text-[var(--amber)]" />
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{item.summary}</div>
+                            <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={humanize(item.summary)}>{humanize(item.summary)}</div>
                             <div className="text-[11px] text-[var(--muted-foreground)]">
                               {key ? t(`workspace.notification.${key}.label`) : item.kind}
                             </div>

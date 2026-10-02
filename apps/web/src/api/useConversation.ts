@@ -8,6 +8,7 @@ import {
 } from './client';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
 import type { SentMessage } from '../components/workspace/ConversationView';
+import { rememberTargetAgent } from './useDirectory';
 
 /** Đuôi file được nhận (Spec 026); backend vẫn kiểm cả nội dung thật. */
 export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg'] as const;
@@ -255,6 +256,7 @@ export function useConversation(
         text, target_agent_id: target.target_agent_id, ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
       }, { devUser });
       if (!valid()) return;
+      rememberTargetAgent(devUser, target.target_agent_id);
       if (attachmentRefs.length) setAttachments(items => items.filter(item => !item.fileId || !attachmentRefs.includes(item.fileId)));
       setOutbox(items => items.map(item => item.localId === localId ?
         { ...item, requestId: receipt.request_id, messageId: receipt.message_id } : item));

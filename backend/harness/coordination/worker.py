@@ -449,14 +449,17 @@ class Worker:
     def resume_decided_runs(self) -> list[Processed]:
         """Resume run đang chờ approval mà human đã quyết định (decision lưu trước wakeup)."""
         processed: list[Processed] = []
-        for run_id, proposal_id, revision, choice, comment in self._decided_waits():
-            def work(run_id=run_id, proposal_id=proposal_id, revision=revision, choice=choice, comment=comment):
+        for run_id, proposal_id, revision, choice, comment, payload in self._decided_waits():
+            def work(run_id=run_id, proposal_id=proposal_id, revision=revision, choice=choice, comment=comment,
+                     payload=payload):
                 try:
                     coordinator = self._owner_for_run(run_id)
                 except MissingRunConfiguration as exc:
                     self._fail_missing_config(run_id, exc)
                     return Processed(request_id=proposal_id, run_id=run_id, status="failed", reason=exc.code)
-                decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment)
+                # Spec 042: kế hoạch người duyệt sửa (chỉ đi với approve) đi cùng decision tới graph.
+                plan = (payload or {}).get("plan") if choice == "approve" else None
+                decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment, plan=plan)
                 try:
                     coordinator.decide(run_id, decision)
                 except InvalidRunState:
@@ -898,7 +901,7 @@ class Worker:
             conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == claimed.org_id,
                 routine_occurrences.c.request_id == claimed.request_id).values(status="failed"))
 
-    def _decided_waits(self) -> list[tuple[str, str, int, str, str | None]]:
+    def _decided_waits(self) -> list[tuple[str, str, int, str, str | None, dict[str, Any] | None]]:
         """Run waiting_human mà proposal của đúng revision đó đã có decision."""
         statement = (
             select(
@@ -907,6 +910,7 @@ class Worker:
                 proposals.c.revision,
                 decisions.c.choice,
                 decisions.c.comment,
+                decisions.c.payload,
             )
             .select_from(
                 runs.join(
@@ -937,7 +941,7 @@ class Worker:
         with self._engine.connect() as conn:
             rows = conn.execute(statement).all()
         return [
-            (row.run_id, row.proposal_id, row.revision, row.choice, row.comment)
+            (row.run_id, row.proposal_id, row.revision, row.choice, row.comment, row.payload)
             for row in rows
             if self._current_revision(row.run_id) == row.revision
         ]

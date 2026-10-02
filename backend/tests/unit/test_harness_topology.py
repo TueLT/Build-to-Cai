@@ -841,14 +841,14 @@ def test_flood_stays_hypothesis_and_unsupported_observation_is_blocked():
     bad = make_harness(
         {(COORDINATOR, "synthesize"): synthesize_overclaims, (COORDINATOR, "repair"): synthesize_overclaims}
     )
-    failed = run_to_approval(bad)
+    done = run_to_approval(bad)
 
-    assert failed.status == "failed"
-    assert failed.failure["code"] == "unsupported_claim"
-    assert failed.proposal is None
+    # Sửa đúng 1 lần; vẫn vi phạm → lượt cuối không tool (AB-14): không phiếu duyệt, không effect, kết quả một phần.
+    assert done.status == "succeeded" and done.output["partial"]["reason"] == "model_output_invalid"
+    assert done.proposal is None
     assert bad.effect.calls == []
-    assert bad.model.phases(COORDINATOR) == ["act", "synthesize", "repair"]  # sửa đúng 1 lần
-    repair_context = bad.model.calls[-1]
+    assert bad.model.phases(COORDINATOR) == ["act", "synthesize", "repair", "finalize"]
+    repair_context = next(ctx for ctx in bad.model.calls if ctx.phase == "repair")
     assert "FIXTURE_unverified_weather_news" in repair_context.feedback
 
 

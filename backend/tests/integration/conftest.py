@@ -51,7 +51,7 @@ def alembic_config(database_url):
 
 @pytest.fixture(scope="session")
 def fleet_test_db(database_url):
-    """DB mock đội xe của phiên test (Spec 028): `<database test>_fleet` với slice nhỏ của bộ sinh (tests.fleet_support).
+    """DB mock đội xe của phiên test (Spec 028): `<database test>_fleet` với slice của bộ sinh (tests.fleet_support).
 
     Dựng một lần cho cả phiên, xóa khi phiên kết thúc. Test tự đặt đồng hồ mô phỏng (`fleet_support.set_clock`).
     """

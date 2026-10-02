@@ -17,7 +17,7 @@ import {
   type ConversationView as ConversationResource,
 } from './api/client';
 import { DEV_PERSONAS } from './api/identities';
-import { DirectoryContext, defaultTargetAgent, useDirectoryResource } from './api/useDirectory';
+import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
@@ -280,8 +280,10 @@ function WorkspaceApp({
   const conversationsResource = useApiResource(
     signal => listConversations({ devUser, signal }), [devUser, stream.revision], undefined, `conversations:${devUser}`
   );
-  // Agent đích mặc định: đỉnh tuyến báo cáo (agent không có reports_to), tính lại khi danh bạ tải xong.
-  const defaultAgentId = defaultTargetAgent(directory.agents, directory.members);
+  // Agent đích mặc định: agent gửi việc gần nhất → agent ghim đầu tiên → agent điều phối đỉnh tuyến báo cáo; tính lại khi
+  // danh bạ/ghim tải xong.
+  const defaultAgentId = defaultTargetAgent(directory.agents, directory.members,
+    { lastUsed: readLastTargetAgent(devUser), pins: pinnedAgents.pins });
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
   }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultAgentId);
@@ -630,6 +632,7 @@ function WorkspaceApp({
                     uploading={chat.uploading}
                     threads={chat.threads}
                     onOpenThread={openThread}
+                    onDecisionAccepted={chat.followDecision}
                   />
                 }
               />

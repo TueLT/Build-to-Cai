@@ -47,10 +47,14 @@ FLEET_TOOLS = {
     A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox"},
     A05: {"describe_kpi", "export_kpi", "code_sandbox"},
 }
-TOOLS = {agent_id: tools | drive(agent_id) for agent_id, tools in FLEET_TOOLS.items()}
+BUILTIN = {"code_sandbox", "retrieve_evidence"}
+# Agent có corpus `indexed` bind built-in retrieve_evidence; A05 chỉ có corpus full_context nên không bind.
+RETRIEVERS = (A01, A02, A03, A04)
+TOOLS = {agent_id: tools | drive(agent_id) | ({"retrieve_evidence"} if agent_id in RETRIEVERS else set())
+         for agent_id, tools in FLEET_TOOLS.items()}
 WRITE_TOOLS = set(DRIVE_WRITES)
-FLEET_MCP = set().union(*FLEET_TOOLS.values()) - {"code_sandbox"}
-MCP_TOOLS = set().union(*TOOLS.values()) - {"code_sandbox"} | WRITE_TOOLS
+FLEET_MCP = set().union(*FLEET_TOOLS.values()) - BUILTIN
+MCP_TOOLS = set().union(*TOOLS.values()) - BUILTIN | WRITE_TOOLS
 # Spec 034: thư mục phòng ban (bố cục Drive của con người); tool đọc và tool ghi của cùng agent có danh sách riêng.
 # Đây là `allowed_folders` của binding theo agent trước Spec 039 (`*_a01`…`*_a05` trong tools.yaml ở main 6487ba6): Spec 039
 # phải cho đúng các thư mục này qua `connector_scopes`.
@@ -61,6 +65,9 @@ WRITE_FOLDERS = {A01: ["PHUONG_AN", "BAO_CAO"], A02: ["DOI_XE", "KY_THUAT", "BAO
 CORPORA = {A01: {"gsm-quy-dinh-chung", "gsm-ke-hoach"}, A02: {"gsm-quy-dinh-chung", "gsm-doi-xe", "gsm-ky-thuat"},
            A03: {"gsm-quy-dinh-chung", "gsm-tram-sac"}, A04: {"gsm-quy-dinh-chung", "gsm-dieu-phoi"},
            A05: {"gsm-canh-bao"}}
+# RAG cơ bản: định nghĩa dùng chung + chính sách cảnh báo nạp nguyên văn; quy định phòng ban tìm qua retrieve_evidence.
+FULL_CONTEXT = {"gsm-quy-dinh-chung", "gsm-canh-bao"}
+INDEXED = {"gsm-doi-xe", "gsm-ky-thuat", "gsm-tram-sac", "gsm-dieu-phoi", "gsm-ke-hoach"}
 
 
 def env_folders(names: list[str]) -> list[str]:
@@ -131,6 +138,32 @@ def test_corpus_isolation_follows_folder_ownership(loaded):
     }
 
 
+def test_shared_definitions_stay_in_context_and_department_rules_are_retrieved(loaded):
+    """Corpus quy định chung (~8.400 token ước lượng) phải nạp được (trước đây trần 6.000 làm corpus bị bỏ mỗi run);
+    corpus phòng ban `indexed` chỉ tìm qua retrieve_evidence của agent đọc chúng."""
+    from integrations.source_registry import TemplateSources
+    from knowledge.router import bound_corpora
+    from template.validate import full_context_max_tokens
+
+    template = loaded[0]
+    corpora = {corpus.corpus_id: corpus for corpus in template.corpora}
+    assert {key for key, corpus in corpora.items() if corpus.strategy == "full_context"} == FULL_CONTEXT
+    assert {key for key, corpus in corpora.items() if corpus.strategy == "indexed"} == INDEXED
+    assert 12_000 <= corpora["gsm-quy-dinh-chung"].max_tokens <= full_context_max_tokens()
+    assert all((corpora[key].top_k, corpora[key].min_similarity) == (5, 0.3) for key in INDEXED)
+    members = agents(template)
+    sources = TemplateSources(template)
+    for agent_id, expected in CORPORA.items():
+        indexed = {corpus.corpus_id for corpus in bound_corpora(template, agent_id, "indexed")}
+        assert indexed == expected & INDEXED
+        assert ("retrieve_evidence" in members[agent_id].tools) == bool(indexed)
+        # Tool definition của retrieve_evidence chỉ liệt kê corpus indexed của chính agent.
+        assert {option.corpus_id for option in sources.corpus_options(agent_id, "scope")} == indexed
+        if indexed:
+            assert "retrieve_evidence" in members[agent_id].instructions
+            assert "đã nạp sẵn vào context (corpus gsm-quy-dinh-chung)." in members[agent_id].instructions
+
+
 def test_template_holds_configuration_only():
     """Spec 032 §5: không còn fixtures/ (nội dung ở Drive / connector); từ điển dữ liệu đi theo fleet-db."""
     assert not (FLEET_TEMPLATE / "fixtures").exists()
@@ -145,7 +178,7 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     google = [t for t in template.tools if t.params.get("server_ref") == "directory:google-workspace"]
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
     assert not any("allowed_folders" in t.params for t in template.tools)
-    assert (len(template.tools), len(template.effects)) == (20, 8)  # trước Spec 039: 58 binding, 26 effect
+    assert (len(template.tools), len(template.effects)) == (21, 8)  # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -263,3 +296,46 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"\b(V\d{3}|D0\d|ST0\d|X0\d|KV0\d)\b", text), text[:80]  # không mã xe/điểm/trạm cụ thể
         # Không cài sẵn kết luận (tên KPI so_xe_cho_phu_tung trong bảng quy tắc cảnh báo là định danh, không phải kết luận).
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
+
+
+def test_a01_plans_before_multi_agent_work(loaded):
+    """Spec 042: chỉ A01 bật kế hoạch (`required`, từ 2 việc); agent chuyên môn và A05 không có chế độ kế hoạch."""
+    from template.runtime import agent_config
+
+    agents = {agent.member_id: agent for agent in loaded[0].agents}
+    planning = agents[A01].planning
+    assert (planning.mode, planning.min_steps, planning.explore_before_plan) == ("required", 2, True)
+    assert all(agents[agent_id].planning is None for agent_id in (A02, A03, A04, A05))
+    config = agent_config(agents[A01], revision=1)
+    assert config.planning.mode == "required" and agent_config(agents[A02], revision=1).planning is None
+    assert "kế hoạch" in agents[A01].instructions
+
+
+def test_prompts_follow_agent_behavior_review(loaded):
+    """Review hành vi agent 01/10/2026: trạng thái tại mốc qua view ảo của fleet-db (AB-03), công thức sẵn sàng tường minh
+    (AB-02), phân rã theo trạng thái con (AB-16), describe từng view (AB-09), giữ ranh giới miền (AB-07), ngày theo
+    sim_now và xác minh tiền đề trước kế hoạch (AB-15, AB-18), khuyến nghị có hành động trong ca (AB-17)."""
+    from tests.fleet_support import load_fleet_db_server
+
+    template = loaded[0]
+    members = agents(template)
+
+    def norm(text: str) -> str:
+        return " ".join(text.split())
+
+    skills = {skill.skill_id: norm(skill.prompt_text) for skill in template.skills}
+    as_of = [spec.short for spec in load_fleet_db_server().DOMAINS["tinh_trang_xe"].as_of_views]
+    assert as_of == ["vehicle_status_asof"]
+    status = skills["chi-so-tinh-trang-xe"]
+    assert "vehicle_status_asof" in status and "toàn lịch sử" in status and "t − 1 ngày" not in status
+    assert "SAN_SANG, DANG_CHAY, DANG_SAC" in status and "Không tính CHO_SAC vào sẵn sàng" in status
+    assert "**luôn** theo cặp (`trang_thai`, `trang_thai_con`)" in status
+    assert "vehicle_status_asof" in norm(members[A02].instructions)
+    for agent_id in (A02, A03, A04):
+        text = norm(members[agent_id].instructions)
+        assert "trước lần export đầu tiên của **từng view**" in text
+        assert "không thuộc miền của bạn" in text and "proxy" in text
+    orchestrator = norm(members[A01].instructions)
+    assert "tính theo sim_now của dữ liệu" in orchestrator and "xác minh tiền đề" in orchestrator
+    assert "hành động cụ thể làm được trong ca" in orchestrator and "áp phạm vi/mốc mới" in orchestrator
+    assert "hành động cụ thể làm được trong ca" in skills["phan-tich-nguyen-nhan"]

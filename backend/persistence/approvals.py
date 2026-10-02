@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from domain.canonical import proposal_content_digest
+from domain.canonical import content_digest, proposal_content_digest
 from governance.approvals.records import ProposalRecord, ProposalStatus
 from persistence.schema import decisions, notifications, proposals
 from persistence.notifications import next_notification_sequence
@@ -24,6 +24,20 @@ _STATUS_AFTER = {
     "reject": ProposalStatus.REJECTED,
     "revise": ProposalStatus.SUPERSEDED,
 }
+
+NOTIFICATION_TITLE_MAX_CHARS = 160
+
+
+def approval_summary(payload: Any, revision: int) -> str:
+    """Dòng thông báo "cần duyệt" (danh sách Việc / hộp thư): tiêu đề phiếu để phân biệt các phiếu, kèm phiên bản khi là
+    bản sửa; payload không có tiêu đề thì dùng câu chung như trước."""
+    raw = payload.get("title") if isinstance(payload, dict) else getattr(payload, "title", None)
+    title = " ".join(raw.split()) if isinstance(raw, str) else ""
+    if not title:
+        return f"Có yêu cầu cần duyệt — phiên bản {revision}."
+    if len(title) > NOTIFICATION_TITLE_MAX_CHARS:
+        title = title[:NOTIFICATION_TITLE_MAX_CHARS - 1] + "…"
+    return f"Cần duyệt: {title}" + (f" (phiên bản {revision})" if revision > 1 else "")
 
 
 class ApprovalConflict(Exception):
@@ -100,7 +114,7 @@ class PgApprovalStore:
                 conn.execute(insert(notifications).values(
                     notification_id=notification_id, org_id=org_id, recipient_id=approver_ref,
                     sequence=sequence, kind="approval.requested", target_ref=proposal_id,
-                    summary=f"Có yêu cầu cần duyệt — phiên bản {revision}.",
+                    summary=approval_summary(payload, revision),
                 ))
                 append_event(conn, org_id=org_id, aggregate_type="notification",
                     aggregate_id=notification_id, event_type="notification.created",
@@ -144,7 +158,10 @@ class PgApprovalStore:
         choice: str,
         expected_version: int,
         comment: str | None = None,
+        payload: dict[str, Any] | None = None,
     ) -> ProposalRecord:
+        """`payload` (Spec 042): nội dung người duyệt gửi kèm (kế hoạch đã sửa khi duyệt `plan.approval`); ghi cùng
+        decision (append-only) và thêm audit `plan.edited` mang digest của bản sửa."""
         if choice not in _STATUS_AFTER:
             raise ValueError(f"choice không hợp lệ: {choice}")
         with self._engine.begin() as conn:
@@ -172,11 +189,16 @@ class PgApprovalStore:
                     actor_id=actor_id,
                     choice=choice,
                     comment=comment,
+                    payload=payload,
                 )
             )
             append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.decided",
                 resource_type="approval", resource_id=proposal_id, decision=choice,
                 run_id=row.run_id, payload_digest=row.content_digest)
+            if payload is not None:
+                append_audit(conn, org_id=org_id, actor_id=actor_id, event="plan.edited",
+                    resource_type="approval", resource_id=proposal_id, decision=choice,
+                    run_id=row.run_id, payload_digest=content_digest(payload), reason_code=f"r{revision}")
             append_event(conn, org_id=org_id, aggregate_type="approval",
                 aggregate_id=proposal_id, aggregate_version=row.version,
                 event_type="approval.decided",

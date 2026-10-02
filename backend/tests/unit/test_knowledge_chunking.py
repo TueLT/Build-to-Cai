@@ -1,6 +1,8 @@
 """Chunk theo heading (ADR 010 §10): locator duy nhất (sửa B6) và tiền tố tiêu đề + đường dẫn heading."""
 
-from knowledge.chunking import CHUNK_MAX_CHARS, Document, chunk_document, split_sections
+from knowledge.chunking import (
+    CHUNK_MAX_CHARS, Document, chunk_document, clean_heading, document_title, split_sections,
+)
 from knowledge.ingest import chunk_id_for
 
 
@@ -57,3 +59,17 @@ def test_chunk_text_is_prefixed_with_title_and_heading_path():
 def test_title_heading_is_not_part_of_section_paths():
     sections = split_sections("# Tiêu đề\n\n## Một\nA\n## Hai\nB\n")
     assert [(s.path, s.locator, s.body) for s in sections] == [(("Một",), "Một", "A"), (("Hai",), "Hai", "B")]
+
+
+def test_google_docs_heading_markup_is_stripped_from_locator_and_prefix():
+    """AB-41: bản export Google Docs để lại `**…**` và escape trong heading; locator/tiền tố không mang markup."""
+    text = ("# **Quy định pháp lý phương tiện**\n\n## **1\\. Mục đích và phạm vi**\nNội dung **giữ nguyên**.\n"
+            "## __Mã KHOA_PHAP_LY__\nB\n")
+    document = Document(document_id="quy-dinh", title=document_title(text, "fallback"), text=text, version="v1")
+    chunks = chunk_document(document)
+    assert document.title == "Quy định pháp lý phương tiện"
+    assert [chunk.locator for chunk in chunks] == ["1. Mục đích và phạm vi", "Mã KHOA_PHAP_LY"]
+    assert chunks[0].text.startswith("Quy định pháp lý phương tiện\n1. Mục đích và phạm vi\n\n")
+    assert "Nội dung **giữ nguyên**." in chunks[0].text  # thân section không đổi
+    assert clean_heading(r"Bảng 2\-3 \(tổng hợp\)") == "Bảng 2-3 (tổng hợp)"
+    assert clean_heading("KHOA_PHAP_LY") == "KHOA_PHAP_LY"

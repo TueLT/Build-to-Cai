@@ -31,10 +31,10 @@ Không có code riêng của kịch bản trong core: connector `mcp` + `result:
 
 | Agent | Tool | Corpus | Skill |
 | --- | --- | --- | --- |
-| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export); tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach` | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
-| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`, `gsm-ky-thuat` | `chi-so-tinh-trang-xe` |
-| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac` | `chi-so-ha-tang-sac` |
-| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi` | `chi-so-nhu-cau` |
+| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export), `retrieve_evidence`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
+| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `chi-so-tinh-trang-xe` |
+| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `chi-so-ha-tang-sac` |
+| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `chi-so-nhu-cau` |
 | A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao` |
 
 Spec 032/034: corpus là các Google Docs quy định của một thư mục phòng ban trên Drive (nguồn `workspace_drive`,
@@ -43,6 +43,14 @@ Spec 032/034: corpus là các Google Docs quy định của một thư mục ph�
 `drive_list_folder`, `drive_read`, `sheets_outline`, `sheets_read_rendered`; thư mục mỗi agent được đọc/ghi khai ở
 `connector_scopes.google-workspace.read|write` trong `agents/<id>.yaml`. A01–A04 sửa Sheet trong thư mục được ghi qua
 effect `sheet_*` dùng chung (con người duyệt, thẻ duyệt có diff). Thiết lập: mục "Google Drive" bên dưới.
+
+\* Corpus `indexed` (RAG cơ bản): không nạp vào context; agent tìm đoạn trích bằng `retrieve_evidence` (vector cosine,
+`top_k: 5`, `min_similarity: 0.3`) và cite source_id của corpus. `gsm-quy-dinh-chung` (định nghĩa trạng thái xe, KPI,
+ca; ~8.400 token ước lượng, trần 12.000) và `gsm-canh-bao` (~600) vẫn `full_context`. Tài liệu coi là tĩnh: corpus
+indexed được ingest vào pgvector một lần — tự động khi seed (cần `OPENAI_API_KEY` và Google đã kết nối), hoặc chạy tay
+sau khi seed: `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>` cho từng corpus (đọc snapshot đã nạp,
+không gọi lại Drive). Sửa Doc trên Drive thì làm mới corpus (mục 7 bên dưới) để nạp và ingest lại. Hybrid/rerank và
+retrieval eval để sau (ADR 010 §5).
 
 - `export_*` bind với `result: file`: CSV đầy đủ thành file của run, model chỉ thấy tóm tắt (file_id, tên, cột, số
   dòng) + `meta` (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc, `quality_flag`).
@@ -54,8 +62,8 @@ effect `sheet_*` dùng chung (con người duyệt, thẻ duyệt có diff). Thi
   nhu cầu, quy tắc cảnh báo, tham số mô phỏng, tiêu chí đánh giá) là Google Sheet trên Drive, agent đọc bằng tool Drive
   (nội dung vào context, không thành file trong sandbox). Pandas mẫu của skill viết lại theo view v3, chưa chạy thử với
   model thật.
-- Trigger A05: 06:05, 14:05, 22:05. Bộ sinh v3 chỉ có snapshot `kpi_snapshot` lúc 06:05 mỗi ngày, nên lượt 14:05/22:05
-  thấy lại snapshot 06:05 cùng ngày.
+- Trigger A05: 06:05, 14:05, 22:05, 5 phút sau snapshot `kpi_snapshot` đầu mỗi ca (06:00, 14:00, 22:00 mỗi ngày; bản
+  sửa đổi Spec 035).
 
 ## 3. Phần spec v3 cần team AI sửa theo mô hình mới
 
@@ -82,13 +90,20 @@ cập nhật spec v3 theo quyết định này.
 - **A01 có `code_sandbox` nên sandbox của A01 có file export mà agent con đã tạo** (platform Spec 024 §2: file của
   run con trả về cha theo kết quả giao việc; test `test_green_sm_flow.py` kiểm hành vi này). Đây là chủ ý (Project Lead,
   30/09/2026): A01 dùng file này để kiểm lại số của agent con khi đáng ngờ.
-- Bộ sinh v3 cài tình huống MVP lúc 29/09/2026 06:05 (giờ VN; mốc trước 28/09 06:05): xe sửa chữa/chờ phụ tùng/chậm
-  bàn giao/hết đăng kiểm/chờ sạc, 3 cổng lỗi và hàng chờ ở một trạm, bảo dưỡng đến hạn, KPI tương ứng. Quan sát nên
-  đóng băng đồng hồ ngay sau 06:05 (ví dụ 06:10): log trạng thái thường của ngày 29/09 tiếp tục sau đó (ví dụ khoảng
-  07:00 xe về DANG_CHAY), nên tình huống chỉ nhất quán trong khoảng ngắn sau 06:05 (Spec 035, ghi nhận cho team AI).
+- Bộ sinh cài tình huống MVP lúc 29/09/2026 06:00 (giờ VN, END 06:00; mốc trước 28/09 06:00): xe sửa chữa/chờ phụ
+  tùng/chậm bàn giao/hết đăng kiểm/chờ sạc, 3 cổng lỗi và hàng chờ ở một trạm, bảo dưỡng đến hạn, KPI tương ứng. Quan
+  sát nên đóng băng đồng hồ ngay sau 06:00 (ví dụ `npm run fleet:clock -- --freeze "2026-09-29 06:10"`). Bộ sinh mới
+  dựng tình huống bằng các đợt xe ngừng có phục hồi và có thêm bốn đợt tương lai E1–E4 (bản sửa đổi Spec 035).
 - Tỷ lệ sẵn sàng A02 tính theo định nghĩa (log trạng thái) có thể khác `kpi_snapshot` (bảng tính sẵn của bộ sinh).
 - Corpus `quy_dinh_*`, `quy_tac_phap_ly` là bản chụp tài liệu Drive cũ (có ví dụ mã xe/trạm của seed cũ); team AI rà lại
   theo dữ liệu mới.
+
+- **A01 lập kế hoạch trước khi giao việc (Spec 042, `planning: required`, `min_steps: 2`).** Yêu cầu cần từ 2 việc trở
+  lên (giao cho A02–A04, trình phương án) thì A01 đề xuất kế hoạch (các bước, agent của từng bước, kết quả mong đợi, giả
+  định, câu hỏi mở); hội thoại hiện thẻ kế hoạch để quản lý duyệt, sửa rồi duyệt, hoặc từ chối kèm lý do. Chưa duyệt thì
+  không có việc nào được giao. Câu hỏi một miền (một lần giao việc) không có thẻ kế hoạch. Bảng Tiến độ hiện các bước
+  của kế hoạch đã duyệt; thẻ giao việc ghi bước. Khi quan sát, ghi lại: kế hoạch có đúng phạm vi/mốc đã xác nhận không,
+  A01 có đổi hướng qua kế hoạch sửa đổi hay tự giao ngoài kế hoạch (platform chặn), ngưỡng 2 có hợp lý không.
 
 ## 5. Cách chạy local
 

@@ -6,7 +6,11 @@
 --    security_invoker: đọc bảng bằng quyền chủ view, role tool không có quyền trên raw/derived/planning.
 -- 2. Role nhóm (NOLOGIN) và quyền: mỗi miền một role, chỉ đọc view của miền mình.
 -- 3. Chú thích view/cột = chú thích bảng/cột cùng tên của bảng nguồn (tool describe_* đọc từ view).
--- 4. sim.dataset_info: bộ dữ liệu đã nạp (full | slice, khoảng ngày, digest) — bộ nạp ghi, verify đọc.
+-- 4. sim.dataset_info: bộ dữ liệu đã nạp (full | slice, khoảng ngày, digest, kết quả kiểm tra SQLite của team AI) — bộ
+--    nạp ghi, verify đọc.
+--
+-- Dữ liệu tương lai: bộ đủ chứa sẵn 92 ngày sau ngày cuối lịch sử (bộ sinh của team AI); mọi view dưới đây nhả chúng
+-- theo cùng quy tắc như dữ liệu quá khứ khi đồng hồ chạy tới (sim.data_end = hết ngày cuối đã nạp).
 -- =====================================================================================================================
 
 BEGIN;
@@ -212,9 +216,11 @@ CREATE TABLE sim.dataset_info (
     last_day           date        NOT NULL,
     generator_sha256   text        NOT NULL,
     digest             text,
+    sqlite_verify      jsonb,
     loaded_at          timestamptz NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE sim.dataset_info IS 'Bộ dữ liệu đã nạp (Spec 035): full = đủ lịch sử D−395…D (+ dự báo D+1…D+7); slice = khoảng ngày cho test.';
+COMMENT ON TABLE sim.dataset_info IS 'Bộ dữ liệu đã nạp (Spec 035): full = lịch sử D−395…D + 92 ngày tương lai D+1…D+92 (view nhả theo đồng hồ); slice = khoảng ngày cho test.';
+COMMENT ON COLUMN sim.dataset_info.sqlite_verify IS 'Kết quả verify_fleet_sqlite.py (team AI) trên SQLite bộ đủ lúc setup; NULL với slice.';
 
 GRANT SELECT ON sim.dataset_info TO fleet_sim, fleet_tool_a02, fleet_tool_a03, fleet_tool_a04, fleet_tool_a05, fleet_test;
 

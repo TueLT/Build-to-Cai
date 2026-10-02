@@ -440,5 +440,7 @@ def test_invalid_or_denied_proposal_never_reaches_approval():
         effects = Effects()
         graph, config = start(effects, model=model, catalog=catalog, run_id=f"run-{id(model)}")
         state = graph.get_state(config)
-        assert state.values["status"] == "failed" and state.values["failure"]["code"] == "invalid_effect_proposal"
+        # Sửa một lần vẫn sai → lượt cuối không tool (AB-14): run kết thúc mềm, không có phiếu duyệt, không gọi tool ghi.
+        assert state.values["status"] == "succeeded" and state.values["partial"]["reason"] == "model_output_invalid"
+        assert [ctx.phase for ctx in model.contexts][-2:] == ["repair", "finalize"]
         assert not state.values.get("proposal") and effects.calls == []

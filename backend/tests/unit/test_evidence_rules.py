@@ -234,11 +234,13 @@ def test_cited_source_must_be_returned_in_the_same_run():
     state, _ = run_graph(SAMPLE, [proposal(SAMPLE, observations=[wrong_tool], source_refs=["stock-policy"])],
                          [child("policy-reader", "p", knowledge_results=[knowledge("stock-policy", strategy="full_context")])])
     assert state.values["result"]["reason"] == "evidence_missing"
-    # Source không được trả về trong run → bất biến platform (unsupported_claim), không tới rule.
+    # Source không được trả về trong run → bất biến platform (unsupported_claim), không tới rule: sửa một lần rồi lượt
+    # cuối không tool (AB-14), không có proposal.
     ghost = Observation(statement="24 đơn", source_refs=["read_metrics"], metric_id="don-xuat-tre")
-    state, _ = run_graph(SAMPLE, [proposal(SAMPLE, observations=[ghost], source_refs=["read_metrics"])],
-                         [child("policy-reader", "p", knowledge_results=[knowledge("stock-policy", strategy="full_context")])])
-    assert state.values["status"] == "failed" and state.values["failure"]["code"] == "unsupported_claim"
+    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[ghost], source_refs=["read_metrics"])],
+                             [child("policy-reader", "p", knowledge_results=[knowledge("stock-policy", strategy="full_context")])])
+    assert model.phases[-2:] == ["repair", "finalize"] and not state.values.get("proposal")
+    assert state.values["status"] == "succeeded" and state.values["partial"]["reason"] == "model_output_invalid"
 
 
 HYPOTHESIS = Hypothesis(statement="Máy in đổi IP sau khi khởi động lại bộ định tuyến", basis="Sổ tay ghi nhận",

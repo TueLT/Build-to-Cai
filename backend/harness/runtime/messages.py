@@ -52,11 +52,105 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "step.corpus_rejected": (
         "Người duyệt không đồng ý truy xuất corpus {corpora} trong run này; bước truy xuất không được thực hiện."
     ),
+    # Hành động model chọn không dùng được (AB-04, AB-21): trả lại model sửa như output sai, không tạo phiếu duyệt.
+    "action.tool_not_bound": (
+        "Bạn không được bind tool {tool}; tool bạn dùng được: {available}. Không gọi hay xin duyệt tool ngoài danh "
+        "sách này; dùng tool trong danh sách, giao việc, hỏi requester hoặc trả kết quả với phần đã có (ghi hạn chế)."
+    ),
+    "action.read_needs_no_approval": (
+        "Bước chỉ đọc ({tool}) không cần con người duyệt nên phiếu duyệt không được tạo. Gọi thẳng tool đó "
+        "(tool_request/tool_call); corpus cần duyệt thì platform tự xin duyệt. step_approval chỉ dành cho bước rủi ro: "
+        "thay đổi dữ liệu/hệ thống, không đảo ngược được, hoặc vượt phạm vi việc được giao."
+    ),
+    "action.no_tools": "không có",
+    "action.tool_unavailable_finish": (
+        "Bước đã chọn cần tool {tool} nhưng tool này không khả dụng cho agent ({detail}); không còn cách làm bước đó."
+    ),
+    # Lượt sửa vi phạm bằng chứng (AB-05): nêu vi phạm và source_id hợp lệ để model sửa đúng chỗ.
+    "evidence.repair": "Output trước chưa hợp lệ (quy tắc bằng chứng/đề xuất): {violations}",
+    "evidence.repair_sources": (
+        "source_id cite được (viết đúng nguyên văn, không thêm hậu tố như ':0', không dùng evidence_id hay call_id): "
+        "{ids}"
+    ),
+    "evidence.repair_sources_more": "… và {count} source_id khác (xem source_ref.source_id trong evidence)",
+    "evidence.repair_no_sources": (
+        "Chưa có nguồn nào cite được trong phần việc này: claim cần nguồn thì bỏ, hoặc chuyển thành hypothesis/"
+        "limitations."
+    ),
+    "evidence.unresolved_finish": (
+        "Output vẫn vi phạm quy tắc (bằng chứng/đề xuất) sau khi đã cho sửa: {violations}. Không đề xuất effect; trả "
+        "kết quả chỉ với claim có nguồn hợp lệ, phần còn lại ghi ở limitations."
+    ),
+    # Kế hoạch (Spec 042, plan & execute): câu chữ platform, không gắn use case.
+    "plan.approval_title": "Kế hoạch của {agent}: {title}",
+    "plan.question": "{agent} đề xuất kế hoạch: {title}",
+    "plan.question_revision": "{agent} đề xuất sửa kế hoạch đã duyệt (bản {revision}): {title}",
+    "plan.question_rework": "{agent} lập lại kế hoạch theo yêu cầu sửa bản {revision_of} (bản {revision}): {title}",
+    "plan.question_scope": "Phạm vi: {scope}",
+    "plan.question_step": "{number}. {title} — {agent}",
+    "plan.question_assumptions": "Giả định: {items}",
+    "plan.question_open": "Câu hỏi mở: {items}",
+    "plan.question_hint": "Duyệt, sửa hoặc yêu cầu lập lại kế hoạch trước khi agent bắt đầu làm.",
+    "plan.self": "tự làm",
+    "plan.approved": (
+        "Người duyệt đã duyệt kế hoạch (bản {revision}). Làm theo các bước trong plan: giao việc bước nào thì ghi "
+        "plan_step_id của bước đó trong assignment; cần đổi bước hoặc agent thì đề xuất kế hoạch sửa đổi (plan_proposal) "
+        "thay vì tự đổi hướng."
+    ),
+    "plan.approved_edited": (
+        "Người duyệt đã SỬA rồi duyệt kế hoạch (bản {revision}); plan trong context là bản đã sửa, làm theo bản này. "
+        "Giao việc bước nào thì ghi plan_step_id của bước đó; cần đổi bước hoặc agent thì đề xuất kế hoạch sửa đổi."
+    ),
+    "plan.revise": (
+        "Người duyệt yêu cầu lập lại kế hoạch. Chưa được giao việc hay đề xuất effect; trả plan_proposal mới theo góp ý "
+        "(còn {left} lần lập lại)."
+    ),
+    "plan.comment": "Góp ý của người duyệt: {comment}",
+    "plan.revision_rejected": (
+        "Người duyệt không đồng ý bản sửa kế hoạch; kế hoạch đã duyệt trước đó (bản {revision}) vẫn có hiệu lực. Làm "
+        "tiếp theo kế hoạch đó hoặc trả kết quả với phần đã có."
+    ),
+    "plan.revision_limit_keep": (
+        "Đã hết số lần lập lại kế hoạch; kế hoạch đã duyệt trước đó (bản {revision}) vẫn có hiệu lực. Làm tiếp theo kế "
+        "hoạch đó hoặc trả kết quả với phần đã có."
+    ),
+    "plan.updated": (
+        "Bản kế hoạch {revision} chỉ đổi câu chữ (không đổi bước, thứ tự hay agent) nên được áp dụng ngay, không cần "
+        "duyệt lại."
+    ),
+    "plan.rejected": "Người duyệt đã từ chối kế hoạch nên yêu cầu dừng; không có việc nào được giao.",
+    "plan.not_approved": (
+        "Kế hoạch chưa được duyệt sau {count} lần lập lại nên yêu cầu dừng; không có việc nào được giao."
+    ),
+    "plan.not_enabled": (
+        "Agent này không dùng chế độ kế hoạch (Template không khai planning); không trả plan_proposal, làm tiếp phần việc."
+    ),
+    "plan.invalid": "Kế hoạch chưa hợp lệ nên chưa được gửi duyệt: {errors}. Sửa rồi trả lại plan_proposal.",
+    "plan.unknown_agent": "bước {step} giao cho {agent} — không phải agent bạn được giao việc ({allowed})",
+    "plan.required": (
+        "Yêu cầu này cần từ {min_steps} việc trở lên (giao việc/đề xuất effect) nên phải có kế hoạch được duyệt trước. "
+        "Trả outcome_kind=plan_proposal (các bước theo thứ tự, agent của từng bước, kết quả mong đợi, giả định, câu hỏi "
+        "mở) — chưa được giao việc hay đề xuất effect."
+    ),
+    "plan.required_debate": (
+        "Mở tranh luận cần kế hoạch được duyệt trước. Trả outcome_kind=plan_proposal trước."
+    ),
+    "plan.explore_not_allowed": (
+        "Template không cho gọi tool trước khi kế hoạch được duyệt. Trả outcome_kind=plan_proposal trước (hoặc hỏi "
+        "requester nếu thiếu thông tin)."
+    ),
+    "plan.off_plan": (
+        "Việc giao cho {agent} không khớp bước nào của kế hoạch đã duyệt (ghi plan_step_id của bước tương ứng; agent "
+        "nhận phải đúng agent của bước). Muốn đổi hướng thì trả plan_proposal với kế hoạch sửa đổi để người duyệt xem."
+    ),
+    "plan.blocked_limit": "Agent không tuân theo yêu cầu kế hoạch sau {count} lần nhắc: {notice}",
+    "plan.edit_invalid": "Bản kế hoạch người duyệt sửa không hợp lệ: {errors}",
     # Output model sai contract outcome: harness trả lỗi cho model sửa đúng một lần (tính vào budget).
     "model.output_invalid_retry": (
         "Output trước của bạn không hợp lệ nên chưa được thực hiện: {error}. Trả lại đúng một outcome hợp lệ: "
         "chỉ điền field của outcome_kind đã chọn, các field khác để null."
     ),
+    "model.action_invalid_retry": "Bước bạn chọn chưa được thực hiện: {error} Trả lại đúng một outcome hợp lệ.",
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
     # Budget cả cây run (Spec 015 §2, CAI_RUN_TREE_MAX_MODEL_STEPS).

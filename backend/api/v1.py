@@ -41,6 +41,7 @@ from task_services.agent_pins import AgentPinServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
+from task_services.plans import PlanServices
 from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
 from task_services.files import FileServices, too_large
@@ -81,6 +82,7 @@ from api.schemas.views import (
     ConversationFileView,
     ConversationPage,
     DebateView,
+    PlanView,
     ConversationView,
     SandboxExecutionsView,
     RunActivityView,
@@ -518,6 +520,16 @@ def get_run_debate(run_id: OpaqueId, caller: Caller, services: Services) -> Deba
     return DebateView.model_validate(DebateServices(services).get(caller, run_id))
 
 
+@router.get("/runs/{run_id}/plan", response_model=PlanView, responses=_READ_ERRORS, tags=["runs"])
+def get_run_plan(run_id: OpaqueId, caller: Caller, services: Services) -> PlanView:
+    """Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
+
+    Quyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập
+    lại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.
+    """
+    return PlanView.model_validate(PlanServices(services).get(caller, run_id))
+
+
 @router.get("/runs/{run_id}/sandbox-executions", response_model=SandboxExecutionsView, responses=_READ_ERRORS,
             tags=["runs"])
 def list_run_sandbox_executions(run_id: OpaqueId, caller: Caller, services: Services) -> SandboxExecutionsView:
@@ -665,6 +677,7 @@ def post_decision(
         expected_version=body.expected_version,
         choice=body.choice.value,
         comment=body.comment,
+        plan=body.plan.model_dump(mode="json") if body.plan is not None else None,
     )
     return DecisionReceipt(
         decision_id=receipt["decision_id"],

@@ -295,39 +295,127 @@ def test_other_query_on_rejected_corpus_is_blocked_without_asking_again():
     assert runs.get(child.run_id).status == "succeeded"
 
 
+def _handbook() -> ToolRequestOutcome:
+    return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(
+        query="FIXTURE máy in", corpus_refs=[kr.HANDBOOK]))
+
+
 def test_approval_never_grants_missing_permission():
     def kb_act(ctx: ModelContext):
         if ctx.phase == "act":
-            # Agent tự xin duyệt truy xuất sổ tay, nhưng scope của run không có quyền corpus này.
-            return StepApprovalOutcome(description="FIXTURE tra sổ tay", reason="FIXTURE dữ liệu nhạy cảm",
-                                       action=ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(
-                                           query="FIXTURE máy in", corpus_refs=[kr.HANDBOOK])))
-        return FinalOutcome(summary="không dùng")
+            # Bước chỉ mô tả bằng lời (không hành động): được duyệt nhưng không mở quyền corpus.
+            return StepApprovalOutcome(description="FIXTURE tra sổ tay", reason="FIXTURE dữ liệu nhạy cảm")
+        return _handbook()  # scope của run không có quyền corpus này
 
     router, proposals = RecordingRouter({kr.GLOSSARY}), Proposals()
     coordinator, _, runs, _, _, child = _leaf(_script(kb_act), router, proposals)
     (proposal,) = proposals.recorded
-    # Corpus không được phép thì không nằm trong danh sách cần duyệt của luật (không lộ metadata).
-    assert proposal["payload"]["origin"] == "agent_request" and proposal["payload"]["corpus_refs"] == []
+    assert proposal["payload"]["origin"] == "agent_request" and proposal["payload"]["action"] is None
     resumed = coordinator.decide(child.run_id, DecisionInput(choice="approve", proposal_revision=1))
     assert (resumed.status, resumed.wait_reason) == ("waiting_human", "access")
     assert router.index.calls == []  # duyệt không mở quyền: truy xuất bị từ chối, chờ xử lý quyền
+    # Corpus không được phép thì luật duyệt không hỏi (không lộ metadata): vẫn chỉ một phiếu.
+    assert len(proposals.recorded) == 1
 
 
-def test_agent_request_covering_sensitive_corpus_counts_as_corpus_approval():
+def test_step_approval_for_read_only_tool_is_returned_to_model_without_proposal():
+    """AB-04: xin duyệt một bước chỉ đọc (read_metrics được bind) → không tạo phiếu; model nhận lỗi rồi gọi thẳng."""
+    seen: list[ModelContext] = []
+
+    def act(ctx: ModelContext):
+        seen.append(ctx)
+        if ctx.metrics_results:
+            return FinalOutcome(summary="FIXTURE xong")
+        read = topo.sharepoint_act(ctx)
+        if ctx.feedback and "không cần con người duyệt" in ctx.feedback:
+            return read
+        return StepApprovalOutcome(description="FIXTURE đọc số liệu kho", reason="FIXTURE chưa rõ", action=read)
+
+    proposals = Proposals()
+    h = _coordinator({(topo.SHAREPOINT, "act"): act}, proposals)
+    root = Coordinator(coordinator_agent_id=topo.SHAREPOINT, graphs=h.graphs, runs=h.runs, assignments=h.assignments,
+                       proposals=proposals)
+    run = root.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR, objective="FIXTURE đọc số liệu",
+                         scope_ref="FIXTURE_scope")
+    assert proposals.recorded == [] and run.status == "succeeded"
+    assert "read_metrics" in seen[1].feedback and seen[1].phase == "act"
+    assert [ctx.phase for ctx in seen] == ["act", "act", "act"]  # xin duyệt → sửa (gọi thẳng) → trả kết quả
+
+
+def test_step_approval_on_sensitive_corpus_goes_through_template_rule_once():
+    """Xin duyệt truy xuất corpus cần duyệt: bị trả lại như bước chỉ đọc; gọi thẳng → luật Template tạo đúng một
+    phiếu (origin approval_rule) ghi rõ corpus; duyệt → truy xuất đúng một lần."""
     def kb_act(ctx: ModelContext):
         if any(result.status == "ok" for result in ctx.knowledge_results):
             return FinalOutcome(summary="FIXTURE xong")
+        if ctx.feedback and "không cần con người duyệt" in ctx.feedback:
+            return _retrieve()
         return StepApprovalOutcome(description="FIXTURE tra sổ tay", reason="FIXTURE nhạy cảm", action=_retrieve())
 
     router, proposals = RecordingRouter({kr.HANDBOOK}), Proposals()
     coordinator, _, runs, _, _, child = _leaf(_script(kb_act), router, proposals)
     (proposal,) = proposals.recorded
-    assert (proposal["payload"]["origin"], proposal["payload"]["corpus_refs"]) == ("agent_request", [kr.HANDBOOK])
+    assert (proposal["payload"]["origin"], proposal["payload"]["corpus_refs"]) == ("approval_rule", [kr.HANDBOOK])
     coordinator.decide(child.run_id, DecisionInput(choice="approve", proposal_revision=1))
-    # Một lần duyệt: proposal đã ghi rõ corpus nên không hỏi lại theo luật.
     assert len(proposals.recorded) == 1 and len(router.index.calls) == 1
     assert runs.get(child.run_id).status == "succeeded"
+
+
+def test_step_approval_for_unbound_tool_is_returned_with_available_tools():
+    """AB-04/AB-21 (T1): xin duyệt gọi tool không bind → không tạo phiếu; model thấy danh sách tool khả dụng."""
+    seen: list[ModelContext] = []
+
+    def act(ctx: ModelContext):
+        seen.append(ctx)
+        if ctx.feedback and "không được bind" in ctx.feedback:
+            return FinalOutcome(summary="FIXTURE trả lời với phần đã có")
+        return StepApprovalOutcome(description="FIXTURE tra danh mục", reason="FIXTURE chưa rõ", action=_retrieve())
+
+    proposals = Proposals()
+    h = _coordinator({(topo.COORDINATOR, "act"): act}, proposals)
+    run = topo.start(h)
+    assert proposals.recorded == [] and run.status == "succeeded"
+    assert "retrieve_evidence" in seen[1].feedback
+
+
+def test_step_approval_still_unbound_after_correction_finishes_softly():
+    """AB-14: vẫn xin duyệt tool không bind sau khi được sửa → lượt cuối không tool, không run failed."""
+    def act(ctx: ModelContext):
+        return StepApprovalOutcome(description="FIXTURE tra danh mục", reason="FIXTURE chưa rõ", action=_retrieve())
+
+    proposals = Proposals()
+    h = _coordinator({(topo.COORDINATOR, "act"): act}, proposals)
+    run = topo.start(h)
+    assert proposals.recorded == []
+    assert run.status == "succeeded" and run.output["partial"]["reason"] == "model_output_invalid"
+    assert h.model.phases(topo.COORDINATOR) == ["act", "act", "finalize"]
+
+
+def test_approved_action_whose_tool_is_unavailable_finishes_softly():
+    """AB-14 (T1): hành động đã duyệt (vd. phiếu tạo trước khi có kiểm lúc đề xuất) cần tool agent không có → lượt cuối
+    không tool kèm lý do, run succeeded với kết quả một phần thay vì failed `tool_not_available`."""
+    from harness.runtime.types import HumanRequestOutcome
+
+    seen: list[ModelContext] = []
+
+    class Model:
+        def decide(self, ctx: ModelContext):
+            seen.append(ctx)
+            if ctx.phase == "finalize":
+                return FinalOutcome(summary="FIXTURE phần đã có")
+            return HumanRequestOutcome(wait_reason="input", question="FIXTURE?")
+
+    graph = build_agent_graph(model=Model(), checkpointer=InMemorySaver())
+    config = thread_config("run-u")
+    graph.invoke({"run_id": "run-u", "agent_id": "a", "objective": "FIXTURE", "scope_ref": "s", "is_root": True},
+                 config)
+    # Giả lập `apply_step` đặt hành động đã duyệt: retrieve_evidence trong khi agent không bind knowledge.
+    graph.update_state(config, {"last_outcome": _retrieve().model_dump(mode="json")}, as_node="apply_step")
+    graph.invoke(None, config)
+    values = graph.get_state(config).values
+    assert values["status"] == "succeeded" and not values.get("failure")
+    assert values["partial"]["reason"] == "model_output_invalid" and values["result"]["summary"] == "FIXTURE phần đã có"
+    assert seen[-1].phase == "finalize" and "retrieve_evidence" in seen[-1].feedback
 
 
 def test_router_refuses_unapproved_sensitive_corpus_even_if_called_directly():

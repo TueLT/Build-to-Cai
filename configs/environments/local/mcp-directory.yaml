@@ -34,6 +34,9 @@ connectors:
     preview_tool: sheets_preview_write
     # Bảng HTML của sheets_read_rendered (tối đa 2000 ô) dài hơn trần chung 8000 ký tự.
     max_output_chars: 30000
+    # drive_search / đọc Sheet lớn đo được 9–20 giây (nhiều request Google mỗi lời gọi) → timeout chung 20 giây cắt giữa
+    # chừng; trong trần CAI_MCP_TIMEOUT_SECONDS_CEILING (mặc định 120).
+    timeout_seconds: 60
     # Spec 039: server tự giới hạn theo cây thư mục; agent khai connector_scopes.google-workspace.read|write (id thư mục
     # hoặc env:NAME), cAI gửi phạm vi hiệu lực trong header này. required: false = agent/binding không khai phạm vi thì
     # gọi không giới hạn như trước (Template đã khai phạm vi cho connector ở một agent thì agent khác không khai bị từ chối).

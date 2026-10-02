@@ -36,7 +36,7 @@ from integrations.mcp_client import (
     resolve_server, result_text,
 )
 from integrations.mcp_directory import DirectoryError, load_directory
-from knowledge.chunking import Document, corpus_content_hash, document_title
+from knowledge.chunking import Document, clean_heading, corpus_content_hash, document_title
 from knowledge.documents import SourceUnavailable
 from persistence.schema import corpus_snapshots, corpus_states
 from template.connectors import McpParams, WorkspaceDriveParams
@@ -210,7 +210,8 @@ def _snapshot(row: Any) -> CorpusSnapshot:
     docs = row["documents"]
     return CorpusSnapshot(
         snapshot_id=row["snapshot_id"], source=row["source"], content_hash=row["content_hash"],
-        documents=[Document(document_id=item["document_id"], title=item["title"], text=item["text"],
+        # Snapshot cũ lưu tiêu đề còn markup Markdown (trước AB-41): làm sạch lúc đọc để nạp lại không cần làm mới Drive.
+        documents=[Document(document_id=item["document_id"], title=clean_heading(item["title"]), text=item["text"],
                             version=item["version"]) for item in docs],
         entries=[{key: item.get(key) for key in ("document_id", "name", "mime_type", "source_id", "link", "truncated")}
                  for item in docs],

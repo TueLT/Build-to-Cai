@@ -1,5 +1,5 @@
 -- =====================================================================================================================
--- Green SM Fleet mock DB — smoke test (Spec 028/033). Chạy SAU 001 + 010 + 011 (npm run fleet:db:verify).
+-- Green SM Fleet mock DB — smoke test (Spec 028/035). Chạy SAU 001 + 010 + 011 (npm run fleet:db:verify).
 --
 -- Kiểm tra: view nhả dữ liệu đúng theo đồng hồ mô phỏng (sim.clock_control), ràng buộc, phân quyền theo miền.
 -- Toàn bộ nằm trong một transaction và ROLLBACK ở cuối: không để lại dữ liệu, đồng hồ giữ nguyên. Khóa có tiền tố
@@ -28,7 +28,7 @@ INSERT INTO raw.vehicle_status_log VALUES
 INSERT INTO raw.bien_ban_giao_nhan VALUES
   ('SMOKE_HO1', 'SMOKE_TX1', 'SMOKE_D01', 'sang', 'nhan', '2026-09-29 07:00', '2026-09-29 07:40', false, 'Trầy (smoke)');
 INSERT INTO derived.maintenance_due VALUES
-  ('SMOKE_TX1', '2026-09-29 06:05', 'bao_duong_dinh_ky', '2026-10-02 18:00', '2026-10-01 14:00', 4, 'X01', true);
+  ('SMOKE_TX1', '2026-09-29 06:00', 'bao_duong_dinh_ky', '2026-10-02 18:00', '2026-10-01 14:00', 4, 'X01', true);
 INSERT INTO raw.phien_sac VALUES
   ('SMOKE_S1', 'SMOKE_TX1', 'SMOKE_ST1', 'SMOKE_P1', '2026-09-29 06:10', '2026-09-29 06:35', '2026-09-29 07:10',
    '2026-09-29 07:15', 30.5);
@@ -37,7 +37,7 @@ INSERT INTO planning.charging_capacity VALUES ('SMOKE_ST1', '2026-10-05', 9, 8, 
 INSERT INTO raw.nhu_cau_theo_gio VALUES ('SMOKE_D01', '2026-09-29', 9, 'taxi', 20, 18, 2);
 INSERT INTO raw.tai_xe_san_sang VALUES ('SMOKE_D01', '2026-09-29', 'dem', 'taxi', 4, 1);
 INSERT INTO derived.summary_cung_cau_ngay VALUES ('SMOKE_D01', '2026-09-29', 'dem', 12, 1, 30, 2, 93.8);
-INSERT INTO derived.kpi_snapshot VALUES ('2026-09-29 06:05', 'diem', 'SMOKE_D01', 'sang', 'ty_le_san_sang', 80);
+INSERT INTO derived.kpi_snapshot VALUES ('2026-09-29 06:00', 'diem', 'SMOKE_D01', 'sang', 'ty_le_san_sang', 80);
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Kiểm tra 1–7: nhả dữ liệu theo đồng hồ
@@ -73,16 +73,16 @@ BEGIN
     RAISE NOTICE 'KT2 dat: bien ban giao nhan nha dung';
 
     -- 3. Bảo dưỡng đến hạn và KPI: hiện từ as_of / ts
-    UPDATE sim.clock_control SET frozen_at = '2026-09-29 06:04+07' WHERE id;
+    UPDATE sim.clock_control SET frozen_at = '2026-09-29 05:59+07' WHERE id;
     PERFORM 1 FROM api_tinh_trang_xe.maintenance_due WHERE vehicle_id = 'SMOKE_TX1';
-    IF FOUND THEN RAISE EXCEPTION 'KT3a hong: 06:04 chua duoc thay maintenance_due'; END IF;
+    IF FOUND THEN RAISE EXCEPTION 'KT3a hong: 05:59 chua duoc thay maintenance_due'; END IF;
     PERFORM 1 FROM api_noti_bot.kpi_snapshot WHERE scope_id = 'SMOKE_D01';
-    IF FOUND THEN RAISE EXCEPTION 'KT3b hong: 06:04 chua duoc thay kpi_snapshot 06:05'; END IF;
-    UPDATE sim.clock_control SET frozen_at = '2026-09-29 06:05+07' WHERE id;
+    IF FOUND THEN RAISE EXCEPTION 'KT3b hong: 05:59 chua duoc thay kpi_snapshot 06:00'; END IF;
+    UPDATE sim.clock_control SET frozen_at = '2026-09-29 06:00+07' WHERE id;
     PERFORM 1 FROM api_tinh_trang_xe.maintenance_due WHERE vehicle_id = 'SMOKE_TX1';
-    IF NOT FOUND THEN RAISE EXCEPTION 'KT3c hong: 06:05 phai thay maintenance_due'; END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'KT3c hong: 06:00 phai thay maintenance_due'; END IF;
     PERFORM 1 FROM api_noti_bot.kpi_snapshot WHERE scope_id = 'SMOKE_D01';
-    IF NOT FOUND THEN RAISE EXCEPTION 'KT3d hong: 06:05 phai thay kpi_snapshot'; END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'KT3d hong: 06:00 phai thay kpi_snapshot'; END IF;
     RAISE NOTICE 'KT3 dat: maintenance_due va kpi_snapshot nha theo moc';
 
     -- 4. Phiên sạc đang diễn ra: ẩn mốc tương lai và kWh; summary trạm chỉ hiện khi giờ kết thúc; kế hoạch luôn thấy

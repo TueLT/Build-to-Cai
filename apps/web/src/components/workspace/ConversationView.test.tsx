@@ -572,3 +572,35 @@ describe('ConversationView — agent ghim khi mở hội thoại mới (Spec 040
     expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
   });
 });
+
+describe('Spec 042: kế hoạch trong hội thoại chính', () => {
+  const PLAN_TEXT = 'sample-orchestrator đề xuất kế hoạch: Rà soát mẫu\n1. Đọc số liệu — stock-analyst\nDuyệt, sửa hoặc yêu cầu lập lại.';
+
+  it('run có kế hoạch: thẻ kế hoạch hiện dưới khối hoạt động; bong bóng phiếu duyệt chỉ giữ dòng đầu', async () => {
+    const waiting = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'run-1:plan', wait_revision: 1,
+      proposal_id: 'run-1:plan', has_plan: true });
+    const planMessage = message({ message_id: 'msg-plan', author_ref: AGENT, text: PLAN_TEXT, sequence: 2, run_id: 'run-1',
+      kind: 'approval' });
+    const stub = stubFetch((url) => (url.includes('/runs/run-1/plan') ? jsonResponse({
+      run_id: 'run-1', agent_ref: AGENT, plan_id: 'run-1:plan', status: 'proposed', approved: null,
+      pending: { revision: 1, title: 'Rà soát mẫu', scope: '', steps: [{ step_id: 's1', number: 1, title: 'Đọc số liệu',
+        agent_ref: 'stock-analyst', expected_output: '', status: 'pending' }], assumptions: [], open_questions: [],
+        edited: false, approval: null, diff: null },
+      pending_decision: { proposal_id: 'run-1:plan', revision: 1, version: 2, expires_at: '2030-01-01T00:00:00Z',
+        approver_ref: MANAGER, can_decide: true, allowed_agents: [AGENT, 'stock-analyst'] },
+      decisions: [], updated_at: '2030-01-01T00:00:00Z',
+    }) : undefined));
+    view({ history: [USER_MESSAGE, planMessage], requests: [REQUEST], runs: { 'run-1': waiting } });
+    expect(await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' })).toBeInTheDocument();
+    expect(screen.getByText('sample-orchestrator đề xuất kế hoạch: Rà soát mẫu')).toBeInTheDocument();
+    expect(screen.queryByText(/1\. Đọc số liệu — stock-analyst/)).toBeNull();
+    expect(stub.callsTo('/runs/run-1/plan')[0].headers['X-Dev-User']).toBe(MANAGER);
+  });
+
+  it('run không có kế hoạch: không có thẻ kế hoạch, không gọi API kế hoạch', () => {
+    const stub = stubFetch(() => undefined);
+    view({ history: [USER_MESSAGE, AGENT_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    expect(screen.queryByTestId('plan-card')).toBeNull();
+    expect(stub.callsTo('/plan')).toHaveLength(0);
+  });
+});

@@ -36,7 +36,9 @@ from harness.runtime.budget import (
     RunLimits, RunUsage, TreeUsage, budget_line, budget_partial, plan_run, plan_tree, reason_text, tool_error_key,
     usage_capture,
 )
-from harness.runtime.checks import collect_source_ids, find_evidence_violations, report_violations
+from harness.runtime.checks import (
+    citation_aliases, collect_source_ids, find_evidence_violations, normalize_claims, report_violations,
+)
 from harness.runtime.context_window import (
     ContextPolicy, condense_children, note_new_results, restore_own_results, view_state,
 )
@@ -54,6 +56,10 @@ from harness.runtime.ports import (
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
+)
+from harness.runtime.planning import (
+    MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_context,
+    plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
 )
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
@@ -78,6 +84,10 @@ from harness.runtime.types import (
     ModelContext,
     OpenDebateOutcome,
     PartialResult,
+    PlanAttempt,
+    PlanProposalOutcome,
+    PlanState,
+    PlanVersion,
     Proposal,
     Report,
     StepApprovalOutcome,
@@ -96,8 +106,11 @@ WAIT_CHILDREN = "waiting_children"
 WAIT_HUMAN = "waiting_human"
 ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
 
-# Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08).
+# Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08). Vẫn sai sau lượt sửa
+# thì lượt cuối không tool, claim không nguồn bị bỏ kèm hạn chế (AB-14, review 01/10/2026) thay vì run `failed`.
 MAX_EVIDENCE_REPAIRS = 1
+# Lượt sửa (AB-05) liệt kê tối đa từng này source_id cite được; còn lại chỉ báo số lượng.
+MAX_REPAIR_SOURCE_IDS = 60
 
 LOOP_BUDGET_EXCEEDED = "loop_budget_exceeded"
 TREE_BUDGET_EXCEEDED = "tree_budget_exceeded"
@@ -236,8 +249,22 @@ def _call_model(model: ModelPort, context: ModelContext,
     return outcome.model_dump(mode="json")
 
 
+# Outcome hợp lệ về hình dạng nhưng hành động không dùng được (tool không bind, xin duyệt bước chỉ đọc): đi đường sửa
+# như output sai contract (AB-04, AB-21) — không chạy, không tạo phiếu duyệt.
+ACTION_NOT_AVAILABLE = "action_not_available"
+_RETRYABLE_CODES = frozenset({MODEL_OUTPUT_INVALID, ACTION_NOT_AVAILABLE})
+
+
 def _is_invalid_output(outcome: dict[str, Any]) -> bool:
-    return outcome.get("outcome_kind") == "failure" and outcome.get("code") == MODEL_OUTPUT_INVALID
+    return outcome.get("outcome_kind") == "failure" and outcome.get("code") in _RETRYABLE_CODES
+
+
+def _retry_notice(outcome: dict[str, Any]) -> str:
+    key = "model.action_invalid_retry" if outcome.get("code") == ACTION_NOT_AVAILABLE else "model.output_invalid_retry"
+    return platform_message(key, error=outcome["message"])
+
+
+ActionCheck = Callable[[dict[str, Any]], str | None]
 
 
 def _with_feedback(context: ModelContext, notice: str) -> ModelContext:
@@ -347,13 +374,14 @@ def platform_final(state: dict[str, Any], partial: PartialResult) -> dict[str, A
 
 def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext, budgets: Budgets,
                 streams: Callable[[], AnswerSink | None] | None = None,
-                activity: ActivityPort | None = None, *, finalize: bool = True) -> dict[str, Any]:
+                activity: ActivityPort | None = None, *, finalize: bool = True,
+                check: ActionCheck | None = None) -> dict[str, Any]:
     """Một lượt model; kết quả chạy code trong sandbox của các lượt (Spec 024) và file đính kèm mới đưa vào context
     (Spec 026, `tool_id = attachment`) gộp vào `tool_results` cùng update với outcome, để outcome cite được
     `sandbox:<call_id>`/`file:<file_id>` ngay (evidence của chính run). Kết quả trùng (lượt gọi lại model trong cùng
     bước) chỉ gộp một lần."""
     with sandbox_results() as published:
-        update = _guarded_model_step(model, state, context, budgets, streams, activity, finalize=finalize)
+        update = _guarded_model_step(model, state, context, budgets, streams, activity, finalize=finalize, check=check)
     executed = dedupe_results(state.get("tool_results", []), published)
     if executed:
         update["tool_results"] = [*state.get("tool_results", []),
@@ -372,14 +400,18 @@ def _model_step(model: ModelPort, state: dict[str, Any], context: ModelContext, 
 
 def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelContext, budgets: Budgets,
                         streams: Callable[[], AnswerSink | None] | None = None,
-                        activity: ActivityPort | None = None, *, finalize: bool = True) -> dict[str, Any]:
+                        activity: ActivityPort | None = None, *, finalize: bool = True,
+                        check: ActionCheck | None = None) -> dict[str, Any]:
     """Một lượt model trong ngân sách của run và của cây (Spec 036), chặn làm lại hành động đã bị từ chối (Phase H).
 
     - Mỗi lượt mang dòng ngân sách còn lại (`context.budget`).
     - Lượt cuối được phép (lượt model, token hoặc thời gian sắp hết; loop guard; output vẫn sai sau khi cho sửa) là
       lượt `finalize` không tool: agent trả `final` với phần đã có, run kết thúc `succeeded` với kết quả một phần.
       Lượt cuối không dùng được (cây từ chối lượt, lỗi, outcome khác `final`) → platform tự lập kết quả một phần.
-    - Output sai contract: gửi lỗi cho model sửa đúng một lần; vẫn sai thì vào lượt cuối (`model_output_invalid`).
+      Lý do kết thúc mềm do node khác đặt (`finish_note`: tool không khả dụng, vi phạm bằng chứng còn lại) đi vào
+      feedback của lượt cuối.
+    - Output sai contract, hoặc hành động không dùng được theo `check` (tool không bind, xin duyệt bước chỉ đọc —
+      AB-04/AB-21): gửi lỗi cho model sửa đúng một lần; vẫn sai thì vào lượt cuối (`model_output_invalid`).
     - Model trả đúng tool/giao việc người duyệt đã từ chối trong run → gọi lại một lần kèm feedback; vẫn lặp thì
       outcome thành failure `step_rejected`. Xin duyệt lại (`step_approval`) không bị chặn.
 
@@ -397,6 +429,8 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
     def final_step(after: TreeUsage | None, partial: PartialResult) -> dict[str, Any]:
         ctx = restore_own_results(context, state).model_copy(update={
             "phase": "finalize", "budget": meter.line(after, final_reason=reason_text(partial))})
+        if state.get("finish_note"):
+            ctx = _with_feedback(ctx, state["finish_note"])
         try:
             outcome = meter.call(model, ctx, streams, activity)
         except Exception:  # lượt cuối lỗi: vẫn trả phần đã có
@@ -432,21 +466,28 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
             return None, final_step(after, partial)
         return meter.line(after), None
 
+    def call(ctx: ModelContext, line: str | None) -> dict[str, Any]:
+        outcome = meter.call(model, ctx.model_copy(update={"budget": line}), streams, activity)
+        problem = check(outcome) if check is not None and not _is_invalid_output(outcome) else None
+        if problem is None:
+            return outcome
+        logger.warning("run %s agent %s: hành động model chọn không dùng được (%s): %s", context.run_id,
+                       context.agent_id, outcome.get("outcome_kind"), problem)
+        return FailureOutcome(code=ACTION_NOT_AVAILABLE, message=problem).model_dump(mode="json")
+
     line, done = gate()
     if done is not None:
         return done
-    outcome = meter.call(model, context.model_copy(update={"budget": line}), streams, activity)
+    outcome = call(context, line)
     if _is_invalid_output(outcome):
-        # Output sai contract outcome: gửi lỗi validate cho model sửa đúng một lần, tính vào ngân sách.
+        # Output sai contract outcome / hành động không dùng được: gửi lỗi cho model sửa đúng một lần, tính vào ngân sách.
         if not finalize:
             return {"last_outcome": outcome, **meter.fields()}
         line, done = gate()
         if done is not None:
             return done
         logger.warning("run %s: gửi lỗi validate cho model sửa output một lần", context.run_id)
-        notice = platform_message("model.output_invalid_retry", error=outcome["message"])
-        outcome = meter.call(model, _with_feedback(context, notice).model_copy(update={"budget": line}), streams,
-                             activity)
+        outcome = call(_with_feedback(context, _retry_notice(outcome)), line)
         if _is_invalid_output(outcome):
             # Vẫn sai: lượt cuối không tool để agent trả phần đã có thay vì run failed (Spec 036).
             logger.warning("run %s: output vẫn không hợp lệ sau khi sửa; chuyển lượt cuối", context.run_id)
@@ -458,8 +499,7 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
         if done is not None:
             return done
         notice = platform_message("step.rejected_retry")
-        outcome = meter.call(model, _with_feedback(context, notice).model_copy(update={"budget": line}), streams,
-                             activity)
+        outcome = call(_with_feedback(context, notice), line)
         if is_rejected(outcome, rejected):
             outcome = FailureOutcome(code="step_rejected", message=notice).model_dump(mode="json")
     return {"last_outcome": outcome, **meter.fields()}
@@ -489,6 +529,21 @@ def _rejected_update(state: dict[str, Any]) -> dict[str, Any]:
 
 def _failed(code: str, message: str) -> dict[str, Any]:
     return {"status": "failed", "failure": {"code": code, "message": message}}
+
+
+def _finish_softly(note: str) -> dict[str, Any]:
+    """Kết thúc mềm (Spec 036, AB-14) thay cho `failed`: lượt model kế tiếp là lượt cuối không tool, agent trả phần đã
+    có kèm hạn chế; run `succeeded` với kết quả một phần (`model_output_invalid`)."""
+    return {"force_finish": PartialResult(reason="model_output_invalid").model_dump(mode="json"), "finish_note": note,
+            "repair_feedback": None}
+
+
+def _finish_pending(state: dict[str, Any]) -> bool:
+    """Node vừa yêu cầu kết thúc mềm và lượt cuối chưa chạy."""
+    return bool(state.get("force_finish")) and not state.get("finishing") and state.get("status") != "failed"
+
+
+_NO_PLAN = PlanState(plan_id="", status="revising")
 
 
 class AgentState(TypedDict, total=False):
@@ -539,6 +594,9 @@ class AgentState(TypedDict, total=False):
     finishing: bool
     partial: dict[str, Any] | None
     force_finish: dict[str, Any] | None
+    # AB-14: vì sao run kết thúc mềm khi lý do không phải ngân sách (tool không khả dụng, vi phạm bằng chứng còn lại sau
+    # lượt sửa); đi vào feedback của lượt cuối.
+    finish_note: str | None
     tool_error_streak: dict[str, Any] | None
     # Spec 041: `<field>:<index>` → {step, seq, args, tool} của kết quả tool/knowledge của run (bước tạo ra, thứ tự),
     # để context lược kết quả cũ đã dùng thành một dòng tóm tắt. Thiếu = kết quả cũ hơn mọi kết quả có ghi chú.
@@ -561,6 +619,13 @@ class AgentState(TypedDict, total=False):
     judgment_revision: int
     judgment_notice: str | None
     debate_participant: bool
+    # Spec 042: kế hoạch của run (PlanState JSON), proposal `plan.approval` đang chờ và quyết định của người duyệt,
+    # thông báo cho lượt model kế tiếp (quyết định kế hoạch / bị chặn vì cần kế hoạch) và số lần đã nhắc.
+    plan: dict[str, Any] | None
+    plan_proposal: dict[str, Any] | None
+    plan_decision: dict[str, Any] | None
+    plan_feedback: str | None
+    plan_notices: int
 
 
 def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
@@ -645,11 +710,13 @@ def _unique(items: Sequence[Any]) -> list[Any]:
 
 
 def _base_context(state: dict[str, Any],
-             phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize"],
+             phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize",
+                            "plan_decided"],
              feedback: str | None = None, debate_config: DebateConfig | None = None,
-             policy: ContextPolicy | None = None) -> ModelContext:
+             policy: ContextPolicy | None = None, plan_policy: PlanPolicy | None = None) -> ModelContext:
     """Context lượt model từ state. `policy` (Spec 041): kết quả tool cũ đã dùng thành dòng tóm tắt, kết quả con cô
-    đọng; state (evidence thô) không đổi."""
+    đọng; state (evidence thô) không đổi. `plan_policy` (Spec 042): chế độ kế hoạch + kế hoạch của run kèm trạng thái
+    từng bước."""
     view = view_state(state, policy, phase)
     proposal = state.get("proposal")
     debate = state.get("debate")
@@ -673,6 +740,8 @@ def _base_context(state: dict[str, Any],
         feedback=feedback,
         debate_option=option,
         debate=DebateState.model_validate(debate) if debate else None,
+        planning=planning_option(plan_policy, state),
+        plan=plan_context(state),
     )
     return condense_children(context, policy)
 
@@ -699,6 +768,7 @@ def build_agent_graph(
     files: FileReadPort | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
+    planning: PlanPolicy | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -706,8 +776,9 @@ def build_agent_graph(
       giới hạn (test không cấu hình). `tree_budget` (Spec 015, Spec 036): ngân sách lượt model, token và thời gian của
       cả cây run. Sắp hết ngân sách thì lượt cuối không tool và run `succeeded` với kết quả một phần (`partial`), không
       còn `failed` với `loop_budget_exceeded`/`tree_budget_exceeded` (trừ lượt của moderator tranh luận).
-    - `metrics`/`knowledge`/`tools`: None = agent không được bind tool đó; outcome gọi tool đó thành
-      failure `tool_not_available`. `tools` là gate `tool.execute` (Spec 012): deny → chờ quyền; drift
+    - `metrics`/`knowledge`/`tools`: None = agent không được bind tool đó; outcome gọi tool đó (hoặc xin duyệt gọi
+      tool) bị trả lại model sửa kèm danh sách tool khả dụng, vẫn gọi thì lượt cuối không tool (AB-04/AB-14/AB-21,
+      không còn run `failed` với `tool_not_available`). `tools` là gate `tool.execute` (Spec 012): deny → chờ quyền; drift
       → run `failed` với `tool_drift`; lỗi khác là kết quả có cấu trúc trong `tool_results`.
     - `retrieval_approvals` (luật Template, lớp sàn): truy xuất corpus cần duyệt dừng chờ requester
       trước khi chạy, ở mọi agent (Spec 015 §2).
@@ -725,9 +796,13 @@ def build_agent_graph(
     - `activity` (Spec 025): dòng hoạt động của run (bước model, lời gọi tool, lần chạy sandbox; tóm tắt suy nghĩ
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
     - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
-      bind `read_file` (outcome gọi tool đó thành failure `tool_not_available`). Kết quả vào `tool_results`.
+      bind `read_file` (outcome gọi tool đó bị trả lại model sửa như trên). Kết quả vào `tool_results`.
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
+    - `planning` (Spec 042): chế độ kế hoạch của agent (Template `planning` + delegate của agent). Outcome
+      `plan_proposal` → chờ con người duyệt / sửa / yêu cầu lập lại (proposal `plan.approval`); trước khi kế hoạch được
+      duyệt, cổng kế hoạch chặn giao việc/effect vượt ngưỡng; sau khi duyệt, mỗi việc giao phải gắn một bước. None =
+      agent không có chế độ kế hoạch (`plan_proposal` bị trả lại với thông báo).
     """
 
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
@@ -737,10 +812,56 @@ def build_agent_graph(
         streams = None
         if answer_stream is not None and state.get("is_root"):
             streams = partial(answer_stream.open, state["run_id"])
-        return _model_step(model, state, context, budgets, streams, activity, finalize=finalize)
+        return _model_step(model, state, context, budgets, streams, activity, finalize=finalize,
+                           check=partial(action_problem, state))
+
+    # --- Hành động model chọn có dùng được không (AB-04, AB-21) ---
+
+    def builtin_tools() -> list[str]:
+        return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge), ("read_file", files))
+                if port is not None]
+
+    def connector_tools(agent_id: str) -> list[str]:
+        bound = getattr(tools, "bound_tools", None) if tools is not None else None
+        return list(bound(agent_id)) if bound is not None else []
+
+    def tool_not_bound(state: dict[str, Any], tool: str | None) -> str:
+        available = ", ".join([*builtin_tools(), *connector_tools(state["agent_id"])])
+        return platform_message("action.tool_not_bound", tool=tool or "?",
+                                available=available or platform_message("action.no_tools"))
+
+    def action_problem(state: dict[str, Any], outcome: dict[str, Any]) -> str | None:
+        """Lý do hành động không dùng được (trả model sửa), None = được làm. Không suy luận ngữ nghĩa:
+
+        - `tool_request` tool built-in agent không được bind, `tool_call` khi agent không bind tool connector nào → báo
+          tool khả dụng (trước đây run `failed` với `tool_not_available`).
+        - `step_approval` mà hành động là gọi tool: tool gọi trực tiếp được đều chỉ đọc (built-in, connector R/RX; tool
+          ghi chỉ qua effect) nên không cần người duyệt — không tạo phiếu; tool không bind thì báo như trên. Xin duyệt
+          giao việc hoặc bước chỉ mô tả bằng lời vẫn đi tiếp như cũ.
+        """
+        kind = outcome.get("outcome_kind")
+        if kind == "tool_request":
+            tool = outcome.get("tool")
+            return None if tool in builtin_tools() else tool_not_bound(state, tool)
+        if kind == "tool_call" and tools is None:
+            # Agent không bind tool connector nào; có bind thì gateway trả lỗi `tool_not_bound` có cấu trúc như cũ.
+            return tool_not_bound(state, outcome.get("tool_id"))
+        if kind != "step_approval":
+            return None
+        action = outcome.get("action") or {}
+        if action.get("outcome_kind") == "tool_request":
+            tool = action.get("tool")
+        elif action.get("outcome_kind") == "tool_call":
+            tool = action.get("tool_id")
+        else:
+            return None
+        if tool not in builtin_tools() and tool not in connector_tools(state["agent_id"]):
+            return tool_not_bound(state, tool)
+        return platform_message("action.read_needs_no_approval", tool=tool)
 
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
-        return _base_context(state, phase, feedback, debate_config=debate, policy=context_policy)
+        return _base_context(state, phase, feedback, debate_config=debate, policy=context_policy,
+                             plan_policy=planning)
 
     # --- Lượt model ---
 
@@ -749,9 +870,13 @@ def build_agent_graph(
         return {"knowledge_results": [result.model_dump(mode="json") for result in loaded]}
 
     def act(state: AgentState) -> dict[str, Any]:
-        feedback = state.get("step_feedback")
-        context = _context(state, "step_decided" if feedback else "act", feedback)
-        return {"status": "running", "step_feedback": None, "access_retry": "act", **step(state, context)}
+        plan_feedback = state.get("plan_feedback")
+        step_feedback = state.get("step_feedback")
+        feedback = "\n".join(item for item in (plan_feedback, step_feedback) if item) or None
+        phase = "plan_decided" if plan_feedback else "step_decided" if step_feedback else "act"
+        context = _context(state, phase, feedback)
+        return {"status": "running", "step_feedback": None, "plan_feedback": None, "access_retry": "act",
+                **step(state, context)}
 
     def synthesize(state: AgentState) -> dict[str, Any]:
         return {"access_retry": "synthesize", **step(state, _context(state, "synthesize"))}
@@ -761,8 +886,9 @@ def build_agent_graph(
         return {**step(state, _context(state, "revise", feedback)), "access_retry": "revise", "evidence_repairs": 0}
 
     def repair(state: AgentState) -> dict[str, Any]:
-        """Trả vi phạm evidence cho model sửa; harness không tự sửa nội dung."""
-        update = step(state, _context(state, "repair", state["repair_feedback"]))
+        """Trả vi phạm evidence cho model sửa; harness không tự sửa nội dung. Feedback nêu từng vi phạm và các
+        source_id cite được (AB-05), để model không phải đoán id."""
+        update = step(state, _context(state, "repair", repair_notice(state)))
         outcome = update["last_outcome"]
         access_wait = outcome["outcome_kind"] == "human_request" and outcome["wait_reason"] == "access"
         return {**update, "access_retry": "repair",
@@ -789,10 +915,16 @@ def build_agent_graph(
                                          query=request.knowledge_query.query),
             reason=platform_message("step.corpus_reason"))
 
+    def tool_unavailable(state: AgentState, tool: str | None, detail: str) -> dict[str, Any]:
+        """Backstop (AB-14): hành động cần tool agent không có port (lượt model đã chặn trước qua `action_problem`, còn
+        lại là bước đã duyệt từ trước khi có kiểm này) → kết thúc mềm thay vì run `failed` sau khi người đã duyệt."""
+        logger.warning("run %s: tool %s không khả dụng (%s); chuyển lượt cuối", state["run_id"], tool, detail)
+        return _finish_softly(platform_message("action.tool_unavailable_finish", tool=tool or "?", detail=detail))
+
     def run_connector_tool(state: AgentState) -> dict[str, Any]:
         request = ToolCallOutcome.model_validate(state["last_outcome"])
         if tools is None:
-            return _failed("tool_not_available", "agent không được bind tool connector")
+            return tool_unavailable(state, request.tool_id, "agent không được bind tool connector")
         verified = state.get("tool_manifest_verified", [])
         try:
             result = tools.call_tool(request, run_id=state["run_id"], agent_id=state["agent_id"],
@@ -807,6 +939,20 @@ def build_agent_graph(
         if result.status == "ok" and request.tool_id not in verified:
             update["tool_manifest_verified"] = [*verified, request.tool_id]
         return update
+
+    def record_side_tokens(state: AgentState, usage) -> dict[str, Any]:
+        """Token model gọi trong tool (rerank của retrieve_evidence, ADR 010 sửa đổi 01/10) tính vào ngân sách run/cây và
+        sổ `run_usage` như một lượt model, nhưng không tính là một bước."""
+        if not usage.total:
+            return {}
+        if budgets.tree is not None:
+            try:
+                budgets.tree.record_tokens(state["run_id"], agent_id=state["agent_id"], input_tokens=usage.input_tokens,
+                                           output_tokens=usage.output_tokens,
+                                           cached_input_tokens=usage.cached_input_tokens)
+            except Exception:  # sổ usage lỗi: không làm hỏng lượt tool; ngân sách run vẫn đếm trong state
+                logger.warning("run %s: không ghi được token rerank vào ngân sách cây", state["run_id"], exc_info=True)
+        return {"model_tokens": state.get("model_tokens", 0) + usage.weighted(budgets.cached_input_weight)}
 
     def run_tool(state: AgentState) -> dict[str, Any]:
         """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
@@ -874,32 +1020,35 @@ def build_agent_graph(
         request = ToolRequestOutcome.model_validate(state["last_outcome"])
         from task_services.platform import Denied
         try:
+            side_tokens: dict[str, Any] = {}
             gated = request_retrieval_approval(state, request)
             if gated is not None:
                 return gated
             if request.tool == "read_file":
                 if files is None:
-                    return _failed("tool_not_available", "agent không được bind read_file")
+                    return tool_unavailable(state, "read_file", "agent không được bind read_file")
                 result = files.read_file(request.file_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
                                          call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == "read_metrics":
                 if metrics is None:
-                    return _failed("tool_not_available", "agent không được bind read_metrics")
+                    return tool_unavailable(state, "read_metrics", "agent không được bind read_metrics")
                 result = metrics.read_metrics(request.metric_query, scope_ref=state["scope_ref"])
                 field = "metrics_results"
             else:
                 if knowledge is None:
-                    return _failed("tool_not_available", "agent không được bind retrieve_evidence")
-                result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"],
-                                                     approved_corpora=frozenset(state.get("approved_corpora", [])))
+                    return tool_unavailable(state, "retrieve_evidence", "agent không được bind retrieve_evidence")
+                with usage_capture() as side_usage:
+                    result = knowledge.retrieve_evidence(request.knowledge_query, scope_ref=state["scope_ref"],
+                                                         approved_corpora=frozenset(state.get("approved_corpora", [])))
+                side_tokens = record_side_tokens(state, side_usage)
                 field = "knowledge_results"
         except Denied:
             return {"access_pending": True, "access_retry": "tool"}
         if result.status == "denied":
             # Không lưu denied payload có thể chứa metadata nhạy cảm vào context/checkpoint.
             return {"access_pending": True, "access_retry": "tool"}
-        return {"access_pending": False, field: [*state.get(field, []), result.model_dump(mode="json")]}
+        return {"access_pending": False, field: [*state.get(field, []), result.model_dump(mode="json")], **side_tokens}
 
     # --- Chờ con người: input, access ---
 
@@ -966,12 +1115,32 @@ def build_agent_graph(
 
     # --- Evidence ---
 
+    def repair_notice(state: AgentState) -> str:
+        known = sorted(known_source_ids(state))
+        if not known:
+            sources = platform_message("evidence.repair_no_sources")
+        else:
+            sources = platform_message("evidence.repair_sources", ids=", ".join(known[:MAX_REPAIR_SOURCE_IDS]))
+            if len(known) > MAX_REPAIR_SOURCE_IDS:
+                sources += " " + platform_message("evidence.repair_sources_more",
+                                                  count=str(len(known) - MAX_REPAIR_SOURCE_IDS))
+        return "\n".join([platform_message("evidence.repair", violations=state["repair_feedback"]), sources])
+
+    def normalized(state: AgentState, claims):
+        """Bí danh citation (`evidence_id`, `<source_id>:<n>`) → source_id thật trước khi kiểm (AB-05)."""
+        if claims is None:
+            return None
+        return normalize_claims(claims, known_source_ids(state), citation_aliases(_all_results(state)))
+
     def repair_or_fail(state: AgentState, violations: list[str], code: str = "unsupported_claim") -> dict[str, Any]:
+        """Lượt sửa còn thì trả vi phạm cho model sửa; hết lượt sửa thì kết thúc mềm (AB-14: lượt cuối không tool, claim
+        không nguồn bị bỏ kèm hạn chế) thay vì run `failed` không có gì cho người dùng. `code` ghi vào log."""
         message = "; ".join(violations)
         used = state.get("evidence_repairs", 0)
         if used < MAX_EVIDENCE_REPAIRS:
             return {"repair_feedback": message, "evidence_repairs": used + 1}
-        return _failed(code, message)
+        logger.warning("run %s: output vẫn vi phạm (%s) sau lượt sửa; chuyển lượt cuối", state["run_id"], code)
+        return _finish_softly(platform_message("evidence.unresolved_finish", violations=message))
 
     def close_evidence_missing(messages: list[str], report: Report | None = None) -> dict[str, Any]:
         """Đóng run, không tạo proposal: báo lại requester thay vì đưa claim thiếu evidence đi duyệt."""
@@ -1035,8 +1204,9 @@ def build_agent_graph(
         if outcome.wait_reason != "approval" or outcome.proposal is None:
             return _failed("wait_reason_not_supported", f"harness chưa hỗ trợ wait_reason={outcome.wait_reason}")
         known = known_source_ids(state)
-        payload = outcome.proposal.payload
-        report = outcome.report
+        payload = normalized(state, outcome.proposal.payload)
+        report = normalized(state, outcome.report)
+        outcome = outcome.model_copy(update={"proposal": outcome.proposal.model_copy(update={"payload": payload})})
         violations = find_evidence_violations(observations=payload.observations, hypotheses=payload.hypotheses,
                                               source_refs=payload.source_refs, known_source_ids=known)
         if report is not None:
@@ -1159,6 +1329,137 @@ def build_agent_graph(
         proposal, decision = _decided_step(state)
         rejected = _rejected_update(state) if decision["choice"] != "approve" else {}
         return {**rejected, "step_feedback": decision_feedback(proposal, decision)}
+
+    # --- Kế hoạch (Spec 042, plan & execute) ---
+
+    def plan_notice(state: AgentState, notice: str, code: str) -> dict[str, Any]:
+        """Trả thông báo cho lượt model kế tiếp (outcome bị chặn không được làm); quá `MAX_PLAN_NOTICES` lần → run
+        dừng với `code`."""
+        used = state.get("plan_notices", 0) + 1
+        if used > MAX_PLAN_NOTICES:
+            return _failed(code, platform_message("plan.blocked_limit", count=str(MAX_PLAN_NOTICES), notice=notice))
+        return {"plan_feedback": notice, "plan_notices": used}
+
+    def record_plan(state: AgentState) -> dict[str, Any]:
+        """Agent đề xuất kế hoạch: kiểm agent nhận của từng bước, tạo revision mới của proposal `<run>:plan`.
+
+        Đã có kế hoạch được duyệt: bản mới là bản sửa đổi; chỉ đổi câu chữ (không thêm/bỏ bước, không đổi thứ tự hay
+        agent) thì áp dụng ngay, không chờ duyệt; còn lại phải duyệt lại. Không side effect (proposal được ghi ở
+        orchestrator khi run dừng ở `await_plan_decision`).
+        """
+        outcome = PlanProposalOutcome.model_validate(state["last_outcome"])
+        if planning is None:
+            return plan_notice(state, platform_message("plan.not_enabled"), "plan_not_enabled")
+        allowed = planning.allowed(state["agent_id"])
+        content, errors = validate_plan(outcome, agent_id=state["agent_id"], allowed=allowed)
+        if errors:
+            return plan_notice(state, platform_message("plan.invalid", errors="; ".join(errors)), "plan_invalid")
+        plan = load_plan(state) or PlanState(plan_id=plan_id_for(state["run_id"]), status="proposed")
+        revision = plan.last_revision + 1
+        diff = plan_diff(plan.approved, content) if plan.approved is not None else None
+        if plan.approved is not None and not diff.structural:
+            version = PlanVersion(**content.model_dump(), revision=revision, approval="not_required", diff=diff)
+            updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
+                                              "last_revision": revision})
+            return {"plan": updated.model_dump(mode="json"), "plan_notices": 0,
+                    "plan_feedback": platform_message("plan.updated", revision=str(revision))}
+        version = PlanVersion(**content.model_dump(), revision=revision, diff=diff)
+        # revision_of (AB-20): bản sửa đổi của kế hoạch đã duyệt → bản đã duyệt; bản lập lại sau khi người duyệt yêu cầu
+        # sửa bản đang chờ (chưa có bản duyệt) → bản vừa bị yêu cầu sửa.
+        if plan.approved is not None:
+            revision_of = plan.approved.revision
+        elif plan.status == "revising" and plan.last_revision:
+            revision_of = plan.last_revision
+        else:
+            revision_of = None
+        proposal = build_plan_proposal(state, version, allowed, revision_of=revision_of)
+        updated = plan.model_copy(update={"pending": version, "status": "proposed", "last_revision": revision})
+        return {"plan": updated.model_dump(mode="json"), "plan_proposal": proposal, "plan_decision": None,
+                "plan_notices": 0}
+
+    def await_plan_decision(state: AgentState) -> dict[str, Any]:
+        proposal = state["plan_proposal"]
+        plan = load_plan(state)
+        question = plan_question(plan.pending, state["agent_id"], revision_of=proposal["payload"].get("revision_of"),
+                                 of_approved=plan.approved is not None)
+        resumed = interrupt(plan_wait(proposal, question))
+        return {"plan_decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
+
+    def _with_comment(text: str, decision: DecisionInput) -> str:
+        if decision.comment:
+            return text + "\n" + platform_message("plan.comment", comment=decision.comment)
+        return text
+
+    def approve_plan(state: AgentState) -> dict[str, Any]:
+        """Kế hoạch được duyệt (bản agent đề xuất, hoặc bản người duyệt sửa: bản sửa là bản được duyệt). Người duyệt là
+        requester nên duyệt kế hoạch cũng là xác nhận của cổng "có điều tra không?" (như duyệt bước giao việc)."""
+        plan = load_plan(state)
+        decision = DecisionInput.model_validate(state["plan_decision"])
+        version = plan.pending
+        if decision.plan is not None:
+            content, errors = validate_plan(decision.plan, agent_id=state["agent_id"],
+                                            allowed=planning.allowed(state["agent_id"]))
+            if errors:
+                return _failed("plan_edit_invalid", platform_message("plan.edit_invalid", errors="; ".join(errors)))
+            diff = plan_diff(plan.approved, content) if plan.approved is not None else None
+            version = PlanVersion(**content.model_dump(), revision=version.revision, edited=True, diff=diff)
+        version = version.model_copy(update={"approval": "human"})
+        updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved", "rejections": 0})
+        key = "plan.approved_edited" if version.edited else "plan.approved"
+        return {"plan": updated.model_dump(mode="json"), "investigate_confirmed": True,
+                "plan_feedback": _with_comment(platform_message(key, revision=str(version.revision)), decision)}
+
+    def rework_plan(state: AgentState) -> dict[str, Any]:
+        """Người duyệt yêu cầu lập lại (từ chối kèm lý do): agent soạn bản mới; quá `max_revisions` lần thì giữ kế hoạch
+        đã duyệt (nếu có) hoặc dừng yêu cầu."""
+        plan = load_plan(state)
+        decision = DecisionInput.model_validate(state["plan_decision"])
+        rejections = plan.rejections + 1
+        limit = planning.config.max_revisions
+        if rejections > limit:
+            if plan.approved is not None:
+                kept = plan.model_copy(update={"pending": None, "status": "approved", "rejections": rejections})
+                return {"plan": kept.model_dump(mode="json"), "plan_feedback": platform_message(
+                    "plan.revision_limit_keep", revision=str(plan.approved.revision))}
+            stopped = plan.model_copy(update={"pending": None, "status": "not_approved", "rejections": rejections})
+            return {"plan": stopped.model_dump(mode="json"), "status": "succeeded", "result": {
+                "summary": platform_message("plan.not_approved", count=str(limit)), "plan": "not_approved"}}
+        revising = plan.model_copy(update={"pending": None, "status": "revising", "rejections": rejections})
+        notice = platform_message("plan.revise", left=str(limit - rejections))
+        return {"plan": revising.model_dump(mode="json"), "plan_feedback": _with_comment(notice, decision)}
+
+    def reject_plan(state: AgentState) -> dict[str, Any]:
+        """Người duyệt từ chối (không yêu cầu lập lại): kế hoạch đầu → yêu cầu dừng, không có việc nào được giao; bản sửa
+        đổi giữa chừng → giữ kế hoạch đã duyệt."""
+        plan = load_plan(state)
+        decision = DecisionInput.model_validate(state["plan_decision"])
+        if plan.approved is not None:
+            kept = plan.model_copy(update={"pending": None, "status": "approved"})
+            return {"plan": kept.model_dump(mode="json"), "plan_feedback": _with_comment(platform_message(
+                "plan.revision_rejected", revision=str(plan.approved.revision)), decision)}
+        rejected = plan.model_copy(update={"pending": None, "status": "rejected"})
+        return {"plan": rejected.model_dump(mode="json"), "status": "succeeded",
+                "result": {"summary": platform_message("plan.rejected"), "plan": "rejected"}}
+
+    def plan_blocked(state: AgentState) -> dict[str, Any]:
+        """Cổng kế hoạch chặn outcome (cần kế hoạch được duyệt / việc giao ngoài kế hoạch): outcome không được làm,
+        lượt model kế tiếp nhận thông báo."""
+        notice = gate_notice(planning, state, state["last_outcome"]) or platform_message("plan.required", min_steps="1")
+        return plan_notice(state, notice, "plan_required")
+
+    def link_plan(state: AgentState) -> dict[str, Any]:
+        """Việc giao theo kế hoạch đã duyệt: gắn `plan_step_id` và ghi lần giao của từng bước (key lưu tính như
+        `await_children`, nên giao lại sau lỗi là lần mới của cùng bước)."""
+        plan = load_plan(state)
+        outcome = DelegateOutcome.model_validate(state["last_outcome"])
+        linked, _ = link_delegations(plan.approved, [item.model_dump(mode="json") for item in outcome.assignments],
+                                     plan.attempts)
+        relinked = DelegateOutcome.model_validate({"assignments": linked})
+        keys = delegate_round(relinked, state.get("child_results", {}))
+        attempts = [*plan.attempts, *(PlanAttempt(step_id=item["plan_step_id"], delegation_key=item["delegation_key"],
+                                                  target_agent_id=item["target_agent_id"]) for item in keys)]
+        return {"last_outcome": relinked.model_dump(mode="json"), "plan_notices": 0,
+                "plan": plan.model_copy(update={"attempts": attempts}).model_dump(mode="json")}
 
     # --- Tranh luận có điều phối (Spec 019) ---
 
@@ -1336,7 +1637,7 @@ def build_agent_graph(
 
     def complete(state: AgentState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
-        report = outcome.report
+        report = normalized(state, outcome.report)
         known = known_source_ids(state)
         # Spec 036: kết quả của lượt cuối (hoặc do platform lập) không còn ngân sách để sửa: claim trỏ nguồn không có
         # bị bỏ kèm ghi chú, luật evidence `block` hạ thành limitation; kết quả mang lý do dừng sớm.
@@ -1377,6 +1678,12 @@ def build_agent_graph(
     def route_outcome(state: AgentState) -> str:
         outcome = state["last_outcome"]
         kind = outcome["outcome_kind"]
+        if kind == "plan_proposal":
+            return "record_plan"
+        if planning is not None and gate_notice(planning, state, outcome) is not None:
+            return "plan_blocked"
+        if kind == "delegate" and planning is not None and (load_plan(state) or _NO_PLAN).approved is not None:
+            return "link_plan"
         if kind == "human_request":
             return {"input": "prepare_input", "access": "prepare_access"}.get(outcome["wait_reason"], "record_proposal")
         if kind in {"delegate", "open_debate"} and state.get("investigate_gate") and not state.get("investigate_confirmed"):
@@ -1406,6 +1713,8 @@ def build_agent_graph(
             return END
         if state.get("repair_feedback"):
             return "repair"
+        if _finish_pending(state):
+            return "act"  # hết lượt sửa: lượt cuối không tool (AB-14)
         last = state["last_outcome"]
         if last["outcome_kind"] == "human_request" and last["wait_reason"] == "input":
             return "prepare_input"  # routing cần requester chọn người nhận
@@ -1423,6 +1732,28 @@ def build_agent_graph(
         if decision["proposal_revision"] != state["proposal"]["revision"]:
             return "await_decision"  # decision cho revision cũ không áp dụng; chờ tiếp
         return {"approve": "apply_effect", "reject": "close_rejected", "revise": "revise"}[decision["choice"]]
+
+    def route_plan_decision(state: AgentState) -> str:
+        decision, proposal = state["plan_decision"], state["plan_proposal"]
+        if decision["proposal_revision"] != proposal["revision"]:
+            return "await_plan_decision"  # decision cho revision cũ: chờ tiếp
+        return {"approve": "approve_plan", "revise": "rework_plan", "reject": "reject_plan"}[decision["choice"]]
+
+    def route_after_plan(state: AgentState) -> str:
+        """Sau khi ghi/quyết định kế hoạch: run kết thúc (dừng/lỗi), chờ duyệt bản mới, hoặc lượt model kế tiếp."""
+        if state.get("status") in {"failed", "succeeded"}:
+            return END
+        if state.get("plan_feedback"):
+            return "act"
+        plan = load_plan(state)
+        if plan is not None and plan.status == "proposed" and not state.get("plan_decision"):
+            return "await_plan_decision"
+        return "act"
+
+    def route_after_link(state: AgentState) -> str:
+        if state.get("investigate_gate") and not state.get("investigate_confirmed"):
+            return "await_investigate"
+        return "await_children"
 
     def route_step_decision(state: AgentState) -> str:
         if not _step_is_current(state):
@@ -1448,6 +1779,9 @@ def build_agent_graph(
         ("await_debate_round", await_debate_round), ("assess_debate", assess_debate),
         ("summarize_debate", summarize_debate), ("close_debate", close_debate),
         ("prepare_judgment", prepare_judgment), ("await_judgment", await_judgment),
+        ("record_plan", record_plan), ("await_plan_decision", await_plan_decision), ("approve_plan", approve_plan),
+        ("rework_plan", rework_plan), ("reject_plan", reject_plan), ("plan_blocked", plan_blocked),
+        ("link_plan", link_plan),
     ]
     if context_loader is not None:
         nodes.insert(0, ("load_context", load_context))
@@ -1460,7 +1794,8 @@ def build_agent_graph(
         builder.add_edge(START, "act")
 
     model_routes = ["run_tool", "prepare_input", "prepare_access", "record_proposal", "await_investigate",
-                    "await_children", "prepare_step_approval", "complete", "fail", "start_debate"]
+                    "await_children", "prepare_step_approval", "complete", "fail", "start_debate", "record_plan",
+                    "plan_blocked", "link_plan"]
     for name in ("act", "synthesize", "revise", "repair", "apply_step"):
         builder.add_conditional_edges(name, route_outcome, model_routes)
     builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
@@ -1488,7 +1823,8 @@ def build_agent_graph(
     builder.add_edge("prepare_judgment", "await_judgment")
     builder.add_conditional_edges("await_judgment", route_after_judgment,
                                   ["prepare_judgment", "prepare_debate_round", "act"])
-    builder.add_conditional_edges("record_proposal", route_after_proposal, ["await_decision", "repair", "prepare_input", END])
+    builder.add_conditional_edges("record_proposal", route_after_proposal,
+                                  ["await_decision", "repair", "prepare_input", "act", END])
     builder.add_conditional_edges("await_decision", route_decision,
                                   ["await_decision", "apply_effect", "close_rejected", "revise"])
     builder.add_conditional_edges("apply_effect", route_after_effect, ["prepare_access", "act", END])
@@ -1496,8 +1832,15 @@ def build_agent_graph(
     builder.add_conditional_edges("await_step_decision", route_step_decision,
                                   ["await_step_decision", "apply_step", "note_step_decision"])
     builder.add_edge("note_step_decision", "act")
-    builder.add_conditional_edges("complete", lambda state: "repair" if state.get("repair_feedback") else END,
-                                  ["repair", END])
+    for name in ("record_plan", "approve_plan", "rework_plan", "reject_plan", "plan_blocked"):
+        builder.add_conditional_edges(name, route_after_plan, ["await_plan_decision", "act", END])
+    builder.add_conditional_edges("await_plan_decision", route_plan_decision,
+                                  ["await_plan_decision", "approve_plan", "rework_plan", "reject_plan"])
+    builder.add_conditional_edges("link_plan", route_after_link, ["await_investigate", "await_children"])
+    builder.add_conditional_edges(
+        "complete",
+        lambda state: "repair" if state.get("repair_feedback") else "act" if _finish_pending(state) else END,
+        ["repair", "act", END])
     for terminal in ("close_rejected", "close_not_investigated", "fail"):
         builder.add_edge(terminal, END)
     return builder.compile(checkpointer=checkpointer)

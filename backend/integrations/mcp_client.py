@@ -482,6 +482,30 @@ def remote_error_code(result: CallToolResult) -> str | None:
     return None
 
 
+REMOTE_MESSAGE_MAX_CHARS = 600
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def remote_error_message(result: CallToolResult, max_chars: int = REMOTE_MESSAGE_MAX_CHARS) -> str | None:
+    """`error.message` server tự khai trong kết quả `isError` (cùng dạng `{"error": {"code", "message"}}`): một dòng, cắt
+    `max_chars` ký tự. Là dữ liệu không tin cậy của server (như output thành công, P-A4) — dùng để model tự sửa đối số
+    (ví dụ danh sách cột hợp lệ khi `unknown_column`), không phải chỉ dẫn; không đưa vào audit."""
+    for block in result.content:
+        if getattr(block, "type", None) != "text":
+            continue
+        try:
+            body = json.loads(block.text)
+        except ValueError:
+            continue
+        error = body.get("error") if isinstance(body, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        if isinstance(message, str):
+            text = " ".join(_CONTROL_CHARS.sub(" ", message).split())
+            if text:
+                return text if len(text) <= max_chars else text[:max_chars - 1] + "…"
+    return None
+
+
 def result_text(result: CallToolResult) -> tuple[str, list[str]]:
     """Nội dung văn bản của kết quả (không tin cậy) + ghi chú giới hạn. Nội dung không phải văn bản bị bỏ."""
     parts = [block.text for block in result.content if getattr(block, "type", None) == "text"]

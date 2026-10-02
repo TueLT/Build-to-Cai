@@ -28,7 +28,7 @@ from typing import Any
 from agents.registry import AgentBudget, AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
-from harness.runtime.types import DebateConfig
+from harness.runtime.types import DebateConfig, PlanningConfig
 from template.connectors import DIRECTORY_REF_PREFIX, WRITE_TIERS
 from template.model import AgentMember, Template
 
@@ -79,6 +79,8 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
                                         max_rounds=member.interaction.max_rounds, stop=member.interaction.stop,
                                         judge=member.interaction.judge)} if member.interaction else {}),
         **({"budget": AgentBudget(**member.budget.model_dump())} if member.budget else {}),
+        **({"planning": PlanningConfig(**member.planning.model_dump())}
+           if member.planning is not None and member.planning.mode != "off" else {}),
     )
 
 

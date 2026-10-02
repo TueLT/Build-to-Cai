@@ -26,8 +26,8 @@
 //      các MCP server của repo) hoặc còn worker `harness.coordination.runner` → dừng các tiến trình đó (chỉ khi command
 //      line khớp chữ ký của repo; tiến trình lạ giữ cổng thì báo và dừng như cũ). Bỏ bằng `--no-cleanup`.
 //   b. `db:up` (Postgres docker, idempotent) và `db:migrate` (alembic tới head).
-//   c. DB mock đội xe: chưa có `.local/fleet_db/credentials.env` thì chạy `fleet:db:setup -- --yes` một lần (mất vài phút,
-//      cần ~2 GB đĩa); đã có thì không dựng lại. Bỏ bằng `--no-fleet-db`.
+//   c. DB mock đội xe: chưa có `.local/fleet_db/credentials.env` thì chạy `fleet:db:setup -- --yes --drop-sqlite` một lần
+//      (mất vài phút, cần ~2 GB đĩa; xóa SQLite tạm sau khi nạp); đã có thì không dựng lại. Bỏ bằng `--no-fleet-db`.
 //   d. Sau khi MCP server mở cổng: seed Template khai trong `CAI_DEV_SEED` (`dir=org` cách nhau dấu phẩy; mặc định ở
 //      `CAI_ENV=local`: `templates/green_sm_fleet=org-green-sm`; `off` để tắt) — chỉ khi file Template đổi so với lần
 //      dev:all seed trước (ghi trong `.local/dev/seeded.json`). Org chưa có Template → seed lần đầu; đã có → version mới
@@ -397,7 +397,7 @@ if (prepare) {
   if (runStep('migrate DB (db:migrate)', 'db:migrate') !== 0) process.exit(1);
   if (withFleet && !existsSync(resolve(repoRoot, '.local', 'fleet_db', 'credentials.env'))) {
     console.log('[prep] chưa có DB mock đội xe: dựng lần đầu (vài phút, cần ~2 GB đĩa)');
-    if (runStep('fleet:db:setup', 'fleet:db:setup', ['--yes']) !== 0) {
+    if (runStep('fleet:db:setup', 'fleet:db:setup', ['--yes', '--drop-sqlite']) !== 0) {
       console.error('[prep] dựng DB mock đội xe lỗi; fleet-db sẽ báo database_unavailable');
     }
   }

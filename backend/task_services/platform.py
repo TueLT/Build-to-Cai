@@ -45,6 +45,7 @@ from persistence.schema import (
     runs,
     run_config_snapshots,
     run_debates,
+    run_plans,
     tasks,
     turn_requests,
 )
@@ -725,6 +726,8 @@ class PlatformServices:
                 (bundle or {}).get("agents", []) if a["agent_id"] == run["agent_id"]), None)
             run["has_debate"] = conn.execute(select(run_debates.c.run_id).where(
                 run_debates.c.org_id == context.org_id, run_debates.c.run_id == run_id)).first() is not None
+            run["has_plan"] = conn.execute(select(run_plans.c.run_id).where(
+                run_plans.c.org_id == context.org_id, run_plans.c.run_id == run_id)).first() is not None
             run["has_sandbox"] = has_executions(conn, context.org_id, run_id)
         return run
 
@@ -990,7 +993,10 @@ class PlatformServices:
         expected_version: int,
         choice: str,
         comment: str | None,
+        plan: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """`plan` (Spec 042): kế hoạch người duyệt sửa rồi duyệt — chỉ với `approve` của phiếu `plan.approval`; kiểm sau
+        khi xác nhận đúng người duyệt, lưu cùng decision (append-only) và audit `plan.edited`."""
         context = self.viewer(verified_user_id)
         proposal = self.approvals.get_proposal(context.org_id, proposal_id, proposal_revision)
         if proposal is None:
@@ -1006,9 +1012,16 @@ class PlatformServices:
             proposal.approver_ref,
             payload_digest=proposal.content_digest,
         )
+        edit = None
+        if plan is not None:
+            from task_services.plans import validated_plan_edit
+
+            stored = self._latest_proposal(context.org_id, proposal_id, proposal_revision)
+            edit = validated_plan_edit(proposal.action, stored["payload"], plan)
         try:
             updated = self.approvals.append_decision(
-                context.org_id, proposal_id, proposal_revision, verified_user_id, choice, expected_version, comment
+                context.org_id, proposal_id, proposal_revision, verified_user_id, choice, expected_version, comment,
+                payload=edit,
             )
         except ApprovalConflict as exc:
             raise Conflict(str(exc)) from exc

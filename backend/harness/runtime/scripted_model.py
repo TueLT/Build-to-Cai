@@ -28,6 +28,9 @@ không tool có `phase: finalize` (kịch bản không khai rule cho phase này 
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 
+Kế hoạch (Spec 042): outcome `plan_proposal` đi qua như outcome khác; `when`/`unless` nhận `plan` (run đã có kế hoạch),
+phase `plan_decided` là lượt sau khi người duyệt quyết định kế hoạch (hoặc platform chặn vì cần kế hoạch).
+
 Stream câu trả lời (Spec 021): khi graph mở sink cho lượt model (run gốc, streaming bật) và outcome là
 `final`, `summary` được phát thành từng từ vào sink TRƯỚC khi validate (như model thật: chữ stream là bản
 tạm). `stream_delay_ms` (tùy chọn, 0–2000) là khoảng nghỉ giữa các từ để E2E thấy chữ hiện dần.
@@ -53,7 +56,7 @@ from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext,
 
 ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
                        "history", "proposal", "feedback", "tools", "tool_results", "delegates", "debate_option",
-                       "debate", "attachments"]
+                       "debate", "attachments", "plan"]
 _TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries"
                     r"|debate_question|debate_judgment|attachments)\}")
 

@@ -48,15 +48,67 @@ def test_child_returns_only_citations_returned_in_its_tree_and_parent_may_cite_t
     assert root.output["report"]["source_refs"] == [KB_SOURCE, METRIC_SOURCE]
 
 
-def test_parent_citing_source_not_returned_in_tree_is_repaired_then_failed():
+def test_parent_citing_source_not_returned_in_tree_is_repaired_then_finished_softly():
     h = topo.make_harness({(topo.KB, "act"): kb_final_with_citations,
                            (topo.COORDINATOR, "synthesize"): root_report(KB_SOURCE, GHOST),
-                           (topo.COORDINATOR, "repair"): root_report(GHOST)})
+                           (topo.COORDINATOR, "repair"): root_report(GHOST),
+                           (topo.COORDINATOR, "finalize"): root_report(KB_SOURCE, GHOST)})
     root = topo.run_to_approval(h)
 
-    assert root.status == "failed" and root.failure["code"] == "unsupported_claim"
-    assert GHOST in root.failure["message"]
-    assert h.model.phases(topo.COORDINATOR) == ["act", "synthesize", "repair"]
+    # AB-14: còn vi phạm sau lượt sửa → lượt cuối không tool; claim trỏ nguồn không có bị bỏ kèm hạn chế.
+    assert root.status == "succeeded" and root.output["partial"]["reason"] == "model_output_invalid"
+    assert h.model.phases(topo.COORDINATOR) == ["act", "synthesize", "repair", "finalize"]
+    assert GHOST in h.model.calls[-1].feedback  # lượt cuối biết vi phạm còn lại
+    report = root.output["report"]
+    assert report["observations"] == [] and report["source_refs"] == [KB_SOURCE]
+    assert any(GHOST in item for item in report["limitations"])
+
+
+def test_repair_feedback_names_violations_and_lists_citable_source_ids():
+    """AB-05: lượt sửa nêu id sai và các source_id cite được (trước đây model phải đoán)."""
+    h = topo.make_harness({(topo.KB, "act"): kb_final_with_citations,
+                           (topo.COORDINATOR, "synthesize"): root_report(GHOST),
+                           (topo.COORDINATOR, "repair"): root_report(KB_SOURCE)})
+    root = topo.run_to_approval(h)
+
+    assert root.status == "succeeded" and "partial" not in root.output
+    repair = next(ctx for ctx in h.model.calls if ctx.phase == "repair")
+    assert GHOST in repair.feedback and "source_id cite được" in repair.feedback
+    assert KB_SOURCE in repair.feedback.split("source_id cite được", 1)[1]
+
+
+def test_evidence_id_and_index_suffix_citations_resolve_to_source_id():
+    """AB-05 (T6): model cite `evidence_id` hoặc `<source_id>:<n>` → quy đổi về source_id thật, không phải lượt sửa."""
+    h = topo.make_harness({(topo.KB, "act"): kb_final_with_citations,
+                           (topo.COORDINATOR, "synthesize"): root_report(f"{KB_SOURCE}:0", "FIXTURE_evidence")})
+    root = topo.run_to_approval(h)
+
+    assert root.status == "succeeded" and "repair" not in h.model.phases(topo.COORDINATOR)
+    report = root.output["report"]
+    assert report["observations"][0]["source_refs"] == [KB_SOURCE] and report["source_refs"] == [KB_SOURCE]
+
+
+def test_citation_aliases_skip_ambiguous_and_unknown_ids():
+    from harness.runtime.checks import citation_aliases, resolve_ref
+    from harness.runtime.types import ChildResult, Evidence, KnowledgeResult
+
+    def evidence(evidence_id: str, source) -> Evidence:
+        return topo.FIXTURE_KNOWLEDGE_RESULT.evidence[0].model_copy(update={"evidence_id": evidence_id,
+                                                                            "source_ref": source})
+
+    other = topo.FIXTURE_KB_SOURCE.model_copy(update={"source_id": "FIXTURE_other_doc"})
+    result = ChildResult(assignment_id="a", delegation_key="k", child_run_id="r", agent_id="x", status="succeeded",
+                         knowledge_results=[
+        KnowledgeResult(status="ok", query_id="q", evidence=[evidence("dup", topo.FIXTURE_KB_SOURCE),
+                                                             evidence("dup", other),
+                                                             evidence("only", other)])])
+    aliases = citation_aliases([result])
+    known = {KB_SOURCE, "FIXTURE_other_doc"}
+    assert "dup" not in aliases and aliases["only"] == "FIXTURE_other_doc"
+    assert resolve_ref("only:3", known, aliases) == "FIXTURE_other_doc"
+    assert resolve_ref("dup", known, aliases) == "dup"  # mơ hồ: giữ nguyên để check chặn
+    assert resolve_ref(GHOST + ":0", known, aliases) == GHOST + ":0"
+    assert resolve_ref(KB_SOURCE, known, aliases) == KB_SOURCE
 
 
 # --- Evidence rule report cuối chỉ ở run gốc, mọi run gốc (Q15.11, acceptance 5) ---
@@ -71,8 +123,8 @@ def test_agent_without_delegates_chatting_directly_is_checked_as_root():
     run = root_of_sharepoint.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
                                        objective="FIXTURE chat trực tiếp", scope_ref="FIXTURE_scope")
 
-    assert run.status == "failed" and run.failure["code"] == "unsupported_claim"
-    assert h.model.phases(topo.SHAREPOINT) == ["act", "act", "repair"]
+    assert run.status == "succeeded" and run.output["partial"]["reason"] == "model_output_invalid"
+    assert h.model.phases(topo.SHAREPOINT) == ["act", "act", "repair", "finalize"]
 
 
 def test_child_final_report_is_not_checked_at_child_level():

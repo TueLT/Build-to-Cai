@@ -356,6 +356,16 @@ export interface paths {
      */
     get: operations["get_run_debate"];
   };
+  "/api/v1/runs/{run_id}/plan": {
+    /**
+     * Get Run Plan
+     * @description Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
+     *
+     * Quyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập
+     * lại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.
+     */
+    get: operations["get_run_plan"];
+  };
   "/api/v1/runs/{run_id}/replies": {
     /**
      * Post Run Reply
@@ -1296,6 +1306,7 @@ export interface components {
       parent_run_id: string;
       /** Parent Thread Id */
       parent_thread_id?: string | null;
+      plan_step?: components["schemas"]["PlanStepRefView"] | null;
       /** Request Id */
       request_id?: string | null;
       /** Result Preview */
@@ -1352,6 +1363,7 @@ export interface components {
       parent_run_id: string;
       /** Parent Thread Id */
       parent_thread_id?: string | null;
+      plan_step?: components["schemas"]["PlanStepRefView"] | null;
       /** Request Id */
       request_id?: string | null;
       /** Result Preview */
@@ -1391,7 +1403,8 @@ export interface components {
      * @description Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
      *
      * `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
-     * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`).
+     * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở
+     * `plan`).
      */
     ApprovalView: {
       /** Action */
@@ -1421,7 +1434,8 @@ export interface components {
        * @default effect
        * @enum {string}
        */
-      kind?: "effect" | "assignment" | "step";
+      kind?: "effect" | "assignment" | "step" | "plan";
+      plan?: components["schemas"]["PlanApprovalView"] | null;
       /** Proposal Id */
       proposal_id: string;
       /** Recipient Ref */
@@ -2174,7 +2188,8 @@ export interface components {
     DecisionChoice: "approve" | "reject" | "revise";
     /**
      * DecisionCommand
-     * @description Choice revise cần feedback, dùng field comment.
+     * @description Choice revise cần feedback, dùng field comment. `plan` (Spec 042): chỉ với `approve` của phiếu duyệt kế hoạch —
+     * người duyệt sửa kế hoạch rồi duyệt.
      */
     DecisionCommand: {
       choice: components["schemas"]["DecisionChoice"];
@@ -2182,6 +2197,7 @@ export interface components {
       comment?: string | null;
       /** Expected Version */
       expected_version: number;
+      plan?: components["schemas"]["PlanEditCommand"] | null;
       /** Proposal Revision */
       proposal_revision: number;
     };
@@ -2729,6 +2745,272 @@ export interface components {
       wait_revision: number;
     };
     /**
+     * PendingPlanDecisionView
+     * @description Bản kế hoạch đang chờ duyệt: quyết định qua `POST /approvals/{proposal_id}/decisions` (kèm `plan` khi sửa) với
+     * đúng `revision`/`version`; `can_decide` = viewer là người duyệt của phiếu.
+     */
+    PendingPlanDecisionView: {
+      /** Allowed Agents */
+      allowed_agents: string[];
+      /** Approver Ref */
+      approver_ref: string;
+      /** Can Decide */
+      can_decide: boolean;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Proposal Id */
+      proposal_id: string;
+      /** Revision */
+      revision: number;
+      /** Version */
+      version: number;
+    };
+    /**
+     * PlanApprovalView
+     * @description Kế hoạch đang xin duyệt (`kind = plan`, Spec 042); lấy từ canonical payload đã bind digest.
+     */
+    PlanApprovalView: {
+      /** Agent Ref */
+      agent_ref: string;
+      /**
+       * Allowed Agents
+       * @default []
+       */
+      allowed_agents?: string[];
+      /**
+       * Assumptions
+       * @default []
+       */
+      assumptions?: string[];
+      diff?: components["schemas"]["PlanDiffView"] | null;
+      /**
+       * Open Questions
+       * @default []
+       */
+      open_questions?: string[];
+      /** Revision Of */
+      revision_of?: number | null;
+      /**
+       * Scope
+       * @default
+       */
+      scope?: string;
+      /** Steps */
+      steps: components["schemas"]["PlanStepView"][];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanDecisionView
+     * @description Quyết định của con người trên một bản kế hoạch (từ `decisions`): ai quyết định, chọn gì, có sửa không.
+     */
+    PlanDecisionView: {
+      /** Actor Ref */
+      actor_ref: string;
+      choice: components["schemas"]["DecisionChoice"];
+      /** Comment */
+      comment?: string | null;
+      /**
+       * Decided At
+       * Format: date-time
+       */
+      decided_at: string;
+      /**
+       * Edited
+       * @default false
+       */
+      edited?: boolean;
+      /** Revision */
+      revision: number;
+    };
+    /**
+     * PlanDiffView
+     * @description Bản sửa đổi so với kế hoạch đã duyệt (theo step_id).
+     */
+    PlanDiffView: {
+      /**
+       * Added
+       * @default []
+       */
+      added?: string[];
+      /**
+       * Changed
+       * @default []
+       */
+      changed?: string[];
+      /**
+       * Reassigned
+       * @default []
+       */
+      reassigned?: string[];
+      /**
+       * Removed
+       * @default []
+       */
+      removed?: string[];
+      /**
+       * Reordered
+       * @default false
+       */
+      reordered?: boolean;
+    };
+    /**
+     * PlanEditCommand
+     * @description Kế hoạch người duyệt sửa rồi duyệt (Spec 042): bản này là kế hoạch được duyệt. Agent của từng bước phải là agent
+     * lập kế hoạch hoặc một agent trong `allowed_agents` của phiếu (kiểm ở server).
+     */
+    PlanEditCommand: {
+      /** Assumptions */
+      assumptions?: string[];
+      /** Open Questions */
+      open_questions?: string[];
+      /**
+       * Scope
+       * @default
+       */
+      scope?: string;
+      /** Steps */
+      steps: components["schemas"]["PlanStepCommand"][];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanStepCommand
+     * @description Một bước của kế hoạch người duyệt sửa (Spec 042); `agent_ref` None = agent lập kế hoạch tự làm.
+     */
+    PlanStepCommand: {
+      /** Agent Ref */
+      agent_ref?: string | null;
+      /**
+       * Expected Output
+       * @default
+       */
+      expected_output?: string;
+      /** Step Id */
+      step_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanStepRefView
+     * @description Bước kế hoạch mà một việc giao thực hiện (Spec 042): `number` là thứ tự bước (từ 1) trong kế hoạch đã duyệt.
+     */
+    PlanStepRefView: {
+      /** Number */
+      number: number;
+      /** Step Id */
+      step_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanStepView
+     * @description Một bước của kế hoạch (Spec 042). `agent_ref` None = agent lập kế hoạch tự làm. `status` suy ra từ việc giao của
+     * bước + kết quả con (bản đang chờ duyệt: luôn `pending`); `thread_ids`: trao đổi giữa agent của các lần giao bước này
+     * (giao lại sau lỗi là lần mới của cùng bước).
+     */
+    PlanStepView: {
+      /** Agent Ref */
+      agent_ref?: string | null;
+      /**
+       * Attempts
+       * @default 0
+       */
+      attempts?: number;
+      /**
+       * Expected Output
+       * @default
+       */
+      expected_output?: string;
+      /** Number */
+      number: number;
+      /**
+       * Status
+       * @default pending
+       * @enum {string}
+       */
+      status?: "pending" | "in_progress" | "done" | "partial" | "failed";
+      /** Step Id */
+      step_id: string;
+      /**
+       * Thread Ids
+       * @default []
+       */
+      thread_ids?: string[];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanVersionView
+     * @description Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc
+     * `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt.
+     */
+    PlanVersionView: {
+      /** Approval */
+      approval?: ("human" | "not_required") | null;
+      /**
+       * Assumptions
+       * @default []
+       */
+      assumptions?: string[];
+      diff?: components["schemas"]["PlanDiffView"] | null;
+      /**
+       * Edited
+       * @default false
+       */
+      edited?: boolean;
+      /**
+       * Open Questions
+       * @default []
+       */
+      open_questions?: string[];
+      /** Revision */
+      revision: number;
+      /**
+       * Scope
+       * @default
+       */
+      scope?: string;
+      /** Steps */
+      steps: components["schemas"]["PlanStepView"][];
+      /** Title */
+      title: string;
+    };
+    /**
+     * PlanView
+     * @description Kế hoạch của một run (Spec 042, plan & execute): bản đã duyệt kèm trạng thái từng bước (tiến độ), bản đang chờ
+     * duyệt (nếu có) và lịch sử quyết định.
+     */
+    PlanView: {
+      /** Agent Ref */
+      agent_ref: string;
+      approved?: components["schemas"]["PlanVersionView"] | null;
+      /**
+       * Decisions
+       * @default []
+       */
+      decisions?: components["schemas"]["PlanDecisionView"][];
+      pending?: components["schemas"]["PlanVersionView"] | null;
+      pending_decision?: components["schemas"]["PendingPlanDecisionView"] | null;
+      /** Plan Id */
+      plan_id: string;
+      /** Run Id */
+      run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "proposed" | "revising" | "approved" | "rejected" | "not_approved";
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /**
      * PostMessageCommand
      * @description Không có client_message_id; dedupe bằng Idempotency-Key header.
      */
@@ -3054,6 +3336,11 @@ export interface components {
        * @default false
        */
       has_debate?: boolean;
+      /**
+       * Has Plan
+       * @default false
+       */
+      has_plan?: boolean;
       /**
        * Has Sandbox
        * @default false
@@ -6734,6 +7021,61 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["DebateView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Run Plan
+   * @description Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
+   *
+   * Quyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập
+   * lại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.
+   */
+  get_run_plan: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PlanView"];
         };
       };
       /** @description Unauthorized */

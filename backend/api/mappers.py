@@ -6,6 +6,7 @@ from api.schemas.views import (
     AgentThreadSummary,
     AgentThreadView,
     ApprovalView,
+    PlanApprovalView,
     StepApprovalView,
     ConversationFileView,
     ConversationView,
@@ -18,6 +19,7 @@ from api.schemas.views import (
     TaskView,
 )
 from persistence.message_kinds import published_message_kind
+from task_services.plans import approval_plan_view
 
 
 CONVERSATION_TITLE_MAX = 80
@@ -109,6 +111,7 @@ def run_view(row: dict[str, Any]) -> RunView:
         output_refs=[value for key, value in output.items() if key.endswith("_ref") and isinstance(value, str)],
         version=row["version"],
         has_debate=bool(row.get("has_debate")),
+        has_plan=bool(row.get("has_plan")),
         has_sandbox=bool(row.get("has_sandbox")),
         partial=output.get("partial") if row["status"] == "succeeded" else None,
     )
@@ -136,7 +139,7 @@ def task_view(row: dict[str, Any]) -> TaskView:
 
 
 # Action của proposal không phải effect_type của Template (có dấu chấm, xem orchestrator/types).
-_APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step"}
+_APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step", "plan.approval": "plan"}
 
 
 def _step_view(payload: dict[str, Any]) -> StepApprovalView:
@@ -150,6 +153,7 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
     return ApprovalView(
         kind=kind,
         step=_step_view(row["payload"]) if kind == "step" else None,
+        plan=PlanApprovalView.model_validate(approval_plan_view(row["payload"])) if kind == "plan" else None,
         proposal_id=row["proposal_id"],
         run_id=row["run_id"],
         revision=row["revision"],

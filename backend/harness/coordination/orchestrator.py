@@ -41,8 +41,8 @@ from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    DEBATE_KEY_PREFIX, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest, EffectPayload, FailureInfo,
-    HumanTaskResult, Proposal,
+    DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest,
+    EffectPayload, FailureInfo, HumanTaskResult, Proposal,
 )
 
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
@@ -194,6 +194,13 @@ class DebateRecorder(Protocol):
     def save(self, run: "RunRecord", debate: dict[str, Any]) -> None: ...
 
 
+class PlanRecorder(Protocol):
+    """Lưu bền kế hoạch của run (Spec 042) để hiển thị tiến độ và thẻ kế hoạch; gọi sau mỗi lượt graph của run có kế
+    hoạch, ghi đè bằng bản mới nhất (nguồn sự thật là checkpoint)."""
+
+    def save(self, run: "RunRecord", plan: dict[str, Any]) -> None: ...
+
+
 class InvalidRunState(Exception):
     pass
 
@@ -256,6 +263,7 @@ class Coordinator:
         debates: DebateRecorder | None = None,
         activity: ActivityPort | None = None,
         budget: Any = None,
+        plans: PlanRecorder | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -278,6 +286,8 @@ class Coordinator:
         # Spec 036: `TreeBudgetPort` để tính thời gian chạy của cây (mỗi lượt `_advance` là một khoảng chạy; lúc chờ
         # người hay nằm trong hàng chờ không tính). None = không đo.
         self._budget = budget
+        # Spec 042: lưu kế hoạch của run sau mỗi lượt graph; None = không lưu (test không cần).
+        self._plans = plans
 
     @property
     def agent_id(self) -> str:
@@ -650,6 +660,9 @@ class Coordinator:
         if self._debates is not None and snapshot.values.get("debate"):
             # Lưu vòng/đánh giá/tổng hợp/phân xử trước khi đổi trạng thái run (API đọc bản bền).
             self._debates.save(self._runs.get(run_id), snapshot.values["debate"])
+        if self._plans is not None and snapshot.values.get("plan"):
+            # Kế hoạch + lần giao việc của từng bước, trước khi đổi trạng thái run (API đọc bản bền).
+            self._plans.save(self._runs.get(run_id), snapshot.values["plan"])
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
             if wait["wait"] == WAIT_CHILDREN:
@@ -689,8 +702,8 @@ class Coordinator:
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 wait_id, wait_revision = self._wait_identity(run_id, wait)
                 output = {"question": wait["question"]} if wait.get("question") else {}
-                # Proposal duyệt một bước (Phase H) không kèm report của proposal effect.
-                is_step = (wait.get("proposal") or {}).get("action") == STEP_APPROVAL_ACTION
+                # Proposal duyệt một bước (Phase H) / duyệt kế hoạch (Spec 042) không kèm report của proposal effect.
+                is_step = (wait.get("proposal") or {}).get("action") in {STEP_APPROVAL_ACTION, PLAN_APPROVAL_ACTION}
                 if snapshot.values.get("report") and not is_step:
                     output["report"] = snapshot.values["report"]
                 if self._runs.get(run_id).parent_run_id:

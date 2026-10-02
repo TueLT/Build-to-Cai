@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide';
 import { changeLanguage } from '../../i18n';
+import { useHumanizeRefs } from './identityDisplay';
 
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
 const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'request.failed', 'approval.requested', 'access.requested'];
@@ -71,6 +72,8 @@ export const Topbar: React.FC<TopbarProps> = ({
   onViewAllTasks,
 }) => {
   const { t, i18n } = useTranslation();
+  // Dòng thông báo có thể chứa id agent (tiêu đề phiếu do platform dựng): hiện tên hiển thị.
+  const humanize = useHumanizeRefs();
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const notificationRef = useRef<HTMLDivElement>(null);
   const notificationBellRef = useRef<HTMLButtonElement>(null);
@@ -235,7 +238,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                       role="button"
                       tabIndex={0}
                       data-kind={item.kind}
-                      aria-label={`${t(notificationKindKey(item.kind))}: ${item.summary}`}
+                      aria-label={`${t(notificationKindKey(item.kind))}: ${humanize(item.summary)}`}
                       onClick={() => {
                         onOpenNotificationTarget(item);
                         setIsNotificationsOpen(false);
@@ -262,7 +265,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
                       <div className="flex-1 min-w-0">
                         <div className="mb-0.5 text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
-                          {item.summary}
+                          {humanize(item.summary)}
                         </div>
                         <p className="mb-1 flex items-center text-[11px] text-[var(--muted-foreground)]">
                           <span className={`badge ${KIND_TONE[item.kind] ?? ''} text-[10px]`}>{t(notificationKindKey(item.kind))}</span>

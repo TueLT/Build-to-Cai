@@ -8,6 +8,13 @@
 # `POST /api/v1/corpora/{corpus_id}/refresh`) thành snapshot; run ghim snapshot lúc tạo request. Org chưa kết nối Google
 # hoặc biến thư mục chưa đặt → corpus `pending` (agent vẫn chạy, context ghi rõ corpus chưa nạp).
 #
+# Chiến lược (ADR 010 §1): định nghĩa dùng chung mà mọi agent cần (trạng thái xe, KPI, ca) và chính sách cảnh báo của
+# A05 (nhỏ, đánh giá trọn mỗi ca) là `full_context`; quy định của 5 phòng ban còn lại là `indexed` — agent tìm đoạn cần
+# bằng `retrieve_evidence` thay vì nạp cả tài liệu mỗi run. Tài liệu coi là tĩnh: corpus indexed được ingest vào pgvector
+# một lần lúc seed (cần OPENAI_API_KEY) hoặc bằng `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>`
+# (xem docs/guides/template-guide.md). top_k/min_similarity là mặc định đơn giản như `_sample_b`; hybrid/rerank và eval
+# để sau (ADR 010 §5).
+#
 # Không có corpus cho `07 › Phương án đã trình` và `08. Báo cáo`: đó là nơi agent/người ghi kết quả, không phải quy định
 # (corpus Kế hoạch - Phương án không đệ quy nên không lấy phương án đã trình).
 #
@@ -18,8 +25,8 @@
 # Quyền của MODEL agent đi theo binding trong agents/*.yaml: A01 → quy định chung + kế hoạch - phương án; A02 → quy định
 # chung + đội xe + kỹ thuật - bảo dưỡng; A03 → quy định chung + trạm sạc; A04 → quy định chung + điều phối; A05 → cảnh báo
 # vận hành. `readers` là role người: người hỏi A01 phải đọc được corpus của agent được giao việc (quyền run = requester ∩
-# agent). max_tokens là trần của từng corpus (ước lượng ~3 ký tự/token; mỗi Doc hiện ~2,5–3,8 KB): vượt thì corpus báo
-# lỗi trong context, không tự cắt.
+# agent). max_tokens (chỉ full_context) là trần của từng corpus (ước lượng ~3 ký tự/token): vượt thì corpus báo lỗi trong
+# context và không được nạp, không tự cắt — để trần có dư so với cỡ hiện tại (quy định chung ~8.400, cảnh báo ~600).
 corpora:
   - corpus_id: gsm-quy-dinh-chung
     description: Quy định chung (thư mục 01. Quy định chung) — định nghĩa trạng thái xe, định nghĩa KPI và ca vận hành
@@ -27,44 +34,48 @@ corpora:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_QUY_DINH_CHUNG", file_types: [document]}
     strategy: full_context
-    max_tokens: 6000
+    max_tokens: 12000
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-doi-xe
-    description: Đội xe (thư mục 02. Đội xe, gồm Pháp lý) — quy định pháp lý phương tiện
+    description: Đội xe (thư mục 02. Đội xe, gồm Pháp lý) — quy định pháp lý phương tiện (hồ sơ, cách tính hạn, khóa pháp lý, sắp hết hạn, gộp đăng kiểm với bảo dưỡng)
     source:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_DOI_XE", recursive: true,
                file_types: [document]}
-    strategy: full_context
-    max_tokens: 4000
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-ky-thuat
-    description: Kỹ thuật - Bảo dưỡng (thư mục 03) — quy định khai thác, bảo dưỡng và giao nhận xe
+    description: Kỹ thuật - Bảo dưỡng (thư mục 03) — quy định khai thác, bảo dưỡng và giao nhận xe (điều kiện vào ca, lịch bảo dưỡng, xưởng, sửa chữa và phụ tùng)
     source:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_KY_THUAT", file_types: [document]}
-    strategy: full_context
-    max_tokens: 4000
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-tram-sac
-    description: Trạm sạc (thư mục 04) — quy định vận hành trạm sạc
+    description: Trạm sạc (thư mục 04) — quy định vận hành trạm sạc (mạng lưới, trạng thái cổng, phiên sạc, phí đỗ quá giờ, chỉ số trạm, tắc nghẽn)
     source:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_TRAM_SAC", file_types: [document]}
-    strategy: full_context
-    max_tokens: 4000
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-dieu-phoi
-    description: Điều phối (thư mục 05) — quy định điều phối cung - cầu
+    description: Điều phối (thư mục 05) — quy định điều phối cung - cầu (kế hoạch phân bổ, hệ số nhu cầu, số xe cần, tỷ lệ đáp ứng, điều chuyển xe)
     source:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_DIEU_PHOI", file_types: [document]}
-    strategy: full_context
-    max_tokens: 4000
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-canh-bao
@@ -81,6 +92,7 @@ corpora:
     source:
       connector: workspace_drive
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_KE_HOACH", file_types: [document]}
-    strategy: full_context
-    max_tokens: 4000
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
     readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
