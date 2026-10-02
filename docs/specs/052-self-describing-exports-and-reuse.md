@@ -1,15 +1,16 @@
 # SPEC 052 — Export tự mô tả, tái dùng kết quả tool đọc trong một request, kết quả con có tham chiếu file
 
-- Trạng thái: **Draft — Project Lead đồng ý hướng ngày 02/10/2026, chưa duyệt thiết kế, chưa cài đặt.**
+- Trạng thái: **Draft — mọi câu hỏi mở đã được Project Lead chốt 03/10/2026 (đánh dấu "chốt 03/10/2026" trong spec);
+  chờ duyệt để cài đặt.**
 - Issue/PR: chưa có.
 - Owner và nhóm phối hợp: chưa phân công. Phần A thuộc connector mock `fleet-db` (người phụ trách connector / team AI);
   phần B là core platform; phần C thuộc Template `green_sm_fleet`. Việc báo cho team AI và người phụ trách connector do
   Project Lead quyết định và trao đổi.
-- Người/ngày phê duyệt: chưa có.
+- Người/ngày phê duyệt: chưa có (mới chốt từng câu hỏi, chưa duyệt toàn bộ thiết kế).
 - Quyết định nền: [Spec 024](024-agent-code-sandbox.md) (sandbox, `result: file`), [Spec 028](028-fleet-mock-db-connector-and-sandbox-template.md)/[Spec 035](035-fleet-db-generator-v3.md)
   (`fleet-db`, đồng hồ mô phỏng), [Spec 012](012-mcp-m1.md) §4 (gate `tool.execute`), [Spec 039](039-tool-catalog-agent-scopes.md)
-  (phạm vi tài nguyên), [Spec 041](041-context-efficiency.md) (report của con), [review 02/10](../reviews/agent-answer-quality-2026-10-02.md)
-  Q-01, Q-03, Q-04.
+  (phạm vi tài nguyên), [Spec 041](041-context-efficiency.md) (report của con), [Spec 050](050-source-handles.md) (handle
+  nguồn), [review 02/10](../reviews/agent-answer-quality-2026-10-02.md) Q-01, Q-03, Q-04.
 
 ## Hiện trạng
 
@@ -45,60 +46,66 @@ con đã xong (`_VISIBLE_RUNS`, `persistence/sandbox.py:52-63`); nhưng không p
 
 ### A. Connector `fleet-db` (mock, `tools/mcp_fleet_db/`; không phải core)
 
-1. **Cột mốc trong CSV.** View tại mốc (`vehicle_status_asof`): thêm cột `as_of` (ISO giờ VN, giá trị đã áp sau khi kẹp
-   theo `sim_now`) ở mọi dòng. View có khung thời gian: thêm `time_from`, `time_to` đã áp. View tĩnh: không thêm.
-2. **Tên file gợi ý.** Kết quả export khai tên gợi ý gồm view + mốc/khung, ví dụ
-   `vehicle_status_asof-asof-20260929T0600-<ngắn>.csv`, `vehicle_status_log-20260928T0000-20260929T0600-<ngắn>.csv`
-   (`<ngắn>` = vài ký tự digest của args). Cách khai theo B1 (khóa trong `structuredContent` hoặc content `resource_link`
-   có `name` theo MCP) — chốt cùng B1.
-3. **Manifest kèm (tùy chọn).** Nếu B1 không làm phía platform: server trả thêm JSON nhỏ (view, args đã áp, `as_of`/khung,
-   `sim_now`, `rows`, `truncated`) để platform lưu cạnh file.
-4. **Describe ổn định.** Cùng `(view, sim_now, dataset.digest)` → cùng nội dung (thứ tự khóa/cột cố định), và khai trong
-   kết quả phiên bản dữ liệu (`sim_now` + `dataset.digest`) + thời hạn hợp lệ theo chế độ đồng hồ (frozen: không đổi trong
-   request; accelerated/real: tới nhịp dữ liệu kế tiếp) để B2 dùng làm khóa.
+1. **Cột mốc trong CSV** (Project Lead chốt 03/10/2026). View tại mốc (`vehicle_status_asof`): thêm cột `as_of` (ISO giờ VN,
+   giá trị đã áp sau khi kẹp theo `sim_now`) ở mọi dòng. View có khung thời gian: thêm cột `time_from`, `time_to` đã áp.
+   View tĩnh: không thêm. Connector **không** gợi ý tên file (tên do platform đặt, B1).
+2. **Khai phiên bản dữ liệu.** Kết quả describe và export khai `data_version` trong `_meta` của kết quả MCP (tên khóa chốt
+   khi cài đặt) **chỉ khi** connector bảo đảm cùng args + cùng phiên bản → cùng kết quả. fleet-db: đồng hồ frozen khai
+   `sim_now` + `dataset.digest`; accelerated/real không khai (dữ liệu "đến" giữa hai lời gọi) → không tái dùng. Describe
+   ổn định: cùng `(view, sim_now, dataset.digest)` → cùng nội dung, thứ tự khóa/cột cố định.
 
 ### B. Platform (core, chung cho mọi connector — không biết ngữ nghĩa GSM)
 
-1. **Metadata đi theo file.** Khi kết quả `result: file` thành file của run, platform lưu cùng dòng `run_files`: `tool_id`,
-   args đã chuẩn hóa, `meta` (= `structuredContent` đã cắt theo `FILE_META_MAX_CHARS`). Rồi:
-   - Danh sách file trong prompt (`native_protocol.py:978-984`) thêm lời gọi đã sinh ra file, ví dụ
-     `export_tinh_trang_xe(view=vehicle_status_asof, time_to=2026-09-29 06:00)`. Chỉ dùng args — dữ liệu platform đã có —
-     nên sửa được Q-01 kể cả khi connector không đổi.
-   - Tên file: nhận tên gợi ý của connector (A2) nếu có, làm sạch như `_safe_name`/`_ascii_name`, giới hạn độ dài, luôn nối
-     hậu tố duy nhất; không có gợi ý thì hậu tố là digest ngắn của args thay cho phần ngẫu nhiên của `file_id`.
-   - Trong sandbox có `<tên>.meta.json` (tool, args, `meta`, `source_id`) để code đọc được mốc. Không tính vào trần file.
-   Lý do làm ở platform: mọi connector `result: file` đều gặp cùng vấn đề, và args là thứ duy nhất platform chắc chắn có;
-   phương án chỉ làm ở connector (A1–A3) để ngỏ ở câu hỏi mở 3.
+1. **Metadata đi theo file** (Project Lead chốt 03/10/2026: platform giữ phần này). Khi kết quả `result: file` thành file của
+   run, platform lưu cùng dòng `run_files`: `tool_id`, args đã chuẩn hóa, `meta` (= `structuredContent` đã cắt theo
+   `FILE_META_MAX_CHARS`). Rồi:
+   - Danh sách file trong prompt (`native_protocol.py:978-984`, `openai_model.py:757-763`) thêm lời gọi đã sinh ra file,
+     ví dụ `export_tinh_trang_xe(view=vehicle_status_asof, time_to=2026-09-29 06:00)`, và `meta` rút gọn. Args là dữ liệu
+     platform luôn có, nên sửa được Q-01 với mọi connector.
+   - Trong sandbox có `<tên>.meta.json` (tool, args, `meta`, `source_id`) để code đọc được mốc.
+   - Tên file vẫn do platform đặt; đề xuất đổi hậu tố ngẫu nhiên thành digest ngắn của args + nội dung (cùng lời gọi, cùng
+     dữ liệu → cùng tên; khác dữ liệu → khác tên). Mốc nằm ở danh sách file, cột `as_of` và `.meta.json`, không ở tên.
 2. **Tái dùng kết quả tool đọc trong một request (memo).**
-   - **Phạm vi:** một cây run (`root_run_id`) của một org; không qua request khác, org khác.
+   - **Phạm vi (giả định làm việc, câu hỏi mở 1):** một cây run (`root_run_id`) của một org; không qua request khác, org khác.
    - **Khóa:** `(org_id, root_run_id, tool_id, digest manifest/inputSchema đã pin, server origin, digest args chuẩn hóa,
-     phạm vi tài nguyên hiệu lực (Spec 039), subject_id nếu binding account: user, phiên bản dữ liệu connector khai)`.
-   - **Điều kiện:** binding tier R/RX; manifest đã pin khai `readOnlyHint: true` **và** `idempotentHint: true`; mục danh mục
-     connector của deployment bật tái dùng (annotation do server tự khai, MCP coi là không tin cậy nên không đủ một mình);
-     kết quả gốc `status=ok`, không `truncated`, còn trong thời hạn connector khai. Thiếu điều kiện nào → gọi thật như nay.
+     phạm vi tài nguyên hiệu lực (Spec 039), subject_id nếu binding account: user, data_version connector khai)`.
+   - **Hạn dùng** (Project Lead chốt 03/10/2026): chỉ theo `data_version` connector khai (A2). Connector không khai → không
+     tái dùng (mặc định an toàn). Không có TTL cố định.
+   - **Công tắc** (Project Lead chốt 03/10/2026): bật theo **từng tool** trong mục danh mục connector của deployment
+     (`CAI_MCP_DIRECTORY_FILE`); Template không có trường bật/tắt. Ngoài công tắc vẫn cần: binding tier R/RX, manifest đã
+     pin khai `readOnlyHint: true` và `idempotentHint: true` (annotation do server tự khai, MCP coi là không tin cậy nên
+     không đủ một mình), kết quả gốc `status=ok`, không `truncated`. Thiếu điều kiện nào → gọi thật như nay.
    - **Thứ tự trong gate (`mcp_gateway._invoke`):** bước 1 (binding + args), 2 (quyền requester ∩ agent ∩ task, `source.read`),
      2b (phạm vi) chạy **trước** khi tra memo; chỉ bỏ bước gọi server. Agent không đủ quyền nhận `denied` như hiện tại,
      không bao giờ nhận kết quả memo. Delegation không mở rộng quyền.
    - **Kết quả trả lại:** cùng `source_id`/`citation_ref`/`content_hash` của lần gọi gốc; kiểm citation của run cha
      (`checks.py:70`, `graphs.py:724`) coi nguồn tái dùng là nguồn của cây con dùng nó. Với `result: file`: cùng nội dung
-     và cùng tên, thêm một dòng `run_files` trỏ tới file gốc cho run mới thấy (kể cả run con anh em), **không** tính vào
-     trần file.
+     và cùng tên, thêm một dòng `run_files` trỏ tới file gốc cho run mới thấy (kể cả run con anh em).
+   - **Trần file** (Project Lead chốt 03/10/2026): dòng file tái dùng và `.meta.json` **không** tính vào
+     `CAI_SANDBOX_MAX_FILES_PER_RUN`; trần giữ 20, xem lại sau khi đo lại.
    - **Audit/tracing:** vẫn ghi một dòng `tool_call` (kết quả `ok_reused`, kèm `call_id` gốc); span LangSmith đánh dấu
      tái dùng. Không thêm kho trace cục bộ.
    - **Lưu trữ:** PostgreSQL (run con chạy ở worker khác), cần migration mới; dọn cùng vòng đời cây run. Hai lời gọi song
      song cùng khóa có thể cùng gọi server (không single-flight ở bản đầu).
    - **Giới hạn đã biết:** describe tái dùng vẫn vào context của run con mới (run mới không có context cũ), nên memo
      chủ yếu tiết kiệm lời gọi server, độ trễ và chỗ file; phần lớn token của ~258k "kiểm lại" chỉ giảm khi A01 không giao
-     lại (B3 + C).
-3. **Kết quả con có danh sách artifact.** `ChildResult` thêm `artifacts`: platform dựng từ `run_files` của cây con (không do
-   model viết): `file_id`, tên, `tool_id`, args, `meta` rút gọn (giữ khóa mốc/khung, `rows`, `truncated`), số dòng,
-   `source_id`. Gọn (không hash 64 hex) để không làm nặng `child_results` (Q-04). A01 dùng danh sách này để kiểm trên file
-   trong sandbox của mình.
+     lại (B3 + C). Đổi đồng hồ thủ công giữa request (frozen → mốc khác) có thể để lại memo theo `data_version` cũ — câu
+     hỏi mở 2.
+3. **Kết quả con: report cô đọng + tham chiếu artifact** (Project Lead chốt 03/10/2026, theo khuyến nghị của Anthropic).
+   - `ChildResult` thêm `artifacts`, platform dựng từ `run_files` của cây con (không do model viết): `file_id`, tên,
+     `tool_id`, args, `meta` rút gọn (khóa mốc/khung, `rows`, `truncated`), số dòng, `source_id`; không hash 64 hex.
+   - Trong view của run cha, `artifacts` **thay** stub của các `tool_results` con không cite. Kết quả tool đã cite giữ
+     evidence như Spec 041; output thô/không cite ở lại run con (state). Nguồn không cite đi dưới dạng danh sách handle
+     theo Spec 050.
+   - Report của con: thêm vào luật chung của platform (phần chỉ dẫn cho agent nhận việc trong `native_protocol.py`) một
+     hướng dẫn **mềm**: report cô đọng, thường khoảng 1.000–2.000 token. **Không** cắt cứng; trần output/ngân sách hiện có
+     (Spec 036) giữ nguyên.
+   - A01 dùng `artifacts` để kiểm trên file trong sandbox của mình.
 
 ### C. Template `green_sm_fleet`
 
-1. Skill `chi-so-tinh-trang-xe` và hai skill cùng mẫu: chọn file theo tên/args/cột `as_of`, không theo thứ tự `glob`; in
-   `as_of` (hoặc khung) của từng file và `assert` khớp mốc được giao trước khi tính.
+1. Skill `chi-so-tinh-trang-xe` và hai skill cùng mẫu: chọn file theo args trong danh sách file / `.meta.json` / cột `as_of`,
+   không theo thứ tự `glob`; in `as_of` (hoặc khung) của từng file và `assert` khớp mốc được giao trước khi tính.
 2. A01: nghi số của con thì kiểm trên artifact (file + args + mốc) trong sandbox; chỉ giao lại khi thiếu artifact hoặc
    artifact không đủ, và nói rõ thiếu gì.
 
@@ -108,40 +115,50 @@ con đã xong (`_VISIBLE_RUNS`, `persistence/sandbox.py:52-63`); nhưng không p
   hiểu, lỗi chỉ được cách sửa; agent dựa vào tín hiệu như tên file, timestamp
   ([link](https://www.anthropic.com/engineering/writing-tools-for-agents)).
 - Anthropic, "Effective context engineering for AI agents" (29/09/2025): metadata (quy ước đặt tên, timestamp) là tín hiệu
-  cho agent; subagent trả kết quả cô đọng
+  cho agent; subagent trả bản tóm tắt cô đọng, thường 1.000–2.000 token, phần khám phá chi tiết ở lại subagent
   ([link](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)).
-- Anthropic, multi-agent research system (13/06/2025): subagent lưu output ra hệ thống ngoài và chuyển tham chiếu nhẹ cho
-  coordinator ([link](https://www.anthropic.com/engineering/multi-agent-research-system)).
+- Anthropic, multi-agent research system (13/06/2025): subagent "store their work in external systems, then pass lightweight
+  references back to the coordinator" ([link](https://www.anthropic.com/engineering/multi-agent-research-system)).
 - Memo trong durable execution: Inngest `step.run()` ghi nhớ kết quả; Temporal không chạy lại activity khi replay
   ([link](https://temporal.io/blog/announcing-openai-agents-sdk-integration)); LangGraph `CachePolicy(key_func, ttl)` ghi nhớ
   kết quả node ([link](https://docs.langchain.com/oss/python/langgraph/fault-tolerance)).
-- MCP spec (2025-06-18), tools: annotation là gợi ý, client phải coi là không tin cậy trừ server tin cậy; có content
-  `resource_link` mang `name` ([link](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)).
+- MCP spec (2025-06-18), tools: annotation là gợi ý, client phải coi là không tin cậy trừ server tin cậy
+  ([link](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)).
 
 ## Ngoài phạm vi
 
-- Đổi giá trị trần `CAI_SANDBOX_MAX_FILES_PER_RUN` hay cách đếm theo agent/bước (Q-03 phần còn lại).
-- Retry/điều phối TPM (Q-02); metadata nguồn gọn, corpus `full_context`, thứ tự `STABLE_KEYS` (Q-04 A–C).
+- Đổi trần `CAI_SANDBOX_MAX_FILES_PER_RUN` hay cách đếm theo agent/bước (Project Lead chốt 03/10/2026: giữ 20, xem lại sau
+  khi đo lại).
+- Tên file do connector gợi ý (Project Lead chốt 03/10/2026: không làm).
+- TTL cố định cho memo; Template bật/tắt tái dùng.
+- Cắt cứng report của con.
+- Retry/điều phối TPM (Q-02); corpus `full_context`, thứ tự `STABLE_KEYS` (Q-04); handle nguồn (Spec 050).
 - Tool KPI cho A01 để tự kiểm tiền đề (Q-12); tái dùng bằng chứng giữa các request (Q-09).
 - Tái dùng tool ghi (W/X), `code_sandbox`, `retrieve_evidence`.
 - Thêm logic GSM vào core; mọi xử lý mốc/khung trong core chỉ dựa trên args và `meta` chung.
 
 ## Acceptance criteria
 
-1. Hai export `vehicle_status_asof` cùng request, `time_to` 28/09 06:00 và 29/09 06:00: hai file có tên khác nhau chứa mốc
-   tương ứng, CSV có cột `as_of` đúng mốc ở mọi dòng; danh sách file trong prompt hiện args của từng file.
-2. Export thứ hai giống hệt (cùng tool, args, phạm vi, phiên bản dữ liệu) trong cùng request, kể cả từ run con được giao
-   lại: không có lời gọi tới MCP server (log/đếm của server fixture), cùng nội dung và tên file, cùng `source_id`, số file
-   đếm vào trần không tăng.
-3. Khác bất kỳ phần nào của khóa (args, phạm vi Spec 039, subject, phiên bản dữ liệu/hết hạn): gọi server thật.
+1. Hai export `vehicle_status_asof` cùng request, `time_to` 28/09 06:00 và 29/09 06:00: hai file tên khác nhau; danh sách
+   file trong prompt hiện args (`time_to`) của từng file; CSV có cột `as_of` đúng mốc ở mọi dòng; `.meta.json` của từng
+   file có tool, args, `meta.as_of`.
+2. Đồng hồ frozen, tool bật tái dùng trong danh mục: export thứ hai giống hệt (cùng tool, args, phạm vi, `data_version`)
+   trong cùng request, kể cả từ run con được giao lại: không có lời gọi tới MCP server (log/đếm của server fixture), cùng
+   nội dung và tên file, cùng `source_id`.
+3. Khác bất kỳ phần nào của khóa (args, phạm vi Spec 039, subject, `data_version`): gọi server thật.
 4. Memo không qua request khác (root khác) và không qua org khác: cùng args vẫn gọi server.
 5. Agent không có quyền (thiếu `agent.execute`, `source.read`, tool không bind, phạm vi rỗng) nhận `denied`/lỗi như hiện
    tại dù memo có sẵn kết quả; audit ghi `deny`.
-6. Tool thiếu `readOnlyHint`/`idempotentHint`, mục danh mục không bật tái dùng, kết quả gốc lỗi hoặc `truncated`: không tái
-   dùng.
-7. Mỗi lần tái dùng có một dòng audit `tool_call` kết quả `ok_reused` trỏ `call_id` gốc.
-8. `ChildResult.artifacts` có đủ file con đã export với tool, args, mốc, số dòng; A01 cite được `source_id` trong đó.
-9. Chạy lại S1 (model thật, đồng hồ frozen 29/09 06:10): không đảo nhãn ngày ở cả lượt đầu, A01 không giao A02 "kiểm lại".
+6. Không tái dùng khi: connector không khai `data_version` (fleet-db ở đồng hồ accelerated/real), tool không bật trong mục
+   danh mục, annotation thiếu `readOnlyHint`/`idempotentHint`, kết quả gốc lỗi hoặc `truncated`. Template không có trường
+   bật tái dùng (validate Template từ chối khóa lạ).
+7. Dòng file tái dùng và `.meta.json` không tăng số file đếm vào trần; trần mặc định vẫn 20.
+8. Mỗi lần tái dùng có một dòng audit `tool_call` kết quả `ok_reused` trỏ `call_id` gốc.
+9. View `child_results` của run cha: có `artifacts` đủ file con đã export (tool, args, mốc, số dòng, `source_id`); không còn
+   stub `tool_results` không cite; kết quả đã cite vẫn có evidence; state của run con vẫn giữ output thô. A01 cite được
+   `source_id` trong `artifacts`.
+10. Chỉ dẫn cho agent nhận việc có hướng dẫn report cô đọng (~1.000–2.000 token); report dài hơn không bị cắt.
+11. Chạy lại S1 (model thật, đồng hồ frozen 29/09 06:10): không đảo nhãn ngày ở lượt đầu, A01 không giao A02 "kiểm lại".
 
 ## Verification
 
@@ -149,30 +166,24 @@ Tất cả **dự kiến, chưa chạy**.
 
 | Test | Nội dung |
 | --- | --- |
-| `backend/tests/unit/test_fleet_db_server.py` (mở rộng) | tên gợi ý và cột `as_of`/khung được sinh đúng từ args (phần không cần DB) |
+| `backend/tests/unit/test_fleet_db_server.py` (mở rộng) | cột `as_of`/khung sinh đúng từ args; `data_version` chỉ khai ở đồng hồ frozen (phần không cần DB) |
 | `backend/tests/integration/test_fleet_db.py` (mở rộng `test_state_as_of_uses_full_history_and_matches_kpi_snapshot`) | hai mốc → cột `as_of` đúng, khớp `kpi_snapshot` |
-| `backend/tests/unit/test_code_sandbox.py` (mở rộng `test_result_file_*`) | tên file theo gợi ý/digest args, `meta` lưu cùng file, danh sách file có args, `.meta.json` không tính trần |
-| `backend/tests/integration/test_mcp_tool_flow.py` (mở rộng) | memo hit/miss theo khóa, không qua request/org, agent bị từ chối không nhận memo, audit `ok_reused` |
+| `backend/tests/unit/test_code_sandbox.py` (mở rộng `test_result_file_*`) | `meta` + args lưu cùng file, danh sách file có args, `.meta.json`, tên theo digest, không tính trần |
+| `backend/tests/integration/test_mcp_tool_flow.py` (mở rộng) | memo hit/miss theo khóa, không khai `data_version` → không tái dùng, công tắc theo tool, không qua request/org, agent bị từ chối không nhận memo, audit `ok_reused` |
+| `backend/tests/unit/test_connector_directory.py` (mở rộng) | trường bật tái dùng theo tool của mục danh mục; Template không khai được |
 | `backend/tests/integration/test_code_sandbox_flow.py` (mở rộng) | file tái dùng thấy được ở run con anh em, không tăng số file đếm trần |
-| Test mới cho `ChildResult.artifacts` (vị trí chốt khi cài đặt) | artifact do platform dựng, đủ trường, gọn |
+| Test mới cho `ChildResult.artifacts` và view `child_results` (vị trí chốt khi cài đặt) | artifact do platform dựng; stub không cite bị thay; evidence đã cite giữ nguyên |
 
-Lệnh: `npm run test:api`; `npm run test:db` (cần `npm run db:up`, `npm run db:migrate`). AC 9 là smoke model thật, ghi trace
-LangSmith làm bằng chứng; test scripted không thay được AC 9.
+Lệnh: `npm run test:api`; `npm run test:db` (cần `npm run db:up`, `npm run db:migrate`). AC 11 là smoke model thật, ghi
+trace LangSmith làm bằng chứng; test scripted không thay được AC 11.
 
 ## Câu hỏi mở
 
-1. **Phạm vi memo:** một request (cây run gốc) như đề xuất, hay cả hội thoại (S10 hỏi tiếp sẽ tái dùng được, nhưng chạm Q-09
-   và rủi ro dữ liệu cũ)?
-2. **Hạn dùng:** theo phiên bản dữ liệu connector khai (A4), TTL cố định trong danh mục connector, hay cả hai? Connector
-   không khai gì thì không tái dùng hay dùng TTL mặc định?
-3. **Manifest/tên file:** platform lo (B1, chung mọi connector) hay để connector tự lo (A2–A3, chỉ fleet-db được lợi)?
-   Nếu platform nhận tên gợi ý, khai qua khóa trong `structuredContent` hay content `resource_link`?
-4. **Bật tái dùng ở đâu:** chỉ mục danh mục connector (deployment), hay Template cũng được bật/tắt theo tool?
-5. **Q-03:** file tái dùng và `.meta.json` không tính trần như đề xuất — có cần thêm trần riêng cho dòng alias, và đổi trần
-   20 có làm cùng đợt không?
-6. **Artifact và `tool_results` của con:** `artifacts` thay phần stub `tool_results` trong `child_results` (giảm token, Q-04)
-   hay chỉ thêm vào?
+Không còn. Project Lead chốt 03/10/2026: đổi đồng hồ frozen giữa request được chấp nhận — memo theo `data_version` cũ tới hết
+request (chỉ xảy ra khi demo/kiểm thử), connector không cần báo phiên bản hiện hành.
 
 ## Kết quả review
 
-Chưa review.
+Chưa review. Project Lead chốt 03/10/2026 các câu hỏi về hạn dùng, chủ sở hữu metadata/tên file, công tắc, trần file và dạng
+kết quả con, và phạm vi memo là một request (không tái dùng giữa các request của hội thoại: lợi ích đo được
+đều nằm trong một request; tái dùng qua hội thoại thêm rủi ro dữ liệu cũ và kiểm quyền mà không có lợi đo được).

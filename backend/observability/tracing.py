@@ -668,6 +668,8 @@ def _tool_outputs(result: Any, started: float) -> dict[str, Any]:
     metadata = {"duration_ms": int((time.monotonic() - started) * 1000)}
     if isinstance(payload, Mapping) and payload.get("call_id"):
         metadata["call_id"] = payload["call_id"]
+    if isinstance(payload, Mapping) and payload.get("reused_from_call"):
+        metadata["reused"] = True  # Spec 052 B2: kết quả tái dùng trong request, không gọi server
     if status == "denied":
         # Không gửi payload bị từ chối (có thể chứa metadata nhạy cảm), như harness không lưu nó vào context.
         return {"outputs": {"status": "denied"}, "metadata": metadata}

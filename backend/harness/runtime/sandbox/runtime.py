@@ -106,11 +106,13 @@ def execution_result(execution: SandboxExecution, *, files: Sequence[RunFile],
     if truncated:
         notes.append(f"Code/output bị cắt còn {MAX_EXCERPT_CHARS} ký tự; bản đầy đủ nằm trong audit của run.")
     notes += [f"Sandbox sinh file {item.name} (file_id {item.file_id})." for item in produced]
+    # Spec 050: args của lần chạy (code) chỉ để dựng nhãn chú giải nguồn; không gửi model trong view.
+    args = {"code": execution.code}
     if execution.ok:
         return ToolCallResult(tool_id=SANDBOX_TOOL_ID, call_id=execution.call_id, status="ok", evidence=[evidence],
-                              truncated=truncated, limitations=notes)
+                              truncated=truncated, limitations=notes, args=args)
     return ToolCallResult(tool_id=SANDBOX_TOOL_ID, call_id=execution.call_id, status="error", evidence=[evidence],
-                          truncated=truncated, limitations=notes,
+                          truncated=truncated, limitations=notes, args=args,
                           error=ToolCallError(code="tool_error", message=f"code chạy không xong ({execution.status})"))
 
 

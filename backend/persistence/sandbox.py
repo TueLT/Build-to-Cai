@@ -1,7 +1,13 @@
 """Lưu trữ PostgreSQL cho sandbox chạy code (Spec 024): file của run, container, lần chạy code, dọn trên provider.
 
 - `PgRunFiles.store_tool_result`: kết quả tool `result: file` thành file của run (blob trong `run_files.content`),
-  kiểm trần byte của file và trần số file của cây run.
+  kiểm trần byte của file và trần số file của cây run. Spec 052 B1: dòng file mang lời gọi đã sinh ra nó (`tool_id`, args
+  đã chuẩn hóa, `meta`), tên file = tool + digest ngắn của (args, nội dung) (cùng lời gọi, cùng dữ liệu → cùng tên), kèm
+  dòng `<tên>.meta.json` (`origin = meta`: tool, args, meta, source_id) cho code trong sandbox đọc mốc dữ liệu.
+- `PgRunFiles.reuse_file` (Spec 052 B2): kết quả `result: file` tái dùng trong cùng request → dòng `reused` trỏ tới file
+  gốc (và `.meta.json` của nó) cho run mới thấy; cùng tên, cùng nội dung. Dòng `meta`/`reused` không tính vào
+  `CAI_SANDBOX_MAX_FILES_PER_RUN`.
+- `run_artifacts` (Spec 052 B3): file của cây con đã xong (tool, args, meta rút gọn, số dòng, nguồn) cho `ChildResult`.
 - `PgSandboxStore`: `SandboxStore` của `harness.runtime.sandbox.runtime` (file run được thấy, container, audit
   `sandbox.exec` cùng transaction với dòng `sandbox_executions`). File người dùng đính kèm hội thoại được đưa cho run
   (Spec 026) được chép một lần thành file của run (`origin = attachment`, nguồn `file:<file_id>`) trước khi liệt kê.
@@ -13,6 +19,7 @@
 """
 
 import hashlib
+import json
 import logging
 import re
 import unicodedata
@@ -24,7 +31,9 @@ from typing import Any
 from sqlalchemy import Engine, and_, func, insert, or_, select, text, update
 
 from domain.sources import file_source_id
-from harness.runtime.sandbox import ProducedFile, RunFile, SandboxBackend, SandboxExecution, SandboxHandle, describe_table
+from harness.runtime.sandbox import (
+    ProducedFile, RunFile, SandboxBackend, SandboxExecution, SandboxHandle, describe_table, short_meta,
+)
 from persistence.audit import append_audit
 from persistence.conversation_files import PgFileContentStore, file_rows, visible_file_ids
 from persistence.schema import run_files, runs, sandbox_containers, sandbox_executions
@@ -83,19 +92,42 @@ def _ascii_name(name: str) -> str:
     return _safe_name("".join(char for char in folded if not unicodedata.combining(char)))
 
 
-# File đính kèm hội thoại (Spec 026) không tính vào trần số file của cây run (trần đó cho file tool/sandbox sinh ra).
-_COUNTED = run_files.c.origin != "attachment"
+# Trần số file của cây run chỉ đếm file tool/sandbox sinh ra: file đính kèm hội thoại (Spec 026), `.meta.json` và dòng
+# tái dùng (Spec 052) không tính.
+_COUNTED = run_files.c.origin.in_(("tool_call", "sandbox"))
+# Spec 052 B3: file của cây con đưa vào `ChildResult.artifacts` (không gồm file đính kèm và `.meta.json`).
+_ARTIFACT_ORIGINS = ("tool_call", "sandbox", "reused")
 
 
 def _run_file(row: Any) -> RunFile:
     return RunFile(file_id=row.file_id, run_id=row.run_id, name=row.name, mime_type=row.mime_type,
                    size_bytes=int(row.size_bytes), digest=row.digest, origin_source_id=row.origin_source_id,
-                   row_count=row.row_count, columns=tuple(row.columns or ()), remote_file_id=row.remote_file_id)
+                   row_count=row.row_count, columns=tuple(row.columns or ()), remote_file_id=row.remote_file_id,
+                   origin=row.origin, tool_id=row.tool_id, args=row.args, meta=row.meta)
 
 
 _FILE_COLUMNS = (run_files.c.file_id, run_files.c.run_id, run_files.c.name, run_files.c.mime_type,
                  run_files.c.size_bytes, run_files.c.digest, run_files.c.origin_source_id, run_files.c.row_count,
-                 run_files.c.columns, run_files.c.remote_file_id)
+                 run_files.c.columns, run_files.c.remote_file_id, run_files.c.origin, run_files.c.tool_id,
+                 run_files.c.args, run_files.c.meta, run_files.c.reused_from)
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _dedupe_reused(rows: Sequence[Any]) -> list[Any]:
+    """Dòng `reused` trỏ tới file gốc cũng thấy được (hoặc trùng dòng `reused` khác) → bỏ (một file một lần)."""
+    present = {row.file_id for row in rows if row.reused_from is None}
+    seen: set[str] = set()
+    out = []
+    for row in rows:
+        if row.reused_from is not None:
+            if row.reused_from in present or row.reused_from in seen:
+                continue
+            seen.add(row.reused_from)
+        out.append(row)
+    return out
 
 
 class PgRunFiles:
@@ -121,7 +153,8 @@ class PgRunFiles:
             return self._root(conn, run_id).run_id
 
     def _insert(self, conn, *, run_id: str, agent_id: str, origin: str, origin_source_id: str, tool_id: str,
-                call_id: str, name: str, content: bytes, container_file_id: str | None = None) -> RunFile:
+                call_id: str, name: str, content: bytes, container_file_id: str | None = None,
+                args: dict[str, Any] | None = None, meta: dict[str, Any] | None = None) -> RunFile:
         if len(content) > self._max_file_bytes:
             raise RunFileRejected("response_too_large",
                                   f"file {len(content)} byte vượt CAI_SANDBOX_MAX_FILE_BYTES={self._max_file_bytes}")
@@ -136,22 +169,74 @@ class PgRunFiles:
         mime, extension, rows, columns = describe_table(content)
         file_id = f"rf_{uuid.uuid4().hex}"
         stem = _safe_name(name)
-        filename = stem if "." in stem else f"{stem}-{file_id[-8:]}.{extension}"
+        digest = hashlib.sha256(content).hexdigest()
+        # Spec 052 B1: hậu tố = digest ngắn của (args, nội dung) khi biết lời gọi — cùng lời gọi + cùng dữ liệu → cùng
+        # tên, khác dữ liệu → khác tên; mốc nằm ở danh sách file, cột của CSV và `.meta.json`, không ở tên.
+        suffix = (hashlib.sha256(f"{_canonical(args)}\n{digest}".encode()).hexdigest()[:8] if args is not None
+                  else file_id[-8:])
+        filename = stem if "." in stem else f"{stem}-{suffix}.{extension}"
         values = dict(file_id=file_id, org_id=root.org_id, root_run_id=root.run_id, run_id=run_id,
                       agent_id=agent_id, origin=origin, origin_source_id=origin_source_id, tool_id=tool_id,
                       call_id=call_id, name=filename, mime_type=mime, size_bytes=len(content),
-                      digest=hashlib.sha256(content).hexdigest(), row_count=rows, columns=list(columns),
-                      content=content, container_file_id=container_file_id)
+                      digest=digest, row_count=rows, columns=list(columns),
+                      content=content, container_file_id=container_file_id, args=args, meta=meta)
         conn.execute(insert(run_files).values(**values))
         return RunFile(file_id=file_id, run_id=run_id, name=filename, mime_type=mime, size_bytes=len(content),
-                       digest=values["digest"], origin_source_id=origin_source_id, row_count=rows, columns=columns)
+                       digest=values["digest"], origin_source_id=origin_source_id, row_count=rows, columns=columns,
+                       origin=origin, tool_id=tool_id, args=args, meta=meta)
 
     def store_tool_result(self, *, run_id: str, agent_id: str, tool_id: str, call_id: str, source_id: str,
-                          content: bytes) -> RunFile:
-        """Kết quả tool `result: file` (Spec 024 §2): tên file theo tool + đuôi theo nội dung (csv/json/txt)."""
+                          content: bytes, args: dict[str, Any] | None = None,
+                          meta: dict[str, Any] | None = None) -> RunFile:
+        """Kết quả tool `result: file` (Spec 024 §2): tên file theo tool + đuôi theo nội dung (csv/json/txt). Spec 052:
+        dòng file mang args + meta của lời gọi, kèm `<tên>.meta.json` (không tính trần số file)."""
         with self._engine.begin() as conn:
-            return self._insert(conn, run_id=run_id, agent_id=agent_id, origin="tool_call", origin_source_id=source_id,
-                                tool_id=tool_id, call_id=call_id, name=tool_id.replace("_", "-"), content=content)
+            stored = self._insert(conn, run_id=run_id, agent_id=agent_id, origin="tool_call",
+                                  origin_source_id=source_id, tool_id=tool_id, call_id=call_id,
+                                  name=tool_id.replace("_", "-"), content=content, args=args or {}, meta=meta)
+            sidecar = json.dumps({"file": stored.name, "tool": tool_id, "args": args or {}, "meta": meta,
+                                  "source_id": source_id}, ensure_ascii=False, indent=2, default=str).encode("utf-8")
+            root = self._root(conn, run_id)
+            conn.execute(insert(run_files).values(
+                file_id=f"rf_{uuid.uuid4().hex}", org_id=root.org_id, root_run_id=root.run_id, run_id=run_id,
+                agent_id=agent_id, origin="meta", origin_source_id=source_id, tool_id=tool_id, call_id=call_id,
+                name=f"{stored.name}.meta.json", mime_type="application/json", size_bytes=len(sidecar),
+                digest=hashlib.sha256(sidecar).hexdigest(), row_count=None, columns=[], content=sidecar,
+                args=args or {}, meta=meta))
+            return stored
+
+    def reuse_file(self, *, run_id: str, agent_id: str, file_id: str) -> RunFile | None:
+        """Spec 052 B2: file gốc (kết quả `result: file` đã tái dùng) thấy được ở `run_id` — thêm dòng `reused` trỏ tới
+        file gốc và `.meta.json` của nó (cùng tên, cùng nội dung; không tính trần). Run đã thấy file (của chính nó hoặc
+        đã có dòng tái dùng) thì không thêm. None = file gốc không còn."""
+        with self._engine.begin() as conn:
+            original = conn.execute(select(run_files).where(run_files.c.file_id == file_id)).first()
+            if original is None:
+                return None
+            root = self._root(conn, run_id)
+            if original.root_run_id != root.run_id or original.org_id != root.org_id:
+                return None  # memo không qua cây run (request) khác
+            conn.execute(select(runs.c.run_id).where(runs.c.run_id == root.run_id).with_for_update())
+            mine = conn.execute(select(run_files.c.file_id).where(
+                run_files.c.run_id == run_id,
+                or_(run_files.c.file_id == file_id, run_files.c.reused_from == file_id))).first()
+            if mine is None:
+                sidecars = conn.execute(select(run_files).where(
+                    run_files.c.run_id == original.run_id, run_files.c.origin == "meta",
+                    run_files.c.call_id == original.call_id)).all()
+                for row in [original, *sidecars]:
+                    conn.execute(insert(run_files).values(
+                        file_id=f"rf_{uuid.uuid4().hex}", org_id=row.org_id, root_run_id=row.root_run_id,
+                        run_id=run_id, agent_id=agent_id, origin="reused" if row is original else "meta",
+                        origin_source_id=row.origin_source_id, tool_id=row.tool_id, call_id=row.call_id,
+                        name=row.name, mime_type=row.mime_type, size_bytes=row.size_bytes, digest=row.digest,
+                        row_count=row.row_count, columns=list(row.columns or []), content=None,
+                        reused_from=row.file_id, args=row.args, meta=row.meta))
+        return RunFile(file_id=original.file_id, run_id=original.run_id, name=original.name,
+                       mime_type=original.mime_type, size_bytes=int(original.size_bytes), digest=original.digest,
+                       origin_source_id=original.origin_source_id, row_count=original.row_count,
+                       columns=tuple(original.columns or ()), origin=original.origin, tool_id=original.tool_id,
+                       args=original.args, meta=original.meta)
 
 
 class PgSandboxStore(PgRunFiles):
@@ -188,11 +273,18 @@ class PgSandboxStore(PgRunFiles):
             visible = list(conn.execute(_VISIBLE_RUNS, {"run_id": run_id}).scalars())
             rows = conn.execute(select(*_FILE_COLUMNS).where(run_files.c.run_id.in_(visible))
                                 .order_by(run_files.c.created_at, run_files.c.file_id)).all()
-        return [_run_file(row) for row in rows]
+        return [_run_file(row) for row in _dedupe_reused(rows)]
 
     def file_content(self, file_id: str) -> bytes:
+        """Nội dung file; dòng `reused` (Spec 052) đọc từ file gốc."""
         with self._engine.connect() as conn:
-            return bytes(conn.execute(select(run_files.c.content).where(run_files.c.file_id == file_id)).scalar_one())
+            for _ in range(4):
+                row = conn.execute(select(run_files.c.content, run_files.c.reused_from).where(
+                    run_files.c.file_id == file_id)).one()
+                if row.content is not None:
+                    return bytes(row.content)
+                file_id = row.reused_from
+        raise LookupError("dòng file tái dùng không trỏ tới nội dung")
 
     def mark_uploaded(self, uploaded: dict[str, str]) -> None:
         with self._engine.begin() as conn:
@@ -265,6 +357,20 @@ class PgSandboxStore(PgRunFiles):
                          agent_id=agent_id, reason_code=execution.status,
                          payload_digest=hashlib.sha256(execution.code.encode("utf-8")).hexdigest(),
                          call_id=execution.call_id, connector=backend, duration_ms=duration_ms)
+
+
+def run_artifacts(engine: Engine, run_id: str) -> list[dict[str, Any]]:
+    """Spec 052 B3: file của run con và các run bên dưới đã xong (kết quả tool `result: file`, file sandbox sinh ra, file
+    tái dùng) — dữ liệu cho `ChildResult.artifacts`, do platform dựng (không do model viết): file_id, tên, tool, args, meta
+    rút gọn, số dòng, nguồn. Không hash nội dung."""
+    with engine.connect() as conn:
+        visible = list(conn.execute(_VISIBLE_RUNS, {"run_id": run_id}).scalars())
+        rows = conn.execute(select(*_FILE_COLUMNS).where(
+            run_files.c.run_id.in_(visible), run_files.c.origin.in_(_ARTIFACT_ORIGINS))
+            .order_by(run_files.c.created_at, run_files.c.file_id)).all()
+    return [{"file_id": row.reused_from or row.file_id, "name": row.name, "tool_id": row.tool_id, "args": row.args,
+             "meta": short_meta(row.meta), "row_count": row.row_count, "source_id": row.origin_source_id}
+            for row in _dedupe_reused(rows)]
 
 
 def executions_for_run(conn, org_id: str, run_id: str) -> list[dict[str, Any]]:

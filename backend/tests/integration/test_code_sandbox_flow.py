@@ -10,6 +10,7 @@ của con không có file của cha (acceptance 4), audit `sandbox.exec` + bản
 viewer (2), container tạo lại (5), dọn file/container theo retention (3), seed bị từ chối khi `off` (6).
 """
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -80,10 +81,11 @@ class Script:
             return FakeResponse(output_parsed=decision(outcome_kind="delegate", summary=None, delegations=[
                 DelegationRequest(delegation_key="avg", target_agent_id=ANALYST, allowed_scope_ref="ignored",
                                   objective="Tính thời gian xử lý trung bình theo nhóm từ sổ ticket (tổng hợp)")]))
-        child_sources = {item["source_ref"]["source_id"] for child in context["child_results"].values()
+        # Spec 050: nguồn con là handle; chú giải của lần chạy code là `code_sandbox(code=…)`.
+        child_sources = {item["source"] for child in context["child_results"].values()
                          for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
                          for item in result["evidence"]}
-        assert f"sandbox:{self.mean}" in child_sources
+        assert any(line.split(": ", 1)[0] in child_sources and "groupby" in line for line in context["sources"])
         return FakeResponse(
             output_parsed=decision(summary="Nhóm mạng xử lý lâu nhất (thăm dò).", report=report(
                 "Nhóm mạng có thời gian xử lý trung bình cao nhất (thăm dò)",
@@ -139,7 +141,7 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
             audit_events.c.call_id.in_([script.read, script.mean, script.check]))).mappings().all()
         containers = conn.execute(select(sandbox_containers).where(
             sandbox_containers.c.root_run_id == root_id)).mappings().all()
-    lead_file = next(f for f in files.values() if f.run_id == root_id)
+    lead_file = next(f for f in files.values() if f.run_id == root_id and f.origin == "tool_call")
     child_export = next(f for f in files.values() if f.run_id == child_id and f.origin == "tool_call")
     produced = next(f for f in files.values() if f.origin == "sandbox")
     assert (lead_file.mime_type, lead_file.row_count, lead_file.columns[0]) == ("text/csv", 48, "ticket_id")
@@ -154,10 +156,16 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     assert second["include"] == ["code_interpreter_call.outputs"]
 
     # Cô lập (acceptance 4): container của con chỉ có file của con; cha thấy file của mình + file con trả về.
+    # Spec 052 B1: mỗi file kết quả tool có `<tên>.meta.json` (tool, args, meta, source_id) cạnh nó.
     analyst_final = [r for agent, r in script.requests if agent == ANALYST][-1]
-    assert fake.container_file_names(container_of(analyst_final)) == {child_export.name}
+    assert fake.container_file_names(container_of(analyst_final)) == {child_export.name,
+                                                                     f"{child_export.name}.meta.json"}
     lead_final = lead_requests[-1]
-    assert fake.container_file_names(container_of(lead_final)) == {lead_file.name, child_export.name, produced.name}
+    assert fake.container_file_names(container_of(lead_final)) == {
+        lead_file.name, f"{lead_file.name}.meta.json", child_export.name, f"{child_export.name}.meta.json",
+        produced.name}
+    sidecar = next(f for f in files.values() if f.name == f"{child_export.name}.meta.json")
+    assert sidecar.origin == "meta" and json.loads(bytes(sidecar.content))["tool"] == "ticket_export"
     # Container hết hạn giữa chừng → tạo lại, run vẫn chạy (acceptance 5).
     assert container_of(lead_final) != container_of(lead_requests[0])
     lead_rows = {row["container_id"]: row["status"] for row in containers if row["run_id"] == root_id}
@@ -167,8 +175,9 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     assert [row["call_id"] for row in executions] == [script.read, script.mean, script.check]
     mean = executions[1]
     assert mean["code"] == "df.groupby('category').mean()" and mean["outputs"] == [{"type": "logs", "logs": "mang 12.5"}]
-    assert mean["files"] == [{"file_id": child_export.file_id, "name": child_export.name, "digest": child_export.digest,
-                              "origin_source_id": child_export.origin_source_id}]
+    assert {"file_id": child_export.file_id, "name": child_export.name, "digest": child_export.digest,
+            "origin_source_id": child_export.origin_source_id} in mean["files"]
+    assert {item["name"] for item in mean["files"]} == {child_export.name, f"{child_export.name}.meta.json"}
     assert mean["produced_files"][0]["file_id"] == produced.file_id and mean["duration_ms"] >= 0
     assert sorted(row["call_id"] for row in audits) == [script.mean, script.read, script.check]
     audit = next(row for row in audits if row["call_id"] == script.mean)
@@ -244,7 +253,7 @@ def test_retention_delays_cleanup_and_failures_are_audited(flow, engine):
     assert [(row["call_id"], row["decision"], row["reason_code"]) for row in failed] == [
         (pending[0], "error", "FakeApiError")]
     fake.fail_delete.clear()
-    assert kept.run_once(now + timedelta(hours=3)) == 1  # thử lại ở lượt sau
+    assert kept.run_once(now + timedelta(hours=3)) >= 1  # thử lại ở lượt sau
     assert not (fake.active_file_ids() & set(pending))
 
 

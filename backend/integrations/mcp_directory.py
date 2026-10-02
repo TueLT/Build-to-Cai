@@ -27,7 +27,12 @@ connectors:
       kind: folders                       #   tên loại (hiển thị, kiểm cấu hình)
       header: X-Cai-Allowed-Folders       #   header mang id đã resolve (bắt đầu X-Cai-)
       required: false                     #   true: lời gọi không có phạm vi bị từ chối (fail closed)
+    reuse_tools: [export_x, describe_x]   # tùy chọn (Spec 052): tool (tên ở server) được tái dùng kết quả trong một request
 ```
+
+`reuse_tools` (Spec 052 B2): công tắc tái dùng kết quả theo **từng tool** của deployment (Template không có trường này).
+Ngoài công tắc vẫn cần: binding tier R/RX, manifest đã pin khai `readOnlyHint` + `idempotentHint` (annotation do server
+khai nên không đủ một mình), kết quả gốc `ok`, không bị cắt, và connector khai `data_version` trong `_meta` của kết quả.
 
 `resource_scope` (Spec 039): agent khai `connector_scopes.<connector_id>.read|write` trong Template; gateway tính phạm vi
 hiệu lực mỗi lần gọi (`integrations.tool_scopes`) và gửi trong `header`. Mục không khai thì agent không khai phạm vi cho
@@ -130,6 +135,8 @@ class DirectoryEntry(BaseModel):
     timeout_seconds: float | None = Field(default=None, gt=0)
     # Spec 039: loại phạm vi tài nguyên server hỗ trợ (agent khai `connector_scopes` cho mục này); None = không hỗ trợ.
     resource_scope: ResourceScopeDecl | None = None
+    # Spec 052 B2: tool (tên ở server) được tái dùng kết quả đọc trong một request; rỗng = không tái dùng.
+    reuse_tools: tuple[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")], ...] = ()
 
     @model_validator(mode="after")
     def _oauth_needs_auth(self) -> "DirectoryEntry":

@@ -569,12 +569,20 @@ class PlatformServices:
 
         Spec 037: message của trao đổi giữa agent (`thread_id` khác NULL, ví dụ kết quả cuối của run con) KHÔNG BAO GIỜ
         vào history; agent gốc chỉ nhận kết quả con qua kênh kết quả con (`ChildResult`) trong run đã giao việc.
+
+        Spec 050 §8: trần ký tự tính mọi thứ gửi model của message (text + handle nguồn + dòng chú giải lần đầu do message
+        đưa vào). Message không vừa phần trần còn lại được thay bằng một dòng ghi chú (không cắt giữa nội dung) và vòng
+        lặp tiếp tục với message cũ hơn.
         """
+        from harness.runtime.messages import platform_message
+        from harness.runtime.source_handles import history_message_cost
+        from persistence.source_handles import conversation_handles
+
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
         self._read_conversation(context, verified_user_id, request["conversation_id"])
-        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=20)
-        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=12000)
+        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
+        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
         # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt.
         prior_request = func.coalesce(messages.c.request_id, runs.c.request_id)
         statement = select(messages).select_from(
@@ -590,7 +598,9 @@ class PlatformServices:
         ).order_by(messages.c.sequence.desc()).limit(max_messages)
         with self._engine.connect() as conn:
             rows = conn.execute(statement).all()
+            handles = conversation_handles(conn, context.org_id, request["conversation_id"]) if rows else {}
         selected = []
+        introduced: set[str] = set()
         for row in rows:
             if not row.text:
                 continue
@@ -600,10 +610,18 @@ class PlatformServices:
                     self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
             except Denied:
                 continue
-            if len(row.text) > budget:
-                break  # giữ nguyên message; không cắt giữa một chỉ dẫn/câu trả lời
+            seen = set(introduced)
+            cost = history_message_cost(row.text, row.source_refs, handles, seen)
+            if cost > budget:
+                # Giữ nguyên quy tắc không cắt giữa một chỉ dẫn/câu trả lời: bỏ cả message, ghi chú để model biết có
+                # khoảng trống, rồi xét tiếp message cũ hơn.
+                note = platform_message("history.over_budget", author=row.author_ref, chars=str(cost))
+                selected.append({"author_ref": row.author_ref, "text": note, "source_refs": []})
+                budget = max(budget - len(note), 0)
+                continue
+            introduced = seen
             selected.append({"author_ref": row.author_ref, "text": row.text, "source_refs": row.source_refs})
-            budget -= len(row.text)
+            budget -= cost
         return list(reversed(selected))
 
     def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:

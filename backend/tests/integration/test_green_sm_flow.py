@@ -98,7 +98,8 @@ class Script:
                                       plan_step_id="sac",
                                       objective=f"Trạm sạc khu vực thử, khung 2 giờ trước {FROZEN}: cổng lỗi, chờ TB/P90 "
                                                 "(test)")]))
-            child_refs = sorted({item["source_ref"]["source_id"] for child in context["child_results"].values()
+            # Spec 050: model thấy handle nguồn của con và cite bằng handle (port quy đổi về source_id).
+            child_refs = sorted({item["source"] for child in context["child_results"].values()
                                  for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
                                  for item in result["evidence"]})
             return FakeResponse(
@@ -211,15 +212,19 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
             audit_events.c.event == "tool_call", audit_events.c.org_id == ORG,
             audit_events.c.run_id.in_(list(children.values())))).all()
         files = conn.execute(select(run_files.c.run_id, run_files.c.tool_id, run_files.c.name, run_files.c.row_count,
-                                    run_files.c.columns, run_files.c.content).where(
+                                    run_files.c.columns, run_files.c.content, run_files.c.origin,
+                                    run_files.c.args).where(
             run_files.c.root_run_id == root)).all()
     assert set(children) == {A02, A03} and statuses == {A02: "succeeded", A03: "succeeded"}
     assert sorted((a.agent_id, a.resource_id, a.reason_code, a.actor_id) for a in audit) == sorted([
         (A02, "export_tinh_trang_xe", "ok", MANAGER), (A03, "export_ha_tang_sac", "ok", MANAGER)])
 
     # File của run: CSV đầy đủ của export, mỗi agent file của mình; dữ liệu tới mốc đóng băng.
-    exported = {row.tool_id: row for row in files}
+    # Spec 052 B1: dòng file mang args của lời gọi; `.meta.json` (origin meta) đi cạnh mỗi file.
+    exported = {row.tool_id: row for row in files if row.origin == "tool_call"}
     status_file = exported["export_tinh_trang_xe"]
+    assert status_file.args and {row.name for row in files if row.origin == "meta"} == {
+        f"{row.name}.meta.json" for row in exported.values()}
     assert status_file.run_id == children[A02] and status_file.columns[:3] == ["event_id", "vehicle_id", "ts"]
     text = bytes(status_file.content).decode()
     lines = [line.split(",") for line in text.splitlines()[1:]]
@@ -240,7 +245,7 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     # full_context (quy định chung) nạp đầu run; quy định phòng ban là `indexed`: chỉ nằm trong danh sách corpus của
     # retrieve_evidence, mỗi agent đúng corpus của mình.
     first_a02 = request_context(grouped[A02][0])
-    corpora = {tuple(item["corpus_refs"]): item for item in first_a02.get("knowledge_results", [])}
+    corpora = {(item["corpus"],): item for item in first_a02.get("knowledge_results", [])}  # Spec 050: {corpus, sections}
     assert set(corpora) == {("gsm-quy-dinh-chung",)}
     assert all(item["status"] == "error" and "chưa nạp (pending)" in item["limitations"][0] for item in corpora.values())
     assert {item["corpus_id"] for item in first_a02["corpora"]} == {"gsm-doi-xe", "gsm-ky-thuat"}
@@ -256,7 +261,7 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert "TX0" not in request_text(grouped[A02][1])
     # Container của A02 chỉ có file của A02; A01 (tổng hợp) thấy file con đã trả về (Spec 024 §2).
     a02_files = fake.container_file_names(container_of(grouped[A02][-1]))
-    assert a02_files == {status_file.name}
+    assert a02_files == {status_file.name, f"{status_file.name}.meta.json"}
     assert fake.container_file_names(container_of(grouped[A01][-1])) == {row.name for row in files}
 
     # Câu trả lời cite nguồn sandbox của con + lần chạy code của A01; có công thức.
@@ -270,7 +275,8 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert "tổng − ngừng khai thác" in observation["statement"]
     assert f"sandbox:{script.calls[A01]}" in observation["source_refs"]
     # Spec 041: lượt tổng hợp của A01 nhận kết quả con cô đọng (summary, report, citation, evidence nguồn đã cite cắt
-    # ngắn; nguồn khác chỉ còn source_ref); `assignments.result` (lineage, kiểm nguồn, trao đổi) giữ evidence thô.
+    # ngắn; nguồn khác chỉ còn handle trong uncited_sources — Spec 050); `assignments.result` (lineage, kiểm nguồn,
+    # trao đổi) giữ evidence thô.
     with engine.connect() as conn:
         stored = conn.execute(select(assignments.c.result).where(assignments.c.parent_run_id == root)).scalars().all()
     synthesis = request_context(grouped[A01][-1])["child_results"]
@@ -280,7 +286,13 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     def ids(results):  # noqa: E306
         return {item["source_ref"]["source_id"] for result in results for field in ("tool_results", "knowledge_results")
                 for entry in result[field] for item in entry["evidence"]}
-    assert ids(synthesis.values()) == ids(stored)  # mọi nguồn của nhánh con vẫn có trong context (kiểm quyền, cite)
+    def handles(results):  # noqa: E306 — view (Spec 050): nguồn đã cite trong evidence, nguồn khác ở uncited_sources
+        return {item["source"] for result in results for field in ("tool_results", "knowledge_results")
+                for entry in result.get(field, []) for item in entry["evidence"]} | {
+            handle for result in results for handle in result.get("uncited_sources", [])}
+    # Mọi nguồn của nhánh con vẫn có trong context (kiểm quyền, cite) dưới dạng handle.
+    assert len(handles(synthesis.values())) == len(ids(stored))
+    assert all(handle.startswith("S") for handle in handles(synthesis.values()))
     assert all(item["report"] for item in synthesis.values())  # report của con (claim + công thức) tới A01
     calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()[before:]]
     assert sorted((c["tool"], c["status"], c["sim_now"]) for c in calls) == [
@@ -366,7 +378,8 @@ class NativeScript:
                      "objective": f"Tỷ lệ sẵn sàng khu vực thử tại {FROZEN}: tử số, mẫu số, phân rã nguyên nhân (test)"},
                     {"delegation_key": "sac", "target_agent_id": A03, "input_refs": [], "plan_step_id": "sac",
                      "objective": f"Trạm sạc khu vực thử, khung 2 giờ trước {FROZEN} (test)"}]}))
-            child_refs = sorted({item["source_ref"]["source_id"] for child in context["child_results"].values()
+            # Spec 050: model thấy handle nguồn của con và cite bằng handle (port quy đổi về source_id).
+            child_refs = sorted({item["source"] for child in context["child_results"].values()
                                  for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
                                  for item in result["evidence"]})
             return native_response(

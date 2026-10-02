@@ -64,7 +64,8 @@ from harness.runtime.activity import current_reasoning_sink
 from harness.runtime.answer_stream import current_answer_sink
 from harness.runtime.budget import report_usage
 from harness.runtime.skills import requested_skill
-from harness.runtime.transcript import begin_turn, check_transcript, finish_turn, publish_transcript
+from harness.runtime.source_handles import resolve_outcome
+from harness.runtime.transcript import begin_turn, check_transcript, finish_turn, publish_transcript, source_ids
 from harness.runtime.types import (
     BUILTIN_TOOL_IDS, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, FailureOutcome, ModelContext, ModelProtocol, Outcome,
 )
@@ -162,6 +163,8 @@ class ScriptedModelPort:
                                         step=f"Bước hiện tại: {context.phase}.")
                 publish_transcript(finish_turn(transcript, [{"role": "assistant",
                                                              "content": json.dumps(outcome, ensure_ascii=False)}]))
+                # Spec 050: như port thật — handle trong source_refs → source_id, cụm handle bị bỏ khỏi văn bản.
+                outcome, _ = resolve_outcome(outcome, source_ids(transcript))
         except native.NativeOutputError as exc:  # như port thật: output sai → model sửa một lần
             return FailureOutcome(code=MODEL_OUTPUT_INVALID, message=str(exc)[:1000])
         except Exception as exc:
@@ -208,6 +211,10 @@ class ScriptedModelPort:
                                                native.pending_calls(calls, handled=handled)))
         if self._protocol == "decision" and outcome["outcome_kind"] == "tool_batch":
             outcome = outcome["calls"][0]
+        # Spec 050: handle → source_id theo map của transcript (không có transcript: map của lớp context).
+        known = (source_ids(transcript) if transcript is not None
+                 else {handle: key.rpartition("@")[0] for key, handle in (context.source_handles or {}).items()})
+        outcome, _ = resolve_outcome(outcome, known)
         return outcome
 
     def _values(self, context: ModelContext) -> dict[str, str]:

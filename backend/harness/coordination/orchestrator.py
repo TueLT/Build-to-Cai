@@ -42,8 +42,8 @@ from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ChildResult, DecisionInput, DelegationRequest,
-    EffectPayload, FailureInfo, HumanTaskResult, Proposal,
+    DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ArtifactRef, ChildResult, DecisionInput,
+    DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, Proposal,
 )
 
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
@@ -265,6 +265,7 @@ class Coordinator:
         activity: ActivityPort | None = None,
         budget: Any = None,
         plans: PlanRecorder | None = None,
+        artifacts: Callable[[str], list[dict[str, Any]]] | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -289,6 +290,8 @@ class Coordinator:
         self._budget = budget
         # Spec 042: lưu kế hoạch của run sau mỗi lượt graph; None = không lưu (test không cần).
         self._plans = plans
+        # Spec 052 B3: run con → file của cây con (`persistence.sandbox.run_artifacts`); None = không có artifact.
+        self._artifacts = artifacts
 
     @property
     def agent_id(self) -> str:
@@ -796,7 +799,18 @@ class Coordinator:
             # Spec 041: report của con là phần cô đọng run cha thấy (evidence thô vẫn đi kèm để kiểm nguồn).
             report=scoped_report((run.output or {}).get("report"), (run.output or {}).get("citations", []))
             if run.status == "succeeded" else None,
+            # Spec 052 B3: file của cây con kèm lời gọi + mốc, do platform dựng từ `run_files`.
+            artifacts=self._child_artifacts(run.run_id),
         ))
+
+    def _child_artifacts(self, run_id: str) -> list[ArtifactRef]:
+        if self._artifacts is None:
+            return []
+        try:
+            return [ArtifactRef.model_validate(item) for item in self._artifacts(run_id)]
+        except Exception:  # noqa: BLE001 — artifact là phần view; lỗi đọc không chặn kết quả con
+            logger.warning("run %s: không đọc được artifact của cây con", run_id, exc_info=True)
+            return []
 
     def _debate_moderator_above(self, run: RunRecord) -> RunRecord | None:
         """Run moderator gần nhất phía trên `run` đang chờ một vòng tranh luận (Spec 019), nếu có."""

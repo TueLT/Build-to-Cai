@@ -11,7 +11,8 @@ luật evidence, quyền nguồn và kết quả trả run cha vẫn dựa trên
   thay bằng một dòng tóm tắt (tool, args, kích thước, bước) — `source_ref`/`source_id` giữ nguyên nên vẫn cite được.
   Corpus `full_context`, metrics, file đính kèm và kết quả lỗi không bị lược (nhỏ hoặc là tài liệu nền). Lược theo đợt
   để không phá prompt cache mỗi lượt (Spec 041 §2).
-- Kết quả con (`condense_child`) giữ thêm nguồn chưa cite của nhánh con dưới dạng chỉ `source_ref` (không nội dung).
+- Kết quả con (`condense_child`, Spec 050 §7): nguồn chưa cite của nhánh con chỉ còn danh sách `uncited_sources` (model
+  thấy handle `S…`), không stub, không nội dung.
 
 Không có logic riêng của tool/kịch bản nào: quy tắc như nhau cho mọi tool.
 """
@@ -69,28 +70,36 @@ def condense_child(result: ChildResult, max_chars: int) -> ChildResult:
     """View cô đọng của một kết quả con.
 
     - Nguồn con đã cite: evidence giữ, `excerpt` cắt theo `max_chars` (0 = không trích).
-    - Nguồn khác của nhánh con (kết quả tool, truy xuất): chỉ còn `source_ref`, nội dung thay bằng một dòng — cha vẫn
-      biết nguồn nào tồn tại (và nguồn đó vẫn qua kiểm quyền trước lượt model) nhưng không nhận nội dung thô.
+    - Nguồn khác của nhánh con (kết quả tool, truy xuất) — Spec 050 §7: chỉ còn trong `uncited_sources` (SourceRef; view
+      gửi model là danh sách handle) — cha vẫn biết nguồn nào tồn tại (và nguồn đó vẫn qua kiểm quyền trước lượt model)
+      nhưng không nhận stub hay nội dung thô. Kết quả tool không còn evidence nào được cite thì bỏ khỏi view.
     - Corpus full_context con nạp đầu run: bỏ, trừ đoạn con đã cite (tài liệu nền; cha có corpus của mình).
     - Metrics: giữ nguyên (đã là con số gọn: giá trị, đơn vị, công thức, nguồn).
     """
     cited = set(result.citations)
     omitted = platform_message("context.child_excerpt_omitted")
+    uncited: dict[tuple[str, str], Any] = {}
 
-    def view(items, *, keep_uncited: bool) -> list[Evidence]:
+    def view(items) -> list[Evidence]:
         out = []
         for item in items:
             if item.source_ref.source_id in cited:
                 out.append(_bounded(item, max_chars))
-            elif keep_uncited:
-                out.append(item.model_copy(update={"excerpt": omitted}))
+            else:
+                uncited.setdefault((item.source_ref.source_id, item.source_ref.source_version), item.source_ref)
         return out
 
-    tools = [r.model_copy(update={"evidence": view(r.evidence, keep_uncited=True)}) for r in result.tool_results]
+    tools = []
+    for r in result.tool_results:
+        kept = view(r.evidence)
+        if kept or not r.evidence:  # kết quả lỗi/không nội dung: giữ (đã nhỏ, mang mã lỗi)
+            tools.append(r.model_copy(update={"evidence": kept}))
     knowledge = []
     for r in result.knowledge_results:
         if r.strategy != "full_context":
-            knowledge.append(r.model_copy(update={"evidence": view(r.evidence, keep_uncited=True)}))
+            kept = view(r.evidence)
+            if kept or not r.evidence:
+                knowledge.append(r.model_copy(update={"evidence": kept}))
             continue
         # Corpus nạp sẵn (tài liệu quy định, không phải số liệu): mọi section cùng một source_id; con cite corpus thì
         # cha chỉ cần nguồn (một evidence mỗi source_id, không trích) — nguyên văn ở run con và ở corpus của cha nếu có.
@@ -103,7 +112,8 @@ def condense_child(result: ChildResult, max_chars: int) -> ChildResult:
                 evidence.append(item.model_copy(update={"excerpt": omitted}))
         if evidence:
             knowledge.append(r.model_copy(update={"evidence": evidence}))
-    return result.model_copy(update={"tool_results": tools, "knowledge_results": knowledge})
+    return result.model_copy(update={"tool_results": tools, "knowledge_results": knowledge,
+                                     "uncited_sources": list(uncited.values())})
 
 
 def scoped_report(report: Mapping[str, Any] | None, allowed: Sequence[str]) -> dict[str, Any] | None:

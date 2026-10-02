@@ -61,8 +61,9 @@ class AuthorizedContextModel:
                     collect(child)
         # Spec 043/046: `native_calls` chỉ là call_id → vị trí kết quả, `transcript` là input lượt trước dựng từ chính các
         # field của context (kết quả của run vẫn nằm trong tool_results/metrics/knowledge và được kiểm ở đây). Nguồn bị
-        # thu quyền làm run dừng chờ quyền trước khi transcript được gửi lại.
-        collect(context.model_dump(mode="json", exclude={"history", "native_calls", "transcript"}))
+        # thu quyền làm run dừng chờ quyền trước khi transcript được gửi lại. Spec 050: `source_handles` là map handle của
+        # lớp view (gán sau bước kiểm này), không phải nguồn.
+        collect(context.model_dump(mode="json", exclude={"history", "native_calls", "transcript", "source_handles"}))
         for source_id in sorted(source_ids):
             self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
 
@@ -70,10 +71,18 @@ class AuthorizedContextModel:
         metrics = list(context.metrics_results)
         knowledge = list(context.knowledge_results)
         tools = list(context.tool_results)
+        uncited = []
         for child in context.child_results.values():
             metrics.extend(child.metrics_results)
             knowledge.extend(child.knowledge_results)
             tools.extend(child.tool_results)
+            uncited.extend(child.uncited_sources)
+        # Spec 050 §7: nguồn chưa cite của nhánh con (view chỉ còn handle) vẫn được kiểm như evidence của nó.
+        for ref in uncited:
+            self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, ref.source_id)
+            if ref.provider == "sandbox":
+                for source_id in sandbox_locator_inputs(ref.locator):
+                    self.services.authorize(execution, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         # Kết quả tool connector: source_id theo lần gọi, quyền kiểm trên nguồn của tool (domain.sources).
         for result in tools:
             for item in result.evidence:

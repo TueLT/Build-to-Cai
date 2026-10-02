@@ -73,8 +73,8 @@ def test_repair_feedback_names_violations_and_lists_citable_source_ids():
 
     assert root.status == "succeeded" and "partial" not in root.output
     repair = next(ctx for ctx in h.model.calls if ctx.phase == "repair")
-    assert GHOST in repair.feedback and "source_id cite được" in repair.feedback
-    assert KB_SOURCE in repair.feedback.split("source_id cite được", 1)[1]
+    assert GHOST in repair.feedback and "Nguồn cite được" in repair.feedback
+    assert KB_SOURCE in repair.feedback.split("Nguồn cite được", 1)[1]
 
 
 def test_evidence_id_and_index_suffix_citations_resolve_to_source_id():
