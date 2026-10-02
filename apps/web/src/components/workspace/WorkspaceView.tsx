@@ -18,7 +18,8 @@ import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } fr
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
-import { agentStatusFromTasks } from './RegistryAgentProfile';
+import { agentStatus } from './RegistryAgentProfile';
+import { useAgentActivity } from '../../api/useAgentActivity';
 
 /**
  * Workspace "trung tâm điều hành" (khôi phục layout PR #55): công việc cần xử lý, sơ đồ agent theo
@@ -354,6 +355,7 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
 }) {
   const { t } = useTranslation();
   const { agents, parentOf, delegationHidden, error, loading, reload } = useAgentHierarchy(devUser);
+  const activity = useAgentActivity(devUser);
   const [open, setOpen] = useState(() => {
     try { return window.localStorage.getItem(HIERARCHY_OPEN_KEY) !== '0'; } catch { return true; }
   });
@@ -367,7 +369,7 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
     name: agent.name,
     role: agent.description,
     parentId: parentOf[agent.agent_id] ?? null,
-    status: agentStatusFromTasks(agent.agent_id, tasks),
+    status: agentStatus(agent.agent_id, activity, tasks),
     color: agentMascotColor(index),
   }));
 

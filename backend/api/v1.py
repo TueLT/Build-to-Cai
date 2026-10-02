@@ -38,6 +38,7 @@ from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
 from task_services.agent_pins import AgentPinServices
+from task_services.agent_activity import AgentActivityServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
 from task_services.debates import DebateServices
@@ -74,6 +75,7 @@ from api.schemas.configuration import (
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     AgentPinsView, UpdateAgentPinsCommand,
+    AgentActivityView,
 )
 from api.schemas.views import (
     AcceptedRequest,
@@ -826,6 +828,16 @@ def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: Ide
                           services: Services) -> ModelSettingsView:
     """Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên."""
     return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
+
+
+# --- Trạng thái làm việc của agent (sơ đồ agent ở Workspace, apps/web/AGENT.md §9.12) ---
+
+
+@router.get("/agent-activity", response_model=AgentActivityView, responses=_READ_ERRORS, tags=["agents"])
+def get_agent_activity(caller: Caller, services: Services) -> AgentActivityView:
+    """Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con), qua owner rule S2 `request.read`;
+    không lộ việc của người khác. `working` = đang chạy/xếp hàng/chờ việc đã giao, `waiting` = chỉ còn chờ người."""
+    return AgentActivityView.model_validate(AgentActivityServices(services).list(caller))
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

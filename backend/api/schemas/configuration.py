@@ -417,6 +417,24 @@ class AgentPinsView(ContractModel):
     max_pins: int
 
 
+class AgentActivityItem(ContractModel):
+    """Một agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con).
+
+    `working`: có run đang chạy, đang xếp hàng hoặc đang chờ việc đã giao; `waiting`: chỉ còn run chờ người.
+    """
+
+    agent_id: OpaqueId
+    state: Literal["working", "waiting"]
+    working_runs: int = Field(ge=0)
+    waiting_runs: int = Field(ge=0)
+
+
+class AgentActivityView(ContractModel):
+    """Trạng thái làm việc của agent theo run của chính viewer; agent không có trong danh sách là không có việc."""
+
+    items: list[AgentActivityItem]
+
+
 class UpdateAgentPinsCommand(CommandModel):
     """PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết."""
 

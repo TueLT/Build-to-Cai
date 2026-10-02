@@ -586,6 +586,11 @@ export const getAgentConfiguration = (id: string, options: CallOptions) => reque
 export const saveAgentConfiguration = (id: string, body: CreateConfigurationRevisionCommand, options: CallOptions) => request<Schemas['AgentConfigurationRevisionView']>(`/agents/${encodeURIComponent(id)}/configuration-revisions`, { ...options, method: 'POST', body });
 
 // --- Agent ghim của người dùng (Spec 040): tối đa max_pins agent, lưu đè cả danh sách theo thứ tự ---
+export type AgentActivityView = Schemas['AgentActivityView'];
+export type AgentActivityItem = Schemas['AgentActivityItem'];
+/** Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con); agent không có trong danh sách là không có việc. */
+export const getAgentActivity = (options: CallOptions) => request<AgentActivityView>('/agent-activity', options);
+
 export type AgentPinsView = Schemas['AgentPinsView'];
 export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/agent-pins', options);
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>

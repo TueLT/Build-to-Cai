@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { WorkspaceStreamContext, type ActivitySignal, type WorkspaceStream } from '../../api/useWorkspaceStream';
 import { WorkspaceView } from './WorkspaceView';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
 import { AGENTS, MANAGER, MEMBERS, WithDirectory, directoryValue, member, task } from '../../test/fixtures';
@@ -71,6 +72,48 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
 
     fireEvent.keyDown(specialist, { key: 'Enter' });
     expect(onSelectAgent).toHaveBeenCalledWith(SPECIALIST);
+  });
+
+  it('trạng thái theo run đang hoạt động của viewer (cả agent con không có task); có tín hiệu hoạt động thì đọc lại', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let activity = [{ agent_id: COORDINATOR, state: 'working', working_runs: 1, waiting_runs: 0 }];
+    const stub = stubFetch((url) => {
+      if (url.endsWith('/api/v1/agent-activity')) return jsonResponse({ items: activity });
+      if (url.includes('/configuration')) return errorResponse(403, 'demo_configuration_only', 'Không được phép');
+      if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
+      return undefined;
+    });
+    const listeners = new Set<(signal: ActivitySignal) => void>();
+    const stream: WorkspaceStream = {
+      revision: 0, status: 'live', retry: vi.fn(), subscribeAnswerDeltas: () => () => {},
+      subscribeReasoningDeltas: () => () => {},
+      subscribeActivity: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    };
+    render(
+      <WorkspaceStreamContext.Provider value={stream}>
+        <WithDirectory>
+          <WorkspaceView devUser={MANAGER} tasks={[task({ task_id: 'task-root', assignee_kind: 'agent', assignee_ref: COORDINATOR, status: 'waiting' })]}
+            userName="Manager" tasksLoading={false} tasksError={null} onReloadTasks={vi.fn()} notifications={[]}
+            notificationsLoading={false} notificationsError={null} onReloadNotifications={vi.fn()}
+            onOpenNotificationTarget={vi.fn()} onMarkNotificationRead={vi.fn()} conversations={[]}
+            onOpenConversation={vi.fn()} onSelectTask={vi.fn()} onViewAllTasks={vi.fn()}
+            targetAgentId={COORDINATOR} onChangeTargetAgent={vi.fn()} onAssignWork={vi.fn()} sending={false}
+            selectedAgentId={null} onSelectAgent={vi.fn()} />
+        </WithDirectory>
+      </WorkspaceStreamContext.Provider>
+    );
+    const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
+    // Agent gốc đang điều phối: task của nó là "waiting" nhưng run đang hoạt động thắng → đang xử lý.
+    expect(await within(section).findByRole('button', { name: /Điều phối mẫu — Điều phối — Đang xử lý/ })).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: /Phân tích mẫu — Phân tích — Không có việc/ })).toBeInTheDocument();
+
+    // Run con bắt đầu chỉ phát tín hiệu hoạt động (không tăng revision): gom lại rồi đọc lại.
+    activity = [...activity, { agent_id: SPECIALIST, state: 'waiting', working_runs: 0, waiting_runs: 1 }];
+    act(() => { for (const listener of listeners) { listener({ kind: 'changed', rootRunId: 'run-1' }); listener({ kind: 'changed', rootRunId: 'run-1' }); } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    expect(await within(section).findByRole('button', { name: /Phân tích mẫu — Phân tích — Đang chờ xử lý/ })).toBeInTheDocument();
+    expect(stub.callsTo('/agent-activity')).toHaveLength(2);
+    vi.useRealTimers();
   });
 
   it('403 khi đọc cấu hình: vẫn vẽ agent, báo quan hệ bị ẩn, không hiện lỗi', async () => {
