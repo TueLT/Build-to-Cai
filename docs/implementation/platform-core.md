@@ -1685,12 +1685,10 @@ Finding ở [review 01/10/2026](../reviews/agent-behavior-test-2026-10-01.md). K
 
 ### Prompt cache (AB-06)
 
-Request gửi provider đã có dòng ngân sách ở cuối context từ Spec 041 (`_PAYLOAD_ORDER`, §34). Điểm lệch ~11–17k ký tự trong
-review khớp độ dài system instructions + `agent_id`: trace LangSmith lưu context đã parse thành object và hiển thị key theo
-thứ tự chữ cái, nên `budget` đứng ngay sau `agent_id` trong trace (không phải trong request). Test
-`test_request_prefix_byte_identical_across_consecutive_turns_budget_last` khóa bố cục: hai lượt liên tiếp (khác ngân sách,
-thêm kết quả tool) có prefix trùng từng byte gồm instructions, corpus nạp sẵn, tool, objective và kết quả tool lượt trước.
-Tỷ lệ cache thấp đo được (20–40%) cần tìm ở chỗ khác (xem Giới hạn).
+Đính chính sau đo trực tiếp 02/10: provider chỉ dùng lại phần đầu đã từng là **toàn bộ** input của request trước, nên
+prefix trùng từng byte trong một context JSON dựng lại mỗi lượt vẫn không được cache. Đã sửa bằng input chỉ nối thêm (§41,
+Spec 046); test cũ `test_request_prefix_byte_identical_across_consecutive_turns_budget_last` thay bằng
+`test_each_turn_input_starts_with_previous_turn_input_byte_identical`.
 
 ### Kế hoạch lập lại (AB-20)
 
@@ -1708,10 +1706,7 @@ request), `test_plan_and_execute.py` (`revision_of`), `test_model_port.py` (prom
 
 - Nhãn web `plan.revisionOf` ghi "Bản sửa đổi của kế hoạch đã duyệt (bản n)" cả khi bản n chưa được duyệt (bản lập lại);
   sửa câu chữ thuộc phần web.
-- Cache thật chưa đo lại sau thay đổi này. Nghi vấn còn lại: `code_interpreter` chỉ gắn khi sandbox có file (tool đứng trước
-  instructions → mất cache một lần), lược kết quả tool theo đợt (Spec 041), `child_results` đứng trước `tool_results` (kết quả
-  con mới làm lệch phần kết quả tool của chính run), ảnh đính kèm đứng sau context JSON, định tuyến cache của provider khi
-  mọi agent chung phần đầu (schema output) mà không có `prompt_cache_key` (Spec 041 §3 đã chọn không dùng).
+- Nguyên nhân cache thấp đã xác định và sửa ở §41 (Spec 046); nghi vấn cũ ở đây không còn là nguyên nhân chính.
 - Schema output vẫn liệt kê cả ba tool built-in cho mọi agent; chặn bằng prompt + kiểm ở graph, chưa thu hẹp schema theo agent.
 
 ## 39. Tạm dừng và đổi hướng việc agent đang làm (Spec 045)
@@ -1807,3 +1802,100 @@ cùng run, tool đã chọn bị bỏ, tin chỉ dẫn + audit; không dừng đ
 - Tiếp tục lúc request vừa được claim mà run gốc chưa tạo (cửa sổ rất ngắn): tin chỉ dẫn không gắn run và chỉ dẫn không tới
   run nào (run chưa dừng lần nào).
 - Chưa kiểm bằng model thật hay trình duyệt; bằng chứng hiện là test với model scripted.
+
+## 40. Function calling gốc (Spec 043)
+
+[Spec 043](../specs/043-native-function-calling.md). Công tắc `CAI_MODEL_PROTOCOL=native|decision` (mặc định `native`),
+pin theo run; hai protocol ra cùng outcome nội bộ nên graph, quyền, duyệt, ngân sách, luật evidence, dòng hoạt động và
+tracing không đổi. Bảng function ↔ outcome, chuẩn ngành và câu hỏi mở ở spec.
+
+### Cấu hình, pin
+
+- `runtime_config.model_protocol()` (validate lúc worker khởi động; trống = `native`) → `RunnerSettings.model_protocol` →
+  `RuntimeSnapshot.capture(model_protocol=…)`: chỉ ghi `model_protocol: native` (thiếu = `decision`: run tạo trước khi đổi
+  mặc định giữ protocol và digest). Worker dựng `OpenAIModelPort`/`ScriptedModelPort` theo `snapshot.model_protocol`, không
+  theo env hiện hành; run con thừa kế snapshot của cha.
+
+### Module `harness/runtime/native_protocol.py`
+
+- `build_catalog(context, effective_tools)` → `NativeCatalog`: built-in được bind, một function mỗi tool connector trong
+  `context.tools` (`strict_schema`; không được thì `strict: false` cho riêng tool đó; `strip_optional_nulls` trước gate),
+  hành động điều khiển trong registry (`register_control`, `ControlSpec`) có trong context — `delegate` (có `plan_step_id`),
+  `ask_requester`, `request_access`, `propose_effect`, `request_step_approval` (`delegate` hoặc null), `propose_plan` (khi
+  có `planning`, Spec 042), tranh luận, `final_answer`, `report_failure` — và function tự sinh cho outcome kind mới của
+  union `Outcome` (`derived_controls`).
+- `NativeCatalog.tool_choice`: `tools` = cả danh mục (+ `code_interpreter`), bước giới hạn bằng `tool_choice`
+  (`required` / function bắt buộc / `allowed_tools`), `parallel_tool_calls: true` mọi bước (khóa cache).
+- `NativeCatalog.parse(function_calls(response), context)`: tool song song (≤ `MAX_PARALLEL_TOOL_CALLS` = 8) →
+  `ToolBatchOutcome`; hành động điều khiển phải đứng một mình; vi phạm → `NativeOutputError` → port trả
+  `model_output_invalid` (graph cho sửa một lần). `calls_for`/`arguments_for`: outcome → lời gọi (kịch bản test).
+- `native_rules`, `NATIVE_PHASE_GUIDE`, `native_sandbox_block`: instructions/chỉ dẫn bước theo function.
+
+### OpenAI port, graph, types
+
+- `OpenAIModelPort(protocol=…)`: native không `text_format`; `responses.create`, hoặc stream đọc `function_call_arguments.delta`
+  của `final_answer`; `_execute` dùng chung (gọi provider, tạo lại container một lần — chỉ thay tool hosted, usage, tóm tắt
+  suy nghĩ, lần chạy sandbox). `code_interpreter` gắn mọi lượt (trừ `finalize`) khi agent bind `code_sandbox`; protocol
+  decision giữ "chỉ khi có file".
+- `types.py`: `ModelProtocol`, `MAX_PARALLEL_TOOL_CALLS`, `ToolBatchOutcome` (`tool_batch`, trong union `Outcome`),
+  `NativeCallRecord` (`call_id`, `result`), `ModelContext.native_calls`.
+- `graphs.py` (không thêm node, `GRAPH_VERSION` giữ 3): `unbatch` trong `step` (lời gọi đầu → `last_outcome`,
+  `native_call_ref`, phần còn lại `pending_tool_calls`); `run_tool` → `call_batch` chạy lần lượt cả lô trong một node qua
+  `call_tool` (gate, loop guard, `result_notes`, dòng hoạt động như lời gọi lẻ), dừng ở chờ quyền/duyệt/failed/lượt cuối;
+  tạm dừng có chỉ dẫn bỏ cả lô; `_record_native` ghi `native_calls`; `action_problem`, `step_approval.is_rejected` và
+  `activity.step_outcome` nhận `tool_batch`.
+- Tracing: `_TracedResponses.create`; span `llm` ghi `function_call`/`function_call_output`/`item_reference` ở input,
+  `function_calls` ở output.
+- Model scripted: rule `calls: [{name, arguments}]`; `protocol="native"` dựng danh mục + transcript (Spec 046),
+  `check_transcript`, đổi rule `outcome` sang lời gọi rồi đọc qua parser native.
+
+### Test
+
+`tests/unit/test_native_protocol.py`; integration `tests/integration/test_native_protocol_flow.py` (cùng cây gốc + 2 con +
+tool + duyệt ở hai protocol), `test_green_sm_flow.py::test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citations`.
+`tests/sandbox_support.py`: `responses.create`, `function_call`, `native_response`; `request_context` gộp các message theo
+luật bổ sung của Spec 046. `test_effect_routing.worker_for(..., protocol="decision")` mặc định decision cho các test có
+client giả trả `_Decision`.
+
+### Giới hạn
+
+- Chưa có số liệu model thật cho protocol native (chất lượng, số `model_output_invalid`); đổi mặc định dựa trên suite +
+  luồng scripted. Quay lại: `CAI_MODEL_PROTOCOL=decision` (chỉ áp run mới).
+- Hành động điều khiển nhận `function_call_output` `handled`; dữ liệu thật của chúng ở message sau.
+- Tạm dừng chỉ kiểm ở đầu `run_tool` (một lần mỗi lô), không giữa các lời gọi của lô.
+
+## 41. Input model chỉ nối thêm, reasoning effort theo model (Spec 046, AB-06, AB-19)
+
+[Spec 046](../specs/046-append-only-model-input.md).
+
+- `harness/runtime/transcript.py`: `begin_turn(context, protocol, model, step)` dựng transcript của lượt từ transcript lượt
+  trước (`ModelContext.transcript`): `function_call_output` cho lời gọi đang chờ (`native_calls`; hành động điều khiển →
+  `handled`; không có kết quả → `not_executed`), phần ổn định dài thêm (history/file), viết lại tại chỗ item kết quả mà view đổi (đợt lược Spec 041, lượt
+  cuối), kết quả mới (mỗi kết quả một message), kết quả con mới, message của lượt, message developer. Đổi ổn định không
+  phải "dài thêm" / đổi protocol / model → dựng lại (`rebuilds`). `finish_with_response`: output có id → `item_reference`
+  (reasoning, message, function_call, code interpreter), `alt` = item dựng lại; `drop_references` khi provider từ chối
+  tham chiếu. `input_items` đổi ảnh tham chiếu `file_id` thành data URL lúc gửi. `transcript_capture`/`publish_transcript`:
+  contextvar từ port về graph. `check_transcript`: bất biến ghép `call_id`.
+- `graphs._Meter`: đưa `state["model_transcript"]` vào context mỗi lần gọi model, nhận transcript mới (kể cả lượt gọi lại
+  trong cùng node), ghi `model_transcript` cùng update của lượt.
+- `OpenAIModelPort`: input từ transcript; instructions ổn định hơn (khối tranh luận theo moderator, khối kết quả tool không
+  phụ thuộc đã có kết quả); `_reference_rejected` → bỏ tham chiếu, gọi lại; `_reasoning_rejected` không bắt lỗi tham chiếu.
+- `context_access`: không gom `source_id` từ `transcript`/`native_calls`.
+- AB-19: `ModelBinding.reasoning_effort` (`minimal|low|medium|high`, tùy chọn, không ghi khi không khai) →
+  `reasoning: {effort}`; model từ chối → gọi lại không có, nhớ theo model (`_no_effort`). Đề xuất GSM A01 = `medium` (chưa
+  đặt trong `configs/models.json`).
+- Đo: `npm run cache:probe -- --protocol native|decision --mode append|rebuild` (`observability/prompt_cache_probe.py`).
+
+### Test
+
+`test_context_window.py` (append-only qua tool/tạm dừng/kết quả con ở hai protocol, lược theo đợt, dựng lại, tham chiếu +
+đường lùi), `test_model_port.py` (effort), `test_file_upload.py` (ảnh ở message ổn định), `test_native_protocol.py`,
+integration `test_green_sm_flow.py`, `test_native_protocol_flow.py`.
+
+### Giới hạn
+
+- Chưa đo cache với model thật trong đợt này (Spec 046 §Đo).
+- Lượt cuối mất cache một lần (decision: `_FinalDecision`; native: không có `code_interpreter`; view đủ viết lại kết quả đã
+  lược). Instructions đổi khi file đính kèm xuất hiện giữa run.
+- Transcript nằm trong checkpoint: dung lượng tăng theo tổng input của run.
+- Org zero data retention: tham chiếu bị từ chối → reasoning không được trả lại (Q46.3).

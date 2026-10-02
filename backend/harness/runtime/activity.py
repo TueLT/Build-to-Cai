@@ -156,7 +156,7 @@ def step_outcome(outcome: dict[str, Any] | None) -> StepOutcome:
     if not outcome:
         return "failed"
     kind = outcome.get("outcome_kind")
-    if kind in {"tool_request", "tool_call"}:
+    if kind in {"tool_request", "tool_call", "tool_batch"}:  # tool_batch: lời gọi song song (Spec 043)
         return "tool_call"
     if kind in {"delegate", "open_debate"}:
         return "delegate"

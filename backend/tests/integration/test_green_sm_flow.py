@@ -320,3 +320,130 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert effect["status"] == "succeeded" and effect["task_ref"] and effect["effect_type"] == "canh_bao_doi_xe"
     inbox = client.get("/api/v1/notifications", headers=headers(MANAGER)).json()["items"]
     assert any(n["kind"] == "task.assigned" and n["target_ref"] == effect["task_ref"] for n in inbox)
+
+
+# --- Spec 043/046: cùng luồng phân tích ở protocol native (function calling gốc, input chỉ nối thêm) ---
+
+
+class NativeScript:
+    """Lượt model native: A01 trình kế hoạch rồi giao việc, A02 gọi SONG SONG describe + export (hai function_call một
+    response), A03 export; lượt cuối của mỗi agent chạy code trong sandbox và gọi final_answer."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, dict]] = []
+        tag = uuid.uuid4().hex[:8]
+        self.calls = {agent: f"ci_{agent}_{tag}" for agent in (A01, A02, A03)}
+        self.seq = 0
+
+    def call(self, name: str, args: dict):
+        from tests.sandbox_support import function_call
+        self.seq += 1
+        return function_call(name, args, f"call_{self.seq}")
+
+    def __call__(self, request):
+        from harness.runtime.transcript import check_transcript
+        from tests.sandbox_support import native_response
+
+        assert "text_format" not in request
+        check_transcript({"entries": [{"i": item} for item in request["input"]]}, request["tools"])
+        context = request_context(request)
+        agent = context["agent_id"]
+        self.requests.append((agent, request))
+        container = container_of(request)
+        own = {result["tool_id"] for result in context.get("tool_results", [])}
+        if agent == A01:
+            if not context.get("child_results") and not context.get("plan"):
+                return native_response(self.call("propose_plan", {
+                    "title": "Tìm nguyên nhân tỷ lệ sẵn sàng thấp (test)", "scope": f"Khu vực thử, mốc {FROZEN}",
+                    "steps": [{"step_id": "xe", "title": "Tỷ lệ sẵn sàng", "agent_ref": A02, "expected_output": "tỷ lệ"},
+                              {"step_id": "sac", "title": "Trạm sạc", "agent_ref": A03, "expected_output": "cổng lỗi"},
+                              {"step_id": "tong-hop", "title": "Kết luận", "agent_ref": None,
+                               "expected_output": "FleetAssessment"}],
+                    "assumptions": ["Dữ liệu mock (test)"], "open_questions": []}))
+            if not context.get("child_results"):
+                return native_response(self.call("delegate", {"assignments": [
+                    {"delegation_key": "xe", "target_agent_id": A02, "input_refs": [], "plan_step_id": "xe",
+                     "objective": f"Tỷ lệ sẵn sàng khu vực thử tại {FROZEN}: tử số, mẫu số, phân rã nguyên nhân (test)"},
+                    {"delegation_key": "sac", "target_agent_id": A03, "input_refs": [], "plan_step_id": "sac",
+                     "objective": f"Trạm sạc khu vực thử, khung 2 giờ trước {FROZEN} (test)"}]}))
+            child_refs = sorted({item["source_ref"]["source_id"] for child in context["child_results"].values()
+                                 for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
+                                 for item in result["evidence"]})
+            return native_response(
+                self.call("final_answer", {"summary": "FleetAssessment (test)", "report": report(
+                    "Tỷ lệ sẵn sàng khu vực thử theo A02, hạ tầng sạc theo A03 (thăm dò, test)",
+                    child_refs + ["sandbox:turn-1"])}),
+                code=[code_call(self.calls[A01], container, "sum([san_sang]) / sum([mau_so])", logs="0.6")])
+        tool, args = ("export_tinh_trang_xe", STATUS_ARGS) if agent == A02 else ("export_ha_tang_sac", CHARGING_ARGS)
+        if tool not in own:
+            calls = [self.call(tool, args)]
+            if agent == A02:  # hai lời gọi độc lập trong cùng một response
+                calls.insert(0, self.call("describe_tinh_trang_xe", {"view": "vehicle_status_log"}))
+            return native_response(*calls)
+        meta = summaries(context, tool)[0]["meta"]
+        return native_response(
+            self.call("final_answer", {"summary": "Đã tính (test).", "report": report(
+                f"Chỉ số tại sim_now {meta['sim_now']} (test)", ["sandbox:turn-1"], claim_type="metric")}),
+            code=[code_call(self.calls[agent], container, "df = pd.read_csv(glob.glob('/mnt/data/*.csv')[0])",
+                            logs="ok")])
+
+
+def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citations(api, engine, database_url,  # noqa: F811
+                                                                                     monkeypatch, fleet):
+    client, headers = api
+    _, built, call_log = fleet
+    set_clock(built["admin_url"], mode="frozen", at=FROZEN)
+    monkeypatch.setenv("CAI_SANDBOX_BACKEND", "openai_code_interpreter")
+    monkeypatch.setenv("CAI_SANDBOX_FILE_RETENTION_HOURS", "0")
+    seed_template(engine, FLEET_TEMPLATE.name, ORG)
+    fake = FakeOpenAI()
+    script = NativeScript()
+    fake.responses.handler = script
+    monkeypatch.setattr(runner, "OpenAI", lambda **kwargs: fake)
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": A01}, headers=headers(MANAGER))
+    cid = conversation.json()["conversation_id"]
+    posted = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(MANAGER), json={
+        "target_agent_id": A01, "text": "Vì sao tỷ lệ sẵn sàng đầu ca sáng nay ở Hà Đông thấp? (test native)"})
+    assert posted.status_code == 202, posted.text
+    with postgres_checkpointer(database_url) as cp:
+        worker = worker_for(engine, cp, ORG, protocol="native")
+        processed = worker.poll_once()
+        assert processed.status == "waiting_human", processed  # kế hoạch chờ duyệt (propose_plan)
+        plan_run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
+        approve(client, headers, MANAGER, plan_run["proposal_id"])
+        (processed,) = worker.resume_decided_runs()
+        if processed.status == "waiting_children":
+            processed = worker.resume_completed_assignments()[0]
+    assert processed.status == "succeeded", processed
+    root = processed.run_id
+    with engine.connect() as conn:
+        children = dict(conn.execute(select(assignments.c.target_agent_id, assignments.c.child_run_id).where(
+            assignments.c.parent_run_id == root)).all())
+        audit = conn.execute(select(audit_events.c.agent_id, audit_events.c.resource_id, audit_events.c.reason_code)
+                             .where(audit_events.c.event == "tool_call", audit_events.c.org_id == ORG,
+                                    audit_events.c.run_id.in_(list(children.values())))).all()
+    # Mỗi lời gọi song song qua gate riêng (audit tool_call cho từng lời gọi).
+    assert sorted((a.agent_id, a.resource_id, a.reason_code) for a in audit) == sorted([
+        (A02, "describe_tinh_trang_xe", "ok"), (A02, "export_tinh_trang_xe", "ok"), (A03, "export_ha_tang_sac", "ok")])
+    grouped = by_agent(script)
+    # Một response hai lời gọi = một lượt model: A02 chỉ có 2 lượt (song song, rồi kết quả).
+    assert len(grouped[A02]) == 2
+    first_a02, second_a02 = grouped[A02]
+    added = second_a02["input"][len(first_a02["input"]):]
+    assert [item["name"] for item in added if item.get("type") == "function_call"] == [
+        "describe_tinh_trang_xe", "export_tinh_trang_xe"]
+    assert [item.get("type") for item in added[:4]] == ["function_call", "function_call", "function_call_output",
+                                                        "function_call_output"]
+    # Spec 046: mỗi lượt của cùng agent bắt đầu bằng nguyên văn input lượt trước; instructions không đổi.
+    for requests in grouped.values():
+        for before, after in zip(requests, requests[1:]):
+            assert after["input"][: len(before["input"])] == before["input"]
+            assert after["instructions"] == before["instructions"]
+    # Sandbox gắn suốt run (kể cả lượt đầu của A01 khi chưa có file), danh sách tool không đổi giữa các lượt.
+    first_a01, last_a01 = grouped[A01][0], grouped[A01][-1]
+    assert container_of(first_a01) and first_a01["tools"][:-1] == last_a01["tools"][:-1]
+    assert [tool["type"] for tool in first_a01["tools"]][-1] == "code_interpreter"
+    history = client.get(f"/api/v1/conversations/{cid}/messages", headers=headers(MANAGER)).json()["items"]
+    final = [m for m in history if m["run_id"] == root][-1]
+    cited = {ref["source_id"] for ref in final["source_refs"] if ref["provider"] == "sandbox"}
+    assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}"}

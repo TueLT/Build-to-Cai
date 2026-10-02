@@ -734,10 +734,49 @@ class PlanningOption(_Model):
     revisions_left: int
 
 
+# --- Function calling gốc (Spec 043) ---
+
+# Giao thức quyết định của model: `decision` = một envelope structured output (`_Decision`); `native` = function calling
+# gốc của provider (mỗi outcome/tool là một function). Pin theo run (snapshot), không đổi giữa chừng.
+ModelProtocol = Literal["decision", "native"]
+MODEL_PROTOCOLS: tuple[str, ...] = ("decision", "native")
+# Trần số lời gọi tool/dữ liệu song song trong một response (protocol native); vượt → output sai, model sửa một lần.
+MAX_PARALLEL_TOOL_CALLS = 8
+
+ToolAction = Annotated[Union[ToolRequestOutcome, ToolCallOutcome], Field(discriminator="outcome_kind")]
+
+
+class ToolBatchOutcome(_Model):
+    """Các lời gọi tool/dữ liệu của MỘT response (protocol native, Spec 043 §3): mỗi phần tử là đúng outcome nội bộ như
+    protocol decision (`tool_request`/`tool_call`), `call_refs[i]` là `call_id` provider cấp cho lời gọi thứ i để kết
+    quả trả lại model thành `function_call_output`. Graph tách lô thành từng lời gọi, mỗi lời gọi qua gate như cũ."""
+
+    outcome_kind: Literal["tool_batch"] = "tool_batch"
+    calls: list[ToolAction] = Field(min_length=1, max_length=MAX_PARALLEL_TOOL_CALLS)
+    call_refs: list[str] = Field(min_length=1, max_length=MAX_PARALLEL_TOOL_CALLS)
+
+    @model_validator(mode="after")
+    def _paired(self) -> "ToolBatchOutcome":
+        if len(self.calls) != len(self.call_refs):
+            raise ValueError("mỗi lời gọi cần đúng một call_ref")
+        if len(set(self.call_refs)) != len(self.call_refs) or not all(ref.strip() for ref in self.call_refs):
+            raise ValueError("call_ref phải khác rỗng và không trùng")
+        return self
+
+
+class NativeCallRecord(_Model):
+    """Một lời gọi tool của protocol native đã có kết quả trong run (Spec 043 §4, Spec 046): `call_id` provider cấp và
+    vị trí kết quả trong state (`<field>:<index>`, field ∈ tool_results/metrics_results/knowledge_results). Lượt model
+    sau trả kết quả đó cho model thành `function_call_output` đúng `call_id`; nội dung vẫn đọc từ view của context."""
+
+    call_id: str
+    result: str
+
+
 Outcome = Annotated[
     Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
           FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome,
-          PlanProposalOutcome],
+          PlanProposalOutcome, ToolBatchOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -994,3 +1033,9 @@ class ModelContext(_Model):
     # Spec 042: chế độ kế hoạch của agent (Template `planning`; None = không dùng) và kế hoạch hiện có của run.
     planning: PlanningOption | None = None
     plan: PlanContext | None = None
+    # Spec 043: lời gọi tool của protocol native đã có kết quả (theo thứ tự chạy); rỗng ở protocol decision.
+    native_calls: list[NativeCallRecord] = []
+    # Spec 046: input đã gửi model ở lượt trước của run (append-only, `harness.runtime.transcript`); None = lượt đầu
+    # hoặc port không dùng transcript. Không phải dữ liệu nguồn: không gửi như context JSON, không kiểm quyền nguồn
+    # (nội dung trong đó là bản dựng từ chính các field của context đã kiểm).
+    transcript: dict[str, Any] | None = None

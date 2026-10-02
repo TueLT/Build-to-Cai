@@ -38,21 +38,38 @@ tạm). `stream_delay_ms` (tùy chọn, 0–2000) là khoảng nghỉ giữa cá
 Tóm tắt suy nghĩ giả (Spec 025): `reasoning_summary` (tùy chọn) được phát từng từ vào capture tóm tắt suy nghĩ của
 lượt (nếu graph mở, tức `CAI_REASONING_SUMMARY` khác `off`) rồi báo bản đầy đủ, như model thật; cùng nhịp
 `stream_delay_ms`. Chữ này là dữ liệu tổng hợp của kịch bản, không vào outcome.
+
+Function calling gốc (Spec 043): rule khai `outcome` (như trên) hoặc `calls` — danh sách lời gọi function
+`{"name", "arguments"}` như model trả ở protocol native (placeholder thay trong `arguments`). Port chạy với
+`protocol="native"` thì mỗi lượt dựng danh mục function như port OpenAI, đổi `outcome` của rule sang lời gọi tương ứng,
+rồi đọc lời gọi qua đúng parser của protocol native (song song, hành động điều khiển phải đứng một mình; vi phạm →
+`model_output_invalid`). Protocol `decision` nhận rule `calls` một lời gọi (đổi sang outcome qua cùng parser).
+
+Input chỉ nối thêm (Spec 046): mỗi lượt port dựng transcript như port OpenAI (cùng `harness.runtime.transcript`), kiểm
+bất biến ghép `function_call`/`function_call_output` (protocol native) và publish transcript mới cho graph, nên mọi kịch
+bản chạy qua đúng đường append-only (resume sau con, trả lời, duyệt, tạm dừng).
 """
 
 import json
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agents.catalog import effective_tools
 from harness.runtime.activity import current_reasoning_sink
 from harness.runtime.answer_stream import current_answer_sink
 from harness.runtime.budget import report_usage
 from harness.runtime.skills import requested_skill
-from harness.runtime.types import OUTCOME_ADAPTER, FailureOutcome, ModelContext, Outcome
+from harness.runtime.transcript import begin_turn, check_transcript, finish_turn, publish_transcript
+from harness.runtime.types import (
+    BUILTIN_TOOL_IDS, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, FailureOutcome, ModelContext, ModelProtocol, Outcome,
+)
+
+SCRIPTED_MODEL = "scripted"
 
 ContextField = Literal["child_results", "metrics_results", "knowledge_results", "members", "effects",
                        "history", "proposal", "feedback", "tools", "tool_results", "delegates", "debate_option",
@@ -74,7 +91,25 @@ class ScriptRule(BaseModel):
     usage: dict[Literal["input_tokens", "output_tokens", "cached_input_tokens"], int] | None = None
     when: list[ContextField] = []
     unless: list[ContextField] = []
-    outcome: dict[str, Any]
+    outcome: dict[str, Any] | None = None
+    # Spec 043: lời gọi function như protocol native trả (thay cho `outcome`).
+    calls: list["ScriptCall"] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _one_form(self) -> "ScriptRule":
+        if (self.outcome is None) == (self.calls is None):
+            raise ValueError("rule khai đúng một trong outcome hoặc calls")
+        return self
+
+
+class ScriptCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    arguments: dict[str, Any] = {}
+
+
+ScriptRule.model_rebuild()
 
 
 class ModelScript(BaseModel):
@@ -106,18 +141,32 @@ def load_model_script(path: Path) -> ModelScript:
 class ScriptedModelPort:
     """ModelPort đọc kịch bản; cùng context thì cùng outcome."""
 
-    def __init__(self, script: ModelScript, registry) -> None:
+    def __init__(self, script: ModelScript, registry, protocol: ModelProtocol = "decision") -> None:
         self._script = script
         self._registry = registry
+        self._protocol = protocol
 
     def decide(self, context: ModelContext) -> Outcome:
         rule = next((rule for rule in self._script.rules if _matches(rule, context)), None)
         if rule is None:
             return FailureOutcome(code="script_no_match",
                                   message=f"kịch bản không có rule cho {context.agent_id}/{context.phase}")
+        from harness.runtime import native_protocol as native
         try:
-            outcome = _resolve(rule.outcome, context, self._values(context))
-            outcome = _fill_defaults(outcome, context)
+            values = self._values(context)
+            if self._protocol == "native" or rule.calls is not None:
+                outcome = self._native_outcome(rule, context, values)
+            else:
+                outcome = _fill_defaults(_resolve(rule.outcome, context, values), context)
+                transcript = begin_turn(context, protocol="decision", model=SCRIPTED_MODEL,
+                                        step=f"Bước hiện tại: {context.phase}.")
+                publish_transcript(finish_turn(transcript, [{"role": "assistant",
+                                                             "content": json.dumps(outcome, ensure_ascii=False)}]))
+        except native.NativeOutputError as exc:  # như port thật: output sai → model sửa một lần
+            return FailureOutcome(code=MODEL_OUTPUT_INVALID, message=str(exc)[:1000])
+        except Exception as exc:
+            return FailureOutcome(code="script_invalid", message=str(exc)[:200])
+        try:
             _stream_reasoning(rule.reasoning_summary, rule.stream_delay_ms)
             if rule.usage:
                 report_usage(input_tokens=rule.usage.get("input_tokens"), output_tokens=rule.usage.get("output_tokens"),
@@ -126,6 +175,40 @@ class ScriptedModelPort:
             return OUTCOME_ADAPTER.validate_python(outcome)
         except Exception as exc:
             return FailureOutcome(code="script_invalid", message=str(exc)[:200])
+
+    def _native_outcome(self, rule: ScriptRule, context: ModelContext, values: dict[str, str]) -> dict[str, Any]:
+        """Lượt theo protocol native: dựng danh mục + transcript (kiểm ghép call_id), lời gọi của rule (hoặc lời gọi
+        tương ứng với `outcome` của rule) → parser native → outcome nội bộ. Lời gọi được nối vào transcript như output
+        của model thật."""
+        from harness.runtime import native_protocol as native
+
+        getter = getattr(self._registry, "get", None)
+        bound = effective_tools(getter(context.agent_id)) if getter is not None else BUILTIN_TOOL_IDS
+        catalog = native.build_catalog(context, bound)
+        transcript = None
+        if self._protocol == "native":
+            transcript = begin_turn(context, protocol="native", model=SCRIPTED_MODEL,
+                                    step=f"Bước hiện tại: {context.phase}.")
+            check_transcript(transcript, catalog.tools())
+        if rule.calls is not None:
+            pairs = [(call.name, _resolve(call.arguments, context, values)) for call in rule.calls]
+        else:
+            pairs = catalog.calls_for(_fill_defaults(_resolve(rule.outcome, context, values), context))
+        if self._protocol == "decision" and len(pairs) != 1:
+            raise ScriptError("protocol decision chỉ nhận một lời gọi mỗi lượt")
+        calls = [native.FunctionCall(name=name, arguments=json.dumps(args, ensure_ascii=False, default=str),
+                                     call_id=f"call_{uuid.uuid4().hex[:16]}") for name, args in pairs]
+        outcome: dict[str, Any] | None = None
+        try:
+            outcome = _fill_defaults(catalog.parse(calls, context), context)
+        finally:
+            if transcript is not None:  # lời gọi (kể cả lượt sai) nối vào transcript như output của model thật
+                handled = outcome is not None and outcome["outcome_kind"] != "tool_batch"
+                publish_transcript(finish_turn(transcript, native.call_items(calls),
+                                               native.pending_calls(calls, handled=handled)))
+        if self._protocol == "decision" and outcome["outcome_kind"] == "tool_batch":
+            outcome = outcome["calls"][0]
+        return outcome
 
     def _values(self, context: ModelContext) -> dict[str, str]:
         bound = [skill_id for skill_id, _ in self._skills(context.agent_id)]

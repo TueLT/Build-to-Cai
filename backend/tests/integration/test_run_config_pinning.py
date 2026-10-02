@@ -86,10 +86,11 @@ def test_restart_pins_original_config_and_model_settings(sample, engine, databas
         second = restarted.poll_once()
     assert observed[0] == observed[1]
     # `reasoning_summary` (Spec 025): mặc định `auto` ở CAI_ENV=test, cấu hình worker chứ không pin theo run.
+    # `protocol` (Spec 043): pin trong snapshot của run (mặc định `native`).
     assert observed[1] == (old_instructions, "old-model", {"max_output_tokens": 100, "request_timeout_seconds": 10,
-                                                           "reasoning_summary": "auto"})
+                                                           "reasoning_summary": "auto", "protocol": "native"})
     assert observed[2] == ("Instructions mới.", "new-model", {"max_output_tokens": 200, "request_timeout_seconds": 20,
-                                                              "reasoning_summary": "auto"})
+                                                              "reasoning_summary": "auto", "protocol": "native"})
     with engine.connect() as conn:
         old = load_snapshot(conn, first.run_id)
         new = load_snapshot(conn, second.run_id)

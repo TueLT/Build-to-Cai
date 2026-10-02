@@ -259,17 +259,23 @@ def test_instructions_stable_across_phases_step_guidance_in_trailing_developer_m
         second["input"][-1], ensure_ascii=False)
 
 
-def test_request_prefix_byte_identical_across_consecutive_turns_budget_last():
-    """AB-06 (review 01/10/2026): request thật của hai lượt liên tiếp (graph + OpenAI port, client giả) — lượt sau khác
-    dòng ngân sách và có thêm kết quả tool — có prefix trùng từng byte gồm instructions, schema output, corpus nạp sẵn,
-    danh mục tool, objective và mọi kết quả tool của lượt trước; dòng ngân sách nằm sau kết quả tool, ở cuối context.
+class _FlagPause:
+    """Cờ tạm dừng giả (Spec 045): bật trong một lượt model, route resume xóa."""
 
-    (Điểm lệch ~11–17k ký tự đo trên trace LangSmith khớp độ dài system instructions + `agent_id`: trace hiển thị
-    context đã parse với key theo thứ tự chữ cái nên `budget` đứng ngay sau `agent_id`; request gửi provider không vậy.)"""
+    def __init__(self) -> None:
+        self.flag = False
+
+    def pause_requested(self, run_id: str) -> bool:
+        return self.flag
+
+
+def _append_only_run(protocol: str):
+    """Run gốc qua graph + OpenAI port (client giả) ở `protocol`: lượt 1 gọi tool, lượt 2 gọi tool (người bấm tạm dừng
+    trong lượt), tiếp tục kèm chỉ dẫn → lượt 3 giao việc, kết quả con về → lượt 4 trả kết quả. Trả các request."""
     from harness.runtime.openai_model import OpenAIModelPort, _Decision
     from harness.runtime.tool_context import ToolContextModel
-    from harness.runtime.types import ToolOption
-    from tests.sandbox_support import FakeOpenAI, FakeResponse
+    from harness.runtime.types import DelegateOption, ToolOption
+    from tests.sandbox_support import FakeOpenAI, FakeResponse, function_call, native_response
 
     registry = SimpleNamespace(
         get=lambda agent_id: SimpleNamespace(instructions="FIXTURE agent " * 200, role="r", model_ref="m",
@@ -277,16 +283,33 @@ def test_request_prefix_byte_identical_across_consecutive_turns_budget_last():
         model_binding=lambda ref: SimpleNamespace(model="fixture-model"))
     client = FakeOpenAI()
     body = dict.fromkeys(_Decision.model_fields)
+    pause = _FlagPause()
     turns = {"n": 0}
+
+    def decided(**fields):
+        return FakeResponse(output_parsed=_Decision.model_validate({**body, **fields}))
 
     def handler(request):
         turns["n"] += 1
-        if turns["n"] <= 3:
-            decided = {**body, "outcome_kind": "tool_call", "tool_id": "fixture_lookup",
-                       "tool_args_json": json.dumps({"n": turns["n"]})}
-        else:
-            decided = {**body, "outcome_kind": "final", "summary": "FIXTURE xong"}
-        return FakeResponse(output_parsed=_Decision.model_validate(decided))
+        n = turns["n"]
+        if n == 2:
+            pause.flag = True  # người bấm tạm dừng lúc lượt 2 đang chạy: dừng trước lời gọi tool
+        if protocol == "native":
+            if n in (1, 2):
+                return native_response(*(function_call("fixture_lookup", {"n": n * 10 + k}, f"c{n}{k}")
+                                         for k in range(1 if n == 2 else 2)))
+            if n == 3:
+                return native_response(function_call("delegate", {"assignments": [{
+                    "delegation_key": "k", "target_agent_id": "FIXTURE_child", "objective": "FIXTURE",
+                    "input_refs": [], "plan_step_id": None}]}, "c30"))
+            return native_response(function_call("final_answer", {"summary": "FIXTURE xong", "report": None}, "c40"))
+        if n in (1, 2):
+            return decided(outcome_kind="tool_call", tool_id="fixture_lookup", tool_args_json=json.dumps({"n": n}))
+        if n == 3:
+            return decided(outcome_kind="delegate", delegations=[{
+                "delegation_key": "k", "target_agent_id": "FIXTURE_child", "objective": "FIXTURE", "input_refs": [],
+                "allowed_scope_ref": "s", "plan_step_id": None}])
+        return decided(outcome_kind="final", summary="FIXTURE xong")
 
     client.responses.handler = handler
 
@@ -302,36 +325,157 @@ def test_request_prefix_byte_identical_across_consecutive_turns_budget_last():
             return [corpus("FIXTURE_corpus")]
 
     option = ToolOption(tool_id="fixture_lookup", description="FIXTURE tra cứu", risk_tier="R",
-                        input_schema={"type": "object", "properties": {"n": {"type": "integer"}}})
-    model = ToolContextModel(OpenAIModelPort(client, registry, max_output_tokens=10, request_timeout_seconds=1),
-                             lambda agent_id, scope_ref: [option])
-    graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), tools=Tools(), context_loader=Loader(),
-                              max_model_steps=8, context_policy=ContextPolicy())
-    config = thread_config("run-p", 60)
-    graph.invoke({"run_id": "run-p", "agent_id": "a", "objective": "FIXTURE", "scope_ref": "s", "is_root": False},
-                 config)
-    assert graph.get_state(config).values["status"] == "succeeded"
-    calls = client.responses.calls
+                        input_schema={"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]})
+    port = OpenAIModelPort(client, registry, max_output_tokens=10, request_timeout_seconds=1, protocol=protocol)
+    tooled = ToolContextModel(port, lambda agent_id, scope_ref: [option])
+
+    class Delegates:  # danh sách agent được giao việc (như DelegateContextModel)
+        def decide(self, context):
+            return tooled.decide(context.model_copy(update={"delegates": [
+                DelegateOption(agent_id="FIXTURE_child", display_name="FIXTURE con")]}))
+
+    graph = build_agent_graph(model=Delegates(), checkpointer=InMemorySaver(), tools=Tools(), context_loader=Loader(),
+                              max_model_steps=8, context_policy=ContextPolicy(), pause=pause)
+    run = "run-append"
+    graph.invoke({"run_id": run, "agent_id": "a", "objective": "FIXTURE", "scope_ref": "s", "is_root": True},
+                 thread_config(run, 60))
+    paused = graph.get_state(thread_config(run)).tasks[0].interrupts[0].value
+    assert paused["wait_reason"] == "paused"
+    pause.flag = False
+    graph.invoke(Command(resume={"guidance": "FIXTURE chỉ dẫn mới", "actor_id": "u-1"}),
+                 thread_config(run, 60, pause_resume=1))
+    waiting = graph.get_state(thread_config(run)).tasks[0].interrupts[0].value
+    assert waiting["wait"] == "waiting_children"
+    graph.invoke(Command(resume={"as-1": child().model_dump(mode="json")}), thread_config(run, 60))
+    values = graph.get_state(thread_config(run)).values
+    assert values["status"] == "succeeded", values.get("failure")
+    return client.responses.calls, values
+
+
+@pytest.mark.parametrize("protocol", ["decision", "native"])
+def test_each_turn_input_starts_with_previous_turn_input_byte_identical(protocol):
+    """AB-06 / Spec 046: OpenAI chỉ dùng lại phần đầu prompt đã từng là toàn bộ input của request trước. Qua lượt gọi
+    tool, tạm dừng rồi tiếp tục kèm chỉ dẫn, và resume với kết quả con, input lượt N+1 bắt đầu bằng nguyên văn input lượt
+    N (từng byte); instructions, danh mục tool và message ổn định đầu không đổi; phần mới (output lượt trước, kết quả,
+    history thêm, kết quả con, ngân sách) chỉ nối ở cuối."""
+    calls, values = _append_only_run(protocol)
     assert len(calls) == 4
-
-    def payload(call) -> str:
-        return call["input"][0]["content"][0]["text"]
-
-    for before, after in zip(calls[1:-1], calls[2:]):  # hai lượt liên tiếp đều đã có kết quả tool
-        first, second = payload(before), payload(after)
-        assert json.loads(first)["budget"] != json.loads(second)["budget"]
-        assert len(json.loads(second)["tool_results"]) == len(json.loads(first)["tool_results"]) + 1
-        # Phần đổi theo lượt bắt đầu ngay sau kết quả tool: bỏ đuôi đó (và dấu đóng mảng tool_results) của lượt trước,
-        # phần còn lại phải là prefix nguyên văn của lượt sau.
-        head = first[:first.index(', "proposal": ')]
-        assert head.endswith("]")
-        stable = before["instructions"] + head[:-1]
-        assert (after["instructions"] + second).startswith(stable)
-        assert before["text_format"] is after["text_format"] and "tools" not in before and "tools" not in after
-        keys = list(json.loads(second))
-        assert keys[-1] == "budget" and keys.index("tool_results") < keys.index("budget")
-        assert keys.index("knowledge_results") < keys.index("tools") < keys.index("objective") < keys.index("tool_results")
+    dump = lambda items: json.dumps(items, ensure_ascii=False)  # noqa: E731
+    for before, after in zip(calls, calls[1:]):
+        assert after["instructions"] == before["instructions"]
+        assert dump(after["input"][: len(before["input"])]) == dump(before["input"])
+        assert len(after["input"]) > len(before["input"])
+        assert after.get("tools") == before.get("tools") and after.get("text_format") is before.get("text_format")
         assert after["input"][-1]["role"] == "developer"
+    first = json.loads(calls[0]["input"][0]["content"][0]["text"])
+    assert list(first)[:2] == ["agent_id", "run_id"] and "budget" not in first and "tool_results" not in first
+    texts = [json.dumps(item, ensure_ascii=False) for item in calls[2]["input"][len(calls[1]["input"]):]]
+    assert any("FIXTURE chỉ dẫn mới" in text for text in texts)  # history thêm của lần tiếp tục: nối, không dựng lại
+    resumed = calls[3]["input"][len(calls[2]["input"]):]
+    assert any("child_results" in json.loads(item["content"][0]["text"]) for item in resumed
+               if item.get("role") == "user")
+    transcript = values["model_transcript"]
+    assert transcript["turns"] == 4 and transcript["rebuilds"] == 0 and transcript["protocol"] == protocol
+    if protocol == "native":
+        from harness.runtime.transcript import check_transcript
+
+        check_transcript({"entries": [{"i": item} for item in calls[3]["input"]]})
+        outputs = [item for item in calls[2]["input"] if item.get("type") == "function_call_output"]
+        # Lượt 1 gọi song song hai tool (cả hai có kết quả); lời gọi của lượt 2 bị bỏ khi tiếp tục kèm chỉ dẫn.
+        assert [json.loads(item["output"]).get("status") for item in outputs] == ["ok", "ok", "not_executed"]
+
+
+def test_clearing_rewrites_only_cleared_items_in_place_then_stays_append_only():
+    """Spec 041 trong transcript (Spec 046): đợt lược viết lại đúng item kết quả cũ tại chỗ; lượt sau đợt lược lại chỉ nối
+    thêm; lượt cuối thấy lại đủ (viết lại về nguyên văn)."""
+    from harness.runtime.transcript import begin_turn, finish_turn
+
+    state = state_with_results(4, size=3000)
+    policy = ContextPolicy(keep_tool_results=2, clear_trigger_chars=10_000)
+    contexts = []
+    transcript = None
+    inputs = []
+    for steps in (1, 4, 5):
+        state["model_steps"] = steps
+        context = _base_context(state, "act", policy=policy).model_copy(update={"transcript": transcript})
+        drafted = begin_turn(context, protocol="decision", model="m", step="FIXTURE")
+        inputs.append([entry["i"] for entry in drafted["entries"]])
+        transcript = finish_turn(drafted, [{"role": "assistant", "content": "{}"}])
+        contexts.append(context)
+    cleared = [index for index, item in enumerate(inputs[1]) if "[Đã lược" in json.dumps(item, ensure_ascii=False)]
+    assert cleared and all(inputs[0][index] != inputs[1][index] for index in cleared)
+    assert all(inputs[0][index] == inputs[1][index] for index in range(len(inputs[0])) if index not in cleared)
+    assert inputs[2][: len(inputs[1])] == inputs[1]  # sau đợt lược: append-only
+    final = _base_context(state, "finalize", policy=policy).model_copy(update={"transcript": transcript})
+    restored = [entry["i"] for entry in begin_turn(final, protocol="decision", model="m", step="F")["entries"]]
+    assert not any("[Đã lược" in json.dumps(item, ensure_ascii=False) for item in restored)
+
+
+def test_stable_change_that_is_not_an_append_rebuilds_transcript():
+    """Danh bạ đổi / history bị lược (mất quyền nguồn) → dựng lại, không giữ nội dung cũ; history dài thêm → nối."""
+    from harness.runtime.transcript import begin_turn, finish_turn
+    from harness.runtime.types import HistoryMessage
+
+    base = ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s",
+                        history=[HistoryMessage(author_ref="u", text="FIXTURE câu 1")])
+    first = finish_turn(begin_turn(base, protocol="native", model="m", step="s"), [])
+    grown = base.model_copy(update={"transcript": first, "history": [*base.history, HistoryMessage(
+        author_ref="u", text="FIXTURE câu 2")]})
+    second = begin_turn(grown, protocol="native", model="m", step="s")
+    assert second["entries"][0] == first["entries"][0] and second["rebuilds"] == 0
+    assert any("FIXTURE câu 2" in json.dumps(entry["i"], ensure_ascii=False) for entry in second["entries"][1:])
+    redacted = base.model_copy(update={"transcript": first, "history": [HistoryMessage(author_ref="u", text="[lược]")]})
+    rebuilt = begin_turn(redacted, protocol="native", model="m", step="s")
+    assert rebuilt["rebuilds"] == 1 and "FIXTURE câu 1" not in json.dumps(rebuilt["entries"], ensure_ascii=False)
+    assert begin_turn(base.model_copy(update={"transcript": first}), protocol="decision", model="m",
+                      step="s")["rebuilds"] == 1  # đổi protocol/model: dựng lại
+
+
+def test_reasoning_and_outputs_carried_by_reference_with_fallback_when_store_is_off():
+    """Output có id (provider đã lưu response) → mỗi item một `item_reference` (reasoning được trả lại, không lưu nội dung
+    cục bộ); provider từ chối tham chiếu → bỏ tham chiếu, dùng lời gọi dựng lại, gọi lại một lần."""
+    import httpx
+    from openai import BadRequestError
+
+    from harness.runtime.openai_model import OpenAIModelPort
+    from harness.runtime.transcript import transcript_capture
+    from tests.sandbox_support import FakeOpenAI, FakeResponse
+
+    registry = SimpleNamespace(
+        get=lambda agent_id: SimpleNamespace(instructions="FIXTURE", role="r", model_ref="m", tool_ids=(),
+                                             skill_ids=[], delegate_agent_ids=[]),
+        model_binding=lambda ref: SimpleNamespace(model="fixture-model", reasoning_effort="medium"))
+    client = FakeOpenAI()
+    responses = iter([
+        FakeResponse(output_parsed=None, output=[
+            SimpleNamespace(type="reasoning", id="rs_1", summary=[]),
+            SimpleNamespace(type="function_call", id="fc_1", call_id="call_1", name="ask_requester",
+                            arguments=json.dumps({"question": "FIXTURE?"}))]),
+    ])
+    client.responses.handler = lambda request: next(responses)
+    port = OpenAIModelPort(client, registry, max_output_tokens=10, request_timeout_seconds=1, protocol="native")
+    context = ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s")
+    with transcript_capture() as published:
+        port.decide(context)
+    assert client.responses.calls[0]["reasoning"] == {"effort": "medium"}
+    first = published[-1]
+    entries = first["entries"]
+    assert [entry["i"] for entry in entries[-2:]] == [{"type": "item_reference", "id": "rs_1"},
+                                                      {"type": "item_reference", "id": "fc_1"}]
+    assert entries[-1]["alt"]["call_id"] == "call_1"
+
+    rejected = BadRequestError("Item with id 'rs_1' not found.", response=httpx.Response(
+        400, request=httpx.Request("POST", "https://example.invalid")), body=None)
+    client.responses.fail_next_request = rejected
+    client.responses.handler = lambda request: FakeResponse(output_parsed=None, output=[SimpleNamespace(
+        type="function_call", call_id="call_2", name="final_answer", arguments=json.dumps(
+            {"summary": "FIXTURE", "report": None}))])
+    with transcript_capture() as published:
+        port.decide(context.model_copy(update={"transcript": first}))
+    retried = client.responses.calls[-1]["input"]
+    assert not any(item.get("type") == "item_reference" for item in retried)
+    assert any(item.get("type") == "function_call" and item["call_id"] == "call_1" for item in retried)
+    assert published[-1]["refs"] is False
 
 
 # --- 4. Trọng số token cache ---

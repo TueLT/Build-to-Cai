@@ -50,12 +50,16 @@ class RuntimeSnapshot(BaseModel):
     # Spec 032 §1: snapshot nội dung corpus nguồn Drive (corpus_id → snapshot_id) run ghim lúc tạo request; corpus Drive
     # không có trong map = chưa nạp (pending) lúc tạo request. Làm mới corpus không đổi nội dung của run đã ghim.
     corpus_snapshots: dict[str, str] = Field(default_factory=dict)
+    # Spec 043: giao thức quyết định của model, pin lúc tạo run (run không đổi protocol giữa chừng; run con thừa kế).
+    # Chỉ ghi khi `native`; thiếu = `decision` (run tạo trước spec giữ nguyên digest và hành vi).
+    model_protocol: Literal["decision", "native"] | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
-                      "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds"):
+                      "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds",
+                      "model_protocol"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -89,9 +93,10 @@ class RuntimeSnapshot(BaseModel):
                 model_override: str | None = None, max_model_steps: int | None = None,
                 tree_max_model_steps: int | None = None, reasoning_summary: str | None = None,
                 max_tokens: int | None = None, tree_max_tokens: int | None = None,
-                tree_max_seconds: int | None = None):
+                tree_max_seconds: int | None = None, model_protocol: str | None = None):
         """Thiết lập của org (Spec 033): `model_override` = model_ref áp cho mọi agent thay model riêng; budget lượt model
-        và chế độ tóm tắt suy nghĩ chỉ ghi vào snapshot khi khác None (None = worker dùng env)."""
+        và chế độ tóm tắt suy nghĩ chỉ ghi vào snapshot khi khác None (None = worker dùng env). `model_protocol` (Spec
+        043) chỉ ghi khi `native`."""
         agents = tuple(sorted(registry.agents().values(), key=lambda item: item.agent_id))
         if model_override is not None:
             agents = tuple(agent.model_copy(update={"model_ref": model_override}) for agent in agents)
@@ -104,6 +109,8 @@ class RuntimeSnapshot(BaseModel):
                            ("tree_max_tokens", tree_max_tokens), ("tree_max_seconds", tree_max_seconds)):
             if value is not None:
                 extra[key] = value
+        if model_protocol not in (None, "decision"):
+            extra["model_protocol"] = model_protocol
         corpus_pins = getattr(registry, "corpus_pins", None)
         if corpus_pins:
             extra["corpus_snapshots"] = dict(corpus_pins)

@@ -283,3 +283,59 @@ def test_plan_proposal_is_mapped_and_planning_block_only_when_enabled(registry):
     assert "plan_proposal" in properties["plan_steps"]["description"]
     delegation_fields = _Decision.model_json_schema()["$defs"]["DelegationRequest"]["properties"]
     assert "plan_step_id" in delegation_fields
+
+
+# --- AB-19: reasoning effort theo model trong catalog ---
+
+
+def _effort_registry(tmp_path, effort):
+    models = tmp_path / "models.json"
+    source = (REPO / "configs" / "models.json").read_text(encoding="utf-8")
+    models.write_text(source.replace('"model": "gpt-5.6-luna",', f'"model": "gpt-5.6-luna", "reasoning_effort": '
+                                     f'{json.dumps(effort)},', 1), encoding="utf-8")
+    template = load_template_dir(REPO / "templates" / "_sample")
+    pin = TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template))
+    return TemplateAgentRegistry(template, pin, models, revisions={},
+                                 active_agent_ids={agent.member_id for agent in template.agents})
+
+
+def test_reasoning_effort_from_catalog_is_sent_and_dropped_once_rejected(tmp_path):
+    import httpx
+    from openai import BadRequestError
+
+    registry = _effort_registry(tmp_path, "medium")
+    binding = registry.binding_for_agent(ORCH)
+    assert binding.reasoning_effort == "medium" and binding.model_dump()["reasoning_effort"] == "medium"
+
+    class Responses(FakeResponses):
+        def parse(self, **kwargs):
+            if "effort" in (kwargs.get("reasoning") or {}):
+                self.calls.append(dict(kwargs))
+                raise BadRequestError("Unsupported value: 'reasoning.effort' does not support 'medium' with this "
+                                      "model.", response=httpx.Response(400, request=httpx.Request(
+                                          "POST", "https://example.invalid")), body=None)
+            return super().parse(**kwargs)
+
+        def stream(self, **kwargs):
+            raise AssertionError("không stream khi không xin tóm tắt")
+
+    responses = Responses(decision(summary="ok"))
+    port = OpenAIModelPort(FakeClient(responses), registry, max_output_tokens=10, request_timeout_seconds=1)
+    assert port.decide(CONTEXT).summary == "ok"
+    # Lần đầu gửi effort, bị từ chối → gọi lại không có tham số; lượt sau không gửi lại (nhớ theo model).
+    assert [call.get("reasoning") for call in responses.calls] == [{"effort": "medium"}, None]
+    port.decide(CONTEXT)
+    assert len(responses.calls) == 3 and responses.calls[-1].get("reasoning") is None
+
+
+def test_reasoning_effort_is_validated_and_absent_by_default(tmp_path, registry):
+    from pydantic import ValidationError
+
+    from agents.registry import ModelBinding
+
+    assert "reasoning_effort" not in registry.binding_for_agent(ORCH).model_dump()  # digest snapshot không đổi
+    with pytest.raises(ValidationError):
+        ModelBinding(provider="openai", model="m", reasoning_effort="extreme")
+    responses = FakeResponses(decision(summary="ok"))
+    OpenAIModelPort(FakeClient(responses), registry, max_output_tokens=10, request_timeout_seconds=1).decide(CONTEXT)
+    assert "reasoning" not in responses.calls[0]

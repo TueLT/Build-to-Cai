@@ -9,6 +9,7 @@ Model scripted và dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -70,8 +71,11 @@ def api(engine, monkeypatch, tmp_path):
         yield client, headers
 
 
-def worker_for(engine, cp, org_id):
-    settings = runner.RunnerSettings(CONFIG, org_id, .1, 10, 1000, timedelta(hours=1), 100)
+def worker_for(engine, cp, org_id, protocol: str = "decision"):
+    """Worker cho test. Mặc định protocol `decision` (Spec 043): các client OpenAI giả dùng helper này trả structured
+    output `_Decision`; test protocol native truyền `protocol="native"`."""
+    settings = replace(runner.RunnerSettings(CONFIG, org_id, .1, 10, 1000, timedelta(hours=1), 100),
+                       model_protocol=protocol)
     return runner.build_worker(engine, cp, settings)
 
 

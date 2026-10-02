@@ -59,7 +59,10 @@ class AuthorizedContextModel:
             elif isinstance(value, list):
                 for child in value:
                     collect(child)
-        collect(context.model_dump(mode="json", exclude={"history"}))
+        # Spec 043/046: `native_calls` chỉ là call_id → vị trí kết quả, `transcript` là input lượt trước dựng từ chính các
+        # field của context (kết quả của run vẫn nằm trong tool_results/metrics/knowledge và được kiểm ở đây). Nguồn bị
+        # thu quyền làm run dừng chờ quyền trước khi transcript được gửi lại.
+        collect(context.model_dump(mode="json", exclude={"history", "native_calls", "transcript"}))
         for source_id in sorted(source_ids):
             self.services.authorize(viewer, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
 

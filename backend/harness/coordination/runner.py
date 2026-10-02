@@ -33,8 +33,8 @@ from runtime_config import (
     apply_tracing_policy, deployment_environment, positive_number, run_budgets_from_env, token_time_budgets_from_env,
     tree_reserve_from_env, cached_input_weight, context_policy_from_env, DEFAULT_BUDGET_CACHED_INPUT_WEIGHT,
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
-    reasoning_summary_max_chars, reasoning_summary_mode, upload_table_preview_rows, RetrievalSettings,
-    retrieval_settings,
+    reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
+    upload_table_preview_rows, RetrievalSettings, retrieval_settings,
 )
 
 from agents.effective import effective_registry
@@ -235,6 +235,8 @@ class RunnerSettings:
     reasoning_summary_max_chars: int | None = None
     # Truy xuất corpus indexed: hybrid + rerank LLM (CAI_RETRIEVAL_*, CAI_RERANK_*); None = đọc env lúc dựng worker.
     retrieval: RetrievalSettings | None = None
+    # Spec 043: giao thức quyết định của model cho run mới (CAI_MODEL_PROTOCOL: native|decision), pin trong snapshot.
+    model_protocol: str = DEFAULT_MODEL_PROTOCOL
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -280,6 +282,7 @@ class RunnerSettings:
             reasoning_summary=reasoning_summary_mode(),
             reasoning_summary_max_chars=reasoning_summary_max_chars(),
             retrieval=retrieval_settings(),
+            model_protocol=model_protocol(),
         )
 
 
@@ -624,8 +627,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         else:
             activity = run_activity(engine, settings, tree_budget=limits.steps, tree_token_budget=limits.tokens)
         reasoning_mode = "off" if env_reasoning_mode == "off" else (snapshot.reasoning_summary or env_reasoning_mode)
+        # Spec 043: protocol pin theo run (thiếu = decision); không đọc env ở đây để run không đổi protocol giữa chừng.
+        protocol = snapshot.model_protocol or "decision"
         if script is not None:
-            model = ScriptedModelPort(script, registry)
+            model = ScriptedModelPort(script, registry, protocol=protocol)
         else:
             # Sandbox (Spec 024) chỉ truyền khi bật, để port không có sandbox giữ đúng chữ ký cũ.
             # Tóm tắt suy nghĩ (Spec 025) chỉ truyền khi bật, như sandbox.
@@ -633,7 +638,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 request_timeout_seconds=snapshot.model_timeout_seconds,
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
-                attachment_content=attachments.content)
+                attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
         with engine.connect() as conn:
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
@@ -727,7 +732,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             reasoning_summary=differs(effective.reasoning_summary, env.reasoning_summary),
             max_tokens=differs(effective.max_tokens, env.max_tokens),
             tree_max_tokens=differs(effective.tree_max_tokens, env.tree_max_tokens),
-            tree_max_seconds=differs(effective.tree_max_seconds, env.tree_max_seconds))
+            tree_max_seconds=differs(effective.tree_max_seconds, env.tree_max_seconds),
+            model_protocol=settings.model_protocol)
         coordinators = family(snapshot)
         if agent_id not in coordinators:
             raise MissingSetting(f"agent {agent_id} không có trong Template hiện hành của org")

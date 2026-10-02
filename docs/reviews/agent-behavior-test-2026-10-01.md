@@ -381,4 +381,8 @@ Số liệu chuẩn (SQL trên `fleet_mock`, KV01 = D01–D04, trạng thái m�
   câu hỏi (mất mạng, hết credit); có thể trả kết quả từ khóa kèm giới hạn.
 - **Chặn kiểm thử:** OpenAI trả "You have no credits remaining" từ lần chạy lại T2 (`run_366a5967…`); mọi lượt model,
   embedding và rerank đều lỗi cho tới khi nạp thêm credit.
+- **AB-06/AB-19 — đã cài đặt (chưa đo model thật):** input chỉ nối thêm cho cả hai protocol
+  ([Spec 046](../specs/046-append-only-model-input.md), platform-core §41), function calling gốc thành mặc định
+  ([Spec 043](../specs/043-native-function-calling.md)), `reasoning_effort` theo model trong `configs/models.json`. Đo:
+  `npm run cache:probe`.
 - Chưa chạy lại đầy đủ T1–T9 sau các thay đổi trên.

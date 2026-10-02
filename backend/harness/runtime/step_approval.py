@@ -112,5 +112,8 @@ def action_key(outcome: dict[str, Any]) -> str | None:
 
 
 def is_rejected(outcome: dict[str, Any], rejected: Iterable[str]) -> bool:
+    if outcome.get("outcome_kind") == "tool_batch":  # Spec 043: lô có một lời gọi đã bị từ chối là bị chặn
+        rejected = set(rejected)
+        return any(is_rejected(call, rejected) for call in outcome.get("calls", []))
     key = action_key(outcome)
     return key is not None and key in set(rejected)

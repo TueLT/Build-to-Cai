@@ -1,0 +1,348 @@
+"""Input model chỉ nối thêm (Spec 046, AB-06): lượt N+1 = nguyên văn input lượt N + output lượt N + phần mới.
+
+OpenAI chỉ dùng lại phần đầu prompt đã từng là **toàn bộ** input của một request trước (đo 02/10, review
+`agent-behavior-test-2026-10-01.md` §8). Dựng lại một context JSON mỗi lượt và chèn kết quả mới vào giữa làm mọi lượt chỉ
+cache được system prompt. Module này giữ **transcript** của một run (một agent) trong state của graph (checkpoint) và
+mỗi lượt chỉ nối thêm:
+
+1. Message `user` đầu (phần ổn định trong run: agent, corpus nạp sẵn, danh mục, history, objective, file đính kèm) —
+   dựng một lần ở lượt đầu, giữ nguyên từng byte. Phần ổn định đổi giữa run: danh sách chỉ dài thêm (history, file đính
+   kèm) → nối phần thêm; đổi kiểu khác (danh bạ/quyền/khóa bị gỡ, history bị lược vì mất quyền nguồn) → dựng lại
+   transcript (một lần mất cache), không giữ nội dung cũ.
+2. Output của response trước: khi provider lưu response (mặc định `store`), mọi output item (reasoning, code interpreter,
+   message, function_call) được nối bằng `item_reference` theo id — đúng khuyến nghị "trả lại reasoning item" của
+   OpenAI mà không lưu nội dung model cục bộ; không tham chiếu được thì nối `function_call` (native) hoặc message
+   `assistant` (decision) dựng từ output đã parse.
+3. Kết quả: protocol native trả kết quả lời gọi tool thành `function_call_output` đúng `call_id`; lời gọi không có kết
+   quả (lô bị dừng, tạm dừng có chỉ dẫn, output sai) nhận output `not_executed`. Kết quả khác (file đính kèm, chạy code,
+   tool ghi đã duyệt, bước đã duyệt; mọi kết quả ở protocol decision) mỗi kết quả một message `user`.
+4. Kết quả con mới, rồi message `user` của lượt (planning/proposal/plan/debate khi đổi, feedback, phase, budget) và
+   message `developer` chỉ dẫn bước.
+
+Lược kết quả cũ (Spec 041) vẫn theo đợt: item mang kết quả được đánh dấu `ref`; khi view của context đổi cách hiển thị
+kết quả đó (đợt lược vừa kích hoạt, hoặc lượt cuối thấy lại đủ) thì chỉ item đó được viết lại tại chỗ — các lượt khác
+giữ append-only. Message sau message đầu là phần bổ sung: field danh sách nối thêm, field khác là giá trị mới.
+
+Transcript là dict JSON (không phụ thuộc class) để checkpoint đọc được; ảnh lưu dạng tham chiếu file (`file_id`), port
+đổi thành data URL lúc gửi.
+"""
+
+import copy
+import hashlib
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any
+
+from harness.runtime.types import ModelContext
+
+TRANSCRIPT_VERSION = 1
+# Khóa của message ổn định, theo thứ tự (Spec 041 §3); field rỗng không gửi.
+STABLE_KEYS = ("agent_id", "run_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members",
+               "debate_option", "history", "objective", "input_refs", "attachments")
+# Khóa ổn định dạng danh sách chỉ dài thêm trong run: phần thêm được nối, không dựng lại.
+APPEND_KEYS = frozenset({"history", "attachments"})
+# Khóa của lượt chỉ gửi khi đổi so với lần gửi trước.
+CHANGED_KEYS = ("planning", "proposal", "plan", "debate")
+_OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "delegates", "debate_option", "attachments",
+                         "knowledge_results", "input_refs"})
+# (field của ModelContext, khóa trong message) của kết quả mỗi item một kết quả.
+RESULT_FIELDS = (("metrics_results", "metrics_results"), ("knowledge_results", "retrieved_knowledge"),
+                 ("tool_results", "tool_results"))
+HANDLED = {"status": "handled",
+           "note": "Platform đã xử lý hành động này; kết quả (kết quả con, câu trả lời, quyết định duyệt) ở message sau."}
+NOT_EXECUTED = {"status": "not_executed",
+                "reason": "Lời gọi không chạy: platform dừng lô (chờ quyền hoặc duyệt bị từ chối, tạm dừng có chỉ dẫn "
+                          "mới, lượt cuối) hoặc response trước không hợp lệ. Xem message tiếp theo; cần thì gọi lại."}
+
+_CAPTURE: ContextVar[list[dict[str, Any]] | None] = ContextVar("cai_transcript", default=None)
+
+
+@contextmanager
+def transcript_capture() -> Iterator[list[dict[str, Any]]]:
+    """Gom transcript mới của một lượt model (port publish sau khi gọi provider); graph ghi vào state."""
+    holder: list[dict[str, Any]] = []
+    token = _CAPTURE.set(holder)
+    try:
+        yield holder
+    finally:
+        _CAPTURE.reset(token)
+
+
+def publish_transcript(transcript: dict[str, Any]) -> None:
+    holder = _CAPTURE.get()
+    if holder is not None:
+        holder.append(transcript)
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _user(payload: Mapping[str, Any], extra: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return {"role": "user", "content": [{"type": "input_text", "text": _dumps(payload)}, *(extra or [])]}
+
+
+def _images(attachments: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Ảnh gửi kèm (Spec 026) dạng tham chiếu; port đổi thành `image_url` lúc gửi."""
+    return [{"type": "input_image", "detail": "auto", "file_id": item["file_id"], "mime_type": item["mime_type"]}
+            for item in attachments if item.get("image_attached")]
+
+
+# --- Tách context thành các phần ---
+
+
+def stable_body(context: ModelContext, protocol: str) -> dict[str, Any]:
+    """Phần ổn định trong run: corpus `full_context` (không gồm kết quả `retrieve_evidence`), danh mục, history, objective,
+    file đính kèm. Protocol native không gửi `tools` (đã là function)."""
+    body = context.model_dump(mode="json", include=set(STABLE_KEYS))
+    body["knowledge_results"] = [item for item in body.get("knowledge_results", [])
+                                 if item.get("strategy") == "full_context"]
+    if protocol == "native":
+        body.pop("tools", None)
+    ordered = {key: body[key] for key in STABLE_KEYS if key in body}
+    return {key: value for key, value in ordered.items() if key not in _OMIT_EMPTY or value}
+
+
+def _results(context: ModelContext) -> list[tuple[str, str, dict[str, Any]]]:
+    """(ref, khóa message, kết quả JSON theo view) của mọi kết quả của chính run, trừ corpus nạp sẵn."""
+    out = []
+    for field, key in RESULT_FIELDS:
+        for index, item in enumerate(getattr(context, field)):
+            value = item.model_dump(mode="json")
+            if field == "knowledge_results" and value.get("strategy") == "full_context":
+                continue
+            out.append((f"{field}:{index}", key, value))
+    return out
+
+
+def turn_values(context: ModelContext) -> dict[str, Any]:
+    return context.model_dump(mode="json", include={*CHANGED_KEYS, "feedback", "phase", "budget"})
+
+
+# --- Transcript ---
+
+
+def _empty(protocol: str, model: str) -> dict[str, Any]:
+    return {"v": TRANSCRIPT_VERSION, "protocol": protocol, "model": model, "entries": [], "stable": {}, "lists": {},
+            "sent": [], "children": [], "turn": {}, "pending": [], "refs": True, "turns": 0, "rebuilds": 0}
+
+
+def _stable_state(stable: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, list[str]]]:
+    digests = {key: _digest(value) for key, value in stable.items() if key not in APPEND_KEYS}
+    lists = {key: [_digest(item) for item in value] for key, value in stable.items() if key in APPEND_KEYS}
+    return digests, lists
+
+
+def _stable_delta(previous: Mapping[str, Any], stable: Mapping[str, Any]) -> dict[str, list[Any]] | None:
+    """Phần thêm của khóa ổn định (danh sách dài thêm), hoặc None khi phải dựng lại (đổi kiểu khác)."""
+    digests, lists = _stable_state(stable)
+    if digests != previous["stable"]:
+        return None
+    added: dict[str, list[Any]] = {}
+    for key in APPEND_KEYS:
+        old = previous["lists"].get(key, [])
+        new = lists.get(key, [])
+        if new[: len(old)] != old:
+            return None
+        if len(new) > len(old):
+            added[key] = list(stable[key][len(old):])
+    return added
+
+
+def compatible(transcript: Mapping[str, Any] | None, protocol: str, model: str) -> bool:
+    return bool(transcript) and transcript.get("v") == TRANSCRIPT_VERSION and transcript.get(
+        "protocol") == protocol and transcript.get("model") == model
+
+
+def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -> dict[str, Any]:
+    """Transcript nháp của lượt này (input sẽ gửi = `entries`); `finish_turn`/`finish_with_response` nối output."""
+    previous = context.transcript
+    stable = stable_body(context, protocol)
+    delta = _stable_delta(previous, stable) if compatible(previous, protocol, model) else None
+    if delta is None:
+        transcript = _empty(protocol, model)
+        if previous:
+            transcript["rebuilds"] = int(previous.get("rebuilds", 0)) + (1 if previous.get("entries") else 0)
+            transcript["turns"] = int(previous.get("turns", 0))
+            transcript["refs"] = bool(previous.get("refs", True))
+        transcript["entries"].append({"i": _user(stable, _images(stable.get("attachments", []))), "r": "stable"})
+    else:
+        transcript = copy.deepcopy(dict(previous))
+    transcript["stable"], transcript["lists"] = _stable_state(stable)
+    entries: list[dict[str, Any]] = transcript["entries"]
+    results = {ref: (key, value) for ref, key, value in _results(context)}
+    sent = set(transcript["sent"])
+
+    # 1. Kết quả của lời gọi function đang chờ (protocol native), theo thứ tự gọi.
+    paired = {record.call_id: record.result for record in context.native_calls}
+    for call in transcript["pending"]:
+        ref = paired.get(call["call_id"])
+        if ref in results and ref not in sent:
+            output, owner = _dumps(results[ref][1]), ref
+            sent.add(ref)
+        else:
+            output, owner = _dumps(HANDLED if call.get("handled") else NOT_EXECUTED), None
+        entries.append({"i": {"type": "function_call_output", "call_id": call["call_id"], "output": output},
+                        "r": owner})
+    transcript["pending"] = []
+
+    # 2. Phần ổn định dài thêm (history sau khi requester trả lời/tạm dừng có chỉ dẫn, file đính kèm mới).
+    if delta:
+        entries.append({"i": _user(delta, _images(delta.get("attachments", []))), "r": None})
+
+    # 3. Viết lại tại chỗ item có kết quả mà view đổi cách hiển thị (đợt lược Spec 041, lượt cuối thấy lại đủ).
+    for entry in entries:
+        ref = entry.get("r")
+        if not ref or ref not in results:
+            continue
+        key, value = results[ref]
+        item = entry["i"]
+        if item.get("type") == "function_call_output":
+            text = _dumps(value)
+            if item["output"] != text:
+                entry["i"] = {**item, "output": text}
+        else:
+            fresh = _user({key: [value]})
+            if fresh != item:
+                entry["i"] = fresh
+
+    # 4. Kết quả mới chưa gửi: mỗi kết quả một item.
+    for ref, (key, value) in results.items():
+        if ref in sent:
+            continue
+        sent.add(ref)
+        entries.append({"i": _user({key: [value]}), "r": ref})
+    transcript["sent"] = sorted(sent)
+
+    # 5. Kết quả con mới (keyed theo assignment_id, không đổi sau khi nhận).
+    children = context.model_dump(mode="json", include={"child_results"}).get("child_results", {})
+    fresh_children = {key: value for key, value in children.items() if key not in transcript["children"]}
+    if fresh_children:
+        entries.append({"i": _user({"child_results": fresh_children}), "r": None})
+        transcript["children"] = [*transcript["children"], *fresh_children]
+
+    # 6. Message của lượt: field đổi so với lần gửi trước + feedback, phase, budget.
+    values = turn_values(context)
+    turn: dict[str, Any] = {}
+    for key in CHANGED_KEYS:
+        digest = _digest(values.get(key))
+        if digest != transcript["turn"].get(key, _digest(None)):
+            turn[key] = values.get(key)
+        transcript["turn"][key] = digest
+    for key in ("feedback", "phase", "budget"):
+        if values.get(key) is not None:
+            turn[key] = values[key]
+    entries.append({"i": _user(turn), "r": None})
+    entries.append({"i": {"role": "developer", "content": [{"type": "input_text", "text": step}]}, "r": None})
+    return transcript
+
+
+def finish_turn(transcript: dict[str, Any], output: list[dict[str, Any]],
+                calls: list[dict[str, str]] = ()) -> dict[str, Any]:
+    """Nối output của response dựng lại (`output`: function_call / message assistant) và ghi các lời gọi function chờ
+    kết quả (`calls`: `{call_id, name}`). Model scripted và client không có id dùng đường này."""
+    done = {**transcript, "entries": list(transcript["entries"])}
+    for item in output:
+        meta = {"call": item["call_id"]} if item.get("type") == "function_call" else {}
+        done["entries"].append({"i": item, "r": None, "o": True, **meta})
+    done["pending"] = [dict(call) for call in calls]
+    done["turns"] = int(transcript.get("turns", 0)) + 1
+    return done
+
+
+def finish_with_response(transcript: dict[str, Any], response: Any, *, fallback: list[dict[str, Any]],
+                         calls: list[dict[str, str]] = ()) -> dict[str, Any]:
+    """Nối output của response thật. Mọi output item có id và transcript còn dùng tham chiếu → mỗi item một
+    `item_reference` theo đúng thứ tự (reasoning, code interpreter, message, function_call đều được trả lại provider,
+    nội dung không lưu cục bộ); item dựng lại tương ứng (`fallback`: function_call theo `call_id`, message assistant)
+    giữ ở `alt` để dùng khi provider từ chối tham chiếu. Ngược lại nối `fallback`."""
+    items = list(_get(response, "output") or [])
+    ids = [_get(item, "id") for item in items]
+    if not (transcript.get("refs", True) and items and all(isinstance(value, str) and value for value in ids)):
+        return finish_turn(transcript, fallback, calls)
+    by_call = {item["call_id"]: item for item in fallback if item.get("type") == "function_call"}
+    messages = [item for item in fallback if item.get("type") != "function_call"]
+    done = finish_turn(transcript, [], calls)
+    for item, item_id in zip(items, ids):
+        entry: dict[str, Any] = {"i": {"type": "item_reference", "id": item_id}, "r": None, "o": True}
+        kind = _get(item, "type")
+        if kind == "function_call":
+            call_id = str(_get(item, "call_id") or "")
+            entry["call"] = call_id
+            entry["alt"] = by_call.get(call_id)
+        elif kind == "message" and messages:
+            entry["alt"] = messages.pop(0)
+        done["entries"].append(entry)
+    return done
+
+
+def drop_references(transcript: dict[str, Any]) -> dict[str, Any]:
+    """Provider không tham chiếu được output đã lưu (`store: false`/ZDR): bỏ mọi `item_reference`, giữ item dựng lại
+    (`alt`) nếu có; transcript từ đây không dùng tham chiếu nữa."""
+    entries = []
+    for entry in transcript["entries"]:
+        if entry["i"].get("type") == "item_reference":
+            if entry.get("alt") is not None:
+                entries.append({**entry, "i": entry["alt"], "alt": None})
+            continue
+        entries.append(entry)
+    return {**transcript, "entries": entries, "refs": False}
+
+
+def has_references(transcript: Mapping[str, Any]) -> bool:
+    return any(entry["i"].get("type") == "item_reference" for entry in transcript.get("entries", []))
+
+
+def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str] | None = None) -> list[dict[str, Any]]:
+    """Input gửi provider: item của transcript theo thứ tự; ảnh tham chiếu đổi thành data URL qua `image(file_id,
+    mime)` (None = bỏ ảnh)."""
+    items = []
+    for entry in transcript["entries"]:
+        item = entry["i"]
+        content = item.get("content")
+        if isinstance(content, list) and any(part.get("type") == "input_image" for part in content):
+            parts = []
+            for part in content:
+                if part.get("type") != "input_image":
+                    parts.append(part)
+                elif image is not None:
+                    parts.append({"type": "input_image", "detail": part.get("detail", "auto"),
+                                  "image_url": image(part["file_id"], part["mime_type"])})
+            item = {**item, "content": parts}
+        items.append(item)
+    return items
+
+
+def check_transcript(transcript: Mapping[str, Any], tools: list[dict[str, Any]] | None = None) -> None:
+    """Bất biến của input native (model scripted, test): mỗi lời gọi function (item hoặc tham chiếu) có đúng một
+    `function_call_output` cùng `call_id` đứng sau, `call_id` không trùng, tên function có trong `tools` (nếu truyền),
+    không còn lời gọi chờ kết quả lúc gửi."""
+    names = {tool.get("name") for tool in tools or [] if tool.get("type") == "function"}
+    calls: dict[str, int] = {}
+    outputs: dict[str, int] = {}
+    for position, entry in enumerate(transcript["entries"]):
+        item = entry["i"]
+        kind = item.get("type")
+        call_id = entry.get("call") or (item.get("call_id") if kind == "function_call" else None)
+        if call_id:
+            if call_id in calls:
+                raise ValueError(f"call_id trùng: {call_id}")
+            if tools is not None and kind == "function_call" and item["name"] not in names:
+                raise ValueError(f"function_call {item['name']} không có trong tools")
+            calls[call_id] = position
+        elif kind == "function_call_output":
+            if item["call_id"] in outputs or item["call_id"] not in calls:
+                raise ValueError(f"function_call_output không ghép đúng call_id: {item['call_id']}")
+            outputs[item["call_id"]] = position
+    if set(calls) != set(outputs):
+        raise ValueError(f"function_call thiếu output: {sorted(set(calls) - set(outputs))}")
+
+
+def _get(item: Any, key: str) -> Any:
+    return item.get(key) if isinstance(item, Mapping) else getattr(item, key, None)

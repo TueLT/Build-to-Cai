@@ -28,13 +28,17 @@ class ModelBinding(BaseModel):
     # Spec 026: model nhận ảnh làm input. None/không khai = có (model OpenAI hiện dùng đều nhận ảnh); `false` → ảnh
     # đính kèm chỉ còn metadata kèm ghi chú hạn chế.
     image_input: bool | None = None
+    # AB-19: mức suy nghĩ của reasoning model (Responses API `reasoning.effort`). None/không khai = mặc định của provider
+    # (không gửi tham số). Model từ chối tham số thì port gọi lại không có nó và nhớ theo model.
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         # Không khai thì không ghi, để snapshot run đã pin (và digest) không đổi.
         value = handler(self)
-        if self.image_input is None:
-            value.pop("image_input", None)
+        for key in ("image_input", "reasoning_effort"):
+            if getattr(self, key) is None:
+                value.pop(key, None)
         return value
 
 

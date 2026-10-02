@@ -705,6 +705,18 @@ class _TracedResponses:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._responses, name)
 
+    def create(self, **request: Any) -> Any:
+        """Protocol native (Spec 043): lượt không stream gọi `responses.create` (function calling, không structured
+        output) — cùng span `llm` như `parse`."""
+        span = self._open(request)
+        try:
+            response = self._responses.create(**request)
+        except Exception as exc:
+            self._tracer.end(span, error=exc)
+            raise
+        self._finish(span, response)
+        return response
+
     def parse(self, **request: Any) -> Any:
         span = self._open(request)
         try:
@@ -776,7 +788,23 @@ def _model_inputs(request: Mapping[str, Any]) -> dict[str, Any]:
     elif isinstance(raw, list):
         parts: list[Any] = []
         for message in raw:
-            for part in (message.get("content") if isinstance(message, Mapping) else None) or []:
+            kind = message.get("type") if isinstance(message, Mapping) else None
+            if kind == "function_call":  # Spec 043: lời gọi tool lượt trước và kết quả của nó
+                parts.append({"function_call": message.get("name"), "call_id": message.get("call_id"),
+                              "arguments": _content_value(str(message.get("arguments") or ""))})
+                continue
+            if kind == "function_call_output":
+                parts.append({"function_call_output": message.get("call_id"),
+                              "output": _content_value(str(message.get("output") or ""))})
+                continue
+            if kind == "item_reference":  # Spec 046: output đã lưu ở provider, nối lại theo id
+                parts.append({"item_reference": message.get("id")})
+                continue
+            content = message.get("content") if isinstance(message, Mapping) else None
+            if isinstance(content, str):  # message assistant dựng lại (Spec 046)
+                parts.append({"role": message.get("role"), "content": _content_value(content)})
+                continue
+            for part in content or []:
                 kind = part.get("type") if isinstance(part, Mapping) else None
                 if kind == "input_text":
                     parts.append(_content_value(part.get("text", "")))
@@ -786,7 +814,8 @@ def _model_inputs(request: Mapping[str, Any]) -> dict[str, Any]:
         user = parts
     else:
         user = jsonable(raw)
-    tools = [str(item.get("type")) for item in request.get("tools") or [] if isinstance(item, Mapping)]
+    tools = [f"function:{item.get('name')}" if item.get("type") == "function" else str(item.get("type"))
+             for item in request.get("tools") or [] if isinstance(item, Mapping)]
     return {"messages": [{"role": "system", "content": request.get("instructions")},
                          {"role": "user", "content": user}],
             "model": request.get("model"), "reasoning": jsonable(request.get("reasoning")), "tools": tools}
@@ -828,6 +857,11 @@ def _model_outputs(response: Any) -> dict[str, Any]:
         "status": getattr(response, "status", None),
         "reasoning_summary": _reasoning_summary(response) or None,
     }
+    calls = [{"name": getattr(item, "name", None), "call_id": getattr(item, "call_id", None),
+              "arguments": _content_value(str(getattr(item, "arguments", "") or ""))}
+             for item in getattr(response, "output", None) or [] if getattr(item, "type", None) == "function_call"]
+    if calls:  # Spec 043: protocol native — quyết định của lượt là các lời gọi function
+        outputs["function_calls"] = calls
     usage = _usage_metadata(getattr(response, "usage", None))
     if usage:
         outputs["usage_metadata"] = usage

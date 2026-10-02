@@ -51,6 +51,7 @@ from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
 from harness.runtime.sandbox import sandbox_results
+from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MetricsPort, ModelPort,
     PausePort, RetrievalApprovalPort, ToolDrift, TreeBudgetPort,
@@ -304,6 +305,9 @@ class _Meter:
         self.tokens = state.get("model_tokens", 0)
         self.last_tokens = state.get("last_step_tokens", 0)
         self.last_seconds = state.get("last_step_seconds", 0.0)
+        # Spec 046: input đã gửi ở lượt trước (append-only); lượt gọi lại model trong cùng node nối tiếp transcript mới.
+        self.transcript = state.get("model_transcript")
+        self.transcript_changed = False
 
     def usage(self) -> RunUsage:
         return RunUsage(steps=self.steps, tokens=self.tokens, last_step_tokens=self.last_tokens,
@@ -333,10 +337,14 @@ class _Meter:
 
     def call(self, model: ModelPort, context: ModelContext, streams, activity) -> dict[str, Any]:
         started = time.monotonic()
-        with usage_capture() as usage:
+        context = context.model_copy(update={"transcript": self.transcript})
+        with usage_capture() as usage, transcript_capture() as published:
             try:
                 return _call_model(model, context, streams, activity, self.steps + 1)
             finally:
+                if published:
+                    self.transcript = published[-1]
+                    self.transcript_changed = True
                 self.steps += 1
                 # Spec 041: token tính ngân sách = vào chưa cache + vào đã cache × trọng số + ra.
                 weighted = usage.weighted(self.budgets.cached_input_weight)
@@ -354,8 +362,11 @@ class _Meter:
                                        exc_info=True)
 
     def fields(self) -> dict[str, Any]:
-        return {"model_steps": self.steps, "model_tokens": self.tokens, "last_step_tokens": self.last_tokens,
-                "last_step_seconds": self.last_seconds}
+        fields = {"model_steps": self.steps, "model_tokens": self.tokens, "last_step_tokens": self.last_tokens,
+                  "last_step_seconds": self.last_seconds}
+        if self.transcript_changed:
+            fields["model_transcript"] = self.transcript
+        return fields
 
 
 def _legacy_stop(kind: Any, budgets: Budgets) -> dict[str, Any]:
@@ -513,6 +524,20 @@ def _guarded_model_step(model: ModelPort, state: dict[str, Any], context: ModelC
     return {"last_outcome": outcome, **meter.fields()}
 
 
+def unbatch(update: dict[str, Any]) -> dict[str, Any]:
+    """Spec 043: lượt model trả `tool_batch` (protocol native) → `last_outcome` là lời gọi đầu (đúng outcome nội bộ như
+    protocol decision, route như cũ), `native_call_ref` là call_id của nó, phần còn lại vào `pending_tool_calls`. Lượt
+    model khác xóa hai key này (lời gọi còn treo của response trước không chạy nữa)."""
+    if "last_outcome" not in update:
+        return update
+    outcome = update.get("last_outcome")
+    if outcome and outcome.get("outcome_kind") == "tool_batch":
+        calls, refs = outcome["calls"], outcome["call_refs"]
+        rest = [{"call": call, "call_ref": ref} for call, ref in zip(calls[1:], refs[1:])]
+        return {**update, "last_outcome": calls[0], "native_call_ref": refs[0], "pending_tool_calls": rest or None}
+    return {**update, "native_call_ref": None, "pending_tool_calls": None}
+
+
 def _decided_step(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     return state["step_proposal"], state["step_decision"]
 
@@ -609,6 +634,15 @@ class AgentState(TypedDict, total=False):
     # Spec 041: `<field>:<index>` → {step, seq, args, tool} của kết quả tool/knowledge của run (bước tạo ra, thứ tự),
     # để context lược kết quả cũ đã dùng thành một dòng tóm tắt. Thiếu = kết quả cũ hơn mọi kết quả có ghi chú.
     result_notes: dict[str, dict[str, Any]]
+    # Spec 043 (protocol native): `call_id` của lời gọi tool đang chạy (`last_outcome`), các lời gọi còn lại của cùng
+    # response ({call, call_ref}, chạy lần lượt qua gate) và lời gọi đã có kết quả ({call_id, result: "<field>:<index>"})
+    # để lượt sau trả `function_call_output` đúng call_id. Thiếu = rỗng (protocol decision, checkpoint cũ).
+    native_call_ref: str | None
+    pending_tool_calls: list[dict[str, Any]] | None
+    native_calls: list[dict[str, Any]]
+    # Spec 046: input đã gửi model ở lượt trước (`harness.runtime.transcript`), lượt sau chỉ nối thêm. Thiếu = lượt đầu
+    # dựng mới (checkpoint cũ resume được, mất cache một lượt).
+    model_transcript: dict[str, Any] | None
     # Duyệt một bước (Phase H): proposal `step.approval`, decision, feedback cho lượt model kế tiếp.
     step_proposal: dict[str, Any] | None
     step_decision: dict[str, Any] | None
@@ -752,6 +786,7 @@ def _base_context(state: dict[str, Any],
         debate=DebateState.model_validate(debate) if debate else None,
         planning=planning_option(plan_policy, state),
         plan=plan_context(state),
+        native_calls=state.get("native_calls", []),
     )
     return condense_children(context, policy)
 
@@ -827,8 +862,8 @@ def build_agent_graph(
         streams = None
         if answer_stream is not None and state.get("is_root"):
             streams = partial(answer_stream.open, state["run_id"])
-        return _model_step(model, state, context, budgets, streams, activity, finalize=finalize,
-                           check=partial(action_problem, state))
+        return unbatch(_model_step(model, state, context, budgets, streams, activity, finalize=finalize,
+                                   check=partial(action_problem, state)))
 
     # --- Hành động model chọn có dùng được không (AB-04, AB-21) ---
 
@@ -855,6 +890,9 @@ def build_agent_graph(
           giao việc hoặc bước chỉ mô tả bằng lời vẫn đi tiếp như cũ.
         """
         kind = outcome.get("outcome_kind")
+        if kind == "tool_batch":  # Spec 043: một lời gọi không dùng được → cả response trả lại model sửa
+            return next((problem for call in outcome.get("calls", [])
+                         if (problem := action_problem(state, call)) is not None), None)
         if kind == "tool_request":
             tool = outcome.get("tool")
             return None if tool in builtin_tools() else tool_not_bound(state, tool)
@@ -1019,10 +1057,44 @@ def build_agent_graph(
         `act`, lượt model quyết định lại theo chỉ dẫn); tiếp tục không chỉ dẫn thì gọi đúng tool đó."""
         paused = pause_point(state)
         if paused is None:
-            return call_tool(state)
+            return call_batch(state)
         if "history" in paused:
-            return paused
-        return {**paused, **call_tool({**state, **paused})}  # type: ignore[typeddict-item]
+            # Lời gọi đã chọn (và phần còn lại của lô, Spec 043) không chạy; lượt model sau nhận `not_executed`.
+            return {**paused, "pending_tool_calls": None}
+        return {**paused, **call_batch({**state, **paused})}  # type: ignore[typeddict-item]
+
+    def call_batch(state: AgentState) -> dict[str, Any]:
+        """Gọi tool của `last_outcome`, rồi (Spec 043, protocol native) lần lượt các lời gọi còn lại của cùng response
+        (`pending_tool_calls`) — mỗi lời gọi qua đúng gate, loop guard và dòng hoạt động như một lời gọi lẻ. Dừng ở lời
+        gọi phải chờ (quyền, duyệt corpus), làm run dừng (`failed`) hoặc kích hoạt lượt cuối (loop guard): lời gọi đó ở
+        lại `last_outcome` (chạy lại sau khi chờ), phần còn lại ở `pending_tool_calls`. Một node, không thêm superstep."""
+        update = call_tool(state)
+        merged = {**state, **update}
+        total = dict(update)
+        while merged.get("pending_tool_calls") and not _batch_stops(update):
+            following, *rest = merged["pending_tool_calls"]
+            moved = {"last_outcome": following["call"], "native_call_ref": following["call_ref"],
+                     "pending_tool_calls": rest or None}
+            update = call_tool({**merged, **moved})  # type: ignore[typeddict-item]
+            merged = {**merged, **moved, **update}
+            total.update(moved)
+            total.update(update)
+        return total
+
+    def _batch_stops(update: dict[str, Any]) -> bool:
+        return bool(update.get("status") == "failed" or update.get("access_pending") or update.get("step_pending")
+                    or update.get("force_finish"))
+
+    def _record_native(state: AgentState, update: dict[str, Any]) -> dict[str, Any]:
+        """Lời gọi native có kết quả mới → `native_calls` (call_id, vị trí kết quả)."""
+        ref = state.get("native_call_ref")
+        if not ref:
+            return update
+        for field in ("tool_results", "metrics_results", "knowledge_results"):
+            if field in update and len(update[field]) > len(state.get(field, [])):
+                record = {"call_id": ref, "result": f"{field}:{len(update[field]) - 1}"}
+                return {**update, "native_calls": [*state.get("native_calls", []), record]}
+        return update
 
     def call_tool(state: AgentState) -> dict[str, Any]:
         """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
@@ -1030,15 +1102,15 @@ def build_agent_graph(
         step_no = state.get("model_steps", 0)
         tool_id, preview = tool_args_preview(state["last_outcome"])
         if activity is None:
-            return note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no, args=preview,
-                                    tool=tool_id)
+            return _record_native(state, note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no,
+                                                          args=preview, tool=tool_id))
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
         safely(lambda: activity.tool_started(**base, args_preview=preview), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
         try:
-            update = note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no, args=preview,
-                                      tool=tool_id)
+            update = _record_native(state, note_new_results(state, _guard_repeats(state, _run_tool(state)),
+                                                            step=step_no, args=preview, tool=tool_id))
         finally:
             facts = _tool_facts(state, update)
             if facts is not None:

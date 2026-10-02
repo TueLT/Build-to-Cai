@@ -291,6 +291,24 @@ def _non_negative_int(name: str, default: int) -> int:
     return value
 
 
+# --- Giao thức quyết định của model (Spec 043) ---
+
+MODEL_PROTOCOL_ENV = "CAI_MODEL_PROTOCOL"
+MODEL_PROTOCOLS = ("decision", "native")
+DEFAULT_MODEL_PROTOCOL = "native"
+
+
+def model_protocol() -> str:
+    """`CAI_MODEL_PROTOCOL` (`decision` | `native`, mặc định `native`): `native` = function calling gốc (Spec 043, mỗi
+    tool/hành động là một function strict, tool gọi song song được); `decision` = một envelope structured output mỗi
+    lượt. Run mới pin giá trị lúc tạo (snapshot); run đang chạy giữ protocol đã pin. Giá trị lạ thì worker từ chối khởi
+    động."""
+    raw = os.environ.get(MODEL_PROTOCOL_ENV, "").strip().lower() or DEFAULT_MODEL_PROTOCOL
+    if raw not in MODEL_PROTOCOLS:
+        raise ConfigurationError(f"{MODEL_PROTOCOL_ENV} phải là một trong: {', '.join(MODEL_PROTOCOLS)}")
+    return raw
+
+
 # --- Dòng hoạt động của run: tóm tắt suy nghĩ (Spec 025) ---
 
 REASONING_SUMMARY_ENV = "CAI_REASONING_SUMMARY"
