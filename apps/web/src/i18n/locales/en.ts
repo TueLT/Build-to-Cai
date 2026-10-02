@@ -875,6 +875,8 @@ export const en: Translations = {
       waitingApproval: 'Waiting for {{name}} to approve',
       answer: 'Answer',
     },
+    replyingTo: 'Reply to {{name}}',
+    leaveReply: 'Stop replying, send as a new request',
     copyAnswer: 'Copy answer',
     answerCopied: 'Answer copied',
     downloadAnswer: 'Download answer (.md)',

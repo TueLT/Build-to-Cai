@@ -43,6 +43,8 @@ import {
   AlertCircle,
   ArrowDown,
   BarChart3,
+  CornerUpLeft,
+  X,
   FileText,
   FolderOpen,
   PanelRight,
@@ -363,7 +365,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // Mặc định đóng ở mọi kích thước (khối hoạt động trong luồng tin đã có tiến độ); bấm nút trên header thì mở.
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const composerInputRef = useRef<HTMLInputElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
   // Người dùng đang ở đáy (hoặc vừa gửi tin) thì tin mới kéo theo; đã cuộn lên đọc tin cũ thì giữ nguyên chỗ.
   const stickToBottom = useRef(true);
   const lastScrollTop = useRef(0);
@@ -493,7 +495,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Spec 030 B3: chỉ khi chính viewer là người được hỏi (requester của request đang chờ) thì khung soạn thành câu trả lời;
   // còn lại tin gửi đi vẫn xếp hàng như tin mới. Chờ duyệt (approval) không bao giờ thành câu trả lời.
-  const inputWait = replyableWait(requests, runs, currentPersona.id);
+  // Người dùng bấm ✕ ở dòng "Đang trả lời …" thì tin gửi đi là yêu cầu mới (xếp hàng sau yêu cầu đang chờ, Spec 029);
+  // bấm "Trả lời" ở câu hỏi thì quay lại chế độ trả lời.
+  const pendingWait = replyableWait(requests, runs, currentPersona.id);
+  const [dismissedWait, setDismissedWait] = useState<string | null>(null);
+  const waitKey = (run: RunView) => `${run.wait_id}:${run.wait_revision}`;
+  const inputWait = pendingWait && waitKey(pendingWait) !== dismissedWait ? pendingWait : undefined;
+  const waitQuestion = pendingWait
+    ? [...history].reverse().find((item) => item.run_id === pendingWait.run_id && item.kind === 'question')?.text ?? null
+    : null;
   /* Chỉ báo "đang viết": chỉ khi request đang hoạt động chưa có khối hoạt động (vừa gửi, chưa có run); có run rồi thì
      dòng tóm tắt của khối hoạt động đã cho biết agent đang làm gì. */
   const awaitingRun = requests.some((request) => request.status === 'active' && !(request.run_id && runs[request.run_id]));
@@ -675,7 +685,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                                   {t('activity.openApproval')}
                                 </button>
                               ) : (
-                                <button type="button" className="btn !h-8 !px-3 text-xs" onClick={() => composerInputRef.current?.focus()}>
+                                <button type="button" className="btn !h-8 !px-3 text-xs"
+                                  onClick={() => { setDismissedWait(null); composerInputRef.current?.focus(); }}>
                                   {t('conversation.ask.answer')}
                                 </button>
                               )}
@@ -785,38 +796,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {!wideLayout && sidePanel}
       </div>
 
-      {inputWait && (
-        <div className="px-5 pb-2">
-          <div
-            role="status"
-            className="mx-auto flex max-w-3xl items-start gap-2 rounded-2xl border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-2.5 text-sm leading-6 text-[var(--foreground)]"
-          >
-            <MorphIcon icon={AlertCircle} size={16} className="mt-0.5 flex-none text-[var(--amber)]" />
-            <span>
-              {replyPending
-                ? t('conversation.wait.replyPending')
-                : inputWait.wait_reason === 'access'
-                  ? t('conversation.wait.access')
-                  : debateJudgment
-                    ? t('debate.waitBanner')
-                    : t('conversation.wait.input')}
-            </span>
-          </div>
-          {investigateGate && !replyPending && (
-            <div className="mx-auto mt-2 flex max-w-3xl gap-2" role="group" aria-label={t('conversation.quickReplies')}>
-              <button type="button" className="btn primary !h-7 text-xs" disabled={sending}
-                onClick={() => onReply(inputWait!, t('conversation.investigateYes'))}>
-                {t('conversation.investigateYes')}
-              </button>
-              <button type="button" className="btn ghost !h-7 text-xs" disabled={sending}
-                onClick={() => onReply(inputWait!, t('conversation.investigateNo'))}>
-                {t('conversation.investigateNo')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       <div
         className={`relative px-5 pb-3 pt-2 ${isEmpty ? 'bg-[var(--background)]' : 'bg-[var(--card)]'} ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
         data-testid="composer-dropzone"
@@ -839,6 +818,40 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
         <ChatComposer
           compact
+          header={inputWait ? (
+            /* Chế độ trả lời: một dòng trong khung soạn (thay banner vàng) — trả lời ai, trích câu hỏi, ✕ để gửi yêu cầu mới. */
+            <div role="status" data-testid="reply-to" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 text-xs">
+              <MorphIcon icon={CornerUpLeft} size={13} className="flex-none text-[var(--amber)]" />
+              <span className="flex-none font-semibold text-[var(--amber)]">
+                {replyPending ? t('conversation.wait.replyPending')
+                  : debateJudgment ? t('debate.waitBanner')
+                  : inputWait.wait_reason === 'access' ? t('conversation.wait.access')
+                  : t('conversation.replyingTo', { name: refDisplay(inputWait.agent_ref).label })}
+              </span>
+              {waitQuestion && !replyPending && !debateJudgment && inputWait.wait_reason === 'input' && (
+                <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">“{waitQuestion}”</span>
+              )}
+              {investigateGate && !replyPending && (
+                <span className="flex gap-1.5" role="group" aria-label={t('conversation.quickReplies')}>
+                  <button type="button" className="btn primary !h-6 !px-2 text-xs" disabled={sending}
+                    onClick={() => onReply(inputWait!, t('conversation.investigateYes'))}>
+                    {t('conversation.investigateYes')}
+                  </button>
+                  <button type="button" className="btn ghost !h-6 !px-2 text-xs" disabled={sending}
+                    onClick={() => onReply(inputWait!, t('conversation.investigateNo'))}>
+                    {t('conversation.investigateNo')}
+                  </button>
+                </span>
+              )}
+              {!replyPending && (
+                <button type="button" onClick={() => { setDismissedWait(waitKey(inputWait)); composerInputRef.current?.focus(); }}
+                  aria-label={t('conversation.leaveReply')} title={t('conversation.leaveReply')}
+                  className="ml-auto grid h-6 w-6 flex-none place-items-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+                  <MorphIcon icon={X} size={13} />
+                </button>
+              )}
+            </div>
+          ) : null}
           inputRef={composerInputRef}
           onKeyDown={slash.onKeyDown}
           inputProps={slash.inputProps}

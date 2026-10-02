@@ -876,6 +876,8 @@ export const vi = {
       waitingApproval: 'Đang chờ {{name}} duyệt',
       answer: 'Trả lời',
     },
+    replyingTo: 'Trả lời {{name}}',
+    leaveReply: 'Thôi trả lời, gửi tin như yêu cầu mới',
     copyAnswer: 'Sao chép câu trả lời',
     answerCopied: 'Đã chép câu trả lời',
     downloadAnswer: 'Tải câu trả lời (.md)',

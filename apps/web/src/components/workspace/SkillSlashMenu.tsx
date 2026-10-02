@@ -67,7 +67,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
 
   const choose = (skill: SkillOption) => setValue(`/${skill.skill_id} `);
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (!open) return;
     if (event.key === 'Escape') { event.preventDefault(); setDismissedFor(value); return; }
     if (!items.length) return;

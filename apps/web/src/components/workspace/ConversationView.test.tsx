@@ -366,7 +366,9 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Trả lời' }));
     expect(screen.getByRole('combobox', { name: 'Trả lời câu hỏi của agent' })).toHaveFocus();
     expect(screen.getByText(HUMAN_REPLY)).toBeInTheDocument();
-    expect(screen.getByText('Trả lời sample-analyst')).toBeInTheDocument();
+    // Nhãn của câu người đã trả lời, và dòng "Trả lời …" trong khung soạn (đang ở chế độ trả lời).
+    expect(screen.getAllByText('Trả lời sample-analyst')).toHaveLength(2);
+    expect(screen.getByTestId('reply-to')).toHaveTextContent(QUESTION);
     fireEvent.click(within(screen.getByTestId('asked-by')).getByRole('button', { name: 'Xem trao đổi' }));
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-1');
   });
