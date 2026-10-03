@@ -14,6 +14,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { ArrowLeft, Eye } from 'lucide';
 import { MessageAttachments } from './FileAttachments';
 import { MessageSources } from './MessageSources';
+import { MessageDetails } from './MessageDetails';
 import { RunTimeline } from './RunTimeline';
 import { SandboxPanel } from './SandboxPanel';
 import { markThreadSeen, ThreadHolder, ThreadStatusBadge } from './AgentThreads';
@@ -155,7 +156,9 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
         )}
         <div className="pl-6">
           <MessageAttachments attachments={item.attachments} devUser={devUser} />
-          <MessageSources sources={item.source_refs ?? []} devUser={devUser} />
+          {/* Spec 054 §4: kết quả/phiếu có report → "Chi tiết & nguồn" (observation, giả thuyết, giới hạn, nguồn). */}
+          {item.report ? <MessageDetails report={item.report} sources={item.source_refs ?? []} devUser={devUser} />
+            : <MessageSources sources={item.source_refs ?? []} devUser={devUser} />}
         </div>
       </article>
     );
@@ -207,7 +210,8 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
         </div>
         {item.text && <div className={`${BUBBLE} ${fill}`}>{item.text}</div>}
         <MessageAttachments attachments={item.attachments} devUser={devUser} align={outgoing ? 'end' : undefined} />
-        <MessageSources sources={item.source_refs ?? []} devUser={devUser} />
+        {item.report ? <MessageDetails report={item.report} sources={item.source_refs ?? []} devUser={devUser} />
+          : <MessageSources sources={item.source_refs ?? []} devUser={devUser} />}
       </div>
     </article>
   );

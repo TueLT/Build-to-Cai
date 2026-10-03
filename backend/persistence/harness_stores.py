@@ -5,8 +5,10 @@ from typing import Any
 from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from domain.message_report import message_report
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
 from harness.runtime.messages import platform_message
+from harness.runtime.types import PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION
 from persistence.lease_fence import check_in
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
@@ -106,32 +108,32 @@ class PgRunStore:
         output = row.output or {}
         if output.get("suppress_conversation_message") is True and row.wait_reason != "access":
             return
+        # Spec 054 §4: chữ của tin là câu trả lời (`summary`, render markdown); observation/giả thuyết/giới hạn là dữ
+        # liệu cấu trúc `messages.report` (web hiện trong "Chi tiết & nguồn"), không nối vào chữ.
+        report = None
         if row.status == "succeeded":
             body = output.get("summary")
+            report = message_report(output.get("report"))
             # Kết quả effect là key trung tính; văn bản lấy từ catalog thông báo (Spec 009 §5).
             if output.get("effect") == "applied":
                 body = platform_message("effect.applied")
             elif output.get("effect") == "not_applied" and output.get("reason") == "rejected":
                 body = platform_message("effect.rejected")
             elif output.get("effect") == "not_applied":
-                body = None  # lý do (vd thiếu evidence) nằm trong limitation của report bên dưới
-            report = output.get("report")
-            if report:
-                parts = [body] if body else []
-                parts += [item["statement"] for item in report.get("observations", [])]
-                parts += ["Giả thuyết: " + item["statement"] for item in report.get("hypotheses", [])]
-                parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
-                body = "\n".join(parts)
+                # Lý do (vd thiếu evidence) nằm trong limitation của report.
+                body = platform_message("effect.not_applied") if report else None
             key = "final"
         elif row.status == "waiting_human" and row.wait_reason == "approval":
-            report = output.get("report") or {}
-            # Duyệt một bước (Phase H): câu mô tả bước + lý do đứng đầu message.
-            parts = [output["question"]] if output.get("question") else []
-            parts += [item["statement"] for item in report.get("observations", [])]
-            parts += ["Giả thuyết: " + item["statement"] for item in report.get("hypotheses", [])]
-            parts += ["Giới hạn: " + item for item in report.get("limitations", [])]
-            parts.append("Đang chờ bạn xem xét đề xuất trong phiếu approval.")
-            body = "\n".join(parts)
+            proposal = row.proposal or {}
+            payload = proposal.get("payload") or {}
+            effect = proposal.get("action") not in {STEP_APPROVAL_ACTION, PLAN_APPROVAL_ACTION}
+            # Chờ duyệt effect: tin là câu trả lời của agent (summary của đề xuất) + report như tin kết quả; phiếu duyệt
+            # chỉ mô tả hành động (§5). Duyệt một bước (Phase H) / kế hoạch (Spec 042): câu mô tả bước/kế hoạch.
+            # Không có câu "đang chờ" cố định: trạng thái chờ do web hiện theo run/quyết định.
+            parts = [payload.get("summary") if effect else None, output.get("question")]
+            body = "\n\n".join(part.strip() for part in parts if isinstance(part, str) and part.strip()) or (
+                payload.get("title") if effect else None)
+            report = message_report(output.get("report"), payload if effect else None)
             key = f"proposal:{row.wait_id}:{row.wait_revision}"
         elif row.status == "waiting_human" and row.wait_reason in {"input", "access"}:
             body = output.get("question")
@@ -193,6 +195,7 @@ class PgRunStore:
             message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
             sequence=sequence, author_ref=row.agent_id, request_id=request_id,
             run_id=row.run_id, text=body, source_refs=list(source_refs.values()), thread_id=thread_id,
+            report=report,
         ))
         append_event(conn, org_id=row.org_id, aggregate_type="message", aggregate_id=message_id,
             event_type="message.created",

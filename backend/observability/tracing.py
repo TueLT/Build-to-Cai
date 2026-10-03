@@ -19,6 +19,8 @@ Cây span:
       │    │    └─ retrieval.rank (chain: hạng vector/từ khóa, RRF, điểm rerank từng passage)
       │    ├─ effect:<tool_id> (tool: tool ghi của effect đã duyệt)
       │    └─ human.wait (lượt dừng chờ người: wait_reason, câu hỏi, proposal; `paused` = tạm dừng, Spec 045)
+      ├─ approval.classifier (chain: đầu vào/kết luận của bộ duyệt tự động — Spec 054 §7; `run_step`)
+      │    └─ openai.responses (llm)
       └─ delegation:<delegation_key> (chain)
            └─ <agent con> (chain) …
 
@@ -254,6 +256,10 @@ class NoopTracer:
     def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
         return None
 
+    @contextmanager
+    def run_step(self, run_id: str, name: str, inputs: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+        yield {}
+
     def flush(self, timeout: float = 5.0) -> bool:
         return True
 
@@ -319,6 +325,23 @@ class Tracer:
         """Một bước đã xong bên trong span hiện hành (ví dụ xếp hạng truy xuất dưới `tool:retrieve_evidence`): span con
         `chain` mở và đóng ngay; ngoài một lượt run (không có span cha) thì bỏ qua."""
         self.end(self.start_child(name, "chain", inputs=inputs), outputs=outputs)
+
+    @contextmanager
+    def run_step(self, run_id: str, name: str, inputs: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+        """Bước của platform chạy ngoài lượt graph nhưng thuộc run (ví dụ bộ duyệt tự động, Spec 054 §7): span `chain`
+        dưới span run, là span hiện hành trong khối (lời gọi model bên trong thành span con). Caller ghi kết quả vào
+        dict được yield. Không định vị được run → không có span, khối vẫn chạy."""
+        position = self.safely("định vị run cho bước", lambda: self.position(run_id))
+        span = (self.safely(f"mở span {name}", lambda: self.open_segment(position, name, inputs, {}))
+                if position is not None else None)
+        outputs: dict[str, Any] = {}
+        with use_span(span):
+            try:
+                yield outputs
+            except Exception as exc:
+                self.end(span, error=exc)
+                raise
+        self.end(span, outputs=outputs)
 
     # --- Span trong cùng process ---
 
@@ -551,7 +574,10 @@ class TracedGraph:
         name, inputs = _segment_input(graph_input)
         if name == "start":
             objective = graph_input.get("objective") if isinstance(graph_input, Mapping) else None
-            self._tracer.open_run(position, objective=objective, extra=self._metadata, inputs={
+            # Spec 054 §1: chế độ duyệt của request (pin theo request) vào metadata của trace run.
+            mode = graph_input.get("approval_mode") if isinstance(graph_input, Mapping) else None
+            extra = {**self._metadata, "approval_mode": mode} if mode else self._metadata
+            self._tracer.open_run(position, objective=objective, extra=extra, inputs={
                 "objective": objective, "input_refs": graph_input.get("input_refs", []),
                 "history_turns": len(graph_input.get("history") or []), "is_root": bool(graph_input.get("is_root"))})
         return position, self._tracer.open_segment(position, name, inputs, self._metadata)

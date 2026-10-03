@@ -717,11 +717,12 @@ class PlanProposalOutcome(PlanContent):
 
 class PlanVersion(PlanContent):
     """Một bản kế hoạch trong run: `revision` tăng theo mỗi bản agent đề xuất; `edited` = bản được duyệt là bản người
-    duyệt sửa; `approval`: `human` = con người duyệt, `not_required` = bản sửa đổi chỉ đổi câu chữ (áp dụng ngay)."""
+    duyệt sửa; `approval`: `human` = con người duyệt, `not_required` = bản sửa đổi chỉ đổi câu chữ (áp dụng ngay), `auto`
+    = request ở chế độ duyệt Tự động (Spec 054 §2): kế hoạch tự áp dụng, không proposal/wait."""
 
     revision: int = Field(ge=1)
     edited: bool = False
-    approval: Literal["human", "not_required"] | None = None
+    approval: Literal["human", "not_required", "auto"] | None = None
     diff: PlanDiff | None = None
 
 
@@ -773,6 +774,8 @@ class PlanningOption(_Model):
     min_steps: int
     explore_before_plan: bool
     revisions_left: int
+    # Spec 054 §2: `auto` = kế hoạch được áp dụng ngay (chế độ duyệt Tự động của request); `required` = chờ duyệt.
+    approval: Literal["auto", "required"] = "required"
 
 
 # --- Function calling gốc (Spec 043) ---
@@ -1101,6 +1104,9 @@ class ModelContext(_Model):
     # Spec 042: chế độ kế hoạch của agent (Template `planning`; None = không dùng) và kế hoạch hiện có của run.
     planning: PlanningOption | None = None
     plan: PlanContext | None = None
+    # Spec 054 §1: chế độ duyệt của request (None = không rõ, như `plan_first`). Chỉ để chọn chỉ dẫn platform (`auto`:
+    # nêu giả định thay vì hỏi lại); không gửi như context.
+    approval_mode: Literal["auto", "plan_first"] | None = None
     # Spec 043: lời gọi tool của protocol native đã có kết quả (theo thứ tự chạy); rỗng ở protocol decision.
     native_calls: list[NativeCallRecord] = []
     # Spec 046: input đã gửi model ở lượt trước của run (append-only, `harness.runtime.transcript`); None = lượt đầu

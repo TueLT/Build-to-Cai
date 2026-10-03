@@ -10,6 +10,7 @@ import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChevronDown, ChevronRight } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
+import { inWindow, type ActivityWindow } from './conversationTimeline';
 
 /** Một dòng trong cây: bước của run; việc giao cho agent con mang các bước của run con. */
 export interface TimelineNode {
@@ -240,7 +241,7 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
  * "Đang suy nghĩ…"/"Đã suy nghĩ x giây", bấm mở tóm tắt suy nghĩ (đang stream hoặc bản đã lưu). Không có bước nào
  * (run chưa chạy, không đọc được) thì không vẽ gì.
  */
-export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, threads = [], onOpenThread }: {
+export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, threads = [], onOpenThread, window }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
   devUser: string;
@@ -251,6 +252,8 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   ownStepsOnly?: boolean;
   threads?: AgentThreadSummary[];
   onOpenThread?: (conversationId: string, threadId: string) => void;
+  /** Spec 054 §3c: chỉ các bước bắt đầu trong đoạn này (khối hoạt động tách quanh chỉ dẫn của người dùng). */
+  window?: ActivityWindow;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -266,7 +269,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
     return () => clearInterval(timer);
   }, [terminal]);
 
-  const allItems = view?.items ?? [];
+  const allItems = (view?.items ?? []).filter((item) => !window || inWindow(item.started_at, window));
   if (!allItems.length) return null;
   const items = ownStepsOnly ? allItems.filter((item) => item.run_id === rootRun.run_id) : allItems;
 

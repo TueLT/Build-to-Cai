@@ -40,6 +40,11 @@ export const en: Translations = {
     copy: 'Copy',
     copied: 'Copied',
   },
+  autoApproval: {
+    title: 'Auto-approved',
+    reason: 'reason',
+    label: 'The approval classifier approved this on your behalf',
+  },
   approvalDialog: {
     asks: '{{agent}} asks {{approver}} to approve',
     agent: 'Agent',
@@ -65,7 +70,23 @@ export const en: Translations = {
     commentPlaceholder: 'What should change? E.g. keep group A prices, only cut group B by 4%.',
     commentRequired: 'Add feedback so the agent knows what to change.',
     expired: 'This approval has expired and can no longer be decided.',
+    // Spec 054 §5: the card states exactly what "Approve" will do (from the effect catalog + payload).
+    willDo: 'When you approve',
+    createTask: 'Create task “{{title}}”',
+    taskFor: 'Assign to',
+    roleOf: 'role {{role}}',
+    followup: 'To do',
+    effectKind: 'Type',
+    writeChanges: 'Write {{count}} changes to {{target}}',
+    callTool: 'Call tool {{tool}} with the arguments below',
+    assignAgent: 'Assign to {{name}}',
     viewOnly: 'Waiting for {{approver}} to approve. You can only view it.',
+    autoReview: {
+      block: 'The approval classifier did not approve this for you: {{reason}}',
+      none: 'The approval classifier reached no verdict: {{reason}}',
+      limit: '{{reason}}',
+      approve: 'The approval classifier approved this on your behalf: {{reason}}',
+    },
     status: {
       pending: 'Waiting for approval.',
       approved: 'This was approved.',
@@ -479,7 +500,7 @@ export const en: Translations = {
   },
   settings: {
     navLabel: 'Settings sections',
-    nav: { model: 'Model', connectors: 'Connectors' },
+    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode' },
     intro: 'Model settings for every agent in the org. Deployment values are the defaults and the ceilings: the org can only lower them. New runs use the saved settings; running runs keep the settings they started with.',
     loading: 'Loading settings…',
     sections: {
@@ -506,6 +527,22 @@ export const en: Translations = {
       default: 'Deployment default ({{mode}})',
       modes: { off: 'Off', auto: 'Auto', detailed: 'Detailed' },
     },
+    autoMode: {
+      section: 'Org approval mode',
+      label: 'Allow Auto mode',
+      hint: 'When off, everyone in the org runs "Approve plan first": plans wait for the requester. Running requests keep the mode they started with.',
+    },
+    approval: {
+      title: 'Approval mode',
+      intro: 'Choose how agents work with you. Applies to your next request; running requests keep the mode they started with.',
+      modes: {
+        auto: { label: 'Auto', description: 'Agents go ahead, plans apply immediately as a checklist, and agents state assumptions instead of asking back. Actions with side effects (assigning work, writing data) still wait for your approval.' },
+        plan_first: { label: 'Approve plan first', description: 'Agents present a plan and wait for your approval before assigning work; every action with side effects waits for you.' },
+      },
+      orgDisabled: 'Your org admin turned off Auto mode; every request runs "Approve plan first".',
+      saving: 'Saving…',
+      saved: 'Saved. Applies to your next request.',
+    },
     save: 'Save settings',
     saving: 'Saving…',
     saved: 'Saved (version {{version}}).',
@@ -526,6 +563,7 @@ export const en: Translations = {
       treeTokens: 'Tokens/tree',
       treeSeconds: 'Seconds/tree',
       reasoning: 'Summary',
+      autoMode: 'Auto mode',
       reuse: 'Reuse',
       reuseLabel: 'Reuse version {{version}}',
       reused: 'Filled in the values of version {{version}}. Click "Save settings" to apply.',
@@ -714,6 +752,10 @@ export const en: Translations = {
   },
   agents: {
     title: 'Agents',
+    reasoningEffort: 'Reasoning effort',
+    reasoningEffortDefault: 'Model default ({{effort}})',
+    reasoningEffortProvider: 'Model default (provider default)',
+    reasoningEfforts: { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High' },
     listHeading: 'Agents',
     skills: 'Skills',
     noSkills: 'The Template has no skills.',
@@ -873,6 +915,12 @@ export const en: Translations = {
     pendingApprovals: '{{count}} unread approval requests',
   },
   conversation: {
+    approvalMode: {
+      label: 'Approval mode: {{mode}}. Click to switch to {{next}}.',
+      short: { auto: 'Auto', plan_first: 'Approve plan' },
+      orgDisabled: 'Approval mode: Approve plan first — your org admin turned off Auto mode.',
+      saveFailed: 'Could not change the approval mode.',
+    },
     placeholder: 'Type a request for the agent…',
     send: 'Send',
     requestFailed: {
@@ -905,7 +953,15 @@ export const en: Translations = {
       waitingAnswer: 'Waiting for {{name}} to answer',
       waitingApproval: 'Waiting for {{name}} to approve',
       answer: 'Answer',
+      // Spec 054 §6: an approval message that has a decision (for the message's own proposal).
+      decided: {
+        approve: 'approved by {{name}}',
+        reject: 'rejected by {{name}}',
+        revise: '{{name}} asked for changes',
+      },
     },
+    // Spec 054 §3b: progress note of the root agent (light message in the timeline).
+    progressFrom: 'Progress from {{name}}',
     replyingTo: 'Reply to {{name}}',
     leaveReply: 'Stop replying, send as a new request',
     copyAnswer: 'Copy answer',
@@ -1028,6 +1084,13 @@ export const en: Translations = {
     progressShort: '{{done}}/{{total}} tasks done',
     readOnly: 'View only: agents talking to each other. Anything that needs you is in the chat below.',
     openApproval: 'Open approval',
+    // Spec 054 §3: collapsed line = deepest running item; one line per running child agent.
+    stepOf: 'Step {{current}}/{{total}}',
+    childLine: '{{name}}: {{activity}}',
+    childDelegating: 'delegating further',
+    runningNow: 'Running now',
+    // Spec 054 §3c: block of a finished segment (before the user's instruction).
+    segmentEnded: '{{name}} worked up to here',
   },
   timeline: {
     region: 'Progress of {{name}}',
@@ -1255,6 +1318,17 @@ export const en: Translations = {
       attachment_invalid: 'An attached file is no longer in this conversation.',
       other: '{{name}}: upload failed ({{message}}).',
     },
+  },
+  // Spec 054 §4: details of the answer (observations, hypotheses, limitations) and sources, collapsed below it.
+  details: {
+    region: 'Details and sources of the answer',
+    toggle: 'Details & sources',
+    observations: 'Observations',
+    hypotheses: 'Hypotheses',
+    limitations: 'Limitations',
+    metric: 'metric',
+    basis: 'Basis: {{text}}',
+    verify: 'To verify: {{text}}',
   },
   sources: {
     region: 'Message sources',

@@ -45,16 +45,16 @@ function renderThread() {
 describe('AgentThreadView (Spec 037)', () => {
   it('bản ghi chỉ xem: banner "chỉ xem", không có khung soạn tin, mục theo thứ tự', async () => {
     renderThread();
-    expect(await screen.findByRole('heading', { name: 'Điều phối mẫu → stock-analyst' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Điều phối mẫu → Phân tích mẫu' })).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent('Trao đổi giữa agent — chỉ xem');
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: /Gửi/ })).toBeNull();
     const log = screen.getByRole('log', { name: 'Trao đổi giữa agent' });
     expect(within(log).getAllByTestId('thread-item').map((node) => node.getAttribute('data-kind'))).toEqual(
       ['handoff', 'delegation', 'question', 'reply', 'result']);
-    expect(within(log).getByText('Điều phối mẫu giao việc cho stock-analyst')).toBeInTheDocument();
-    expect(within(log).getByText('stock-analyst hỏi')).toBeInTheDocument();
-    expect(within(log).getByText('Kết quả của stock-analyst')).toBeInTheDocument();
+    expect(within(log).getByText('Điều phối mẫu giao việc cho Phân tích mẫu')).toBeInTheDocument();
+    expect(within(log).getByText('Phân tích mẫu hỏi')).toBeInTheDocument();
+    expect(within(log).getByText('Kết quả của Phân tích mẫu')).toBeInTheDocument();
     expect(screen.getByTestId('thread-status')).toHaveTextContent('xong');
     expect(screen.getByTestId('thread-holder')).toHaveTextContent('xong');
   });

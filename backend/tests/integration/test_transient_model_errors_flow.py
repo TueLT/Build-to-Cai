@@ -266,7 +266,8 @@ def test_root_synthesis_unavailable_after_children_done_still_answers(
     with engine.connect() as conn:
         final = conn.execute(select(messages).where(messages.c.message_id == f"msg:{root.run_id}:final")).one()
         request = conn.execute(select(turn_requests).where(turn_requests.c.request_id == request_id)).one()
-    assert "Dịch vụ model tạm thời không phản hồi — đây là kết quả một phần." in final.text
+    # Spec 054 §4: giới hạn nằm trong report của tin ("Chi tiết & nguồn"), không nối vào chữ.
+    assert "Dịch vụ model tạm thời không phản hồi — đây là kết quả một phần." in final.report["limitations"]
     if finished_by == "platform":
         assert "Số liệu kho" in final.text  # summary của nhánh con
     assert request.status == "finished"

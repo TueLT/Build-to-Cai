@@ -10,6 +10,7 @@ from collections.abc import Mapping
 PLATFORM_MESSAGES: dict[str, str] = {
     "effect.applied": "Đã chuyển việc và gửi thông báo cho người nhận.",
     "effect.rejected": "Đã ghi nhận từ chối. Không chuyển việc.",
+    "effect.not_applied": "Không chuyển việc: đề xuất chưa đủ điều kiện, lý do ở phần chi tiết.",
     "effect.no_candidates": (
         "Không có thành viên khả dụng giữ role {role} để nhận việc. "
         "Vui lòng cho biết cách xử lý (ví dụ chờ người nhận khả dụng hoặc bỏ đề xuất)."
@@ -83,6 +84,17 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Output vẫn vi phạm quy tắc (bằng chứng/đề xuất) sau khi đã cho sửa: {violations}. Không đề xuất effect; trả "
         "kết quả chỉ với claim có nguồn hợp lệ, phần còn lại ghi ở limitations."
     ),
+    # Câu tiến độ platform dựng khi model không viết chữ (Spec 054 §3b) và nhãn tool built-in; không gắn use case.
+    "progress.child_done": "{agent} xong: {summary}.",
+    "progress.child_done_bare": "{agent} đã xong.",
+    "progress.child_failed": "{agent} không hoàn thành phần việc.",
+    "progress.delegate_one": "Đang giao {agent}: {objective}",
+    "progress.delegate_many": "Đang giao song song cho {agents}.",
+    "progress.tools": "Đang {tools}.",
+    "progress.tool_connector": "gọi {tool} {detail}",
+    "progress.tool_metrics": "đọc số liệu {detail}",
+    "progress.tool_file": "đọc file {detail}",
+    "progress.tool_knowledge": "tra cứu tài liệu {detail}",
     # Kế hoạch (Spec 042, plan & execute): câu chữ platform, không gắn use case.
     "plan.approval_title": "Kế hoạch của {agent}: {title}",
     "plan.question": "{agent} đề xuất kế hoạch: {title}",
@@ -119,6 +131,12 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "plan.updated": (
         "Bản kế hoạch {revision} chỉ đổi câu chữ (không đổi bước, thứ tự hay agent) nên được áp dụng ngay, không cần "
         "duyệt lại."
+    ),
+    # Spec 054 §2: chế độ duyệt Tự động — kế hoạch và bản sửa đổi áp dụng ngay, không chờ duyệt.
+    "plan.auto_applied": (
+        "Kế hoạch (bản {revision}) đã được áp dụng ngay theo chế độ duyệt Tự động của người giao việc (không chờ duyệt; "
+        "người dùng xem như checklist). Làm theo các bước trong plan: giao việc bước nào thì ghi plan_step_id của bước "
+        "đó; cần đổi bước hoặc agent thì trả plan_proposal với kế hoạch sửa đổi (cũng được áp dụng ngay)."
     ),
     "plan.rejected": "Người duyệt đã từ chối kế hoạch nên yêu cầu dừng; không có việc nào được giao.",
     "plan.not_approved": (

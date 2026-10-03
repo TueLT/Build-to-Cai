@@ -12,12 +12,19 @@ import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
 
+type ReasoningEffort = NonNullable<CreateConfigurationRevisionCommand['reasoning_effort']>;
+const REASONING_EFFORTS: ReasoningEffort[] = ['minimal', 'low', 'medium', 'high'];
+/** Giá trị Dropdown cho "theo model": không trùng mức effort nào. */
+const EFFORT_DEFAULT = '';
+
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 function command(view: AgentConfigurationView): CreateConfigurationRevisionCommand {
   const base: CreateConfigurationRevisionCommand = { expected_version: view.version, name: view.name,
     description: view.description, role: view.role, instructions: view.instructions, model_ref: view.model_ref,
     delegate_agent_ids: [...view.delegate_agent_ids],
-    skill_ids: [...view.skill_ids], tool_ids: [...view.tool_ids] };
+    skill_ids: [...view.skill_ids], tool_ids: [...view.tool_ids],
+    // Spec 054 §8: luôn gửi (null = theo model trong catalog).
+    reasoning_effort: view.reasoning_effort ?? null };
   // Spec 039: chỉ gửi phạm vi khi Template có phạm vi sửa được cho agent (không có thì body như trước).
   const options = view.scope_options ?? [];
   if (!options.length) return base;
@@ -253,6 +260,17 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
               <span className="block">{t('agents.model')}</span>
               <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref} onChange={v => set('model_ref', v)}
                 options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
+            </div>
+            <div className={fieldClass}>
+              <span className="block">{t('agents.reasoningEffort')}</span>
+              <Dropdown width="full" aria-label={t('agents.reasoningEffort')} value={draft.reasoning_effort ?? EFFORT_DEFAULT}
+                onChange={v => set('reasoning_effort', v === EFFORT_DEFAULT ? null : v as ReasoningEffort)}
+                options={[
+                  { value: EFFORT_DEFAULT, label: view.model_reasoning_efforts?.[draft.model_ref]
+                    ? t('agents.reasoningEffortDefault', { effort: t(`agents.reasoningEfforts.${view.model_reasoning_efforts[draft.model_ref]}`) })
+                    : t('agents.reasoningEffortProvider') },
+                  ...REASONING_EFFORTS.map(effort => ({ value: effort, label: t(`agents.reasoningEfforts.${effort}`) })),
+                ]} />
             </div>
           </div>
           <SharedInstructions text={view.shared_instructions} />

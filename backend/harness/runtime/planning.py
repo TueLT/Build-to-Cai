@@ -97,23 +97,26 @@ def plan_diff(old: PlanContent, new: PlanContent) -> PlanDiff:
 
 
 def plan_question(version: PlanVersion, agent_id: str, *, revision_of: int | None = None,
-                  of_approved: bool = True) -> str:
+                  of_approved: bool = True, name: Callable[[str], str] | None = None) -> str:
     """Câu hiển thị ở hội thoại (và kênh chỉ có chữ, ví dụ Telegram): tiêu đề + các bước đánh số + giả định/câu hỏi mở.
-    `of_approved=False`: bản lập lại theo yêu cầu sửa của bản `revision_of` chưa được duyệt."""
+    `of_approved=False`: bản lập lại theo yêu cầu sửa của bản `revision_of` chưa được duyệt. `name` (Spec 054 §6): tên
+    hiển thị của agent theo registry — câu không chứa `agent_id`; thiếu thì dùng ID."""
+    label = name or (lambda ref: ref)
+    agent = label(agent_id)
     if revision_of is None:
-        head = platform_message("plan.question", agent=agent_id, title=version.title)
+        head = platform_message("plan.question", agent=agent, title=version.title)
     elif of_approved:
-        head = platform_message("plan.question_revision", agent=agent_id, revision=str(version.revision),
+        head = platform_message("plan.question_revision", agent=agent, revision=str(version.revision),
                                 title=version.title)
     else:
-        head = platform_message("plan.question_rework", agent=agent_id, revision_of=str(revision_of),
+        head = platform_message("plan.question_rework", agent=agent, revision_of=str(revision_of),
                                 revision=str(version.revision), title=version.title)
     lines = [head]
     if version.scope:
         lines.append(platform_message("plan.question_scope", scope=version.scope))
     for number, step in enumerate(version.steps, start=1):
         lines.append(platform_message("plan.question_step", number=str(number), title=step.title,
-                                     agent=step.agent_ref or platform_message("plan.self")))
+                                     agent=label(step.agent_ref) if step.agent_ref else platform_message("plan.self")))
     if version.assumptions:
         lines.append(platform_message("plan.question_assumptions", items="; ".join(version.assumptions)))
     if version.open_questions:
@@ -123,12 +126,12 @@ def plan_question(version: PlanVersion, agent_id: str, *, revision_of: int | Non
 
 
 def build_plan_proposal(state: Mapping[str, Any], version: PlanVersion, allowed: Iterable[str], *,
-                        revision_of: int | None = None) -> dict[str, Any]:
+                        revision_of: int | None = None, name: Callable[[str], str] | None = None) -> dict[str, Any]:
     """Proposal `plan.approval`: một proposal mỗi run (`<run>:plan`), mỗi bản đề xuất là một revision. Người duyệt là
     requester (`PgProposalRecorder`, như mọi proposal); duyệt không cấp quyền: việc giao theo kế hoạch vẫn qua kiểm quyền
     của orchestrator."""
     payload = PlanApprovalPayload(
-        title=platform_message("plan.approval_title", agent=state["agent_id"], title=version.title),
+        title=platform_message("plan.approval_title", agent=(name or str)(state["agent_id"]), title=version.title),
         summary=version.scope or version.title, agent_id=state["agent_id"], plan=content_of(version),
         allowed_agents=list(allowed), revision_of=revision_of, diff=version.diff)
     return Proposal(proposal_id=plan_id_for(state["run_id"]), run_id=state["run_id"], revision=version.revision,
@@ -319,4 +322,35 @@ def planning_option(policy: PlanPolicy | None, state: Mapping[str, Any]) -> Plan
     used = plan.rejections if plan is not None else 0
     return PlanningOption(mode=policy.config.mode, min_steps=policy.config.min_steps,
                           explore_before_plan=policy.config.explore_before_plan,
-                          revisions_left=max(0, policy.config.max_revisions - used))
+                          revisions_left=max(0, policy.config.max_revisions - used),
+                          approval="auto" if plan_auto_applies(state) else "required")
+
+
+def plan_auto_applies(state: Mapping[str, Any]) -> bool:
+    """Spec 054 §2: request ở chế độ duyệt `auto` → kế hoạch (và bản sửa đổi) tự áp dụng, không proposal/wait.
+    State thiếu `approval_mode` (checkpoint cũ, test dựng graph trực tiếp) giữ hành vi chờ duyệt."""
+    return state.get("approval_mode") == "auto"
+
+
+# Spec 054 §1 (ADR 014 quyết định 10): chỉ dẫn chung của platform ở chế độ duyệt Tự động — không theo use case.
+AUTO_MODE_RULE = (
+    "\n\napproval_mode=auto: người giao việc chọn chế độ Tự động — họ không duyệt từng bước và muốn kết quả mà không bị "
+    "hỏi lại. Thiếu chi tiết thì chọn cách hiểu hợp lý nhất, nêu rõ giả định trong kết quả (assumptions/limitations) và "
+    "làm tiếp; chỉ hỏi requester khi yêu cầu thực sự mơ hồ giữa các lựa chọn cho kết quả khác nhau đáng kể. Effect và "
+    "bước rủi ro vẫn qua duyệt như bình thường."
+)
+
+
+def approval_mode_rule(context: Any) -> str:
+    """Chỉ dẫn theo chế độ duyệt của request (ổn định trong run nên không phá prompt cache)."""
+    return AUTO_MODE_RULE if getattr(context, "approval_mode", None) == "auto" else ""
+
+
+def plan_approval_text(option: Any) -> tuple[str, str, str]:
+    """Câu chữ theo cách kế hoạch được áp dụng (Spec 054 §2): (trước khi có kế hoạch, sau khi đề xuất, bản sửa đổi)."""
+    if getattr(option, "approval", "required") == "auto":
+        return ("kế hoạch được áp dụng", "Kế hoạch được áp dụng ngay (chế độ Tự động: không chờ duyệt, người dùng xem như "
+                "checklist); thiếu thông tin thì nêu giả định trong assumptions thay vì hỏi lại.",
+                "cũng được áp dụng ngay")
+    return ("kế hoạch được duyệt", "Thiếu thông tin làm đổi kế hoạch thì hỏi requester trước. Run dừng chờ người duyệt; "
+            "người duyệt có thể sửa (bản sửa là bản được duyệt) hoặc yêu cầu lập lại (xem feedback).", "phải duyệt lại")

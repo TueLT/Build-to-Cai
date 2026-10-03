@@ -12,6 +12,8 @@ Giá trị None = không ghi đè. Env là trần, giá trị org chỉ hạ xu�
 - Spec 036: `max_tokens` / `tree_max_tokens` (token vào + ra của một run / cả cây): 1..CAI_RUN_MAX_TOKENS /
   1..CAI_RUN_TREE_MAX_TOKENS, cây hiệu lực không nhỏ hơn một run hiệu lực; `tree_max_seconds` (thời gian chạy của cây,
   không tính lúc chờ người): 1..CAI_RUN_TREE_MAX_SECONDS.
+- Spec 054 §1: `auto_mode_disabled` = tắt chế độ duyệt `auto` cho cả org; request mới của mọi người chạy `plan_first`
+  (request đang chạy giữ chế độ đã pin).
 
 Mỗi lần lưu là revision mới (append-only), có `expected_version` chống ghi đè và Idempotency-Key; lịch sử đọc qua
 `history`, "dùng lại" một revision là lưu revision mới với giá trị cũ. Run mới pin giá trị hiệu lực vào snapshot; run
@@ -38,7 +40,7 @@ from task_services.platform import Conflict, Denied
 from template.store import lock_org
 
 SETTING_FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary",
-                  "max_tokens", "tree_max_tokens", "tree_max_seconds")
+                  "max_tokens", "tree_max_tokens", "tree_max_seconds", "auto_mode_disabled")
 
 
 def env_defaults() -> EnvDefaults:

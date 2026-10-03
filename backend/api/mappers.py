@@ -65,6 +65,9 @@ def message_view(row: dict[str, Any]) -> Message:
         kind=published_message_kind(row["message_id"], row["run_id"]),
         thread_id=row.get("thread_id"),
         child_source_ids=row.get("child_source_ids") or [],
+        report=row.get("report"),
+        decision=row.get("decision"),
+        auto_approval=row.get("auto_approval"),
     )
 
 
@@ -95,6 +98,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         queue=row.get("queue"),
         pause_state=row.get("pause_state"),
         paused_at=row.get("paused_at"),
+        approval_mode=row.get("approval_mode"),
     )
 
 
@@ -176,7 +180,16 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
         effect_ref=row.get("effect_ref"),
         candidates=row.get("recipient_candidates") or [],
         tool_effect=row.get("tool_effect"),
+        task_effect=row.get("task_effect"),
+        auto_review=_auto_review(row.get("auto_review")),
     )
+
+
+def _auto_review(raw: Any) -> dict[str, Any] | None:
+    """`proposals.auto_review` (Spec 054 §7) → view; chỉ verdict + lý do (model/hành động không ra API)."""
+    if not isinstance(raw, dict) or raw.get("verdict") not in {"approve", "block", "none", "limit"}:
+        return None
+    return {"verdict": raw["verdict"], "reason": str(raw.get("reason") or "")}
 
 
 def effect_view(row: dict[str, Any]) -> EffectView:

@@ -121,7 +121,8 @@ class AgentConfigurationServices:
         return dict(agent_id=agent.agent_id, name=agent.display_name, description=agent.description,
             role=agent.role, instructions=agent.instructions, model_ref=agent.model_ref,
             skill_ids=list(agent.skill_ids), tool_ids=list(effective_tools(agent)),
-            delegate_agent_ids=list(agent.delegate_agent_ids), disabled=agent.disabled)
+            delegate_agent_ids=list(agent.delegate_agent_ids), disabled=agent.disabled,
+            reasoning_effort=agent.reasoning_effort)
 
     def list(self, caller, *, cursor=None, limit=None):
         context = self._context(caller)
@@ -148,6 +149,8 @@ class AgentConfigurationServices:
         return self._fields(agent) | dict(connector_scopes=scope_views(member),
             scope_options=scope_options(registry.template, member),
             model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
+            model_reasoning_efforts={key: value["reasoning_effort"] for key, value in models.items()
+                                     if value.get("reasoning_effort")},
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
@@ -159,8 +162,10 @@ class AgentConfigurationServices:
         registry = self._registry(context.org_id)
         if agent_id not in registry.agents():
             raise NotFound(agent_id)
-        # Spec 039: không gửi `connector_scopes` thì digest như trước.
-        dumped = body.model_dump(mode="json", exclude={"connector_scopes"} if body.connector_scopes is None else None)
+        # Spec 039: không gửi `connector_scopes` thì digest như trước; Spec 054 §8: cũng vậy với `reasoning_effort`.
+        excluded = ({"connector_scopes"} if body.connector_scopes is None else set()) | (
+            set() if "reasoning_effort" in body.model_fields_set else {"reasoning_effort"})
+        dumped = body.model_dump(mode="json", exclude=excluded or None)
         digest = hashlib.sha256(canonical_json({"agent_id":agent_id, **dumped}).encode()).hexdigest()
         return self._save_template_version(context, caller, agent_id, body, idempotency_key, digest)
 
@@ -198,10 +203,13 @@ class AgentConfigurationServices:
                     check_scope_edit(template, members[agent_id], body.connector_scopes)
                     scopes = {"connector_scopes": {connector: scope.model_dump(mode="json")
                                                    for connector, scope in body.connector_scopes.items()}}
+                # Spec 054 §8: không gửi `reasoning_effort` = giữ giá trị hiện có; null = theo catalog.
+                effort = ({"reasoning_effort": body.reasoning_effort}
+                          if "reasoning_effort" in body.model_fields_set else {})
                 edited = AgentMember.model_validate(members[agent_id].model_dump() | dict(
                     display_name=body.name, position=body.role, responsibilities=body.description,
                     instructions=body.instructions, model_ref=body.model_ref, tools=tuple(body.tool_ids),
-                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids), **scopes,
+                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids), **scopes, **effort,
                 ))
                 updated = Template.model_validate(template.model_dump() | {"agents": [
                     (edited if member.member_id == agent_id else member).model_dump() for member in template.agents]})

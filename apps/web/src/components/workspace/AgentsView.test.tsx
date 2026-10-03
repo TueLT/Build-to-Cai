@@ -45,6 +45,28 @@ describe('AgentsView', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('Spec 054 §8: chọn mức suy nghĩ của agent (trống = theo model trong catalog) và lưu reasoning_effort', async () => {
+    const config = { ...CONFIG, reasoning_effort: null, model_reasoning_efforts: { 'model-specialist': 'medium' } };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...config, ...body, revision: 1, version: 1, status: 'applied', created_at: new Date().toISOString() }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    const effort = await screen.findByRole('button', { name: 'Mức suy nghĩ (reasoning effort)' }, { timeout: 3000 });
+    expect(effort).toHaveTextContent('Theo model (Vừa)');
+    fireEvent.click(effort);
+    fireEvent.click(screen.getByRole('option', { name: 'Cao' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).toMatchObject({ reasoning_effort: 'high', expected_version: 0 });
+  });
+
   it('Spec 048: form sửa agent hiện quy ước chung chỉ đọc, không gửi khi lưu', async () => {
     const config = { ...CONFIG, shared_instructions: '# Quy ước chung\n- Giờ Việt Nam (UTC+7).' };
     const stub = stubFetch((url, init) => {

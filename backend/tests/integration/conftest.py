@@ -66,3 +66,13 @@ def fleet_test_db(database_url):
             lp.drop_database(admin, built["name"])
     except lp.FleetDbError:
         pass  # còn kết nối (server test chưa đóng hẳn): để phiên sau dựng lại
+
+
+@pytest.fixture(autouse=True)
+def no_real_approval_classifier(monkeypatch):
+    """Spec 054 §7: worker dựng bộ duyệt tự động từ client OpenAI thật khi có `OPENAI_API_KEY`. Test integration không
+    bao giờ gọi model thật: mặc định tắt bộ duyệt (effect chờ requester như trước slice 3); test của bộ duyệt tự thay
+    `runner.approval_classifier` bằng bộ duyệt giả."""
+    from harness.coordination import runner
+
+    monkeypatch.setattr(runner, "approval_classifier", lambda *args, **kwargs: None)

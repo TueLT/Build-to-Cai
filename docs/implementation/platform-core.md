@@ -2288,3 +2288,268 @@ artifact; memo theo request/org, dòng đầu thắng, dọn khi cây kết thú
   ở `test_tool_memo_store.py`.
 - `data_version` chỉ được xét khi lưu memo (không biết phiên bản hiện hành trước khi gọi): đổi đồng hồ giữa request giữ
   memo cũ tới hết request (Project Lead chấp nhận 03/10/2026).
+
+## 47. Điều người dùng thấy: tiến độ trực tiếp, câu trả lời đầy đủ, phiếu duyệt nói rõ việc (Spec 054 slice 1)
+
+[Spec 054](../specs/054-approval-modes-and-live-progress.md) §9 mục 1 (§3, §3b, §3c, §4, §5, §6). Không đổi governance; chế độ
+duyệt, kế hoạch tự áp dụng, bộ duyệt tự động là slice 2–3 (chưa cài).
+
+### Hiện trạng trước khi sửa (§3c)
+
+Thẻ kế hoạch và khối "đã làm việc với N agent" bị ghim ở đầu request vì `ConversationView` vẽ theo request: khi gặp tin giao
+việc của người dùng, nó vẽ ngay sau tin đó `renderActivity(run)` gồm mọi thẻ kế hoạch của cây run + `ActivityBlock`, bất kể
+kế hoạch/giao việc xảy ra lúc nào. Mọi thứ xảy ra sau (kế hoạch, giao việc) vì thế nằm trên các tin cũ hơn.
+
+### Câu trả lời và report (§4)
+
+- `PgRunStore._publish_message` (`persistence/harness_stores.py`): tin kết quả = `summary` (render markdown); observation, giả
+  thuyết, giới hạn ghi vào cột mới `messages.report` (migration `0043`, `domain/message_report.message_report`: câu, loại
+  claim, `source_refs` của observation, cơ sở/phần cần xác minh của giả thuyết, giới hạn; bỏ câu trùng), không nối vào chữ.
+  Effect `not_applied` (thiếu evidence) có chữ `effect.not_applied`, lý do ở report.
+- Chờ duyệt effect: tin = `payload.summary` của đề xuất (câu trả lời của agent) + `question` nếu có; report = report của run +
+  observation/giả thuyết/giới hạn của payload. Duyệt một bước/kế hoạch: tin = câu mô tả bước/kế hoạch. Bỏ câu cứng "Đang chờ
+  bạn xem xét…" (trạng thái chờ do web hiện).
+- `Message.report` (`MessageReportView`), `AgentThreadItem.report`; tin bị ẩn vì mất quyền nguồn (`redact_unreadable_sources`)
+  cũng bỏ report. Web: `MessageDetails` — nút thu gọn "Chi tiết & nguồn · N nguồn" dưới tin, mở ra là quan sát, giả thuyết
+  (cơ sở, cần xác minh), giới hạn và danh sách nguồn (thay chip "N nguồn" riêng của Spec 040).
+- Kênh chỉ có chữ và model: `text_with_report` nối lại report thành dòng như trước — Telegram (`gateways/telegram/outbound.py`)
+  gửi chữ đó; `history_for_request` đưa chữ đó vào model (trần ký tự tính trên chữ đã nối). Lý do: tách report chỉ là cách
+  hiển thị; model của lượt sau vẫn cần số liệu/giới hạn đã nêu.
+- Chỉ dẫn chung của platform (`native_protocol.ANSWER_SHAPE_RULE`, không theo use case): summary là câu trả lời người dùng đọc
+  — câu đầu nêu kết luận, văn ngắn không mất số liệu, danh sách/bảng cho mục liệt kê được, chỉ caveat ảnh hưởng quyết định,
+  nói rõ điều chưa kiểm được; observation/giả thuyết/giới hạn ghi trong report, không chép lại vào summary.
+
+### Câu tiến độ (§3b, §3c)
+
+- Message loại `progress`, ID `msg:<run_id>:progress:<step_no>` (loại suy ra từ ID như Spec 037, `persistence/message_kinds`),
+  ghi bởi `PgRunActivity.progress_noted` cùng transaction với `message.created`, chỉ cho run gốc của request, idempotent theo
+  (run, bước). Không nguồn, không report.
+- Nguồn chữ: protocol native — chữ model trả cùng function call (output item `message`, `progress.response_text`) được port
+  OpenAI/scripted đẩy qua `progress.publish_model_text` (contextvar, đặt lại đầu mỗi lượt model). Graph (`step` trong
+  `build_agent_graph`): lượt của run gốc có outcome gọi tool/giao việc (`step_outcome` ∈ tool_call, delegate) → đúng một câu:
+  chữ model (một dòng, bỏ cụm handle nguồn, ≤ 160 ký tự) hoặc, khi model không viết chữ, câu platform dựng
+  (`progress.fallback_note`): "{con} xong: {câu đầu kết quả}." cho kết quả con chưa được nhắc (`progress_seen` trong state),
+  rồi "Đang giao {tên}: {objective}" / "Đang giao song song cho …" / "Đang {nhãn tool}". Tên lấy từ registry (`agent_names`
+  do runner truyền). Lượt trả kết quả, hỏi, đề xuất effect/kế hoạch không có câu tiến độ; run con không có.
+- Không vào history (`history_for_request` lọc `msg:%:progress:%`), không vào context/evidence, không gửi Telegram (đã có bản
+  nháp "đang gõ"); không vào trao đổi giữa agent.
+- Quy tắc chung trong chỉ dẫn native (`native_protocol.PROGRESS_RULE`): lượt có lời gọi tool/giao việc kèm một câu ngắn cho
+  người dùng.
+
+### Checklist và dòng thu gọn (§3)
+
+- Event `tool.call_started/finished` và `RunActivityItemView` thêm `activity_label` (nullable, ≤ 80 ký tự, chỉ hiển thị); nay
+  platform dựng (`progress.tool_activity_label`): "gọi {tool} {args chính}", "đọc số liệu …", "tra cứu tài liệu …", "đọc file …".
+  Dòng ghi trước spec có `activity_label = null` (web rơi về tên tool). Không thêm event `run.plan_updated` (chỉ cần khi kế hoạch
+  tự áp dụng, slice 2).
+- Web `ActivityBlock`: khi cây đang chạy (không chờ người/provider), đọc `GET /runs/{id}/activity` (SSE `Last-Event-ID` +
+  polling dự phòng như cũ; cây không chạy thì không đọc) và kế hoạch; dòng thu gọn = mục đang chạy sâu nhất
+  (`liveStatus.liveStatusLine`: "Bước n/N · {tên}: {việc}", bước lấy theo `plan_step` của trao đổi chứa run đang chạy); chờ
+  người/provider giữ dòng cũ. Mở ra: mỗi run con đang chạy một dòng "{tên}: {việc}", các bước kế hoạch kèm trạng thái
+  (`PlanProgress`), các việc đã giao (việc đã xong có "→ câu đầu kết quả", gồm việc giao trước kế hoạch), bước của agent gốc.
+
+### Dòng thời gian (§3c)
+
+- `conversationTimeline.buildConversationTimeline`: request theo thứ tự xuất hiện, tin của một request liền nhau (request sau
+  nằm hoàn toàn dưới request trước); tin thuộc request theo `request_id` hoặc `run_id` trong cây run (câu trả lời, chỉ dẫn
+  không mang `request_id`). Mỗi tin của requester sau tin giao việc (chỉ dẫn khi tiếp tục — Spec 045, câu trả lời) mở một
+  đoạn; khối hoạt động của đoạn đứng ngay sau mục mới nhất của tiến trình (tin người dùng hoặc câu tiến độ), trước các tin
+  agent đang đứng cuối đoạn (thẻ kế hoạch chờ duyệt, tin chờ duyệt, câu hỏi, câu trả lời). Đoạn đã kết thúc vẽ khối tĩnh (chỉ
+  việc giao/bước trong khoảng thời gian của đoạn, `RunTimeline window`); đoạn không có trao đổi nào gộp vào khối sau. Trạng
+  thái mở/thu đi theo khối đang chạy.
+- Thẻ kế hoạch thay cho tin kế hoạch (bản mới nhất của mỗi run, tại chỗ của tin); bản cũ còn một dòng. Kế hoạch không có tin
+  thì thẻ đứng trước khối hoạt động.
+
+### Tên hiển thị, nhãn duyệt, phiếu duyệt (§5, §6)
+
+- `plan_question` và tiêu đề proposal kế hoạch dùng tên agent từ registry (`build_agent_graph(agent_names=…)`); web áp
+  `useHumanizeRefs` cho chữ của tin agent (kể cả câu tiến độ, chi tiết report); `useRefDisplay` rơi về tên trong `GET /agents`
+  khi agent chưa có trong danh sách member.
+- `Message.decision` (`MessageDecisionView`): quyết định của đúng phiếu mà tin chờ duyệt trỏ tới (proposal + revision trong ID
+  tin, `PlatformServices._attach_decisions`). Web: thẻ chờ chỉ "Cần bạn duyệt"/có nút khi run đang chờ đúng lần chờ của tin
+  (ID tin khớp `wait_id`/`wait_revision`) và chưa có quyết định; có quyết định thì "đã được {người} duyệt/từ chối". Trước đây
+  nhãn theo trạng thái hiện tại của run nên tin kế hoạch đã duyệt lại hiện "Cần bạn duyệt" khi run chờ phiếu effect sau đó.
+  SSE `approval.decided` đã tăng `revision` của workspace → web đọc lại history.
+- `ApprovalView.task_effect` (`TaskEffectView`: effect_type, mô tả trong catalog, role nhận + tên role theo Template đã pin).
+  `ApprovalDialog` có mục "Khi bấm Duyệt": tạo việc "{title}", giao cho {tên} · vai trò {role}, việc cần làm, field, loại effect;
+  tool ghi giữ diff/đối số; bỏ hộp `payload.summary` (phân tích nằm ở câu trả lời trong chat).
+
+### Migration
+
+`0043_message_report`: `messages.report JSONB NULL` (không backfill: tin cũ giữ chữ đã ghép).
+
+### Test
+
+Unit `test_live_progress.py` (câu tiến độ qua graph: câu platform khi model không viết chữ, chữ model thắng, câu vòng sau nhắc
+con đã xong một lần, run con/lượt kết quả không có câu; nhãn tool; report tách/nối; `plan_question` không có `agent_id`; loại
+message). Integration `test_live_progress_messages.py` (PostgreSQL + runner, Template `_sample`: tin chờ duyệt = summary +
+report, không câu "đang chờ", `task_effect`, quyết định trên đúng tin; câu tiến độ từ chữ model, không vào history của request
+sau, history có report nối dòng), `test_migrations.py` (0043 lên/xuống). Web: `ConversationView.test.tsx` (thứ tự thời gian,
+câu tiến độ, "Chi tiết & nguồn", nhãn duyệt đổi ngay, tách khối quanh chỉ dẫn, thẻ kế hoạch thay tin), `ActivityBlock.test.tsx`
+(dòng thu gọn "Bước n/N · tên: việc", dòng mỗi agent con, khối đoạn đã kết thúc), `conversationTimeline.test.ts`,
+`ApprovalDialog.test.tsx` (mô tả hành động). E2E `connections.spec.ts`, `mcp-tool.spec.ts` đổi sang mở "Chi tiết & nguồn".
+
+### Giới hạn
+
+- Model scripted/giả không chứng minh chất lượng câu tiến độ hay câu trả lời của model thật; S1 với model thật cần kiểm bằng
+  tay (trace LangSmith).
+- Câu "{con} xong" chỉ xuất hiện ở lượt kế tiếp của agent gốc có giao việc/tool (lượt tổng hợp trả kết quả thì không); con
+  xong riêng lẻ trong lúc chờ các con khác chỉ thấy ở checklist.
+- Câu tiến độ dùng tên agent theo registry; người nhận human task trong câu platform dựng vẫn là ID (web đổi thành tên).
+- Khối của đoạn đã kết thúc lọc việc giao/bước theo giờ tạo; đồng hồ DB lệch giữa connection có thể xếp sai mục sát ranh giới.
+
+## 48. Chế độ duyệt theo người dùng, công tắc org, reasoning effort theo agent (Spec 054 slice 2)
+
+[Spec 054](../specs/054-approval-modes-and-live-progress.md) §1, §2, §8; [ADR 014](../decisions/014-approval-classifier-auto-mode.md).
+Slice này **chưa có bộ duyệt tự động** (slice 3): ở `auto`, effect vẫn chờ requester như `plan_first`.
+
+### Lưu trữ (migration 0044)
+
+- `user_preferences(org_id, principal_id, approval_mode, version, created_at, updated_at)`, PK `(org_id, principal_id)`, FK
+  tới `principals` như `agent_pins`. Không có dòng = `auto`, version 0.
+- `turn_requests.approval_mode` (`auto` | `plan_first`, CHECK `ck_turn_requests_approval_mode`): dòng có trước migration được
+  ghi `plan_first` (đã chạy theo luồng duyệt kế hoạch), mặc định cho dòng mới là `auto`.
+- `org_model_settings.auto_mode_disabled` (mặc định false): công tắc tắt `auto` của org, lưu theo revision như các thiết lập
+  khác của Spec 033.
+- `run_plans.version`: tăng khi kế hoạch đổi; là `aggregate_version` của event `run.plan_updated`.
+
+### Chế độ của request
+
+- `persistence/queue.py` `enqueue`: trong cùng transaction tạo request, `user_preferences.effective_approval_mode` = `plan_first`
+  nếu org tắt `auto`, ngược lại là chế độ của requester; ghi vào `turn_requests.approval_mode`. Routine
+  (`task_services/routines.py`) luôn ghi `auto` (Q4).
+- `harness/coordination/approval_mode.py`: `ApprovalMode`, `approval_mode_for_request(conn_or_engine, org_id, request_id)` và
+  `approval_mode_for_run` (đọc qua request gốc của cây run, như `PgPauseGate`); request/run không tìm thấy → `plan_first`.
+- `Coordinator(approval_modes=…)` (runner truyền `PgApprovalModes`) đặt `approval_mode` vào state đầu vào của run gốc và run
+  con; ở `auto` run gốc tắt `investigate_gate` (Q3). State không có `approval_mode` (checkpoint cũ, test dựng graph trực
+  tiếp) chạy như `plan_first`. Đổi chế độ không đụng request đang chạy và không tự duyệt phiếu đang chờ.
+- Trace LangSmith: metadata của run thêm `approval_mode` (lấy từ state đầu vào).
+
+### Kế hoạch ở `auto` (§2)
+
+- `record_plan` (`graphs.py`): `planning.plan_auto_applies(state)` → bản kế hoạch (cả bản sửa đổi đổi bước/agent) thành
+  `approved` với `approval: "auto"`, không proposal `plan.approval`, không wait; lượt kế tiếp nhận `plan.auto_applied`. Cổng
+  `required` (`gate_notice`) không đổi: vượt `min_steps` chưa có kế hoạch vẫn bị chặn. `plan_first` giữ nguyên Spec 042.
+- `PgPlanStore.save`: kế hoạch đổi (status, revision hoặc `approval`) → `version + 1`, audit `plan.auto_applied` (bản tự áp
+  dụng) hoặc `plan.<status>` như cũ, và event `run.plan_updated {run_id, root_run_id, revision, status, approval}` (audience
+  hội thoại của run gốc; quyền như `run.status_changed`). Runner phát outbox ngay sau khi lưu (`after_commit`).
+- Context lượt model: `planning.approval` = `auto` | `required`; câu chữ kế hoạch của hai protocol theo đó ("áp dụng ngay" /
+  "chờ duyệt"). `ModelContext.approval_mode` chỉ để chọn chỉ dẫn, không gửi như context; ở `auto` thêm `AUTO_MODE_RULE`
+  (nêu giả định thay vì hỏi lại, trừ khi mơ hồ giữa các lựa chọn cho kết quả khác nhau) — luật chung, không theo use case.
+
+### API, web
+
+- `GET/PUT /api/v1/me/preferences` (`UserPreferencesView`, `UpdateUserPreferencesCommand`): owner rule S2
+  `preference.read`/`preference.write` qua `PlatformServices.authorize`; `expected_version` lệch → 409; Idempotency-Key qua
+  `idempotency_keys` (operation `preference.update`); audit `preference.updated`. Có dòng trong `route_authorization.py`
+  (200 với member không role: preference của chính mình).
+- `RequestView.approval_mode`; `PlanVersionView.approval` thêm `auto`; `ModelSettings*` thêm `auto_mode_disabled`.
+- Web: `useApprovalMode` (context chung trong `App`), chip `ApprovalModeChip` cạnh nút gửi (bấm để đổi; org tắt thì khóa và
+  nói lý do), mục "Chế độ duyệt" ở trang Cài đặt (`/settings/approval`, mọi người), công tắc "Cho phép chế độ Tự động" ở
+  mục Model (cùng quyền Spec 033).
+
+### Reasoning effort theo agent (§8)
+
+- Template agent `reasoning_effort: minimal|low|medium|high` (không khai = theo mục catalog; không ghi khi trống nên digest
+  Template/snapshot cũ không đổi) → `AgentConfig.reasoning_effort`, pin trong snapshot của run. `OpenAIModelPort` gửi effort
+  của agent, thiếu thì của catalog; model từ chối tham số thì bỏ và nhớ theo model (AB-19).
+- Trình sửa agent: `AgentConfigurationView.reasoning_effort` + `model_reasoning_efforts` (giá trị catalog theo model);
+  `CreateConfigurationRevisionCommand.reasoning_effort` — không gửi = giữ, `null` = theo catalog. Lưu = Template version mới
+  + audit `agent.configuration.applied` như các field khác.
+
+### Test
+
+Unit: `test_approval_modes.py` (bảng §2 với port giả: `auto` + `required` vẫn chặn rồi tự áp dụng, bản sửa đổi áp dụng ngay,
+`plan_first`/state cũ chờ duyệt, `investigate_gate` bỏ qua ở `auto`, run con nhận chế độ, effect ở `auto` vẫn chờ requester,
+chỉ dẫn platform), `test_model_port.py` (effort của agent ghi đè catalog, không khai không ghi), `test_wire_events.py`.
+Integration: `test_user_preferences.py` (mặc định, lưu theo người, 409, Idempotency-Key, audit, owner rule, pin theo request,
+công tắc org, routine `auto`), `test_plan_and_execute_flow.py` (luồng cũ chạy với `plan_first`; `auto` không có proposal, có
+audit `plan.auto_applied` + event `run.plan_updated`; đổi chế độ giữa chừng không đổi request đang chờ),
+`test_agent_reasoning_effort.py`, `test_migrations.py` (0044). Web: `ApprovalModeChip.test.tsx`, `SettingsView.test.tsx`,
+`AgentsView.test.tsx`, `ConversationView.test.tsx`.
+
+### Giới hạn
+
+- Chưa có bộ duyệt tự động (slice 3): effect ở `auto` chờ requester.
+- Công tắc org theo quyền của trang Model (Spec 033: `agent.configure` trên mọi agent, chỉ `local`/`test`/`demo`) — ở
+  `production` chưa đặt được.
+- Chip đổi bằng chuột/bàn phím trên nút; chưa có phím tắt kiểu Shift+Tab trong ô nhập.
+- Model scripted và dữ liệu tổng hợp không chứng minh model thật nêu giả định đúng cách ở `auto`.
+
+## 49. Bộ duyệt tự động (Spec 054 slice 3, ADR 014)
+
+[Spec 054 §7](../specs/054-approval-modes-and-live-progress.md), [ADR 014](../decisions/014-approval-classifier-auto-mode.md).
+
+### Luồng
+
+- **Điểm móc:** `Coordinator._advance` (`harness/coordination/orchestrator.py`) — graph dừng ở `await_decision` với proposal
+  effect → gọi `AutoApprovalPort.review(run, proposal)` **trước** khi ghi phiếu/đổi run sang `waiting_human`. Không thêm
+  node/edge, không đổi `GRAPH_VERSION`. Duyệt → `_resume_auto_approved`: ghi `last_decision` + `proposal` cho run rồi resume
+  `Command(resume=decision)` như `decide` (cùng `apply_effect`, cùng gate binding cần proposal đã `approved`). Không duyệt →
+  đường người như cũ.
+- **Đường xét** (`approval_classifier.review_route`, thuần): `human` khi proposal là `step.approval`/`plan.approval`/
+  `assignment.human_task` (approval rule Template, kế hoạch, giao việc cho người — luôn người), request không ở `auto`
+  (`turn_requests.approval_mode` của request gốc của cây run; không có request → người), effect không có trong Template đã
+  pin hoặc `always_ask_human: true`; `limit` khi request đã có 3 lần chặn liên tiếp hoặc 20 lần tổng; còn lại `classify`.
+- **Adapter** `persistence/auto_approvals.PgAutoApprover`:
+  - Đầu vào model (`effect_card`, `classifier_input`): tối đa 20 tin requester đã gửi trong hội thoại chính tới request này
+    (không lấy tin của request xếp sau), thẻ effect (loại, mô tả, người nhận + tên hiển thị hoặc `tool <id>`, title, summary,
+    `fields`, `requested_followup`, diff xem trước của effect tool: ô + trước/sau, ≤ 50 ô) và câu đầu của `summary` làm lý do
+    của agent. **Không** có kết quả tool, nội dung tài liệu, observation/giả thuyết/giới hạn/nguồn của payload.
+  - Lời gọi: `OpenAIApprovalClassifier` (Responses API, structured output `{decision: approve|block, reason}`), model của mục
+    `model-approval-classifier` trong `configs/models.json` (`gpt-5.6-terra`), `reasoning_effort` của chính mục đó (model từ
+    chối tham số → gọi lại không có). Lỗi provider/output thiếu → `none`. Token ghi vào `run_usage`/`run_tree_budgets` của
+    run (cây run của request) qua `PgTreeBudget.record_tokens`. Span LangSmith `approval.classifier` (dưới span run, input =
+    JSON gửi model, output = kết luận) qua `Tracer.run_step`; lời gọi model là span con `openai.responses`.
+  - `approve`: ghi proposal (`auto_review`, **không** thông báo/event "cần duyệt"), decision `actor_id = approval-classifier`,
+    `on_behalf_of = requester`, comment "Bộ duyệt tự động: <lý do>"; audit `approval.decided` (`actor_id` bộ duyệt,
+    `subject_id` requester, `reason_code = approved_by_classifier`, `decision_id`); message `msg:<run>:auto_approval:<proposal>:<rev>`
+    "Đã tự duyệt: <hành động> — lý do: <lý do>"; đặt lại bộ đếm liên tiếp — cùng transaction với decision.
+  - `block`: tăng `auto_review_blocks` + `auto_review_consecutive_blocks`, audit `approval.classifier_blocked`, proposal về
+    requester (một thông báo như thường) với `auto_review` (lý do). `none`: như `block` nhưng không tính lần chặn. `limit`: không
+    gọi model, `auto_review.reason` nói đã chạm ngưỡng.
+  - Idempotent: proposal (id, revision) đã ghi → không gọi model lần hai; đã được bộ duyệt duyệt mà thiếu decision (crash giữa
+    hai bước) thì ghi nốt decision rồi resume. Bộ đếm tăng ngoài transaction ghi proposal: crash giữa hai bước có thể đếm dư.
+- **Worker** (`runner.approval_classifier`): chỉ dựng khi có client OpenAI (model `openai`); model scripted hoặc catalog thiếu
+  mục → không có bộ duyệt, effect ở `auto` chờ requester như "không kết luận".
+
+### Quan sát, API, web
+
+- `ApprovalView.auto_review {verdict: approve|block|none|limit, reason}`; `Message.kind = auto_approval` +
+  `Message.auto_approval {proposal_id, proposal_revision, action, reason}` (đọc `proposals.auto_review`). Message
+  `auto_approval` không vào history của model (`history_for_request`), không hiện trong trao đổi giữa agent.
+- Web: `AutoApprovalNote.tsx` (một dòng nhẹ trong dòng thời gian, không nút hủy), nhánh `kind === 'auto_approval'` trong
+  `ConversationView.tsx`; `ApprovalDialog` hiện lý do của bộ duyệt (`approvalDialog.autoReview.*`).
+
+### Template
+
+- `effects.yaml`: `always_ask_human: bool = false` (không ghi khi false — digest Template cũ không đổi); validate: cần
+  `requires_approval: true`. Hướng dẫn: `docs/guides/template-guide.md` §4.8.
+
+### Migration
+
+- `0044_user_approval_mode` — **STUB của slice 2** (chỉ `turn_requests.approval_mode`, mặc định `auto`); thay bằng bản của
+  slice 2 khi gộp. Helper `harness/coordination/approval_mode.py` cũng là stub.
+- `0045_approval_classifier`: `proposals.auto_review` JSONB, `decisions.on_behalf_of` TEXT, `turn_requests.auto_review_blocks`,
+  `turn_requests.auto_review_consecutive_blocks` (INTEGER NOT NULL DEFAULT 0).
+
+### Test
+
+`tests/unit/test_approval_classifier.py` (đường xét: approval của platform, `plan_first`, `always_ask_human`, ngưỡng 3/20; đầu
+vào không có observation/nguồn/cảnh báo server; client giả: kết luận + token, lỗi/thiếu output → `none`, bỏ `reasoning.effort`
+bị từ chối; `always_ask_human` không ghi khi false; hook orchestrator: duyệt → effect chạy không chờ, chặn/không kết luận/ngưỡng
+→ chờ requester), `tests/integration/test_approval_classifier_flow.py` (PostgreSQL, `_sample` + model scripted + bộ duyệt giả:
+duyệt → effect `succeeded`, decision/audit thay requester, không thông báo, token vào run, message `auto_approval`, đầu vào chỉ
+tin requester; chặn → phiếu kèm lý do, bộ đếm, requester tự duyệt được; `none` không tính; `plan_first` và `always_ask_human`
+không gọi bộ duyệt; ngưỡng), `test_migrations.py` (0045 lên/xuống), web `AutoApprovalNote.test.tsx`,
+`ApprovalDialog.test.tsx`. Integration mặc định tắt bộ duyệt (`tests/integration/conftest.py`, fixture autouse) để không
+test nào gọi model thật.
+
+### Giới hạn
+
+- Model scripted/bộ duyệt giả không chứng minh chất lượng phán đoán của bộ duyệt thật; S1 với model thật cần kiểm bằng tay.
+- "Một câu lý do của agent" lấy câu đầu của `summary` (outcome model không có field lý do riêng).
+- Chưa có trang admin xem các lần tự duyệt ngoài audit; ai chịu trách nhiệm cho effect tự duyệt của routine vẫn là câu hỏi
+  mở của ADR 014.
+- Thiết lập chế độ theo người, công tắc org tắt `auto` và routine `auto` thuộc slice 2; ở worktree này request luôn `auto`
+  trừ khi cột `approval_mode` bị đổi.

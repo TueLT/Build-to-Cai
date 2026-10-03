@@ -50,6 +50,8 @@ class OrgModelSettings:
     max_tokens: int | None = None
     tree_max_tokens: int | None = None
     tree_max_seconds: int | None = None
+    # Spec 054 §1: admin org tắt chế độ duyệt `auto` cho cả org (request mới của mọi người chạy `plan_first`).
+    auto_mode_disabled: bool = False
     updated_by: str | None = None
     updated_at: datetime | None = None
 
@@ -77,6 +79,7 @@ def _settings(row) -> OrgModelSettings:
                             max_model_steps=row.max_model_steps, tree_max_model_steps=row.tree_max_model_steps,
                             reasoning_summary=row.reasoning_summary, max_tokens=row.max_tokens,
                             tree_max_tokens=row.tree_max_tokens, tree_max_seconds=row.tree_max_seconds,
+                            auto_mode_disabled=bool(row.auto_mode_disabled),
                             updated_by=row.actor_id, updated_at=row.created_at)
 
 

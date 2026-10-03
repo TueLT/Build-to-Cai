@@ -60,7 +60,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 
 - Quyền của một run = requester ∩ agent ∩ task. Delegation không tăng quyền. Kiểm access trước khi dựng context.
 - Quyền dùng tool (mọi tool, kể cả built-in) = requester có `agent.execute` trên agent của run (và chuỗi delegate) + tool bind cho agent; không khai grant tool theo role (`tool.execute` trong `roles.yaml` bị từ chối). Corpus giữ `readers`. Chỉ `connector.manage` đưa tool connector mới vào org, chọn trong danh mục connector của deployment (Spec 016).
-- Chỉ con người phê duyệt. Approval không tự cấp access. Agent không tự escalate; chỉ escalate lên cấp trên khi con người yêu cầu.
+- Chỉ con người phê duyệt, trừ một ngoại lệ: ở chế độ duyệt Tự động, bộ duyệt tự động được duyệt effect thay requester ([ADR 014](docs/decisions/014-approval-classifier-auto-mode.md)); effect luôn cần người duyệt và approval rule của Template vẫn do người duyệt. Approval không tự cấp access. Agent không tự escalate; chỉ escalate lên cấp trên khi con người yêu cầu.
 - Mọi route API phải gọi authorization qua `PlatformServices.authorize` để quyết định được ghi audit.
 - Grant sinh từ role do Template khai báo; người thật được gắn vào role lúc chạy. Allowlist MCP server là danh mục connector (`CAI_MCP_DIRECTORY_FILE`), không nhận URL từ người dùng.
 - Route mới phải có dòng trong `backend/tests/route_authorization.py`; thiếu thì route-coverage test fail.

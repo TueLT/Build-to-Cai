@@ -39,10 +39,18 @@ from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore, routine_id_for
+from tests.db_support import org_plan_first
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
 PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, "org-sample-b"):
+        yield
 
 
 class FakeEmbedder:

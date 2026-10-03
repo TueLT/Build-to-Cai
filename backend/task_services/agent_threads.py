@@ -137,12 +137,17 @@ class AgentThreadServices:
             to_agent_ref=thread["to_agent_ref"])]
         for row in rows:
             kind = published_message_kind(row["message_id"], row["run_id"])
+            if kind == "progress":
+                continue  # Spec 054: câu tiến độ chỉ của agent gốc, ở hội thoại chính
+            if kind == "auto_approval":
+                continue  # Spec 054 §7: mục "Đã tự duyệt" chỉ ở dòng thời gian của hội thoại chính
             if row["author_ref"] != thread["to_agent_ref"] or kind == "message":
                 kind = "reply"  # câu người trả lời agent con (gửi ở hội thoại chính)
             items.append(self._item(
                 row["message_id"], kind, row["author_ref"], row["text"], row["created_at"],
                 message_id=row["message_id"], source_refs=row.get("source_refs") or [],
-                attachments=row.get("attachments") or [], in_main_conversation=row["thread_id"] is None))
+                attachments=row.get("attachments") or [], in_main_conversation=row["thread_id"] is None,
+                report=row.get("report")))
         for sub in sub_assignments:
             is_agent = sub.assignee_kind == "agent"
             items.append(self._item(
@@ -183,7 +188,8 @@ class AgentThreadServices:
     def _item(item_id: str, kind: str, author_ref: str, text: str | None, created_at: Any, **fields: Any) -> dict:
         return {"item_id": item_id, "kind": kind, "author_ref": author_ref, "text": text, "created_at": created_at,
                 "message_id": None, "source_refs": [], "attachments": [], "in_main_conversation": False,
-                "to_agent_ref": None, "sub_thread_id": None, "task_id": None, "failure_code": None, **fields}
+                "to_agent_ref": None, "sub_thread_id": None, "task_id": None, "failure_code": None, "report": None,
+                **fields}
 
     def _summaries(self, conn, context: Any, conversation_id: str) -> list[dict[str, Any]]:
         org_id = context.org_id

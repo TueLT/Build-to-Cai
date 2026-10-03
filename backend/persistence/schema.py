@@ -95,6 +95,8 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
     return ForeignKeyConstraint(["org_id", *columns], [f"{table}.org_id", *(f"{table}.{c}" for c in ref_columns)])
 
 
+# Spec 054 §1: chế độ duyệt của người dùng / pin theo request.
+APPROVAL_MODES = ("auto", "plan_first")
 PRINCIPAL_KINDS = ("user", "agent", "service")
 PRINCIPAL_STATUSES = ("active", "disabled")
 
@@ -263,6 +265,9 @@ messages.append_column(Column("attachment_refs", JSONB(), nullable=False, server
 messages.append_column(Column("thread_id", Text))
 Index("ix_messages_org_id_thread_id", messages.c.org_id, messages.c.thread_id,
       postgresql_where=text("thread_id IS NOT NULL"))
+# Spec 054 §4 (migration 0043): observation/giả thuyết/giới hạn của tin kết quả/chờ duyệt dạng cấu trúc (`text` chỉ còn
+# summary); NULL với tin khác và tin cũ.
+messages.append_column(Column("report", JSONB()))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -306,12 +311,18 @@ turn_requests = Table(
     Column("resume_message_id", Text),
     # Fencing token của lượt (Spec 044, migration 0038): tăng mỗi lượt, không đặt lại.
     Column("fencing_token", BigInteger, nullable=False, server_default=text("0")),
+    # Chế độ duyệt pin lúc tạo request (Spec 054 §1, migration 0044): cả cây run của request dùng giá trị này.
+    Column("approval_mode", Text, nullable=False, server_default=text("'auto'")),
     UniqueConstraint("org_id", "request_id"),
     UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
     CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),
+    CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["message_id"], "messages", ["message_id"]),
 )
+# Bộ duyệt tự động (Spec 054 slice 3, migration 0045): số lần chặn trong request (tổng / liên tiếp) cho ngưỡng 20 / 3.
+turn_requests.append_column(Column("auto_review_blocks", Integer, nullable=False, server_default=text("0")))
+turn_requests.append_column(Column("auto_review_consecutive_blocks", Integer, nullable=False, server_default=text("0")))
 # Bảo đảm ở mức DB: mỗi conversation tối đa một top-level request active (Spec 003 §1).
 Index(
     "uq_turn_requests_one_active_per_conversation",
@@ -581,6 +592,8 @@ run_plans = Table(
     Column("plan", JSONB(), nullable=False),
     _created(),
     _updated(),
+    # Spec 054 (migration 0044): tăng mỗi lần kế hoạch đổi; `aggregate_version` của event `run.plan_updated`.
+    Column("version", Integer, nullable=False, server_default=text("1")),
     CheckConstraint(_in("status", PLAN_STATUSES), name="status"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
@@ -615,6 +628,9 @@ proposals = Table(
 )
 # Thứ tự tạo của từng revision cho dashboard quản trị (Spec 013 §2, migration 0020).
 proposals.append_column(_created_seq())
+# Spec 054 slice 3 (migration 0045): kết luận của bộ duyệt tự động cho revision này (`verdict`, `reason`, `model`); NULL =
+# không qua bộ duyệt. Ngoài digest, chỉ để hiển thị/đối soát.
+proposals.append_column(Column("auto_review", JSONB()))
 Index("ix_proposals_org_id_created_seq", proposals.c.org_id, proposals.c.created_seq)
 
 # Append-only: migration thêm trigger chặn UPDATE/DELETE.
@@ -636,6 +652,9 @@ decisions = Table(
     CheckConstraint("choice <> 'revise' OR (comment IS NOT NULL AND comment <> '')", name="revise_has_comment"),
     _same_org_fk(["proposal_id", "revision"], "proposals", ["proposal_id", "revision"]),
 )
+# Spec 054 slice 3 (migration 0045): decision do bộ duyệt tự động ghi thay requester này (`actor_id` là bộ duyệt); NULL =
+# con người tự quyết.
+decisions.append_column(Column("on_behalf_of", Text))
 
 effects = Table(
     "effects",
@@ -1129,6 +1148,8 @@ org_model_settings = Table(
     Column("max_tokens", Integer),
     Column("tree_max_tokens", Integer),
     Column("tree_max_seconds", Integer),
+    # Spec 054 §1 (migration 0044): admin org tắt chế độ duyệt `auto` cho cả org (request mới chạy `plan_first`).
+    Column("auto_mode_disabled", Boolean, nullable=False, server_default=text("false")),
     UniqueConstraint("org_id", "actor_id", "idempotency_key"),
     CheckConstraint("max_tokens IS NULL OR max_tokens > 0", name="max_tokens_positive"),
     CheckConstraint("tree_max_tokens IS NULL OR tree_max_tokens > 0", name="tree_max_tokens_positive"),
@@ -1153,6 +1174,21 @@ agent_pins = Table(
     _created(),
     CheckConstraint("position >= 0 AND position < 5", name="position_range"),
     UniqueConstraint("org_id", "principal_id", "position"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Preference chung của người dùng (Spec 054 §1, migration 0044): một dòng mỗi người trong org; không có dòng = mặc định
+# (`approval_mode = auto`). `version` tăng mỗi lần lưu (`expected_version`).
+user_preferences = Table(
+    "user_preferences", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("approval_mode", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
+    CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 

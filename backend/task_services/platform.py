@@ -36,6 +36,7 @@ from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlr
 from persistence.schema import (
     assignments,
     conversations,
+    decisions,
     effects,
     messages,
     notifications,
@@ -450,13 +451,17 @@ class PlatformServices:
             statement = statement.limit(limit + 1)
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
+            self._attach_decisions(conn, context.org_id, rows)
         for row in rows:
             row["thread_id"] = row.pop("run_thread_id")
         self.redact_unreadable_sources(context, rows)
         # Spec 040: nguồn do agent con thu thập (hiện trong trao đổi) tách khỏi nguồn agent của message tự dẫn.
         from task_services.message_sources import mark_child_sources
+        from persistence.auto_approvals import attach_auto_approvals
         with self._engine.connect() as conn:
             mark_child_sources(conn, context.org_id, rows)
+            # Spec 054 §7: chi tiết có cấu trúc của mục "Đã tự duyệt".
+            attach_auto_approvals(conn, context.org_id, rows)
         from task_services.files import FileServices, attachment_views
         attachment_views(FileServices(self).files, context.org_id, rows)
         return paginate(
@@ -465,6 +470,30 @@ class PlatformServices:
             kind=self.MESSAGE_CURSOR,
             key_of=lambda row: {"sequence": row["sequence"]},
         )
+
+    @staticmethod
+    def _attach_decisions(conn, org_id: str, rows: list[dict[str, Any]]) -> None:
+        """Spec 054 §6: tin chờ duyệt mang quyết định của đúng phiếu (proposal + revision trong ID của tin), để nhãn "xin
+        … duyệt" đổi ngay khi có quyết định mà không phụ thuộc trạng thái run hiện tại (run có thể đã chờ phiếu khác).
+        Thành viên hội thoại đã được kiểm ở `list_messages`; chỉ đọc lựa chọn, người quyết định và thời điểm."""
+        from persistence.message_kinds import approval_wait_of
+
+        waits = {}
+        for row in rows:
+            row["decision"] = None
+            wait = approval_wait_of(row["message_id"], row.get("run_id"))
+            if wait is not None:
+                waits.setdefault(wait, []).append(row)
+        if not waits:
+            return
+        condition = or_(*[(decisions.c.proposal_id == proposal_id) & (decisions.c.revision == revision)
+                          for proposal_id, revision in waits])
+        for decision in conn.execute(select(decisions).where(decisions.c.org_id == org_id, condition)
+                                     .order_by(decisions.c.created_seq)).all():
+            for row in waits.get((decision.proposal_id, decision.revision), []):
+                row["decision"] = {"proposal_id": decision.proposal_id, "proposal_revision": decision.revision,
+                                   "choice": decision.choice, "actor_ref": decision.actor_id,
+                                   "decided_at": decision.created_at}
 
     def redact_unreadable_sources(self, context: ExecutionContext, rows: list[dict[str, Any]]) -> None:
         """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence."""
@@ -477,6 +506,7 @@ class PlatformServices:
                 row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
                 row["content_ref"] = None
                 row["source_refs"] = []
+                row["report"] = None  # Spec 054 §4: chi tiết của câu trả lời cũng dựa trên nguồn đó
                 if "attachment_refs" in row:
                     row["attachment_refs"] = []
 
@@ -574,8 +604,10 @@ class PlatformServices:
         đưa vào). Message không vừa phần trần còn lại được thay bằng một dòng ghi chú (không cắt giữa nội dung) và vòng
         lặp tiếp tục với message cũ hơn.
         """
+        from domain.message_report import text_with_report
         from harness.runtime.messages import platform_message
         from harness.runtime.source_handles import history_message_cost
+        from persistence.message_kinds import PROGRESS_MESSAGE_PATTERN
         from persistence.source_handles import conversation_handles
 
         context = self.viewer(verified_user_id)
@@ -592,6 +624,8 @@ class PlatformServices:
             messages.c.org_id == context.org_id,
             messages.c.conversation_id == request["conversation_id"],
             messages.c.thread_id.is_(None),
+            # Spec 054 §3c: câu tiến độ chỉ để người dùng theo dõi, không bao giờ vào history của model.
+            ~messages.c.message_id.like(PROGRESS_MESSAGE_PATTERN),
             turn_requests.c.status == "finished",
             turn_requests.c.enqueue_sequence < request["enqueue_sequence"],
             turn_requests.c.target_agent_id == request["target_agent_id"],
@@ -599,10 +633,16 @@ class PlatformServices:
         with self._engine.connect() as conn:
             rows = conn.execute(statement).all()
             handles = conversation_handles(conn, context.org_id, request["conversation_id"]) if rows else {}
+        from persistence.auto_approvals import is_auto_approval_message
         selected = []
         introduced: set[str] = set()
         for row in rows:
-            if not row.text:
+            if is_auto_approval_message(row.message_id, row.run_id):
+                continue  # Spec 054 §7: mục "Đã tự duyệt" chỉ để người xem, không vào history của model
+            # Spec 054 §4: tin hiển thị chỉ còn summary; model vẫn nhận câu trả lời kèm observation/giả thuyết/giới hạn
+            # như trước (report nối dòng), để lượt sau không mất số liệu và hạn chế đã nêu.
+            text = text_with_report(row.text, row.report)
+            if not text:
                 continue
             # Không mang nội dung dựa trên nguồn đã bị thu hồi vào model.
             try:
@@ -611,7 +651,7 @@ class PlatformServices:
             except Denied:
                 continue
             seen = set(introduced)
-            cost = history_message_cost(row.text, row.source_refs, handles, seen)
+            cost = history_message_cost(text, row.source_refs, handles, seen)
             if cost > budget:
                 # Giữ nguyên quy tắc không cắt giữa một chỉ dẫn/câu trả lời: bỏ cả message, ghi chú để model biết có
                 # khoảng trống, rồi xét tiếp message cũ hơn.
@@ -620,7 +660,7 @@ class PlatformServices:
                 budget = max(budget - len(note), 0)
                 continue
             introduced = seen
-            selected.append({"author_ref": row.author_ref, "text": row.text, "source_refs": row.source_refs})
+            selected.append({"author_ref": row.author_ref, "text": text, "source_refs": row.source_refs})
             budget -= cost
         return list(reversed(selected))
 
@@ -1073,7 +1113,23 @@ class PlatformServices:
         proposal["tool_effect"] = self._tool_effect(proposal["run_id"], proposal["action"])
         if proposal["tool_effect"] is not None:
             proposal["tool_effect"]["preview"] = tool_write_preview(proposal.get("preview"))
+        proposal["task_effect"] = self._task_effect(proposal["run_id"], proposal["action"])
         return proposal
+
+    def _task_effect(self, run_id: str, action: str) -> dict[str, Any] | None:
+        """Spec 054 §5: effect `kind: task` theo Template version run đã pin — loại effect, mô tả trong catalog, role nhận
+        (ID + tên role) — để phiếu nói rõ "Duyệt" sẽ giao việc gì cho ai. None với effect tool/duyệt bước/kế hoạch."""
+        from template.effects import pinned_effect
+
+        with self._engine.connect() as conn:
+            pinned = pinned_effect(conn, run_id, action)
+        if pinned is None or pinned[1].kind != "task":
+            return None
+        template, definition = pinned
+        role = next((item for item in template.roles if item.role_id == definition.recipient_role), None)
+        return {"effect_type": definition.effect_type, "description": definition.description or None,
+                "recipient_role": definition.recipient_role,
+                "recipient_role_title": role.title if role is not None else None}
 
     def _tool_effect(self, run_id: str, action: str) -> dict[str, Any] | None:
         """Effect `kind: tool` (Spec 022): connector, tool, tier theo Template version run đã pin để người duyệt

@@ -22,7 +22,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, TypedDict
 
 from langgraph.config import get_config
@@ -53,6 +53,9 @@ from harness.runtime.debate import (
 from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
+from harness.runtime.progress import (
+    clean_note, fallback_note, finished_children, model_text_capture, reset_model_text, tool_activity_label,
+)
 from harness.runtime.sandbox import sandbox_results
 from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
@@ -65,8 +68,8 @@ from harness.runtime.step_approval import (
 from harness.runtime.provider_errors import provider_turn
 from harness.runtime.rate_limit import CHILD_PRIORITY, ROOT_PRIORITY
 from harness.runtime.planning import (
-    MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_context,
-    plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
+    MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_auto_applies,
+    plan_context, plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
 )
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
@@ -276,6 +279,7 @@ def _call_model(model: ModelPort, context: ModelContext,
     capture = _open_reasoning(activity, context, step_no)
     started = time.monotonic()
     outcome: Any = None
+    reset_model_text()  # Spec 054: chữ model (câu tiến độ) là của lượt này, không của lượt sửa trước đó
     try:
         with answer_sink(sink), reasoning_sink(capture):
             decided = model.decide(context)
@@ -750,6 +754,8 @@ class AgentState(TypedDict, total=False):
     last_outcome: dict[str, Any] | None
     # Kết quả delegate (agent con hoặc human task), keyed theo assignment_id.
     child_results: dict[str, dict[str, Any]]
+    # Spec 054 §3b: assignment_id của kết quả con đã được nhắc trong câu tiến độ của run gốc (không lặp ở câu sau).
+    progress_seen: list[str]
     # Kết quả tool của chính run; corpus full_context và thẻ mục lục outline nạp đầu run nằm trong `knowledge_results`.
     metrics_results: list[dict[str, Any]]
     knowledge_results: list[dict[str, Any]]
@@ -771,9 +777,12 @@ class AgentState(TypedDict, total=False):
     access_revision: int
     # Node chạy lại sau khi requester trả lời wait access: node model, `tool` hoặc `effect`.
     access_retry: str
-    # Cổng điều tra (Spec 009 §6): chỉ run gốc được Coordinator bật khi Template khai.
+    # Cổng điều tra (Spec 009 §6): chỉ run gốc được Coordinator bật khi Template khai (và request không ở `auto`).
     investigate_gate: bool
     investigate_confirmed: bool
+    # Spec 054 §1: chế độ duyệt của request gốc (`auto` | `plan_first`), Coordinator đặt cho run gốc và run con; thiếu =
+    # hành vi trước Spec 054 (kế hoạch chờ duyệt).
+    approval_mode: str
     # Loop budget (B4): số lượt gọi model đã dùng trong run.
     model_steps: int
     # Spec 036: token (vào + ra) đã dùng trong run, chi phí lượt model gần nhất (dự báo lượt tới), lượt cuối đã dùng
@@ -947,6 +956,7 @@ def _base_context(state: dict[str, Any],
         planning=planning_option(plan_policy, state),
         plan=plan_context(state),
         native_calls=state.get("native_calls", []),
+        approval_mode=state.get("approval_mode") if state.get("approval_mode") in ("auto", "plan_first") else None,
     )
     return condense_children(context, policy)
 
@@ -976,6 +986,7 @@ def build_agent_graph(
     planning: PlanPolicy | None = None,
     pause: PausePort | None = None,
     provider_backoff: ProviderBackoff | None = None,
+    agent_names: Mapping[str, str] | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -1017,18 +1028,46 @@ def build_agent_graph(
     - `provider_backoff` (Spec 051): lượt model lỗi tạm thời hết retry trong lượt → node có lượt model interrupt
       `wait_reason = provider_backoff` (`resume_after` theo lịch), worker chạy lại lượt đó cùng run; checkpoint giữ mọi
       kết quả tool/con đã có. None = lịch mặc định `30,30,30`.
+    - `agent_names` (Spec 054 §6): tên hiển thị của agent trong registry (agent_id → tên) cho câu platform dựng (tin kế
+      hoạch, câu tiến độ); thiếu thì dùng ID. Câu tiến độ (§3b) chỉ ghi qua `activity` của run gốc.
     """
 
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
                       cached_input_weight=cached_input_weight, provider=provider_backoff or ProviderBackoff(),
                       pause=pause)
 
+    def display_name(ref: str) -> str:
+        return (agent_names or {}).get(ref) or ref
+
     def step(state: AgentState, context: ModelContext, *, finalize: bool = True) -> dict[str, Any]:
         streams = None
         if answer_stream is not None and state.get("is_root"):
             streams = partial(answer_stream.open, state["run_id"])
-        return unbatch(_model_step(model, state, context, budgets, streams, activity, finalize=finalize,
-                                   check=partial(action_problem, state)))
+        with model_text_capture() as captured:
+            update = _model_step(model, state, context, budgets, streams, activity, finalize=finalize,
+                                 check=partial(action_problem, state))
+        return unbatch(note_progress(state, update, captured.text))
+
+    def note_progress(state: AgentState, update: dict[str, Any], text: str | None) -> dict[str, Any]:
+        """Spec 054 §3b: lượt của agent gốc có lời gọi tool/giao việc → đúng một câu tiến độ (chữ model viết; không có
+        thì câu platform dựng từ sự kiện của lượt). Run con không nói trực tiếp với người dùng (dòng checklist là đủ).
+        `progress_seen`: kết quả con đã được nhắc, để câu sau không lặp."""
+        outcome = update.get("last_outcome") or {}
+        if (activity is None or not state.get("is_root") or update.get("finishing")
+                or step_outcome(outcome) not in {"tool_call", "delegate"}):
+            return update
+        seen = list(state.get("progress_seen") or [])
+        children = state.get("child_results") or {}
+        fresh = finished_children(children, seen)
+        note, source = clean_note(text), "model"
+        if note is None:
+            note, source = fallback_note(outcome, [children[key] for key in fresh], display_name), "platform"
+        if note is None:
+            return update
+        step_no = update.get("model_steps", state.get("model_steps", 0))
+        safely(lambda: activity.progress_noted(run_id=state["run_id"], agent_id=state["agent_id"], step_no=step_no,
+                                               text=note, source=source), "progress_noted")
+        return {**update, "progress_seen": [*seen, *fresh]} if fresh else update
 
     # --- Hành động model chọn có dùng được không (AB-04, AB-21) ---
 
@@ -1362,7 +1401,8 @@ def build_agent_graph(
             return _record_native(state, note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no,
                                                           args=preview, tool=tool_id))
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
-        safely(lambda: activity.tool_started(**base, args_preview=preview), "tool_started")
+        label = tool_activity_label(state["last_outcome"])
+        safely(lambda: activity.tool_started(**base, args_preview=preview, activity_label=label), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
         try:
@@ -1762,6 +1802,15 @@ def build_agent_graph(
         plan = load_plan(state) or PlanState(plan_id=plan_id_for(state["run_id"]), status="proposed")
         revision = plan.last_revision + 1
         diff = plan_diff(plan.approved, content) if plan.approved is not None else None
+        if plan_auto_applies(state):
+            # Spec 054 §2: chế độ duyệt Tự động — kế hoạch (kể cả bản sửa đổi đổi bước/agent) áp dụng ngay, không
+            # proposal/wait; luật gắn bước và trạng thái bước của Spec 042 giữ nguyên. Audit `plan.auto_applied` và event
+            # `run.plan_updated` ghi ở `PgPlanStore` khi lưu kế hoạch sau lượt graph.
+            version = PlanVersion(**content.model_dump(), revision=revision, approval="auto", diff=diff)
+            updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
+                                              "last_revision": revision, "rejections": 0})
+            return {"plan": updated.model_dump(mode="json"), "plan_notices": 0, "investigate_confirmed": True,
+                    "plan_feedback": platform_message("plan.auto_applied", revision=str(revision))}
         if plan.approved is not None and not diff.structural:
             version = PlanVersion(**content.model_dump(), revision=revision, approval="not_required", diff=diff)
             updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
@@ -1777,7 +1826,7 @@ def build_agent_graph(
             revision_of = plan.last_revision
         else:
             revision_of = None
-        proposal = build_plan_proposal(state, version, allowed, revision_of=revision_of)
+        proposal = build_plan_proposal(state, version, allowed, revision_of=revision_of, name=display_name)
         updated = plan.model_copy(update={"pending": version, "status": "proposed", "last_revision": revision})
         return {"plan": updated.model_dump(mode="json"), "plan_proposal": proposal, "plan_decision": None,
                 "plan_notices": 0}
@@ -1786,7 +1835,7 @@ def build_agent_graph(
         proposal = state["plan_proposal"]
         plan = load_plan(state)
         question = plan_question(plan.pending, state["agent_id"], revision_of=proposal["payload"].get("revision_of"),
-                                 of_approved=plan.approved is not None)
+                                 of_approved=plan.approved is not None, name=display_name)
         resumed = interrupt(plan_wait(proposal, question))
         return {"plan_decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
 

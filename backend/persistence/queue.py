@@ -26,6 +26,7 @@ from sqlalchemy import Connection, Engine, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from persistence.outbox import append_event
+from persistence.user_preferences import effective_approval_mode
 from persistence.schema import conversations, idempotency_keys, messages, turn_requests
 
 ENQUEUE_OPERATION = "conversation.message.post"
@@ -158,6 +159,8 @@ class TurnQueue:
                 conn, turn_requests.c.enqueue_sequence, turn_requests.c.conversation_id, conversation_id
             )
             message_id, request_id = _new_id("msg"), _new_id("req")
+            # Spec 054 §1: pin chế độ duyệt của requester (org tắt `auto` → `plan_first`) cho cả cây run của request.
+            approval_mode = effective_approval_mode(conn, org_id, requester_id)
             conn.execute(
                 insert(messages).values(
                     message_id=message_id,
@@ -179,6 +182,7 @@ class TurnQueue:
                     enqueue_sequence=enqueue_seq,
                     message_id=message_id,
                     target_agent_id=target_agent_id,
+                    approval_mode=approval_mode,
                 )
             )
             result = EnqueueResult(request_id, message_id, conversation_id, replayed=False)

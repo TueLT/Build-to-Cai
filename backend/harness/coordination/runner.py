@@ -39,11 +39,13 @@ from runtime_config import (
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
-from agents.registry import UnknownModelRef
+from agents.registry import AgentRegistry, UnknownModelRef
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
 )
+from harness.coordination.approval_mode import PgApprovalModes
+from harness.coordination.approval_classifier import APPROVAL_CLASSIFIER_MODEL_REF, OpenAIApprovalClassifier
 from harness.coordination.graphs import ProviderBackoff, build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
@@ -73,6 +75,7 @@ from observability.factory import tracer_from_env
 from observability.tracing import NOOP_TRACER, AnyTracer
 from persistence.answer_stream import PgAnswerStream
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
+from persistence.auto_approvals import PgAutoApprover
 from persistence.audit import PgToolCallAudit
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
@@ -418,6 +421,22 @@ def retrieval_pipeline(config: RetrievalSettings, client, tracer: AnyTracer) -> 
                              trace=tracer.record_step)
 
 
+def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer: AnyTracer = NOOP_TRACER):
+    """Bộ duyệt tự động (Spec 054 §7, ADR 014): mục `model-approval-classifier` của catalog `models.json`, cùng client
+    OpenAI của model port (đã bọc tracing). Model scripted (không có client) hoặc catalog thiếu mục → None: effect ở chế
+    độ Tự động về requester như không có kết luận."""
+    if provider_client is None:
+        return None
+    try:
+        binding = AgentRegistry(Path(settings.config_dir) / "models.json").model_binding(APPROVAL_CLASSIFIER_MODEL_REF)
+    except UnknownModelRef:
+        logger.warning("models.json thiếu %s; bộ duyệt tự động tắt (effect về requester)", APPROVAL_CLASSIFIER_MODEL_REF)
+        return None
+    return OpenAIApprovalClassifier(tracer.wrap_openai(provider_client), binding,
+                                    max_output_tokens=settings.max_output_tokens,
+                                    request_timeout_seconds=settings.model_timeout_seconds)
+
+
 def tool_effect_previewer(engine, guard):
     """Bản xem trước (dry-run) của effect `kind: tool` lúc ghi proposal (Spec 032 §3): theo Template version run đã pin,
     qua `McpToolGateway.preview_write_tool` (tool chỉ đọc do mục danh mục khai `preview_tool`). Lỗi không chặn đề xuất."""
@@ -592,10 +611,15 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
+    classifier = approval_classifier(settings, provider_client, tracer)
     human_tasks = PgHumanAssignmentPort(services)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
-    plans = PgPlanStore(engine)
+    # Spec 054: event `run.plan_updated` phát ngay sau khi lưu (như dòng hoạt động), không đợi hết lượt worker.
+    plan_dispatcher = OutboxDispatcher(engine)
+    plans = PgPlanStore(engine, after_commit=lambda: plan_dispatcher.dispatch_once(
+        batch_size=settings.outbox_batch_size))
+    approval_modes = PgApprovalModes(engine)
     answer_stream = PgAnswerStream(engine) if settings.answer_streaming else None
     default_activity = run_activity(engine, settings)
     default_limits = TreeLimits(steps=settings.tree_max_model_steps, tokens=settings.tree_max_tokens,
@@ -703,7 +727,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
-                pause=pause_gate, provider_backoff=provider_backoff),
+                pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names),
                 metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
@@ -712,16 +736,22 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
 
         agents = registry.agents()
+        # Spec 054 §6: câu platform dựng (tin kế hoạch, câu tiến độ) dùng tên hiển thị, không agent_id.
+        agent_names = {agent_id: config.display_name for agent_id, config in agents.items()}
         graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
         delegates = {agent_id: tuple(config.delegate_agent_ids) for agent_id, config in agents.items()}
+        recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer)
+        # Spec 054 §7: bộ duyệt tự động dùng chung recorder (bản xem trước tính một lần); token vào cây run của request.
+        auto_approver = (PgAutoApprover(engine, classifier=classifier, recorder=recorder, store=approvals,
+                                        budget=tree_budget, tracer=tracer) if classifier is not None else None)
         return {agent_id: Coordinator(
             coordinator_agent_id=agent_id, graphs=graphs, delegates=delegates, runs=run_store,
             assignments=PgAssignmentStore(engine),
-            proposals=PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer),
+            proposals=recorder, auto_approver=auto_approver,
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
-            activity=activity, budget=tree_budget, plans=plans,
+            activity=activity, budget=tree_budget, plans=plans, approval_modes=approval_modes,
             artifacts=lambda run_id: run_artifacts(engine, run_id)) for agent_id in agents}
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:

@@ -231,6 +231,23 @@ def test_relay_poll_fallback_sends_agent_messages_once():
     assert len(relay._transport.sent) == 2
 
 
+def test_relay_sends_answer_with_report_lines_and_skips_progress_notes():
+    """Spec 054: kênh chỉ có chữ nhận câu trả lời kèm report nối dòng (web hiện ở "Chi tiết & nguồn"); câu tiến độ không
+    gửi nhưng vẫn qua watermark."""
+    progress = {**_message_row(2, "orch-1", "Đang giao chuyên viên"), "kind": "progress"}
+    answer = {**_message_row(3, "orch-1", "Kết luận FIXTURE"), "kind": "result",
+              "report": {"observations": [{"statement": "FIXTURE 100/136"}], "hypotheses": [],
+                         "limitations": ["FIXTURE chưa có ca đêm"]}}
+    script = {"c1": {0: [_message_row(1, "user-1", "câu hỏi"), progress, answer]}}
+    thread = _thread()
+    relay = OutboundRelay(_FakeClientForRelay(script), _FakeTransport(), _FakeRegistry([thread]),
+                          edit_interval_seconds=1.0, web_base_url="http://web")
+    asyncio.run(relay.relay_new_messages(thread))
+    assert [item["text"] for item in relay._transport.sent] == [
+        "Kết luận FIXTURE\nFIXTURE 100/136\nGiới hạn: FIXTURE chưa có ca đêm"]
+    assert thread.last_sequence == 3
+
+
 def test_relay_message_created_replaces_draft():
     """Có draft delta đang mở: message.created đầu tiên edit draft thành bản cuối, phần còn gửi mới."""
     script = {"c1": {0: [_message_row(1, "orch-1", "Phần một của câu trả lời dài"),

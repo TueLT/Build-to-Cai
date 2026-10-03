@@ -83,13 +83,16 @@ class AgentConfig(BaseModel):
     budget: AgentBudget | None = None
     # Spec 042: chế độ kế hoạch của agent (Template `planning`, trừ `off`), pin trong snapshot của run.
     planning: PlanningConfig | None = None
+    # Spec 054 §8: mức suy nghĩ riêng của agent (Template `reasoning_effort`), pin trong snapshot của run; ghi đè
+    # `reasoning_effort` của mục catalog. None = theo catalog.
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         # Field không khai thì không ghi (snapshot gọn, digest ổn định).
         for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids",
-                      "disabled", "interaction", "budget", "planning"):
+                      "disabled", "interaction", "budget", "planning", "reasoning_effort"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

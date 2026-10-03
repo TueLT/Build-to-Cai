@@ -43,7 +43,8 @@ export function applyReasoningDelta(drafts: ReasoningDrafts, delta: ReasoningDel
   return { ...drafts, [key]: draft };
 }
 
-export function useRunActivity(rootRunId: string, devUser: string, active: boolean) {
+/** `enabled = false`: không đọc gì (khối hoạt động thu gọn của cây không chạy — Spec 054 chỉ đọc khi cần dòng sống). */
+export function useRunActivity(rootRunId: string, devUser: string, active: boolean, enabled = true) {
   const { revision, status, subscribeActivity, subscribeReasoningDeltas } = useStreamUpdates();
   const [view, setView] = useState<RunActivityView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -56,6 +57,7 @@ export function useRunActivity(rootRunId: string, devUser: string, active: boole
   }, [rootRunId, devUser]);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     getRunActivity(rootRunId, { devUser, signal: controller.signal })
       .then((next) => { setView(next); setError(null); })
@@ -67,7 +69,7 @@ export function useRunActivity(rootRunId: string, devUser: string, active: boole
         if (['forbidden', 'not_found', 'unauthenticated'].includes(failure.kind)) setView(null);
       });
     return () => controller.abort();
-  }, [rootRunId, devUser, revision, refresh, active]);
+  }, [rootRunId, devUser, revision, refresh, active, enabled]);
 
   useEffect(() => {
     const schedule = () => {
@@ -89,10 +91,10 @@ export function useRunActivity(rootRunId: string, devUser: string, active: boole
 
   // Không có SSE sống: đọc lại theo nhịp polling trong lúc run còn chạy.
   useEffect(() => {
-    if (!active || status === 'live') return;
+    if (!enabled || !active || status === 'live') return;
     const interval = setInterval(() => setRefresh((value) => value + 1), POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [active, status]);
+  }, [active, status, enabled]);
 
   return { view, error, drafts };
 }

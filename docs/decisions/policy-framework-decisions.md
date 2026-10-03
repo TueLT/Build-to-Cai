@@ -8,6 +8,10 @@ Ngày: 18/09/2026. Đây là ghi nhận các quyết định đã xác nhận tr
 - Delegation giữ người khởi tạo ban đầu và không mở rộng quyền. Specialist cần specialist khác phải qua coordinator.
 - Kiểm tra access trước khi dữ liệu vào context/model, áp dụng với retrieval, tools, memory và conversation. Routine bị giới hạn bởi quyền hiện tại của người tạo.
 - Chỉ human được approve. Coordinator agent có thể chuyển tiếp yêu cầu, không được tự approve.
+  - *Sửa đổi 03/10/2026 ([ADR 014](014-approval-classifier-auto-mode.md)):* ở chế độ duyệt Tự động, bộ duyệt tự động (model
+    riêng) được duyệt effect thay requester; audit ghi "approved by classifier for `<requester>`" kèm lý do. Effect luôn cần
+    người duyệt và approval rule của Template vẫn chờ con người; bộ duyệt chặn hoặc không kết luận thì về con người. Agent
+    làm việc vẫn không được tự approve.
 - Approval chuyển về human trực tiếp giao task qua chuỗi giao việc. Chỉ escalate lên cấp trên khi human đó chủ động yêu cầu; chức vụ hoặc việc giao task không tự sinh quyền duyệt.
 - Khi thiếu quyền, agent tạm dừng phần công việc bị chặn và yêu cầu human xử lý. Approval không tự vượt quyền dữ liệu. Cơ chế cấp quyền bổ sung còn mở, chưa chọn quy trình riêng hay integration cấp quyền.
 

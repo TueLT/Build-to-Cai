@@ -41,6 +41,12 @@ export const vi = {
     copy: 'Sao chép',
     copied: 'Đã chép',
   },
+  // Spec 054 §7: mục "Đã tự duyệt" trong dòng thời gian hội thoại (bộ duyệt tự động duyệt effect thay requester).
+  autoApproval: {
+    title: 'Đã tự duyệt',
+    reason: 'lý do',
+    label: 'Bộ duyệt tự động đã duyệt thay bạn',
+  },
   approvalDialog: {
     asks: '{{agent}} xin {{approver}} duyệt',
     agent: 'Agent',
@@ -67,6 +73,22 @@ export const vi = {
     commentRequired: 'Viết góp ý để agent biết phải sửa gì.',
     expired: 'Phiếu đã hết hạn nên không quyết định được nữa.',
     viewOnly: 'Đang chờ {{approver}} duyệt. Bạn chỉ xem được phiếu này.',
+    // Spec 054 §5: phiếu nói rõ "Duyệt" sẽ làm gì (dựng từ catalog effect + payload).
+    willDo: 'Khi bấm Duyệt',
+    createTask: 'Tạo việc “{{title}}”',
+    taskFor: 'Giao cho',
+    roleOf: 'vai trò {{role}}',
+    followup: 'Việc cần làm',
+    effectKind: 'Loại',
+    writeChanges: 'Ghi {{count}} thay đổi vào {{target}}',
+    callTool: 'Gọi tool {{tool}} với các đối số bên dưới',
+    assignAgent: 'Giao việc cho {{name}}',
+    autoReview: {
+      block: 'Bộ duyệt tự động không duyệt thay bạn: {{reason}}',
+      none: 'Bộ duyệt tự động chưa có kết luận: {{reason}}',
+      limit: '{{reason}}',
+      approve: 'Bộ duyệt tự động đã duyệt thay bạn: {{reason}}',
+    },
     status: {
       pending: 'Đang chờ duyệt.',
       approved: 'Phiếu đã được duyệt.',
@@ -480,7 +502,7 @@ export const vi = {
   },
   settings: {
     navLabel: 'Mục cài đặt',
-    nav: { model: 'Model', connectors: 'Kết nối' },
+    nav: { model: 'Model', connectors: 'Kết nối', approval: 'Chế độ duyệt' },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Run mới dùng thiết lập đã lưu; run đang chạy giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
     sections: {
@@ -507,6 +529,23 @@ export const vi = {
       default: 'Mặc định của deployment ({{mode}})',
       modes: { off: 'Tắt', auto: 'Tự động', detailed: 'Chi tiết' },
     },
+    // Spec 054 §1: công tắc của org (trang Model) và chế độ duyệt của chính người dùng (mục Chế độ duyệt).
+    autoMode: {
+      section: 'Chế độ duyệt của org',
+      label: 'Cho phép chế độ Tự động',
+      hint: 'Tắt thì mọi người trong org chạy "Duyệt kế hoạch trước": kế hoạch chờ người giao việc duyệt. Request đang chạy giữ chế độ lúc bắt đầu.',
+    },
+    approval: {
+      title: 'Chế độ duyệt',
+      intro: 'Chọn cách agent làm việc với bạn. Áp dụng cho yêu cầu kế tiếp; yêu cầu đang chạy giữ chế độ lúc bắt đầu.',
+      modes: {
+        auto: { label: 'Tự động', description: 'Agent làm luôn, kế hoạch áp dụng ngay thành checklist; agent nêu giả định thay vì hỏi lại. Việc có tác động (giao việc, ghi dữ liệu) vẫn chờ bạn duyệt.' },
+        plan_first: { label: 'Duyệt kế hoạch trước', description: 'Agent trình kế hoạch và chờ bạn duyệt trước khi giao việc; mọi việc có tác động chờ bạn duyệt.' },
+      },
+      orgDisabled: 'Admin của org đã tắt chế độ Tự động; mọi yêu cầu chạy "Duyệt kế hoạch trước".',
+      saving: 'Đang lưu…',
+      saved: 'Đã lưu. Áp dụng cho yêu cầu kế tiếp.',
+    },
     save: 'Lưu cài đặt',
     saving: 'Đang lưu…',
     saved: 'Đã lưu (phiên bản {{version}}).',
@@ -527,6 +566,7 @@ export const vi = {
       treeTokens: 'Token/cây',
       treeSeconds: 'Giây/cây',
       reasoning: 'Tóm tắt',
+      autoMode: 'Tự động',
       reuse: 'Dùng lại',
       reuseLabel: 'Dùng lại phiên bản {{version}}',
       reused: 'Đã điền giá trị của phiên bản {{version}}. Bấm "Lưu cài đặt" để áp dụng.',
@@ -715,6 +755,11 @@ export const vi = {
   },
   agents: {
     title: 'Tác tử',
+    // Spec 054 §8: mức suy nghĩ riêng của agent.
+    reasoningEffort: 'Mức suy nghĩ (reasoning effort)',
+    reasoningEffortDefault: 'Theo model ({{effort}})',
+    reasoningEffortProvider: 'Theo model (mặc định của provider)',
+    reasoningEfforts: { minimal: 'Tối thiểu', low: 'Thấp', medium: 'Vừa', high: 'Cao' },
     listHeading: 'Agent',
     skills: 'Skill',
     noSkills: 'Template chưa có skill nào.',
@@ -874,6 +919,13 @@ export const vi = {
     pendingApprovals: '{{count}} yêu cầu phê duyệt chưa đọc',
   },
   conversation: {
+    // Spec 054 §1: chip chế độ duyệt cạnh ô nhập.
+    approvalMode: {
+      label: 'Chế độ duyệt: {{mode}}. Bấm để đổi sang {{next}}.',
+      short: { auto: 'Tự động', plan_first: 'Duyệt kế hoạch' },
+      orgDisabled: 'Chế độ duyệt: Duyệt kế hoạch trước — admin của org đã tắt chế độ Tự động.',
+      saveFailed: 'Chưa đổi được chế độ duyệt.',
+    },
     placeholder: 'Nhập yêu cầu gửi cho agent…',
     send: 'Gửi',
     requestFailed: {
@@ -906,7 +958,15 @@ export const vi = {
       waitingAnswer: 'Đang chờ {{name}} trả lời',
       waitingApproval: 'Đang chờ {{name}} duyệt',
       answer: 'Trả lời',
+      // Spec 054 §6: tin chờ duyệt đã có quyết định (đúng phiếu của tin).
+      decided: {
+        approve: 'đã được {{name}} duyệt',
+        reject: 'đã bị {{name}} từ chối',
+        revise: '{{name}} đã yêu cầu sửa',
+      },
     },
+    // Spec 054 §3b: câu tiến độ của agent gốc (tin nhẹ trong dòng thời gian).
+    progressFrom: 'Tiến độ từ {{name}}',
     replyingTo: 'Trả lời {{name}}',
     leaveReply: 'Thôi trả lời, gửi tin như yêu cầu mới',
     copyAnswer: 'Sao chép câu trả lời',
@@ -1029,6 +1089,13 @@ export const vi = {
     progressShort: '{{done}}/{{total}} việc xong',
     readOnly: 'Chỉ xem: các agent trao đổi với nhau. Việc cần bạn nằm trong luồng chat bên dưới.',
     openApproval: 'Mở phiếu duyệt',
+    // Spec 054 §3: dòng thu gọn = mục đang chạy sâu nhất; mỗi agent con đang chạy một dòng.
+    stepOf: 'Bước {{current}}/{{total}}',
+    childLine: '{{name}}: {{activity}}',
+    childDelegating: 'đang giao việc tiếp',
+    runningNow: 'Đang chạy',
+    // Spec 054 §3c: khối của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
+    segmentEnded: '{{name}} đã làm đến đây',
   },
   timeline: {
     region: 'Tiến trình của {{name}}',
@@ -1256,6 +1323,17 @@ export const vi = {
       attachment_invalid: 'File đính kèm không còn trong hội thoại này.',
       other: '{{name}}: không tải lên được ({{message}}).',
     },
+  },
+  // Spec 054 §4: chi tiết của câu trả lời (observation, giả thuyết, giới hạn) và nguồn, thu gọn dưới tin.
+  details: {
+    region: 'Chi tiết và nguồn của câu trả lời',
+    toggle: 'Chi tiết & nguồn',
+    observations: 'Quan sát',
+    hypotheses: 'Giả thuyết',
+    limitations: 'Giới hạn',
+    metric: 'số liệu',
+    basis: 'Cơ sở: {{text}}',
+    verify: 'Cần xác minh: {{text}}',
   },
   sources: {
     region: 'Nguồn của tin nhắn',

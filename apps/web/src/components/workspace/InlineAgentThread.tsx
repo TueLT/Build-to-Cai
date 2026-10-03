@@ -15,6 +15,7 @@ import { useHolderLabel } from './AgentThreads';
 import { ThreadItem, useAgentThread } from './AgentThreadView';
 import { useRefDisplay } from './identityDisplay';
 import { AgentRefAvatar } from './AgentAvatar';
+import { firstSentence } from './runTree';
 
 type OpenThread = (conversationId: string, threadId: string) => void;
 
@@ -90,6 +91,12 @@ export function InlineAgentThread({ thread, threadsById, firstJoins, viewer, exp
         </button>
         <ThreadState thread={thread} viewer={viewer} />
       </div>
+      {/* Spec 054 §3: việc đã xong có câu đầu của kết quả (vd xác minh tiền đề trước kế hoạch). */}
+      {thread.status === 'done' && thread.result_preview && !expanded && (
+        <p data-testid="thread-result" className="ml-[27px] truncate text-xs text-[var(--muted-foreground)]">
+          → {firstSentence(thread.result_preview)}
+        </p>
+      )}
       {expanded && (
         <InlineThreadBody thread={thread} threadsById={threadsById} firstJoins={firstJoins} viewer={viewer} onOpenThread={onOpenThread} />
       )}

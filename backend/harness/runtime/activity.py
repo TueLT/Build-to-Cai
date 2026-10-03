@@ -127,7 +127,11 @@ class ActivityPort(Protocol):
     def step_finished(self, *, run_id: str, agent_id: str, step_no: int, outcome_kind: StepOutcome,
                       duration_ms: int, reasoning_summary: str | None) -> None: ...
 
-    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str) -> None: ...
+    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str,
+                     activity_label: str | None = None) -> None:
+        """`activity_label` (Spec 054 §3): câu ngắn "đang làm gì" của lời gọi (≤ 80 ký tự) — chỉ để hiển thị, không vào
+        context/evidence; nay platform dựng từ tên tool + args, sau này model có thể tự viết."""
+        ...
 
     def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: ToolStatus,
                       quality_flag: str | None, business_status: str | None, result_chars: int | None,
@@ -137,6 +141,11 @@ class ActivityPort(Protocol):
 
     def delegation_dispatched(self, *, parent_run_id: str, agent_id: str, assignment_id: str, child_run_id: str,
                               target_agent_id: str, objective: str) -> None: ...
+
+    def progress_noted(self, *, run_id: str, agent_id: str, step_no: int, text: str, source: str) -> None:
+        """Spec 054 §3b: câu tiến độ của lượt `step_no` của run gốc (`source`: `model` = chữ model viết, `platform` =
+        câu dựng từ sự kiện) — message `progress` của hội thoại; idempotent theo (run, bước)."""
+        ...
 
 
 def safely(call: Callable[[], Any], what: str) -> Any:

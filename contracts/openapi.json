@@ -1486,6 +1486,23 @@
             "title": "Name",
             "type": "string"
           },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
           "revision": {
             "minimum": 0.0,
             "title": "Revision",
@@ -1604,6 +1621,19 @@
             "title": "Model Labels",
             "type": "object"
           },
+          "model_reasoning_efforts": {
+            "additionalProperties": {
+              "enum": [
+                "minimal",
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            "title": "Model Reasoning Efforts",
+            "type": "object"
+          },
           "model_ref": {
             "minLength": 1,
             "title": "Model Ref",
@@ -1624,6 +1654,23 @@
               }
             ],
             "title": "Pending Revision"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
           },
           "role": {
             "title": "Role",
@@ -2147,6 +2194,16 @@
             ],
             "title": "Message Id"
           },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageReportView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_refs": {
             "default": [],
             "items": {
@@ -2642,6 +2699,16 @@
             "title": "Approver Ref",
             "type": "string"
           },
+          "auto_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoReviewView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "candidates": {
             "default": [],
             "items": {
@@ -2739,6 +2806,16 @@
               }
             ]
           },
+          "task_effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskEffectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tool_effect": {
             "anyOf": [
               {
@@ -2770,6 +2847,64 @@
           "approver_ref"
         ],
         "title": "ApprovalView",
+        "type": "object"
+      },
+      "AutoApprovalNoteView": {
+        "additionalProperties": false,
+        "description": "Mục \"Đã tự duyệt\" (Spec 054 §7, ADR 014): bộ duyệt tự động đã duyệt effect thay requester; không có nút hủy.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "proposal_revision": {
+            "minimum": 0.0,
+            "title": "Proposal Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "proposal_revision",
+          "action",
+          "reason"
+        ],
+        "title": "AutoApprovalNoteView",
+        "type": "object"
+      },
+      "AutoReviewView": {
+        "additionalProperties": false,
+        "description": "Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về\nrequester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng).",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "approve",
+              "block",
+              "none",
+              "limit"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "reason"
+        ],
+        "title": "AutoReviewView",
         "type": "object"
       },
       "CancelRequestCommand": {
@@ -4232,6 +4367,23 @@
             "title": "Name",
             "type": "string"
           },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
           "role": {
             "maxLength": 1000,
             "minLength": 1,
@@ -5627,6 +5779,16 @@
             "title": "Author Ref",
             "type": "string"
           },
+          "auto_approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoApprovalNoteView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "child_source_ids": {
             "default": [],
             "items": {
@@ -5658,13 +5820,25 @@
             "title": "Created At",
             "type": "string"
           },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageDecisionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "default": "message",
             "enum": [
               "message",
               "result",
               "question",
-              "approval"
+              "approval",
+              "progress",
+              "auto_approval"
             ],
             "title": "Kind",
             "type": "string"
@@ -5673,6 +5847,16 @@
             "minLength": 1,
             "title": "Message Id",
             "type": "string"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageReportView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_id": {
             "anyOf": [
@@ -5792,6 +5976,119 @@
         "title": "MessageAttachment",
         "type": "object"
       },
+      "MessageDecisionView": {
+        "additionalProperties": false,
+        "description": "Spec 054 §6: quyết định của phiếu mà tin chờ duyệt trỏ tới (đúng proposal + revision của tin); None khi phiếu còn\nchờ. Web đổi nhãn \"xin … duyệt\" thành \"đã duyệt/đã từ chối bởi …\" theo field này, không theo run hiện tại.",
+        "properties": {
+          "actor_ref": {
+            "minLength": 1,
+            "title": "Actor Ref",
+            "type": "string"
+          },
+          "choice": {
+            "$ref": "#/components/schemas/DecisionChoice"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "proposal_revision": {
+            "minimum": 0.0,
+            "title": "Proposal Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "proposal_revision",
+          "choice",
+          "actor_ref",
+          "decided_at"
+        ],
+        "title": "MessageDecisionView",
+        "type": "object"
+      },
+      "MessageHypothesisView": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "needs_verification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Verification"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement"
+        ],
+        "title": "MessageHypothesisView",
+        "type": "object"
+      },
+      "MessageObservationView": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "metric",
+                  "observation",
+                  "hypothesis"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Type"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement"
+        ],
+        "title": "MessageObservationView",
+        "type": "object"
+      },
       "MessagePage": {
         "additionalProperties": false,
         "properties": {
@@ -5819,6 +6116,38 @@
           "items"
         ],
         "title": "MessagePage",
+        "type": "object"
+      },
+      "MessageReportView": {
+        "additionalProperties": false,
+        "description": "Spec 054 §4: observation, giả thuyết, giới hạn của câu trả lời — web hiện trong mục thu gọn \"Chi tiết & nguồn\"\ndưới tin (không nối vào `text`). `source_refs` của observation là source_id (chi tiết nguồn ở `Message.source_refs`).",
+        "properties": {
+          "hypotheses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MessageHypothesisView"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "limitations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "observations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MessageObservationView"
+            },
+            "title": "Observations",
+            "type": "array"
+          }
+        },
+        "title": "MessageReportView",
         "type": "object"
       },
       "ModelSettingsRevisionPage": {
@@ -5854,6 +6183,11 @@
         "additionalProperties": false,
         "description": "Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent).",
         "properties": {
+          "auto_mode_disabled": {
+            "default": false,
+            "title": "Auto Mode Disabled",
+            "type": "boolean"
+          },
           "max_model_steps": {
             "anyOf": [
               {
@@ -5988,6 +6322,11 @@
         "additionalProperties": false,
         "description": "Thiết lập hiện hành của org (Spec 033); cần `agent.configure` trên mọi agent của org.\n\n`effective_*` là giá trị run mới sẽ pin; `*_ceiling` là giá trị env (trần, không nâng được). `default_reasoning_summary`\nlà giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).",
         "properties": {
+          "auto_mode_disabled": {
+            "default": false,
+            "title": "Auto Mode Disabled",
+            "type": "boolean"
+          },
           "default_reasoning_summary": {
             "enum": [
               "off",
@@ -7028,14 +7367,15 @@
       },
       "PlanVersionView": {
         "additionalProperties": false,
-        "description": "Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc\n`not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt.",
+        "description": "Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt),\n`not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay) hoặc `auto` (chế độ duyệt Tự động của request, Spec 054:\ntự áp dụng, không chờ duyệt); None khi đang chờ duyệt.",
         "properties": {
           "approval": {
             "anyOf": [
               {
                 "enum": [
                   "human",
-                  "not_required"
+                  "not_required",
+                  "auto"
                 ],
                 "type": "string"
               },
@@ -7392,6 +7732,21 @@
         "additionalProperties": false,
         "description": "Turn request trong queue (Spec 003 §2); tập status cuối chưa chốt.",
         "properties": {
+          "approval_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "plan_first"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Mode"
+          },
           "conversation_id": {
             "minLength": 1,
             "title": "Conversation Id",
@@ -7790,6 +8145,17 @@
         "additionalProperties": false,
         "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),\n  `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
         "properties": {
+          "activity_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Label"
+          },
           "agent_ref": {
             "minLength": 1,
             "title": "Agent Ref",
@@ -8880,6 +9246,54 @@
         "title": "TaskDetailView",
         "type": "object"
       },
+      "TaskEffectView": {
+        "additionalProperties": false,
+        "description": "Spec 054 §5: effect `kind: task` mà phiếu sẽ thực hiện khi \"Duyệt\" — theo Template version run đã pin: loại effect,\nmô tả trong catalog, role nhận (người nhận cụ thể ở `ApprovalView.recipient_ref`).",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "effect_type": {
+            "title": "Effect Type",
+            "type": "string"
+          },
+          "recipient_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Role"
+          },
+          "recipient_role_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Role Title"
+          }
+        },
+        "required": [
+          "effect_type"
+        ],
+        "title": "TaskEffectView",
+        "type": "object"
+      },
       "TaskPage": {
         "additionalProperties": false,
         "properties": {
@@ -9767,6 +10181,11 @@
         "additionalProperties": false,
         "description": "PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).",
         "properties": {
+          "auto_mode_disabled": {
+            "default": false,
+            "title": "Auto Mode Disabled",
+            "type": "boolean"
+          },
           "expected_version": {
             "minimum": 0.0,
             "title": "Expected Version",
@@ -9952,6 +10371,82 @@
           "expected_version"
         ],
         "title": "UpdateRoutineCommand",
+        "type": "object"
+      },
+      "UpdateUserPreferencesCommand": {
+        "additionalProperties": false,
+        "description": "PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.",
+        "properties": {
+          "approval_mode": {
+            "enum": [
+              "auto",
+              "plan_first"
+            ],
+            "title": "Approval Mode",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_mode",
+          "expected_version"
+        ],
+        "title": "UpdateUserPreferencesCommand",
+        "type": "object"
+      },
+      "UserPreferencesView": {
+        "additionalProperties": false,
+        "description": "Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);\n`effective_approval_mode` là chế độ request mới sẽ pin — `plan_first` khi admin org tắt `auto`\n(`org_auto_mode_disabled`, chip hiện lý do).",
+        "properties": {
+          "approval_mode": {
+            "enum": [
+              "auto",
+              "plan_first"
+            ],
+            "title": "Approval Mode",
+            "type": "string"
+          },
+          "effective_approval_mode": {
+            "enum": [
+              "auto",
+              "plan_first"
+            ],
+            "title": "Effective Approval Mode",
+            "type": "string"
+          },
+          "org_auto_mode_disabled": {
+            "default": false,
+            "title": "Org Auto Mode Disabled",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_mode",
+          "effective_approval_mode",
+          "version"
+        ],
+        "title": "UserPreferencesView",
         "type": "object"
       },
       "ValidationError": {
@@ -15456,6 +15951,214 @@
         "summary": "Download File",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/v1/me/preferences": {
+      "get": {
+        "description": "Chế độ duyệt của chính viewer (owner rule S2 `preference.read`); chưa chọn = `auto`. `effective_approval_mode`\nlà chế độ request mới sẽ pin (`plan_first` khi admin org tắt `auto`).",
+        "operationId": "get_user_preferences",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferencesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get User Preferences",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "put": {
+        "description": "Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.\nÁp cho request kế tiếp; request đang chạy giữ chế độ đã pin.",
+        "operationId": "update_user_preferences",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserPreferencesCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferencesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update User Preferences",
+        "tags": [
+          "preferences"
         ]
       }
     },

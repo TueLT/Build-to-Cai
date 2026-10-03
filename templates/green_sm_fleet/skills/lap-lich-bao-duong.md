@@ -43,6 +43,7 @@ required_tools: [code_sandbox]
    - gsm-ha-tang-sac: tải sạc thêm theo trạm/khu vực × ngày × ca (không gửi danh sách xe/SoC).
    - gsm-nhu-cau-khu-vuc: số xe rút và số xe còn lại theo điểm × ngày × ca.
    Có VETO → quay lại bước 4.
-6. Trình bằng effect trinh_phuong_an (FleetRecommendation): phương án đề xuất, phương án bị loại kèm lý do, ràng buộc từ
-   agent (kết quả xác nhận + lý do), tác động dự kiến (công thức so sánh ở bước 3), giả định, rủi ro. Cite nguồn con
-   (`sandbox:`, export) và lần chạy code so sánh của bạn. Quyết định thuộc quản lý.
+6. Trả lời quản lý (FleetRecommendation trong câu trả lời cuối, theo cấu trúc "Câu trả lời cuối" của chỉ dẫn A01):
+   phương án đề xuất, phương án bị loại kèm lý do, ràng buộc từ agent (kết quả xác nhận + lý do), tác động dự kiến (công
+   thức so sánh ở bước 3), giả định, rủi ro. Cite nguồn con (`sandbox:`, export) và lần chạy code so sánh của bạn. Quyết
+   định thuộc quản lý; chỉ khi quản lý yêu cầu giao việc cho xưởng mới đề xuất effect giao_viec_xuong.

@@ -596,6 +596,13 @@ export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/a
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
   request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
+// --- Preference của người dùng (Spec 054 §1): chế độ duyệt `auto` | `plan_first`, áp cho request kế tiếp ---
+export type UserPreferencesView = Schemas['UserPreferencesView'];
+export type ApprovalMode = UserPreferencesView['approval_mode'];
+export const getUserPreferences = (options: CallOptions) => request<UserPreferencesView>('/me/preferences', options);
+export const saveUserPreferences = (body: Schemas['UpdateUserPreferencesCommand'], options: CallOptions) =>
+  request<UserPreferencesView>('/me/preferences', { ...options, method: 'PUT', body });
+
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];
 export type CreateAgentCommand = Schemas['CreateAgentCommand'];

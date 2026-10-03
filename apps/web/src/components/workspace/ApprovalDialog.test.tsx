@@ -97,6 +97,25 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     expect(dialog).toHaveTextContent('Đang chờ user-khac duyệt. Bạn chỉ xem được phiếu này.');
   });
 
+  it('Spec 054 §5: phiếu effect task nói rõ "Duyệt" tạo việc gì, giao cho ai (tên + role), không chép phân tích', async () => {
+    open({ ...VIEW, action: 'assign_task', recipient_ref: 'user-sample-reviewer-1', tool_effect: null,
+      canonical_payload: { title: 'Kiểm tra trạm sạc khu A', summary: 'Phân tích dài: tỷ lệ giảm do trạm sạc lỗi.',
+        requested_followup: 'Kiểm tra 3 trạm trước 09:00', fields: { due_date: '2030-01-01' } },
+      task_effect: { effect_type: 'assign_task', description: 'Giao việc kiểm tra thực tế', recipient_role: 'reviewer',
+        recipient_role_title: 'Chuyên viên rà soát tồn kho' } });
+    const dialog = await screen.findByRole('dialog', { name: 'Kiểm tra trạm sạc khu A' });
+    expect(within(dialog).getByTestId('approval-will-do')).toHaveTextContent('Khi bấm Duyệt');
+    const runs = within(dialog).getByTestId('approval-runs');
+    expect(within(runs).getByTestId('approval-task-title')).toHaveTextContent('Tạo việc “Kiểm tra trạm sạc khu A”');
+    expect(within(runs).getByTestId('approval-recipient')).toHaveTextContent('Chuyên viên rà soát 1');
+    expect(runs).toHaveTextContent('vai trò Chuyên viên rà soát tồn kho');
+    expect(runs).toHaveTextContent('Kiểm tra 3 trạm trước 09:00');
+    expect(runs).toHaveTextContent('due_date');
+    expect(runs).toHaveTextContent('Loại: Giao việc kiểm tra thực tế');
+    // Phân tích nằm ở câu trả lời trong chat, không lặp ở phiếu.
+    expect(dialog).not.toHaveTextContent('Phân tích dài');
+  });
+
   it('phiếu một bước giao việc: hiện agent nhận và việc được giao', async () => {
     open({ ...VIEW, kind: 'step', tool_effect: null, step: {
       agent_ref: AGENT, description: 'Giao rà soát cho agent phân tích', reason: 'Cần số liệu', origin: 'approval_rule',
@@ -106,5 +125,19 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     const runs = within(dialog).getByTestId('approval-runs');
     expect(runs).toHaveTextContent('sample-analyst');
     expect(runs).toHaveTextContent('Đọc số liệu kho');
+  });
+
+  it('Spec 054 §7: phiếu bộ duyệt tự động chặn hiện lý do cho requester, vẫn có ba nút quyết định', async () => {
+    open({ ...VIEW, auto_review: { verdict: 'block', reason: 'Yêu cầu chỉ nhờ phân tích, không nhờ ghi Sheet.' } });
+    const dialog = await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' });
+    expect(within(dialog).getByTestId('auto-review')).toHaveTextContent(
+      'Bộ duyệt tự động không duyệt thay bạn: Yêu cầu chỉ nhờ phân tích, không nhờ ghi Sheet.');
+    expect(within(dialog).getByRole('button', { name: 'Duyệt' })).toBeInTheDocument();
+  });
+
+  it('phiếu không qua bộ duyệt tự động không có dòng lý do', async () => {
+    open();
+    const dialog = await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' });
+    expect(within(dialog).queryByTestId('auto-review')).toBeNull();
   });
 });

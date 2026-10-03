@@ -143,6 +143,12 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/agent-pins"): Expectation(200, f"{V1}/agent-pins", reason=(
         "200: owner rule S2 — chỉ trả agent ghim của chính viewer; chưa ghim → agent_ids rỗng.")),
     ("PUT", f"{V1}/agent-pins"): Expectation(403, f"{V1}/agent-pins", {"agent_ids": ["{agent_id}"]}),
+    # Spec 054 §1: preference của chính viewer (owner rule S2 preference.*); không có route cho preference người khác.
+    ("GET", f"{V1}/me/preferences"): Expectation(200, f"{V1}/me/preferences", reason=(
+        "200: owner rule S2 — chỉ trả preference của chính viewer; chưa chọn → approval_mode auto.")),
+    ("PUT", f"{V1}/me/preferences"): Expectation(
+        200, f"{V1}/me/preferences", {"approval_mode": "plan_first", "expected_version": 0}, reason=(
+            "200: owner rule S2 — chỉ ghi preference của chính viewer (resource = principal của mình).")),
     # Trạng thái làm việc của agent (AGENT.md §9.12): chỉ từ run do chính viewer khởi tạo (owner rule S2 request.read).
     ("GET", f"{V1}/agent-activity"): Expectation(200, f"{V1}/agent-activity", reason=OWN_ITEMS),
     ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),

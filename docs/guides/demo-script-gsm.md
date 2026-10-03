@@ -5,7 +5,7 @@ Dựng từ phiên kiểm thử 02/10 và 03/10/2026 (`docs/reviews/agent-answer
 
 ## Chuẩn bị
 
-1. Docker Desktop đang chạy; `npm run db:migrate` (head 0042); `npm run dev:all` (đợi dòng `[dev] đã khởi động`). Sau khi
+1. Docker Desktop đang chạy; `npm run db:migrate` (head 0043); `npm run dev:all` (đợi dòng `[dev] đã khởi động`). Sau khi
    đổi code backend phải khởi động lại worker (worker không tự nạp lại).
 2. Seed Template mới nhất nếu `templates/green_sm_fleet` đổi: `npm run template:seed -- templates/green_sm_fleet --org
    org-green-sm --force-new-version`.

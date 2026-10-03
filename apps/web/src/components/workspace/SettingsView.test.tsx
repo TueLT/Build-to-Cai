@@ -80,7 +80,7 @@ describe('SettingsView (Spec 033)', () => {
     const put = stub.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toEqual({ expected_version: 2, max_output_tokens: 1500, model_ref: 'model-specialist',
       max_model_steps: 8, tree_max_model_steps: 24, reasoning_summary: 'off', max_tokens: null, tree_max_tokens: null,
-      tree_max_seconds: null });
+      tree_max_seconds: null, auto_mode_disabled: false });
     expect(put?.headers['Idempotency-Key']).toBeTruthy();
     // Sau khi lưu tải lại cả thiết lập lẫn lịch sử.
     await waitFor(() => expect(stub.callsTo('/settings/model/revisions')).toHaveLength(2));
@@ -106,7 +106,7 @@ describe('SettingsView (Spec 033)', () => {
     expect(stub.calls.find((call) => call.method === 'PUT')?.body).toEqual({
       expected_version: 2, max_output_tokens: 1200, model_ref: 'model-specialist', max_model_steps: 8,
       tree_max_model_steps: null, reasoning_summary: 'detailed', max_tokens: null, tree_max_tokens: null,
-      tree_max_seconds: 600 });
+      tree_max_seconds: 600, auto_mode_disabled: false });
   });
 
   it('budget token và thời gian chạy (Spec 036): trần env, token cây không nhỏ hơn token một run', async () => {
@@ -168,7 +168,7 @@ describe('SettingsView (Spec 033)', () => {
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ).
-    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối']));
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt']));
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe('SettingsView (Spec 033)', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Kết nối']);
+      .toEqual(['Kết nối', 'Chế độ duyệt']);
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });

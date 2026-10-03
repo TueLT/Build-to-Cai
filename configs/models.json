@@ -24,6 +24,11 @@
       "provider": "openai",
       "model": "gpt-5.6-luna",
       "note": "Template green_sm_fleet: A05 NOTI_BOT (đánh giá quy tắc cảnh báo trong sandbox, soạn cảnh báo). Project Lead chọn."
+    },
+    "model-approval-classifier": {
+      "provider": "openai",
+      "model": "gpt-5.6-terra",
+      "note": "Bộ duyệt tự động của platform (Spec 054 §7, ADR 014): duyệt/chặn effect thay requester ở chế độ Tự động. Cùng lớp orchestrator (Project Lead Q22); không theo Template."
     }
   },
   "embeddings": {

@@ -24,6 +24,8 @@ SPEC_EVENT_TYPES = {
     "tool.call_finished",
     "sandbox.exec",
     "assignment.dispatched",
+    # Spec 054 §3: kế hoạch của run được ghi/tự áp dụng/đổi trạng thái.
+    "run.plan_updated",
 }
 
 

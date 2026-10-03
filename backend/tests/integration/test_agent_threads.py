@@ -10,6 +10,7 @@ của Template; không gọi model/network thật.
 from alembic import command
 from sqlalchemy import select
 
+from domain.message_report import text_with_report
 from harness.coordination import runner
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome, StepApprovalOutcome
 from persistence.checkpoint import postgres_checkpointer
@@ -120,10 +121,11 @@ def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, 
     listed = client.get("/api/v1/conversations", headers=headers(MANAGER)).json()["items"]
     assert next(item for item in listed if item["conversation_id"] == conversation_id)["thread_count"] == 2
 
-    # Hội thoại chính: chỉ tin của người và câu trả lời của agent gốc; kết quả của run con không ở đây.
+    # Hội thoại chính: chỉ tin của người, câu tiến độ (Spec 054) và câu trả lời của agent gốc; kết quả của run con không
+    # ở đây.
     main = _main(client, headers, conversation_id)
     assert [(m["author_ref"], m["kind"], m["thread_id"]) for m in main] == [
-        (MANAGER, "message", None), (ORCH, "result", None)]
+        (MANAGER, "message", None), (ORCH, "progress", None), (ORCH, "result", None)]
 
     # Trao đổi cấp 1: việc giao → việc giao tiếp (trỏ trao đổi con) → kết quả (chỉ ở đây).
     view = _thread(client, headers, conversation_id, top["thread_id"])
@@ -146,7 +148,7 @@ def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, 
                               .where(messages.c.conversation_id == conversation_id)
                               .order_by(messages.c.sequence)).all()
     assert [(row.author_ref, row.thread_id) for row in stored] == [
-        (MANAGER, None), (READER, nested["thread_id"]), (ANALYST, top["thread_id"]), (ORCH, None)]
+        (MANAGER, None), (ORCH, None), (READER, nested["thread_id"]), (ANALYST, top["thread_id"]), (ORCH, None)]
     assert all(row.request_id == root.request_id for row in stored)
 
     # Model input (Q37.3): run con chỉ nhận objective, history rỗng; agent gốc nhận kết quả con qua kênh kết quả con
@@ -168,9 +170,9 @@ def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, 
     assert second.status == "succeeded", second
     second_context = ThreadFlowModel.contexts[-1]
     assert second_context.agent_id == ORCH
-    main_only = [(row.author_ref, row.text) for row in stored if row.thread_id is None]
-    assert [(m.author_ref, m.text) for m in second_context.history] == main_only == [
-        (MANAGER, ROOT_TEXT), (ORCH, main[-1]["text"])]
+    # Spec 054: câu tiến độ không vào history; câu trả lời vào kèm report nối dòng (model không mất observation).
+    main_only = [(MANAGER, ROOT_TEXT), (ORCH, text_with_report(main[-1]["text"], main[-1]["report"]))]
+    assert [(m.author_ref, m.text) for m in second_context.history] == main_only
     expected = services.history_for_request(MANAGER, request_id=second.request_id)
     assert [(m["author_ref"], m["text"]) for m in expected] == main_only
     assert not {ANALYST, READER} & {m.author_ref for m in second_context.history}
@@ -212,7 +214,7 @@ def test_child_question_stays_in_main_labelled_and_reply_resumes_child(sample, e
 
     main = _main(client, headers, conversation_id)
     assert [(m["author_ref"], m["kind"], m["thread_id"]) for m in main] == [
-        (MANAGER, "message", None), (ANALYST, "question", thread["thread_id"]),
+        (MANAGER, "message", None), (ORCH, "progress", None), (ANALYST, "question", thread["thread_id"]),
         (MANAGER, "message", thread["thread_id"]), (ORCH, "result", None)]
     view = _thread(client, headers, conversation_id, thread["thread_id"])
     assert view["status"] == "done"
@@ -254,7 +256,8 @@ def test_child_approval_stays_in_main_and_decision_resumes_child(sample, engine,
     assert [(i["kind"], i["in_main_conversation"]) for i in detail["items"]] == [
         ("handoff", False), ("approval", True), ("result", False)]
     assert detail["status"] == "done"
-    assert [m["author_ref"] for m in _main(client, headers, conversation_id)] == [MANAGER, ANALYST, ORCH]
+    # Spec 054: lượt giao việc của agent gốc có một câu tiến độ (tin của ORCH ngay sau tin giao việc).
+    assert [m["author_ref"] for m in _main(client, headers, conversation_id)] == [MANAGER, ORCH, ANALYST, ORCH]
 
 
 def test_threads_are_read_only_and_follow_conversation_access(sample, engine, database_url, monkeypatch):
@@ -310,4 +313,5 @@ def test_migration_backfills_existing_child_results_into_threads(sample, engine,
     assert backfilled == placed
     assert {f"msg:{run}:final": thread for run, thread in expected.items()}.items() <= backfilled.items()
     assert backfilled[f"msg:{root.run_id}:final"] is None
-    assert [m["author_ref"] for m in _main(client, headers, conversation_id)] == [MANAGER, ORCH]
+    assert [(m["author_ref"], m["kind"]) for m in _main(client, headers, conversation_id)] == [
+        (MANAGER, "message"), (ORCH, "progress"), (ORCH, "result")]

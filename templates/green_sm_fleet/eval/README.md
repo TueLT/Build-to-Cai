@@ -79,7 +79,7 @@ spec v3 **không còn đúng** với Template và cần team AI viết lại:
 | §6 contract (`VehicleSnapshot`, `ScenarioComparison`…) | Tool trả | Không còn; nội dung tương ứng nằm trong skill (định nghĩa) và báo cáo của agent |
 
 Các phần còn giữ: vai trò 5 agent, quyền gọi (A01 → A02–A04, A05 độc lập), cô lập dữ liệu **giữa các agent chuyên môn**
-(A02, A03, A04 không đọc dữ liệu của nhau — nay bằng role PostgreSQL), effect `canh_bao_doi_xe`/`trinh_phuong_an` cần con
+(A02, A03, A04 không đọc dữ liệu của nhau — nay bằng role PostgreSQL), effect `canh_bao_doi_xe`/`giao_viec_xuong` cần con
 người duyệt, role D07.
 
 **Đổi so với spec v3 §1.2 (nguyên tắc 2–3), Project Lead quyết định 30/09/2026:** A01 **được** đọc kết quả và file dữ

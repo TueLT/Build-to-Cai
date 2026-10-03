@@ -49,6 +49,7 @@ export const SAMPLE_PEOPLE: readonly SamplePerson[] = [
   // Template Green SM Fleet Intelligence `green_sm_fleet` (mock data).
   { id: 'user-fleet-director', name: 'Tổng giám đốc vận hành', org: 'org-green-sm' },
   { id: 'user-fleet-manager', name: 'Quản lý phụ trách đội xe', org: 'org-green-sm' },
+  { id: 'user-fleet-workshop', name: 'Trưởng xưởng kỹ thuật', org: 'org-green-sm' },
   { id: 'user-fleet-admin', name: 'Quản trị org Green SM', org: 'org-green-sm' },
   { id: 'user-fleet-no-role', name: 'Tài khoản kiểm thử không có role', org: 'org-green-sm' },
   // Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027) — không đăng nhập qua FE, chỉ để khớp people file.

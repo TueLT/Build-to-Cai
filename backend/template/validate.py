@@ -419,6 +419,10 @@ def validate_template(
         if not effect.requires_approval:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "requires_approval")),
                                 "requires_approval: false chưa được hỗ trợ (ADR 009: phê duyệt trước mọi effect)"))
+            if effect.always_ask_human:
+                # Spec 054 §7: "luôn cần người duyệt" chỉ có nghĩa khi effect cần duyệt.
+                issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "always_ask_human")),
+                                    "always_ask_human: true cần requires_approval: true"))
 
     # Skill: tool cần dùng phải có binding, cap từng skill và secret. Skill không agent nào bind vẫn hợp
     # lệ (catalog); loader chưa có kênh cảnh báo nên không báo.

@@ -11,6 +11,7 @@
 | [009](009-platform-first-scope-reset.md) | Reset scope: platform trước, Template, agent là đồng nghiệp | Đã xác nhận 24/09/2026; sửa đổi 02/10/2026 (agent chỉ xin duyệt bước rủi ro) | Accepted — văn bản chờ review PR |
 | [010](010-knowledge-retrieval-strategies.md) | Knowledge: chiến lược truy xuất theo corpus | Đã xác nhận 24/09/2026 | Accepted — văn bản chờ review PR |
 | [011](011-tool-platform-and-connector-framework.md) | Tool & connector framework (F21): connector type trong platform + binding trong Template, credential `env:`, MCP sau cổng platform, ghi ra ngoài qua effect, `tool.execute` trên `tool:<id>` | D1–D8 đã xác nhận 25/09/2026 | Accepted một phần (D1–D8); D9–D13 Proposed — văn bản chờ review PR |
+| [014](014-approval-classifier-auto-mode.md) | Chế độ duyệt theo người dùng (Tự động / Duyệt kế hoạch trước); bộ duyệt tự động duyệt effect thay requester — sửa "chỉ con người phê duyệt" | Đã xác nhận 03/10/2026 | Accepted — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 

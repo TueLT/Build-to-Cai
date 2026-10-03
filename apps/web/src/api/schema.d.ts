@@ -307,6 +307,20 @@ export interface paths {
      */
     get: operations["download_file"];
   };
+  "/api/v1/me/preferences": {
+    /**
+     * Get User Preferences
+     * @description Chế độ duyệt của chính viewer (owner rule S2 `preference.read`); chưa chọn = `auto`. `effective_approval_mode`
+     * là chế độ request mới sẽ pin (`plan_first` khi admin org tắt `auto`).
+     */
+    get: operations["get_user_preferences"];
+    /**
+     * Update User Preferences
+     * @description Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.
+     * Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin.
+     */
+    put: operations["update_user_preferences"];
+  };
   "/api/v1/members": {
     /**
      * List Members
@@ -1089,6 +1103,8 @@ export interface components {
       model_ref: string;
       /** Name */
       name: string;
+      /** Reasoning Effort */
+      reasoning_effort?: ("minimal" | "low" | "medium" | "high") | null;
       /** Revision */
       revision: number;
       /** Role */
@@ -1132,12 +1148,18 @@ export interface components {
       model_labels?: {
         [key: string]: string;
       };
+      /** Model Reasoning Efforts */
+      model_reasoning_efforts?: {
+        [key: string]: "minimal" | "low" | "medium" | "high";
+      };
       /** Model Ref */
       model_ref: string;
       /** Name */
       name: string;
       /** Pending Revision */
       pending_revision?: number | null;
+      /** Reasoning Effort */
+      reasoning_effort?: ("minimal" | "low" | "medium" | "high") | null;
       /** Role */
       role: string;
       /** Scope Options */
@@ -1339,6 +1361,7 @@ export interface components {
       kind: "handoff" | "delegation" | "human_task" | "question" | "approval" | "reply" | "result" | "failure";
       /** Message Id */
       message_id?: string | null;
+      report?: components["schemas"]["MessageReportView"] | null;
       /**
        * Source Refs
        * @default []
@@ -1496,6 +1519,7 @@ export interface components {
       action: string;
       /** Approver Ref */
       approver_ref: string;
+      auto_review?: components["schemas"]["AutoReviewView"] | null;
       /**
        * Candidates
        * @default []
@@ -1533,9 +1557,38 @@ export interface components {
       source_refs: components["schemas"]["SourceRef"][];
       status: components["schemas"]["ProposalStatus"];
       step?: components["schemas"]["StepApprovalView"] | null;
+      task_effect?: components["schemas"]["TaskEffectView"] | null;
       tool_effect?: components["schemas"]["ToolEffectView"] | null;
       /** Version */
       version: number;
+    };
+    /**
+     * AutoApprovalNoteView
+     * @description Mục "Đã tự duyệt" (Spec 054 §7, ADR 014): bộ duyệt tự động đã duyệt effect thay requester; không có nút hủy.
+     */
+    AutoApprovalNoteView: {
+      /** Action */
+      action: string;
+      /** Proposal Id */
+      proposal_id: string;
+      /** Proposal Revision */
+      proposal_revision: number;
+      /** Reason */
+      reason: string;
+    };
+    /**
+     * AutoReviewView
+     * @description Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về
+     * requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng).
+     */
+    AutoReviewView: {
+      /** Reason */
+      reason: string;
+      /**
+       * Verdict
+       * @enum {string}
+       */
+      verdict: "approve" | "block" | "none" | "limit";
     };
     /** CancelRequestCommand */
     CancelRequestCommand: {
@@ -2050,6 +2103,8 @@ export interface components {
       model_ref: string;
       /** Name */
       name: string;
+      /** Reasoning Effort */
+      reasoning_effort?: ("minimal" | "low" | "medium" | "high") | null;
       /** Role */
       role: string;
       /** Skill Ids */
@@ -2609,6 +2664,7 @@ export interface components {
       attachments?: components["schemas"]["MessageAttachment"][];
       /** Author Ref */
       author_ref: string;
+      auto_approval?: components["schemas"]["AutoApprovalNoteView"] | null;
       /**
        * Child Source Ids
        * @default []
@@ -2623,14 +2679,16 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      decision?: components["schemas"]["MessageDecisionView"] | null;
       /**
        * Kind
        * @default message
        * @enum {string}
        */
-      kind?: "message" | "result" | "question" | "approval";
+      kind?: "message" | "result" | "question" | "approval" | "progress" | "auto_approval";
       /** Message Id */
       message_id: string;
+      report?: components["schemas"]["MessageReportView"] | null;
       /** Request Id */
       request_id?: string | null;
       /** Run Id */
@@ -2669,12 +2727,74 @@ export interface components {
       /** Size Bytes */
       size_bytes: number;
     };
+    /**
+     * MessageDecisionView
+     * @description Spec 054 §6: quyết định của phiếu mà tin chờ duyệt trỏ tới (đúng proposal + revision của tin); None khi phiếu còn
+     * chờ. Web đổi nhãn "xin … duyệt" thành "đã duyệt/đã từ chối bởi …" theo field này, không theo run hiện tại.
+     */
+    MessageDecisionView: {
+      /** Actor Ref */
+      actor_ref: string;
+      choice: components["schemas"]["DecisionChoice"];
+      /**
+       * Decided At
+       * Format: date-time
+       */
+      decided_at: string;
+      /** Proposal Id */
+      proposal_id: string;
+      /** Proposal Revision */
+      proposal_revision: number;
+    };
+    /** MessageHypothesisView */
+    MessageHypothesisView: {
+      /** Basis */
+      basis?: string | null;
+      /** Needs Verification */
+      needs_verification?: string | null;
+      /** Statement */
+      statement: string;
+    };
+    /** MessageObservationView */
+    MessageObservationView: {
+      /** Claim Type */
+      claim_type?: ("metric" | "observation" | "hypothesis") | null;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: string[];
+      /** Statement */
+      statement: string;
+    };
     /** MessagePage */
     MessagePage: {
       /** Items */
       items: components["schemas"]["Message"][];
       /** Next Cursor */
       next_cursor?: string | null;
+    };
+    /**
+     * MessageReportView
+     * @description Spec 054 §4: observation, giả thuyết, giới hạn của câu trả lời — web hiện trong mục thu gọn "Chi tiết & nguồn"
+     * dưới tin (không nối vào `text`). `source_refs` của observation là source_id (chi tiết nguồn ở `Message.source_refs`).
+     */
+    MessageReportView: {
+      /**
+       * Hypotheses
+       * @default []
+       */
+      hypotheses?: components["schemas"]["MessageHypothesisView"][];
+      /**
+       * Limitations
+       * @default []
+       */
+      limitations?: string[];
+      /**
+       * Observations
+       * @default []
+       */
+      observations?: components["schemas"]["MessageObservationView"][];
     };
     /** ModelSettingsRevisionPage */
     ModelSettingsRevisionPage: {
@@ -2688,6 +2808,11 @@ export interface components {
      * @description Một revision thiết lập model của org (Spec 033); null = không ghi đè (env hoặc model riêng của agent).
      */
     ModelSettingsRevisionView: {
+      /**
+       * Auto Mode Disabled
+       * @default false
+       */
+      auto_mode_disabled?: boolean;
       /** Max Model Steps */
       max_model_steps?: number | null;
       /** Max Output Tokens */
@@ -2719,6 +2844,11 @@ export interface components {
      * là giá trị env; `reasoning_summary_available` false khi env tắt tóm tắt suy nghĩ (org chỉ đặt được `off`).
      */
     ModelSettingsView: {
+      /**
+       * Auto Mode Disabled
+       * @default false
+       */
+      auto_mode_disabled?: boolean;
       /**
        * Default Reasoning Summary
        * @enum {string}
@@ -3135,12 +3265,13 @@ export interface components {
     };
     /**
      * PlanVersionView
-     * @description Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc
-     * `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt.
+     * @description Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt),
+     * `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay) hoặc `auto` (chế độ duyệt Tự động của request, Spec 054:
+     * tự áp dụng, không chờ duyệt); None khi đang chờ duyệt.
      */
     PlanVersionView: {
       /** Approval */
-      approval?: ("human" | "not_required") | null;
+      approval?: ("human" | "not_required" | "auto") | null;
       /**
        * Assumptions
        * @default []
@@ -3281,6 +3412,8 @@ export interface components {
      * @description Turn request trong queue (Spec 003 §2); tập status cuối chưa chốt.
      */
     RequestView: {
+      /** Approval Mode */
+      approval_mode?: ("auto" | "plan_first") | null;
       /** Conversation Id */
       conversation_id: string;
       /** Enqueue Sequence */
@@ -3406,6 +3539,8 @@ export interface components {
      * - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
      */
     RunActivityItemView: {
+      /** Activity Label */
+      activity_label?: string | null;
       /** Agent Ref */
       agent_ref: string;
       /** Args Preview */
@@ -3776,6 +3911,21 @@ export interface components {
       source_refs: components["schemas"]["SourceRef"][];
       task: components["schemas"]["TaskView"];
     };
+    /**
+     * TaskEffectView
+     * @description Spec 054 §5: effect `kind: task` mà phiếu sẽ thực hiện khi "Duyệt" — theo Template version run đã pin: loại effect,
+     * mô tả trong catalog, role nhận (người nhận cụ thể ở `ApprovalView.recipient_ref`).
+     */
+    TaskEffectView: {
+      /** Description */
+      description?: string | null;
+      /** Effect Type */
+      effect_type: string;
+      /** Recipient Role */
+      recipient_role?: string | null;
+      /** Recipient Role Title */
+      recipient_role_title?: string | null;
+    };
     /** TaskPage */
     TaskPage: {
       /** Items */
@@ -4096,6 +4246,11 @@ export interface components {
      * @description PUT: thay toàn bộ thiết lập; null = bỏ ghi đè. Trần env, catalog model và quan hệ budget kiểm ở server (422).
      */
     UpdateModelSettingsCommand: {
+      /**
+       * Auto Mode Disabled
+       * @default false
+       */
+      auto_mode_disabled?: boolean;
       /** Expected Version */
       expected_version: number;
       /** Max Model Steps */
@@ -4132,6 +4287,46 @@ export interface components {
       task_content?: string | null;
       /** Timezone */
       timezone?: string | null;
+    };
+    /**
+     * UpdateUserPreferencesCommand
+     * @description PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.
+     */
+    UpdateUserPreferencesCommand: {
+      /**
+       * Approval Mode
+       * @enum {string}
+       */
+      approval_mode: "auto" | "plan_first";
+      /** Expected Version */
+      expected_version: number;
+    };
+    /**
+     * UserPreferencesView
+     * @description Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);
+     * `effective_approval_mode` là chế độ request mới sẽ pin — `plan_first` khi admin org tắt `auto`
+     * (`org_auto_mode_disabled`, chip hiện lý do).
+     */
+    UserPreferencesView: {
+      /**
+       * Approval Mode
+       * @enum {string}
+       */
+      approval_mode: "auto" | "plan_first";
+      /**
+       * Effective Approval Mode
+       * @enum {string}
+       */
+      effective_approval_mode: "auto" | "plan_first";
+      /**
+       * Org Auto Mode Disabled
+       * @default false
+       */
+      org_auto_mode_disabled?: boolean;
+      /** Updated At */
+      updated_at?: string | null;
+      /** Version */
+      version: number;
     };
     /** ValidationError */
     ValidationError: {
@@ -6689,6 +6884,118 @@ export interface operations {
       };
       /** @description Gone */
       410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get User Preferences
+   * @description Chế độ duyệt của chính viewer (owner rule S2 `preference.read`); chưa chọn = `auto`. `effective_approval_mode`
+   * là chế độ request mới sẽ pin (`plan_first` khi admin org tắt `auto`).
+   */
+  get_user_preferences: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["UserPreferencesView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update User Preferences
+   * @description Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.
+   * Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin.
+   */
+  update_user_preferences: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateUserPreferencesCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["UserPreferencesView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

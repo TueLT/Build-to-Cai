@@ -179,6 +179,9 @@ class AgentMember(_Model):
     # Spec 039: phạm vi tài nguyên theo connector (`connector_id` của danh mục → đọc/ghi). Tool khai một lần trong
     # tools.yaml; quyền theo tài nguyên gắn với agent, platform tính phạm vi hiệu lực mỗi lần gọi.
     connector_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
+    # Spec 054 §8: mức suy nghĩ của agent (`reasoning.effort`), ghi đè giá trị của mục model catalog; không khai = theo
+    # catalog. Model không nhận tham số thì port bỏ tham số như AB-19.
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
@@ -192,6 +195,8 @@ class AgentMember(_Model):
             value.pop("planning", None)
         if not self.connector_scopes:
             value.pop("connector_scopes", None)
+        if self.reasoning_effort is None:
+            value.pop("reasoning_effort", None)
         return value
 
 
@@ -414,8 +419,11 @@ class Effect(_Model):
       `recipient_role`/`payload_schema` không được khai.
 
     `requires_approval` giữ cho tương thích về sau; hiện validate từ chối `false` (ADR 009: phê duyệt
-    trước mọi effect). Field của `kind: tool` không được ghi khi là effect task, nên Template cũ giữ nguyên
-    nội dung/digest.
+    trước mọi effect) và nghĩa là "người hoặc bộ duyệt tự động, tùy chế độ duyệt của request" (ADR 014). Field của
+    `kind: tool` không được ghi khi là effect task, nên Template cũ giữ nguyên nội dung/digest.
+
+    `always_ask_human` (Spec 054 §7, ADR 014 §6): effect luôn cần người duyệt — không bao giờ để bộ duyệt tự động quyết
+    định, ở mọi chế độ. Mặc định `false` và không ghi khi `false` (digest Template cũ không đổi).
     """
 
     effect_type: EffectType
@@ -423,6 +431,7 @@ class Effect(_Model):
     tool: ToolId | None = None
     recipient_role: Slug | None = None
     requires_approval: bool
+    always_ask_human: bool = False
     description: str = ""
     payload_schema: dict[str, Any] | None = None
 
@@ -460,6 +469,8 @@ class Effect(_Model):
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         value = handler(self)
+        if not self.always_ask_human:
+            value.pop("always_ask_human", None)  # Spec 054: không khai thì không ghi (digest Template cũ không đổi)
         # Effect task giữ đúng hình dạng cũ (nội dung/digest Template không đổi); effect tool không có field task.
         if self.kind == "task":
             value.pop("kind", None)

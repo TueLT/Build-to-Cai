@@ -38,6 +38,7 @@ from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
 from task_services.agent_pins import AgentPinServices
+from task_services.user_preferences import UserPreferenceServices
 from task_services.agent_activity import AgentActivityServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
@@ -76,6 +77,7 @@ from api.schemas.configuration import (
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     AgentPinsView, UpdateAgentPinsCommand,
     AgentActivityView,
+    UserPreferencesView, UpdateUserPreferencesCommand,
 )
 from api.schemas.views import (
     AcceptedRequest,
@@ -856,6 +858,26 @@ def update_agent_pins(body: UpdateAgentPinsCommand, idempotency_key: Idempotency
     """Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
     Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả."""
     return AgentPinsView.model_validate(AgentPinServices(services).save(caller, body.agent_ids))
+
+
+# --- Preference của người dùng (Spec 054 §1) ---
+
+
+@router.get("/me/preferences", response_model=UserPreferencesView, responses=_READ_ERRORS, tags=["preferences"])
+def get_user_preferences(caller: Caller, services: Services) -> UserPreferencesView:
+    """Chế độ duyệt của chính viewer (owner rule S2 `preference.read`); chưa chọn = `auto`. `effective_approval_mode`
+    là chế độ request mới sẽ pin (`plan_first` khi admin org tắt `auto`)."""
+    return UserPreferencesView.model_validate(UserPreferenceServices(services).get(caller))
+
+
+@router.put("/me/preferences", response_model=UserPreferencesView, responses=_MUTATION_ERRORS, tags=["preferences"])
+def update_user_preferences(body: UpdateUserPreferencesCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                            services: Services) -> UserPreferencesView:
+    """Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.
+    Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin."""
+    return UserPreferencesView.model_validate(UserPreferenceServices(services).save(
+        caller, approval_mode=body.approval_mode, expected_version=body.expected_version,
+        idempotency_key=idempotency_key))
 
 
 # --- Agent configuration (Spec 007) ---

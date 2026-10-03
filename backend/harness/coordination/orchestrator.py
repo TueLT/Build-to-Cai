@@ -269,6 +269,8 @@ class Coordinator:
         budget: Any = None,
         plans: PlanRecorder | None = None,
         artifacts: Callable[[str], list[dict[str, Any]]] | None = None,
+        approval_modes: Callable[[str], str] | None = None,
+        auto_approver: Any = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -295,6 +297,12 @@ class Coordinator:
         self._plans = plans
         # Spec 052 B3: run con → file của cây con (`persistence.sandbox.run_artifacts`); None = không có artifact.
         self._artifacts = artifacts
+        # Spec 054 §1: run_id → chế độ duyệt của request gốc (`auto` | `plan_first`), đặt vào state đầu vào của run gốc
+        # và run con. None = không đặt (graph giữ hành vi trước Spec 054: kế hoạch chờ duyệt).
+        self._approval_modes = approval_modes
+        # Spec 054 §7 (ADR 014): bộ duyệt tự động (`approval_classifier.AutoApprovalPort`) xét proposal effect khi graph
+        # dừng chờ duyệt, trước khi run chờ người; None = mọi proposal chờ người như cũ.
+        self._auto_approver = auto_approver
 
     @property
     def agent_id(self) -> str:
@@ -346,7 +354,7 @@ class Coordinator:
 
     def _root_state(self, run: RunRecord, *, history: list[dict[str, str]], input_refs: list[str]) -> dict[str, Any]:
         """State đầu vào của run gốc (dùng lại khi run gốc bị gián đoạn trước checkpoint đầu tiên)."""
-        return {
+        state = {
             "run_id": run.run_id,
             "agent_id": run.agent_id,
             "task_id": run.task_id,
@@ -357,9 +365,18 @@ class Coordinator:
             "is_root": True,
             "investigate_gate": self._investigate_gate,
         }
+        mode = self._approval_mode(run.run_id)
+        if mode is not None:
+            state["approval_mode"] = mode
+            # Spec 054 §1 (Q3): cổng "có điều tra không?" bỏ qua ở chế độ `auto`.
+            if mode == "auto":
+                state["investigate_gate"] = False
+        return state
 
-    @staticmethod
-    def _child_state(child: RunRecord, assignment: "AssignmentRecord") -> dict[str, Any]:
+    def _approval_mode(self, run_id: str) -> str | None:
+        return self._approval_modes(run_id) if self._approval_modes is not None else None
+
+    def _child_state(self, child: RunRecord, assignment: "AssignmentRecord") -> dict[str, Any]:
         """State đầu vào của run con: chỉ task do cha viết + requester + scope thu hẹp; không nhận history của cha
         (Q15.3). Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác."""
         state = {
@@ -369,6 +386,9 @@ class Coordinator:
         }
         if assignment.delegation_key.startswith(DEBATE_KEY_PREFIX):
             state["debate_participant"] = True
+        mode = self._approval_mode(child.run_id)  # cả cây dùng chế độ của request gốc
+        if mode is not None:
+            state["approval_mode"] = mode
         return state
 
     def decide(self, run_id: str, decision: DecisionInput) -> RunRecord:
@@ -788,6 +808,14 @@ class Coordinator:
                 if wait.get("proposal") and self._proposals is None and self._runs.get(run_id).parent_run_id:
                     # Run con chờ duyệt mà không ghi được proposal: không có đường duyệt (fail closed).
                     raise InvalidRunState("coordinator không ghi được proposal của run con")
+                if (self._auto_approver is not None and wait.get("wait_reason") == "approval"
+                        and wait.get("proposal")):
+                    # Spec 054 §7: request `auto` + effect không `always_ask_human` → bộ duyệt tự động xét trước. Duyệt
+                    # → resume như requester duyệt (cùng decision/effect), không có phiếu; chặn/không kết luận → phiếu
+                    # cho requester kèm lý do (bộ duyệt đã ghi proposal, bước ghi dưới đây không ghi lại).
+                    review = self._auto_approver.review(self._runs.get(run_id), wait["proposal"])
+                    if review is not None and review.approved:
+                        return self._resume_auto_approved(run_id, wait["proposal"], review.reason)
                 # Lưu wait/proposal trước mọi notify (Spec 003 §5).
                 if self._proposals is not None and wait.get("proposal"):
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
@@ -824,6 +852,14 @@ class Coordinator:
         if run.parent_run_id and run.status in TERMINAL:
             self._deliver_to_parent(run, values)
         return run
+
+    def _resume_auto_approved(self, run_id: str, proposal: dict[str, Any], reason: str) -> RunRecord:
+        """Bộ duyệt tự động đã ghi decision approve thay requester (Spec 054 §7): resume graph đúng như `decide`, không qua
+        `waiting_human` (không có phiếu/thông báo). Run giữ proposal để API đọc được phiếu đã tự duyệt."""
+        payload = DecisionInput(choice="approve", proposal_revision=int(proposal["revision"]),
+                                comment=reason or None).model_dump(mode="json")
+        self._runs.update(run_id, proposal=proposal, last_decision=payload)
+        return self._advance(run_id, Command(resume=payload))
 
     def _park_for_provider(self, run_id: str, wait: dict[str, Any]) -> RunRecord:
         """Run chờ provider (Spec 051 §3): `waiting_human/provider_backoff` + `resume_after`; không message, không thông

@@ -151,7 +151,9 @@ def test_template_trigger_publishes_alert_with_sources_from_tool_binding(engine,
                   if n["notification_id"] not in before]
         assert [(n["kind"], n["target_ref"]) for n in alerts] == [("routine.alert", routine["conversation_id"])]
         with engine.connect() as conn:
-            alert = conn.execute(select(messages).where(messages.c.run_id == processed.run_id)).mappings().one()
+            # Spec 054: lượt gọi tool của agent gốc có thêm câu tiến độ; alert là tin kết quả cuối.
+            alert = conn.execute(select(messages).where(
+                messages.c.message_id == f"msg:{processed.run_id}:final")).mappings().one()
             occurrence = conn.execute(select(routine_occurrences.c.trigger_kind).where(
                 routine_occurrences.c.request_id == processed.request_id)).scalar_one()
         assert occurrence == "manual"

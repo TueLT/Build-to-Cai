@@ -188,3 +188,79 @@ def test_0041_and_0042_upgrade_and_downgrade(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert exists(conn, "tool_call_memos") and exists(conn, "run_files", "meta")
+
+
+def test_0043_message_report_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 054 §4 (0043): `messages.report` (observation/giả thuyết/giới hạn dạng cấu trúc) lên/xuống."""
+
+    def has_report(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'messages'"
+                                      " AND column_name = 'report'")).scalar_one())
+
+    command.downgrade(alembic_config, "0042")
+    try:
+        with engine.connect() as conn:
+            assert not has_report(conn)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert has_report(conn)
+
+def test_0044_user_approval_mode_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 054 (0044): `user_preferences`, `turn_requests.approval_mode` (dòng cũ = `plan_first`, mặc định mới = `auto`),
+    công tắc org và version của kế hoạch; lên/xuống."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :name"), {"table": table, "name": name}).scalar_one())
+
+    command.downgrade(alembic_config, "0042")
+    try:
+        with engine.begin() as conn:
+            assert not column(conn, "turn_requests", "approval_mode")
+            assert conn.execute(text("SELECT to_regclass('user_preferences')")).scalar_one() is None
+            conn.execute(text("INSERT INTO conversations (conversation_id, org_id, created_by, target_agent_id)"
+                              " VALUES ('c-44', 'org-44', 'u-44', 'a-44')"))
+            conn.execute(text("INSERT INTO messages (message_id, org_id, conversation_id, sequence, author_ref, text)"
+                              " VALUES ('m-44', 'org-44', 'c-44', 1, 'u-44', 'tổng hợp')"))
+            conn.execute(text("INSERT INTO turn_requests (request_id, org_id, conversation_id, requester_id,"
+                              " enqueue_sequence, message_id, target_agent_id, status)"
+                              " VALUES ('r-44-old', 'org-44', 'c-44', 'u-44', 1, 'm-44', 'a-44', 'finished')"))
+        command.upgrade(alembic_config, "0044")
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO turn_requests (request_id, org_id, conversation_id, requester_id,"
+                              " enqueue_sequence, message_id, target_agent_id, status)"
+                              " VALUES ('r-44-new', 'org-44', 'c-44', 'u-44', 2, 'm-44', 'a-44', 'finished')"))
+            modes = dict(conn.execute(text("SELECT request_id, approval_mode FROM turn_requests"
+                                           " WHERE org_id = 'org-44'")).all())
+            assert modes == {"r-44-old": "plan_first", "r-44-new": "auto"}
+            assert column(conn, "org_model_settings", "auto_mode_disabled") and column(conn, "run_plans", "version")
+        with pytest.raises(DBAPIError):
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE turn_requests SET approval_mode = 'manual' WHERE request_id = 'r-44-new'"))
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM turn_requests WHERE org_id = 'org-44'"))
+            conn.execute(text("DELETE FROM messages WHERE org_id = 'org-44'"))
+            conn.execute(text("DELETE FROM conversations WHERE org_id = 'org-44'"))
+        command.upgrade(alembic_config, "head")
+
+
+def test_0045_approval_classifier_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 054 slice 3 (0045: `proposals.auto_review`, `decisions.on_behalf_of`, bộ đếm chặn của request) lên/xuống."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :column"), {"table": table, "column": name}).scalar_one())
+
+    added = [("proposals", "auto_review"), ("decisions", "on_behalf_of"), ("turn_requests", "auto_review_blocks"),
+             ("turn_requests", "auto_review_consecutive_blocks")]
+    command.downgrade(alembic_config, "0044")
+    try:
+        with engine.connect() as conn:
+            assert not any(column(conn, table, name) for table, name in added)
+            assert column(conn, "turn_requests", "approval_mode")  # 0044 (stub slice 2) còn nguyên
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert all(column(conn, table, name) for table, name in added)
