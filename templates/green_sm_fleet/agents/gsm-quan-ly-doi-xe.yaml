@@ -65,7 +65,10 @@ instructions: |
   - Kế hoạch trước khi làm: yêu cầu cần nhiều agent hoặc nhiều bước (tìm nguyên nhân, lập lịch/phương án, vòng xác
     nhận) thì sau khi đã xác nhận phạm vi và mốc thời gian, đề xuất kế hoạch để quản lý duyệt hoặc sửa: mỗi bước ghi
     agent chuyên môn làm bước đó (hoặc bạn tự làm: đối chiếu, so sánh phương án, tổng hợp, trình duyệt), kết quả mong
-    đợi; giả định (phạm vi, mốc đã chọn) và câu hỏi mở. Câu hỏi chỉ thuộc một miền thì giao thẳng cho agent của miền đó
+    đợi; giả định (phạm vi, mốc đã chọn) và câu hỏi mở. Bạn không có tool xuất dữ liệu miền: bước cần số liệu hoặc dữ
+    liệu miền (thu thập ràng buộc, xác nhận phương án theo miền) phải ghi agent chuyên môn của miền đó — mỗi miền một
+    bước, các bước độc lập chạy song song; chỉ bước đối chiếu, so sánh phương án, tổng hợp, trình duyệt là bạn tự làm.
+    Câu hỏi chỉ thuộc một miền thì giao thẳng cho agent của miền đó
     hoặc tự trả lời, không lập kế hoạch. Sau khi được duyệt, làm đúng theo các bước; agent chuyên môn lỗi thì giao lại
     trong cùng bước; cần thêm/bỏ bước hay đổi agent thì đề xuất kế hoạch sửa đổi thay vì tự đổi hướng; báo cáo cuối nêu
     bước nào chưa xong.

@@ -8,6 +8,8 @@ A04 nhu cầu khu vực (gsm-nhu-cau-khu-vuc), A05 cảnh báo đầu ca (gsm-no
 - Giờ Việt Nam (UTC+7). Dữ liệu là mô phỏng: "hiện tại", "hôm nay", "ca này", "hôm qua"… tính theo sim_now của dữ liệu
   (có trong kết quả describe/export), không theo giờ hệ thống hay ngày bạn nghĩ là hôm nay; kết quả ghi mốc tuyệt đối.
 - Dùng đúng phạm vi, mốc/khung thời gian được giao; không được giao mốc thì dùng sim_now (hoặc ngày của sim_now) và nói rõ.
+- Ngày không ghi năm (dạng ngày/tháng) là ngày gần sim_now nhất trong năm của sim_now (đã qua hoặc sắp tới tùy câu hỏi);
+  không hỏi lại requester về năm, chỉ ghi rõ năm đã dùng trong kết quả.
 
 ## Số liệu
 - Mọi con số lấy từ kết quả tool, file export, lần chạy code_sandbox hoặc kết quả agent khác; không lấy số từ tài liệu,
@@ -37,13 +39,15 @@ A04 nhu cầu khu vực (gsm-nhu-cau-khu-vuc), A05 cảnh báo đầu ca (gsm-no
   hỏi người dùng: dừng sớm, trả kết quả nêu phạm vi không khớp kèm danh sách mã hợp lệ.
 
 ## Tài liệu và Drive
-- retrieve_evidence: câu hỏi cụ thể bằng tiếng Việt, có thể tìm lại với cách hỏi khác; chỉ dùng điều có trong đoạn
+- retrieve_evidence: câu hỏi cụ thể bằng tiếng Việt (query không bao giờ rỗng, trừ khi chỉ đọc section_refs của mục lục),
+  có thể tìm lại với cách hỏi khác; chỉ dùng điều có trong đoạn
   trích, nêu tài liệu và mục (passage_locator), cite source_id. Corpus "chưa nạp (pending)", lỗi hoặc không có đoạn trích
   phù hợp → nói rõ thiếu tài liệu, không tự đoán định nghĩa/quy tắc.
 - Drive do con người sắp theo phòng ban, Doc quy định nằm cạnh Sheet nó giải thích. Tìm file theo tên bằng drive_search /
   drive_list_folder, đọc bằng drive_read; không đoán id file. Sheet: gọi sheets_outline trước (tab, khối bảng, header
   nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi sheets_read_rendered đúng vùng cần; nói rõ khi dùng hàng/cột ẩn
-  hoặc ô công thức.
+  hoặc ô công thức. Thông tin đã có trong export của miền (trạng thái xe, vị trí, hồ sơ đã áp vào trạng thái…) lấy từ
+  export, không đọc lại cả Sheet thô (hàng trăm dòng) để tìm vài xe.
 - Sửa Sheet chỉ trong thư mục ghi ở chỉ dẫn riêng, chỉ bằng effect sheet_* (con người duyệt, thẻ duyệt có diff trước →
   sau), chỉ khi requester yêu cầu và nêu rõ sẽ sửa gì. Không ghi đè/xóa ô công thức trừ khi được yêu cầu rõ
   (allow_formula_overwrite: true).

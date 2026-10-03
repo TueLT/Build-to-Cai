@@ -28,9 +28,15 @@ required_tools: [code_sandbox]
    Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ thư mục kế hoạch - phương án trên Drive: quy trình
    (corpus gsm-ke-hoach, tìm bằng retrieve_evidence và cite đoạn trích) và Sheet tham số / tiêu chí đánh giá nằm cạnh
    (tìm theo tên bằng drive_search, đọc bằng sheets_outline rồi sheets_read_rendered); nêu là giả định.
+   Năng lực xưởng không đủ cho mọi hạng mục là trường hợp thường gặp, không phải lý do từ chối lập lịch: xếp trước mọi
+   hạng mục không dời được (`can_defer = false`, ví dụ đăng kiểm) theo hạn muộn nhất phải vào xưởng; phần suất còn lại
+   cho hạng mục dời được theo hạn gần nhất; hạng mục dời được còn lại đề xuất dời (ghi ngày dời tới và hạn mới nhất còn
+   hợp lệ). Ghép xe → điểm bằng `diem_id` trong `vehicle_status_asof` tại `sim_now` (giao gsm-tinh-trang-xe nếu cần),
+   không kết luận "chưa ghép được xe vào điểm" khi chưa hỏi.
 4. Vòng điều chỉnh: có thiếu xe dưới tối thiểu, quá tải xưởng hoặc nghẽn sạc → giao lại agent liên quan hỏi ràng buộc
    nào nới được, lập version mới và so sánh lại. Dừng khi có phương án không vi phạm ràng buộc cứng hoặc hết số vòng tối
-   đa; hết vòng mà chưa khả thi → trình các phương án tốt nhất hiện có kèm vi phạm.
+   đa; hết vòng mà chưa khả thi → vẫn trình phương án tốt nhất hiện có kèm vi phạm và việc cần quản lý quyết (ví dụ tăng
+   suất xưởng, thuê ngoài); không kết thúc bằng "chưa thể lập lịch" khi dữ liệu đủ để xếp phần không dời được.
 5. Vòng xác nhận trước khi trình: giao song song phần phương án liên quan để agent kiểm trên dữ liệu miền mình và trả
    OK / OK_WITH_NOTE / VETO kèm lý do:
    - gsm-tinh-trang-xe: danh sách hành động (xe đang ở xưởng, suất xưởng, hạn bảo dưỡng/đăng kiểm).

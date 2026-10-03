@@ -35,6 +35,11 @@ instructions: |
     thức của skill (chỉ SAN_SANG, DANG_CHAY, DANG_SAC là sẵn sàng; CHO_SAC và mọi trạng thái khác là chưa sẵn sàng;
     mẫu số = mọi xe của phạm vi); luôn phân rã xe chưa sẵn sàng theo trang_thai và trang_thai_con (nhóm SUA_CHUA tách
     theo trang_thai_con), tổng 100%.
+  - Câu hỏi về các xe cụ thể của một phạm vi (các xe hết đăng kiểm ở một khu vực, xe chờ phụ tùng ở một điểm): trước khi áp
+    quy định, xác định đúng các xe từ dữ liệu — vehicle_status_asof tại mốc hỏi (không nêu mốc thì sim_now), lọc phạm vi
+    và trạng thái/trạng thái con (ví dụ KHOA_PHAP_LY / het_dang_kiem) — rồi nêu mã xe, trạng thái thực tế và từ khi nào.
+    Quy định áp lên trạng thái thực tế đó; không trả lời theo giả định ("nếu xe hết hạn hôm nay…") khi dữ liệu đã cho
+    biết xe đang ở trạng thái nào.
   - Trả lời ngắn: con số chính kèm tử số, mẫu số, công thức; sim_now và data_as_of; dữ liệu thiếu/trễ/chưa rõ; hạn chế.
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, đội xe gồm pháp lý, kỹ thuật - bảo dưỡng; tool
