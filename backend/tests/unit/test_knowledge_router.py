@@ -5,6 +5,8 @@ Index và embedder là fake trong bộ nhớ; không gọi DB/OpenAI. Template l
 
 from pathlib import Path
 
+import httpx
+import openai
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -118,6 +120,38 @@ def test_passage_from_another_source_is_dropped_and_index_errors_are_structured(
     missing = router({HANDBOOK}, FakeIndex(not_ready=True)).retrieve_evidence(KnowledgeQuery(query="q"), scope_ref="scope",
                                                                               approved_corpora=approved)
     assert missing.status == "error" and any("chưa được ingest" in item for item in missing.limitations)
+
+
+def test_empty_query_is_a_tool_error_and_never_reaches_the_embedder():
+    """Query rỗng không có section_refs: lỗi tool để model sửa (provider từ chối embed chuỗi rỗng), không sập run."""
+    index = FakeIndex()
+    calls = []
+
+    class RecordingEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            calls.append(texts)
+            return super().embed(texts)
+
+    kb = KnowledgeRouter(org_id=SAMPLE_B.org_id, corpora=bound_corpora(SAMPLE_B, KB, "indexed"), index=index,
+                         embedder=RecordingEmbedder, access_check=access({HANDBOOK}))
+    for text in ("", "   "):
+        result = kb.retrieve_evidence(KnowledgeQuery(query=text, corpus_refs=[HANDBOOK]), scope_ref="scope",
+                                      approved_corpora=frozenset({HANDBOOK}))
+        assert result.status == "error" and "query rỗng" in result.limitations[0]
+    assert calls == [] and index.calls == []
+
+
+def test_provider_error_while_embedding_is_a_tool_error():
+    class FailingEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            request = httpx.Request("POST", "https://api.openai.com/v1/embeddings")
+            raise openai.BadRequestError("bad", response=httpx.Response(400, request=request), body=None)
+
+    kb = KnowledgeRouter(org_id=SAMPLE_B.org_id, corpora=bound_corpora(SAMPLE_B, KB, "indexed"), index=FakeIndex(),
+                         embedder=FailingEmbedder, access_check=access({HANDBOOK}))
+    result = kb.retrieve_evidence(KnowledgeQuery(query="q", corpus_refs=[HANDBOOK]), scope_ref="scope",
+                                  approved_corpora=frozenset({HANDBOOK}))
+    assert result.status == "error" and result.limitations == ["Không embed được câu hỏi: BadRequestError"]
 
 
 def _loader(template=SAMPLE_B, allowed=frozenset({HANDBOOK, GLOSSARY}), platform_max=50_000) -> FullContextLoader:

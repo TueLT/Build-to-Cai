@@ -28,6 +28,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from openai import OpenAIError
+
 from harness.runtime.types import Evidence, KnowledgeQuery, KnowledgeResult, OutlineEntry, SourceRef
 from knowledge.chunking import Document, Section, chunk_prefix, split_sections
 from knowledge.documents import SourceUnavailable, corpus_source_ref
@@ -66,6 +68,8 @@ def _query_id(text: str) -> str:
 
 SECTION_REF_SEPARATOR = "#"
 # Câu hướng dẫn khi model tìm bằng `query` trên corpus outline (Spec 053 §3).
+_EMPTY_QUERY_HINT = ("query rỗng: ghi câu hỏi cụ thể bằng tiếng Việt để tìm trong corpus indexed; đọc section của mục lục "
+                     "thì dùng section_refs.")
 _OUTLINE_HINT = ("Corpus {corpora} là mục lục (outline), không tìm bằng query: gọi retrieve_evidence với section_refs "
                  "lấy từ mục lục trong knowledge_results.")
 
@@ -181,6 +185,11 @@ class KnowledgeRouter:
         if query.section_refs:
             return self._read_sections(query, scope_ref, outlines)
         query_id = _query_id(query.query)
+        if not query.query.strip():
+            # Spec 053 cho query rỗng chỉ khi đọc section_refs; query rỗng không embed được (provider trả 400) → lỗi tool
+            # để model sửa đối số, không làm sập run.
+            return KnowledgeResult(status="error", query_id=query_id, strategy="indexed", corpus_refs=list(query.corpus_refs),
+                                   limitations=[_EMPTY_QUERY_HINT])
         targets, limitations, stop = self._targets(query, scope_ref)
         if stop is not None:
             return stop
@@ -192,9 +201,10 @@ class KnowledgeRouter:
         try:
             embedder = self._embedder()
             vector = embedder.embed([query.query])[0]
-        except (EmbeddingError, RuntimeError, ValueError) as error:
+        except (EmbeddingError, RuntimeError, ValueError, OpenAIError) as error:
+            # Lỗi provider khi embed (400, 429, 5xx, kết nối) là kết quả lỗi của tool, không phải exception làm sập run.
             return KnowledgeResult(status="error", query_id=query_id, strategy="indexed", corpus_refs=targets,
-                                   limitations=[f"Không embed được câu hỏi: {error}"])
+                                   limitations=[f"Không embed được câu hỏi: {type(error).__name__}"])
 
         settings = self._retrieval.settings
         lexemes: list[str] = []
