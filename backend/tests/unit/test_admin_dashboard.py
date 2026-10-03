@@ -56,7 +56,7 @@ def _admin_view(evaluator, user, org, resource_org=None):
 def test_admin_view_is_a_read_action_on_admin_resource():
     spec = ACTION_REGISTRY[Action.ADMIN_VIEW]
     assert (spec.resource_type, spec.kind) == (ResourceType.ADMIN, ActionKind.READ)
-    assert DERIVATION_VERSION == 10  # 10: code_sandbox → source.read (Spec 024)
+    assert DERIVATION_VERSION == 11  # 11: memory → source.read (Spec 054)
 
 
 @pytest.mark.parametrize(("name", "org", "admin", "others"), [

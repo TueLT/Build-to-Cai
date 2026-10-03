@@ -1,0 +1,63 @@
+# Persistent memory của agent (Spec 054)
+
+Tài liệu mô tả cơ chế memory bền **đang chạy** trong harness: kho file ảo `/memories` theo (org, agent),
+tool built-in `memory` với sáu lệnh, chỉ mục `MEMORY.md` nạp đầu run — clone cơ chế *memory tool + auto
+memory* của Claude (Anthropic, tài liệu "Memory tool" và "How Claude remembers your project"). Trạng thái
+scope: F16 trước đây là Legacy; việc đưa memory về platform capability **cần Project Lead xác nhận lại ở
+`docs/scope.md`** — doc này mô tả code đã có, không phải quyết định scope đã duyệt.
+
+## 1. Bản đồ cơ chế Claude → cAI
+
+| Claude | cAI |
+|---|---|
+| Thư mục `/memories` client-side per project | Bảng `memory_files` + `memory_file_revisions` per (org_id, agent_id, path), migration 0043 |
+| Tool `memory` (view/create/str_replace/insert/delete/rename) | Built-in `memory` trong `BUILTIN_TOOL_DEFINITIONS` (`backend/agents/tool_catalog.py`), đi qua `tool_request` như `read_file` |
+| Handler phía client | `backend/memory/` — `model.py` (lệnh + quy tắc path + trần), `store.py` (DB), `service.py` (ngữ nghĩa lệnh), `port.py` (gate quyền cho graph) |
+| `MEMORY.md` 200 dòng / 25KB nạp đầu session; ghi vượt limit → lỗi ép viết lại | `INDEX_PATH` nạp qua `MemoryContextModel` vào system instructions (ổn định trong run, Spec 046); ghi vượt trần → lệnh vẫn thành công, kết quả là lỗi kèm yêu cầu viết lại (test `test_index_over_limit_write_still_lands_but_returns_error`) |
+| Protocol "view memory trước, giả định context bị reset" | `memory_prompt_block` (`backend/memory/service.py`), render kèm chỉ mục |
+| Subagent không kế thừa memory chính | Kho theo agent: child run chỉ thấy memory của agent nó; `MemoryContextModel` chỉ nạp cho agent bind `memory` |
+| Nhãn nguồn | Nguồn `memory:<path>@<revision>`, provider `memory` (`domain/sources.py`), nhãn = path (`source_handles.py`) |
+| `/memory` cho người xem | Route `GET/PUT/DELETE /api/v1/agents/{agent_id}/memory*` + tab "Memory" trong hồ sơ agent (`AgentMemoryPanel.tsx`) |
+
+Không clone trong bước này: semantic search trên memory (sẽ chạm baseline retrieval eval của ADR 010 §5),
+lifecycle proposed/accepted/superseded + approval `ProposeMemory` (module-contracts để cho phase sau),
+memory per-user, retention tự động (chưa có quyết định — không tự chọn).
+
+## 2. Luồng một lệnh trong run
+
+1. Model trả `tool_request tool=memory memory_query={command, path, …}` (protocol decision: `_Decision.memory_query`; protocol native: function `memory` trong `native_protocol.BUILTIN_FUNCTIONS`).
+2. Graph kiểm binding (`builtin_tools()` trong `graphs.py` — port `memory` chỉ được inject khi Template bind `tools: [memory]` cho agent); `_run_tool` gọi `MemoryPort.run`.
+3. `MemoryToolPort` (`backend/memory/port.py`): resolve org theo `execution_scope_ref` → `source.read` trên resource `memory` qua `PlatformServices.authorize` (requester ∩ agent ∩ scope, **có audit**; grant sinh từ binding ở `template/policy.py:agent_tool_resources`, DERIVATION_VERSION 11) → chạy lệnh qua `MemoryService`.
+4. Kết quả `ToolCallResult` vào `tool_results`: đọc/ghi file kèm evidence của revision (cite được); listing/delete/rename trả văn bản qua `limitations`; lỗi lệnh là `status=error` có cấu trúc, run không chết; deny → `status=denied` (run chờ quyền).
+5. `memory_file_revisions` ghi append-only mỗi lệnh (kể cả delete) — sổ lịch sử ngoài audit authorization.
+
+## 3. Context đầu run
+
+`runner.py` lắp `MemoryContextModel` (chuỗi Context Builder, trước `AuthorizedContextModel`): lần `decide`
+đầu của mỗi agent trong run đọc phần đầu `MEMORY.md` đúng trần (env `CAI_MEMORY_INDEX_MAX_LINES` /
+`CAI_MEMORY_INDEX_MAX_CHARS`, mặc định 200/25600) rồi cache theo agent — khối byte-stable trong run cho
+prompt cache; model ghi giữa run không đổi khối này. Trần khác: `CAI_MEMORY_MAX_FILE_CHARS` (65536),
+`CAI_MEMORY_MAX_TOTAL_CHARS` (1048576), `CAI_MEMORY_VIEW_MAX_CHARS` (16000). Memory là runtime data,
+không nằm trong run snapshot; graph không thêm node nên không đổi `GRAPH_VERSION`.
+
+## 4. Đường người xem (API/FE)
+
+- Action riêng: `memory.read`/`memory.write` trên resource `memory` (resource_id = agent_id; Template khai
+  `agent:<agent_id>` trong `roles.yaml` — `_sample` cấp cho `ops-manager` (đọc) và `org-admin` (đọc + ghi)).
+  Trong run, quyền agent vẫn là `source.read` trên `memory` sinh từ binding — hai đường không trộn.
+- Route (`backend/api/v1.py`, service `backend/task_services/memory.py`): list, đọc nội dung, **ghi đè nguyên
+  file** (tương đương lệnh `create`), xóa (thư mục ảo xóa cả nhánh). Mỗi route một decision được audit; entry
+  route-coverage trong `backend/tests/route_authorization.py`.
+- FE: tab "Memory" trong hồ sơ agent (`apps/web/src/components/workspace/AgentMemoryPanel.tsx`); 403 hiện
+  thông báo lịch sự, không chặn tab khác.
+
+## 5. Kiểm chứng đã chạy
+
+- Unit: `backend/tests/unit/test_memory.py` (sáu lệnh + chuỗi trả về tham chiếu, path traversal, trần,
+  index over-limit, cắt chỉ mục, isolation per agent, sổ revisions), `test_memory_port.py` (gate quyền,
+  evidence, revoke không ghi revision), `test_tool_catalog.py`, `test_template_policy.py`,
+  `test_template_loader.py`.
+- Integration (Postgres cục bộ, migration tới head 0043): toàn bộ `tests/integration` xanh, gồm
+  route-coverage 403 cho 4 route mới và seed `_sample` với binding `memory`.
+- FE: `npm run build`, `npm test` (gồm `AgentMemoryPanel.test.tsx`).
+- Chưa chạy: `npm run test:e2e` (máy dev chưa cài browser Playwright).

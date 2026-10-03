@@ -132,11 +132,15 @@ class TemplateAgentRegistry(AgentRegistry):
     def tool_catalog(self) -> list[str]:
         """Tool đã binding trong tools.yaml mà agent gọi trực tiếp được; editor chỉ cho chọn trong tập này.
 
-        Tool ghi (W/X, Spec 022) không gắn vào `tools` của agent được (chỉ qua effect `kind: tool`)."""
-        return [view["tool_id"] for view in tool_views(self.template) if view["risk_tier"] not in WRITE_TIERS]
+        Tool connector ghi (W/X, Spec 022) không gắn vào `tools` của agent được (chỉ qua effect `kind: tool`); tool
+        built-in thì gọi trực tiếp được mọi tier — kể cả `memory` (Spec 054) vì chỉ ghi vào kho riêng của chính agent.
+        """
+        return [view["tool_id"] for view in tool_views(self.template)
+                if view["builtin"] or view["risk_tier"] not in WRITE_TIERS]
 
     @property
     def tool_options(self) -> list[dict[str, Any]]:
         """Chi tiết của `tool_catalog` (cùng thứ tự) cho editor: mô tả, connector, risk tier."""
         return [{key: view[key] for key in ("tool_id", "description", "connector", "risk_tier")}
-                for view in tool_views(self.template) if view["risk_tier"] not in WRITE_TIERS]
+                for view in tool_views(self.template)
+                if view["builtin"] or view["risk_tier"] not in WRITE_TIERS]

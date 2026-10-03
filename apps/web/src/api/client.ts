@@ -596,6 +596,25 @@ export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/a
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
   request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
+// --- Memory bền của agent (Spec 054): kho /memories theo (org, agent); cần memory.read/memory.write ---
+export type AgentMemoryPage = Schemas['MemoryPage'];
+export type AgentMemoryFileView = Schemas['MemoryFileView'];
+export type AgentMemoryContent = Schemas['MemoryFileContent'];
+/** Danh sách file memory của agent (path, revision, kích thước); 403 nếu không có memory.read. */
+export const getAgentMemory = (agentId: string, options: CallOptions) =>
+  request<AgentMemoryPage>(`/agents/${encodeURIComponent(agentId)}/memory`, options);
+export const getAgentMemoryContent = (agentId: string, path: string, options: CallOptions) =>
+  request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, query: { path } });
+/** Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử đầy đủ giữ phía backend. */
+export const saveAgentMemoryContent = (agentId: string, path: string, content: string, options: CallOptions) =>
+  request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, method: 'PUT', body: { path, content } });
+/** Xóa một file (hoặc nhánh thư mục ảo); trả danh sách path đã xóa. */
+export const deleteAgentMemoryContent = (agentId: string, path: string, options: CallOptions) =>
+  request<Schemas['MemoryDeletedReceipt']>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, method: 'DELETE', query: { path } });
+
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];
 export type CreateAgentCommand = Schemas['CreateAgentCommand'];

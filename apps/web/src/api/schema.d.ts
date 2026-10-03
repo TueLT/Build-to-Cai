@@ -122,6 +122,31 @@ export interface paths {
     /** Apply Configuration Revision */
     post: operations["apply_configuration_revision"];
   };
+  "/api/v1/agents/{agent_id}/memory": {
+    /**
+     * List Agent Memory
+     * @description Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung.
+     */
+    get: operations["list_agent_memory"];
+  };
+  "/api/v1/agents/{agent_id}/memory/content": {
+    /**
+     * Get Agent Memory Content
+     * @description Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`).
+     */
+    get: operations["get_agent_memory_content"];
+    /**
+     * Write Agent Memory Content
+     * @description Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong
+     * `memory_file_revisions`.
+     */
+    put: operations["write_agent_memory_content"];
+    /**
+     * Delete Agent Memory Content
+     * @description Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa.
+     */
+    delete: operations["delete_agent_memory_content"];
+  };
   "/api/v1/agents/{agent_id}/status": {
     /**
      * Set Agent Status
@@ -2596,6 +2621,72 @@ export interface components {
       role_ids: string[];
       /** Supervisor Ref */
       supervisor_ref?: string | null;
+    };
+    /** MemoryDeletedReceipt */
+    MemoryDeletedReceipt: {
+      /** Agent Id */
+      agent_id: string;
+      /** Deleted */
+      deleted: string[];
+    };
+    /** MemoryFileContent */
+    MemoryFileContent: {
+      /** Agent Id */
+      agent_id: string;
+      /** Content */
+      content: string;
+      /** Path */
+      path: string;
+      /** Revision */
+      revision: number;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Updated At */
+      updated_at?: string | null;
+    };
+    /**
+     * MemoryFileView
+     * @description Một file trong kho `/memories` của agent (không kèm nội dung).
+     */
+    MemoryFileView: {
+      /** Path */
+      path: string;
+      /** Revision */
+      revision: number;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Updated At */
+      updated_at?: string | null;
+    };
+    /**
+     * MemoryLimitsView
+     * @description Trần đọc chỉ mục `MEMORY.md` để FE hiển thị cảnh báo.
+     */
+    MemoryLimitsView: {
+      /** Index Path */
+      index_path: string;
+      /** Max Chars */
+      max_chars: number;
+      /** Max Lines */
+      max_lines: number;
+    };
+    /** MemoryPage */
+    MemoryPage: {
+      /** Agent Id */
+      agent_id: string;
+      /** Items */
+      items: components["schemas"]["MemoryFileView"][];
+      limits: components["schemas"]["MemoryLimitsView"];
+    };
+    /**
+     * MemoryWriteCommand
+     * @description Ghi đè một file memory từ FE (tương đương lệnh create của tool); path phải nằm trong `/memories`.
+     */
+    MemoryWriteCommand: {
+      /** Content */
+      content: string;
+      /** Path */
+      path: string;
     };
     /**
      * Message
@@ -5127,6 +5218,240 @@ export interface operations {
       202: {
         content: {
           "application/json": components["schemas"]["ConfigurationApplyReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Agent Memory
+   * @description Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung.
+   */
+  list_agent_memory: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemoryPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Agent Memory Content
+   * @description Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`).
+   */
+  get_agent_memory_content: {
+    parameters: {
+      query: {
+        path: string;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemoryFileContent"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Write Agent Memory Content
+   * @description Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong
+   * `memory_file_revisions`.
+   */
+  write_agent_memory_content: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryWriteCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemoryFileContent"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Agent Memory Content
+   * @description Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa.
+   */
+  delete_agent_memory_content: {
+    parameters: {
+      query: {
+        path: string;
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemoryDeletedReceipt"];
         };
       };
       /** @description Unauthorized */

@@ -30,6 +30,9 @@ READ_ROUTES = [
     ("get", "/api/v1/agents"),
     ("get", "/api/v1/agents/creation-options"),
     ("get", "/api/v1/agents/{agent_id}/configuration"),
+    # Memory bền của agent (Spec 054).
+    ("get", "/api/v1/agents/{agent_id}/memory"),
+    ("get", "/api/v1/agents/{agent_id}/memory/content"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
     ("get", "/api/v1/members"),
@@ -140,6 +143,10 @@ MUTATIONS = [
         "/api/v1/agents/a1/configuration-revisions/2/apply",
         {"expected_version": 1},
     ),
+    # Memory của agent (Spec 054): ghi đè nguyên file; xóa là mutation không body.
+    ("put", "/api/v1/agents/{agent_id}/memory/content", "/api/v1/agents/a1/memory/content",
+     {"path": "/memories/MEMORY.md", "content": "Nội dung tổng hợp"}),
+    ("delete", "/api/v1/agents/{agent_id}/memory/content", "/api/v1/agents/a1/memory/content", None),
     # Tạo / tắt agent (Spec 014).
     ("post", "/api/v1/agents", "/api/v1/agents",
         {"expected_template_version": 1, "member_id": "agent-moi", "display_name": "Agent mới",
@@ -183,6 +190,9 @@ IMPLEMENTED = {
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply"),
+    # Memory của agent (Spec 054): đã triển khai.
+    ("put", "/api/v1/agents/{agent_id}/memory/content"),
+    ("delete", "/api/v1/agents/{agent_id}/memory/content"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
     ("post", "/api/v1/routines"),
@@ -224,6 +234,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/telegram/link-codes"),
     ("get", "/api/v1/telegram/links"),
     ("post", "/api/v1/telegram/links"),
+    ("delete", "/api/v1/agents/{agent_id}/memory/content"),
     ("delete", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
     ("delete", "/api/v1/telegram/identities/{external_id}"),

@@ -10,6 +10,8 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
+from memory.model import MemoryCommand
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -25,7 +27,8 @@ class SourceRef(_Model):
     # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
     # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
-    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file"]
+    # "memory": một revision của kho memory của agent (Spec 054), `memory:<path>@<revision>`; agent tự ghi.
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -446,26 +449,34 @@ class DelegationRequest(_Model):
 
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
-    tool: Literal["read_file", "read_metrics", "retrieve_evidence"]
+    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
     file_query: FileQuery | None = None
+    # Spec 054: `memory` chạy một lệnh trên kho `/memories` của agent.
+    memory_query: MemoryCommand | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
-        if self.tool == "read_metrics" and (self.metric_query is None or self.knowledge_query or self.file_query):
+        if self.tool == "read_metrics" and (self.metric_query is None or self.knowledge_query or self.file_query
+                                            or self.memory_query):
             raise ValueError("read_metrics cần đúng metric_query")
-        if self.tool == "retrieve_evidence" and (self.knowledge_query is None or self.metric_query or self.file_query):
+        if self.tool == "retrieve_evidence" and (self.knowledge_query is None or self.metric_query or self.file_query
+                                                 or self.memory_query):
             raise ValueError("retrieve_evidence cần đúng knowledge_query")
-        if self.tool == "read_file" and (self.file_query is None or self.metric_query or self.knowledge_query):
+        if self.tool == "read_file" and (self.file_query is None or self.metric_query or self.knowledge_query
+                                         or self.memory_query):
             raise ValueError("read_file cần đúng file_query")
+        if self.tool == "memory" and (self.memory_query is None or self.metric_query or self.knowledge_query
+                                      or self.file_query):
+            raise ValueError("memory cần đúng memory_query")
         return self
 
 
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file"})
+BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory"})
 # Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
 # `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
 READ_FILE_TOOL_ID = "read_file"
@@ -1111,3 +1122,6 @@ class ModelContext(_Model):
     # context (`SourceHandleModel`) gán theo lô sau kiểm quyền. None = port tự đánh số local trong transcript. Không phải
     # dữ liệu nguồn: không kiểm quyền, không gửi như context.
     source_handles: dict[str, str] | None = None
+    # Spec 054: khối memory (chỉ mục MEMORY.md + protocol) do MemoryContextModel nạp một lần đầu run, render vào
+    # system instructions (ổn định trong run); không gửi như context JSON.
+    memory_block: str = ""

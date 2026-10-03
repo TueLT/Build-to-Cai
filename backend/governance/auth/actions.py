@@ -28,6 +28,8 @@ class ResourceType(StrEnum):
     # Tùy chọn cá nhân của một principal (Spec 040: agent ghim): resource_id = principal_id chủ sở hữu; owner rule S2
     # cấp cho chính mình, Template không khai action này.
     PREFERENCE = "preference"
+    # Kho memory bền của một agent (Spec 054): resource_id = agent_id; Template khai `agent:<agent_id>`.
+    MEMORY = "memory"
 
 
 class ActionKind(StrEnum):
@@ -77,6 +79,9 @@ class Action(StrEnum):
     # Đọc / ghi tùy chọn cá nhân của chính mình (Spec 040: agent ghim): resource_id = principal_id.
     PREFERENCE_READ = "preference.read"
     PREFERENCE_WRITE = "preference.write"
+    # Đọc / ghi kho memory của một agent từ ngoài run (Spec 054: route/FE xem, sửa): resource_id = agent_id.
+    MEMORY_READ = "memory.read"
+    MEMORY_WRITE = "memory.write"
 
 
 @dataclass(frozen=True)
@@ -126,6 +131,10 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.IDENTITY_LINK: ActionSpec(ResourceType.IDENTITY, _EFFECT),
     Action.PREFERENCE_READ: ActionSpec(ResourceType.PREFERENCE, _READ),
     Action.PREFERENCE_WRITE: ActionSpec(ResourceType.PREFERENCE, _EFFECT),
+    # Memory của agent (Spec 054): đọc/ghi kho `/memories` của agent từ ngoài run (route/FE); trong run
+    # vẫn là `source.read` trên tool `memory` sinh từ binding.
+    Action.MEMORY_READ: ActionSpec(ResourceType.MEMORY, _READ),
+    Action.MEMORY_WRITE: ActionSpec(ResourceType.MEMORY, _EFFECT),
 }
 
 

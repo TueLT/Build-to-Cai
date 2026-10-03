@@ -72,7 +72,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 9: effect `kind: tool` → `tool.execute` + `source.read` trên tool ghi của effect (Spec 022); effect tool không
 #    sinh `task.create`/`notification.create`.
 # 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
-DERIVATION_VERSION = 10
+# 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, Spec 054).
+DERIVATION_VERSION = 11
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,8 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
 
     `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
     `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `code_sandbox` (Spec 024) → `source.read` trên
-    `code_sandbox` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `effects` (effect của Template): tool ghi
+    `code_sandbox` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `memory` (Spec 054) → `source.read` trên
+    `memory` (đọc nội dung kho `/memories`, nguồn `memory:<path>@<revision>`). `effects` (effect của Template): tool ghi
     của effect `kind: tool` agent khai cũng cần `tool.execute` + `source.read` (Spec 022).
     """
     uses: set[tuple[Action, str]] = set()
@@ -164,6 +166,8 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "read_metrics"))
     if "code_sandbox" in agent.tools:
         uses.add((Action.SOURCE_READ, "code_sandbox"))
+    if "memory" in agent.tools:
+        uses.add((Action.SOURCE_READ, "memory"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))

@@ -44,7 +44,7 @@ DEFAULT_DEBATE_MAX_ROUNDS = 5
 
 # Loại resource mà mỗi tiền tố tham chiếu được phép dùng; `self` dùng với mọi action.
 RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
-    "agent": frozenset({ResourceType.AGENT, ResourceType.TASK}),
+    "agent": frozenset({ResourceType.AGENT, ResourceType.TASK, ResourceType.MEMORY}),
     "corpus": frozenset({ResourceType.KNOWLEDGE, ResourceType.SOURCE}),
     "role": frozenset({ResourceType.TASK, ResourceType.NOTIFICATION}),
     # `source.read` trên nguồn của tool (đọc kết quả tool được trích, ví dụ người nhận task). Quyền **dùng**

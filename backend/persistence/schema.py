@@ -1226,3 +1226,47 @@ tool_call_memos = Table(
     _created(),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
 )
+
+# --- Memory bền của agent (Spec 054, migration 0043) ---
+
+# Kho file ảo `/memories` của một agent trong org (clone cơ chế memory của Claude): `path` chuẩn hóa
+# bên dưới `/memories` (harness chuẩn hóa trước khi chạm store), `revision` tăng theo từng lần ghi
+# (source `memory:<path>@<revision>`). ID nguồn của một revision không đổi nên citation cũ vẫn đọc được
+# đúng nội dung revision đó qua `memory_file_revisions`.
+memory_files = Table(
+    "memory_files", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("path", Text, primary_key=True),
+    Column("revision", Integer, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("content_sha256", Text, nullable=False),
+    Column("size_bytes", Integer, nullable=False),
+    _updated(),
+    CheckConstraint("revision >= 1", name="memory_files_revision_positive"),
+    CheckConstraint("size_bytes >= 0", name="memory_files_size_nonnegative"),
+)
+
+# Sổ lệnh append-only của kho memory: một dòng mỗi lần ghi (kể cả delete — content NULL). Nguồn sự thật
+# cho "ai sửa gì, khi nào" ngoài audit authorization; `run_id` với lệnh do agent gọi trong run,
+# `edited_by` với lệnh người sửa qua API. Không FK tới agent (agent sống trong Template version) và
+# `run_id` được kiểm trùng org ở lớp service.
+memory_file_revisions = Table(
+    "memory_file_revisions", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("path", Text, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("operation", Text, nullable=False),
+    Column("content", Text),
+    Column("content_sha256", Text),
+    Column("size_bytes", Integer),
+    Column("run_id", Text),
+    Column("edited_by", Text),
+    _created(),
+    CheckConstraint("revision >= 1", name="memory_file_revisions_revision_positive"),
+    CheckConstraint("operation IN ('create', 'str_replace', 'insert', 'delete', 'rename')",
+                    name="memory_file_revisions_operation"),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    Index("ix_memory_file_revisions_org_agent_created", "org_id", "agent_id", "created_at"),
+)
