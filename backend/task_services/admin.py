@@ -43,7 +43,7 @@ from template.validate import destructive_hint
 # hết hạn, lỗi tool call) tính theo thời điểm xảy ra. Run đang chạy/chờ và phê duyệt đang chờ đếm theo
 # trạng thái hiện tại, không lọc thời gian (quyết định Project Lead, platform-core §15).
 OVERVIEW_WINDOW = timedelta(hours=24)
-WAITING_RUN_STATUSES = ("queued", "waiting_children", "waiting_human")
+WAITING_RUN_STATUSES = ("queued", "waiting_children", "waiting_human", "waiting_parent")
 # Action của proposal không phải effect của Template (cùng quy ước với `api.mappers`).
 STEP_ACTION = "step.approval"
 ASSIGNMENT_ACTION = "assignment.human_task"

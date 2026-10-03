@@ -65,6 +65,7 @@ templates/<ten-use-case>/
   rules.yaml          tùy chọn — luật bằng chứng, duyệt, giao việc
   effects.yaml        tùy chọn — việc có tác động thật tới người
   triggers.yaml       tùy chọn — routine theo lịch
+  rooms.yaml          tùy chọn — phòng chung của nhiều người + nhiều agent (Spec 055)
   skills/<id>.md      tùy chọn — quy trình mẫu cho agent
   AGENTS.md           tùy chọn — quy ước chung của team, áp cho mọi agent (Spec 048)
   fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu) cho Template mẫu/test
@@ -626,6 +627,26 @@ triggers:
 
 Agent bị tắt thì routine của nó bị bỏ qua (có ghi audit).
 
+### 4.10. `rooms.yaml` — phòng nhiều người (Spec 055)
+
+```yaml
+rooms:
+  - id: phong-van-hanh-kho
+    name: Phòng vận hành kho
+    roles: [ops-manager, reviewer]               # người đang giữ một role này là thành viên
+    agents: [sample-orchestrator, stock-analyst, policy-reader]
+    lead: sample-orchestrator                    # tin không nhắc @ đi tới lead
+```
+
+- Validate: role/agent tồn tại, không khai trùng; `lead` nằm trong `agents`; agent khác lead phải nằm trong `delegates` của
+  lead. Không có file thì Template vẫn hợp lệ (digest Template cũ không đổi).
+- Thành viên là người **đang** giữ role theo Template hiện hành (mất role là mất phòng ở lần đọc sau), và vẫn cần
+  `conversation.read` như hội thoại riêng. Người ngoài phòng nhận 404.
+- Phòng **không cấp quyền**: mỗi tin chạy dưới quyền người gửi (chế độ duyệt, scope của họ); hỏi agent nào vẫn cần
+  `agent.execute` trên agent đó. Câu trả lời trích nguồn mà có thành viên không đọc được thì chỉ người hỏi thấy tới khi họ
+  chia sẻ. Agent hỏi được thành viên khác bằng `ask_member` (tối đa `CAI_MAX_MEMBER_QUESTIONS` câu mỗi yêu cầu); câu trả
+  lời chỉ là dữ liệu.
+
 ---
 
 ## 5. Công thức theo dạng use case
@@ -639,6 +660,7 @@ Agent bị tắt thì routine của nó bị bỏ qua (có ghi audit).
 | **Agent giao việc cho người** | `effects.yaml` + `effects: [...]` trên agent + grant `task.create` cho requester; hoặc `interactions` nếu agent giao thẳng cho role |
 | **Tra hệ thống ngoài / Google Drive, Sheets** | Admin bật connector ở trang Kết nối, gắn tool cho agent; agent chỉ cho đúng nhóm người được chạy |
 | **Chạy tự động hằng ngày** | `triggers.yaml` |
+| **Nhóm làm việc chung của nhiều người với các agent** | `rooms.yaml`: role thành viên, agent của phòng, lead; quyền vẫn theo từng người gửi |
 | **Tài liệu nhạy cảm** | Corpus riêng, `readers` hẹp, `requires_approval: true` |
 | **Quy trình lặp lại có bước cố định** | Skill trong `skills/` |
 | **Cân nhắc nhiều phương án, các bên phản biện nhau** | Agent moderator có `delegates` + `interaction: {mode: debate, participants, max_rounds}`; mỗi participant bind nguồn của phía mình (§4.3a) |

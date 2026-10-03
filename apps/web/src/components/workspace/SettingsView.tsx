@@ -51,7 +51,12 @@ const CEILING: Record<NumberField, `${NumberField}_ceiling`> = {
   tree_max_seconds: 'tree_max_seconds_ceiling',
 };
 
-type Draft = Record<NumberField | 'model_ref' | 'reasoning_summary', string> & { auto_mode_disabled: boolean };
+// Spec 055 §7: ngưỡng tóm tắt hội thoại (% cửa sổ context của model), mặc định 50 / 75.
+type CompactionField = 'compaction_soft_pct' | 'compaction_hard_pct';
+const COMPACTION_DEFAULTS: Record<CompactionField, number> = { compaction_soft_pct: 50, compaction_hard_pct: 75 };
+
+type Draft = Record<NumberField | CompactionField | 'model_ref' | 'reasoning_summary', string>
+  & { auto_mode_disabled: boolean };
 
 function draftOf(values: ModelSettingsRevisionView): Draft {
   return {
@@ -65,6 +70,8 @@ function draftOf(values: ModelSettingsRevisionView): Draft {
     model_ref: values.model_ref ?? DEFAULT,
     reasoning_summary: values.reasoning_summary ?? DEFAULT,
     auto_mode_disabled: values.auto_mode_disabled ?? false,
+    compaction_soft_pct: String(values.compaction_soft_pct ?? COMPACTION_DEFAULTS.compaction_soft_pct),
+    compaction_hard_pct: String(values.compaction_hard_pct ?? COMPACTION_DEFAULTS.compaction_hard_pct),
   };
 }
 
@@ -182,7 +189,12 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
   const tokensPerRun = parsed.max_tokens ?? view.max_tokens_ceiling;
   const tokensPerTree = parsed.tree_max_tokens ?? view.tree_max_tokens_ceiling;
   const tokensValid = !fieldValid('max_tokens') || !fieldValid('tree_max_tokens') || tokensPerTree >= tokensPerRun;
-  const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid && tokensValid;
+  // Spec 055 §7: 0 < ngưỡng mềm < ngưỡng cứng ≤ 100 (server kiểm lại).
+  const softPct = parseCount(draft.compaction_soft_pct) ?? COMPACTION_DEFAULTS.compaction_soft_pct;
+  const hardPct = parseCount(draft.compaction_hard_pct) ?? COMPACTION_DEFAULTS.compaction_hard_pct;
+  const compactionValid = Number.isInteger(softPct) && Number.isInteger(hardPct) && softPct > 0 && softPct < hardPct
+    && hardPct <= 100;
+  const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid && tokensValid && compactionValid;
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(view));
   const set = (key: Exclude<keyof Draft, 'auto_mode_disabled'>, value: string) => onDraft({ ...draft, [key]: value });
 
@@ -204,6 +216,8 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         model_ref: draft.model_ref === DEFAULT ? null : draft.model_ref,
         reasoning_summary: draft.reasoning_summary === DEFAULT ? null : draft.reasoning_summary as ReasoningSummaryMode,
         auto_mode_disabled: draft.auto_mode_disabled,
+        compaction_soft_pct: softPct,
+        compaction_hard_pct: hardPct,
       }, { devUser });
       onNotice({ tone: 'ok', text: t('settings.saved', { version: saved.version }) });
       onReload();
@@ -291,6 +305,27 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         </div>
       </section>
 
+      <section className={sectionClass} aria-label={t('settings.compaction.section')}>
+        <h3 className={sectionHeadingClass}>{t('settings.compaction.section')}</h3>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('settings.compaction.hint')}</p>
+        <div className="grid gap-4 md:grid-cols-2">
+          {(['compaction_soft_pct', 'compaction_hard_pct'] as const).map((field) => (
+            <label key={field} className={fieldClass}>
+              <span className="block">{t(`settings.compaction.${field}`)}</span>
+              <input className={inputClass} type="number" inputMode="numeric" min={1} max={100} step={1}
+                placeholder={String(COMPACTION_DEFAULTS[field])} value={draft[field]} aria-invalid={!compactionValid}
+                aria-describedby={compactionValid ? undefined : 'settings-compaction-error'}
+                onChange={(e) => set(field, e.target.value)} />
+            </label>
+          ))}
+        </div>
+        {!compactionValid && (
+          <span id="settings-compaction-error" className="block text-xs text-[var(--red,inherit)]">
+            {t('settings.compaction.invalid')}
+          </span>
+        )}
+      </section>
+
       <section className={sectionClass} aria-label={t('settings.autoMode.section')}>
         <h3 className={sectionHeadingClass}>{t('settings.autoMode.section')}</h3>
         <label className="flex items-start gap-2 text-sm">
@@ -334,6 +369,7 @@ function SettingsHistory({ view, history, onReuse }: {
     `${t('settings.history.treeSeconds')}: ${orDefault(item.tree_max_seconds)}`,
     `${t('settings.history.reasoning')}: ${item.reasoning_summary ? t(`settings.reasoning.modes.${item.reasoning_summary}`) : t('settings.history.default')}`,
     `${t('settings.history.autoMode')}: ${item.auto_mode_disabled ? t('settings.reasoning.modes.off') : t('settings.history.default')}`,
+    `${t('settings.history.compaction')}: ${item.compaction_soft_pct ?? COMPACTION_DEFAULTS.compaction_soft_pct}% / ${item.compaction_hard_pct ?? COMPACTION_DEFAULTS.compaction_hard_pct}%`,
   ].join(' · ');
 
   return (

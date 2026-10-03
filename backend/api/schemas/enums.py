@@ -12,6 +12,8 @@ class RunStatus(StrEnum):
     RUNNING = "running"
     WAITING_CHILDREN = "waiting_children"
     WAITING_HUMAN = "waiting_human"
+    # Spec 055 §5: run con đã hỏi agent cha (`ask_parent`), chờ câu trả lời; không phải chờ người.
+    WAITING_PARENT = "waiting_parent"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"

@@ -481,6 +481,22 @@ class Effect(_Model):
         return value
 
 
+class Room(_Model):
+    """Phòng của Template (Spec 055 §1, `rooms.yaml`): nhóm chat nhiều người + nhiều agent.
+
+    Thành viên là người đang giữ một role trong `roles` (theo Template hiện hành, không có bảng participant) và vẫn cần
+    `conversation.read`; tin không nhắc @ đi tới `lead`. Chỉ là cấu hình, không cấp quyền: chạy agent vẫn cần
+    `agent.execute` của người gửi. Validator kiểm role/agent tồn tại, `lead ∈ agents`, agent khác lead nằm trong
+    `delegates` của lead (`template.validate`).
+    """
+
+    id: Slug
+    name: NonEmpty
+    roles: tuple[Slug, ...] = Field(min_length=1)
+    agents: tuple[Slug, ...] = Field(min_length=1)
+    lead: Slug
+
+
 class TemplateMeta(_Model):
     """Nội dung `template.yaml`. Chỉ nhận `format_version: 2`; loader báo rõ khi gặp bản 1 (Spec 015)."""
 
@@ -513,10 +529,14 @@ class Template(TemplateMeta):
     tool_manifests: tuple[ToolManifest, ...] = ()
     files: dict[str, str] = Field(default_factory=dict)
     shared_instructions: str = ""
+    # Spec 055 §1: phòng (`rooms.yaml`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội dung/digest.
+    rooms: tuple[Room, ...] = ()
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         value = handler(self)
         if not self.shared_instructions:
             value.pop("shared_instructions", None)
+        if not self.rooms:
+            value.pop("rooms", None)
         return value

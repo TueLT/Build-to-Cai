@@ -37,14 +37,16 @@ from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
 
 from harness.coordination.graphs import (
-    ACCESS_QUESTION, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PAUSED, WAIT_PROVIDER, thread_config,
+    ACCESS_QUESTION, CHILD_QUESTION_KEY, STOPPED_BY_USER, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PARENT,
+    WAIT_PAUSED, WAIT_PROVIDER, platform_final, thread_config,
 )
+from harness.runtime.budget import reason_text
 from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
     DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ArtifactRef, ChildResult, DecisionInput,
-    DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, Proposal,
+    DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, PartialResult, Proposal, Report,
 )
 
 # Action của proposal duyệt giao việc cho người (không trùng effect_type của Template: có dấu chấm).
@@ -54,8 +56,11 @@ _APPROVAL_SUFFIX = ":approval"
 logger = logging.getLogger("cai.coordination")
 
 # `cancelled`: cả cây run bị hủy từ ngoài harness khi request đang chờ người (Spec 030 B1); graph không tự đặt.
-RunState = Literal["running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled"]
+# `waiting_parent` (Spec 055 §5): run con đã hỏi agent cha (`ask_parent`), chờ câu trả lời (`wait_reason = parent`).
+RunState = Literal["running", "waiting_children", "waiting_human", "waiting_parent", "succeeded", "failed", "cancelled"]
 TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
+# Trạng thái chưa kết thúc mà `_stop_tree` dừng được.
+_OPEN_STATES = {"running", "waiting_children", "waiting_human", "waiting_parent"}
 
 
 class RunRecord(BaseModel):
@@ -103,6 +108,8 @@ class AssignmentRecord(BaseModel):
     result: dict[str, Any] | None = None
     assignee_kind: Literal["agent", "user"] = "agent"
     task_id: str | None = None
+    # Spec 055 §5 (Q19): việc trước của cùng agent đích trong hội thoại mà việc này tiếp nối (store điền lúc ghi).
+    reference_assignment_ids: list[str] = []
 
 
 class RunStore(Protocol):
@@ -271,6 +278,7 @@ class Coordinator:
         artifacts: Callable[[str], list[dict[str, Any]]] | None = None,
         approval_modes: Callable[[str], str] | None = None,
         auto_approver: Any = None,
+        child_history: Callable[["RunRecord", "AssignmentRecord"], list[dict[str, Any]]] | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -303,6 +311,9 @@ class Coordinator:
         # Spec 054 §7 (ADR 014): bộ duyệt tự động (`approval_classifier.AutoApprovalPort`) xét proposal effect khi graph
         # dừng chờ duyệt, trước khi run chờ người; None = mọi proposal chờ người như cũ.
         self._auto_approver = auto_approver
+        # Spec 055 §5 (Q6/Q19): trí nhớ của run con = trao đổi của các việc trước của chính agent đó trong hội thoại
+        # (`PlatformServices.history_for_child`, đã kiểm quyền nguồn theo requester); None = run con không có history.
+        self._child_history = child_history
 
     @property
     def agent_id(self) -> str:
@@ -376,15 +387,29 @@ class Coordinator:
     def _approval_mode(self, run_id: str) -> str | None:
         return self._approval_modes(run_id) if self._approval_modes is not None else None
 
+    def _history_of_child(self, child: RunRecord, assignment: "AssignmentRecord") -> list[dict[str, Any]]:
+        if self._child_history is None or not child.conversation_id:
+            return []
+        try:
+            return list(self._child_history(child, assignment))
+        except Exception:  # history là dữ liệu tham khảo: đọc lỗi thì run con chạy không history, không hỏng việc giao
+            logger.warning("run %s: không đọc được history của run con", child.run_id, exc_info=True)
+            return []
+
     def _child_state(self, child: RunRecord, assignment: "AssignmentRecord") -> dict[str, Any]:
         """State đầu vào của run con: chỉ task do cha viết + requester + scope thu hẹp; không nhận history của cha
-        (Q15.3). Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác."""
+        (Q15.3). Bên tranh luận (Spec 019) cũng vậy: objective của vòng chỉ mang lập luận của các bên khác.
+
+        Spec 055 §5: history của run con là trao đổi của các việc trước của chính agent đó trong hội thoại (không phải
+        history của cha); bên tranh luận không có."""
+        debate = assignment.delegation_key.startswith(DEBATE_KEY_PREFIX)
         state = {
             "run_id": child.run_id, "agent_id": child.agent_id, "task_id": child.task_id,
             "objective": child.objective, "input_refs": assignment.input_refs,
-            "scope_ref": child.scope_ref, "history": [], "is_root": False,
+            "scope_ref": child.scope_ref, "history": [] if debate else self._history_of_child(child, assignment),
+            "is_root": False,
         }
-        if assignment.delegation_key.startswith(DEBATE_KEY_PREFIX):
+        if debate:
             state["debate_participant"] = True
         mode = self._approval_mode(child.run_id)  # cả cây dùng chế độ của request gốc
         if mode is not None:
@@ -499,6 +524,31 @@ class Coordinator:
         return self._advance(run_id, Command(resume={"provider_resume": wait_revision}), fail_on_error=True,
                              node_replay=int(pending.value.get("node_seq") or 1), node_pending=pending.value,
                              node_interrupt=pending.id)
+
+    def stop_waiting(self, run_id: str, *, wait_id: str | None, wait_revision: int | None) -> RunRecord:
+        """Dừng run đang chờ người/chờ provider/tạm dừng (Spec 055 §4): không có điểm an toàn nào tới nên run kết thúc
+        ngay `succeeded` với kết quả một phần `stopped_by_user` do platform lập từ checkpoint (kết quả tool/con đã có giữ
+        nguyên); run con giao kết quả cho cha và cha làm tiếp. Worker gọi dưới lease, sau khi phiếu đang chờ của run đã
+        hết hạn. CAS theo đúng lần chờ."""
+        run = self._runs.get(run_id)
+        if run.status != "waiting_human" or (run.wait_id, run.wait_revision) != (wait_id, wait_revision):
+            raise InvalidRunState("run không còn chờ ở lần chờ này")
+        values = self._graph(run.agent_id).get_state(thread_config(run_id)).values or {}
+        stopped = PartialResult(reason=STOPPED_BY_USER, finished_by="platform")
+        note = platform_message("budget.partial_limitation", reason=reason_text(stopped))
+        output: dict[str, Any] = {"summary": platform_final(values, stopped)["summary"],
+                                  "report": Report(limitations=[note]).model_dump(mode="json"),
+                                  "partial": stopped.model_dump(mode="json"), "citations": []}
+        if run.parent_run_id:
+            output["publish_to_conversation"] = True
+        updated = self._runs.update(run_id, expected_status={"waiting_human"}, expected_wait=(wait_id, wait_revision),
+                                    status="succeeded", wait_reason=None, wait_id=None, wait_revision=None,
+                                    output=output)
+        if updated is None:
+            raise InvalidRunState("lần chờ này đã được xử lý ở lượt khác")
+        if updated.parent_run_id:
+            self._deliver_to_parent(updated, values)
+        return self._runs.get(run_id)
 
     def _pending_interrupt(self, run: RunRecord) -> Any:
         """Interrupt đang chờ trong checkpoint của run (nguồn sự thật cho `node_seq` và ID của task đã dừng)."""
@@ -730,6 +780,122 @@ class Coordinator:
         return (self._open_assignment_approval(run.run_id) or self._resume_if_complete(run.run_id)
                 or self._runs.get(run.run_id))
 
+    # --- Trao đổi con ↔ cha (Spec 055 §5) ---
+
+    def resume_parent_questions(self, parent_run_id: str) -> RunRecord:
+        """Worker: khôi phục câu hỏi của run con chưa được trả lời (lượt chết giữa lúc con hỏi và lúc cha trả lời/giao câu
+        trả lời). CAS `waiting_children → running` của run cha bảo đảm mỗi câu hỏi chỉ có một lượt trả lời."""
+        self._wake_parent(parent_run_id)
+        return self._runs.get(parent_run_id)
+
+    def _ask_parent(self, run_id: str, wait: dict[str, Any]) -> RunRecord:
+        """Run con hỏi cha: `waiting_parent` (tin `msg:<run con>:ask_parent:<n>` gửi @cha ghi cùng transaction), rồi đánh
+        thức cha một lượt trả lời. Cha đang bận (lượt trả lời khác, chờ requester) thì câu hỏi chờ tới khi cha về
+        `waiting_children` (`_rewait_children` quét lại)."""
+        run = self._runs.update(run_id, status="waiting_parent", wait_reason="parent", wait_id=str(wait["wait_id"]),
+                                wait_revision=int(wait["wait_revision"]), proposal=None,
+                                output={"question": wait["question"], "publish_to_conversation": True})
+        self._wake_parent(run.parent_run_id)
+        return self._runs.get(run_id)
+
+    def _waiting_children(self, parent_run_id: str) -> list[tuple[AssignmentRecord, RunRecord]]:
+        """Run con `waiting_parent` của run cha, theo thứ tự giao việc."""
+        waiting = []
+        for item in self._assignments.list_for_parent(parent_run_id):
+            if item.child_run_id is None or item.result is not None:
+                continue
+            try:
+                child = self._runs.get(item.child_run_id)
+            except KeyError:
+                continue  # assignment đã ghi nhưng run con chưa được tạo
+            if child.status == "waiting_parent":
+                waiting.append((item, child))
+        return waiting
+
+    def _wake_parent(self, parent_run_id: str) -> None:
+        """Xử lý câu hỏi đang chờ của các run con, mỗi lần một câu (nhiều con hỏi cùng lúc: câu sau chờ câu trước).
+
+        Câu đã được cha trả lời mà chưa giao (lượt chết sau khi cha chờ lại) → giao lại từ checkpoint của cha, không gọi
+        lượt trả lời lần nữa. Còn lại → CAS cha `waiting_children → running` và resume `await_children` với câu hỏi; cha
+        chờ lại thì `_rewait_children` giao câu trả lời và quét tiếp. Cha đã kết thúc → run con đang hỏi dừng `failed`
+        (`parent_ended`), không treo.
+        """
+        while True:
+            waiting = self._waiting_children(parent_run_id)
+            if not waiting:
+                return
+            parent = self._runs.get(parent_run_id)
+            if parent.status in TERMINAL:
+                self._end_waiting_children(parent_run_id, waiting)
+                return
+            if parent.status != "waiting_children":
+                return  # cha đang chạy hoặc chờ requester: quét lại khi cha chờ con lại
+            assignment, child = waiting[0]
+            answered = self._pending_answer(parent, child)
+            if answered is not None:
+                self._deliver_answer(parent_run_id, answered)
+                continue
+            if self._runs.update(parent_run_id, expected_status={"waiting_children"}, status="running") is None:
+                return  # luồng khác vừa đánh thức cha
+            question = {"assignment_id": assignment.assignment_id, "child_run_id": child.run_id,
+                        "agent_id": child.agent_id, "question": str((child.output or {}).get("question") or ""),
+                        "wait_id": child.wait_id, "wait_revision": child.wait_revision}
+            self._advance(parent_run_id, Command(resume={CHILD_QUESTION_KEY: question}), fail_on_error=True)
+            if self._runs.get(parent_run_id).status in TERMINAL:
+                self._end_waiting_children(parent_run_id, self._waiting_children(parent_run_id))
+            return
+
+    def _pending_answer(self, parent: RunRecord, child: RunRecord) -> dict[str, Any] | None:
+        """Câu trả lời cho đúng lần hỏi của `child` đang nằm trong lần chờ con của cha (chưa giao), nếu có."""
+        pending = self._pending_interrupt(parent)
+        value = pending.value if pending is not None else {}
+        answer = value.get("child_answer") if value.get("wait") == WAIT_CHILDREN else None
+        if not answer or answer.get("child_run_id") != child.run_id:
+            return None
+        if (answer.get("wait_id"), answer.get("wait_revision")) != (child.wait_id, child.wait_revision):
+            return None
+        return answer
+
+    def _rewait_children(self, run_id: str, wait: dict[str, Any]) -> RunRecord:
+        """Cha chờ lại con sau lượt trả lời: assignment đã ghi và dispatch nên không ghi lại; giao câu trả lời cho run con
+        đang hỏi, rồi xử lý câu hỏi khác đang chờ và kết quả con đã đủ trong lúc cha trả lời (CAS như đường thường)."""
+        self._runs.update(run_id, status="waiting_children", output=None)
+        if wait.get("child_answer"):
+            self._deliver_answer(run_id, wait["child_answer"])
+        self._wake_parent(run_id)
+        return self._resume_if_complete(run_id) or self._runs.get(run_id)
+
+    def _deliver_answer(self, parent_run_id: str, answer: dict[str, Any]) -> None:
+        """Câu trả lời cho run con đang hỏi: CAS `waiting_parent → running` theo đúng lần hỏi (tin
+        `msg:<run cha>:answer_child:<assignment>:<n>` gửi @con ghi cùng transaction), rồi chạy tiếp run con như sau reply.
+        Đã giao (luồng khác) hoặc run con đã dừng → bỏ qua."""
+        parent = self._runs.get(parent_run_id)
+        child_id = answer["child_run_id"]
+        claimed = self._runs.update(
+            child_id, expected_status={"waiting_parent"},
+            expected_wait=(str(answer["wait_id"]), int(answer["wait_revision"])), status="running", wait_reason=None,
+            wait_id=None, wait_revision=None,
+            output={"parent_answer": {"parent_run_id": parent.run_id, "parent_agent_id": parent.agent_id,
+                                      "assignment_id": answer["assignment_id"],
+                                      "revision": int(answer["wait_revision"]), "text": answer["text"],
+                                      "via": answer.get("via")},
+                    "publish_to_conversation": True})
+        if claimed is None:
+            return
+        resume = {"author_ref": answer.get("author_ref") or parent.agent_id, "text": answer["text"],
+                  "via": answer.get("via")}
+        self._advance(child_id, Command(resume=resume), fail_on_error=True)
+        self.dispatch_pending(child_id)
+
+    def _end_waiting_children(self, parent_run_id: str, waiting: list[tuple[AssignmentRecord, RunRecord]]) -> None:
+        for _, child in waiting:
+            stopped = self._runs.update(child.run_id, expected_status={"waiting_parent"}, status="failed",
+                                        wait_reason=None, wait_id=None, wait_revision=None, output=None,
+                                        failure={"code": "parent_ended",
+                                                 "message": "Run giao việc đã kết thúc trước khi trả lời câu hỏi."})
+            if stopped is not None:
+                self._deliver_to_parent(stopped, {})
+
     # --- Internal ---
 
     def _child_result(self, assignment: AssignmentRecord, **fields: Any) -> ChildResult:
@@ -774,6 +940,10 @@ class Coordinator:
             self._plans.save(self._runs.get(run_id), snapshot.values["plan"])
         if snapshot.interrupts:
             wait = snapshot.interrupts[0].value
+            if wait["wait"] == WAIT_PARENT:
+                return self._ask_parent(run_id, wait)
+            if wait["wait"] == WAIT_CHILDREN and wait.get("rewait"):
+                return self._rewait_children(run_id, wait)
             if wait["wait"] == WAIT_CHILDREN:
                 from task_services.platform import Denied
                 try:
@@ -835,6 +1005,8 @@ class Coordinator:
                     wait_revision=wait_revision,
                     proposal=wait.get("proposal"),
                     output=output or None,
+                    # Spec 055 §6: câu hỏi `ask_member` — người được hỏi trả lời được (cùng requester).
+                    **({"wait_addressee": wait["addressee"]} if wait.get("addressee") else {}),
                 )
             raise InvalidRunState(f"wait không rõ: {wait['wait']}")
         values = snapshot.values
@@ -960,7 +1132,7 @@ class Coordinator:
             direct = current.parent_run_id == moderator.run_id
             if direct and current.status == "running":
                 continue
-            stopped = self._runs.update(current_id, expected_status={"running", "waiting_children", "waiting_human"},
+            stopped = self._runs.update(current_id, expected_status=_OPEN_STATES,
                                         status="failed", wait_reason=None, wait_id=None, wait_revision=None,
                                         failure=failure)
             if stopped is not None and direct:
@@ -991,7 +1163,7 @@ class Coordinator:
                 continue
             visited.add(current)
             if current != run.run_id:
-                self._runs.update(current, expected_status={"running", "waiting_children", "waiting_human"},
+                self._runs.update(current, expected_status=_OPEN_STATES,
                                   status="failed", wait_reason=None, wait_id=None, wait_revision=None,
                                   failure=failure)
             pending.extend(item.child_run_id for item in self._assignments.list_for_parent(current)

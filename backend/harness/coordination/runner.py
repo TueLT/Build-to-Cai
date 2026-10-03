@@ -15,6 +15,7 @@ giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng kh�
 import logging
 import os
 import signal
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from runtime_config import (
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
     upload_table_preview_rows, RetrievalSettings, retrieval_settings, ProviderRetrySettings, provider_retry_settings,
+    history_compaction_enabled,
 )
 
 from agents.effective import effective_registry
@@ -82,6 +84,7 @@ from persistence.conversation_files import PgRunAttachments
 from persistence.debates import PgDebateStore
 from persistence.plans import PgPlanStore
 from persistence.request_waits import PgPauseGate
+from persistence.run_steering import PgRunSteering
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
@@ -98,6 +101,7 @@ from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
+from task_services.rooms import PgMemberQuestions
 from template.effects import PgEffectCatalog, evidence_rules_for, template_version
 from template.repository import disabled_agent_ids, policy_repository
 from template.validate import debate_max_rounds
@@ -248,6 +252,9 @@ class RunnerSettings:
     # Spec 051: retry trong lượt, lịch chờ provider ngoài lượt, trần TPM ban đầu (CAI_MODEL_TRANSIENT_*,
     # CAI_MODEL_BACKOFF_SCHEDULE_SECONDS, CAI_MODEL_TPM_LIMITS); None = đọc env lúc dựng worker.
     provider_retry: ProviderRetrySettings | None = None
+    # Spec 055 §7: history theo ngân sách token + tóm tắt hội thoại. `from_env` đọc CAI_HISTORY_COMPACTION (mặc định bật);
+    # dựng tay (test) mặc định tắt để giữ history theo trần cũ của Spec 050 §8.
+    history_compaction: bool = False
 
     @classmethod
     def from_env(cls) -> "RunnerSettings":
@@ -295,6 +302,7 @@ class RunnerSettings:
             retrieval=retrieval_settings(),
             model_protocol=model_protocol(),
             provider_retry=provider_retry_settings(),
+            history_compaction=history_compaction_enabled(),
         )
 
 
@@ -435,6 +443,50 @@ def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer
     return OpenAIApprovalClassifier(tracer.wrap_openai(provider_client), binding,
                                     max_output_tokens=settings.max_output_tokens,
                                     request_timeout_seconds=settings.model_timeout_seconds)
+
+
+def history_summarizer(settings: "RunnerSettings", provider_client: Any, transient: TransientPolicy,
+                       tracer: AnyTracer = NOOP_TRACER):
+    """Bộ tóm tắt hội thoại (Spec 055 §7): mục `model-history-summarizer` của catalog `models.json`, cùng client OpenAI
+    `max_retries=0` của model port (retry trong lượt theo Spec 051). Model scripted (không client) hoặc catalog thiếu mục →
+    (None, None): tóm tắt lỗi → history đầy đủ tới trần thật của model. Trả kèm trần input của model tóm tắt (chia lần
+    gọi)."""
+    from harness.coordination.history_summarizer import HISTORY_SUMMARIZER_MODEL_REF, OpenAIHistorySummarizer
+    if provider_client is None:
+        return None, None
+    try:
+        binding = AgentRegistry(Path(settings.config_dir) / "models.json").model_binding(HISTORY_SUMMARIZER_MODEL_REF)
+    except UnknownModelRef:
+        logger.warning("models.json thiếu %s; không tóm tắt hội thoại được", HISTORY_SUMMARIZER_MODEL_REF)
+        return None, None
+    summarizer = OpenAIHistorySummarizer(tracer.wrap_openai(provider_client), binding,
+                                         max_output_tokens=settings.max_output_tokens,
+                                         request_timeout_seconds=settings.model_timeout_seconds, policy=transient)
+    return summarizer, binding.max_input_tokens or binding.context_window_tokens
+
+
+def model_window_resolver(engine, config_dir: Path):
+    """(org, agent) → cửa sổ context của model agent dùng cho request mới: model org chọn (Spec 033) nếu còn trong
+    catalog, không thì model riêng của agent trong Template hiện hành. Model không khai `context_window_tokens` → None."""
+    from harness.coordination.history_compactor import ModelWindow
+
+    def window_of(org_id: str, agent_id: str):
+        registry = effective_registry(engine, config_dir, org_id)
+        with engine.connect() as conn:
+            override = current_model_settings(conn, org_id).model_ref
+        binding = None
+        if override is not None:
+            try:
+                binding = registry.model_binding(override)
+            except UnknownModelRef:
+                binding = None
+        binding = binding or registry.binding_for_agent(agent_id)
+        if binding.context_window_tokens is None:
+            return None
+        return ModelWindow(window_tokens=binding.context_window_tokens,
+                           input_limit_tokens=binding.max_input_tokens or binding.context_window_tokens)
+
+    return window_of
 
 
 def tool_effect_previewer(engine, guard):
@@ -612,7 +664,17 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
     classifier = approval_classifier(settings, provider_client, tracer)
+    compaction = None
+    if settings.history_compaction:
+        from harness.coordination.history_compactor import HistoryCompactor
+        summarizer, summarizer_input = history_summarizer(settings, provider_client, transient, tracer)
+        compaction = HistoryCompactor(engine, summarizer=summarizer,
+                                      window_of=model_window_resolver(engine, Path(settings.config_dir)),
+                                      backoff_schedule=retry.backoff_schedule, lease_seconds=settings.lease_seconds,
+                                      summarizer_input_tokens=summarizer_input, org_id=settings.org_id)
     human_tasks = PgHumanAssignmentPort(services)
+    # Spec 055 §6: câu hỏi `ask_member` cho thành viên phòng (thành viên, không phải requester, trần số câu mỗi request).
+    member_questions = PgMemberQuestions(services)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
     # Spec 054: event `run.plan_updated` phát ngay sau khi lưu (như dòng hoạt động), không đợi hết lượt worker.
@@ -727,12 +789,15 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
-                pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names),
+                pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
+                member_questions=member_questions),
                 metadata=trace_metadata)
 
         debate_ceiling = debate_max_rounds()
         # Spec 045: cờ tạm dừng của request gốc, đọc ở điểm an toàn của graph.
         pause_gate = PgPauseGate(engine)
+        # Spec 055 §4: chỉ dẫn và cờ Dừng của riêng run, đọc ở điểm an toàn của graph.
+        steering = PgRunSteering(engine)
         trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
 
         agents = registry.agents()
@@ -752,7 +817,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
             activity=activity, budget=tree_budget, plans=plans, approval_modes=approval_modes,
-            artifacts=lambda run_id: run_artifacts(engine, run_id)) for agent_id in agents}
+            artifacts=lambda run_id: run_artifacts(engine, run_id), child_history=child_history) for agent_id in agents}
+
+    def child_history(child, assignment):
+        """Spec 055 §5: trí nhớ của run con theo requester của cây (kiểm quyền hội thoại + nguồn như history gốc)."""
+        return services.history_for_child(child.initiator_id, conversation_id=child.conversation_id,
+                                          agent_id=child.agent_id, assignment_id=assignment.assignment_id)
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
@@ -805,7 +875,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     return Worker(engine, services=services, policies=policies,
         coordinator_for_agent=coordinator_for_agent, coordinator_for_run=coordinator_for_run,
         org_id=settings.org_id, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts,
-        retry_backoff_seconds=settings.retry_backoff_seconds)
+        retry_backoff_seconds=settings.retry_backoff_seconds, compaction=compaction)
 
 
 def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
@@ -846,6 +916,16 @@ def main() -> None:
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings, tracer=tracer)
         logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
+
+        def summary_loop() -> None:
+            # Spec 055 §7: tóm tắt hội thoại nền chạy riêng một thread để lời gọi model tóm tắt không chặn vòng claim
+            # request; job có lease nên nhiều process worker không tóm trùng.
+            while not stopping:
+                if not run_stage("history summaries", worker.run_summary_jobs, 0):
+                    time.sleep(settings.poll_seconds)
+
+        if settings.history_compaction:
+            threading.Thread(target=summary_loop, name="cai-history-summaries", daemon=True).start()
         while not stopping:
             # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
             leading = run_stage("leader lock", leader.is_leader, False)
@@ -878,6 +958,7 @@ def main() -> None:
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume paused", worker.resume_paused_runs),
                                  ("resume provider backoff", worker.resume_backoff_runs),
+                                 ("stop waiting runs", worker.stop_waiting_runs),
                                  ("resume human task", worker.resume_human_results)):
                 for resumed in run_stage(name, resume, []):
                     logger.info("resume run %s -> %s", resumed.run_id, resumed.status)

@@ -71,7 +71,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
       .toHaveTextContent('Bước 2/4 · Phân tích mẫu: gọi export_rows 04-06'));
   });
 
-  it('mở ra: mỗi agent con đang chạy một dòng; các bước kế hoạch có trạng thái', async () => {
+  it('mở ra: các bước kế hoạch có trạng thái; Spec 055: không còn liệt kê agent con (dòng việc riêng)', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: ITEMS })
       : url.includes('/runs/run-1/plan') ? jsonResponse(PLAN) : undefined));
     render(
@@ -80,10 +80,10 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
           onToggle={vi.fn()} threads={[THREAD]} />
       </WithDirectory>,
     );
-    const line = await screen.findByTestId('running-child');
-    expect(line).toHaveTextContent('Phân tích mẫu: gọi export_rows 04-06');
     const plan = await screen.findByTestId('activity-plan');
     expect(within(plan).getAllByTestId('plan-progress-step')).toHaveLength(4);
+    expect(screen.queryByTestId('running-child')).toBeNull();
+    expect(screen.queryByText('Xuất trạng thái cổng 04–06h')).toBeNull();
   });
 
   it('chờ người: không đọc dòng hoạt động, dòng thu gọn nói chờ ai', () => {

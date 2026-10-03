@@ -4,6 +4,7 @@
 templates/<template_id>/
   template.yaml  roles.yaml  agents/<member_id>.yaml
   corpora.yaml  tools.yaml  rules.yaml  triggers.yaml  effects.yaml   # tuỳ chọn
+  rooms.yaml                                                          # tuỳ chọn: phòng (Spec 055 §1)
   skills/<skill_id>.md                                                # tuỳ chọn: front matter YAML + thân
   AGENTS.md                                                           # tuỳ chọn: quy ước chung (Spec 048)
   fixtures/  eval/                                                    # tuỳ chọn, file text UTF-8
@@ -29,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from domain.canonical import content_digest
 from template.errors import Issue, TemplateError, field_path, pydantic_issues
 from template.model import (
-    FORMAT_VERSION, AgentMember, Corpus, Effect, Role, Rules, Skill, Template, TemplateMeta, ToolBinding, Trigger,
+    FORMAT_VERSION, AgentMember, Corpus, Effect, Role, Room, Rules, Skill, Template, TemplateMeta, ToolBinding, Trigger,
 )
 from template.secret_scan import scan_data
 from template.validate import full_context_max_tokens, validate_template
@@ -70,6 +71,10 @@ class _EffectsFile(_File):
     effects: tuple[Effect, ...] = ()
 
 
+class _RoomsFile(_File):
+    rooms: tuple[Room, ...] = ()
+
+
 # file → (model, field của Template). rules.yaml là chính model Rules.
 SECTION_FILES: dict[str, tuple[type[BaseModel], str]] = {
     "roles.yaml": (_RolesFile, "roles"),
@@ -78,8 +83,11 @@ SECTION_FILES: dict[str, tuple[type[BaseModel], str]] = {
     "rules.yaml": (Rules, "rules"),
     "triggers.yaml": (_TriggersFile, "triggers"),
     "effects.yaml": (_EffectsFile, "effects"),
+    "rooms.yaml": (_RoomsFile, "rooms"),
 }
 REQUIRED_FILES = (TEMPLATE_FILE, "roles.yaml")
+# Spec 055 §1: file mới tùy chọn; Template không có phòng thì export không ghi file này (thư mục export như trước).
+OMIT_WHEN_EMPTY = frozenset({"rooms.yaml"})
 
 
 class _Loader(yaml.SafeLoader):
@@ -410,6 +418,8 @@ def export_template_dir(template: Template, directory: Path) -> list[Path]:
     meta = {field: getattr(template, field) for field in TemplateMeta.model_fields}
     emit(TEMPLATE_FILE, _dump(TemplateMeta(**meta).model_dump(mode="json", exclude_defaults=True)))
     for name, (model, field) in SECTION_FILES.items():
+        if name in OMIT_WHEN_EMPTY and not getattr(template, field):
+            continue
         value = template.rules if field == "rules" else model(**{field: getattr(template, field)})
         emit(name, _dump(value.model_dump(mode="json", exclude_defaults=True)))
     for agent in template.agents:

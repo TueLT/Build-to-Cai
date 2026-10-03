@@ -11,7 +11,9 @@ from sqlalchemy import Connection, select, text
 from persistence.schema import assignments
 
 TERMINAL_RUN_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
-WAITING_RUN_STATUSES = frozenset({"waiting_human", "waiting_children"})
+# `waiting_parent` (Spec 055 §5): run con đã hỏi agent cha; chỉ là chờ hợp lệ khi cha không `waiting_children` (cha
+# đang chờ requester trả lời câu nó hỏi tiếp) — xem `tree_settled`.
+WAITING_RUN_STATUSES = frozenset({"waiting_human", "waiting_children", "waiting_parent"})
 IN_FLIGHT_RUN_STATUSES = frozenset({"queued", "running"})
 
 _TREE_SQL = text(
@@ -36,11 +38,14 @@ def tree_settled(conn: Connection, tree: list[dict[str, Any]]) -> bool:
     """Cây run ở điểm ổn định: không run nào đang chạy dở và không assignment nào dispatch dở.
 
     Dispatch dở = assignment `pending_dispatch` dưới run đang `waiting_children`, hoặc assignment
-    agent đã `dispatched` mà chưa có child run. Assignment của người (task mở) là chờ hợp lệ.
+    agent đã `dispatched` mà chưa có child run. Assignment của người (task mở) là chờ hợp lệ. Câu hỏi dở (Spec 055 §5) =
+    run con `waiting_parent` dưới run cha `waiting_children` (cha chưa được đánh thức hoặc chưa giao câu trả lời).
     """
     if any(run["status"] in IN_FLIGHT_RUN_STATUSES for run in tree):
         return False
     status_of = {run["run_id"]: run["status"] for run in tree}
+    if _open_question(tree, status_of) is not None:
+        return False
     pending = conn.execute(select(
         assignments.c.parent_run_id, assignments.c.status, assignments.c.assignee_kind,
         assignments.c.child_run_id,
@@ -53,19 +58,31 @@ def tree_settled(conn: Connection, tree: list[dict[str, Any]]) -> bool:
     return True
 
 
+def _open_question(tree: list[dict[str, Any]], status_of: dict[str, str]) -> str | None:
+    """Run cha `waiting_children` có run con `waiting_parent` (câu hỏi chưa được xử lý), sâu nhất trước."""
+    for run in reversed(tree):
+        if run["status"] == "waiting_parent" and status_of.get(run["parent_run_id"]) == "waiting_children":
+            return run["parent_run_id"]
+    return None
+
+
 def interrupted_step(conn: Connection, root_run_id: str) -> tuple[str, str, str | None] | None:
     """Phần dở kế tiếp của cây cần resume sau lượt bị gián đoạn (C-1); None khi cây đã ổn định.
 
     - `("run", run_id, None)`: run `queued`/`running` sâu nhất (con trước cha, để kết quả con đánh thức cha như
       đường thường);
     - `("child", parent_run_id, assignment_id)`: assignment agent đã `dispatched` mà run con chưa được tạo;
-    - `("dispatch", parent_run_id, None)`: assignment `pending_dispatch` dưới run cha đang `waiting_children`.
+    - `("dispatch", parent_run_id, None)`: assignment `pending_dispatch` dưới run cha đang `waiting_children`;
+    - `("question", parent_run_id, None)`: run con `waiting_parent` dưới run cha `waiting_children` (Spec 055 §5).
     """
     tree = run_tree(conn, root_run_id)
     running = [run for run in tree if run["status"] in IN_FLIGHT_RUN_STATUSES]
     if running:
         return "run", running[-1]["run_id"], None
     status_of = {run["run_id"]: run["status"] for run in tree}
+    parent = _open_question(tree, status_of)
+    if parent is not None:
+        return "question", parent, None
     pending = conn.execute(select(
         assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.status, assignments.c.assignee_kind,
         assignments.c.child_run_id,

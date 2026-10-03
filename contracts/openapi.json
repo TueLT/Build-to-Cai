@@ -2127,7 +2127,7 @@
       },
       "AgentThreadItem": {
         "additionalProperties": false,
-        "description": "Một mục trong bản ghi trao đổi (chỉ xem).\n\n`handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ\n`sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại\nchính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);\n`failure`: run con lỗi/bị hủy (`failure_code`).",
+        "description": "Một mục trong bản ghi trao đổi (chỉ xem).\n\n`handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ\n`sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại\nchính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;\n`failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),\n`ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con).",
         "properties": {
           "attachments": {
             "default": [],
@@ -2177,7 +2177,11 @@
               "approval",
               "reply",
               "result",
-              "failure"
+              "failure",
+              "progress",
+              "ask_parent",
+              "answer_child",
+              "guidance"
             ],
             "title": "Kind",
             "type": "string"
@@ -2370,6 +2374,15 @@
               }
             ]
           },
+          "reference_assignment_ids": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Reference Assignment Ids",
+            "type": "array"
+          },
           "request_id": {
             "anyOf": [
               {
@@ -2381,6 +2394,18 @@
               }
             ],
             "title": "Request Id"
+          },
+          "requester_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Ref"
           },
           "result_preview": {
             "anyOf": [
@@ -2402,6 +2427,7 @@
             "enum": [
               "working",
               "waiting_human",
+              "waiting_parent",
               "done",
               "partial",
               "failed"
@@ -2454,7 +2480,8 @@
               "approval",
               "synthesizing",
               "done",
-              "stopped"
+              "stopped",
+              "parent_answer"
             ],
             "title": "With State",
             "type": "string"
@@ -2560,6 +2587,15 @@
               }
             ]
           },
+          "reference_assignment_ids": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Reference Assignment Ids",
+            "type": "array"
+          },
           "request_id": {
             "anyOf": [
               {
@@ -2571,6 +2607,18 @@
               }
             ],
             "title": "Request Id"
+          },
+          "requester_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Ref"
           },
           "result_preview": {
             "anyOf": [
@@ -2592,6 +2640,7 @@
             "enum": [
               "working",
               "waiting_human",
+              "waiting_parent",
               "done",
               "partial",
               "failed"
@@ -2644,7 +2693,8 @@
               "approval",
               "synthesizing",
               "done",
-              "stopped"
+              "stopped",
+              "parent_answer"
             ],
             "title": "With State",
             "type": "string"
@@ -3805,6 +3855,133 @@
         "title": "ConversationPage",
         "type": "object"
       },
+      "ConversationSummaryLineView": {
+        "additionalProperties": false,
+        "description": "Một dòng của bản tóm tắt hội thoại (Spec 055 §7): `conclusion` (hỏi → kết luận), `decision`, `open_item`.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "conclusion",
+              "decision",
+              "open_item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "requester_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Ref"
+          },
+          "source_refs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "ConversationSummaryLineView",
+        "type": "object"
+      },
+      "ConversationSummaryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummaryView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConversationSummaryPage",
+        "type": "object"
+      },
+      "ConversationSummaryView": {
+        "additionalProperties": false,
+        "description": "Bản tóm tắt mới nhất của một agent đích trong hội thoại, chỉ đọc (mốc \"Đã tóm tắt N lượt trước\"). Mốc đặt sau\nmessage `covers_through_sequence`; dòng có nguồn viewer không đọc được hoặc dẫn từ tin \"xem riêng\" của người khác đã\nbị bỏ. Tin gốc vẫn nằm trong hội thoại.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "covers_through_sequence": {
+            "minimum": 0.0,
+            "title": "Covers Through Sequence",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummaryLineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "turns_covered": {
+            "minimum": 1.0,
+            "title": "Turns Covered",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "version",
+          "covers_through_sequence",
+          "turns_covered",
+          "model",
+          "created_at",
+          "lines"
+        ],
+        "title": "ConversationSummaryView",
+        "type": "object"
+      },
       "ConversationView": {
         "additionalProperties": false,
         "properties": {
@@ -3818,6 +3995,15 @@
             "title": "Created At",
             "type": "string"
           },
+          "kind": {
+            "default": "direct",
+            "enum": [
+              "direct",
+              "room"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "paused_at": {
             "anyOf": [
               {
@@ -3829,6 +4015,18 @@
               }
             ],
             "title": "Paused At"
+          },
+          "room_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room Id"
           },
           "target_agent_id": {
             "minLength": 1,
@@ -5458,6 +5656,34 @@
         "title": "FileTableMeta",
         "type": "object"
       },
+      "GuidanceReceipt": {
+        "additionalProperties": false,
+        "description": "Receipt của chỉ dẫn gửi riêng một run (Spec 055 §4): tin `msg:<run>:guidance:<n>` đã ghi; run nhận ở lượt model kế\ntiếp (accepted ≠ run đã đọc).",
+        "properties": {
+          "correlation_id": {
+            "minLength": 1,
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "message_id",
+          "correlation_id"
+        ],
+        "title": "GuidanceReceipt",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5766,6 +5992,26 @@
         "additionalProperties": false,
         "description": "Message có thể là progress/input request, không đồng nghĩa run completed.",
         "properties": {
+          "addressed_to": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Addressed To",
+            "type": "array"
+          },
+          "approver_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Ref"
+          },
           "attachments": {
             "default": [],
             "items": {
@@ -5838,7 +6084,11 @@
               "question",
               "approval",
               "progress",
-              "auto_approval"
+              "auto_approval",
+              "delegation",
+              "ask_parent",
+              "answer_child",
+              "guidance"
             ],
             "title": "Kind",
             "type": "string"
@@ -5870,6 +6120,18 @@
             ],
             "title": "Request Id"
           },
+          "requester_ref": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Ref"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -5886,6 +6148,18 @@
             "minimum": 0.0,
             "title": "Sequence",
             "type": "integer"
+          },
+          "source_message_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Message Id"
           },
           "source_refs": {
             "items": {
@@ -5916,6 +6190,20 @@
               }
             ],
             "title": "Thread Id"
+          },
+          "visibility": {
+            "default": "room",
+            "enum": [
+              "room",
+              "private"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6150,6 +6438,34 @@
         "title": "MessageReportView",
         "type": "object"
       },
+      "MessageShareReceipt": {
+        "additionalProperties": false,
+        "description": "Câu trả lời \"xem riêng\" đã chia sẻ với cả phòng (Spec 055 §6, Q10.4).",
+        "properties": {
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "visibility": {
+            "const": "room",
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "conversation_id",
+          "visibility"
+        ],
+        "title": "MessageShareReceipt",
+        "type": "object"
+      },
       "ModelSettingsRevisionPage": {
         "additionalProperties": false,
         "properties": {
@@ -6187,6 +6503,16 @@
             "default": false,
             "title": "Auto Mode Disabled",
             "type": "boolean"
+          },
+          "compaction_hard_pct": {
+            "default": 75,
+            "title": "Compaction Hard Pct",
+            "type": "integer"
+          },
+          "compaction_soft_pct": {
+            "default": 50,
+            "title": "Compaction Soft Pct",
+            "type": "integer"
           },
           "max_model_steps": {
             "anyOf": [
@@ -6326,6 +6652,16 @@
             "default": false,
             "title": "Auto Mode Disabled",
             "type": "boolean"
+          },
+          "compaction_hard_pct": {
+            "default": 75,
+            "title": "Compaction Hard Pct",
+            "type": "integer"
+          },
+          "compaction_soft_pct": {
+            "default": 50,
+            "title": "Compaction Soft Pct",
+            "type": "integer"
           },
           "default_reasoning_summary": {
             "enum": [
@@ -7542,6 +7878,14 @@
             "title": "Attachment Refs",
             "type": "array"
           },
+          "mentions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Mentions",
+            "type": "array"
+          },
           "target_agent_id": {
             "minLength": 1,
             "title": "Target Agent Id",
@@ -7844,6 +8188,11 @@
             "title": "Status",
             "type": "string"
           },
+          "summarizing": {
+            "default": false,
+            "title": "Summarizing",
+            "type": "boolean"
+          },
           "target_agent_id": {
             "minLength": 1,
             "title": "Target Agent Id",
@@ -7934,6 +8283,133 @@
           "expected_version"
         ],
         "title": "ResumeRequestCommand",
+        "type": "object"
+      },
+      "RoomMemberView": {
+        "additionalProperties": false,
+        "description": "Thành viên phòng (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành. `color_index` (0..7)\nổn định theo người, để chip/huy hiệu \"cho <Người>\" cùng màu ở mọi chỗ.",
+        "properties": {
+          "color_index": {
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Color Index",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "position": {
+            "default": "",
+            "title": "Position",
+            "type": "string"
+          },
+          "principal_id": {
+            "minLength": 1,
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "display_name",
+          "color_index"
+        ],
+        "title": "RoomMemberView",
+        "type": "object"
+      },
+      "RoomPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoomView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RoomPage",
+        "type": "object"
+      },
+      "RoomView": {
+        "additionalProperties": false,
+        "description": "Phòng mà viewer là thành viên (Spec 055 §1). `conversation_id` = None khi phòng chưa được mở lần nào\n(`POST /rooms/{room_id}/open` tạo lười). Tin không nhắc @ đi tới `lead_agent_id`.",
+        "properties": {
+          "agent_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "lead_agent_id": {
+            "minLength": 1,
+            "title": "Lead Agent Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/RoomMemberView"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Role Ids",
+            "type": "array"
+          },
+          "room_id": {
+            "minLength": 1,
+            "title": "Room Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room_id",
+          "name",
+          "lead_agent_id",
+          "agent_ids",
+          "role_ids",
+          "members"
+        ],
+        "title": "RoomView",
         "type": "object"
       },
       "RoutinePage": {
@@ -8478,6 +8954,41 @@
         "title": "RunActivityView",
         "type": "object"
       },
+      "RunGuidanceCommand": {
+        "additionalProperties": false,
+        "description": "Điều hướng riêng một run đang chạy (Spec 055 §4); bind đúng version của request chứa run. `source_message_id`:\ntin của người khác mà requester \"Áp dụng\" thành chỉ dẫn (Q10.3).",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "source_message_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Message Id"
+          },
+          "text": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "expected_version"
+        ],
+        "title": "RunGuidanceCommand",
+        "type": "object"
+      },
       "RunPartialView": {
         "additionalProperties": false,
         "description": "Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là\n`budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả.",
@@ -8514,7 +9025,8 @@
               "budget_exhausted",
               "repeated_tool_error",
               "model_output_invalid",
-              "provider_unavailable"
+              "provider_unavailable",
+              "stopped_by_user"
             ],
             "title": "Reason",
             "type": "string"
@@ -8578,6 +9090,7 @@
           "running",
           "waiting_children",
           "waiting_human",
+          "waiting_parent",
           "succeeded",
           "failed",
           "cancelled"
@@ -8690,10 +9203,27 @@
           "status": {
             "$ref": "#/components/schemas/RunStatus"
           },
+          "stop_requested": {
+            "default": false,
+            "title": "Stop Requested",
+            "type": "boolean"
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
             "type": "integer"
+          },
+          "wait_addressee": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Addressee"
           },
           "wait_id": {
             "anyOf": [
@@ -10185,6 +10715,20 @@
             "default": false,
             "title": "Auto Mode Disabled",
             "type": "boolean"
+          },
+          "compaction_hard_pct": {
+            "default": 75,
+            "exclusiveMinimum": 1.0,
+            "maximum": 100.0,
+            "title": "Compaction Hard Pct",
+            "type": "integer"
+          },
+          "compaction_soft_pct": {
+            "default": 50,
+            "exclusiveMaximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Compaction Soft Pct",
+            "type": "integer"
           },
           "expected_version": {
             "minimum": 0.0,
@@ -15148,6 +15692,140 @@
         ]
       }
     },
+    "/api/v1/conversations/{conversation_id}/summaries": {
+      "get": {
+        "description": "Spec 055 §7: bản tóm tắt hội thoại mới nhất của mỗi agent đích (chỉ đọc); quyền như đọc history hội thoại, dòng\nlọc theo quyền nguồn của viewer.",
+        "operationId": "list_conversation_summaries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationSummaryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Conversation Summaries",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/api/v1/conversations/{conversation_id}/threads": {
       "get": {
         "description": "Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.",
@@ -16422,6 +17100,126 @@
         ]
       }
     },
+    "/api/v1/messages/{message_id}/share": {
+      "post": {
+        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`.",
+        "operationId": "share_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageShareReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Share Message",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "description": "Recipient resolve từ identity, không nhận từ query.",
@@ -17182,6 +17980,216 @@
         "summary": "Resume Request",
         "tags": [
           "requests"
+        ]
+      }
+    },
+    "/api/v1/rooms": {
+      "get": {
+        "description": "Phòng của Template hiện hành mà viewer là thành viên (đang giữ một role của phòng), kèm thành viên và\n`conversation_id` nếu phòng đã được mở.",
+        "operationId": "list_rooms",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Rooms",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{room_id}/open": {
+      "post": {
+        "description": "Bảo đảm hội thoại của phòng tồn tại (tạo lười lần đầu, ID xác định theo org + phòng) và trả `conversation_id`.\nKhông phải thành viên → 404 (có audit).",
+        "operationId": "open_room",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Open Room",
+        "tags": [
+          "rooms"
         ]
       }
     },
@@ -18069,6 +19077,136 @@
         ]
       }
     },
+    "/api/v1/runs/{run_id}/guidance": {
+      "post": {
+        "description": "Điều hướng riêng một run đang chạy (Spec 055 §4): chỉ dẫn thành tin trong hội thoại và vào context của run ở lượt\nmodel kế tiếp (không ngắt lời gọi đang chạy; run đang chờ con nhận khi chạy tiếp). Chỉ requester của request chứa run\n(`request.reply`, bind run + version + chỉ dẫn); request không active/version khác/run đã kết thúc → 409.",
+        "operationId": "post_run_guidance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunGuidanceCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidanceReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Post Run Guidance",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/v1/runs/{run_id}/plan": {
       "get": {
         "description": "Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.\n\nQuyền đọc như `GET /runs/{run_id}`; 404 khi run không có kế hoạch. Quyết định (duyệt / sửa rồi duyệt / yêu cầu lập\nlại / từ chối) đi qua `POST /approvals/{proposal_id}/decisions` như mọi phiếu duyệt.",
@@ -18394,6 +19532,126 @@
           }
         },
         "summary": "List Run Sandbox Executions",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/stop": {
+      "post": {
+        "description": "Dừng riêng một run (Spec 055 §4): run con kết thúc ở điểm an toàn kế tiếp với kết quả một phần `stopped_by_user`,\nrun cha nhận như kết quả con và làm tiếp; run gốc như hủy request. Chỉ requester (`request.cancel`, bind run);\nrequest không active hoặc run đã kết thúc → 409; đã bấm Dừng → trả như cũ.",
+        "operationId": "stop_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Stop Run",
         "tags": [
           "runs"
         ]

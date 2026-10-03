@@ -372,3 +372,17 @@ def test_shared_conventions_live_once_in_agents_md(loaded):
     for agent in template.agents:
         text = " ".join(agent.instructions.split())
         assert not [phrase for phrase in duplicated if phrase in text], agent.member_id
+
+
+def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
+    """Spec 055 §1: phòng "Điều hành đội xe" — quản lý đội xe và trưởng xưởng là thành viên (theo role, người mẫu tổng
+    hợp trong people file), A01 là lead, A02–A04 nằm trong delegates của A01; A05 (routine) không ở phòng. Phòng không cấp
+    quyền: trưởng xưởng vẫn chỉ chạy được A02 theo roles.yaml."""
+    template = loaded[0]
+    (room,) = template.rooms
+    assert (room.id, room.name, room.lead) == ("dieu-hanh-doi-xe", "Điều hành đội xe", A01)
+    assert room.roles == ("quan-ly-doi-xe", "truong-xuong") and room.agents == (A01, A02, A03, A04)
+    assert set(room.agents) - {room.lead} <= set(agents(template)[A01].delegates)
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    holders = {p.principal_id for p in profiles if p.kind == "user" and set(p.role_ids) & set(room.roles)}
+    assert holders == {MANAGER, "user-fleet-workshop"}

@@ -14,6 +14,8 @@ Giá trị None = không ghi đè. Env là trần, giá trị org chỉ hạ xu�
   không tính lúc chờ người): 1..CAI_RUN_TREE_MAX_SECONDS.
 - Spec 054 §1: `auto_mode_disabled` = tắt chế độ duyệt `auto` cho cả org; request mới của mọi người chạy `plan_first`
   (request đang chạy giữ chế độ đã pin).
+- Spec 055 §7: `compaction_soft_pct` / `compaction_hard_pct` = ngưỡng tóm tắt hội thoại (% cửa sổ context của model trên
+  tổng input của lượt), mặc định 50 / 75, 0 < mềm < cứng ≤ 100. Không có trần env; áp cho lượt bắt đầu sau khi lưu.
 
 Mỗi lần lưu là revision mới (append-only), có `expected_version` chống ghi đè và Idempotency-Key; lịch sử đọc qua
 `history`, "dùng lại" một revision là lưu revision mới với giá trị cũ. Run mới pin giá trị hiệu lực vào snapshot; run
@@ -40,7 +42,8 @@ from task_services.platform import Conflict, Denied
 from template.store import lock_org
 
 SETTING_FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary",
-                  "max_tokens", "tree_max_tokens", "tree_max_seconds", "auto_mode_disabled")
+                  "max_tokens", "tree_max_tokens", "tree_max_seconds", "auto_mode_disabled", "compaction_soft_pct",
+                  "compaction_hard_pct")
 
 
 def env_defaults() -> EnvDefaults:
@@ -125,6 +128,8 @@ class ModelSettingsServices:
         run_tokens = min(body.max_tokens or env.max_tokens, env.max_tokens)
         if min(body.tree_max_tokens or env.tree_max_tokens, env.tree_max_tokens) < run_tokens:
             raise _invalid("Budget token của cả cây run không được nhỏ hơn budget token một run.")
+        if not 0 < body.compaction_soft_pct < body.compaction_hard_pct <= 100:
+            raise _invalid("Ngưỡng tóm tắt hội thoại phải thỏa 0 < ngưỡng mềm < ngưỡng cứng ≤ 100 (%).")
         if body.model_ref is not None and body.model_ref not in self._models():
             raise _invalid("Model không có trong catalog.")
         if env.reasoning_summary == "off" and body.reasoning_summary not in (None, "off"):

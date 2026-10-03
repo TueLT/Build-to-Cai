@@ -286,7 +286,7 @@ export function createConversation(targetAgentId: string, options: CallOptions):
 
 export function postMessage(
   conversationId: string,
-  body: { text: string; target_agent_id: string; attachment_refs?: string[] },
+  body: { text: string; target_agent_id: string; attachment_refs?: string[]; mentions?: string[] },
   options: CallOptions
 ): Promise<AcceptedRequest> {
   // 202: backend mới nhận request, chưa có kết quả; FE phải đọc lại request/run để biết trạng thái.
@@ -302,6 +302,14 @@ export function listRequests(conversationId: string, options: CallOptions): Prom
 }
 
 export type RequestQueueView = Schemas['RequestQueueView'];
+
+// --- Tóm tắt hội thoại (Spec 055 §7): chỉ đọc; quyền như đọc history hội thoại ---
+export type ConversationSummaryView = Schemas['ConversationSummaryView'];
+export type ConversationSummaryLineView = Schemas['ConversationSummaryLineView'];
+
+export function listConversationSummaries(conversationId: string, options: CallOptions): Promise<Schemas['ConversationSummaryPage']> {
+  return listAllPages<ConversationSummaryView>(`/conversations/${encodeURIComponent(conversationId)}/summaries`, options);
+}
 
 // --- Trao đổi giữa agent (Spec 037): chỉ đọc; quyền như đọc history hội thoại ---
 export type AgentThreadSummary = Schemas['AgentThreadSummary'];
@@ -344,6 +352,17 @@ export function resumeRequest(requestId: string, expectedVersion: number, text: 
     method: 'POST',
     body: { expected_version: expectedVersion, ...(text ? { text } : {}) },
   });
+}
+
+/** Spec 055 §4: Điều hướng riêng một run đang chạy; run nhận chỉ dẫn ở lượt model kế tiếp. Chỉ requester. */
+export function postRunGuidance(runId: string, body: Schemas['RunGuidanceCommand'],
+  options: CallOptions): Promise<Schemas['GuidanceReceipt']> {
+  return request(`/runs/${encodeURIComponent(runId)}/guidance`, { ...options, method: 'POST', body });
+}
+
+/** Spec 055 §4: Dừng riêng một run (run con: kết quả một phần, cha làm tiếp; run gốc: như hủy request). */
+export function stopRun(runId: string, options: CallOptions): Promise<RunView> {
+  return request<RunView>(`/runs/${encodeURIComponent(runId)}/stop`, { ...options, method: 'POST', body: {} });
 }
 
 export function getRun(runId: string, options: CallOptions): Promise<RunView> {
@@ -602,6 +621,17 @@ export type ApprovalMode = UserPreferencesView['approval_mode'];
 export const getUserPreferences = (options: CallOptions) => request<UserPreferencesView>('/me/preferences', options);
 export const saveUserPreferences = (body: Schemas['UpdateUserPreferencesCommand'], options: CallOptions) =>
   request<UserPreferencesView>('/me/preferences', { ...options, method: 'PUT', body });
+
+// --- Phòng (Spec 055 slice 4): phòng của Template mà người dùng là thành viên; mở = tạo lười hội thoại phòng ---
+export type RoomView = Schemas['RoomView'];
+export type RoomMemberView = Schemas['RoomMemberView'];
+export type MessageShareReceipt = Schemas['MessageShareReceipt'];
+export const listRooms = (options: CallOptions) => request<Schemas['RoomPage']>('/rooms', options);
+export const openRoom = (roomId: string, options: CallOptions) =>
+  request<RoomView>(`/rooms/${encodeURIComponent(roomId)}/open`, { ...options, method: 'POST' });
+/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. */
+export const shareMessage = (messageId: string, options: CallOptions) =>
+  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`, { ...options, method: 'POST' });
 
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];

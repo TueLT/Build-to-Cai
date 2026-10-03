@@ -136,8 +136,32 @@ class TreeBudgetPort(Protocol):
     def segment(self, run_id: str, *, agent_id: str) -> AbstractContextManager[None]: ...
 
 
+class MemberQuestionPort(Protocol):
+    """Câu hỏi `ask_member` (Spec 055 §6). `problem`: lý do model thấy được khi câu hỏi không dùng được (người được hỏi
+    không còn là thành viên phòng, là requester, hoặc request đã hỏi đủ `CAI_MAX_MEMBER_QUESTIONS` người), None = hỏi
+    được. Adapter kiểm thành viên theo role của phòng ở Template hiện hành + `conversation.read` của người được hỏi; lỗi
+    adapter → coi như không hỏi được (fail closed). `display_name`: tên hiển thị cho nhãn "Trả lời của <Người>"."""
+
+    def problem(self, run_id: str, addressee: str) -> str | None: ...
+
+    def display_name(self, principal_id: str) -> str: ...
+
+
 class PausePort(Protocol):
     """Cờ tạm dừng của request gốc của cây chứa `run_id` (Spec 045). Graph hỏi ở điểm an toàn (đầu lượt model, trước
     lời gọi tool); True → run dừng (`wait_reason = paused`). Adapter lỗi thì trả False (tạm dừng không phải cổng quyền)."""
 
     def pause_requested(self, run_id: str) -> bool: ...
+
+
+class RunSteeringPort(Protocol):
+    """Điều hướng và Dừng riêng một run (Spec 055 §4). Graph hỏi ở điểm an toàn (đầu lượt model; Dừng cả trước lời gọi
+    tool). Adapter lỗi thì trả rỗng/False (không phải cổng quyền).
+
+    - `guidance_since(run_id, seen)`: chỉ dẫn gửi cho riêng run có số thứ tự > `seen`, theo thứ tự; mỗi item
+      `{"revision": n, "author_ref": ..., "text": ...}`.
+    - `stop_requested(run_id)`: run hoặc một run tổ tiên của nó (tới run được bấm Dừng) có cờ Dừng."""
+
+    def guidance_since(self, run_id: str, seen: int) -> list[dict]: ...
+
+    def stop_requested(self, run_id: str) -> bool: ...

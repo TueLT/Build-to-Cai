@@ -76,7 +76,7 @@ def test_command_rejects_unknown_fields(model, body, unknown):
 
 def test_post_message_has_no_client_message_id_or_intent():
     fields = set(PostMessageCommand.model_fields)
-    assert fields == {"text", "target_agent_id", "attachment_refs"}
+    assert fields == {"text", "target_agent_id", "attachment_refs", "mentions"}
 
 
 @pytest.mark.parametrize(
@@ -89,6 +89,7 @@ def test_post_message_has_no_client_message_id_or_intent():
                 "running",
                 "waiting_children",
                 "waiting_human",
+                "waiting_parent",
                 "succeeded",
                 "failed",
                 "cancelled",

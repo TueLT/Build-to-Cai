@@ -165,6 +165,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_TRACING_HIDE_INPUTS`, `CAI_TRACING_HIDE_OUTPUTS` | `false` / `false` | Ẩn toàn bộ input/output của span (§31); secret luôn được che |
 | `CAI_TRACE_URL_TEMPLATE` | rỗng | URL http(s) chứa `{trace_id}` (= `trace_id_for(run_id)`, Spec 038); có giá trị thì dashboard Quản trị hiện link "Mở trace" (§15, §31) |
 | `CAI_CONTEXT_HISTORY_MESSAGES`, `CAI_CONTEXT_HISTORY_CHARS` | 40 / 40000 | History đưa vào context (Spec 050 §8, §45): trần ký tự đếm text + handle nguồn + chú giải; message không vừa phần còn lại thành một dòng ghi chú, xét tiếp message cũ hơn |
+| `CAI_HISTORY_COMPACTION` | `true` | Spec 055 §7: history theo ngân sách token + tóm tắt hội thoại (ngưỡng mềm/cứng của org trên `context_window_tokens` của model, `configs/models.json`); bật thì hai trần `CAI_CONTEXT_HISTORY_*` không áp, không cắt lượt cũ; `false` = trần cũ |
 | `CAI_MCP_DIRECTORY_FILE` | — (không đặt = không MCP server nào được phép) | Danh mục connector MCP của deployment (Spec 016, §18): allowlist server và danh sách trang Kết nối; đường dẫn tương đối tính từ gốc repo. Local: `configs/environments/local/mcp-directory.yaml` |
 | `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` | 20 / 1000000 / 8000 | Egress guard và trần kết quả tool MCP (§14) |
 | `CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE` | — | Biến của **server** `npm run mcp:google` (§18), không phải của API/worker: file key service account ngoài repo / chế độ dữ liệu tổng hợp |

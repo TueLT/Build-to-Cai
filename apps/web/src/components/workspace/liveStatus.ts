@@ -1,6 +1,7 @@
 /**
  * Trạng thái sống của khối hoạt động (Spec 054 §3): dòng thu gọn = mục đang chạy sâu nhất ("Bước 2/4 · A03: gọi
- * export_rows …"), và mỗi agent con đang chạy một dòng "{tên}: {việc đang làm}". Nguồn: dòng hoạt động của cây run
+ * export_rows …"); Spec 055 §3: mỗi việc giao có dòng phụ sống "⎿ đang chạy · <tool> · N bước" ở dòng việc của nó
+ * (`taskLiveStatus`), không còn liệt kê trong khối. Nguồn: dòng hoạt động của cây run
  * (`GET /runs/{id}/activity`, Spec 025) + kế hoạch đã duyệt (Spec 042). Việc đang làm của lời gọi tool là
  * `activity_label` (model viết hoặc platform dựng từ tên tool + args); lượt model đang chạy là "đang suy nghĩ…".
  */
@@ -39,26 +40,6 @@ export function deepestRunning(items: RunActivityItem[], root: RunView, runs: Re
   return best;
 }
 
-export interface ChildLine {
-  runId: string;
-  agentRef: string;
-  text: string;
-}
-
-/** Mỗi run con đang chạy (mọi cấp) một dòng: việc của bước đang chạy gần nhất, hoặc đang xử lý/đang giao việc. */
-export function runningChildLines(items: RunActivityItem[], root: RunView, runs: Record<string, RunView>,
-  t: TFunction): ChildLine[] {
-  return descendantRuns(root, runs)
-    .filter(({ run }) => run.status === 'running' || run.status === 'queued' || run.status === 'waiting_children')
-    .map(({ run }) => {
-      const own = items.filter((item) => item.run_id === run.run_id);
-      const current = [...own].reverse().find((item) => item.status === 'running');
-      const text = current ? itemActivity(current, t)
-        : run.status === 'waiting_children' ? t('activity.childDelegating') : t('timeline.actionWorking');
-      return { runId: run.run_id, agentRef: run.agent_ref, text };
-    });
-}
-
 /** "Bước n/N" của bước kế hoạch đang làm (bước của việc giao chứa run đang chạy, hoặc bước đang làm đầu tiên). */
 export function planStepLabel(plan: PlanView | null, threads: AgentThreadSummary[], runId: string | undefined,
   runs: Record<string, RunView>, t: TFunction): string | null {
@@ -89,4 +70,14 @@ export function liveStatusLine(items: RunActivityItem[], root: RunView, runs: Re
   const line = t('activity.childLine', { name: name(item.agent_ref), activity: itemActivity(item, t) });
   const step = planStepLabel(plan, threads, item.run_id, runs, t);
   return step ? `${step} · ${line}` : line;
+}
+
+/** Spec 055 §3: trạng thái sống của một việc giao cho dòng phụ "⎿ đang chạy · <tool hiện tại> · N bước": việc của bước
+ * đang chạy gần nhất của run con và số bước tool (gọi tool, chạy code) run con đã làm. */
+export function taskLiveStatus(items: RunActivityItem[], childRunId: string, t: TFunction):
+  { activity: string; steps: number } {
+  const own = items.filter((item) => item.run_id === childRunId);
+  const current = [...own].reverse().find((item) => item.status === 'running');
+  const steps = own.filter((item) => item.kind === 'tool_call' || item.kind === 'sandbox_exec').length;
+  return { activity: current ? itemActivity(current, t) : t('timeline.actionWorking'), steps };
 }

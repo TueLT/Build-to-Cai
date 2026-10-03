@@ -18,7 +18,7 @@ from persistence.plans import load_plan, load_plans
 from persistence.schema import assignments, decisions, proposals, runs
 from task_services.platform import NotFound
 
-_RUNNING = frozenset({"queued", "running", "waiting_children", "waiting_human"})
+_RUNNING = frozenset({"queued", "running", "waiting_children", "waiting_human", "waiting_parent"})
 
 
 def validated_plan_edit(action: str, payload: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:

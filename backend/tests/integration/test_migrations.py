@@ -264,3 +264,157 @@ def test_0045_approval_classifier_upgrade_and_downgrade(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert all(column(conn, table, name) for table, name in added)
+
+
+def test_0046_message_addressed_to_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 055 §2 (0046: `messages.addressed_to`, mặc định `[]`) lên/xuống."""
+
+    def column(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'messages'"
+                                      " AND column_name = 'addressed_to'")).scalar_one())
+
+    command.downgrade(alembic_config, "0045")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn)
+
+
+def test_0047_run_guidance_stop_requester_queue_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 055 §4 slice 2 (0047: index active theo requester, `runs.guidance_revision`/`stop_requested_at`,
+    `messages.source_message_id`) lên/xuống."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :column"), {"table": table, "column": name}).scalar_one())
+
+    def index(conn, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM pg_indexes WHERE indexname = :name"),
+                                 {"name": name}).scalar_one())
+
+    added = [("runs", "guidance_revision"), ("runs", "stop_requested_at"), ("messages", "source_message_id")]
+    command.downgrade(alembic_config, "0046")
+    try:
+        with engine.connect() as conn:
+            assert not any(column(conn, table, name) for table, name in added)
+            assert index(conn, "uq_turn_requests_one_active_per_conversation")
+            assert not index(conn, "uq_turn_requests_one_active_per_requester")
+            assert column(conn, "messages", "addressed_to")  # 0046 còn nguyên
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert all(column(conn, table, name) for table, name in added)
+        assert index(conn, "uq_turn_requests_one_active_per_requester")
+        assert not index(conn, "uq_turn_requests_one_active_per_conversation")
+
+
+def test_0048_child_parent_dialogue_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 055 §5 (0048: `runs.status = waiting_parent`, `wait_reason = parent`, `assignments.reference_assignment_ids`)
+    lên/xuống."""
+
+    def column(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'assignments'"
+                                      " AND column_name = 'reference_assignment_ids'")).scalar_one())
+
+    def accepts(conn, constraint: str, value: str) -> bool:
+        definition = conn.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = :name"),
+                                  {"name": constraint}).scalar_one()
+        return f"'{value}'" in definition
+
+    command.downgrade(alembic_config, "0047")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn)
+            assert not accepts(conn, "ck_runs_status", "waiting_parent")
+            assert not accepts(conn, "ck_runs_wait_reason", "parent")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn)
+        assert accepts(conn, "ck_runs_status", "waiting_parent") and accepts(conn, "ck_runs_wait_reason", "parent")
+
+
+def test_0049_rooms_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 055 slice 4 (0049: `conversations.kind/room_id`, `messages.visibility`, `runs.wait_addressee`) lên/xuống;
+    hội thoại phòng cần `room_id`, mỗi (org, room_id) một hội thoại phòng, tin cũ là `room`."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :name"), {"table": table, "name": name}).scalar_one())
+
+    added = [("conversations", "kind"), ("conversations", "room_id"), ("messages", "visibility"),
+             ("runs", "wait_addressee")]
+    command.downgrade(alembic_config, "0048")
+    try:
+        with engine.begin() as conn:
+            assert not any(column(conn, table, name) for table, name in added)
+            conn.execute(text("INSERT INTO conversations (conversation_id, org_id, created_by, target_agent_id)"
+                              " VALUES ('c-49', 'org-49', 'u-49', 'a-49')"))
+            conn.execute(text("INSERT INTO messages (message_id, org_id, conversation_id, sequence, author_ref, text)"
+                              " VALUES ('m-49', 'org-49', 'c-49', 1, 'u-49', 'tổng hợp')"))
+        command.upgrade(alembic_config, "0049")
+        with engine.begin() as conn:
+            assert tuple(conn.execute(text("SELECT kind, room_id FROM conversations WHERE conversation_id = 'c-49'"))
+                         .one()) == ("direct", None)
+            assert conn.execute(text("SELECT visibility FROM messages WHERE message_id = 'm-49'")).scalar_one() == "room"
+            conn.execute(text("INSERT INTO conversations (conversation_id, org_id, created_by, target_agent_id, kind,"
+                              " room_id) VALUES ('c-49-room', 'org-49', 'svc-49', 'a-49', 'room', 'phong-49')"))
+        for statement in (
+            "INSERT INTO conversations (conversation_id, org_id, created_by, target_agent_id, kind, room_id)"
+            " VALUES ('c-49-dup', 'org-49', 'svc-49', 'a-49', 'room', 'phong-49')",
+            "INSERT INTO conversations (conversation_id, org_id, created_by, target_agent_id, kind)"
+            " VALUES ('c-49-noroom', 'org-49', 'svc-49', 'a-49', 'room')",
+            "UPDATE messages SET visibility = 'team' WHERE message_id = 'm-49'",
+        ):
+            with pytest.raises(DBAPIError):
+                with engine.begin() as conn:
+                    conn.execute(text(statement))
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM messages WHERE org_id = 'org-49'"))
+            conn.execute(text("DELETE FROM conversations WHERE org_id = 'org-49'"))
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert all(column(conn, table, name) for table, name in added)
+
+
+def test_0050_conversation_summaries_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 055 §7 (0050: bảng tóm tắt + job, ngưỡng của org, token vào lời gọi đầu) lên/xuống; ngưỡng phải 0 < mềm <
+    cứng ≤ 100, mặc định 50/75."""
+    previous = "0049"
+
+    def exists(conn, table: str, name: str | None = None) -> bool:
+        if name is None:
+            return bool(conn.execute(text("SELECT to_regclass(:table) IS NOT NULL"), {"table": table}).scalar_one())
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :column"), {"table": table, "column": name}).scalar_one())
+
+    added = [("org_model_settings", "compaction_soft_pct"), ("org_model_settings", "compaction_hard_pct"),
+             ("run_usage", "first_input_tokens"), ("conversation_summaries", None), ("conversation_summary_jobs", None)]
+    command.downgrade(alembic_config, previous)
+    try:
+        with engine.connect() as conn:
+            assert not any(exists(conn, table, name) for table, name in added)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert all(exists(conn, table, name) for table, name in added)
+    insert = ("INSERT INTO org_model_settings (org_id, revision, actor_id, idempotency_key, request_digest{columns}) "
+              "VALUES ('org-50', :revision, 'u', :key, 'd'{values})")
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(insert.format(columns="", values="")), {"revision": 1, "key": "k1"})
+            row = conn.execute(text("SELECT compaction_soft_pct, compaction_hard_pct FROM org_model_settings "
+                                    "WHERE org_id = 'org-50'")).one()
+            assert tuple(row) == (50, 75)
+        for soft, hard in ((75, 75), (0, 50), (50, 101), (80, 60)):
+            with pytest.raises(DBAPIError), engine.begin() as conn:
+                conn.execute(text(insert.format(columns=", compaction_soft_pct, compaction_hard_pct",
+                                                values=", :soft, :hard")),
+                             {"revision": 2, "key": f"k-{soft}-{hard}", "soft": soft, "hard": hard})
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM org_model_settings WHERE org_id = 'org-50'"))

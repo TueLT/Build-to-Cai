@@ -132,13 +132,20 @@ def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[st
     return payload
 
 
-def message_payload(text: str, target_agent_id: str, attachment_refs: list[str] | None = None) -> dict[str, Any]:
-    """Nội dung canonical của tin nhắn để bind digest; `attachment_refs` (Spec 026) chỉ có mặt khi có file, nên digest
-    của tin nhắn không đính kèm giữ nguyên."""
+def message_payload(text: str, target_agent_id: str, attachment_refs: list[str] | None = None,
+                    mentions: list[str] | None = None) -> dict[str, Any]:
+    """Nội dung canonical của tin nhắn để bind digest; `attachment_refs` (Spec 026) và `mentions` (Spec 055 §4) chỉ có
+    mặt khi có, nên digest của tin nhắn thường giữ nguyên."""
     payload: dict[str, Any] = {"text": text, "target_agent_id": target_agent_id}
     if attachment_refs:
         payload["attachment_refs"] = list(attachment_refs)
+    if mentions:
+        payload["mentions"] = list(mentions)
     return payload
+
+
+AGENT_REF_PREFIX = "agent:"
+USER_REF_PREFIX = "user:"
 
 
 @dataclass(frozen=True)
@@ -431,18 +438,18 @@ class PlatformServices:
     ) -> Page:
         """History của conversation theo quyền; `after_sequence` và cursor cùng chặn dưới sequence."""
         context = self.viewer(verified_user_id)
-        self._read_conversation(context, verified_user_id, conversation_id)
+        conversation = self._read_conversation(context, verified_user_id, conversation_id)
         limit = resolve_limit(limit)
         key = decode_cursor(self.MESSAGE_CURSOR, cursor)
         lower_bounds = [value for value in (after_sequence, key.get("sequence")) if value is not None]
-        # Spec 037: message chỉ thuộc trao đổi giữa agent (kết quả cuối của run con) không hiện ở hội thoại chính;
-        # câu hỏi/duyệt của run con và câu người trả lời vẫn ở đây, kèm `thread_id` của trao đổi chứa run con đó.
+        # Spec 055 §2: trả cả tin giữa agent (có `thread_id` lưu sẵn: giao việc, câu tiến độ/kết quả của run con…), web
+        # tự xếp vào phòng và khung việc. Câu hỏi/duyệt của run con và câu người trả lời (lưu `thread_id` NULL) mang
+        # `thread_id` của việc chứa run con đó (Spec 037). `requester_ref` (chip "cho …"): `_attach_room_fields`.
         statement = select(messages, assignments.c.assignment_id.label("run_thread_id")).select_from(
             messages.outerjoin(assignments, (assignments.c.org_id == messages.c.org_id)
                                & (assignments.c.child_run_id == messages.c.run_id))
         ).where(
             messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id,
-            messages.c.thread_id.is_(None),
         )
         if lower_bounds:
             statement = statement.where(messages.c.sequence > max(lower_bounds))
@@ -452,8 +459,10 @@ class PlatformServices:
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
             self._attach_decisions(conn, context.org_id, rows)
+            self._attach_room_fields(conn, context.org_id, verified_user_id, rows, room=conversation.get("kind") == "room")
         for row in rows:
-            row["thread_id"] = row.pop("run_thread_id")
+            run_thread_id = row.pop("run_thread_id")
+            row["thread_id"] = row["thread_id"] or run_thread_id
         self.redact_unreadable_sources(context, rows)
         # Spec 040: nguồn do agent con thu thập (hiện trong trao đổi) tách khỏi nguồn agent của message tự dẫn.
         from task_services.message_sources import mark_child_sources
@@ -494,6 +503,51 @@ class PlatformServices:
                 row["decision"] = {"proposal_id": decision.proposal_id, "proposal_revision": decision.revision,
                                    "choice": decision.choice, "actor_ref": decision.actor_id,
                                    "decided_at": decision.created_at}
+
+    @staticmethod
+    def _attach_room_fields(conn, org_id: str, viewer_id: str, rows: list[dict[str, Any]], *, room: bool) -> None:
+        """Spec 055 §6: `requester_ref` (người hỏi của lượt chứa tin: requester của request, hoặc người khởi tạo run với
+        tin trả lời/câu hỏi của run) cho chip "cho <Người>"; `approver_ref` của tin chờ duyệt ("Chờ <tên> duyệt"); tin
+        "xem riêng" của người khác (`withheld`) chỉ còn dòng "<Agent> đã trả lời riêng cho <Người>" — không chữ, nguồn,
+        report, file. Thành viên hội thoại đã được kiểm ở `list_messages`."""
+        from persistence.message_kinds import approval_wait_of
+
+        request_ids = sorted({row["request_id"] for row in rows if row.get("request_id")})
+        run_ids = sorted({row["run_id"] for row in rows if row.get("run_id")})
+        requesters = dict(conn.execute(select(turn_requests.c.request_id, turn_requests.c.requester_id).where(
+            turn_requests.c.org_id == org_id, turn_requests.c.request_id.in_(request_ids))).all()) if request_ids else {}
+        initiators = dict(conn.execute(select(runs.c.run_id, runs.c.initiator_id).where(
+            runs.c.org_id == org_id, runs.c.run_id.in_(run_ids))).all()) if run_ids else {}
+        waits = {}
+        for row in rows:
+            row["requester_ref"] = requesters.get(row.get("request_id")) or initiators.get(row.get("run_id"))
+            row["approver_ref"] = None
+            row["withheld"] = False
+            wait = approval_wait_of(row["message_id"], row.get("run_id"))
+            if wait is not None:
+                waits.setdefault(wait, []).append(row)
+        if waits:
+            condition = or_(*[(proposals.c.proposal_id == proposal_id) & (proposals.c.revision == revision)
+                              for proposal_id, revision in waits])
+            for proposal in conn.execute(select(proposals.c.proposal_id, proposals.c.revision, proposals.c.approver_ref)
+                                         .where(proposals.c.org_id == org_id, condition)).all():
+                for row in waits.get((proposal.proposal_id, proposal.revision), []):
+                    row["approver_ref"] = proposal.approver_ref
+        hidden = [row for row in rows if room and row.get("visibility") == "private"
+                  and row["requester_ref"] != viewer_id]
+        if not hidden:
+            return
+        names = dict(conn.execute(select(principals.c.principal_id, principals.c.display_name).where(
+            principals.c.org_id == org_id,
+            principals.c.principal_id.in_(sorted({ref for row in hidden
+                                                  for ref in (row["author_ref"], row["requester_ref"]) if ref})))).all())
+        for row in hidden:
+            author = names.get(row["author_ref"]) or row["author_ref"]
+            requester = names.get(row["requester_ref"]) or row["requester_ref"] or "requester"
+            row.update(text=f"{author} đã trả lời riêng cho {requester}.", content_ref=None, source_refs=[],
+                       report=None, withheld=True)
+            if "attachment_refs" in row:
+                row["attachment_refs"] = []
 
     def redact_unreadable_sources(self, context: ExecutionContext, rows: list[dict[str, Any]]) -> None:
         """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence."""
@@ -537,12 +591,24 @@ class PlatformServices:
 
     def post_message(
         self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str, idempotency_key: str,
-        attachment_refs: list[str] | None = None,
+        attachment_refs: list[str] | None = None, mentions: list[str] | None = None,
     ) -> Enqueued:
+        """Tin thường → request mới (`queued`; chạy sau request active của chính người gửi trong hội thoại, request của
+        requester khác chạy song song — Spec 055 §4, Q9/Q25).
+
+        `mentions` (Spec 055 §4, Q17/Q26): ref được @ (`agent:<id>`, `user:<id>`), lưu ở `messages.addressed_to`. Đúng
+        một agent → giao thẳng: request `target_agent_id` = agent đó (agent của hội thoại: agent chính hoặc agent nó giao
+        việc được), cần `agent.execute` trên agent đó (403); hơn một agent → 422 `multiple_agent_mentions`."""
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
-        self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
-                             resource_type="conversation", resource_id=conversation_id)
+        self._require_conversation_member(context, verified_user_id, conversation)
+        mentions = self._checked_mentions(context.org_id, conversation, mentions or [])
+        mentioned = [ref.removeprefix(AGENT_REF_PREFIX) for ref in mentions if ref.startswith(AGENT_REF_PREFIX)]
+        if mentioned:
+            target_agent_id = mentioned[0]
+        # Spec 055 §1/§6: trong phòng, request chạy dưới quyền người gửi (chế độ duyệt pin theo người đó ở queue); agent
+        # đích là agent của phòng (rỗng → lead).
+        target_agent_id = self._room_target(context, conversation, target_agent_id)
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         self.reject_disabled_agent(context.org_id, target_agent_id)
         # Spec 026: file đính kèm phải thuộc chính hội thoại này và chưa xóa (kiểm sau quyền).
@@ -551,10 +617,10 @@ class PlatformServices:
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
             action="conversation.message.post", recipient_ref=conversation_id,
-            canonical_payload=message_payload(text, target_agent_id, attachments),
+            canonical_payload=message_payload(text, target_agent_id, attachments, mentions),
         )
         self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
-                       conversation["created_by"], payload_digest=digest)
+                       self._conversation_owner(verified_user_id, conversation), payload_digest=digest)
         try:
             result = self.queue.enqueue(
                 org_id=context.org_id,
@@ -566,10 +632,93 @@ class PlatformServices:
                 target_agent_id=target_agent_id or conversation["target_agent_id"],
                 correlation_id=correlation_id,
                 attachment_refs=attachments,
+                addressed_to=mentions,
             )
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
+        self._notify_room_mentions(context.org_id, conversation, result.message_id, verified_user_id)
         return Enqueued(result.request_id, result.message_id, result.conversation_id, correlation_id)
+
+    def _checked_mentions(self, org_id: str, conversation: dict[str, Any], mentions: list[str]) -> list[str]:
+        """Ref được @ hợp lệ (bỏ trùng, giữ thứ tự): agent của hội thoại hoặc thành viên hội thoại (phòng: người giữ role
+        của phòng, Spec 055 §6). Sai dạng/không thuộc hội thoại → 422 `invalid_mention`; hơn một agent → 422
+        `multiple_agent_mentions` (v1: mỗi tin một agent)."""
+        from api.errors import ApiError
+
+        refs = list(dict.fromkeys(ref.strip() for ref in mentions if ref and ref.strip()))
+        agents = [ref for ref in refs if ref.startswith(AGENT_REF_PREFIX)]
+        if len(agents) > 1:
+            raise ApiError(422, "multiple_agent_mentions", "Mỗi tin chỉ nhắc được một agent.")
+        allowed_agents = self.conversation_agents(org_id, conversation) if agents else set()
+        users = [ref for ref in refs if ref.startswith(USER_REF_PREFIX)]
+        members = self.conversation_member_ids(org_id, conversation) if users else set()
+        for ref in refs:
+            if ref.startswith(AGENT_REF_PREFIX) and ref.removeprefix(AGENT_REF_PREFIX) in allowed_agents:
+                continue
+            if ref.startswith(USER_REF_PREFIX) and ref.removeprefix(USER_REF_PREFIX) in members:
+                continue
+            raise ApiError(422, "invalid_mention", "Chỉ nhắc được agent hoặc thành viên của hội thoại này.")
+        return refs
+
+    def conversation_agents(self, org_id: str, conversation: dict[str, Any]) -> set[str]:
+        """Agent của hội thoại (Spec 055 §4): agent chính và các agent nó giao việc được (`delegates` trong Template
+        hiện hành). Phòng (§1): `agents` của phòng theo Template hiện hành."""
+        from task_services.rooms import current_room, is_room
+        from template.repository import current_pin, load_template
+
+        lead = conversation["target_agent_id"]
+        agents = {lead}
+        with self._engine.connect() as conn:
+            if is_room(conversation):
+                _, room = current_room(conn, org_id, conversation["room_id"])
+                return set(room.agents) if room is not None else agents
+            pin = current_pin(conn, org_id)
+            if pin is None:
+                return agents
+            template = load_template(conn, org_id, pin.version)
+        member = next((agent for agent in template.agents if agent.member_id == lead), None)
+        if member is not None:
+            agents.update(member.delegates)
+        return agents
+    def _room_target(self, context: ExecutionContext, conversation: dict[str, Any], target_agent_id: str) -> str:
+        """Agent đích của tin trong phòng: phải là agent của phòng theo Template hiện hành (khác → 422
+        `agent_not_in_room`); rỗng → lead. Hội thoại riêng giữ nguyên giá trị client gửi."""
+        from api.errors import ApiError
+        from task_services.rooms import current_room, is_room
+
+        if not is_room(conversation):
+            return target_agent_id
+        with self._engine.connect() as conn:
+            _, room = current_room(conn, context.org_id, conversation["room_id"])
+        if room is None:
+            raise NotFound(conversation["conversation_id"])  # phòng đã bị bỏ khỏi Template
+        target = target_agent_id or room.lead
+        if target not in room.agents:
+            raise ApiError(422, "agent_not_in_room", "Agent này không thuộc phòng.")
+        return target
+
+    def _notify_room_mentions(self, org_id: str, conversation: dict[str, Any], message_id: str, author_id: str) -> None:
+        """Spec 055 §6: người được @ trong tin của phòng (`messages.addressed_to`, `user:<id>`, do composer ghi) nhận thông
+        báo. Hội thoại riêng hoặc tin không nhắc ai → không làm gì."""
+        from task_services.rooms import is_room, notify_mentions
+
+        if not is_room(conversation):
+            return
+        with self._engine.begin() as conn:
+            addressed = conn.execute(select(messages.c.addressed_to).where(
+                messages.c.org_id == org_id, messages.c.message_id == message_id)).scalar_one_or_none()
+            if addressed:
+                notify_mentions(conn, org_id=org_id, conversation_id=conversation["conversation_id"],
+                                message_id=message_id, author_id=author_id, addressed_to=list(addressed))
+
+    def conversation_member_ids(self, org_id: str, conversation: dict[str, Any]) -> set[str]:
+        """Người nhắc được bằng `@` (Spec 055 §4/§6): hội thoại riêng → người tạo; phòng → người đang giữ role của phòng."""
+        from task_services.rooms import is_room, room_member_ids
+
+        if not is_room(conversation):
+            return {conversation["created_by"]}
+        with self._engine.connect() as conn:
+            return set(room_member_ids(conn, org_id, conversation["room_id"]))
 
     def reject_disabled_agent(self, org_id: str, agent_id: str) -> None:
         """Request mới tới agent bị tắt → 409 `agent_disabled` (Spec 014 §3); kiểm sau quyền."""
@@ -591,7 +740,8 @@ class PlatformServices:
             return False
         return True
 
-    def history_for_request(self, verified_user_id: str, *, request_id: str) -> list[dict[str, Any]]:
+    def history_for_request(self, verified_user_id: str, *, request_id: str,
+                            budget: Any = None) -> list[dict[str, Any]]:
         """Lượt trước của cùng agent; loại message của request đang queued/phía sau.
 
         History là dữ liệu tham khảo, không phải quyền/instructions. Budget cấu hình riêng,
@@ -603,6 +753,9 @@ class PlatformServices:
         Spec 050 §8: trần ký tự tính mọi thứ gửi model của message (text + handle nguồn + dòng chú giải lần đầu do message
         đưa vào). Message không vừa phần trần còn lại được thay bằng một dòng ghi chú (không cắt giữa nội dung) và vòng
         lặp tiếp tục với message cũ hơn.
+
+        Spec 055 §7: `budget` (`HistoryBudget`, worker bật tóm tắt hội thoại) → `_budgeted_history`: bản tóm tắt + các lượt
+        sau nó, không trần message/ký tự (không cắt lượt cũ); None → trần cũ như trên.
         """
         from domain.message_report import text_with_report
         from harness.runtime.messages import platform_message
@@ -613,6 +766,8 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
         self._read_conversation(context, verified_user_id, request["conversation_id"])
+        if budget is not None:
+            return self._budgeted_history(context, verified_user_id, request)
         max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
         budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
         # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt.
@@ -629,6 +784,9 @@ class PlatformServices:
             turn_requests.c.status == "finished",
             turn_requests.c.enqueue_sequence < request["enqueue_sequence"],
             turn_requests.c.target_agent_id == request["target_agent_id"],
+            # Spec 055 §6 (Q10.5): phòng lấy lượt trước của mọi requester (nguồn kiểm lại theo requester hiện tại bên
+            # dưới), trừ tin "xem riêng" của người khác.
+            or_(messages.c.visibility == "room", turn_requests.c.requester_id == request["requester_id"]),
         ).order_by(messages.c.sequence.desc()).limit(max_messages)
         with self._engine.connect() as conn:
             rows = conn.execute(statement).all()
@@ -664,11 +822,114 @@ class PlatformServices:
             budget -= cost
         return list(reversed(selected))
 
+    def history_for_child(self, verified_user_id: str, *, conversation_id: str, agent_id: str,
+                          assignment_id: str) -> list[dict[str, Any]]:
+        """Trí nhớ của run con (Spec 055 §5, Q6/Q19): trao đổi của các việc **đã xong** trước đó của chính agent này trong
+        hội thoại — không phải history của cha, không có việc của agent khác hay cả phòng. `history_for_request` (run gốc)
+        không đổi.
+
+        - Việc = assignment giao cho `agent_id` trong hội thoại, đã `completed`, khác việc hiện tại (`assignment_id`).
+        - Tin của việc (`thread_id` = assignment): chỉ tin gửi @agent (`addressed_to`) hoặc do agent viết (giao việc, hỏi/
+          trả lời với cha, kết quả). Câu agent hỏi requester / chờ duyệt ở hội thoại chính và câu người trả lời (theo run
+          con của việc đó) cũng thuộc việc. Câu tiến độ và mục "Đã tự duyệt" không vào.
+        - Như `history_for_request`: dữ liệu tham khảo, kiểm lại quyền nguồn theo requester hiện tại (thiếu thì bỏ tin),
+          cùng trần `CAI_CONTEXT_HISTORY_MESSAGES`/`_CHARS` (tin vượt phần trần còn lại thành một dòng ghi chú).
+        """
+        from domain.message_report import text_with_report
+        from harness.runtime.messages import platform_message
+        from harness.runtime.source_handles import history_message_cost
+        from persistence.auto_approvals import is_auto_approval_message
+        from persistence.message_kinds import PROGRESS_MESSAGE_PATTERN
+        from persistence.source_handles import conversation_handles
+
+        context = self.viewer(verified_user_id)
+        self._read_conversation(context, verified_user_id, conversation_id)
+        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
+        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
+        owner = runs.alias("owner")
+        finished = (select(assignments.c.assignment_id, assignments.c.child_run_id)
+                    .select_from(assignments.join(owner, (owner.c.org_id == assignments.c.org_id)
+                                                  & (owner.c.run_id == assignments.c.parent_run_id)))
+                    .where(assignments.c.org_id == context.org_id, assignments.c.assignee_kind == "agent",
+                           assignments.c.target_agent_id == agent_id, assignments.c.status == "completed",
+                           assignments.c.assignment_id != assignment_id, owner.c.conversation_id == conversation_id))
+        with self._engine.connect() as conn:
+            done = conn.execute(finished).all()
+            if not done:
+                return []
+            own = or_(messages.c.author_ref == agent_id, messages.c.addressed_to.contains([f"agent:{agent_id}"]))
+            child_runs = [row.child_run_id for row in done if row.child_run_id]
+            rows = conn.execute(select(messages).where(
+                messages.c.org_id == context.org_id,
+                messages.c.conversation_id == conversation_id,
+                or_(messages.c.thread_id.in_([row.assignment_id for row in done]) & own,
+                    messages.c.thread_id.is_(None) & messages.c.run_id.in_(child_runs)),
+                ~messages.c.message_id.like(PROGRESS_MESSAGE_PATTERN),
+                # Spec 055 §6 (Q10.4): tin "xem riêng" chỉ vào trí nhớ khi requester hiện tại là người hỏi của lượt đó.
+                or_(messages.c.visibility == "room", messages.c.request_id.in_(
+                    select(turn_requests.c.request_id).where(turn_requests.c.org_id == context.org_id,
+                                                             turn_requests.c.requester_id == verified_user_id))),
+            ).order_by(messages.c.sequence.desc()).limit(max_messages)).all()
+            handles = conversation_handles(conn, context.org_id, conversation_id) if rows else {}
+        selected = []
+        introduced: set[str] = set()
+        for row in rows:
+            if is_auto_approval_message(row.message_id, row.run_id):
+                continue
+            text = text_with_report(row.text, row.report)
+            if not text:
+                continue
+            try:
+                for source in row.source_refs:
+                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
+            except Denied:
+                continue
+            seen = set(introduced)
+            cost = history_message_cost(text, row.source_refs, handles, seen)
+            if cost > budget:
+                note = platform_message("history.over_budget", author=row.author_ref, chars=str(cost))
+                selected.append({"author_ref": row.author_ref, "text": note, "source_refs": []})
+                budget = max(budget - len(note), 0)
+                continue
+            introduced = seen
+            selected.append({"author_ref": row.author_ref, "text": text, "source_refs": row.source_refs})
+            budget -= cost
+        return list(reversed(selected))
+    def _budgeted_history(self, context: ExecutionContext, verified_user_id: str,
+                          request: dict[str, Any]) -> list[dict[str, Any]]:
+        """Spec 055 §7 (slice 5): history khi bật tóm tắt hội thoại — bản tóm tắt mới nhất (dòng đã lọc theo quyền của
+        requester hiện tại) + mọi message của các lượt sau nó, theo thứ tự hội thoại. Không trần message/ký tự: worker đã
+        quyết định gửi (≤ ngưỡng cứng, hoặc tóm tắt lỗi mà vẫn vừa trần input của model) trước khi gọi. Message có nguồn
+        requester không còn đọc được bị bỏ như đường cũ; tin "xem riêng" của người khác không vào (slice 4)."""
+        from persistence.conversation_summaries import history_turns, latest_summary, private_message_ids
+        from task_services.history_compaction import (
+            readable_for, summary_history_items, uncovered_turns, visible_lines,
+        )
+
+        org, conversation, agent = context.org_id, request["conversation_id"], request["target_agent_id"]
+        with self._engine.connect() as conn:
+            turns = history_turns(conn, org, conversation, agent, before_enqueue_sequence=request["enqueue_sequence"],
+                                  requester_id=verified_user_id)
+            summary = latest_summary(conn, org, conversation, agent)
+            private = private_message_ids(conn, org, {message_id for line in (summary.lines if summary else ())
+                                                      for message_id in line.get("message_ids") or []})
+        readable = readable_for(self, context)
+        selected = summary_history_items(visible_lines(summary.lines, readable=readable, requester_id=verified_user_id,
+                                                       private_ids=private)) if summary is not None else []
+        items = sorted((item for turn in uncovered_turns(turns, summary) for item in turn.items),
+                       key=lambda item: item.sequence)
+        for item in items:
+            if all(readable(str(source.get("source_id", ""))) for source in item.source_refs):
+                selected.append({"author_ref": item.author_ref, "text": item.text,
+                                 "source_refs": list(item.source_refs)})
+        return selected
+
     def list_requests(self, verified_user_id: str, *, conversation_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
-        self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
-                             resource_type="conversation", resource_id=conversation_id)
+        # Phòng (Spec 055 §6): thành viên thấy request của mọi người trong phòng (requester của từng request cho chip "cho
+        # <Người>"); chi tiết hàng chờ của request người khác vẫn theo `request.read` (`_queue_view`).
+        self._require_conversation_member(context, verified_user_id, conversation)
         self.authorize(context, Action.REQUEST_READ, ResourceType.REQUEST, verified_user_id)
         with self._engine.connect() as conn:
             rows = conn.execute(
@@ -681,12 +942,25 @@ class PlatformServices:
             from persistence.request_waits import pause_info
             for item, row in zip(items, rows):
                 item["pause_state"], item["paused_at"] = pause_info(conn, row)
-            queued = [item for item in items if item["status"] == "queued"]
-            if queued:
-                queue = self._queue_view(conn, context, verified_user_id, next(
-                    (row for row in rows if row.status == "active"), None))
-                for position, item in enumerate(queued, start=1):
-                    item["queue"] = {**queue, "position": position}
+            # Spec 055 §7: request active chưa có run trong khi job tóm tắt của agent đích đang chạy = lượt chờ tóm tắt.
+            from persistence.conversation_summaries import summarizing_pairs
+            summarizing = summarizing_pairs(conn, context.org_id, conversation_id)
+            for item in items:
+                item["summarizing"] = (item["status"] == "active" and item["run_id"] is None
+                                       and item["target_agent_id"] in summarizing)
+            # Spec 055 §4 (Q9/Q25): hàng chờ theo requester — request queued chờ request active của chính requester đó;
+            # vị trí đếm trong hàng của requester đó.
+            active = {row.requester_id: row for row in rows if row.status == "active"}
+            views: dict[str, dict[str, Any]] = {}
+            positions: dict[str, int] = {}
+            for item in items:
+                if item["status"] != "queued":
+                    continue
+                requester = item["requester_id"]
+                if requester not in views:
+                    views[requester] = self._queue_view(conn, context, verified_user_id, active.get(requester))
+                positions[requester] = positions.get(requester, 0) + 1
+                item["queue"] = {**views[requester], "position": positions[requester]}
         return items
 
     def _queue_view(self, conn, context: ExecutionContext, verified_user_id: str, active: Any) -> dict[str, Any]:
@@ -837,6 +1111,89 @@ class PlatformServices:
             raise Conflict(str(exc)) from exc
         return self.request_with_pause_state(context.org_id, request_id)
 
+    def guide_run(self, verified_user_id: str, *, run_id: str, text: str, expected_version: int, idempotency_key: str,
+                  source_message_id: str | None = None) -> dict[str, Any]:
+        """Điều hướng riêng một run đang chạy (Spec 055 §4, Q3/Q21): chỉ dẫn thành tin `msg:<run>:guidance:<n>` và vào
+        context của run ở lượt model kế tiếp; run khác trong cây không nhận.
+
+        Chỉ requester của request chứa run (membership `request_not_owner`, có audit), rồi `request.reply` trên requester
+        bind (run, version, chỉ dẫn, tin gốc). `source_message_id` ("Áp dụng" tin của người khác, Q10.3): tin gốc trong
+        cùng hội thoại. Request không `active`/version khác/run đã kết thúc → 409. Idempotent theo Idempotency-Key."""
+        from api.errors import ApiError
+        from persistence.run_steering import (
+            GuidanceIdempotencyConflict, RunMissing, RunNotActive, SourceMessageMissing, record_guidance,
+        )
+
+        context = self.viewer(verified_user_id)
+        target = self._run_target(context.org_id, run_id)
+        requester = target.request.requester_id if target.request is not None else target.root.initiator_id
+        self._require_member(context, requester == verified_user_id, "request_not_owner",
+                             resource_type="run", resource_id=run_id)
+        guidance = (text or "").strip()
+        if not guidance:
+            raise ApiError(422, "empty_guidance", "Chỉ dẫn không được để trống.")
+        digest = proposal_content_digest(action="run.guidance", recipient_ref=run_id, canonical_payload={
+            "expected_version": expected_version, "text": guidance, "source_message_id": source_message_id})
+        self.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST, requester, payload_digest=digest)
+        try:
+            message_id = record_guidance(
+                self._engine, org_id=context.org_id, run_id=run_id, actor_id=verified_user_id, guidance=guidance,
+                expected_version=expected_version, source_message_id=source_message_id,
+                idempotency_key=idempotency_key, payload_digest=digest)
+        except (RunMissing, SourceMessageMissing) as exc:
+            raise NotFound(str(exc)) from exc
+        except (RunNotActive, GuidanceIdempotencyConflict) as exc:
+            raise Conflict(str(exc)) from exc
+        return {"run_id": run_id, "message_id": message_id, "correlation_id": uuid.uuid4().hex}
+
+    def stop_run(self, verified_user_id: str, *, run_id: str) -> dict[str, Any]:
+        """Dừng riêng một run (Spec 055 §4, Q18): run con dừng ở điểm an toàn kế tiếp (đang chờ người/provider/tạm dừng
+        thì worker đóng), kết thúc với kết quả một phần `stopped_by_user`; run cha nhận như kết quả con và làm tiếp. Run
+        gốc: cây đang chờ người → như hủy request đang chờ (Spec 030 B1); đang chạy → cả cây dừng ở điểm an toàn.
+
+        Chỉ requester (membership `request_not_owner`, có audit), rồi `request.cancel` trên requester bind run. Request
+        không `active` hoặc run đã kết thúc → 409. Đã có cờ Dừng → trả như cũ."""
+        from persistence.request_waits import RequestNotWaiting, blocking_state, cancel_waiting_request
+        from persistence.run_steering import RunMissing, RunNotActive, request_stop
+
+        context = self.viewer(verified_user_id)
+        target = self._run_target(context.org_id, run_id)
+        requester = target.request.requester_id if target.request is not None else target.root.initiator_id
+        self._require_member(context, requester == verified_user_id, "request_not_owner",
+                             resource_type="run", resource_id=run_id)
+        digest = proposal_content_digest(action="run.stop", recipient_ref=run_id, canonical_payload={"run_id": run_id})
+        self.authorize(context, Action.REQUEST_CANCEL, ResourceType.REQUEST, requester, payload_digest=digest)
+        request = target.request
+        if request is None or request.status != "active":
+            raise Conflict("request của run không còn active")
+        if target.run.parent_run_id is None:
+            with self._engine.connect() as conn:
+                waiting = blocking_state(conn, request).status in {"waiting_human", "waiting_provider"}
+            if waiting:
+                try:
+                    cancel_waiting_request(self._engine, org_id=context.org_id, request_id=request.request_id,
+                                           expected_version=request.version, actor_id=verified_user_id)
+                    return self.get_run(verified_user_id, run_id=run_id)
+                except RequestNotWaiting:
+                    pass  # cây vừa chạy tiếp: dừng ở điểm an toàn như run đang chạy
+        try:
+            request_stop(self._engine, org_id=context.org_id, run_id=run_id, actor_id=verified_user_id,
+                         payload_digest=digest)
+        except RunMissing as exc:
+            raise NotFound(run_id) from exc
+        except RunNotActive as exc:
+            raise Conflict(str(exc)) from exc
+        return self.get_run(verified_user_id, run_id=run_id)
+
+    def _run_target(self, org_id: str, run_id: str):
+        from persistence.run_steering import RunMissing, run_target
+
+        with self._engine.connect() as conn:
+            try:
+                return run_target(conn, org_id, run_id)
+            except RunMissing as exc:
+                raise NotFound(run_id) from exc
+
     def request_with_pause_state(self, org_id: str, request_id: str) -> dict[str, Any]:
         """Dòng request kèm `pause_state`/`paused_at` (Spec 045) cho response của route tạm dừng/tiếp tục."""
         from persistence.request_waits import pause_info
@@ -904,9 +1261,16 @@ class PlatformServices:
         """
         context = self.viewer(verified_user_id)
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
-        # Người được hỏi là người khởi tạo run; quyền đọc conversation không kéo theo quyền trả lời.
-        self._require_member(context, run["initiator_id"] == verified_user_id, "run_not_initiator",
+        # Người được hỏi là người khởi tạo run; quyền đọc conversation không kéo theo quyền trả lời. Spec 055 §6: câu hỏi
+        # `ask_member` còn nhận người được hỏi (`wait_addressee`), khi người đó vẫn là thành viên phòng; requester vẫn trả
+        # lời thay được. Câu trả lời của người được hỏi chỉ là input dữ liệu: grant `request.reply` trên chính họ.
+        addressee = (run.get("wait_addressee") is not None and run["wait_addressee"] == verified_user_id
+                     and run["initiator_id"] != verified_user_id and run["status"] == "waiting_human"
+                     and run["wait_reason"] == "input" and (run["wait_id"], run["wait_revision"]) == (wait_id, wait_revision))
+        self._require_member(context, run["initiator_id"] == verified_user_id or addressee, "run_not_initiator",
                              resource_type="run", resource_id=run_id)
+        if addressee:
+            self._read_conversation(context, verified_user_id, run["conversation_id"])
         attachments: list[str] = []
         if attachment_refs:
             if run["conversation_id"] is None:
@@ -924,7 +1288,7 @@ class PlatformServices:
             context,
             Action.REQUEST_REPLY,
             ResourceType.REQUEST,
-            run["initiator_id"],
+            verified_user_id if addressee else run["initiator_id"],
             payload_digest=digest,
         )
         try:
@@ -1097,11 +1461,16 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         proposal = self._latest_proposal(context.org_id, proposal_id, revision)
         run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
-        self._require_member(
-            context, verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member",
-            resource_type="approval", resource_id=proposal_id,
-        )
-        self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
+        # Spec 055 §6 (Q10.6): thành viên phòng đọc được phiếu của phòng (để thấy "Chờ <tên> duyệt"); chỉ người duyệt thao
+        # tác (`decide`). Tầng grant là `conversation.read` của phòng (đã kiểm, có audit), nguồn vẫn kiểm theo người xem.
+        room_reader = (verified_user_id not in {proposal["approver_ref"], run["initiator_id"]}
+                       and self._room_reader(context, verified_user_id, run))
+        if not room_reader:
+            self._require_member(
+                context, verified_user_id in {proposal["approver_ref"], run["initiator_id"]}, "approval_not_member",
+                resource_type="approval", resource_id=proposal_id,
+            )
+            self.authorize(context, Action.APPROVAL_READ, ResourceType.APPROVAL, proposal["approver_ref"])
         payload = proposal.get("payload") or {}
         source_ids = set(payload.get("source_refs", []))
         for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
@@ -1115,6 +1484,20 @@ class PlatformServices:
             proposal["tool_effect"]["preview"] = tool_write_preview(proposal.get("preview"))
         proposal["task_effect"] = self._task_effect(proposal["run_id"], proposal["action"])
         return proposal
+
+    def _room_reader(self, context: ExecutionContext, verified_user_id: str, run: dict[str, Any]) -> bool:
+        """Run thuộc hội thoại phòng và viewer đọc được phòng đó (thành viên + `conversation.read`). Hội thoại riêng → False
+        (giữ luật cũ). Không phải thành viên phòng → False, để caller trả `approval_not_member` như trước."""
+        if not run.get("conversation_id"):
+            return False
+        conversation = self._conversation(context.org_id, run["conversation_id"])
+        if conversation.get("kind") != "room":
+            return False
+        try:
+            self._read_conversation(context, verified_user_id, run["conversation_id"])
+        except (NotFound, Denied):
+            return False
+        return True
 
     def _task_effect(self, run_id: str, action: str) -> dict[str, Any] | None:
         """Spec 054 §5: effect `kind: task` theo Template version run đã pin — loại effect, mô tả trong catalog, role nhận
@@ -1353,12 +1736,40 @@ class PlatformServices:
     ) -> dict[str, Any]:
         """Hai tầng kiểm cho đọc history: thành viên của record + grant `conversation.read`."""
         conversation = self._conversation(context.org_id, conversation_id)
-        self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
-                             resource_type="conversation", resource_id=conversation_id, audit=audit_membership)
+        self._require_conversation_member(context, verified_user_id, conversation, audit=audit_membership)
         self.authorize(
-            context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, conversation["created_by"]
+            context, Action.CONVERSATION_READ, ResourceType.CONVERSATION,
+            self._conversation_owner(verified_user_id, conversation)
         )
         return conversation
+
+    def _require_conversation_member(self, context: ExecutionContext, verified_user_id: str,
+                                     conversation: dict[str, Any], *, audit: bool = True) -> None:
+        """Tầng membership của hội thoại. Riêng (`direct`): người tạo, như trước (403 `conversation_not_member`). Phòng
+        (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành; không phải → 404 che sự tồn tại phòng,
+        deny vẫn audit (`room_not_member`)."""
+        from task_services.rooms import is_room, room_member_ids
+
+        if not is_room(conversation):
+            self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
+                                 resource_type="conversation", resource_id=conversation["conversation_id"],
+                                 audit=audit)
+            return
+        with self._engine.connect() as conn:
+            member = verified_user_id in room_member_ids(conn, context.org_id, conversation["room_id"])
+        if not member:
+            if audit:
+                self.audit_membership_denial(context, "room_not_member", resource_type="conversation",
+                                             resource_id=conversation["conversation_id"])
+            raise NotFound(conversation["conversation_id"])
+
+    @staticmethod
+    def _conversation_owner(verified_user_id: str, conversation: dict[str, Any]) -> str:
+        """Resource của grant `conversation.read/write` (resource_id = người): hội thoại riêng → người tạo; phòng → chính
+        thành viên (owner rule S2), vì phòng không thuộc riêng ai (`created_by` là principal hệ thống)."""
+        from task_services.rooms import is_room
+
+        return verified_user_id if is_room(conversation) else conversation["created_by"]
 
     def _row(self, table, condition, org_id: str | None = None) -> dict[str, Any]:
         with self._engine.connect() as conn:

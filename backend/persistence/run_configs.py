@@ -211,6 +211,12 @@ class PgTreeBudget:
                       "updated_at": func.now()}))
             self._bump_run(conn, root, run_id, agent_id, input_tokens=input_tokens, output_tokens=output_tokens,
                            cached_input_tokens=cached)
+            # Spec 055 §7: token vào của lời gọi model đầu tiên của run (lần ghi đầu; mọi usage khác của run — rerank,
+            # bộ duyệt tự động — đến sau lượt model đầu) để ước lượng phần cố định của lượt kế tiếp.
+            if input_tokens > 0:
+                conn.execute(update(run_usage).where(run_usage.c.run_id == run_id,
+                                                     run_usage.c.first_input_tokens.is_(None))
+                             .values(first_input_tokens=input_tokens))
 
     @contextmanager
     def segment(self, run_id: str, *, agent_id: str):

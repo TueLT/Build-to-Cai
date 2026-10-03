@@ -31,12 +31,17 @@ class ModelBinding(BaseModel):
     # AB-19: mức suy nghĩ của reasoning model (Responses API `reasoning.effort`). None/không khai = mặc định của provider
     # (không gửi tham số). Model từ chối tham số thì port gọi lại không có nó và nhớ theo model.
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    # Spec 055 §7: cửa sổ context của model (token, theo tài liệu của provider) — ngưỡng tóm tắt hội thoại tính theo %
+    # của số này; `max_input_tokens` là trần input thật (provider tách phần output khỏi cửa sổ), dùng cho lỗi
+    # `history_too_long`. None/không khai = không biết: không tóm tắt, history theo trần cũ.
+    context_window_tokens: int | None = Field(default=None, gt=0)
+    max_input_tokens: int | None = Field(default=None, gt=0)
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         # Không khai thì không ghi, để snapshot run đã pin (và digest) không đổi.
         value = handler(self)
-        for key in ("image_input", "reasoning_effort"):
+        for key in ("image_input", "reasoning_effort", "context_window_tokens", "max_input_tokens"):
             if getattr(self, key) is None:
                 value.pop(key, None)
         return value

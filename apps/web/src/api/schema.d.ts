@@ -254,6 +254,14 @@ export interface paths {
     /** List Requests */
     get: operations["list_requests"];
   };
+  "/api/v1/conversations/{conversation_id}/summaries": {
+    /**
+     * List Conversation Summaries
+     * @description Spec 055 §7: bản tóm tắt hội thoại mới nhất của mỗi agent đích (chỉ đọc); quyền như đọc history hội thoại, dòng
+     * lọc theo quyền nguồn của viewer.
+     */
+    get: operations["list_conversation_summaries"];
+  };
   "/api/v1/conversations/{conversation_id}/threads": {
     /**
      * List Agent Threads
@@ -332,6 +340,14 @@ export interface paths {
     /** Get Member */
     get: operations["get_member"];
   };
+  "/api/v1/messages/{message_id}/share": {
+    /**
+     * Share Message
+     * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
+     * sẻ. Người không phải requester → 403 `message_not_requester`.
+     */
+    post: operations["share_message"];
+  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -377,6 +393,22 @@ export interface paths {
      */
     post: operations["resume_request"];
   };
+  "/api/v1/rooms": {
+    /**
+     * List Rooms
+     * @description Phòng của Template hiện hành mà viewer là thành viên (đang giữ một role của phòng), kèm thành viên và
+     * `conversation_id` nếu phòng đã được mở.
+     */
+    get: operations["list_rooms"];
+  };
+  "/api/v1/rooms/{room_id}/open": {
+    /**
+     * Open Room
+     * @description Bảo đảm hội thoại của phòng tồn tại (tạo lười lần đầu, ID xác định theo org + phòng) và trả `conversation_id`.
+     * Không phải thành viên → 404 (có audit).
+     */
+    post: operations["open_room"];
+  };
   "/api/v1/routines": {
     /** List Routines */
     get: operations["list_routines"];
@@ -418,6 +450,15 @@ export interface paths {
      */
     get: operations["get_run_debate"];
   };
+  "/api/v1/runs/{run_id}/guidance": {
+    /**
+     * Post Run Guidance
+     * @description Điều hướng riêng một run đang chạy (Spec 055 §4): chỉ dẫn thành tin trong hội thoại và vào context của run ở lượt
+     * model kế tiếp (không ngắt lời gọi đang chạy; run đang chờ con nhận khi chạy tiếp). Chỉ requester của request chứa run
+     * (`request.reply`, bind run + version + chỉ dẫn); request không active/version khác/run đã kết thúc → 409.
+     */
+    post: operations["post_run_guidance"];
+  };
   "/api/v1/runs/{run_id}/plan": {
     /**
      * Get Run Plan
@@ -446,6 +487,15 @@ export interface paths {
      * `sandbox:<call_id>` hoặc nguồn tạo ra file đầu vào. Run không có lần chạy nào → danh sách rỗng.
      */
     get: operations["list_run_sandbox_executions"];
+  };
+  "/api/v1/runs/{run_id}/stop": {
+    /**
+     * Stop Run
+     * @description Dừng riêng một run (Spec 055 §4): run con kết thúc ở điểm an toàn kế tiếp với kết quả một phần `stopped_by_user`,
+     * run cha nhận như kết quả con và làm tiếp; run gốc như hủy request. Chỉ requester (`request.cancel`, bind run);
+     * request không active hoặc run đã kết thúc → 409; đã bấm Dừng → trả như cũ.
+     */
+    post: operations["stop_run"];
   };
   "/api/v1/settings/model": {
     /**
@@ -1329,8 +1379,9 @@ export interface components {
      *
      * `handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ
      * `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
-     * chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);
-     * `failure`: run con lỗi/bị hủy (`failure_code`).
+     * chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;
+     * `failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),
+     * `ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con).
      */
     AgentThreadItem: {
       /**
@@ -1358,7 +1409,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "handoff" | "delegation" | "human_task" | "question" | "approval" | "reply" | "result" | "failure";
+      kind: "handoff" | "delegation" | "human_task" | "question" | "approval" | "reply" | "result" | "failure" | "progress" | "ask_parent" | "answer_child" | "guidance";
       /** Message Id */
       message_id?: string | null;
       report?: components["schemas"]["MessageReportView"] | null;
@@ -1415,8 +1466,15 @@ export interface components {
       /** Parent Thread Id */
       parent_thread_id?: string | null;
       plan_step?: components["schemas"]["PlanStepRefView"] | null;
+      /**
+       * Reference Assignment Ids
+       * @default []
+       */
+      reference_assignment_ids?: string[];
       /** Request Id */
       request_id?: string | null;
+      /** Requester Ref */
+      requester_ref?: string | null;
       /** Result Preview */
       result_preview?: string | null;
       /** Root Run Id */
@@ -1425,7 +1483,7 @@ export interface components {
        * Status
        * @enum {string}
        */
-      status: "working" | "waiting_human" | "done" | "partial" | "failed";
+      status: "working" | "waiting_human" | "waiting_parent" | "done" | "partial" | "failed";
       /** Thread Id */
       thread_id: string;
       /** To Agent Ref */
@@ -1442,7 +1500,7 @@ export interface components {
        * With State
        * @enum {string}
        */
-      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped";
+      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped" | "parent_answer";
     };
     /** AgentThreadView */
     AgentThreadView: {
@@ -1472,8 +1530,15 @@ export interface components {
       /** Parent Thread Id */
       parent_thread_id?: string | null;
       plan_step?: components["schemas"]["PlanStepRefView"] | null;
+      /**
+       * Reference Assignment Ids
+       * @default []
+       */
+      reference_assignment_ids?: string[];
       /** Request Id */
       request_id?: string | null;
+      /** Requester Ref */
+      requester_ref?: string | null;
       /** Result Preview */
       result_preview?: string | null;
       /** Root Run Id */
@@ -1482,7 +1547,7 @@ export interface components {
        * Status
        * @enum {string}
        */
-      status: "working" | "waiting_human" | "done" | "partial" | "failed";
+      status: "working" | "waiting_human" | "waiting_parent" | "done" | "partial" | "failed";
       /** Thread Id */
       thread_id: string;
       /** To Agent Ref */
@@ -1499,7 +1564,7 @@ export interface components {
        * With State
        * @enum {string}
        */
-      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped";
+      with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped" | "parent_answer";
     };
     /** ApplyConfigurationCommand */
     ApplyConfigurationCommand: {
@@ -1923,6 +1988,58 @@ export interface components {
       /** Next Cursor */
       next_cursor?: string | null;
     };
+    /**
+     * ConversationSummaryLineView
+     * @description Một dòng của bản tóm tắt hội thoại (Spec 055 §7): `conclusion` (hỏi → kết luận), `decision`, `open_item`.
+     */
+    ConversationSummaryLineView: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "conclusion" | "decision" | "open_item";
+      /** Requester Ref */
+      requester_ref?: string | null;
+      /**
+       * Source Refs
+       * @default []
+       */
+      source_refs?: components["schemas"]["SourceRef"][];
+      /** Text */
+      text: string;
+    };
+    /** ConversationSummaryPage */
+    ConversationSummaryPage: {
+      /** Items */
+      items: components["schemas"]["ConversationSummaryView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * ConversationSummaryView
+     * @description Bản tóm tắt mới nhất của một agent đích trong hội thoại, chỉ đọc (mốc "Đã tóm tắt N lượt trước"). Mốc đặt sau
+     * message `covers_through_sequence`; dòng có nguồn viewer không đọc được hoặc dẫn từ tin "xem riêng" của người khác đã
+     * bị bỏ. Tin gốc vẫn nằm trong hội thoại.
+     */
+    ConversationSummaryView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Covers Through Sequence */
+      covers_through_sequence: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Lines */
+      lines: components["schemas"]["ConversationSummaryLineView"][];
+      /** Model */
+      model: string;
+      /** Turns Covered */
+      turns_covered: number;
+      /** Version */
+      version: number;
+    };
     /** ConversationView */
     ConversationView: {
       /** Conversation Id */
@@ -1932,8 +2049,16 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /**
+       * Kind
+       * @default direct
+       * @enum {string}
+       */
+      kind?: "direct" | "room";
       /** Paused At */
       paused_at?: string | null;
+      /** Room Id */
+      room_id?: string | null;
       /** Target Agent Id */
       target_agent_id: string;
       /**
@@ -2516,6 +2641,19 @@ export interface components {
        */
       sheets?: components["schemas"]["FileSheetView"][];
     };
+    /**
+     * GuidanceReceipt
+     * @description Receipt của chỉ dẫn gửi riêng một run (Spec 055 §4): tin `msg:<run>:guidance:<n>` đã ghi; run nhận ở lượt model kế
+     * tiếp (accepted ≠ run đã đọc).
+     */
+    GuidanceReceipt: {
+      /** Correlation Id */
+      correlation_id: string;
+      /** Message Id */
+      message_id: string;
+      /** Run Id */
+      run_id: string;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -2658,6 +2796,13 @@ export interface components {
      */
     Message: {
       /**
+       * Addressed To
+       * @default []
+       */
+      addressed_to?: string[];
+      /** Approver Ref */
+      approver_ref?: string | null;
+      /**
        * Attachments
        * @default []
        */
@@ -2685,22 +2830,37 @@ export interface components {
        * @default message
        * @enum {string}
        */
-      kind?: "message" | "result" | "question" | "approval" | "progress" | "auto_approval";
+      kind?: "message" | "result" | "question" | "approval" | "progress" | "auto_approval" | "delegation" | "ask_parent" | "answer_child" | "guidance";
       /** Message Id */
       message_id: string;
       report?: components["schemas"]["MessageReportView"] | null;
       /** Request Id */
       request_id?: string | null;
+      /** Requester Ref */
+      requester_ref?: string | null;
       /** Run Id */
       run_id?: string | null;
       /** Sequence */
       sequence: number;
+      /** Source Message Id */
+      source_message_id?: string | null;
       /** Source Refs */
       source_refs: components["schemas"]["SourceRef"][];
       /** Text */
       text?: string | null;
       /** Thread Id */
       thread_id?: string | null;
+      /**
+       * Visibility
+       * @default room
+       * @enum {string}
+       */
+      visibility?: "room" | "private";
+      /**
+       * Withheld
+       * @default false
+       */
+      withheld?: boolean;
     };
     /**
      * MessageAttachment
@@ -2796,6 +2956,21 @@ export interface components {
        */
       observations?: components["schemas"]["MessageObservationView"][];
     };
+    /**
+     * MessageShareReceipt
+     * @description Câu trả lời "xem riêng" đã chia sẻ với cả phòng (Spec 055 §6, Q10.4).
+     */
+    MessageShareReceipt: {
+      /** Conversation Id */
+      conversation_id: string;
+      /** Message Id */
+      message_id: string;
+      /**
+       * Visibility
+       * @constant
+       */
+      visibility: "room";
+    };
     /** ModelSettingsRevisionPage */
     ModelSettingsRevisionPage: {
       /** Items */
@@ -2813,6 +2988,16 @@ export interface components {
        * @default false
        */
       auto_mode_disabled?: boolean;
+      /**
+       * Compaction Hard Pct
+       * @default 75
+       */
+      compaction_hard_pct?: number;
+      /**
+       * Compaction Soft Pct
+       * @default 50
+       */
+      compaction_soft_pct?: number;
       /** Max Model Steps */
       max_model_steps?: number | null;
       /** Max Output Tokens */
@@ -2849,6 +3034,16 @@ export interface components {
        * @default false
        */
       auto_mode_disabled?: boolean;
+      /**
+       * Compaction Hard Pct
+       * @default 75
+       */
+      compaction_hard_pct?: number;
+      /**
+       * Compaction Soft Pct
+       * @default 50
+       */
+      compaction_soft_pct?: number;
       /**
        * Default Reasoning Summary
        * @enum {string}
@@ -3338,6 +3533,8 @@ export interface components {
     PostMessageCommand: {
       /** Attachment Refs */
       attachment_refs?: string[];
+      /** Mentions */
+      mentions?: string[];
       /** Target Agent Id */
       target_agent_id: string;
       /** Text */
@@ -3435,6 +3632,11 @@ export interface components {
       run_id?: string | null;
       /** Status */
       status: string;
+      /**
+       * Summarizing
+       * @default false
+       */
+      summarizing?: boolean;
       /** Target Agent Id */
       target_agent_id: string;
       /** Version */
@@ -3469,6 +3671,52 @@ export interface components {
       expected_version: number;
       /** Text */
       text?: string | null;
+    };
+    /**
+     * RoomMemberView
+     * @description Thành viên phòng (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành. `color_index` (0..7)
+     * ổn định theo người, để chip/huy hiệu "cho <Người>" cùng màu ở mọi chỗ.
+     */
+    RoomMemberView: {
+      /** Color Index */
+      color_index: number;
+      /** Display Name */
+      display_name: string;
+      /**
+       * Position
+       * @default
+       */
+      position?: string;
+      /** Principal Id */
+      principal_id: string;
+    };
+    /** RoomPage */
+    RoomPage: {
+      /** Items */
+      items: components["schemas"]["RoomView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
+    /**
+     * RoomView
+     * @description Phòng mà viewer là thành viên (Spec 055 §1). `conversation_id` = None khi phòng chưa được mở lần nào
+     * (`POST /rooms/{room_id}/open` tạo lười). Tin không nhắc @ đi tới `lead_agent_id`.
+     */
+    RoomView: {
+      /** Agent Ids */
+      agent_ids: string[];
+      /** Conversation Id */
+      conversation_id?: string | null;
+      /** Lead Agent Id */
+      lead_agent_id: string;
+      /** Members */
+      members: components["schemas"]["RoomMemberView"][];
+      /** Name */
+      name: string;
+      /** Role Ids */
+      role_ids: string[];
+      /** Room Id */
+      room_id: string;
     };
     /** RoutinePage */
     RoutinePage: {
@@ -3621,6 +3869,19 @@ export interface components {
       run_id: string;
     };
     /**
+     * RunGuidanceCommand
+     * @description Điều hướng riêng một run đang chạy (Spec 055 §4); bind đúng version của request chứa run. `source_message_id`:
+     * tin của người khác mà requester "Áp dụng" thành chỉ dẫn (Q10.3).
+     */
+    RunGuidanceCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Source Message Id */
+      source_message_id?: string | null;
+      /** Text */
+      text: string;
+    };
+    /**
      * RunPartialView
      * @description Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là
      * `budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả.
@@ -3638,7 +3899,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid" | "provider_unavailable";
+      reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid" | "provider_unavailable" | "stopped_by_user";
     };
     /** RunReplyCommand */
     RunReplyCommand: {
@@ -3657,7 +3918,7 @@ export interface components {
      * @description Spec 003 §3.
      * @enum {string}
      */
-    RunStatus: "queued" | "running" | "waiting_children" | "waiting_human" | "succeeded" | "failed" | "cancelled";
+    RunStatus: "queued" | "running" | "waiting_children" | "waiting_human" | "waiting_parent" | "succeeded" | "failed" | "cancelled";
     /**
      * RunView
      * @description Không chứa raw checkpoint.
@@ -3696,8 +3957,15 @@ export interface components {
       /** Run Id */
       run_id: string;
       status: components["schemas"]["RunStatus"];
+      /**
+       * Stop Requested
+       * @default false
+       */
+      stop_requested?: boolean;
       /** Version */
       version: number;
+      /** Wait Addressee */
+      wait_addressee?: string | null;
       /** Wait Id */
       wait_id?: string | null;
       wait_reason?: components["schemas"]["WaitReason"] | null;
@@ -4251,6 +4519,16 @@ export interface components {
        * @default false
        */
       auto_mode_disabled?: boolean;
+      /**
+       * Compaction Hard Pct
+       * @default 75
+       */
+      compaction_hard_pct?: number;
+      /**
+       * Compaction Soft Pct
+       * @default 50
+       */
+      compaction_soft_pct?: number;
       /** Expected Version */
       expected_version: number;
       /** Max Model Steps */
@@ -6504,6 +6782,63 @@ export interface operations {
     };
   };
   /**
+   * List Conversation Summaries
+   * @description Spec 055 §7: bản tóm tắt hội thoại mới nhất của mỗi agent đích (chỉ đọc); quyền như đọc history hội thoại, dòng
+   * lọc theo quyền nguồn của viewer.
+   */
+  list_conversation_summaries: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationSummaryPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Agent Threads
    * @description Trao đổi giữa agent của hội thoại (mọi cấp, theo thứ tự giao việc); quyền như đọc history hội thoại.
    */
@@ -7119,6 +7454,66 @@ export interface operations {
     };
   };
   /**
+   * Share Message
+   * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
+   * sẻ. Người không phải requester → 403 `message_not_requester`.
+   */
+  share_message: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        message_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MessageShareReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Notifications
    * @description Recipient resolve từ identity, không nhận từ query.
    */
@@ -7449,6 +7844,116 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Rooms
+   * @description Phòng của Template hiện hành mà viewer là thành viên (đang giữ một role của phòng), kèm thành viên và
+   * `conversation_id` nếu phòng đã được mở.
+   */
+  list_rooms: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoomPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Open Room
+   * @description Bảo đảm hội thoại của phòng tồn tại (tạo lười lần đầu, ID xác định theo org + phòng) và trả `conversation_id`.
+   * Không phải thành viên → 404 (có audit).
+   */
+  open_room: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        room_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoomView"];
         };
       };
       /** @description Unauthorized */
@@ -7924,6 +8429,72 @@ export interface operations {
     };
   };
   /**
+   * Post Run Guidance
+   * @description Điều hướng riêng một run đang chạy (Spec 055 §4): chỉ dẫn thành tin trong hội thoại và vào context của run ở lượt
+   * model kế tiếp (không ngắt lời gọi đang chạy; run đang chờ con nhận khi chạy tiếp). Chỉ requester của request chứa run
+   * (`request.reply`, bind run + version + chỉ dẫn); request không active/version khác/run đã kết thúc → 409.
+   */
+  post_run_guidance: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RunGuidanceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["GuidanceReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get Run Plan
    * @description Kế hoạch của run (Spec 042): bản đã duyệt kèm trạng thái từng bước, bản đang chờ duyệt, lịch sử quyết định.
    *
@@ -8081,6 +8652,67 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Stop Run
+   * @description Dừng riêng một run (Spec 055 §4): run con kết thúc ở điểm an toàn kế tiếp với kết quả một phần `stopped_by_user`,
+   * run cha nhận như kết quả con và làm tiếp; run gốc như hủy request. Chỉ requester (`request.cancel`, bind run);
+   * request không active hoặc run đã kết thúc → 409; đã bấm Dừng → trả như cũ.
+   */
+  stop_run: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RunView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -4,8 +4,10 @@ tổng hợp.
 - Tin chờ duyệt effect = câu trả lời của agent (summary) + report cấu trúc ("Chi tiết & nguồn"), không còn câu "đang
   chờ" cố định; sau quyết định, tin mang quyết định của đúng phiếu (người quyết định, lựa chọn) — §4, §6.
 - Phiếu effect task nói rõ "Duyệt" sẽ giao việc gì cho role nào (`task_effect`) — §5.
-- Câu tiến độ: lượt giao việc của agent gốc có đúng một câu (chữ model, hoặc câu platform dựng bằng tên hiển thị); run
-  con không có câu; câu tiến độ không vào history của request sau, tin kết quả vào history kèm report nối dòng — §3b, §3c.
+- Câu tiến độ: lượt giao việc của agent gốc có đúng một câu (chữ model, hoặc câu platform dựng bằng tên hiển thị); câu
+  tiến độ không vào history của request sau, tin kết quả vào history kèm report nối dòng — §3b, §3c.
+- Spec 055 §2 (Q16): run con cũng có câu tiến độ — tin giữa agent (`thread_id` = việc, `addressed_to` = agent cha), chữ
+  model thắng; câu của run con cũng không vào history.
 """
 
 import pytest
@@ -14,7 +16,9 @@ from harness.coordination import runner
 from harness.runtime.progress import publish_model_text
 from persistence.checkpoint import postgres_checkpointer
 from test_effect_routing import approve, worker_for
-from test_template_platform import ANALYST, MANAGER, ORCH, ORG, REVIEWER, TemplateFlowModel, sample  # noqa: F401
+from test_template_platform import (  # noqa: F401
+    ANALYST, MANAGER, ORCH, ORG, READER, REVIEWER, TemplateFlowModel, sample,
+)
 from test_template_platform import seed
 from test_unified_graph_flow import UnifiedFlowModel, analyst_delegates_template, settings_for
 
@@ -33,10 +37,16 @@ def start(client, headers, text: str, conversation_id: str | None = None) -> tup
     return conversation_id, posted.json()["request_id"]
 
 
-def messages(client, headers, conversation_id: str) -> list[dict]:
+def room(client, headers, conversation_id: str) -> list[dict]:
+    """Mọi tin của hội thoại (Spec 055: cả tin giữa agent, có `thread_id`)."""
     response = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(MANAGER))
     assert response.status_code == 200, response.text
     return response.json()["items"]
+
+
+def messages(client, headers, conversation_id: str) -> list[dict]:
+    """Tin của luồng người ↔ agent gốc (không thuộc việc của agent con)."""
+    return [item for item in room(client, headers, conversation_id) if not item["thread_id"]]
 
 
 @pytest.fixture(autouse=True)
@@ -67,6 +77,14 @@ def test_effect_wait_is_the_answer_with_report_then_shows_decision(sample, engin
         assert answer["report"]["limitations"] == ["Dữ liệu tổng hợp."]
         assert "Đơn xuất trễ ở kho-a tăng" not in answer["text"] and answer["decision"] is None
         assert all(agent not in item["text"] for item in items[1:] for agent in AGENT_IDS)
+        # Spec 055 §2: mỗi việc giao là một tin của agent gốc gửi @con (chữ = objective), ngay sau câu tiến độ.
+        dialogue = [item for item in room(client, headers, conversation_id) if item["thread_id"]]
+        delegations = [item for item in dialogue if item["kind"] == "delegation"]
+        assert [item["author_ref"] for item in delegations] == [ORCH, ORCH]
+        assert sorted(ref for item in delegations for ref in item["addressed_to"]) == [
+            f"agent:{READER}", f"agent:{ANALYST}"]
+        assert all(item["message_id"] == f"msg:{processed.run_id}:delegation:{item['thread_id']}"
+                   for item in delegations)
 
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
         approval = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(MANAGER)).json()
@@ -88,14 +106,18 @@ def test_effect_wait_is_the_answer_with_report_then_shows_decision(sample, engin
     assert final["kind"] == "result" and final["text"] == "Đã chuyển việc và gửi thông báo cho người nhận."
 
 
+CHILD_NOTE = "FIXTURE: stock-analyst đang đọc số liệu kho-a."
+
+
 class NarratingModel(UnifiedFlowModel):
-    """Như `UnifiedFlowModel`; lượt giao việc của điều phối có chữ (câu tiến độ), run con cũng viết chữ (bị bỏ qua)."""
+    """Như `UnifiedFlowModel`; lượt giao việc của điều phối có chữ (câu tiến độ), run con cũng viết chữ (Spec 055: câu
+    tiến độ của con gửi cha)."""
 
     def decide(self, c):
         if c.agent_id == ORCH and not c.child_results:
             publish_model_text(NOTE)
         elif c.agent_id == ANALYST:
-            publish_model_text("FIXTURE chữ của run con, không phải câu tiến độ")
+            publish_model_text(CHILD_NOTE)
         return super().decide(c)
 
 
@@ -112,6 +134,13 @@ def test_model_text_is_the_progress_note_and_never_reaches_history(sample, engin
     items = messages(client, headers, conversation_id)
     assert [item["kind"] for item in items] == ["message", "progress", "result"]
     assert items[1]["text"] == NOTE and items[1]["run_id"] == processed.run_id
+    # Spec 055 §2: câu tiến độ của run con (lượt gọi tool, lượt giao tiếp) là chữ model viết, gửi agent cha, thuộc việc
+    # của nó; gắn request gốc.
+    child_notes = [item for item in room(client, headers, conversation_id)
+                   if item["kind"] == "progress" and item["thread_id"]]
+    assert [(item["author_ref"], item["text"], item["addressed_to"]) for item in child_notes] == [
+        (ANALYST, CHILD_NOTE, [f"agent:{ORCH}"]), (ANALYST, CHILD_NOTE, [f"agent:{ORCH}"])]
+    assert {item["request_id"] for item in child_notes} == {items[0]["request_id"]}
     result = items[2]
     assert result["text"] == "Đã tổng hợp"
     assert [item["statement"] for item in result["report"]["observations"]] == [
@@ -122,4 +151,4 @@ def test_model_text_is_the_progress_note_and_never_reaches_history(sample, engin
     history = services.history_for_request(MANAGER, request_id=second)
     texts = [item["text"] for item in history]
     assert texts == ["Phân tích đơn xuất trễ ở kho-a.", "Đã tổng hợp\nĐơn xuất trễ ở kho-a theo số liệu tổng hợp."]
-    assert all(NOTE not in text for text in texts)
+    assert all(NOTE not in text and CHILD_NOTE not in text for text in texts)

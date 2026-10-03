@@ -10,6 +10,7 @@ from harness.coordination.orchestrator import AssignmentRecord, RunRecord
 from harness.runtime.messages import platform_message
 from harness.runtime.types import PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION
 from persistence.lease_fence import check_in
+from persistence.message_kinds import agent_ref
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
@@ -73,6 +74,8 @@ class PgRunStore:
         check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
         if "wait_reason" in changes and changes["wait_reason"] != "provider_backoff":
             changes = {"resume_after": None, **changes}  # Spec 051: giờ chạy lại chỉ có nghĩa khi đang chờ provider
+        if "status" in changes or "wait_reason" in changes:
+            changes = {"wait_addressee": None, **changes}  # Spec 055 §6: người được hỏi chỉ của đúng wait `ask_member`
         statement = (
             update(runs)
             .where(runs.c.run_id == run_id)
@@ -143,11 +146,33 @@ class PgRunStore:
             # Spec 051 §4: run gốc chưa thu được gì khi hết lịch chờ provider → message của platform trong hội thoại.
             body = (row.failure or {}).get("message")
             key = "failure"
+        elif row.status == "waiting_parent" and row.parent_run_id is not None:
+            # Spec 055 §5: run con hỏi cha — tin trong việc của agent (thread = assignment), gửi @cha.
+            body = output.get("question")
+            key = f"ask_parent:{row.wait_revision}"
+        elif (row.status == "running" and row.parent_run_id is not None
+              and isinstance(output.get("parent_answer"), dict)):
+            # Spec 055 §5: câu trả lời của cha giao cho run con (cùng transaction với CAS chạy tiếp run con); tác giả là
+            # agent cha, ID theo run cha.
+            body = output["parent_answer"].get("text")
+            key = "answer_child"
         else:
             return
         if not body:
             return
+        dialogue = key.startswith("ask_parent:") or key == "answer_child"
         message_id = f"msg:{row.run_id}:{key}"
+        author_ref, message_run_id, addressed_to = row.agent_id, row.run_id, []
+        if dialogue:
+            parent = conn.execute(select(runs.c.agent_id).where(
+                runs.c.org_id == row.org_id, runs.c.run_id == row.parent_run_id)).scalar_one()
+            addressed_to = [agent_ref(parent)]
+            if key == "answer_child":
+                answer = output["parent_answer"]
+                message_run_id, author_ref = row.parent_run_id, parent
+                message_id = (f"msg:{row.parent_run_id}:answer_child:{answer.get('assignment_id')}:"
+                              f"{answer.get('revision')}")
+                addressed_to = [agent_ref(row.agent_id)]
         conn.execute(select(conversations.c.conversation_id).where(
             conversations.c.org_id == row.org_id,
             conversations.c.conversation_id == row.conversation_id,
@@ -169,12 +194,12 @@ class PgRunStore:
             elif isinstance(value, list):
                 for child in value:
                     collect(child)
-        if row.wait_reason != "access":
+        if row.wait_reason != "access" and not dialogue:
             collect(output)
         for result in conn.execute(select(assignments.c.result).where(
             assignments.c.org_id == row.org_id, assignments.c.parent_run_id == row.run_id,
         )).scalars():
-            if row.wait_reason != "access":
+            if row.wait_reason != "access" and not dialogue:
                 collect(result)
         # Child coordinator công bố trong lượt của root, để history lượt sau giữ report.
         request_id = row.request_id
@@ -185,18 +210,39 @@ class PgRunStore:
             parent = conn.execute(select(runs.c.request_id, runs.c.parent_run_id).where(
                 runs.c.org_id == row.org_id, runs.c.run_id == parent_id)).one()
             request_id, parent_id = parent.request_id, parent.parent_run_id
-        # Spec 037: kết quả cuối của run con chỉ hiện trong trao đổi giữa agent (assignment của nó); câu hỏi/duyệt của
-        # run con vẫn ở hội thoại chính để người trả lời. Message vẫn trong dãy của hội thoại này; history của model lọc bỏ.
+        # Spec 037: kết quả cuối của run con thuộc việc của nó (assignment); câu hỏi/duyệt của run con vẫn ở hội thoại
+        # chính để người trả lời. Message vẫn trong dãy của hội thoại này; history của model lọc bỏ. Spec 055 §2: kết quả
+        # là tin "con → @cha" (`addressed_to` = agent cha); hỏi/đáp con ↔ cha (§5) giữ người nhận đã tính ở trên.
         thread_id = None
-        if row.parent_run_id is not None and key == "final":
+        if row.parent_run_id is not None and (key == "final" or dialogue):
             thread_id = conn.execute(select(assignments.c.assignment_id).where(
                 assignments.c.org_id == row.org_id, assignments.c.child_run_id == row.run_id)).scalar_one_or_none()
+        if row.parent_run_id is not None and key == "final":
+            parent_agent = conn.execute(select(runs.c.agent_id).where(
+                runs.c.org_id == row.org_id, runs.c.run_id == row.parent_run_id)).scalar_one_or_none()
+            addressed_to = [agent_ref(parent_agent)] if parent_agent else []
+        # Spec 055 §6: câu hỏi `ask_member` nhắc người được hỏi; câu trả lời/kết quả trong phòng trích nguồn mà có thành
+        # viên không đọc được → "xem riêng" (chỉ requester thấy tới khi chia sẻ).
+        from task_services.rooms import notify, unreadable_members
+
+        addressee = row.wait_addressee if key.startswith("wait:") else None
+        if addressee:
+            addressed_to = [f"user:{addressee}"]
+        private = key == "final" or key.startswith("proposal:")
+        visibility = "private" if private and unreadable_members(
+            conn, org_id=row.org_id, conversation_id=row.conversation_id, requester_id=row.initiator_id,
+            source_ids=list(source_refs)) else "room"
         conn.execute(insert(messages).values(
             message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
-            sequence=sequence, author_ref=row.agent_id, request_id=request_id,
-            run_id=row.run_id, text=body, source_refs=list(source_refs.values()), thread_id=thread_id,
-            report=report,
+            sequence=sequence, author_ref=author_ref, request_id=request_id,
+            run_id=message_run_id, text=body, source_refs=list(source_refs.values()), thread_id=thread_id,
+            report=report, addressed_to=addressed_to, visibility=visibility,
         ))
+        if addressee:
+            notify(conn, org_id=row.org_id, recipient_id=addressee, kind="room.question",
+                   notification_id=f"ntf:member:{row.run_id}:{row.wait_id}:{row.wait_revision}",
+                   conversation_id=row.conversation_id, correlation_id=row.run_id,
+                   summary="Agent đang hỏi bạn trong phòng. Mở phòng để trả lời.")
         append_event(conn, org_id=row.org_id, aggregate_type="message", aggregate_id=message_id,
             event_type="message.created",
             payload={"conversation_id": row.conversation_id, "message_id": message_id, "sequence": sequence},
@@ -237,10 +283,15 @@ class PgAssignmentStore:
         self._engine = engine
 
     def create(self, assignment: AssignmentRecord) -> AssignmentRecord:
-        """Idempotent theo (org_id, parent_run_id, delegation_key): trả bản đã có."""
+        """Idempotent theo (org_id, parent_run_id, delegation_key): trả bản đã có.
+
+        Spec 055 §5 (Q19): việc giao cho agent đã từng làm xong một việc trong cùng hội thoại → `reference_assignment_ids`
+        trỏ việc gần nhất của agent đó (web hiện "tiếp nối việc trước")."""
         values = assignment.model_dump()
         with self._engine.begin() as conn:
             check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
+            if assignment.assignee_kind == "agent" and not values["reference_assignment_ids"]:
+                values["reference_assignment_ids"] = self._previous_work(conn, assignment)
             row = conn.execute(
                 pg_insert(assignments)
                 .values(**values)
@@ -256,6 +307,23 @@ class PgAssignmentStore:
                     )
                 ).one()
         return _assignment_record(row)
+
+    @staticmethod
+    def _previous_work(conn, assignment: AssignmentRecord) -> list[str]:
+        """Việc đã xong gần nhất của cùng agent đích trong hội thoại của run cha (rỗng nếu chưa có)."""
+        parent, owner = runs.alias("parent"), runs.alias("owner")
+        conversation_id = select(parent.c.conversation_id).where(
+            parent.c.org_id == assignment.org_id, parent.c.run_id == assignment.parent_run_id).scalar_subquery()
+        previous = conn.execute(
+            select(assignments.c.assignment_id)
+            .select_from(assignments.join(owner, (owner.c.org_id == assignments.c.org_id)
+                                          & (owner.c.run_id == assignments.c.parent_run_id)))
+            .where(assignments.c.org_id == assignment.org_id, assignments.c.assignee_kind == "agent",
+                   assignments.c.target_agent_id == assignment.target_agent_id,
+                   assignments.c.status == "completed", owner.c.conversation_id == conversation_id)
+            .order_by(assignments.c.created_seq.desc()).limit(1)
+        ).scalar_one_or_none()
+        return [previous] if previous else []
 
     def get(self, assignment_id: str) -> AssignmentRecord:
         with self._engine.connect() as conn:

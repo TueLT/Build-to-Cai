@@ -2,7 +2,7 @@
 
 - Câu tiến độ của agent gốc (§3b): chữ model trả cùng lời gọi là câu tiến độ; không có chữ thì platform dựng câu từ sự
   kiện (giao việc cho ai việc gì, con nào xong kèm câu đầu kết quả, tool đang gọi); đúng một câu mỗi lượt có giao
-  việc/tool; run con không có câu; lượt trả kết quả/đề xuất effect không có câu.
+  việc/tool; Spec 055 §2 (Q16): run con cũng có câu (gửi agent cha); lượt trả kết quả/đề xuất effect không có câu.
 - Nhãn việc đang làm của lời gọi tool (`activity_label`, §3).
 - Report tách khỏi chữ của tin (§4): `message_report`, `text_with_report` (kênh chỉ có chữ, history của model).
 - Tin kế hoạch dùng tên hiển thị, không `agent_id` (§6).
@@ -20,7 +20,9 @@ from harness.runtime.progress import (
     publish_model_text, reset_model_text, response_text, tool_activity_label,
 )
 from harness.runtime.types import ModelContext, PlanStep, PlanVersion
-from persistence.message_kinds import approval_wait_of, progress_message_id, published_message_kind
+from persistence.message_kinds import (
+    agent_ref, approval_wait_of, delegation_message_id, progress_message_id, published_message_kind,
+)
 from test_run_activity import RecordingActivity
 
 NAMES = {topo.SHAREPOINT: "Chuyên viên số liệu", topo.KB: "Chuyên viên tài liệu"}
@@ -35,20 +37,30 @@ def notes(activity: ProgressActivity) -> list[dict]:
     return activity.of("progress")
 
 
+def coordinator_notes(activity: ProgressActivity) -> list[dict]:
+    """Câu tiến độ của agent điều phối (run gốc); câu của run con kiểm riêng."""
+    return [note for note in notes(activity) if note["agent_id"] == topo.COORDINATOR]
+
+
 # --- Câu tiến độ qua graph ---
 
 
-def test_delegating_root_turn_without_model_text_gets_one_platform_note_children_none():
+def test_delegating_root_turn_without_model_text_gets_one_platform_note_children_too():
     activity = ProgressActivity()
     h = topo.make_harness(activity=activity)
     root = topo.run_to_approval(h)
     assert (root.status, root.wait_reason) == ("waiting_human", "approval")
 
-    (note,) = notes(activity)
-    # Chỉ lượt giao việc của run gốc (bước 1); lượt đề xuất effect và mọi lượt của run con không có câu tiến độ.
+    note, *children = notes(activity)
+    # Lượt giao việc của run gốc (bước 1) có một câu; lượt đề xuất effect không có câu tiến độ.
     assert (note["run_id"], note["step_no"], note["source"]) == (root.run_id, 1, "platform")
     assert note["text"] == f"Đang giao song song cho {topo.SHAREPOINT}, {topo.KB}."
     assert len(note["text"]) <= PROGRESS_NOTE_CHARS
+    # Spec 055 §2 (Q16): lượt gọi tool của run con cũng có đúng một câu (platform dựng khi model không viết chữ).
+    assert sorted((item["agent_id"], item["step_no"], item["source"], item["text"]) for item in children) == [
+        (topo.KB, 1, "platform", "Đang tra cứu tài liệu FIXTURE query."),
+        (topo.SHAREPOINT, 1, "platform", "Đang đọc số liệu FIXTURE_metric_a.")]
+    assert all(item["run_id"] != root.run_id for item in children)
 
 
 def test_model_text_wins_over_platform_note_and_is_cleaned():
@@ -59,7 +71,7 @@ def test_model_text_wins_over_platform_note_and_is_cleaned():
     activity = ProgressActivity()
     h = topo.make_harness({(topo.COORDINATOR, "act"): act}, activity=activity)
     topo.run_to_approval(h)
-    (note,) = notes(activity)
+    (note,) = coordinator_notes(activity)
     assert note["source"] == "model"
     assert note["text"] == "Tiền đề cần kiểm. Đang giao hai chuyên viên song song."
 
@@ -80,14 +92,14 @@ def test_next_round_note_names_finished_children_with_first_sentence_once():
                            (topo.KB, "act"): kb, (topo.SHAREPOINT, "act"): lambda ctx: topo.FinalOutcome(
                                summary="**FIXTURE số liệu giảm 15%.** Thêm chi tiết.")}, activity=activity)
     topo.run_to_approval(h)
-    first, second = notes(activity)
+    first, second = coordinator_notes(activity)
     assert first["step_no"] == 1 and second["step_no"] == 2
     assert second["text"].startswith(
         f"{topo.SHAREPOINT} xong: FIXTURE số liệu giảm 15%. {topo.KB} xong: FIXTURE đã trả lời.")
     assert "Đang giao" in second["text"] or second["text"].endswith("…")
     assert len(second["text"]) <= PROGRESS_NOTE_CHARS
     # Lượt cuối (đề xuất effect sau vòng 2) không có câu; con đã nhắc không được nhắc lại ở câu sau.
-    assert len(notes(activity)) == 2
+    assert len(coordinator_notes(activity)) == 2
 
 
 def test_capture_resets_between_model_calls():
@@ -197,3 +209,15 @@ def test_message_kinds_progress_and_approval_wait():
     assert approval_wait_of(f"msg:{run}:proposal:{run}:plan:1", run) == (f"{run}:plan", 1)
     assert approval_wait_of(f"msg:{run}:final", run) is None
     assert approval_wait_of("msg_abc", None) is None
+
+
+def test_message_kinds_of_agent_dialogue_spec_055():
+    """Spec 055 §2: ID ổn định của tin giữa agent → loại (web xếp vào phòng/khung việc)."""
+    run = "run_FIXTURE"
+    assert delegation_message_id(run, "asg_1") == f"msg:{run}:delegation:asg_1"
+    assert published_message_kind(delegation_message_id(run, "asg_1"), run) == "delegation"
+    assert published_message_kind(f"msg:{run}:ask_parent:1", run) == "ask_parent"
+    assert published_message_kind(f"msg:{run}:answer_child:asg_1:2", run) == "answer_child"
+    assert published_message_kind(f"msg:{run}:guidance:1", run) == "guidance"
+    assert published_message_kind(f"msg:{run}:delegation:asg_1", "run_khac") == "message"
+    assert agent_ref("stock-analyst") == "agent:stock-analyst"

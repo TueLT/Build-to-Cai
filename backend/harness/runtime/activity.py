@@ -143,8 +143,9 @@ class ActivityPort(Protocol):
                               target_agent_id: str, objective: str) -> None: ...
 
     def progress_noted(self, *, run_id: str, agent_id: str, step_no: int, text: str, source: str) -> None:
-        """Spec 054 §3b: câu tiến độ của lượt `step_no` của run gốc (`source`: `model` = chữ model viết, `platform` =
-        câu dựng từ sự kiện) — message `progress` của hội thoại; idempotent theo (run, bước)."""
+        """Spec 054 §3b: câu tiến độ của lượt `step_no` (`source`: `model` = chữ model viết, `platform` = câu dựng từ
+        sự kiện) — message `progress` của hội thoại; idempotent theo (run, bước). Spec 055 §2: run con cũng có câu,
+        là tin của việc đó gửi agent cha."""
         ...
 
 
@@ -172,6 +173,8 @@ def step_outcome(outcome: dict[str, Any] | None) -> StepOutcome:
     if kind == "human_request":
         return "effect" if outcome.get("wait_reason") == "approval" else "ask"
     if kind in {"step_approval", "plan_proposal"}:  # Spec 042: đề xuất kế hoạch = chờ người duyệt
+        return "ask"
+    if kind in {"ask_parent", "answer_child"}:  # Spec 055 §5: hỏi agent giao việc / trả lời agent nhận việc
         return "ask"
     if kind in {"final", "debate_assessment", "debate_summary"}:
         return "final"

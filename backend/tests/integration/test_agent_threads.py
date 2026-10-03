@@ -1,10 +1,11 @@
 """Trao đổi giữa agent (Spec 037) trên PostgreSQL + HTTP + runner thật, Template `_sample` biến thể K1.
 
 Cây K1: điều phối giao `stock-analyst` (gọi `read_metrics` rồi giao tiếp `policy-reader`), tổng hợp, trả lời. Kiểm:
-mỗi delegation một trao đổi (lồng nhau), kết quả cuối của run con chỉ ở trao đổi (không ở hội thoại chính), câu hỏi
-và phiếu duyệt của run con vẫn ở hội thoại chính có gắn trao đổi, trả lời resume đúng run con, con người không gửi
-được vào trao đổi, quyền đọc, history của model không đổi, và backfill của migration 0031. Model giả, dữ liệu tổng hợp
-của Template; không gọi model/network thật.
+mỗi delegation một trao đổi (lồng nhau), kết quả cuối của run con thuộc trao đổi, câu hỏi và phiếu duyệt của run con
+vẫn ở hội thoại chính có gắn trao đổi, trả lời resume đúng run con, con người không gửi được vào trao đổi, quyền đọc,
+history của model không đổi, và backfill của migration 0031. Spec 055 §2: phòng (`GET …/messages`) trả cả tin giữa agent
+(giao việc, câu tiến độ và kết quả của run con) kèm `thread_id`, `addressed_to`, `requester_ref`. Model giả, dữ liệu tổng
+hợp của Template; không gọi model/network thật.
 """
 
 from alembic import command
@@ -90,10 +91,21 @@ def _thread(client, headers, conversation_id, thread_id, user=MANAGER):
     return response.json()
 
 
-def _main(client, headers, conversation_id, user=MANAGER):
+def _room(client, headers, conversation_id, user=MANAGER):
+    """Mọi tin của hội thoại (Spec 055: cả tin giữa agent)."""
     response = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(user))
     assert response.status_code == 200, response.text
     return response.json()["items"]
+
+
+# Spec 055 §2: tin giữa agent (thuộc việc của agent, không phải luồng người ↔ agent gốc).
+DIALOGUE = {"delegation", "progress", "result", "ask_parent", "answer_child", "guidance"}
+
+
+def _main(client, headers, conversation_id, user=MANAGER):
+    """Luồng người ↔ agent gốc như trước Spec 055: bỏ tin giữa agent (có `thread_id` và là loại hội thoại agent)."""
+    return [m for m in _room(client, headers, conversation_id, user)
+            if not (m["thread_id"] and m["kind"] in DIALOGUE)]
 
 
 def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, engine, database_url, monkeypatch):
@@ -113,7 +125,9 @@ def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, 
     assert top["parent_thread_id"] is None and nested["parent_thread_id"] == top["thread_id"]
     assert top["request_id"] == nested["request_id"] == root.request_id
     assert top["root_run_id"] == nested["root_run_id"] == root.run_id
-    assert top["objective_preview"] == "Việc test cho stock-analyst" and top["message_count"] == 1
+    # message_count: tin giao việc + 2 câu tiến độ của stock-analyst (gọi tool, giao tiếp) + kết quả của nó.
+    assert top["objective_preview"] == "Việc test cho stock-analyst" and top["message_count"] == 4
+    assert top["requester_ref"] == nested["requester_ref"] == MANAGER
     # Q37.2/Q37.4: gốc đã xong → "xong"; trích đoạn kết quả cho bảng tiến độ.
     assert (top["with_state"], top["with_ref"]) == (nested["with_state"], nested["with_ref"]) == ("done", None)
     assert top["result_preview"].startswith("Số liệu + quy định")
@@ -121,18 +135,38 @@ def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, 
     listed = client.get("/api/v1/conversations", headers=headers(MANAGER)).json()["items"]
     assert next(item for item in listed if item["conversation_id"] == conversation_id)["thread_count"] == 2
 
-    # Hội thoại chính: chỉ tin của người, câu tiến độ (Spec 054) và câu trả lời của agent gốc; kết quả của run con không
-    # ở đây.
+    # Luồng người ↔ agent gốc: tin của người, câu tiến độ (Spec 054) và câu trả lời của agent gốc.
     main = _main(client, headers, conversation_id)
     assert [(m["author_ref"], m["kind"], m["thread_id"]) for m in main] == [
         (MANAGER, "message", None), (ORCH, "progress", None), (ORCH, "result", None)]
+    # Spec 055 §2: phòng có cả tin giữa agent theo thứ tự xảy ra — giao việc (cha → @con, chữ = objective), câu tiến độ
+    # của con gửi cha (mỗi lượt gọi tool/giao việc một câu), kết quả của con gửi cha; mọi tin gắn request gốc.
+    room = _room(client, headers, conversation_id)
+    assert [(m["author_ref"], m["kind"], m["thread_id"], m["addressed_to"]) for m in room] == [
+        (MANAGER, "message", None, []), (ORCH, "progress", None, []),
+        (ORCH, "delegation", top["thread_id"], [f"agent:{ANALYST}"]),
+        (ANALYST, "progress", top["thread_id"], [f"agent:{ORCH}"]),
+        (ANALYST, "progress", top["thread_id"], [f"agent:{ORCH}"]),
+        (ANALYST, "delegation", nested["thread_id"], [f"agent:{READER}"]),
+        (READER, "result", nested["thread_id"], [f"agent:{ANALYST}"]),
+        (ANALYST, "result", top["thread_id"], [f"agent:{ORCH}"]),
+        (ORCH, "result", None, [])]
+    delegation = room[2]
+    assert (delegation["message_id"], delegation["run_id"], delegation["text"]) == (
+        f"msg:{root.run_id}:delegation:{top['thread_id']}", root.run_id, "Việc test cho stock-analyst")
+    assert {m["request_id"] for m in room if m["author_ref"] != MANAGER} == {root.request_id}
+    assert {m["requester_ref"] for m in room} == {MANAGER}
 
     # Trao đổi cấp 1: việc giao → việc giao tiếp (trỏ trao đổi con) → kết quả (chỉ ở đây).
     view = _thread(client, headers, conversation_id, top["thread_id"])
     assert view["objective"] == "Việc test cho stock-analyst"
+    # Spec 055: tin giao việc không lặp mục `handoff`; câu tiến độ của con nằm trong việc của nó (câu của lượt giao
+    # việc ghi trước khi assignment được tạo).
     assert [(i["kind"], i["author_ref"], i["to_agent_ref"], i["sub_thread_id"], i["in_main_conversation"])
             for i in view["items"]] == [
         ("handoff", ORCH, ANALYST, None, False),
+        ("progress", ANALYST, None, None, False),
+        ("progress", ANALYST, None, None, False),
         ("delegation", ANALYST, READER, nested["thread_id"], False),
         ("result", ANALYST, None, None, False)]
     assert view["items"][-1]["text"].startswith("Số liệu + quy định")
@@ -141,14 +175,14 @@ def test_thread_per_delegation_nested_and_child_results_only_in_threads(sample, 
     assert [(i["kind"], i["author_ref"]) for i in deep["items"]] == [("handoff", ANALYST), ("result", READER)]
     assert deep["items"][-1]["text"] == "Đã đối chiếu quy định kho trong context"
 
-    # Lưu trữ: kết quả con là message của hội thoại người (cùng dãy sequence, gắn request gốc) nhưng có `thread_id`.
+    # Lưu trữ: tin giữa agent là message của hội thoại người (cùng dãy sequence, gắn request gốc) nhưng có `thread_id`.
     with engine.connect() as conn:
         stored = conn.execute(select(messages.c.author_ref, messages.c.text, messages.c.thread_id,
                                      messages.c.request_id)
                               .where(messages.c.conversation_id == conversation_id)
                               .order_by(messages.c.sequence)).all()
     assert [(row.author_ref, row.thread_id) for row in stored] == [
-        (MANAGER, None), (ORCH, None), (READER, nested["thread_id"]), (ANALYST, top["thread_id"]), (ORCH, None)]
+        (m["author_ref"], m["thread_id"]) for m in room]
     assert all(row.request_id == root.request_id for row in stored)
 
     # Model input (Q37.3): run con chỉ nhận objective, history rỗng; agent gốc nhận kết quả con qua kênh kết quả con
@@ -216,6 +250,8 @@ def test_child_question_stays_in_main_labelled_and_reply_resumes_child(sample, e
     assert [(m["author_ref"], m["kind"], m["thread_id"]) for m in main] == [
         (MANAGER, "message", None), (ORCH, "progress", None), (ANALYST, "question", thread["thread_id"]),
         (MANAGER, "message", thread["thread_id"]), (ORCH, "result", None)]
+    # Câu hỏi của agent con không phải tin giữa agent: không gửi ai qua `addressed_to` (người trả lời ở hội thoại chính).
+    assert [m["addressed_to"] for m in main] == [[], [], [], [], []]
     view = _thread(client, headers, conversation_id, thread["thread_id"])
     assert view["status"] == "done"
     assert [(i["kind"], i["author_ref"], i["in_main_conversation"]) for i in view["items"]] == [
@@ -258,6 +294,10 @@ def test_child_approval_stays_in_main_and_decision_resumes_child(sample, engine,
     assert detail["status"] == "done"
     # Spec 054: lượt giao việc của agent gốc có một câu tiến độ (tin của ORCH ngay sau tin giao việc).
     assert [m["author_ref"] for m in _main(client, headers, conversation_id)] == [MANAGER, ORCH, ANALYST, ORCH]
+    # Spec 055: tin giao việc ngay sau câu tiến độ; kết quả của con trước câu trả lời của gốc.
+    assert [(m["author_ref"], m["kind"]) for m in _room(client, headers, conversation_id)] == [
+        (MANAGER, "message"), (ORCH, "progress"), (ORCH, "delegation"), (ANALYST, "approval"), (ANALYST, "result"),
+        (ORCH, "result")]
 
 
 def test_threads_are_read_only_and_follow_conversation_access(sample, engine, database_url, monkeypatch):
@@ -299,7 +339,8 @@ def test_migration_backfills_existing_child_results_into_threads(sample, engine,
     with engine.connect() as conn:
         placed = dict(conn.execute(select(messages.c.message_id, messages.c.thread_id).where(
             messages.c.conversation_id == conversation_id)).all())
-    assert sum(1 for value in placed.values() if value) == 2
+    # Kết quả của hai run con + hai tin giao việc + hai câu tiến độ của stock-analyst (Spec 055) đều gắn việc.
+    assert sum(1 for value in placed.values() if value) == 6
 
     # Dữ liệu trước Spec 037: chưa có cột; quay về 0029 rồi nâng lại head → kết quả con được gắn lại trao đổi.
     command.downgrade(alembic_config, "0029")
@@ -309,9 +350,13 @@ def test_migration_backfills_existing_child_results_into_threads(sample, engine,
             messages.c.conversation_id == conversation_id)).all())
         expected = dict(conn.execute(select(assignments.c.child_run_id, assignments.c.assignment_id).where(
             assignments.c.parent_run_id.in_([root.run_id, tree(engine, root.run_id)[ANALYST].run_id]))).all())
-    # Kết quả cuối của run con gắn đúng trao đổi; tin của người và câu trả lời của gốc vẫn ở hội thoại chính.
-    assert backfilled == placed
+    # Kết quả cuối của run con gắn đúng trao đổi; tin của người và câu trả lời của gốc vẫn ở hội thoại chính. Backfill
+    # của 0031 chỉ biết kết quả con: tin giao việc/câu tiến độ của run con (Spec 055) mất `thread_id` khi hạ dưới 0031.
+    dialogue = {key for key, value in placed.items() if value and not key.endswith(":final")}
+    assert len(dialogue) == 4
+    assert {key: value for key, value in backfilled.items() if key not in dialogue} == {
+        key: value for key, value in placed.items() if key not in dialogue}
     assert {f"msg:{run}:final": thread for run, thread in expected.items()}.items() <= backfilled.items()
     assert backfilled[f"msg:{root.run_id}:final"] is None
-    assert [(m["author_ref"], m["kind"]) for m in _main(client, headers, conversation_id)] == [
-        (MANAGER, "message"), (ORCH, "progress"), (ORCH, "result")]
+    assert [(m["author_ref"], m["kind"]) for m in _main(client, headers, conversation_id)
+            if m["message_id"] not in dialogue] == [(MANAGER, "message"), (ORCH, "progress"), (ORCH, "result")]

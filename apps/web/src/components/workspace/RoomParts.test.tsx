@@ -1,0 +1,148 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Message, RequestView, RoomView, RunView } from '../../api/client';
+import { DEV_PERSONAS } from '../../api/identities';
+import { MANAGER, REVIEWER, WithDirectory } from '../../test/fixtures';
+import { ConversationView } from './ConversationView';
+import { PrivateAnswerNote, RoomHeader, SidebarRooms, memberTone, roomConversation } from './RoomParts';
+
+/** Dữ liệu tổng hợp (Spec 055 slice 4): phòng mẫu với quản lý + chuyên viên rà soát, hai agent mẫu. */
+const AGENT = 'sample-orchestrator';
+const ROOM: RoomView = {
+  room_id: 'phong-kho', name: 'Phòng vận hành kho', lead_agent_id: AGENT, agent_ids: [AGENT, 'stock-analyst'],
+  role_ids: ['ops-manager', 'reviewer'], conversation_id: 'conv-room',
+  members: [
+    { principal_id: MANAGER, display_name: 'Trưởng vận hành kho', position: 'Quản lý', color_index: 0 },
+    { principal_id: REVIEWER, display_name: 'Chuyên viên rà soát 1', position: 'Rà soát', color_index: 3 },
+  ],
+};
+
+function message(overrides: Partial<Message> & Pick<Message, 'message_id'>): Message {
+  return {
+    conversation_id: 'conv-room', author_ref: AGENT, text: 'FIXTURE', created_at: '2026-10-04T00:00:00Z', sequence: 2,
+    source_refs: [], request_id: 'req-1', run_id: 'run-1', ...overrides,
+  } as Message;
+}
+
+function run(overrides: Partial<RunView> = {}): RunView {
+  return {
+    run_id: 'run-1', status: 'running', wait_reason: null, wait_id: null, wait_revision: null, proposal_id: null,
+    agent_ref: AGENT, child_refs: [], output_refs: [], version: 1, has_debate: false, ...overrides,
+  } as RunView;
+}
+
+const REQUEST = {
+  request_id: 'req-1', conversation_id: 'conv-room', requester_id: MANAGER, status: 'active', target_agent_id: AGENT,
+  enqueue_sequence: 1, version: 1, run_id: 'run-1',
+} as RequestView;
+const USER_MESSAGE = message({ message_id: 'msg-user', author_ref: MANAGER, text: 'FIXTURE hỏi', sequence: 1, run_id: null });
+
+type Props = React.ComponentProps<typeof ConversationView>;
+
+function roomView(overrides: Partial<Props>, viewer = MANAGER) {
+  const props: Props = {
+    conversation: roomConversation(ROOM, 'conv-room'), targetAgentId: AGENT, onChangeTargetAgent: vi.fn(),
+    history: [], outbox: [], requests: [], runs: {}, sending: false, replyPending: false, error: null, polling: false,
+    pollExhausted: false, onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
+    currentPersona: DEV_PERSONAS[viewer], room: ROOM, onShareMessage: vi.fn(async () => {}), ...overrides,
+  };
+  render(<WithDirectory><ConversationView {...props} /></WithDirectory>);
+  return props;
+}
+
+afterEach(() => {
+  try { window.localStorage.clear(); } catch { /* jsdom luôn có storage */ }
+});
+
+describe('RoomParts — sidebar và đầu phòng', () => {
+  it('mục "Phòng" liệt kê phòng kèm số người/agent; bấm mở đúng phòng; không có phòng thì không hiện', () => {
+    const onOpenRoom = vi.fn();
+    const { rerender } = render(<WithDirectory><SidebarRooms rooms={[ROOM]} activeConversationId="conv-room"
+      onOpenRoom={onOpenRoom} /></WithDirectory>);
+    const section = screen.getByRole('region', { name: 'Phòng' });
+    const button = within(section).getByRole('button', { name: /Phòng vận hành kho/ });
+    expect(button).toHaveAttribute('aria-current', 'page');
+    expect(button).toHaveTextContent('2 người · 2 agent');
+    fireEvent.click(button);
+    expect(onOpenRoom).toHaveBeenCalledWith(ROOM);
+    rerender(<WithDirectory><SidebarRooms rooms={[]} onOpenRoom={onOpenRoom} /></WithDirectory>);
+    expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
+  });
+
+  it('đầu phòng hiện thành viên (bạn được đánh dấu) và agent, agent chính có nhãn', () => {
+    render(<WithDirectory><RoomHeader room={ROOM} viewer={MANAGER} /></WithDirectory>);
+    const members = screen.getByRole('list', { name: 'Thành viên phòng' });
+    expect(within(members).getByRole('listitem', { name: 'Trưởng vận hành kho (bạn)' })).toBeInTheDocument();
+    expect(within(members).getByRole('listitem', { name: 'Chuyên viên rà soát 1' })).toHaveTextContent('C1');
+    const agents = screen.getByRole('list', { name: 'Agent của phòng' });
+    expect(within(agents).getAllByRole('listitem')[0]).toHaveAttribute('aria-label', 'Điều phối mẫu (agent chính)');
+  });
+
+  it('màu thành viên ổn định theo color_index', () => {
+    expect(memberTone(3)).toEqual(memberTone(11));
+    expect(memberTone(0).color).not.toEqual(memberTone(1).color);
+  });
+});
+
+describe('RoomParts — xem riêng trước (Q10.4)', () => {
+  it('Chia sẻ với nhóm gọi share; Giữ riêng chỉ ẩn lời nhắc (nhớ trên máy này)', async () => {
+    const onShare = vi.fn(async () => {});
+    const own = message({ message_id: 'msg:run-1:final', visibility: 'private' });
+    const { unmount } = render(<PrivateAnswerNote message={own} onShare={onShare} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chia sẻ với nhóm' }));
+    await waitFor(() => expect(onShare).toHaveBeenCalledWith('msg:run-1:final'));
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ riêng' }));
+    expect(screen.getByTestId('private-answer')).toHaveTextContent('Đã giữ riêng');
+    unmount();
+    render(<PrivateAnswerNote message={own} onShare={onShare} />);
+    expect(screen.queryByRole('button', { name: 'Chia sẻ với nhóm' })).toBeNull();
+  });
+
+  it('trong phòng: requester thấy thẻ xem riêng; người khác chỉ thấy dòng "đã trả lời riêng"', () => {
+    const own = message({ message_id: 'msg:run-1:final', kind: 'result', visibility: 'private', text: 'FIXTURE riêng' });
+    roomView({ history: [USER_MESSAGE, own] });
+    expect(screen.getByTestId('room-header')).toHaveTextContent('Phòng vận hành kho');
+    expect(screen.getByTestId('private-answer')).toBeInTheDocument();
+  });
+
+  it('người khác: dòng gọn, không chữ gốc, không nút', () => {
+    const hidden = message({ message_id: 'msg:run-1:final', kind: 'result', visibility: 'private', withheld: true,
+      text: 'Điều phối mẫu đã trả lời riêng cho Trưởng vận hành kho.' });
+    roomView({ history: [USER_MESSAGE, hidden], requests: [REQUEST] }, REVIEWER);
+    expect(screen.getByTestId('withheld-answer')).toHaveTextContent('đã trả lời riêng cho Trưởng vận hành kho');
+    expect(screen.queryByTestId('private-answer')).toBeNull();
+  });
+});
+
+describe('ConversationView — phòng: người được hỏi, phiếu duyệt', () => {
+  const QUESTION = message({ message_id: 'msg:run-1:wait:run-1:member:1:1', kind: 'question',
+    text: 'FIXTURE kho-a đã kiểm chưa?' });
+  const ASKING = run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'run-1:member:1', wait_revision: 1,
+    wait_addressee: REVIEWER });
+
+  it('người được hỏi (không phải requester) trả lời được từ khung soạn', () => {
+    const props = roomView({ history: [USER_MESSAGE, QUESTION], requests: [REQUEST], runs: { 'run-1': ASKING } }, REVIEWER);
+    expect(screen.getByTestId('ask-card')).toHaveTextContent('Cần bạn trả lời');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Trả lời câu hỏi của agent' }), { target: { value: 'Đã kiểm' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Trả lời agent' }));
+    expect(props.onReply).toHaveBeenCalledWith(ASKING, 'Đã kiểm');
+  });
+
+  it('requester thấy "Đang chờ <người> trả lời", trả lời thay hoặc bỏ chờ', () => {
+    const props = roomView({ history: [USER_MESSAGE, QUESTION], requests: [REQUEST], runs: { 'run-1': ASKING } });
+    expect(screen.getByTestId('ask-card')).toHaveTextContent('Đang chờ Chuyên viên rà soát 1 trả lời');
+    fireEvent.click(within(screen.getByTestId('member-question-actions')).getByRole('button', { name: 'Bỏ chờ' }));
+    expect(props.onReply).toHaveBeenCalledWith(ASKING, expect.stringContaining('Không có câu trả lời của Chuyên viên rà soát 1'));
+  });
+
+  it('thành viên khác: phiếu "Đang chờ <người duyệt> duyệt", không có nút duyệt', () => {
+    const waiting = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'prop-1', wait_revision: 1,
+      proposal_id: 'prop-1' });
+    const card = message({ message_id: 'msg:run-1:proposal:prop-1:1', kind: 'approval', text: 'FIXTURE đề xuất',
+      approver_ref: MANAGER });
+    roomView({ history: [USER_MESSAGE, card], requests: [REQUEST], runs: { 'run-1': waiting } }, REVIEWER);
+    const ask = screen.getByTestId('ask-card');
+    expect(ask).toHaveTextContent('Đang chờ Trưởng vận hành kho duyệt');
+    expect(within(ask).queryByRole('button')).toBeNull();
+  });
+});

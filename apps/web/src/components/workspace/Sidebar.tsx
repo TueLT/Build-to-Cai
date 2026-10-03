@@ -10,7 +10,8 @@ import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
-import type { ConversationView, ApiError } from '../../api/client';
+import type { ConversationView, ApiError, RoomView } from '../../api/client';
+import { SidebarRooms } from './RoomParts';
 import {
   LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
   Pin, PinOff, Pause,
@@ -84,6 +85,9 @@ interface SidebarProps {
   /** Spec 037: trao đổi giữa agent đang mở và mở một trao đổi (dưới hội thoại của nó). */
   activeThreadId?: string | null;
   onOpenThread?: (conversationId: string, threadId: string) => void;
+  /** Spec 055: phòng mà người dùng là thành viên (mục "Phòng" trên danh sách hội thoại riêng) và mở một phòng. */
+  rooms?: RoomView[];
+  onOpenRoom?: (room: RoomView) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -98,7 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
   isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, resizeHandle,
-  activeThreadId = null, onOpenThread,
+  activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
   const pausedSince = usePausedSinceLabel();
@@ -251,6 +255,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </nav>
+
+        {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
         <section aria-label="Agents & conversations">
           <div className="sidebar-section">

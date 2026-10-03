@@ -45,6 +45,8 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         title=conversation_title(row.get("first_message_text")),
         thread_count=row.get("thread_count") or 0,
         paused_at=row.get("paused_at"),
+        kind=row.get("kind") or "direct",
+        room_id=row.get("room_id"),
     )
 
 
@@ -64,10 +66,16 @@ def message_view(row: dict[str, Any]) -> Message:
         attachments=row.get("attachments") or [],
         kind=published_message_kind(row["message_id"], row["run_id"]),
         thread_id=row.get("thread_id"),
+        addressed_to=row.get("addressed_to") or [],
+        requester_ref=row.get("requester_ref"),
         child_source_ids=row.get("child_source_ids") or [],
         report=row.get("report"),
         decision=row.get("decision"),
         auto_approval=row.get("auto_approval"),
+        source_message_id=row.get("source_message_id"),
+        approver_ref=row.get("approver_ref"),
+        visibility=row.get("visibility") or "room",
+        withheld=bool(row.get("withheld")),
     )
 
 
@@ -99,6 +107,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         pause_state=row.get("pause_state"),
         paused_at=row.get("paused_at"),
         approval_mode=row.get("approval_mode"),
+        summarizing=bool(row.get("summarizing")),
     )
 
 
@@ -124,6 +133,9 @@ def run_view(row: dict[str, Any]) -> RunView:
         # Spec 051: giờ chạy lại chỉ có nghĩa khi run đang chờ provider.
         resume_after=row.get("resume_after")
         if row["status"] == "waiting_human" and row.get("wait_reason") == "provider_backoff" else None,
+        stop_requested=row.get("stop_requested_at") is not None,
+        wait_addressee=row.get("wait_addressee")
+        if row["status"] == "waiting_human" and row.get("wait_reason") == "input" else None,
     )
 
 

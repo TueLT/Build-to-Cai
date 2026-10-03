@@ -35,6 +35,10 @@ READ_ROUTES = [
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),
     ("get", "/api/v1/templates/current"),
+    # Phòng (Spec 055 slice 4).
+    ("get", "/api/v1/rooms"),
+    # Bản tóm tắt hội thoại (Spec 055 §7, slice 5).
+    ("get", "/api/v1/conversations/{conversation_id}/summaries"),
     # Dashboard quản trị chỉ đọc (Spec 013).
     ("get", "/api/v1/admin/overview"),
     ("get", "/api/v1/admin/runs"),
@@ -110,6 +114,14 @@ MUTATIONS = [
         "/api/v1/runs/run1/replies",
         {"wait_id": "w1", "wait_revision": 1, "text": "ok"},
     ),
+    # Spec 055 §4: Điều hướng / Dừng riêng một run.
+    (
+        "post",
+        "/api/v1/runs/{run_id}/guidance",
+        "/api/v1/runs/run1/guidance",
+        {"text": "Chỉ dẫn", "expected_version": 1},
+    ),
+    ("post", "/api/v1/runs/{run_id}/stop", "/api/v1/runs/run1/stop", None),
     (
         "post",
         "/api/v1/approvals/{proposal_id}/decisions",
@@ -175,6 +187,9 @@ MUTATIONS = [
     # Spec 026: tải lên là multipart (body JSON ở đây chỉ để kiểm header/danh tính), xóa mềm file.
     ("post", "/api/v1/conversations/{conversation_id}/files", "/api/v1/conversations/c1/files", None),
     ("delete", "/api/v1/files/{file_id}", "/api/v1/files/f1", None),
+    # Phòng (Spec 055 slice 4): mở phòng (tạo lười), chia sẻ câu trả lời "xem riêng".
+    ("post", "/api/v1/rooms/{room_id}/open", "/api/v1/rooms/phong-1/open", None),
+    ("post", "/api/v1/messages/{message_id}/share", "/api/v1/messages/m1/share", None),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -201,6 +216,8 @@ IMPLEMENTED = {
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
     ("post", "/api/v1/requests/{request_id}/pause"),
     ("post", "/api/v1/requests/{request_id}/resume"),
+    ("post", "/api/v1/runs/{run_id}/guidance"),
+    ("post", "/api/v1/runs/{run_id}/stop"),
     ("get", "/api/v1/runs/{run_id}"),
     ("get", "/api/v1/runs/{run_id}/debate"),
     ("get", "/api/v1/runs/{run_id}/plan"),
@@ -234,6 +251,10 @@ IMPLEMENTED = {
     ("get", "/api/v1/conversations/{conversation_id}/files"),
     ("get", "/api/v1/files/{file_id}/content"),
     ("delete", "/api/v1/files/{file_id}"),
+    ("get", "/api/v1/rooms"),
+    ("post", "/api/v1/rooms/{room_id}/open"),
+    ("post", "/api/v1/messages/{message_id}/share"),
+    ("get", "/api/v1/conversations/{conversation_id}/summaries"),
 }
 
 # (template, request path)
@@ -262,6 +283,8 @@ READ_REQUESTS = [
     ("/api/v1/telegram/identities/{external_id}", "/api/v1/telegram/identities/000000000?channel=telegram"),
     ("/api/v1/conversations/{conversation_id}/files", "/api/v1/conversations/c1/files"),
     ("/api/v1/files/{file_id}/content", "/api/v1/files/f1/content"),
+    ("/api/v1/rooms", "/api/v1/rooms"),
+    ("/api/v1/conversations/{conversation_id}/summaries", "/api/v1/conversations/c1/summaries"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

@@ -22,3 +22,12 @@ export function firstSentence(text: string | null | undefined, limit = 120): str
   const head = plain.split(/(?<=[.!?…])\s|\n/)[0].trim().replace(/[\s.!?:;]+$/, '');
   return head.length <= limit ? head : `${head.slice(0, limit - 1).trimEnd()}…`;
 }
+
+/** Thời lượng gọn kiểu Claude Code ("42s", "3m 05s", "1h 02m") cho dòng "Xong · … · thời lượng" (Spec 055 §3). */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}

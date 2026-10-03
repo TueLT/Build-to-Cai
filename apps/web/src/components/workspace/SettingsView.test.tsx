@@ -80,7 +80,7 @@ describe('SettingsView (Spec 033)', () => {
     const put = stub.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toEqual({ expected_version: 2, max_output_tokens: 1500, model_ref: 'model-specialist',
       max_model_steps: 8, tree_max_model_steps: 24, reasoning_summary: 'off', max_tokens: null, tree_max_tokens: null,
-      tree_max_seconds: null, auto_mode_disabled: false });
+      tree_max_seconds: null, auto_mode_disabled: false, compaction_soft_pct: 50, compaction_hard_pct: 75 });
     expect(put?.headers['Idempotency-Key']).toBeTruthy();
     // Sau khi lưu tải lại cả thiết lập lẫn lịch sử.
     await waitFor(() => expect(stub.callsTo('/settings/model/revisions')).toHaveLength(2));
@@ -106,7 +106,27 @@ describe('SettingsView (Spec 033)', () => {
     expect(stub.calls.find((call) => call.method === 'PUT')?.body).toEqual({
       expected_version: 2, max_output_tokens: 1200, model_ref: 'model-specialist', max_model_steps: 8,
       tree_max_model_steps: null, reasoning_summary: 'detailed', max_tokens: null, tree_max_tokens: null,
-      tree_max_seconds: 600, auto_mode_disabled: false });
+      tree_max_seconds: 600, auto_mode_disabled: false, compaction_soft_pct: 50, compaction_hard_pct: 75 });
+  });
+
+  it('ngưỡng tóm tắt hội thoại (Spec 055 §7): mặc định 50/75, cần 0 < mềm < cứng ≤ 100', async () => {
+    const stub = stubFetch(settingsHandler({ ...VIEW, compaction_soft_pct: 50, compaction_hard_pct: 75 } as typeof VIEW,
+      (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
+    render(<ModelSettingsPanel devUser={MANAGER} />);
+
+    const soft = await screen.findByRole('spinbutton', { name: 'Ngưỡng mềm (%)' });
+    const hard = screen.getByRole('spinbutton', { name: 'Ngưỡng cứng (%)' });
+    const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
+    expect(soft).toHaveValue(50);
+    expect(hard).toHaveValue(75);
+    fireEvent.change(soft, { target: { value: '80' } });
+    expect(screen.getByText('Cần 0 < ngưỡng mềm < ngưỡng cứng ≤ 100.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.change(hard, { target: { value: '90' } });
+    fireEvent.click(save);
+    await screen.findByText('Đã lưu (phiên bản 3).');
+    expect(stub.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+      compaction_soft_pct: 80, compaction_hard_pct: 90 });
   });
 
   it('budget token và thời gian chạy (Spec 036): trần env, token cây không nhỏ hơn token một run', async () => {

@@ -248,6 +248,27 @@ def test_relay_sends_answer_with_report_lines_and_skips_progress_notes():
     assert thread.last_sequence == 3
 
 
+def test_relay_skips_agent_dialogue_but_sends_child_question():
+    """Spec 055 §2: tin giữa agent (giao việc, câu tiến độ/kết quả của agent con) chỉ ở web; câu hỏi của agent con vẫn
+    gửi (người trả lời ở kênh này). Mọi tin vẫn qua watermark."""
+    def row(sequence, author, text, kind, thread_id=None):
+        return {**_message_row(sequence, author, text), "kind": kind, "thread_id": thread_id}
+
+    script = {"c1": {0: [
+        row(1, "orch-1", "FIXTURE việc giao", "delegation", "asg-1"),
+        row(2, "child-1", "FIXTURE đang đọc sheet", "progress", "asg-1"),
+        row(3, "child-1", "FIXTURE kho nào?", "question", "asg-1"),
+        row(4, "child-1", "FIXTURE kết quả của con", "result", "asg-1"),
+        row(5, "orch-1", "FIXTURE câu trả lời", "result"),
+    ]}}
+    thread = _thread()
+    relay = OutboundRelay(_FakeClientForRelay(script), _FakeTransport(), _FakeRegistry([thread]),
+                          edit_interval_seconds=1.0, web_base_url="http://web")
+    asyncio.run(relay.relay_new_messages(thread))
+    assert [item["text"] for item in relay._transport.sent] == ["FIXTURE kho nào?", "FIXTURE câu trả lời"]
+    assert thread.last_sequence == 5
+
+
 def test_relay_message_created_replaces_draft():
     """Có draft delta đang mở: message.created đầu tiên edit draft thành bản cuối, phần còn gửi mới."""
     script = {"c1": {0: [_message_row(1, "orch-1", "Phần một của câu trả lời dài"),

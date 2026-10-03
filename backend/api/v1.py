@@ -48,6 +48,7 @@ from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
 from task_services.files import FileServices, too_large
 from task_services.agent_threads import AgentThreadServices
+from task_services.rooms import RoomServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -57,6 +58,7 @@ from api.schemas.commands import (
     PauseRequestCommand,
     PostMessageCommand,
     ResumeRequestCommand,
+    RunGuidanceCommand,
     RunReplyCommand,
     SubmitTaskResultCommand,
 )
@@ -81,6 +83,7 @@ from api.schemas.configuration import (
 )
 from api.schemas.views import (
     AcceptedRequest,
+    ConversationSummaryPage,
     AgentThreadPage,
     AgentThreadView,
     ApprovalView,
@@ -94,9 +97,13 @@ from api.schemas.views import (
     RunActivityView,
     DecisionReceipt,
     EffectView,
+    GuidanceReceipt,
     MemberPage,
     MemberView,
     MessagePage,
+    MessageShareReceipt,
+    RoomPage,
+    RoomView,
     NotificationPage,
     NotificationView,
     ReplyReceipt,
@@ -212,6 +219,7 @@ def post_message(
         target_agent_id=body.target_agent_id,
         idempotency_key=idempotency_key,
         attachment_refs=body.attachment_refs,
+        mentions=body.mentions,
     )
     return AcceptedRequest(
         request_id=accepted.request_id,
@@ -266,6 +274,25 @@ def list_requests(
     page = paginate_authorized(rows, limit=limit, kind="requests", cursor=cursor,
         key_of=lambda row: {"enqueue_sequence": row["enqueue_sequence"]})
     return RequestPage(items=[mappers.request_view(row) for row in page.items], next_cursor=page.next_cursor)
+
+
+@router.get(
+    "/conversations/{conversation_id}/summaries",
+    response_model=ConversationSummaryPage,
+    responses=_READ_ERRORS,
+    tags=["conversations"],
+)
+def list_conversation_summaries(
+    conversation_id: OpaqueId, caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+) -> ConversationSummaryPage:
+    """Spec 055 §7: bản tóm tắt hội thoại mới nhất của mỗi agent đích (chỉ đọc); quyền như đọc history hội thoại, dòng
+    lọc theo quyền nguồn của viewer."""
+    from task_services.history_compaction import ConversationSummaryServices
+    rows = ConversationSummaryServices(services).list_for_conversation(caller, conversation_id)
+    page = paginate_authorized(rows, limit=limit, kind="conversation_summaries", cursor=cursor,
+                               key_of=lambda row: {"covers_through_sequence": row["covers_through_sequence"],
+                                                   "agent_id": row["agent_id"]})
+    return ConversationSummaryPage(items=page.items, next_cursor=page.next_cursor)
 
 
 # --- Trao đổi giữa agent (Spec 037): chỉ đọc với con người ---
@@ -554,6 +581,43 @@ def post_run_reply(
     )
 
 
+@router.post(
+    "/runs/{run_id}/guidance",
+    response_model=GuidanceReceipt,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_MUTATION_ERRORS,
+    tags=["runs"],
+)
+def post_run_guidance(
+    run_id: OpaqueId,
+    body: RunGuidanceCommand,
+    idempotency_key: IdempotencyKey,
+    caller: Caller,
+    services: Services,
+) -> GuidanceReceipt:
+    """Điều hướng riêng một run đang chạy (Spec 055 §4): chỉ dẫn thành tin trong hội thoại và vào context của run ở lượt
+    model kế tiếp (không ngắt lời gọi đang chạy; run đang chờ con nhận khi chạy tiếp). Chỉ requester của request chứa run
+    (`request.reply`, bind run + version + chỉ dẫn); request không active/version khác/run đã kết thúc → 409.
+    """
+    receipt = services.guide_run(caller, run_id=run_id, text=body.text, expected_version=body.expected_version,
+                                 idempotency_key=idempotency_key, source_message_id=body.source_message_id)
+    return GuidanceReceipt(**receipt)
+
+
+@router.post(
+    "/runs/{run_id}/stop",
+    response_model=RunView,
+    responses=_MUTATION_ERRORS,
+    tags=["runs"],
+)
+def stop_run(run_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RunView:
+    """Dừng riêng một run (Spec 055 §4): run con kết thúc ở điểm an toàn kế tiếp với kết quả một phần `stopped_by_user`,
+    run cha nhận như kết quả con và làm tiếp; run gốc như hủy request. Chỉ requester (`request.cancel`, bind run);
+    request không active hoặc run đã kết thúc → 409; đã bấm Dừng → trả như cũ.
+    """
+    return mappers.run_view(services.stop_run(caller, run_id=run_id))
+
+
 @router.get("/runs/{run_id}", response_model=RunView, responses=_READ_ERRORS, tags=["runs"])
 def get_run(run_id: OpaqueId, caller: Caller, services: Services) -> RunView:
     return mappers.run_view(services.get_run(caller, run_id=run_id))
@@ -688,6 +752,32 @@ def get_member(member_id: OpaqueId, caller: Caller, services: Services) -> Membe
 def get_current_template(caller: Caller, services: Services) -> TemplateSummaryView:
     """Tóm tắt Template version hiện hành của org viewer, lọc theo quyền."""
     return TemplateSummaryView.model_validate(MemberServices(services).template_summary(caller))
+
+
+# --- Phòng (Spec 055 slice 4) ---
+
+
+@router.get("/rooms", response_model=RoomPage, responses=_READ_ERRORS, tags=["rooms"])
+def list_rooms(caller: Caller, services: Services) -> RoomPage:
+    """Phòng của Template hiện hành mà viewer là thành viên (đang giữ một role của phòng), kèm thành viên và
+    `conversation_id` nếu phòng đã được mở."""
+    return RoomPage(items=[RoomView.model_validate(row) for row in RoomServices(services).list_rooms(caller)])
+
+
+@router.post("/rooms/{room_id}/open", response_model=RoomView, responses=_MUTATION_ERRORS, tags=["rooms"])
+def open_room(room_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RoomView:
+    """Bảo đảm hội thoại của phòng tồn tại (tạo lười lần đầu, ID xác định theo org + phòng) và trả `conversation_id`.
+    Không phải thành viên → 404 (có audit)."""
+    return RoomView.model_validate(RoomServices(services).open(caller, room_id))
+
+
+@router.post("/messages/{message_id}/share", response_model=MessageShareReceipt, responses=_MUTATION_ERRORS,
+             tags=["rooms"])
+def share_message(message_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
+                  services: Services) -> MessageShareReceipt:
+    """Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
+    sẻ. Người không phải requester → 403 `message_not_requester`."""
+    return MessageShareReceipt.model_validate(RoomServices(services).share(caller, message_id))
 
 
 # --- Approvals / effect ---

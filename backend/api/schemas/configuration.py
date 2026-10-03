@@ -371,6 +371,10 @@ class ModelSettingsRevisionView(ContractModel):
     tree_max_seconds: int | None = None
     # Spec 054 §1: admin org tắt chế độ duyệt `auto` — request mới của mọi người trong org chạy `plan_first`.
     auto_mode_disabled: bool = False
+    # Spec 055 §7: ngưỡng tóm tắt hội thoại — % cửa sổ context của model trên tổng input của một lượt. Vượt mềm: tóm tắt
+    # nền sau lượt; vượt cứng khi chưa có bản tóm tắt đủ: lượt chờ tóm tắt xong.
+    compaction_soft_pct: int = 50
+    compaction_hard_pct: int = 75
     version: Version
     updated_by: OpaqueId | None = None
     updated_at: UtcDatetime | None = None
@@ -421,6 +425,9 @@ class UpdateModelSettingsCommand(CommandModel):
     tree_max_seconds: int | None = Field(default=None, gt=0)
     # Spec 054 §1: tắt chế độ duyệt `auto` cho cả org (không gửi = bật `auto`).
     auto_mode_disabled: bool = False
+    # Spec 055 §7: ngưỡng tóm tắt hội thoại (%); không gửi = mặc định 50 / 75. Server kiểm 0 < mềm < cứng ≤ 100 (422).
+    compaction_soft_pct: int = Field(default=50, gt=0, lt=100)
+    compaction_hard_pct: int = Field(default=75, gt=1, le=100)
 
 
 # --- Preference của người dùng (Spec 054 §1) ---

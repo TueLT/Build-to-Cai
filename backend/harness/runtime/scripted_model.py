@@ -40,7 +40,7 @@ lượt (nếu graph mở, tức `CAI_REASONING_SUMMARY` khác `off`) rồi báo
 `stream_delay_ms`. Chữ này là dữ liệu tổng hợp của kịch bản, không vào outcome.
 
 Câu tiến độ (Spec 054 §3b): `text` (tùy chọn) là chữ model trả cùng lời gọi function của lượt, như output item
-`message` của model thật; graph dùng làm câu tiến độ ở run gốc. Không khai = model không viết chữ (platform dựng câu).
+`message` của model thật; graph dùng làm câu tiến độ (Spec 055: cả run con). Không khai = model không viết chữ (platform dựng câu).
 
 Function calling gốc (Spec 043): rule khai `outcome` (như trên) hoặc `calls` — danh sách lời gọi function
 `{"name", "arguments"}` như model trả ở protocol native (placeholder thay trong `arguments`). Port chạy với

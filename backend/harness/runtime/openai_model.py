@@ -514,7 +514,7 @@ class OpenAIModelPort:
         from harness.runtime.progress import publish_model_text, response_text
 
         calls = nativep.function_calls(response)
-        # Spec 054 §3b: chữ model trả cùng lời gọi function là câu tiến độ của lượt (graph chỉ dùng ở run gốc).
+        # Spec 054 §3b: chữ model trả cùng lời gọi function là câu tiến độ của lượt (Spec 055: cả run con).
         publish_model_text(response_text(nativep._get(response, "output")))
         try:
             outcome: Outcome = OUTCOME_ADAPTER.validate_python(_resolve_refs(catalog.parse(calls, context),
@@ -978,6 +978,7 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("native_calls", None)  # Spec 043: vị trí kết quả của lời gọi native, không gửi như context
     body.pop("source_handles", None)  # Spec 050: map handle của view, không phải context
     body.pop("run_id", None)  # Spec 050 §5: model không dùng run_id
+    body.pop("can_ask_parent", None)  # Spec 055 §5: chỉ chọn function/chỉ dẫn, không phải context
     knowledge = body.pop("knowledge_results", [])
     # Corpus full_context và thẻ mục lục outline nạp đầu run (ổn định) đứng đầu; kết quả retrieve_evidence (lớn dần)
     # đứng sau.
