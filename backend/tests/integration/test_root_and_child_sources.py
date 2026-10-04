@@ -39,8 +39,12 @@ def _root_answer(client, headers, engine, database_url, monkeypatch, model):
 def test_child_sources_not_cited_by_root_are_marked_and_shown_in_thread(sample, engine, database_url, monkeypatch):
     client, _, headers = sample
     conversation_id, answer = _root_answer(client, headers, engine, database_url, monkeypatch, UncitedRootModel)
-    lineage = [source["source_id"] for source in answer["source_refs"]]
+    # Sửa đổi Spec 050: nút "báo cáo của agent con" là của message gốc (không phải nguồn con); lineage = nguồn thật.
+    reports = [source for source in answer["source_refs"] if source["source_kind"] == "agent_report"]
+    assert [item["agent_id"] for item in reports] == [ANALYST]
+    lineage = [source["source_id"] for source in answer["source_refs"] if source["source_kind"] != "agent_report"]
     assert lineage, "message gốc vẫn giữ lineage nguồn của agent con"
+    assert set(lineage) <= {item for source in answer["source_refs"] for item in source["derived_from"]}
     # Agent gốc không dẫn nguồn nào: mọi nguồn là của agent con.
     assert answer["child_source_ids"] == lineage
 
@@ -62,7 +66,8 @@ def test_child_sources_cited_by_root_stay_on_root_message(sample, engine, databa
     with engine.connect() as conn:
         report = conn.execute(select(runs.c.output).where(runs.c.run_id == answer["run_id"])).scalar_one()["report"]
     cited = set(report["source_refs"])
-    lineage = [source["source_id"] for source in answer["source_refs"]]
+    # Sửa đổi Spec 050: nút báo cáo của agent con không phải nguồn con.
+    lineage = [source["source_id"] for source in answer["source_refs"] if source["source_kind"] != "agent_report"]
     assert cited & set(lineage)
     assert answer["child_source_ids"] == [source_id for source_id in lineage if source_id not in cited]
     assert answer["child_source_ids"], "nguồn agent gốc không dẫn vẫn được đánh dấu"

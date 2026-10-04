@@ -157,9 +157,15 @@ def test_template_trigger_publishes_alert_with_sources_from_tool_binding(engine,
             occurrence = conn.execute(select(routine_occurrences.c.trigger_kind).where(
                 routine_occurrences.c.request_id == processed.request_id)).scalar_one()
         assert occurrence == "manual"
-        (source,) = alert["source_refs"]
+        # Sửa đổi Spec 050: kèm nút "báo cáo của agent con" (stock-analyst) đứng trên nguồn số liệu.
+        from domain.sources import evidence_refs
+        (report_ref,) = [ref for ref in alert["source_refs"] if ref["source_kind"] == "agent_report"]
+        assert report_ref["derived_from"] == ["read_metrics"]
+        (source,) = [ref for ref in alert["source_refs"] if ref["source_kind"] != "agent_report"]
+        assert source["source_kind"] == "data" and evidence_refs([source])[0].keys() <= source.keys()
         assert (source["source_id"], source["synthetic"], source["locator"]) == ("read_metrics", True, "fixture://read_metrics")
         # Citation của alert mở được đúng phiên bản qua source registry.
         viewer = client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
                             headers=headers())
-        assert viewer.status_code == 200 and viewer.json()["source_ref"] == source
+        # Message mang thêm phần hiển thị (sửa đổi Spec 050); SourceRef của viewer khớp phần nguồn.
+        assert viewer.status_code == 200 and evidence_refs([viewer.json()["source_ref"]]) == evidence_refs([source])

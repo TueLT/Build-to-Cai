@@ -291,11 +291,21 @@ def test_direct_mention_targets_the_agent_and_needs_agent_execute(sample, engine
         message = conn.execute(select(messages).where(messages.c.message_id == posted.json()["message_id"])).one()
     assert request.target_agent_id == ANALYST and message.addressed_to == [f"agent:{ANALYST}"]
 
+    # Sửa đổi 04/10/2026: nhắc nhiều agent → một request cho mỗi agent (theo thứ tự nhắc), cùng một tin.
     two = post([f"agent:{ANALYST}", "agent:policy-reader"])
-    assert (two.status_code, two.json()["code"]) == (422, "multiple_agent_mentions")
+    assert two.status_code == 202, two.text
+    with engine.connect() as conn:
+        targets = dict(conn.execute(select(turn_requests.c.request_id, turn_requests.c.target_agent_id).where(
+            turn_requests.c.message_id == two.json()["message_id"])).all())
+    assert [targets[item] for item in two.json()["request_ids"]] == [ANALYST, "policy-reader"]
     outside = post(["agent:agent-khong-thuoc-hoi-thoai"])
     assert (outside.status_code, outside.json()["code"]) == (422, "invalid_mention")
-    assert post([f"user:{MANAGER}"]).status_code == 202  # nhắc thành viên: tin thường cho agent chính
+    member = post([f"user:{MANAGER}"])  # nhắc thành viên: tin thường cho agent của hội thoại riêng
+    assert member.status_code == 202 and member.json()["status"] == "queued"
+    # Hội thoại riêng vẫn bắt buộc agent đích.
+    missing = client.post(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(MANAGER),
+                          json={"text": "Không chọn agent (tổng hợp)"})
+    assert (missing.status_code, missing.json()["code"]) == (422, "target_agent_required")
 
     # Template biến thể: ops-manager không còn agent.execute trên stock-analyst → giao thẳng bị 403.
     base = load_template_dir(REPO / "templates" / "_sample")

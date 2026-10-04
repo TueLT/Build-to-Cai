@@ -73,15 +73,32 @@ export function MessageSources({ sources, devUser, hiddenIds = [], collapsed = t
 function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: Source; devUser: string; toolId?: string; sandbox?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  return <div className="space-y-2">
+    <button type="button" className="btn ghost text-xs max-w-full whitespace-normal break-all text-left" aria-expanded={open}
+      onClick={() => setOpen(!open)}>
+      {toolId ? t(open ? 'sources.closeTool' : 'sources.viewTool', { tool: toolId }) : t(open ? 'sources.closeSource' : 'sources.viewSource', { id: source.source_id })}
+    </button>
+    {open && <SourceContent source={source} devUser={devUser} note={sandbox ? 'sandbox' : toolId ? 'tool' : 'synthetic'} />}
+  </div>;
+}
+
+/** Nội dung đã dẫn của một nguồn (tải khi hiện): kiểm quyền + phiên bản ở server, bảng số liệu nếu có. `note`: ghi chú
+ * loại dữ liệu ở đầu (sandbox, kết quả tool MCP không tin cậy, dữ liệu mô phỏng); `null` thì không ghi. Id/phiên bản
+ * nguồn là chi tiết kỹ thuật ở cuối. */
+export function SourceContent({ source, devUser, note }: {
+  source: Source;
+  devUser: string;
+  note: 'sandbox' | 'tool' | 'synthetic' | null;
+}) {
+  const { t } = useTranslation();
   const [data, setData] = useState<SourceContentView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
   async function load() {
     controller.current?.abort();
     const current = new AbortController(); controller.current = current;
-    setOpen(true); setLoading(true); setData(null); setError(null);
+    setLoading(true); setData(null); setError(null);
     try {
       const result = await getSourceContent(source.source_id, source.content_hash, { devUser, signal: current.signal });
       if (current.signal.aborted) return;
@@ -92,22 +109,21 @@ function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: S
       if (!current.signal.aborted) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
     } finally { if (!current.signal.aborted) setLoading(false); }
   }
+  useEffect(() => {
+    void load();
+    return () => controller.current?.abort();
+  }, [source.source_id, source.content_hash, devUser]);
   const columns = data ? [...new Set(data.rows.flatMap(row => Object.keys(row)))] : [];
-  return <div className="space-y-2">
-    <button type="button" className="btn ghost text-xs max-w-full whitespace-normal break-all text-left" aria-expanded={open} onClick={() => {
-      if (open) { controller.current?.abort(); setOpen(false); setData(null); }
-      else void load();
-    }}>{toolId ? t(open ? 'sources.closeTool' : 'sources.viewTool', { tool: toolId }) : t(open ? 'sources.closeSource' : 'sources.viewSource', { id: source.source_id })}</button>
-    {open && <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={t('sources.contentRegion', { id: source.source_id })}>
-      {loading && <ApiLoading label={t('sources.checking')} />}
-      {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
-      {data && <>
-        <p className="font-medium">{t(sandbox ? 'sources.sandboxNote' : toolId ? 'sources.toolNote' : 'sources.syntheticNote')}</p><h4 className="font-semibold break-words">{data.title}</h4>
-        <p className="whitespace-pre-wrap break-words">{data.body}</p>
-        {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label={t('sources.tableRegion')}><table className="text-xs w-full border-collapse"><caption className="text-left">{t('sources.tableCaption')}</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
-        {data.passage_locator && <p>{t('sources.location', { locator: data.passage_locator })}</p>}
-        <p className="text-[var(--muted-foreground)] break-all">{data.source_ref.source_id} · {data.source_ref.source_version}</p>
-      </>}
-    </section>}
-  </div>;
+  return <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={t('sources.contentRegion', { id: source.source_id })}>
+    {loading && <ApiLoading label={t('sources.checking')} />}
+    {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
+    {data && <>
+      {note && <p className="font-medium">{t(note === 'sandbox' ? 'sources.sandboxNote' : note === 'tool' ? 'sources.toolNote' : 'sources.syntheticNote')}</p>}
+      <h4 className="font-semibold break-words">{data.title}</h4>
+      <p className="whitespace-pre-wrap break-words">{data.body}</p>
+      {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label={t('sources.tableRegion')}><table className="text-xs w-full border-collapse"><caption className="text-left">{t('sources.tableCaption')}</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
+      {data.passage_locator && <p>{t('sources.location', { locator: data.passage_locator })}</p>}
+      <p className="text-[var(--muted-foreground)] break-all">{data.source_ref.source_id} · {data.source_ref.source_version}</p>
+    </>}
+  </section>;
 }

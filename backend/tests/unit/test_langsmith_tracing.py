@@ -361,7 +361,15 @@ def test_traced_and_untraced_runs_reach_the_same_result():
     plain, traced = World(final=True), World(final=True)
     plain_root = plain.start(plain.process(NOOP_TRACER))
     traced_root = traced.start(traced.process(tracer_for(traced, CollectingExporter())))
-    assert plain.runs.get(plain_root.run_id).output == traced.runs.get(traced_root.run_id).output
+
+    def comparable(output):
+        # Nguồn hiển thị (sửa đổi Spec 050) mang assignment/run id sinh ngẫu nhiên của từng thế giới: so phần không có id.
+        rest = {key: value for key, value in output.items() if key != "source_views"}
+        return rest, [(item["title"], item["source_kind"], item.get("agent_id"), len(item["derived_from"]))
+                      for item in output.get("source_views", [])]
+
+    assert comparable(plain.runs.get(plain_root.run_id).output) == comparable(
+        traced.runs.get(traced_root.run_id).output)
     assert plain.runs.get(plain_root.run_id).status == traced.runs.get(traced_root.run_id).status == "succeeded"
 
 

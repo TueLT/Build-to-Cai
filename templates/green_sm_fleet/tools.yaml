@@ -35,48 +35,56 @@ tools:
     description: A02 — danh mục view miền tình trạng xe (cột, ý nghĩa, cột thời gian, quy tắc nhả dữ liệu, số dòng, sim_now)
     connector: mcp
     params: {server_ref: "directory:fleet-db", remote_tool: describe_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {kind: lookup, title: "Danh mục dữ liệu tình trạng xe"}
 
   - tool_id: export_tinh_trang_xe
     description: A02 — xuất một view miền tình trạng xe (trạng thái, telematics, giao nhận, sửa chữa, phụ tùng, bảo dưỡng đến hạn) dạng CSV
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Tình trạng xe", name_arg: view, scope_args: [filters], value_titles: {vehicle_status_asof: "Trạng thái xe", vehicle_status_log: "Nhật ký trạng thái xe", vehicle_live_snapshot: "Vị trí và pin xe", bien_ban_giao_nhan: "Biên bản giao nhận xe", lenh_sua_chua: "Lệnh sửa chữa", ton_kho_phu_tung: "Tồn kho phụ tùng", maintenance_due: "Bảo dưỡng đến hạn"}}
 
   # A03 HA_TANG_SAC — role fleet_tool_a03
   - tool_id: describe_ha_tang_sac
     description: A03 — danh mục view miền hạ tầng sạc (tình trạng cổng, phiên sạc, tổng hợp trạm theo giờ, kế hoạch năng lực sạc)
     connector: mcp
     params: {server_ref: "directory:fleet-db", remote_tool: describe_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {kind: lookup, title: "Danh mục dữ liệu hạ tầng sạc"}
 
   - tool_id: export_ha_tang_sac
     description: A03 — xuất một view miền hạ tầng sạc dạng CSV (phía cung, không có mức pin)
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Hạ tầng sạc", name_arg: view, scope_args: [filters], value_titles: {cong_sac_status_log: "Nhật ký trạng thái cổng sạc", phien_sac: "Phiên sạc", summary_tram_theo_gio: "Tổng hợp trạm sạc theo giờ", planning_capacity: "Kế hoạch năng lực sạc"}}
 
   # A04 NHU_CAU_KHU_VUC — role fleet_tool_a04
   - tool_id: describe_nhu_cau_khu_vuc
     description: A04 — danh mục view miền nhu cầu khu vực (nhu cầu theo giờ, tài xế theo ca, kế hoạch phân bổ, cung–cầu theo ca)
     connector: mcp
     params: {server_ref: "directory:fleet-db", remote_tool: describe_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {kind: lookup, title: "Danh mục dữ liệu nhu cầu khu vực"}
 
   - tool_id: export_nhu_cau_khu_vuc
     description: A04 — xuất một view miền nhu cầu khu vực dạng CSV (số tổng hợp, không có thông tin cá nhân)
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Nhu cầu khu vực", name_arg: view, scope_args: [filters], value_titles: {nhu_cau_theo_gio: "Nhu cầu theo giờ", tai_xe_san_sang: "Tài xế sẵn sàng theo ca", ke_hoach_phan_bo: "Kế hoạch phân bổ xe", summary_cung_cau_ngay: "Cung – cầu theo ca"}}
 
   # A05 NOTI_BOT — role fleet_tool_a05 (chỉ kpi_snapshot)
   - tool_id: describe_kpi
     description: A05 — danh mục bảng KPI chung kpi_snapshot kèm từ điển dữ liệu (cột, phạm vi, lịch ghi)
     connector: mcp
     params: {server_ref: "directory:fleet-db", remote_tool: describe_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {kind: lookup, title: "Danh mục bảng KPI"}
 
   - tool_id: export_kpi
     description: A05 — xuất bảng KPI chung kpi_snapshot (snapshot đầu ca; cấp điểm và khu vực) dạng CSV
     connector: mcp
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "KPI vận hành", name_arg: view, scope_args: [filters], value_titles: {kpi_snapshot: "KPI đầu ca"}}
 
   # Google Drive (Spec 039): mỗi tool khai một lần, không có phạm vi ở binding. Thư mục mỗi agent được đọc/ghi nằm ở
   # `connector_scopes.google-workspace.read|write` trong agents/*.yaml; platform tính phạm vi hiệu lực mỗi lần gọi (tool
@@ -85,22 +93,27 @@ tools:
     description: Tìm file (tên/nội dung) trong thư mục Drive agent được phép đọc
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    source: {kind: lookup, title: "Tìm file trên Drive"}
   - tool_id: drive_list_folder
     description: Liệt kê file trong thư mục Drive agent được phép đọc
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    source: {kind: lookup, title: "Danh sách file trên Drive"}
   - tool_id: drive_read
     description: Đọc Google Docs / giá trị Sheets / file text trong thư mục agent được phép đọc
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    source: {kind: document, title: "Tài liệu trên Drive"}
   - tool_id: sheets_outline
     description: Bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    source: {kind: lookup, title: "Bố cục bảng tính trên Drive"}
   - tool_id: sheets_read_rendered
     description: Đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    source: {title: "Bảng tính trên Drive", scope_args: [range]}
 
   # Tool ghi Sheet (W/X): chỉ qua effect `kind: tool` trong effects.yaml sau khi con người duyệt; thư mục ghi theo
   # `connector_scopes.google-workspace.write` của agent đề xuất effect.

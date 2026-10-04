@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from domain.sources import SOURCE_VIEWS_KEY
 from persistence.schema import assignments, runs
 
 # Cùng hình dạng SourceRef mà `_publish_message` gom vào lineage.
@@ -52,6 +53,8 @@ def cited_source_ids(output: Any) -> set[str]:
                 cited.add(item["source_id"])
                 return
             for key, child in item.items():
+                if key == SOURCE_VIEWS_KEY:
+                    continue  # nguồn hiển thị (gồm cả nguồn con nằm dưới báo cáo), không phải nguồn run tự dẫn
                 if key in _CITATION_KEYS and isinstance(child, list):
                     cited.update(entry for entry in child if isinstance(entry, str))
                 walk(child)

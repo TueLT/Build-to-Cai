@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import Engine, func, or_, select, update
 
 from domain.canonical import proposal_content_digest
-from domain.sources import parse_file_source_id, source_resource_id
+from domain.sources import evidence_refs, parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
@@ -135,12 +135,17 @@ def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[st
     return payload
 
 
-def message_payload(text: str, target_agent_id: str, attachment_refs: list[str] | None = None,
+def message_payload(text: str, target_agent_ids: list[str], attachment_refs: list[str] | None = None,
                     mentions: list[str] | None = None, follow_up_assignment_id: str | None = None) -> dict[str, Any]:
     """Nội dung canonical của tin nhắn để bind digest; `attachment_refs` (Spec 026), `mentions` (Spec 055 §4) và
     `follow_up_assignment_id` (hỏi tiếp trong việc đã xong) chỉ có mặt khi có, nên digest của tin nhắn thường giữ
-    nguyên."""
-    payload: dict[str, Any] = {"text": text, "target_agent_id": target_agent_id}
+    nguyên. Một agent đích → `target_agent_id` như trước; không hoặc nhiều agent (sửa đổi 04/10/2026) →
+    `target_agent_ids`."""
+    payload: dict[str, Any] = {"text": text}
+    if len(target_agent_ids) == 1:
+        payload["target_agent_id"] = target_agent_ids[0]
+    else:
+        payload["target_agent_ids"] = list(target_agent_ids)
     if attachment_refs:
         payload["attachment_refs"] = list(attachment_refs)
     if mentions:
@@ -156,10 +161,16 @@ USER_REF_PREFIX = "user:"
 
 @dataclass(frozen=True)
 class Enqueued:
-    request_id: str
+    """`request_ids`: request của tin theo thứ tự agent được nhắc; rỗng = tin chỉ lưu (phòng, không nhắc agent)."""
+
+    request_ids: tuple[str, ...]
     message_id: str
     conversation_id: str
     correlation_id: str
+
+    @property
+    def request_id(self) -> str | None:
+        return self.request_ids[0] if self.request_ids else None
 
 
 class PlatformServices:
@@ -565,10 +576,13 @@ class PlatformServices:
                 row["attachment_refs"] = []
 
     def redact_unreadable_sources(self, context: ExecutionContext, rows: list[dict[str, Any]]) -> None:
-        """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence."""
+        """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence. Nút "báo cáo
+        của agent con" (sửa đổi Spec 050) không phải nguồn: nó hiện khi mọi nguồn nó dựa trên (cùng danh sách) đọc được."""
+        from domain.sources import evidence_refs
+
         for row in rows:
             try:
-                for source in row.get("source_refs") or []:
+                for source in evidence_refs(row.get("source_refs") or []):
                     self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
             except Denied:
                 # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
@@ -605,43 +619,64 @@ class PlatformServices:
         return self._row(conversations, conversations.c.conversation_id == conversation_id)
 
     def post_message(
-        self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str, idempotency_key: str,
-        attachment_refs: list[str] | None = None, mentions: list[str] | None = None,
+        self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str | None,
+        idempotency_key: str, attachment_refs: list[str] | None = None, mentions: list[str] | None = None,
         follow_up_assignment_id: str | None = None,
     ) -> Enqueued:
-        """Tin thường → request mới (`queued`; chạy sau request active của chính người gửi trong hội thoại, request của
-        requester khác chạy song song — Spec 055 §4, Q9/Q25).
+        """Tin nhắn của người → một request mới (`queued`) cho **mỗi** agent đích (chạy sau request active của chính người
+        gửi trong hội thoại, request của requester khác chạy song song — Spec 055 §4, Q9/Q25). Mọi request trỏ cùng một
+        message.
 
-        `mentions` (Spec 055 §4, Q17/Q26): ref được @ (`agent:<id>`, `user:<id>`), lưu ở `messages.addressed_to`. Đúng
-        một agent → giao thẳng: request `target_agent_id` = agent đó (agent của hội thoại: agent chính hoặc agent nó giao
-        việc được), cần `agent.execute` trên agent đó (403); hơn một agent → 422 `multiple_agent_mentions`.
+        Agent đích (Spec 055 §4, sửa đổi 04/10/2026 — Project Lead: việc chỉ bắt đầu khi @ một agent):
+        - `mentions`: ref được @ (`agent:<id>`, `user:<id>`), lưu ở `messages.addressed_to`. Mỗi `agent:<id>` (thứ tự
+          nhắc, ở bất kỳ vị trí nào trong chữ) là một agent đích; cần `agent.execute` trên từng agent (403) và agent
+          không bị tắt (409).
+        - Phòng: agent được nhắc phải thuộc phòng (422 `agent_not_in_room`). Không nhắc agent nào và không hỏi tiếp →
+          tin chỉ được lưu và hiện (người nói chuyện với nhau), không request; người gửi chỉ cần là thành viên phòng có
+          `conversation.read`. `target_agent_id` chỉ dùng cùng `follow_up_assignment_id`.
+        - Hội thoại riêng: `target_agent_id` bắt buộc (422 `target_agent_required`); có agent được nhắc thì các agent đó
+          là đích (giao thẳng), không thì `target_agent_id`.
 
-        `follow_up_assignment_id`: hỏi tiếp trong việc đã xong của agent (`_checked_follow_up`) — request mới cho đúng agent
-        của việc đó, dưới quyền người gửi (requester ∩ agent ∩ task như mọi request; hỏi tiếp không mở rộng quyền)."""
+        `follow_up_assignment_id`: hỏi tiếp trong việc đã xong của agent (`_checked_follow_up`) — một request cho đúng
+        agent của việc đó (`target_agent_id`, hoặc agent được nhắc đầu tiên), dưới quyền người gửi (requester ∩ agent ∩
+        task như mọi request; hỏi tiếp không mở rộng quyền)."""
+        from api.errors import ApiError
+        from task_services.rooms import is_room
+
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
         self._require_conversation_member(context, verified_user_id, conversation)
         mentions = self._checked_mentions(context.org_id, conversation, mentions or [])
         mentioned = [ref.removeprefix(AGENT_REF_PREFIX) for ref in mentions if ref.startswith(AGENT_REF_PREFIX)]
-        if mentioned:
-            target_agent_id = mentioned[0]
-        # Spec 055 §1/§6: trong phòng, request chạy dưới quyền người gửi (chế độ duyệt pin theo người đó ở queue); agent
-        # đích là agent của phòng (rỗng → lead).
-        target_agent_id = self._room_target(context, conversation, target_agent_id)
-        self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
-        self.reject_disabled_agent(context.org_id, target_agent_id)
+        room = is_room(conversation)
         if follow_up_assignment_id:
-            self._checked_follow_up(context, verified_user_id, conversation, follow_up_assignment_id,
-                                    target_agent_id or conversation["target_agent_id"])
+            agents = [target_agent_id or (mentioned[0] if mentioned else None)]
+        elif room:
+            agents = mentioned
+        else:
+            agents = mentioned or [target_agent_id]
+        if any(agent is None for agent in agents) or (not room and not target_agent_id):
+            raise ApiError(422, "target_agent_required", "Cần chọn agent nhận tin.")
+        if room:
+            self._check_room_agents(context, conversation, agents)
+        # Spec 055 §1/§6: request chạy dưới quyền người gửi (chế độ duyệt pin theo người đó ở queue).
+        for agent_id in agents:
+            self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, agent_id)
+            self.reject_disabled_agent(context.org_id, agent_id)
+        if follow_up_assignment_id:
+            self._checked_follow_up(context, verified_user_id, conversation, follow_up_assignment_id, agents[0])
         # Spec 026: file đính kèm phải thuộc chính hội thoại này và chưa xóa (kiểm sau quyền).
         from task_services.files import FileServices
         attachments = FileServices(self).validate_attachments(context.org_id, conversation_id, attachment_refs or [])
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
             action="conversation.message.post", recipient_ref=conversation_id,
-            canonical_payload=message_payload(text, target_agent_id, attachments, mentions, follow_up_assignment_id),
+            canonical_payload=message_payload(text, agents, attachments, mentions, follow_up_assignment_id),
         )
-        self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
+        # Tin tạo request ghi vào hội thoại thay người gửi (`conversation.write`); tin chỉ lưu trong phòng chỉ cần quyền
+        # đọc phòng như khi xem (`conversation.read`). Cả hai đều audit kèm digest của tin.
+        action = Action.CONVERSATION_WRITE if agents else Action.CONVERSATION_READ
+        self.authorize(context, action, ResourceType.CONVERSATION,
                        self._conversation_owner(verified_user_id, conversation), payload_digest=digest)
         try:
             result = self.queue.enqueue(
@@ -651,7 +686,7 @@ class PlatformServices:
                 idempotency_key=idempotency_key,
                 payload_digest=digest,
                 text_body=text,
-                target_agent_id=target_agent_id or conversation["target_agent_id"],
+                target_agent_ids=agents,
                 correlation_id=correlation_id,
                 attachment_refs=attachments,
                 addressed_to=mentions,
@@ -660,7 +695,7 @@ class PlatformServices:
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
         self._notify_room_mentions(context.org_id, conversation, result.message_id, verified_user_id)
-        return Enqueued(result.request_id, result.message_id, result.conversation_id, correlation_id)
+        return Enqueued(result.request_ids, result.message_id, result.conversation_id, correlation_id)
 
     def _checked_follow_up(self, context: ExecutionContext, verified_user_id: str, conversation: dict[str, Any],
                            assignment_id: str, target_agent_id: str) -> None:
@@ -705,14 +740,13 @@ class PlatformServices:
 
     def _checked_mentions(self, org_id: str, conversation: dict[str, Any], mentions: list[str]) -> list[str]:
         """Ref được @ hợp lệ (bỏ trùng, giữ thứ tự): agent của hội thoại hoặc thành viên hội thoại (phòng: người giữ role
-        của phòng, Spec 055 §6). Sai dạng/không thuộc hội thoại → 422 `invalid_mention`; hơn một agent → 422
-        `multiple_agent_mentions` (v1: mỗi tin một agent)."""
+        của phòng, Spec 055 §6). Sai dạng/không thuộc hội thoại → 422 `invalid_mention`; agent không thuộc phòng → 422
+        `agent_not_in_room`. Nhắc nhiều agent hợp lệ (sửa đổi 04/10/2026: mỗi agent một request)."""
         from api.errors import ApiError
+        from task_services.rooms import is_room
 
         refs = list(dict.fromkeys(ref.strip() for ref in mentions if ref and ref.strip()))
         agents = [ref for ref in refs if ref.startswith(AGENT_REF_PREFIX)]
-        if len(agents) > 1:
-            raise ApiError(422, "multiple_agent_mentions", "Mỗi tin chỉ nhắc được một agent.")
         allowed_agents = self.conversation_agents(org_id, conversation) if agents else set()
         users = [ref for ref in refs if ref.startswith(USER_REF_PREFIX)]
         members = self.conversation_member_ids(org_id, conversation) if users else set()
@@ -721,6 +755,8 @@ class PlatformServices:
                 continue
             if ref.startswith(USER_REF_PREFIX) and ref.removeprefix(USER_REF_PREFIX) in members:
                 continue
+            if ref.startswith(AGENT_REF_PREFIX) and len(ref) > len(AGENT_REF_PREFIX) and is_room(conversation):
+                raise ApiError(422, "agent_not_in_room", "Agent này không thuộc phòng.")
             raise ApiError(422, "invalid_mention", "Chỉ nhắc được agent hoặc thành viên của hội thoại này.")
         return refs
 
@@ -744,22 +780,18 @@ class PlatformServices:
         if member is not None:
             agents.update(member.delegates)
         return agents
-    def _room_target(self, context: ExecutionContext, conversation: dict[str, Any], target_agent_id: str) -> str:
+    def _check_room_agents(self, context: ExecutionContext, conversation: dict[str, Any], agent_ids: list[str]) -> None:
         """Agent đích của tin trong phòng: phải là agent của phòng theo Template hiện hành (khác → 422
-        `agent_not_in_room`); rỗng → lead. Hội thoại riêng giữ nguyên giá trị client gửi."""
+        `agent_not_in_room`). Không còn mặc định về lead khi không nhắc agent (sửa đổi 04/10/2026 của Spec 055 Q7)."""
         from api.errors import ApiError
-        from task_services.rooms import current_room, is_room
+        from task_services.rooms import current_room
 
-        if not is_room(conversation):
-            return target_agent_id
         with self._engine.connect() as conn:
             _, room = current_room(conn, context.org_id, conversation["room_id"])
         if room is None:
             raise NotFound(conversation["conversation_id"])  # phòng đã bị bỏ khỏi Template
-        target = target_agent_id or room.lead
-        if target not in room.agents:
+        if any(agent_id not in room.agents for agent_id in agent_ids):
             raise ApiError(422, "agent_not_in_room", "Agent này không thuộc phòng.")
-        return target
 
     def _notify_room_mentions(self, org_id: str, conversation: dict[str, Any], message_id: str, author_id: str) -> None:
         """Spec 055 §6: người được @ trong tin của phòng (`messages.addressed_to`, `user:<id>`, do composer ghi) nhận thông
@@ -836,11 +868,14 @@ class PlatformServices:
             return follow_up + self._budgeted_history(context, verified_user_id, request)
         max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
         budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
-        # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt.
+        # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt. Tin người nhắc nhiều agent (sửa đổi
+        # 04/10/2026 của Spec 055 §4) là tin mở đầu của nhiều request (`turn_requests.message_id`) nên vào history của
+        # từng agent đó đúng một lần.
         prior_request = func.coalesce(messages.c.request_id, runs.c.request_id)
         statement = select(messages).select_from(
             messages.outerjoin(runs, messages.c.run_id == runs.c.run_id)
-            .join(turn_requests, prior_request == turn_requests.c.request_id)
+            .join(turn_requests, or_(prior_request == turn_requests.c.request_id,
+                                     turn_requests.c.message_id == messages.c.message_id))
         ).where(
             messages.c.org_id == context.org_id,
             messages.c.conversation_id == request["conversation_id"],
@@ -868,14 +903,16 @@ class PlatformServices:
             text = text_with_report(row.text, row.report)
             if not text:
                 continue
+            # SourceRef thuần (bỏ nút báo cáo của agent con và field hiển thị — sửa đổi Spec 050, 04/10/2026).
+            refs = evidence_refs(row.source_refs)
             # Không mang nội dung dựa trên nguồn đã bị thu hồi vào model.
             try:
-                for source in row.source_refs:
+                for source in refs:
                     self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
             except Denied:
                 continue
             seen = set(introduced)
-            cost = history_message_cost(text, row.source_refs, handles, seen)
+            cost = history_message_cost(text, refs, handles, seen)
             if cost > budget:
                 # Giữ nguyên quy tắc không cắt giữa một chỉ dẫn/câu trả lời: bỏ cả message, ghi chú để model biết có
                 # khoảng trống, rồi xét tiếp message cũ hơn.
@@ -884,7 +921,7 @@ class PlatformServices:
                 budget = max(budget - len(note), 0)
                 continue
             introduced = seen
-            selected.append({"author_ref": row.author_ref, "text": text, "source_refs": row.source_refs})
+            selected.append({"author_ref": row.author_ref, "text": text, "source_refs": refs})
             budget -= cost
         return follow_up + list(reversed(selected))
 
@@ -952,20 +989,21 @@ class PlatformServices:
             text = text_with_report(row.text, row.report)
             if not text:
                 continue
+            refs = evidence_refs(row.source_refs)  # SourceRef thuần (sửa đổi Spec 050, 04/10/2026)
             try:
-                for source in row.source_refs:
+                for source in refs:
                     self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
             except Denied:
                 continue
             seen = set(introduced)
-            cost = history_message_cost(text, row.source_refs, handles, seen)
+            cost = history_message_cost(text, refs, handles, seen)
             if cost > budget:
                 note = platform_message("history.over_budget", author=row.author_ref, chars=str(cost))
                 selected.append({"author_ref": row.author_ref, "text": note, "source_refs": []})
                 budget = max(budget - len(note), 0)
                 continue
             introduced = seen
-            selected.append({"author_ref": row.author_ref, "text": text, "source_refs": row.source_refs})
+            selected.append({"author_ref": row.author_ref, "text": text, "source_refs": refs})
             budget -= cost
         return list(reversed(selected))
 

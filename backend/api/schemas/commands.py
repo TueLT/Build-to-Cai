@@ -17,10 +17,13 @@ class PostMessageCommand(CommandModel):
     """Không có client_message_id; dedupe bằng Idempotency-Key header."""
 
     text: str = Field(min_length=1)
-    target_agent_id: OpaqueId
+    # Hội thoại riêng (`direct`): bắt buộc (thiếu → 422 `target_agent_required`). Phòng: chỉ dùng cùng
+    # `follow_up_assignment_id` (hỏi tiếp trong luồng); agent của tin phòng là các `agent:<id>` trong `mentions`.
+    target_agent_id: OpaqueId | None = None
     attachment_refs: list[OpaqueId] = Field(default_factory=list)
-    # Spec 055 §4: ref được @ (`agent:<id>`, `user:<id>`). Đúng một agent → giao thẳng agent đó (thay `target_agent_id`);
-    # hơn một agent → 422 `multiple_agent_mentions`.
+    # Spec 055 §4 (sửa đổi 04/10/2026): ref được @ (`agent:<id>`, `user:<id>`). Mỗi agent được nhắc → một request riêng
+    # cho agent đó (theo thứ tự nhắc). Phòng: không nhắc agent nào và không hỏi tiếp → tin chỉ lưu và hiện (người nói
+    # chuyện với nhau), không tạo request.
     mentions: list[str] = Field(default_factory=list, max_length=20)
     # Hỏi tiếp trong việc đã xong của agent (thread): assignment của việc đó; request mới giao thẳng agent của việc
     # (`target_agent_id` phải là agent đó), history mở đầu bằng brief + kết quả của việc. Việc không thuộc hội thoại → 404

@@ -106,8 +106,9 @@ def open_room(client, user=MANAGER) -> str:
 
 
 def post(client, user, text_body, target=LEAD):
+    """Tin phòng giao việc cho `target` bằng @ (sửa đổi Spec 055 Q7, 04/10/2026: việc chỉ bắt đầu khi @ một agent)."""
     return client.post(f"/api/v1/conversations/{CONVERSATION}/messages", headers=h(user),
-                       json={"text": text_body, "target_agent_id": target})
+                       json={"text": f"@{target} {text_body}", "mentions": [f"agent:{target}"]})
 
 
 def root_run(engine, services, request_id: str, requester: str) -> str:
@@ -194,6 +195,73 @@ def test_each_sender_runs_under_their_own_identity_and_approval_mode(room, engin
         with engine.begin() as conn:
             conn.execute(update(turn_requests).where(turn_requests.c.request_id == request_id)
                          .values(status="cancelled"))
+
+
+def test_room_message_starts_work_only_for_mentioned_agents(room, engine):
+    """Sửa đổi Spec 055 Q7 (Project Lead 04/10/2026): tin không @ agent nào chỉ được lưu (người nói chuyện, không giao
+    lead); @người vẫn thông báo; @hai agent → hai request cùng trỏ một tin; gửi lại cùng Idempotency-Key → đúng bộ đó."""
+    client, services = room
+    open_room(client)
+    url = f"/api/v1/conversations/{CONVERSATION}/messages"
+
+    chat = client.post(url, headers=h(REVIEWER), json={"text": "FIXTURE mọi người xem giúp số kho-a"})
+    assert chat.status_code == 202, chat.text
+    body = chat.json()
+    assert (body["status"], body["request_id"], body["request_ids"]) == ("posted", None, [])
+    # Người không có agent.execute trên agent nào (rà soát) vẫn nói chuyện được trong phòng.
+    assert messages_of(client, MANAGER)[body["message_id"]]["text"] == "FIXTURE mọi người xem giúp số kho-a"
+
+    mention = client.post(url, headers=h(MANAGER), json={"text": "FIXTURE @Quản trị mẫu kiểm lại giúp",
+                                                         "mentions": [f"user:{ADMIN}"]})
+    assert mention.status_code == 202 and mention.json()["status"] == "posted"
+    inbox = [n for n in client.get("/api/v1/notifications", headers=h(ADMIN)).json()["items"]
+             if n["kind"] == "room.mention"]
+    assert CONVERSATION in [n["target_ref"] for n in inbox]
+    with engine.connect() as conn:
+        assert conn.execute(select(turn_requests.c.request_id).where(
+            turn_requests.c.message_id.in_([body["message_id"], mention.json()["message_id"]]))).first() is None
+
+    headers = h(MANAGER)
+    both = {"text": f"FIXTURE @{LEAD} @{ANALYST} cùng xem tồn kho kho-a",
+            "mentions": [f"agent:{ANALYST}", f"agent:{LEAD}"]}
+    first = client.post(url, headers=headers, json=both)
+    assert first.status_code == 202, first.text
+    accepted = first.json()
+    assert accepted["status"] == "queued" and len(accepted["request_ids"]) == 2
+    assert accepted["request_id"] == accepted["request_ids"][0]
+    again = client.post(url, headers=headers, json=both)
+    assert again.status_code == 202 and again.json()["request_ids"] == accepted["request_ids"]
+    assert again.json()["message_id"] == accepted["message_id"]
+    with engine.connect() as conn:
+        rows = {row.request_id: row for row in conn.execute(select(turn_requests).where(
+            turn_requests.c.request_id.in_(accepted["request_ids"]))).all()}
+        stored = conn.execute(select(messages).where(messages.c.message_id == accepted["message_id"])).one()
+    assert [rows[item].target_agent_id for item in accepted["request_ids"]] == [ANALYST, LEAD]  # thứ tự nhắc
+    assert {row.message_id for row in rows.values()} == {accepted["message_id"]}
+    assert {row.requester_id for row in rows.values()} == {MANAGER}
+    assert stored.request_id == accepted["request_ids"][0]
+    assert stored.addressed_to == [f"agent:{ANALYST}", f"agent:{LEAD}"]
+    assert len([m for m in messages_of(client, MANAGER).values()
+                if m["text"] == both["text"]]) == 1  # một tin, không nhân bản theo request
+
+    # History của request sau cho từng agent có tin đó đúng một lần.
+    for request_id in accepted["request_ids"]:
+        finish(engine, request_id)
+    for agent in (ANALYST, LEAD):
+        later = post(client, MANAGER, "FIXTURE tiếp", target=agent).json()["request_id"]
+        texts = [item["text"] for item in services.history_for_request(MANAGER, request_id=later)]
+        assert texts.count(both["text"]) == 1, (agent, texts)
+        with engine.begin() as conn:
+            conn.execute(update(turn_requests).where(turn_requests.c.request_id == later).values(status="cancelled"))
+
+    # Agent ngoài phòng → 422; target_agent_id không đi cùng hỏi tiếp thì không giao việc (không còn mặc định lead).
+    outside = client.post(url, headers=h(MANAGER), json={"text": "FIXTURE", "mentions": ["agent:ghost-agent"]})
+    assert (outside.status_code, outside.json()["code"]) == (422, "agent_not_in_room")
+    legacy = client.post(url, headers=h(MANAGER), json={"text": "FIXTURE không @", "target_agent_id": LEAD})
+    assert legacy.status_code == 202 and legacy.json()["status"] == "posted"
+    # Người không có agent.execute trên agent được @ → 403 (phòng không cấp quyền).
+    denied = client.post(url, headers=h(REVIEWER), json={"text": "FIXTURE", "mentions": [f"agent:{LEAD}"]})
+    assert denied.status_code == 403
 
 
 def test_two_requesters_can_be_active_in_parallel(room, engine):

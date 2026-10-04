@@ -1514,7 +1514,9 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
 - **Nguồn** (`task_services/message_sources.py`): `messages.source_refs` vẫn là lineage để kiểm quyền. `list_messages`
   gắn `Message.child_source_ids` lúc đọc = source_id trong `assignments.result` của run con trực tiếp mà run của message
   không tự dẫn trong `runs.output` (`source_refs`/`citations`/SourceRef). `AgentThreadServices.get` thêm lineage của kết
-  quả con vào mục `result` (hoặc `failure` khi không có kết quả cuối, lọc theo `source.read`).
+  quả con vào mục `result` (hoặc `failure` khi không có kết quả cuối, lọc theo `source.read`). Sửa đổi Spec 050
+  (04/10/2026, §51): tin còn mang nút "báo cáo của agent con" (`report:<assignment>`) — không phải nguồn con, nên không
+  nằm trong `child_source_ids`; bản trong tin (có tiêu đề/loại) thắng bản lineage thô khi gộp ở trao đổi.
 - **Web:** `MessageSources` là một chip "N nguồn" (nguồn khác nhau, thu gọn; `hiddenIds` = `child_source_ids`;
   `collapsed={false}` ở phiếu duyệt và chi tiết task). `ActivityBlock` chỉ thẻ giao việc của run con trực tiếp (chờ
   người/phiếu duyệt vẫn tính cả cây). `RunTimeline ownStepsOnly` ở hội thoại chính: chỉ bước của run gốc, dòng giao việc
@@ -2656,3 +2658,51 @@ hiệu lực ngay), `tests/unit/test_api_v1_routes.py`, `tests/route_authorizati
 - Gắn người vào role vẫn bằng seed people file (scope hoãn tới khi có SSO).
 - `role_id` bất biến; đổi tên = tạo role mới và gỡ role cũ khi hết tham chiếu.
 - Chưa duyệt: spec 056 ở trạng thái Draft — không merge trước khi Project Lead duyệt.
+
+## 51. Phòng: việc chỉ bắt đầu khi @ agent; nguồn dạng cây cho người đọc (sửa đổi Spec 055 Q7 và Spec 050, 04/10/2026)
+
+### Tin trong phòng (sửa đổi Spec 055 Q7)
+
+- `PlatformServices.post_message`: agent đích = các `agent:<id>` trong `mentions` (thứ tự nhắc); phòng không @ agent và
+  không hỏi tiếp → tin chỉ lưu (`status = "posted"`, kiểm `conversation.read` kèm digest thay `conversation.write`); hội
+  thoại riêng bắt buộc `target_agent_id` (422 `target_agent_required`). Mỗi agent: `agent.execute` (403), agent tắt
+  (409), ngoài phòng 422 `agent_not_in_room` (`_check_room_agents`, thay `_room_target` — không còn mặc định lead). Bỏ
+  422 `multiple_agent_mentions`.
+- `TurnQueue.enqueue(target_agent_ids=[…])`: một message + N request `queued` (enqueue_sequence liên tiếp, cùng
+  `message_id`, `messages.request_id` = request đầu), idempotency `result_ref.request_ids`; danh sách rỗng = chỉ message.
+  `target_agent_id` đơn giữ cho caller cũ. Digest tin: một agent → `target_agent_id` như trước; khác → `target_agent_ids`.
+- History (`history_for_request`, `conversation_summaries.history_turns`): join `turn_requests` theo request của message
+  **hoặc** `turn_requests.message_id` — tin nhắc nhiều agent vào history của từng agent một lần.
+- API `AcceptedRequest`: `request_id` (đầu tiên | None), `request_ids`, `status: queued | posted`.
+
+### Nguồn dạng cây (sửa đổi Spec 050)
+
+- `harness/runtime/source_views.py`: `build_source_views` ở node `complete` (mọi run) → `runs.output.source_views`:
+  nguồn run tự dẫn + một nút `agent_report` mỗi agent con (`report:<assignment_id>`, `provider = "agent"`, `agent_id`,
+  `assignment_id`, `message_id = msg:<run con>:final`) + mọi nguồn với tới qua `derived_from`. `title`/`source_kind` theo
+  `SourceCatalog` (runner `source_catalog_for`: `ToolBinding.source` của Template version đã pin, mệnh đề đầu của
+  `description`, tên mục danh mục connector, tên file `conversation_files`, `display_name` agent). Lỗi dựng → log, không
+  `source_views` (run không hỏng).
+- `PgRunStore._publish_message`: `messages.source_refs` = `source_views` + lineage còn lại (collect bỏ khóa
+  `source_views`), `fill_view_defaults` cho ref chưa có loại (sandbox → calculation + `derived_from` theo locator, mcp →
+  data, file/memory → document). Không migration.
+- Quyền: `domain.sources.evidence_refs` (bỏ nút báo cáo + field hiển thị) dùng ở `redact_unreadable_sources`, history
+  (`history_for_request`, `_work_history`, `history_turns`), chia sẻ tin; `rooms.unreadable_members` bỏ id `report:`.
+  `message_sources.cited_source_ids` bỏ khóa `source_views` (giữ `child_source_ids` như Spec 040).
+- Template: `ToolBinding.source` (`ToolSourceDisplay`: `kind`, `title`, `name_arg`, `value_titles`, `scope_args`), không
+  ghi khi None (digest Template cũ không đổi); cấm trên `retrieve_evidence`/`code_sandbox`/`read_file`/`memory`. GSM:
+  `templates/green_sm_fleet/tools.yaml`.
+
+### Test
+
+`tests/unit/test_source_views.py`, `tests/unit/test_api_schemas.py`, `tests/integration/test_source_tree_flow.py`,
+`test_rooms.py::test_room_message_starts_work_only_for_mentioned_agents`, `test_run_steering_flow.py`,
+`test_green_sm_flow.py` (native), cập nhật `test_root_and_child_sources.py`, `test_routine_alert_publication.py`,
+`test_source_handles_store.py`, viewer nguồn so phần SourceRef (`evidence_refs`).
+
+### Giới hạn
+
+- Tin chờ duyệt/chờ quyền và tin cũ không có tiêu đề (chỉ loại mặc định theo provider).
+- Nguồn của cháu nằm thẳng dưới báo cáo của con (kết quả con gộp evidence của cả cây con): cây tối đa hai cấp báo cáo.
+- `derived_from` của báo cáo gồm cả nguồn con không cite (sau nguồn đã cite) để lineage kiểm quyền không nổi lên cấp đầu.
+- Viewer `GET /sources/{id}` không mở nút `report:` (web mở luồng việc theo `message_id`).

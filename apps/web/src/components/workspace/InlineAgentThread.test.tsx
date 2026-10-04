@@ -1,14 +1,15 @@
+import type { ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentThreadSummary, RunActivityItem, RunView } from '../../api/client';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
-import { TaskCard } from './InlineAgentThread';
+import { ChildEventLine, DelegationMessage } from './InlineAgentThread';
 import { formatClock } from './MessageRow';
 import { publishActivity } from './liveStatus';
 import { MEMBER_HUES, memberTone } from './RoomParts';
 
-/** Wireframe 04/10: thẻ việc (luồng) "@A02 <brief>" + dòng trạng thái + "Xem luồng". Dữ liệu tổng hợp. */
+/** Phòng vòng 2 (mục D/F): tin giao việc "@A02 <brief>" + hàng trả lời kiểu Slack; dòng sự kiện khi con xong. Dữ liệu tổng hợp. */
 const ROOT = 'sample-orchestrator';
 const CHILD = 'stock-analyst';
 const at = (second: number) => new Date(Date.UTC(2026, 9, 4, 8, 0, second)).toISOString();
@@ -31,14 +32,14 @@ const step = (overrides: Partial<RunActivityItem> & Pick<RunActivityItem, 'step_
 
 function card(thread: AgentThreadSummary, runs: Record<string, RunView>) {
   const onOpen = vi.fn();
-  render(<WithDirectory><TaskCard thread={thread} runs={runs} viewer={MANAGER} onOpen={onOpen} /></WithDirectory>);
+  render(<WithDirectory><DelegationMessage thread={thread} runs={runs} viewer={MANAGER} onOpen={onOpen} /></WithDirectory>);
   return onOpen;
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('TaskCard (wireframe phòng 04/10, Spec 055 §3)', () => {
-  it('đang chạy: "@A02 <brief>" rồi vòng quay "đang làm · <việc hiện tại>" · Xem luồng; bấm mở khung luồng', async () => {
+describe('DelegationMessage (phòng vòng 2, mục D)', () => {
+  it('đang chạy: "@A02 <brief>" rồi vòng quay "đang làm · <việc bằng lời thường>" · Xem luồng; bấm mở khung luồng', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: [
       step({ step_id: 'run-a:tool:1', kind: 'tool_call', tool_id: 'drive.search', activity_label: 'tìm sheet đội xe' }),
       step({ step_id: 'run-a:tool:2', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
@@ -48,10 +49,12 @@ describe('TaskCard (wireframe phòng 04/10, Spec 055 §3)', () => {
     const head = screen.getByTestId('task-head');
     expect(within(head).getByTestId('mention')).toHaveTextContent('@Phân tích mẫu');
     expect(head).toHaveTextContent('Tìm số xe có mặt sáng nay');
-    await waitFor(() => expect(screen.getByTestId('task-status')).toHaveTextContent('đang làm · đọc bảng dữ liệu đội xe'));
+    // Mục E: việc đang làm bằng lời thường theo loại tool (không phải nhãn tool + args).
+    await waitFor(() => expect(screen.getByTestId('task-status')).toHaveTextContent('đang làm · đọc dữ liệu'));
+    expect(screen.getByTestId('task-status')).not.toHaveTextContent('fleet.rows');
     expect(screen.getByTestId('task-status').querySelector('.spin')).not.toBeNull();
     expect(screen.getByTestId('task-line')).toHaveTextContent('Xem luồng');
-    fireEvent.click(within(screen.getByTestId('task-line')).getByRole('button'));
+    fireEvent.click(screen.getByTestId('task-reply'));
     expect(onOpen).toHaveBeenCalledWith(THREAD);
   });
 
@@ -63,13 +66,14 @@ describe('TaskCard (wireframe phòng 04/10, Spec 055 §3)', () => {
     expect(stub.callsTo('/activity')).toHaveLength(0);
   });
 
-  it('xong: "✓ N bước · trả lời cuối HH:mm" (số bước lấy từ dòng hoạt động dòng lượt đã đọc, không tự đọc lại)', () => {
+  it('xong: "N bước · xong HH:mm" (số bước lấy từ dòng hoạt động dòng lượt đã đọc, không tự đọc lại)', () => {
     const stub = stubFetch(() => undefined);
     publishActivity(`${MANAGER}:run-1`, [step({ step_id: 'run-a:tool:1', kind: 'tool_call' }),
       step({ step_id: 'run-a:tool:2', kind: 'sandbox_exec' }), step({ step_id: 'run-1:tool:1', kind: 'tool_call', run_id: 'run-1' })]);
     card({ ...THREAD, status: 'done', with_state: 'done', with_ref: null, updated_at: at(42),
       result_preview: '**Có 112/136 xe.** Chi tiết theo khu.' }, {});
-    expect(screen.getByTestId('task-status')).toHaveTextContent(`✓2 bước · trả lời cuối ${formatClock(at(42))}`);
+    expect(screen.getByTestId('task-status')).toHaveTextContent(`2 bước · xong ${formatClock(at(42))}`);
+    expect(screen.getByTestId('task-status')).not.toHaveTextContent('✓');
     expect(stub.callsTo('/activity')).toHaveLength(0);
   });
 
@@ -97,6 +101,52 @@ describe('TaskCard (wireframe phòng 04/10, Spec 055 §3)', () => {
     expect(mention).toHaveAttribute('data-mention', `agent:${CHILD}`);
     expect(mention).toHaveClass('mention', 'mention-agent');
     expect(mention.style.getPropertyValue('--mention')).toMatch(/^#/);
+  });
+});
+
+describe('DelegationMessage — brief dài', () => {
+  it('brief kẹp 2 dòng, "Xem thêm" mở đầy đủ; không có viền thẻ (hàng trả lời kiểu Slack)', () => {
+    stubFetch(() => undefined);
+    const long = `${'Đánh giá tình trạng xe ca sáng KV01 lúc 06:00 và 06:10. '.repeat(4)}Báo lại số xe sẵn sàng.`;
+    render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={long} runs={{}}
+      viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
+    expect(screen.getByTestId('task-head')).toHaveClass('line-clamp-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Xem thêm' }));
+    expect(screen.getByTestId('task-head')).not.toHaveClass('line-clamp-2');
+    expect(screen.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('task-line').querySelector('.task-card')).toBeNull();
+    expect(screen.getByTestId('task-reply')).toHaveClass('thread-reply');
+  });
+});
+
+describe('ChildEventLine (phòng vòng 2, mục F)', () => {
+  const line = (event: ComponentProps<typeof ChildEventLine>['event']) => {
+    const onOpen = vi.fn();
+    const utils = render(<WithDirectory><ChildEventLine thread={THREAD} event={event} time={at(40)} onOpen={onOpen} /></WithDirectory>);
+    return { ...utils, onOpen };
+  };
+
+  it('báo xong: "<con> → <cha> · Báo cáo xong: <câu đầu>" · HH:mm · Xem luồng (bấm mở luồng)', () => {
+    const { onOpen } = line({ kind: 'reported', text: '**Có 112/136 xe sẵn sàng.** Chi tiết theo khu bên dưới.' });
+    const event = screen.getByTestId('child-event');
+    expect(event).toHaveTextContent('Phân tích mẫu → Điều phối mẫu · Báo cáo xong: Có 112/136 xe sẵn sàng.');
+    expect(event).not.toHaveTextContent('Chi tiết theo khu');
+    expect(event).toHaveTextContent(formatClock(at(40)));
+    fireEvent.click(within(event).getByRole('button', { name: 'Xem luồng' }));
+    expect(onOpen).toHaveBeenCalledWith(THREAD);
+  });
+
+  it('không làm xong / đã dừng / cần một người', () => {
+    const { unmount } = line({ kind: 'failed', text: 'Thiếu quyền đọc bảng trạng thái.' });
+    expect(screen.getByTestId('child-event')).toHaveTextContent('Không làm xong: Thiếu quyền đọc bảng trạng thái.');
+    unmount();
+    const stopped = line({ kind: 'stopped' });
+    expect(screen.getByTestId('child-event')).toHaveTextContent('Phân tích mẫu → Điều phối mẫu · Đã dừng');
+    stopped.unmount();
+    line({ kind: 'asks', person: MANAGER, need: 'answer' });
+    const asks = screen.getByTestId('child-event');
+    expect(within(asks).getByTestId('mention')).toHaveAttribute('data-mention', `user:${MANAGER}`);
+    expect(asks).toHaveTextContent('Cần câu trả lời');
   });
 });
 

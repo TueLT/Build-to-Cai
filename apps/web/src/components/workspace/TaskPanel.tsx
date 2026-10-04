@@ -40,6 +40,7 @@ import { Mention } from './Mentions';
 import { itemActivity } from './liveStatus';
 import { StopButton } from './StopButton';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
+import { activityPhrase, capitalize, tallyActions, tallyParts } from './turnSummary';
 
 /** Đọc một việc (trao đổi) và giữ cập nhật theo stream (stream lỗi thì polling); đánh dấu đã xem khi có dữ liệu mới. */
 export function useAgentThread(conversationId: string, threadId: string, devUser: string) {
@@ -113,6 +114,13 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const resource = useAgentThread(conversationId, threadId, devUser);
   const thread = resource.data;
   const [briefOpen, setBriefOpen] = React.useState(false);
+  // Mục E: nhóm bước nào đang mở (khóa = mục đầu của nhóm).
+  const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(() => new Set());
+  const toggleGroup = (key: string) => setOpenGroups((current) => {
+    const next = new Set(current);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   // Run con: lần chạy code trong sandbox của agent con.
   const childRun = useApiResource<RunView | null>(
     (signal) => (thread?.child_run_id ? getRun(thread.child_run_id, { devUser, signal }) : Promise.resolve(null)),
@@ -162,6 +170,8 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
     ...thread.items.filter((item) => item.kind !== 'handoff')
       .map((item): Entry => ({ kind: 'item', at: Date.parse(item.created_at), item })),
   ].sort((a, b) => (a.at || 0) - (b.at || 0));
+  const blocks = workBlocks(entries);
+  const sandboxGrouped = steps.some((item) => item.kind === 'sandbox_exec' && !!item.call_id);
   const latestFollowUp = followUps[followUps.length - 1];
   const followUpKind = latestFollowUp ? followUpState(latestFollowUp, runs).kind : null;
   const followUpActive = followUpKind === 'queued' || followUpKind === 'working' || followUpKind === 'waiting';
@@ -232,10 +242,12 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
         </section>
 
         <div className="mt-2 flex flex-col gap-1">
-          {entries.map((entry) => entry.kind === 'step' ? (
-            <StepLine key={entry.item.step_id} item={entry.item} />
+          {blocks.map((block, index) => block.kind === 'work' ? (
+            <WorkGroup key={block.key} entries={block.entries} live={running && index === blocks.length - 1}
+              expanded={openGroups.has(block.key)} onToggle={() => toggleGroup(block.key)}
+              sandboxRun={child?.has_sandbox ? child : undefined} devUser={devUser} />
           ) : (
-            <ThreadEntry key={entry.item.item_id} item={entry.item} fromRef={thread.from_agent_ref} devUser={devUser}
+            <ThreadEntry key={block.entry.item.item_id} item={block.entry.item} fromRef={thread.from_agent_ref} devUser={devUser}
               name={name} threadsById={threadsById} runs={runs} onOpenThread={onOpenThread} />
           ))}
         </div>
@@ -267,7 +279,9 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
           </section>
         )}
         {resource.error && <div className="px-4"><ApiErrorBanner error={resource.error} onRetry={resource.reload} /></div>}
-        {childRun.data?.has_sandbox && <div className="px-4 pt-2"><SandboxPanel run={childRun.data} devUser={devUser} /></div>}
+        {/* Lần chạy code nằm trong nhóm bước nơi chúng xảy ra; chưa có dòng hoạt động nào nói về lần chạy (run cũ) thì
+            thẻ code đứng cuối như trước. */}
+        {child?.has_sandbox && !sandboxGrouped && <div className="px-4 pt-2"><SandboxPanel run={child} devUser={devUser} /></div>}
       </div>
 
       {failedSend && (
@@ -338,13 +352,89 @@ function FollowUpMessage({ message, devUser }: { message: Message; devUser: stri
   );
 }
 
+/** Khối của khung luồng: một nhóm việc liền nhau (bước tool, chạy code, câu tiến độ) hoặc một tin thật. */
+type Block = { kind: 'work'; key: string; entries: Entry[] } | { kind: 'entry'; entry: Extract<Entry, { kind: 'item' }> };
+
+/** Việc (không phải tin thật): bước tool/chạy code và câu tiến độ của agent con. */
+function isWork(entry: Entry): boolean {
+  return entry.kind === 'step' || entry.item.kind === 'progress';
+}
+
+/** Mục E: gộp các việc liền nhau thành một nhóm; tin thật (điều hướng, hỏi/đáp, kết quả, việc lồng…) ngắt nhóm. */
+function workBlocks(entries: Entry[]): Block[] {
+  const blocks: Block[] = [];
+  for (const entry of entries) {
+    const last = blocks[blocks.length - 1];
+    if (!isWork(entry)) { blocks.push({ kind: 'entry', entry: entry as Extract<Entry, { kind: 'item' }> }); continue; }
+    if (last?.kind === 'work') last.entries.push(entry);
+    else blocks.push({ kind: 'work', key: entry.kind === 'step' ? entry.item.step_id : entry.item.item_id, entries: [entry] });
+  }
+  return blocks;
+}
+
+/**
+ * Mục E (kiểu Claude Code): một nhóm việc liền nhau thu thành một dòng "⎿ Đọc dữ liệu 2 lần · chạy phép tính 5 lần ›"
+ * bằng lời thường; nhóm đang chạy nói việc mới nhất. Mở ra mới thấy từng bước theo thứ tự (chi tiết máy: nhãn tool,
+ * args) và thẻ code của các lần chạy trong nhóm. Một câu tiến độ đứng riêng thì hiện thẳng.
+ */
+function WorkGroup({ entries, live, expanded, onToggle, sandboxRun, devUser }: {
+  entries: Entry[];
+  live: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  sandboxRun?: RunView;
+  devUser: string;
+}) {
+  const { t } = useTranslation();
+  const humanize = useHumanizeRefs();
+  const steps = entries.flatMap((entry) => (entry.kind === 'step' ? [entry.item] : []));
+  const notes = entries.flatMap((entry) => (entry.kind === 'item' ? [entry.item] : []));
+  if (!steps.length && notes.length === 1) return <ProgressLine text={notes[0].text ?? ''} />;
+  const running = live ? [...steps].reverse().find((item) => item.status === 'running') : undefined;
+  const latest = entries[entries.length - 1];
+  const parts = tallyParts(tallyActions(steps), t, (ref) => ref);
+  const summary = running ? capitalize(t('turn.doing', { activity: activityPhrase(running, t) }))
+    : live && latest.kind === 'item' ? humanize(latest.item.text ?? '')
+    : parts.length ? capitalize(parts.join(' · ')) : t('turn.notes', { count: notes.length });
+  const callIds = steps.flatMap((item) => (item.kind === 'sandbox_exec' && item.call_id ? [item.call_id] : []));
+  return (
+    <div data-testid="work-group" data-live={live || undefined} className="px-4">
+      <button type="button" aria-expanded={expanded} onClick={onToggle} data-testid="work-group-summary"
+        className="flex min-w-0 max-w-full items-start gap-1.5 rounded-md text-left text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+        {running ? <span className="mt-[5px] flex"><Spinner /></span> : <span aria-hidden="true" className="select-none font-mono">⎿</span>}
+        <span className="min-w-0 break-words">{summary}</span>
+        <span aria-hidden="true" className="flex-none">{expanded ? '⌄' : '›'}</span>
+      </button>
+      {expanded && (
+        <div className="ml-3 mt-1 flex flex-col gap-1 border-l border-[var(--border)] pb-1 pl-2" data-testid="work-group-items">
+          {entries.map((entry) => entry.kind === 'step'
+            ? <StepLine key={entry.item.step_id} item={entry.item} inset />
+            : <ProgressLine key={entry.item.item_id} text={entry.item.text ?? ''} inset />)}
+          {sandboxRun && callIds.length > 0 && <SandboxPanel run={sandboxRun} devUser={devUser} callIds={callIds} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Câu tiến độ của agent con: một dòng "⎿". */
+function ProgressLine({ text, inset = false }: { text: string; inset?: boolean }) {
+  return (
+    <div data-testid="thread-item" data-kind="progress"
+      className={`flex min-w-0 items-start gap-1.5 ${inset ? '' : 'px-4'} text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]`}>
+      <span aria-hidden="true" className="select-none font-mono">⎿</span>
+      <p className="min-w-0 break-words">{text}</p>
+    </div>
+  );
+}
+
 /** Một bước "⎿" của agent con (gọi tool, chạy code); bước đang chạy có vòng quay. */
-function StepLine({ item }: { item: RunActivityItem }) {
+function StepLine({ item, inset = false }: { item: RunActivityItem; inset?: boolean }) {
   const { t } = useTranslation();
   const runningNow = item.status === 'running';
   return (
     <div data-testid="thread-step" data-status={item.status}
-      className={`flex min-w-0 items-start gap-1.5 px-4 font-mono text-[length:var(--chat-meta)] leading-5 ${
+      className={`flex min-w-0 items-start gap-1.5 ${inset ? '' : 'px-4'} font-mono text-[length:var(--chat-meta)] leading-5 ${
         runningNow ? 'text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}`}>
       {runningNow ? <span className="mt-[5px] flex"><Spinner /></span> : <span aria-hidden="true" className="select-none">⎿</span>}
       <span className="min-w-0 break-words">{itemActivity(item, t)}{item.status === 'error' ? ` · ${t('timeline.stepError')}` : ''}</span>
@@ -378,16 +468,6 @@ function ThreadEntry({ item, fromRef, devUser, name, threadsById, runs, onOpenTh
           </span>
           {sub && <span className="mt-1 flex pl-5"><TaskStatus thread={sub} runs={runs} viewer={devUser} /></span>}
         </button>
-      </div>
-    );
-  }
-  if (item.kind === 'progress') {
-    // Câu tiến độ của agent con: một dòng "⎿" như các bước.
-    return (
-      <div data-testid="thread-item" data-kind={item.kind}
-        className="flex min-w-0 items-start gap-1.5 px-4 text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]">
-        <span aria-hidden="true" className="select-none font-mono">⎿</span>
-        <p className="min-w-0 break-words">{item.text}</p>
       </div>
     );
   }

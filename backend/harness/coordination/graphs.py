@@ -33,6 +33,7 @@ from langgraph.types import interrupt
 from xxhash import xxh3_128_hexdigest
 
 from agents.snapshot import GRAPH_VERSION
+from domain.sources import SOURCE_VIEWS_KEY
 from harness.runtime.activity import (
     ActivityPort, ReasoningCapture, reasoning_sink, safely, step_outcome, tool_args_preview, tool_result_facts,
 )
@@ -59,6 +60,7 @@ from harness.runtime.progress import (
     clean_note, fallback_note, finished_children, model_text_capture, reset_model_text, tool_activity_label,
 )
 from harness.runtime.sandbox import sandbox_results
+from harness.runtime.source_views import SourceCatalog, build_source_views
 from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MemberQuestionPort, MemoryPort,
@@ -1102,6 +1104,7 @@ def build_agent_graph(
     steering: RunSteeringPort | None = None,
     member_questions: MemberQuestionPort | None = None,
     access_question: Callable[[list[str]], str | None] | None = None,
+    source_catalog: SourceCatalog | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -1156,8 +1159,12 @@ def build_agent_graph(
       request); câu hỏi không dùng được trả lại model như hành động không dùng được. None = không hỏi thành viên được.
     - `access_question` (review UX 04/10 #4): ref resource bị từ chối → câu chờ quyền nêu nguồn thiếu (tên đọc được) và
       role cấp được, theo Template của run (`harness.runtime.access_needs`). None hoặc không dựng được → `ACCESS_QUESTION`.
+    - `source_catalog` (sửa đổi Spec 050, 04/10/2026): tên đọc được của tool/corpus/agent theo Template của run, để
+      `complete` dựng nguồn cho người đọc (`output.source_views`: tiêu đề, loại, `derived_from`, báo cáo của agent con).
+      None = chỉ tên agent (`agent_names`); tiêu đề dữ liệu/tài liệu None.
     """
 
+    catalog = source_catalog or SourceCatalog(agents=dict(agent_names or {}))
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
                       cached_input_weight=cached_input_weight, provider=provider_backoff or ProviderBackoff(),
                       pause=pause)
@@ -2448,6 +2455,18 @@ def build_agent_graph(
 
     # --- Kết thúc ---
 
+    def _source_views(state: AgentState, top_refs: Sequence[Any]) -> list[dict[str, Any]]:
+        """Sửa đổi Spec 050 (04/10/2026): nguồn của message kết quả cho người đọc — nguồn run tự dẫn, một báo cáo cho mỗi
+        agent con, mọi nguồn với tới qua `derived_from` (`harness.runtime.source_views`). Chỉ là phần hiển thị: lỗi dựng
+        không làm hỏng kết quả (message giữ lineage thô)."""
+        try:
+            return build_source_views(own=_own_results(state), children=list(_child_results(state).values()),
+                                      top_refs=top_refs, catalog=catalog,
+                                      extra_refs=list(history_source_refs(state).values()))
+        except Exception:  # noqa: BLE001 — phần hiển thị, không chặn kết quả
+            logger.warning("run %s: không dựng được nguồn hiển thị", state.get("run_id"), exc_info=True)
+            return []
+
     def complete(state: AgentState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
         report = normalized(state, outcome.report)
@@ -2474,12 +2493,16 @@ def build_agent_graph(
             report = base.model_copy(update={"limitations": list(dict.fromkeys([*base.limitations, note]))})
         report_json = report.model_dump(mode="json") if report else None
         sources = list(outcome.source_refs)
+        declared = {source.source_id for source in sources}
+        own_cited = [ref for ref in own_cited_source_refs(state, cited_source_ids(report))
+                     if ref.source_id not in declared]
         if state.get("is_root"):
-            declared = {source.source_id for source in sources}
-            sources += [ref for ref in own_cited_source_refs(state, cited_source_ids(report))
-                        if ref.source_id not in declared]
+            sources += own_cited
         result: dict[str, Any] = {"summary": outcome.summary, "report": report_json,
                                   "source_refs": [source.model_dump(mode="json") for source in sources]}
+        views = _source_views(state, [*outcome.source_refs, *own_cited])
+        if views:
+            result[SOURCE_VIEWS_KEY] = views
         if stopped is not None:
             result["partial"] = stopped.model_dump(mode="json")
         if not state.get("is_root"):

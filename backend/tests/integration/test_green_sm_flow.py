@@ -493,3 +493,19 @@ def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citati
     cited = {ref["source_id"] for ref in final["source_refs"] if ref["provider"] == "sandbox"}
     # Retest 04/10: tin mang cả nguồn chính A01 cite trong report (lần chạy code của A01), không chỉ nguồn của con.
     assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}", f"sandbox:{script.calls[A01]}"}
+    # Sửa đổi Spec 050: nguồn cho người đọc theo Template (tiêu đề/loại ở tools.yaml `source`, không ở core) — một báo
+    # cáo mỗi agent con, describe là tra cứu, export nằm dưới phép tính của con, tiêu đề không có ID.
+    reports = {ref["agent_id"]: ref for ref in final["source_refs"] if ref["source_kind"] == "agent_report"}
+    assert set(reports) == {A02, A03} and all(ref["title"].startswith("Báo cáo của ") for ref in reports.values())
+    (describe,) = [ref for ref in final["source_refs"] if ref["source_id"].startswith("mcp:describe_tinh_trang_xe:")]
+    assert (describe["source_kind"], describe["title"]) == ("lookup", "Danh mục dữ liệu tình trạng xe")
+    assert describe["source_id"] in reports[A02]["derived_from"]
+    status_export = next(ref for ref in final["source_refs"]
+                         if ref["source_id"].startswith("mcp:export_tinh_trang_xe:"))
+    assert status_export["source_kind"] == "data"
+    assert status_export["title"].startswith("Nhật ký trạng thái xe · D05 · D06 · D07 · D08")
+    a02_calc = next(ref for ref in final["source_refs"] if ref["source_id"] == f"sandbox:{script.calls[A02]}")
+    assert a02_calc["derived_from"] == [status_export["source_id"]]
+    assert a02_calc["title"].startswith("Phép tính trên Nhật ký trạng thái xe")
+    assert a02_calc["source_id"] in reports[A02]["derived_from"]
+    assert all("mcp:" not in (ref["title"] or "") and "ci_" not in (ref["title"] or "") for ref in final["source_refs"])

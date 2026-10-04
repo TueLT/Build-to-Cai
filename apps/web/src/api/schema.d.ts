@@ -295,7 +295,8 @@ export interface paths {
     get: operations["list_messages"];
     /**
      * Post Message
-     * @description Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6).
+     * @description Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6). Spec 055 §4 (sửa đổi 04/10/2026):
+     * mỗi agent được nhắc một request; tin phòng không nhắc agent nào chỉ được lưu (`status = "posted"`).
      */
     post: operations["post_message"];
   };
@@ -672,6 +673,10 @@ export interface components {
     /**
      * AcceptedRequest
      * @description Receipt 202 sau durable intake; queued request chưa cần có run.
+     *
+     * Spec 055 §4 (sửa đổi 04/10/2026): một tin tạo một request cho mỗi agent được nhắc (`request_ids`, theo thứ tự nhắc;
+     * `request_id` = request đầu tiên). Tin phòng không nhắc agent nào → `status = "posted"`, không có request
+     * (`request_id = None`, `request_ids = []`).
      */
     AcceptedRequest: {
       /** Conversation Id */
@@ -681,14 +686,19 @@ export interface components {
       /** Message Id */
       message_id: string;
       /** Request Id */
-      request_id: string;
+      request_id?: string | null;
+      /**
+       * Request Ids
+       * @default []
+       */
+      request_ids?: string[];
       /** Run Id */
       run_id?: string | null;
       /**
        * Status
-       * @constant
+       * @enum {string}
        */
-      status: "queued";
+      status: "queued" | "posted";
       /** Task Id */
       task_id?: string | null;
     };
@@ -3684,7 +3694,7 @@ export interface components {
       /** Mentions */
       mentions?: string[];
       /** Target Agent Id */
-      target_agent_id: string;
+      target_agent_id?: string | null;
       /** Text */
       text: string;
     };
@@ -3910,7 +3920,8 @@ export interface components {
     /**
      * RoomView
      * @description Phòng mà viewer là thành viên (Spec 055 §1). `conversation_id` = None khi phòng chưa được mở lần nào
-     * (`POST /rooms/{room_id}/open` tạo lười). Tin không nhắc @ đi tới `lead_agent_id`.
+     * (`POST /rooms/{room_id}/open` tạo lười). Sửa đổi 04/10/2026: tin không nhắc agent nào chỉ được lưu (không giao việc);
+     * `lead_agent_id` là agent chính của phòng theo Template (hiển thị).
      */
     RoomView: {
       /** Agent Ids */
@@ -4309,29 +4320,52 @@ export interface components {
      * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox" | "file";
+    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox" | "file" | "agent";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
+     *
+     * Sửa đổi Spec 050 (04/10/2026) — phần hiển thị cho người đọc (tin cũ: mặc định/None):
+     * - `title`: tên đọc được (không chứa ID), None khi không dựng được.
+     * - `source_kind`: `document` | `data` | `calculation` | `lookup` (tra cứu cấu trúc, web ẩn) | `agent_report` (báo cáo
+     *   của agent con: `provider = "agent"`, `source_id = report:<assignment_id>`, kèm `agent_id`, `assignment_id`,
+     *   `message_id` = kết quả của con để mở luồng việc).
+     * - `derived_from`: source_id mà nguồn này dựa trên (phép tính → nguồn đầu vào; báo cáo → nguồn của con). Danh sách
+     *   `Message.source_refs` phẳng; cấp đầu của cây = ref không nằm trong `derived_from` của ref nào.
      */
     SourceRef: {
       /** Access Ref */
       access_ref: string;
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Assignment Id */
+      assignment_id?: string | null;
       /** Citation Ref */
       citation_ref: string;
       /** Connection Ref */
       connection_ref: string;
       /** Content Hash */
       content_hash: string;
+      /**
+       * Derived From
+       * @default []
+       */
+      derived_from?: string[];
       /** Locator */
       locator: components["schemas"]["SharePointLocator"] | string;
+      /** Message Id */
+      message_id?: string | null;
       provider: components["schemas"]["SourceProvider"];
       /** Source Id */
       source_id: string;
+      /** Source Kind */
+      source_kind?: ("document" | "data" | "agent_report" | "calculation" | "lookup") | null;
       /** Source Version */
       source_version: string;
       /** Synthetic */
       synthetic: boolean;
+      /** Title */
+      title?: string | null;
     };
     /**
      * StepApprovalView
@@ -7374,7 +7408,8 @@ export interface operations {
   };
   /**
    * Post Message
-   * @description Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6).
+   * @description Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6). Spec 055 §4 (sửa đổi 04/10/2026):
+   * mỗi agent được nhắc một request; tin phòng không nhắc agent nào chỉ được lưu (`status = "posted"`).
    */
   post_message: {
     parameters: {

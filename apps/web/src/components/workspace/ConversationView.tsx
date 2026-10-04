@@ -24,15 +24,17 @@ import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails } from './MessageDetails';
 import {
-  buildConversationTimeline, isPlanMessage, threadsInWindow, turnLineFirst, type ActivitySpan, type ActivityWindow,
+  buildConversationTimeline, inWindow, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
   type TimelineEntry,
 } from './conversationTimeline';
 import { groupRows, type RowItem } from './messageRows';
-import { DayDivider, MessageRow, ToolButton, UnreadDivider, useIsAgent } from './MessageRow';
+import { AgentAvatarBox, DayDivider, MessageRow, ToolButton, UnreadDivider, useIsAgent } from './MessageRow';
 import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
-import { FollowUpStatus, TaskCard, TaskStatus, WaitClock } from './InlineAgentThread';
+import { ChildEventLine, DelegationMessage, FollowUpStatus, TaskStatus, WaitClock } from './InlineAgentThread';
+import { RunDetailsMenu } from './RunDetailsMenu';
+import type { SourceRefExt } from './sourceTree';
 import { indexFollowUps } from './followUps';
 import { TaskPanel, type ThreadSteer } from './TaskPanel';
 import { RequesterFilter, requesterPalette, WithRequesterBadges } from './RequesterChips';
@@ -100,6 +102,10 @@ export interface SentMessage {
   error?: ApiError | null;
   /** Nhắn tiếp trong luồng của việc này (assignment): tin chỉ hiện trong khung luồng, không ở luồng chính. */
   followUpAssignmentId?: string;
+  /** Mục A: các request của tin (nhắc nhiều agent → mỗi agent một request). */
+  requestIds?: string[];
+  /** Mục A: tin chỉ được lưu, không thành việc (phòng, không @ agent nào) — không có chấm "đang viết". */
+  posted?: boolean;
 }
 
 interface ConversationViewProps {
@@ -376,12 +382,14 @@ function writeSeen(key: string, sequence: number): void {
   } catch { /* chỉ là tiện ích hiển thị */ }
 }
 
-/** Một mục của luồng chính trước khi gom hàng: mục của dòng thời gian, tin đang gửi, lượt vừa bắt đầu, chữ đang stream. */
+/** Một mục của luồng chính trước khi gom hàng: mục của dòng thời gian, tin đang gửi, chữ đang stream. */
 type StreamValue =
   | { kind: 'entry'; entry: TimelineEntry }
   | { kind: 'outbox'; message: SentMessage }
-  | { kind: 'pending'; request: RequestView; root: RunView }
   | { kind: 'draft'; runId: string; text: string };
+
+/** Dải "đang làm" hiện tối đa ngần này dòng; còn lại gom thành "và N việc khác". */
+const LIVE_STRIP_MAX = 3;
 
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
@@ -552,11 +560,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
      `conversationTimeline`. Wireframe 04/10: dòng lượt đứng trên các thẻ việc của lượt. */
   const timeline = React.useMemo(() => buildConversationTimeline(mainHistory, mainRequests, runs, mainThreads,
     activeFilter || undefined), [mainHistory, mainRequests, runs, mainThreads, activeFilter]);
-  const entries = React.useMemo(() => turnLineFirst(timeline.entries).filter((entry) => {
+  const entries = React.useMemo(() => timeline.entries.filter((entry) => {
     if (entry.kind === 'notices') return hasRequestNotice(entry.request);
     if (entry.kind === 'message') return !hiddenAcks.has(entry.message.message_id);
     return true;
   }), [timeline, hiddenAcks]);
+  /* Mục G: dòng lượt đang chạy nằm ở dải "đang làm" trên khung soạn; dòng lượt đã xong gắn vào tin cuối của agent gốc
+     trong lượt (câu trả lời, câu hỏi, phiếu) — tin đó bị ẩn thì dòng lượt đứng riêng. */
+  const { attachedTurns, liveTurns } = React.useMemo(() => {
+    const visible = new Set(entries.flatMap((entry) => (entry.kind === 'message' ? [entry.message.message_id] : [])));
+    const attached = new Map<string, Extract<TimelineEntry, { kind: 'activity' }>>();
+    const live: Extract<TimelineEntry, { kind: 'activity' }>[] = [];
+    for (const entry of entries) {
+      if (entry.kind !== 'activity') continue;
+      if (entry.live) live.push(entry);
+      else if (entry.attachTo && visible.has(entry.attachTo)) attached.set(entry.attachTo, entry);
+    }
+    return { attachedTurns: attached, liveTurns: live };
+  }, [entries]);
   // Spec 055 §7: mốc "Đã tóm tắt N lượt trước" sau tin cuối đã được tóm.
   const summaries = useConversationSummaries(conversation?.conversation_id ?? null, currentPersona.id, history, requests);
   const summaryPositions = React.useMemo(() => summaryMarkerPositions(entries, summaries), [entries, summaries]);
@@ -580,6 +601,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (expand) setExpandedActivity((current) => new Set(current).add(turn.stateKey));
     document.getElementById(`turn-${turn.key}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   };
+  /** Cuộn tới một tin và nháy nền ngắn (câu hỏi được trích trên câu trả lời — mục G). */
+  const jumpToMessage = (messageId: string) => {
+    const target = document.getElementById(`message-${messageId}`);
+    if (!target) return;
+    target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    target.classList.add('msg-flash');
+    window.setTimeout(() => target.classList.remove('msg-flash'), 1600);
+  };
+  /* Mục A: tin nhắc nhiều agent có nhiều request — nhớ các request của tin mình đã gửi (receipt) để báo "đang xếp hàng"
+     cho từng việc, cả sau khi tin đã có trong history. */
+  const sentRequests = useRef(new Map<string, string[]>());
+  for (const item of outbox) {
+    if (item.messageId && item.requestIds?.length) sentRequests.current.set(item.messageId, item.requestIds);
+  }
 
   /* Spec 055 §3: bấm thẻ việc (hoặc bước giao việc) mở khung luồng của việc — bên phải trên desktop, toàn trang trên điện
      thoại; việc lồng mở tiếp trong cùng khung. */
@@ -608,8 +643,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /* Spec 055 §3–4: Điều hướng/Dừng của lượt agent gốc nằm trên dòng lượt, của việc agent giao nằm ở khung luồng; danh sách
      cạnh khung soạn chỉ còn việc không có chỗ nào khác (run con chưa có thẻ việc). */
   const taskRunIds = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
+  const pendingRunIds = new Set(timeline.pending.flatMap((request) => (request.run_id ? [request.run_id] : [])));
   const composerTargets = steerTargets.filter((target) => !taskRunIds.has(target.run.run_id)
-    && !(target.depth === 0 && turnOfRun.has(target.run.run_id)));
+    && !(target.depth === 0 && (turnOfRun.has(target.run.run_id) || pendingRunIds.has(target.run.run_id))));
   const turnControls = (run: RunView) => {
     const target = steerTargets.find((item) => item.run.run_id === run.run_id);
     return target ? (
@@ -630,8 +666,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
      tranh luận, sandbox. Mục cần người dùng hành động (phân xử tranh luận đang chờ, hủy request đang chờ) luôn hiện ở
      khối đang chạy. `window`: chỉ việc giao/bước trong đoạn này; `current = false` là đoạn đã kết thúc. */
   const renderActivity = (run: RunView, key: string, window: ActivityWindow = { from: null, until: null },
-    current = true, notes: Message[] = [], span?: ActivitySpan, endedAsking?: string | null) => {
+    current = true, notes: Message[] = [], span?: ActivitySpan, endedAsking?: string | null,
+    { strip = false, output }: { strip?: boolean; output?: Message } = {}) => {
     const request = requests.find((item) => item.run_id === run.run_id);
+    /* Mục B: bằng chứng lượt đã làm việc ngoài dòng hoạt động — phiếu duyệt/mục tự duyệt của run trong lượt, nguồn của
+       câu trả lời. Không có gì (và dòng hoạt động không có tool, giao việc, đề xuất) → lượt trò chuyện, không dòng lượt. */
+    const evidence = (output?.source_refs?.length ?? 0) > 0 || history.some((item) => item.run_id === run.run_id
+      && (item.kind === 'auto_approval' || (item.kind === 'approval' && !isPlanMessage(item))) && inWindow(item.created_at, window));
     const cancellable = !!onCancelWaiting && !!request && request.requester_id === currentPersona.id
       && isWaitingRequest(request, runs);
     const tree = [run, ...descendantRuns(run, runs).map((item) => item.run)];
@@ -679,6 +720,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         window={window}
         span={span}
         endedAsking={endedAsking}
+        evidence={evidence}
+        strip={strip ? { requesterName: palette.show && request ? refDisplay(request.requester_id).label : null } : undefined}
         controls={current ? turnControls(run) : undefined}
         details={
           <>
@@ -744,8 +787,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /* Chỉ báo "đang viết": chỉ khi request đang hoạt động chưa có dòng lượt (vừa gửi, chưa có run); có run rồi thì dòng
      lượt đã cho biết agent đang làm gì. */
   const awaitingRun = mainRequests.some((request) => request.status === 'active' && !(request.run_id && runs[request.run_id]));
+  // Mục A: tin "posted" (phòng, không @ agent) không thành việc — không có chấm "đang viết".
   const agentTyping = answerDrafts.length === 0
-    && (awaitingRun || (!hasActiveRootRun && polling && outbox.some((message) => !message.error)));
+    && (awaitingRun || (!hasActiveRootRun && polling && outbox.some((message) => !message.error && !message.posted)));
 
   /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
   const latestRootRun = React.useMemo(() => {
@@ -876,6 +920,25 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     ) : null;
   };
 
+  /** Mục G: câu hỏi mà câu trả lời trả lời — tin mở request của người yêu cầu; request không có tin của người (nhắc
+   * nhiều agent: tin thuộc request đầu) thì tin gần nhất của người đó nhắc agent này. */
+  const questionOf = (answer: Message, requester: string, request?: RequestView): Message | undefined => {
+    const asked = mainHistory.filter((item) => item.author_ref === requester && item.sequence < answer.sequence
+      && (item.kind ?? 'message') === 'message');
+    const opening = request ? asked.filter((item) => item.request_id === request.request_id)
+      .sort((a, b) => a.sequence - b.sequence)[0] : undefined;
+    return opening ?? asked.filter((item) => (item.addressed_to ?? []).includes(`agent:${answer.author_ref}`))
+      .sort((a, b) => b.sequence - a.sequence)[0];
+  };
+  /** Mục H: báo cáo của agent con trong nguồn — giờ báo cáo và mở luồng của việc. */
+  const resolveReport = (ref: SourceRefExt) => {
+    const thread = ref.assignment_id ? threadById.get(ref.assignment_id) : undefined;
+    const report = ref.message_id ? history.find((item) => item.message_id === ref.message_id) : undefined;
+    if (!thread && !report) return undefined;
+    return { time: report?.created_at ?? thread?.updated_at ?? null,
+      onOpen: thread ? () => openTask(thread.thread_id) : undefined };
+  };
+
   /** Nội dung của một tin trong hàng (phần đầu hàng — avatar, tên, giờ — do `MessageRow` vẽ). Spec 054: câu tiến độ là
    * dòng nhẹ của agent (không nút, không nguồn); câu trả lời là summary markdown đầy đủ + "Chi tiết & nguồn" (§4); tin chờ
    * duyệt/câu hỏi đổi nhãn theo đúng phiếu/lần chờ của tin (không theo trạng thái hiện tại của run, vì run có thể đã chờ
@@ -908,10 +971,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </p>
       ) };
     }
-    const ownRequest = isOwnMessage && message.request_id
-      ? requests.find((item) => item.request_id === message.request_id)
-      : undefined;
-    const queued = ownRequest?.status === 'queued' ? ownRequest : undefined;
+    // Mục A: tin nhắc nhiều agent → mỗi agent một request; báo xếp hàng theo request đầu tiên còn chờ.
+    const ownRequestIds = isOwnMessage
+      ? [...new Set([message.request_id, ...(sentRequests.current.get(message.message_id) ?? [])].filter(Boolean))]
+      : [];
+    const queued = requests.find((item) => ownRequestIds.includes(item.request_id) && item.status === 'queued');
     // Spec 055 §4 (Q25): việc của chính viewer đang chạy → "Chờ · bắt đầu sau việc hiện tại".
     const queueLine = queued?.queue && queued.queue.ahead_status === 'running' && queued.queue.position <= 1 ? (
       <QueuedNotice />
@@ -1012,7 +1076,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           )}
           <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
           <MessageDetails report={message.report} sources={message.source_refs} devUser={currentPersona.id}
-            hiddenIds={message.child_source_ids ?? []} humanize={humanize} />
+            hiddenIds={message.child_source_ids ?? []} humanize={humanize} resolveReport={resolveReport} />
           {outcome}
           {askMine && (
             <div className="flex gap-2">
@@ -1047,28 +1111,41 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     // Câu trả lời của agent. Phòng: thanh màu người yêu cầu bên trái + dòng "trả lời @<Người>" (phản hồi #20).
     const bar = palette.show && requester ? palette.tone(requester).hue : null;
     const turn = message.run_id ? turnOfRun.get(message.run_id) : undefined;
+    const answerRequest = request ?? (message.request_id ? requests.find((item) => item.request_id === message.request_id) : undefined);
+    const rootRun = answerRequest?.run_id ? runs[answerRequest.run_id] : message.run_id ? runs[message.run_id] : undefined;
     const tools = message.text ? (
       <>
         <AnswerActions text={messageText} fileName={fileName} />
         {turn && <ToolButton label={t('chat.viewSteps')} icon={<MorphIcon icon={ListTree} size={13} />}
           onClick={() => showTurn(message.run_id!, true)} />}
+        {/* Mục H: chi tiết vận hành (thời lượng, bước model, token, cấu hình) ở menu "⋯". */}
+        {rootRun && <RunDetailsMenu rootRun={rootRun} viewer={currentPersona.id} />}
       </>
     ) : undefined;
+    // Mục G: câu trả lời trích một dòng câu hỏi của người yêu cầu (bấm → cuộn tới và nháy câu hỏi).
+    const question = bar !== null && requester ? questionOf(message, requester, answerRequest) : undefined;
     return { label, tools, body: (
       <div data-testid={bar !== null ? 'requester-answer' : undefined} data-requester={bar !== null ? requester : undefined}
         className={bar !== null ? 'answer-bar mt-0.5' : ''}
         style={bar !== null ? { '--person-hue': String(bar) } as React.CSSProperties : undefined}>
         {bar !== null && (
-          <div className={MESSAGE_LABEL} data-testid="reply-to-requester">
-            {t('chat.replyTo')} <Mention refId={`user:${requester}`} />
+          <div className={`${MESSAGE_LABEL} min-w-0`} data-testid="reply-to-requester">
+            <span className="flex-none">{t('chat.replyTo')} <Mention refId={`user:${requester}`} /></span>
+            {question && (
+              <button type="button" data-testid="reply-quote" onClick={() => jumpToMessage(question.message_id)}
+                title={t('chat.jumpToQuestion')}
+                className="min-w-0 truncate text-left text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:underline">
+                · “{(question.text ?? '').replace(/\s+/g, ' ').trim()}”
+              </button>
+            )}
           </div>
         )}
         <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
         <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
-        {/* Spec 054 §4: observation/giả thuyết/giới hạn + nguồn thu gọn trong "Chi tiết & nguồn". Spec 040: nguồn agent
-            con thu thập (agent gốc không tự dẫn) xem trong luồng. */}
+        {/* Mục H: "Dựa trên: …" — cây nguồn hai tầng, cách tính, báo cáo của agent con; observation/giả thuyết/giới hạn
+            trong cùng mục. Spec 040: nguồn agent con thu thập nằm dưới báo cáo của con / trong luồng. */}
         <MessageDetails report={message.report} sources={message.source_refs} devUser={currentPersona.id}
-          hiddenIds={message.child_source_ids ?? []} humanize={humanize} />
+          hiddenIds={message.child_source_ids ?? []} humanize={humanize} resolveReport={resolveReport} />
         {message.visibility === 'private' && onShareMessage && (
           <div className="mt-1"><PrivateAnswerNote message={message} onShare={onShareMessage} /></div>
         )}
@@ -1076,38 +1153,30 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     ) };
   };
 
-  /** Người nói, giờ, sequence của một mục (để gom hàng kiểu Slack). */
+  /** Người nói, giờ, sequence của một mục (để gom hàng kiểu Slack). Mục G: mỗi mục theo giờ của chính nó (dòng thời gian
+   * đã xếp); đầu hàng là giờ của tin đầu hàng. Dòng lượt đang chạy ở dải trên khung soạn, dòng lượt đã xong gắn vào tin. */
   const streamItems: RowItem<StreamValue>[] = [];
-  // Giờ đầu hàng không lùi: dòng lượt mở sau một tin muộn hơn lúc lượt bắt đầu thì lấy giờ của tin đó.
-  let lastTime: string | null = null;
-  const notBefore = (time: string | null) => (time && lastTime && Date.parse(time) < Date.parse(lastTime) ? lastTime : time);
   for (const entry of entries) {
     const value: StreamValue = { kind: 'entry', entry };
     if (entry.kind === 'message') {
       streamItems.push({ key: entry.key, author: entry.message.author_ref, time: entry.message.created_at,
         sequence: entry.message.sequence, value });
     } else if (entry.kind === 'plan') {
-      streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.message?.created_at ?? null,
-        sequence: entry.message?.sequence, value });
+      streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, sequence: entry.message?.sequence,
+        value });
     } else if (entry.kind === 'activity') {
-      streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: notBefore(entry.span.from), value });
+      if (entry.live || (entry.attachTo && attachedTurns.get(entry.attachTo) === entry)) continue;
+      streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, value });
     } else if (entry.kind === 'task') {
-      streamItems.push({ key: entry.key, author: entry.thread.from_agent_ref,
-        time: entry.message?.created_at ?? entry.thread.created_at, sequence: entry.message?.sequence, value });
+      streamItems.push({ key: entry.key, author: entry.thread.from_agent_ref, time: entry.time,
+        sequence: entry.message?.sequence, value });
     } else {
-      streamItems.push({ key: entry.key, author: null, time: null, value });
+      // Sự kiện của agent con, lỗi của request: dòng hệ thống, không đầu hàng.
+      streamItems.push({ key: entry.key, author: null, time: entry.time, value });
     }
-    const pushed = streamItems[streamItems.length - 1].time;
-    if (pushed && (!lastTime || Date.parse(pushed) > Date.parse(lastTime))) lastTime = pushed;
   }
   for (const message of outbox.filter((item) => !item.followUpAssignmentId)) {
     streamItems.push({ key: `outbox-${message.localId}`, author: currentPersona.id, time: null, value: { kind: 'outbox', message } });
-  }
-  // Request vừa gửi chưa có tin trong history: dòng lượt sau tin đang gửi.
-  for (const request of timeline.pending) {
-    const root = request.run_id ? runs[request.run_id] : undefined;
-    if (root) streamItems.push({ key: `pending-${request.request_id}`, author: root.agent_ref, time: null,
-      value: { kind: 'pending', request, root } });
   }
   for (const draft of answerDrafts.filter((item) => !followUps.runIds.has(item.runId))) {
     const author = runs[draft.runId]?.agent_ref ?? conversation?.target_agent_id ?? '';
@@ -1146,21 +1215,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </MessageRow>
       );
     }
-    if (value.kind === 'pending') {
-      return (
-        <MessageRow key={item.key} as="div" author={author} agent={agent} head={head} id={`turn-pending-${value.root.run_id}`}>
-          {value.root.has_plan && renderPlan(value.root, `plan-pending-${value.root.run_id}`)}
-          {renderActivity(value.root, `activity-${value.root.run_id}-pending`)}
-        </MessageRow>
-      );
-    }
     const { entry } = value;
     let node: React.ReactNode;
     if (entry.kind === 'message') {
       const parts = messageParts(entry.message, entry.request, !!entry.compactPlan, entryRequester(entry));
+      // Dòng lượt đã xong của lượt này (mục C) đứng ngay dưới tên agent, trên nội dung tin.
+      const turn = attachedTurns.get(entry.message.message_id);
       node = (
         <MessageRow key={item.key} author={author} agent={agent} time={item.time} head={head} tools={parts.tools}
           id={`message-${entry.message.message_id}`} label={parts.label} avatarWrap={badges}>
+          {turn && (
+            <div id={`turn-${turn.key}`}>
+              {renderActivity(turn.run, turn.key, turn.window, turn.current, turn.notes, turn.span, turn.endedAsking,
+                { output: entry.message })}
+            </div>
+          )}
           {parts.body}
         </MessageRow>
       );
@@ -1178,13 +1247,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </MessageRow>
       );
     } else if (entry.kind === 'task') {
-      // Spec 055 §3: thẻ việc của agent tại lúc giao; bấm mở khung luồng.
+      // Mục D: giao việc là một tin thường của agent giao + hàng trả lời kiểu Slack; bấm mở khung luồng.
       const thread = threadById.get(entry.thread.thread_id) ?? entry.thread;
       node = (
-        <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head}>
-          <TaskCard thread={thread} runs={runs} viewer={currentPersona.id} active={openTaskId === thread.thread_id}
-            followUps={followUps.byThread.get(thread.thread_id)}
+        <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head}
+          id={entry.message ? `message-${entry.message.message_id}` : undefined}>
+          <DelegationMessage thread={thread} text={entry.message?.text} runs={runs} viewer={currentPersona.id}
+            active={openTaskId === thread.thread_id} followUps={followUps.byThread.get(thread.thread_id)}
             onOpen={(opened) => openTask(opened.thread_id)} />
+        </MessageRow>
+      );
+    } else if (entry.kind === 'childEvent') {
+      // Mục F: việc của con kết thúc / cần người — một dòng sự kiện tại đúng lúc đó.
+      const thread = threadById.get(entry.thread.thread_id) ?? entry.thread;
+      node = (
+        <MessageRow key={item.key} as="div" author={null} head={false}>
+          <ChildEventLine thread={thread} event={entry.event} time={entry.time} onOpen={(opened) => openTask(opened.thread_id)} />
         </MessageRow>
       );
     } else {
@@ -1223,6 +1301,59 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         status: <TaskStatus thread={thread} runs={runs} viewer={currentPersona.id} />,
         onOpen: () => openTask(thread.thread_id) })),
   ];
+  /* Mục G: dải "đang làm" ngay trên khung soạn (như "đang gõ…" của Slack) — mỗi lượt đang chạy một dòng ("A01 đang làm
+     cho QX · chờ A02 · 2 phút"), tối đa 3 dòng + "và N việc khác"; bấm dòng mở các bước của lượt (hoặc luồng của lượt
+     nhắn tiếp). Lượt xong thì dòng lượt về đúng chỗ trên câu trả lời. */
+  const [stripAll, setStripAll] = useState(false);
+  const stripLines: { key: string; node: React.ReactNode }[] = [
+    ...liveTurns.map((entry) => ({ key: entry.key, node: (
+      <div id={`turn-${entry.key}`}>
+        {renderActivity(entry.run, entry.key, entry.window, true, entry.notes, entry.span, null, { strip: true })}
+      </div>
+    ) })),
+    // Request vừa gửi (chưa có tin nào của nó trong history — vd việc thứ hai của tin nhắc nhiều agent).
+    ...timeline.pending.flatMap((request) => {
+      const root = request.run_id ? runs[request.run_id] : undefined;
+      if (!root || TERMINAL_RUN_STATUSES.includes(root.status)) return [];
+      const key = `activity-${root.run_id}-pending`;
+      return [{ key, node: (
+        <div id={`turn-${key}`}>
+          {root.has_plan && renderPlan(root, `plan-pending-${root.run_id}`)}
+          {renderActivity(root, key, undefined, true, [], undefined, null, { strip: true })}
+        </div>
+      ) }];
+    }),
+    // Lượt nhắn tiếp trong luồng: tin của nó ở khung luồng, dòng ở đây mở luồng.
+    ...requests.flatMap((request) => {
+      const root = request.run_id ? runs[request.run_id] : undefined;
+      const thread = request.follow_up_assignment_id ? threadById.get(request.follow_up_assignment_id) : undefined;
+      if (!thread || !root || request.status !== 'active' || TERMINAL_RUN_STATUSES.includes(root.status)
+        || (activeFilter && request.requester_id !== activeFilter)) return [];
+      const followUp = followUps.byThread.get(thread.thread_id)?.find((item) => item.requestId === request.request_id);
+      return [{ key: `follow-up-${request.request_id}`, node: (
+        <button type="button" data-testid="live-follow-up" onClick={() => openTask(thread.thread_id)}
+          className="-ml-1.5 flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[length:var(--chat-small)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">
+          <AgentAvatarBox agentRef={root.agent_ref} size={20} />
+          <span className="flex-none font-semibold text-[var(--foreground)]">{refDisplay(root.agent_ref).label}</span>
+          <span className="flex-none">{palette.show ? t('live.workingFor', { name: refDisplay(request.requester_id).label })
+            : t('live.working')}</span>
+          <span aria-hidden="true">·</span>
+          {followUp ? <FollowUpStatus followUp={followUp} runs={runs} viewer={currentPersona.id} /> : t('room.running')}
+        </button>
+      ) }];
+    }),
+  ];
+  const liveStrip = stripLines.length > 0 ? (
+    <section aria-label={t('live.region')} data-testid="live-strip" className="live-strip">
+      {(stripAll ? stripLines : stripLines.slice(0, LIVE_STRIP_MAX)).map((line) => <div key={line.key}>{line.node}</div>)}
+      {stripLines.length > LIVE_STRIP_MAX && (
+        <button type="button" aria-expanded={stripAll} onClick={() => setStripAll(!stripAll)} data-testid="live-strip-more"
+          className="text-[length:var(--chat-small)] font-medium text-[var(--blue)] hover:underline">
+          {stripAll ? t('live.less') : t('live.more', { count: stripLines.length - LIVE_STRIP_MAX })}
+        </button>
+      )}
+    </section>
+  ) : null;
   const progressToggle = latestRootRun ? (
     <button
       type="button"
@@ -1364,6 +1495,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             onSteer={(target, text) => steerTarget(target, text)} onStop={(run) => onStopRun?.(run)} />
         </div>
       )}
+
+      {liveStrip}
 
       <div
         className={`relative px-5 pb-3 pt-2 ${isEmpty ? 'bg-[var(--background)]' : 'bg-[var(--card)]'} ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}

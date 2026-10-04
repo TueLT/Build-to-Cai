@@ -169,3 +169,44 @@ describe('useConversation', () => {
     expect(hook.result.current.targetAgentId).toBe('policy-reader');
   });
 });
+
+describe('useConversation — phòng "@-only" (phòng vòng 2, mục A)', () => {
+  const ROOM = { ...CONVERSATION, kind: 'room' as const, room_id: 'phong-mau' };
+
+  function roomSetup(receipt: Record<string, unknown>) {
+    const stub = stubFetch((url, init) => {
+      if (init?.method === 'POST' && url.includes('/messages')) return jsonResponse({ conversation_id: 'conv-1',
+        correlation_id: 'corr-1', message_id: 'msg-2', ...receipt }, 202);
+      if (url.includes('/requests')) return jsonResponse({ items: [], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [], next_cursor: null });
+      if (url.includes('/threads')) return jsonResponse({ items: [], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(ROOM));
+    return { stub, hook };
+  }
+  const posted = (stub: ReturnType<typeof stubFetch>) =>
+    stub.calls.find((call) => call.method === 'POST' && call.url.includes('/messages'))?.body as Record<string, unknown>;
+
+  it('tin không @ agent: không gửi `target_agent_id`; receipt "posted" (không request) → tin không có "đang viết"', async () => {
+    const { stub, hook } = roomSetup({ request_id: null, request_ids: [], status: 'posted' });
+    await act(() => hook.result.current.sendMessage('Chao ca nha'));
+    expect(posted(stub)).toEqual({ text: 'Chao ca nha' });
+    expect(hook.result.current.outbox[0]).toMatchObject({ messageId: 'msg-2', posted: true, requestIds: [] });
+    expect(hook.result.current.outbox[0].requestId).toBeUndefined();
+  });
+
+  it('nhắc nhiều agent: gửi `mentions`, không `target_agent_id`; mỗi agent một request (`request_ids`)', async () => {
+    const { stub, hook } = roomSetup({ request_id: 'req-a', request_ids: ['req-a', 'req-b'], status: 'queued' });
+    await act(() => hook.result.current.sendMessage('@A01 @A02 xem giup', { mentions: ['agent:a01', 'agent:a02'] }));
+    expect(posted(stub)).toEqual({ text: '@A01 @A02 xem giup', mentions: ['agent:a01', 'agent:a02'] });
+    expect(hook.result.current.outbox[0]).toMatchObject({ requestId: 'req-a', requestIds: ['req-a', 'req-b'], posted: false });
+  });
+
+  it('nhắn tiếp trong luồng vẫn gửi `target_agent_id` + `follow_up_assignment_id`', async () => {
+    const { stub, hook } = roomSetup({ request_id: 'req-f', status: 'queued' });
+    await act(() => hook.result.current.sendMessage('Xem them', { targetAgentId: 'stock-analyst', followUpAssignmentId: 'asg-1' }));
+    expect(posted(stub)).toEqual({ text: 'Xem them', target_agent_id: 'stock-analyst', follow_up_assignment_id: 'asg-1' });
+  });
+});

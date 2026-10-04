@@ -108,3 +108,42 @@ def source_resource_id(source_id: str) -> str:
     if parse_memory_source_id(source_id):
         return MEMORY_TOOL_ID
     return SANDBOX_TOOL_ID if parse_sandbox_source_id(source_id) else source_id
+
+
+# --- Nguồn hiển thị cho người đọc (sửa đổi Spec 050, 04/10/2026) ---
+#
+# `messages.source_refs` (và `source_views` trong output run) mang thêm field hiển thị trên từng SourceRef: `title`,
+# `source_kind`, `derived_from` (cây hai cấp mà web dựng), và với **báo cáo của agent con** (`source_kind =
+# "agent_report"`) thêm `agent_id`, `assignment_id`, `message_id`. Báo cáo là nút của cây, không phải nguồn dữ liệu:
+# `source_id = report:<assignment_id>`, `provider = "agent"`. Không có grant `source.read` cho nó — người xem đọc được báo
+# cáo khi đọc được mọi nguồn nó dựa trên (các nguồn đó nằm cùng danh sách phẳng), nên mọi chỗ kiểm quyền nguồn bỏ qua
+# ref báo cáo (`is_report_source`). History đưa vào model chỉ nhận SourceRef thuần (`evidence_refs`).
+
+REPORT_SOURCE_PREFIX = "report:"
+REPORT_PROVIDER = "agent"
+# Khóa trong `runs.output` chứa danh sách nguồn hiển thị của message kết quả (`harness.runtime.source_views`).
+SOURCE_VIEWS_KEY = "source_views"
+# Field của SourceRef (harness, Spec 006 §2); field khác là phần hiển thị.
+SOURCE_REF_FIELDS = ("source_id", "connection_ref", "provider", "locator", "source_version", "content_hash",
+                     "citation_ref", "synthetic", "access_ref")
+SOURCE_VIEW_FIELDS = ("title", "source_kind", "derived_from", "agent_id", "assignment_id", "message_id")
+
+
+def report_source_id(assignment_id: str) -> str:
+    return f"{REPORT_SOURCE_PREFIX}{assignment_id}"
+
+
+def is_report_source(value: object) -> bool:
+    """Ref (dict) hoặc source_id là nút "báo cáo của agent con" (không phải nguồn dữ liệu)."""
+    if isinstance(value, dict):
+        return value.get("provider") == REPORT_PROVIDER or is_report_source(value.get("source_id"))
+    return isinstance(value, str) and value.startswith(REPORT_SOURCE_PREFIX)
+
+
+def evidence_refs(refs: object) -> list[dict]:
+    """SourceRef thuần từ `messages.source_refs`: bỏ nút báo cáo và field hiển thị (history, kiểm quyền, handle)."""
+    out = []
+    for ref in refs if isinstance(refs, (list, tuple)) else []:
+        if isinstance(ref, dict) and not is_report_source(ref):
+            out.append({key: value for key, value in ref.items() if key not in SOURCE_VIEW_FIELDS})
+    return out

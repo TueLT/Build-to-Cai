@@ -533,6 +533,29 @@ def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
                           subject_of=run_initiator_of(engine), memos=PgToolMemos(engine))
 
 
+def source_catalog_for(engine, template, agent_names: dict[str, str]):
+    """Tên đọc được của nguồn (sửa đổi Spec 050, 04/10/2026): tool/corpus/agent theo Template version run đã pin, tên mục
+    danh mục connector làm dự phòng cho tool không khai tiêu đề, tên file đính kèm hội thoại tra lúc cần. Danh mục lỗi/
+    không cấu hình → bỏ dự phòng đó (chỉ là phần hiển thị)."""
+    from harness.runtime.source_views import SourceCatalog, catalog_from_template
+    from integrations.mcp_directory import load_directory
+    from persistence.schema import conversation_files
+
+    try:
+        connector_names = {entry.connector_id: entry.name for entry in load_directory().connectors}
+    except Exception:  # noqa: BLE001 — danh mục sai cấu hình đã báo ở gate tool; tiêu đề chỉ mất phần dự phòng
+        connector_names = {}
+
+    def file_name(file_id: str) -> str | None:
+        with engine.connect() as conn:
+            return conn.execute(select(conversation_files.c.name).where(
+                conversation_files.c.file_id == file_id)).scalar_one_or_none()
+
+    catalog = catalog_from_template(template, connector_names=connector_names, file_name=file_name)
+    return SourceCatalog(tools=catalog.tools, corpora=catalog.corpora, agents={**catalog.agents, **agent_names},
+                         file_name=file_name)
+
+
 def run_initiator_of(engine):
     """run_id → principal id của initiator (Spec 032); None khi run không tồn tại (fail closed ở gateway)."""
 
@@ -825,7 +848,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
                 memory=traced(memory_port) if "memory" in bound else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
-                member_questions=member_questions, access_question=explain_access),
+                member_questions=member_questions, access_question=explain_access, source_catalog=catalog),
                 metadata=trace_metadata)
 
         def explain_access(refs: list[str]) -> str | None:
@@ -842,6 +865,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         agents = registry.agents()
         # Spec 054 §6: câu platform dựng (tin kế hoạch, câu tiến độ) dùng tên hiển thị, không agent_id.
         agent_names = {agent_id: config.display_name for agent_id, config in agents.items()}
+        # Sửa đổi Spec 050 (04/10/2026): tên đọc được của nguồn theo Template version run đã pin (+ tên mục danh mục
+        # connector, tên file đính kèm hội thoại) cho danh sách nguồn của câu trả lời.
+        catalog = source_catalog_for(engine, template, agent_names)
         graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
         delegates = {agent_id: tuple(config.delegate_agent_ids) for agent_id, config in agents.items()}
         recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer)

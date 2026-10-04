@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import aliased
 
+from harness.runtime.source_views import fill_view_defaults
 from persistence.message_kinds import published_message_kind
 from persistence.schema import assignments, messages, proposals, runs, turn_requests
 from task_services.message_sources import source_ref_dicts
@@ -134,8 +135,11 @@ class AgentThreadServices:
         final = next((row for row in rows if thread["child_run_id"]
                       and row["message_id"] == f"msg:{thread['child_run_id']}:final"), None)
         if final is not None and lineage:
-            final["source_refs"] = list({source["source_id"]: source for source in
-                                         [*(final.get("source_refs") or []), *lineage]}.values())
+            # Bản trong message (có tiêu đề/loại/`derived_from`, sửa đổi Spec 050) thắng bản lineage thô cùng source_id.
+            merged: dict[str, dict[str, Any]] = {}
+            for source in [*(final.get("source_refs") or []), *fill_view_defaults(lineage)]:
+                merged.setdefault(source["source_id"], source)
+            final["source_refs"] = list(merged.values())
         self._services.redact_unreadable_sources(context, rows)
         from task_services.files import FileServices, attachment_views
         attachment_views(FileServices(self._services).files, context.org_id, rows)

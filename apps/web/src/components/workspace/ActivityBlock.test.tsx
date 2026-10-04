@@ -63,18 +63,18 @@ function block(runs: Record<string, RunView>, extra: Partial<React.ComponentProp
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
-  it('thu gọn: "đang làm · Bước n/N · n/N việc xong" (tên agent ở đầu hàng tin) — U-05: không lặp bước đang chạy của agent con', async () => {
+  it('thu gọn: "Bước n/N · Đang chờ <con>" (mục C) — không lặp bước đang chạy của agent con, không số bước', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: ITEMS })
       : url.includes('/runs/run-1/plan') ? jsonResponse(PLAN) : undefined));
     block(RUNS);
     await waitFor(() => expect(screen.getByTestId('activity-title'))
-      .toHaveTextContent(/^đang làm · Bước 2\/4 · 0\/1 việc xong$/));
+      .toHaveTextContent(/^Bước 2\/4 · Đang chờ Phân tích mẫu$/));
     // Vòng quay chỉ khi agent đang làm.
     expect(screen.getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
     expect(screen.getByTestId('activity-title')).not.toHaveTextContent('export_rows');
   });
 
-  it('đang chạy có câu tiến độ: "đang làm · N bước · <câu mới nhất>"; mở ra thấy từng câu', async () => {
+  it('đang chạy: "Đang <việc bằng lời thường>" (không số bước, không tên tool); mở ra thấy từng câu tiến độ', async () => {
     const own = [
       item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'drive.search' }),
       item({ step_id: 'run-1:tool:2', run_id: 'run-1', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
@@ -91,7 +91,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
           expanded={false} onToggle={vi.fn()} notes={[note(1, 'Đang tìm sheet'), note(2, 'Đã thấy 3 xe')]} />
       </WithDirectory>,
     );
-    await waitFor(() => expect(screen.getByTestId('activity-title')).toHaveTextContent('đang làm · 2 bước · Đã thấy 3 xe'));
+    await waitFor(() => expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Đang đọc dữ liệu$/));
     expect(screen.queryByTestId('activity-note')).toBeNull();
     rerender(
       <WithDirectory>
@@ -139,19 +139,68 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     expect(screen.getByTestId('activity-title')).toHaveTextContent('Đang chờ Chuyên viên rà soát 1 trả lời');
   });
 
-  it('khối của đoạn đã kết thúc: tóm tắt tĩnh, không nút hành động, không đọc gì', () => {
-    const stub = stubFetch(() => undefined);
+  it('khối của đoạn đã kết thúc: câu tóm tắt việc đã làm, không nút hành động', () => {
+    stubFetch(() => undefined);
     const { onToggle, unmount } = block(RUNS, { current: false });
-    // Phản hồi #13: không còn "đã làm đến đây".
-    expect(screen.getByTestId('activity-title')).toHaveTextContent('đã nhận chỉ dẫn mới');
+    // Mục C: nói việc đã làm (giao việc theo assignment của đoạn), không "đã làm đến đây".
+    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đã giao 1 việc cho Phân tích mẫu');
     expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt' })).toBeNull();
-    expect(stub.calls).toHaveLength(0);
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(onToggle).toHaveBeenCalled();
     unmount();
-    // Đoạn kết thúc bằng câu hỏi người: "Đã hỏi bạn" / "Đã hỏi <tên>".
+    // Đoạn kết thúc bằng câu hỏi người: "… · hỏi bạn".
     block(RUNS, { current: false, endedAsking: MANAGER });
-    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đã hỏi bạn');
+    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đã giao 1 việc cho Phân tích mẫu · hỏi bạn');
+  });
+
+  it('mục C: lượt xong nói việc đã làm bằng lời — giao việc, tra tài liệu, đọc dữ liệu, chạy phép tính · thời lượng', async () => {
+    const own = [
+      item({ step_id: 'run-1:delegation:a', run_id: 'run-1', kind: 'delegation', target_agent_ref: CHILD }),
+      item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'retrieve_evidence' }),
+      item({ step_id: 'run-1:tool:2', run_id: 'run-1', kind: 'tool_call', tool_id: 'fleet_db.export_tinh_trang_xe' }),
+      item({ step_id: 'run-1:tool:3', run_id: 'run-1', kind: 'tool_call', tool_id: 'read_metrics' }),
+      item({ step_id: 'run-1:sandbox:1', run_id: 'run-1', kind: 'sandbox_exec', call_id: 'ci_1' }),
+      // Bước của agent con không tính vào lượt của agent gốc.
+      item({ step_id: 'run-a:tool:1', run_id: 'run-a', kind: 'tool_call', tool_id: 'retrieve_evidence', agent_ref: CHILD }),
+    ];
+    stubFetch((url) => (url.includes('/runs/run-1/activity')
+      ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
+    const done = { 'run-1': run({ status: 'succeeded' }) };
+    block(done, { threads: [], span: { from: at(0), to: new Date(Date.UTC(2026, 9, 3, 8, 4, 15)).toISOString() } });
+    await waitFor(() => expect(screen.getByTestId('activity-title')).toHaveTextContent(
+      'Đã giao 1 việc cho Phân tích mẫu · tra 1 tài liệu · đọc dữ liệu 2 lần · chạy phép tính 1 lần · 4 phút'));
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('data-tone', 'done');
+    // Không bao giờ nói số bước hay giới hạn bước.
+    expect(screen.getByTestId('activity-title')).not.toHaveTextContent(/bước/);
+  });
+
+  it('mục B: lượt trò chuyện xong (không tool, không giao việc, không đề xuất) → không có dòng lượt; mở "Xem các bước" thì vẫn có', async () => {
+    const own = [item({ step_id: 'run-1:step:1', run_id: 'run-1', kind: 'model_step', outcome_kind: 'final' })];
+    const stub = stubFetch((url) => (url.includes('/runs/run-1/activity')
+      ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
+    const done = { 'run-1': run({ status: 'succeeded' }) };
+    const { container, unmount } = block(done, { threads: [] });
+    await waitFor(() => expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1));
+    expect(container.querySelector('[data-testid="turn-line"]')).toBeNull();
+    unmount();
+    block(done, { threads: [], expanded: true });
+    expect(screen.getByTestId('turn-line')).toBeInTheDocument();
+    // Có bằng chứng ngoài dòng hoạt động (vd câu trả lời có nguồn, phiếu duyệt) → không phải trò chuyện.
+    block(done, { threads: [], evidence: true });
+    expect(screen.getAllByTestId('turn-line').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('mục G: dạng dải "đang làm" — "<agent> đang làm cho <người> · chờ <con> · N phút"', async () => {
+    stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: ITEMS })
+      : url.includes('/runs/run-1/plan') ? jsonResponse({ ...PLAN, approved: null }) : undefined));
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(Date.UTC(2026, 9, 3, 8, 2, 30)) });
+    try {
+      block(RUNS, { strip: { requesterName: 'QX' }, span: { from: at(0), to: at(3) } });
+      await waitFor(() => expect(screen.getByTestId('live-turn')).toHaveTextContent(
+        'Điều phối mẫuđang làm cho QX·chờ Phân tích mẫu · 2 phút'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('phản hồi #3: việc giao cho người chưa nhận — đồng hồ tĩnh "Đang chờ <tên> nhận", không vòng quay', () => {

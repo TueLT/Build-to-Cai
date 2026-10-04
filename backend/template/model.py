@@ -270,6 +270,32 @@ class Corpus(_Model):
         return self
 
 
+class ToolSourceDisplay(_Model):
+    """Cách hiện kết quả của tool như một nguồn cho người đọc (sửa đổi Spec 050, 04/10/2026). Chỉ để hiển thị: không
+    đổi quyền, citation hay view gửi model.
+
+    - `kind`: `data` (mặc định) = dữ liệu làm bằng chứng; `document` = tool đọc tài liệu (Docs, file văn bản); `lookup` =
+      tra cứu cấu trúc/danh mục (describe, schema, tìm/liệt kê file), web ẩn.
+    - `title`: tên đọc được của dữ liệu ("Tình trạng xe"); không khai → mệnh đề đầu của `description`.
+    - `name_arg` + `value_titles`: arg chọn bảng/view của lời gọi và tên đọc được theo giá trị (giá trị có dấu `.` tra cả
+      phần sau dấu chấm cuối) — tên khớp thay cho `title`.
+    - `scope_args`: arg phạm vi đưa vào tiêu đề theo thứ tự (giá trị lồng/JSON → các giá trị lá; mốc ISO → giờ ngày).
+    Mốc dữ liệu lấy từ metadata kết quả (`data_as_of`/`as_of`) nếu tool trả."""
+
+    kind: Literal["data", "document", "lookup"] = "data"
+    title: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    name_arg: Annotated[str, StringConstraints(min_length=1, max_length=64)] | None = None
+    value_titles: dict[Annotated[str, StringConstraints(min_length=1, max_length=128)],
+                       Annotated[str, StringConstraints(min_length=1, max_length=80)]] = Field(
+        default_factory=dict, max_length=100)
+    scope_args: tuple[Annotated[str, StringConstraints(min_length=1, max_length=64)], ...] = Field(
+        default=(), max_length=10)
+
+
+# Built-in có cách hiện nguồn cố định (sandbox = phép tính, corpus = tài liệu, file đính kèm, memory): không khai `source`.
+_FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory"})
+
+
 class ToolBinding(_Model):
     """Binding tool → connector.
 
@@ -289,9 +315,13 @@ class ToolBinding(_Model):
     connector: str | None = None
     params: dict[str, ParamValue] = Field(default_factory=dict)
     result: Literal["context", "file"] = "context"
+    # Sửa đổi Spec 050 (04/10/2026): tiêu đề/loại nguồn cho người đọc. Không khai thì không ghi (digest cũ không đổi).
+    source: ToolSourceDisplay | None = None
 
     @model_validator(mode="after")
     def _connector_by_tool(self) -> "ToolBinding":
+        if self.source is not None and self.tool_id in _FIXED_SOURCE_TOOLS:
+            raise ValueError(f"{self.tool_id} có cách hiện nguồn cố định của platform, không khai source")
         if self.tool_id == "retrieve_evidence" and (self.connector is not None or self.params):
             raise ValueError("retrieve_evidence lấy nguồn từ corpora.yaml, không khai connector")
         if self.tool_id == "code_sandbox" and (self.connector is not None or self.params):
@@ -313,6 +343,8 @@ class ToolBinding(_Model):
         value = handler(self)
         if self.result == "context":
             value.pop("result", None)
+        if self.source is None:
+            value.pop("source", None)
         return value
 
 

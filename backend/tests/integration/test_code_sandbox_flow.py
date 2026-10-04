@@ -21,6 +21,7 @@ from harness.coordination import runner
 from harness.runtime.openai_model import _Decision
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.types import DelegationRequest
+from domain.sources import evidence_refs
 from persistence.checkpoint import postgres_checkpointer
 from persistence.sandbox import SandboxCleaner
 from persistence.schema import audit_events, run_files, runs, sandbox_containers, sandbox_executions
@@ -197,7 +198,9 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     view = client.get(f"/api/v1/sources/{source['source_id']}", params={"expected_hash": source["content_hash"]},
                       headers=headers(OWNER))
     assert view.status_code == 200, view.text
-    assert view.json()["source_ref"] == source and "groupby" in view.json()["body"]
+    # Message mang thêm phần hiển thị (sửa đổi Spec 050); SourceRef của viewer khớp phần nguồn.
+    assert evidence_refs([view.json()["source_ref"]]) == evidence_refs([source]) and "groupby" in view.json()["body"]
+    assert (source["source_kind"], source["derived_from"]) == ("calculation", [child_export.origin_source_id])
     assert client.get(f"/api/v1/sources/{source['source_id']}", params={"expected_hash": "0" * 64},
                       headers=headers(OWNER)).status_code == 409
     with engine.connect() as conn:

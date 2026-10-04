@@ -6,8 +6,10 @@ from sqlalchemy import Engine, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.message_report import message_report
+from domain.sources import SOURCE_VIEWS_KEY
 from harness.coordination.orchestrator import AssignmentRecord, RunRecord
 from harness.runtime.messages import platform_message
+from harness.runtime.source_views import fill_view_defaults
 from harness.runtime.types import PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION
 from persistence.lease_fence import check_in
 from persistence.message_kinds import agent_ref
@@ -213,8 +215,9 @@ class PgRunStore:
                 if {"source_id", "provider", "connection_ref", "access_ref"} <= value.keys():
                     source_refs[value["source_id"]] = value
                 else:
-                    for child in value.values():
-                        collect(child)
+                    for key, child in value.items():
+                        if key != SOURCE_VIEWS_KEY:
+                            collect(child)
             elif isinstance(value, list):
                 for child in value:
                     collect(child)
@@ -225,6 +228,16 @@ class PgRunStore:
         )).scalars():
             if row.wait_reason != "access" and not dialogue:
                 collect(result)
+        # Sửa đổi Spec 050 (04/10/2026): nguồn cho người đọc (tiêu đề, loại, `derived_from`, báo cáo của agent con) do
+        # `complete` dựng trong `output.source_views`; lineage còn lại (nếu có) giữ nguyên để kiểm quyền, thêm loại mặc
+        # định. Message không có `source_views` (đề xuất, output cũ) chỉ có loại mặc định.
+        views = output.get(SOURCE_VIEWS_KEY) if row.wait_reason != "access" and not dialogue else None
+        if isinstance(views, list) and views:
+            merged = {item["source_id"]: item for item in views if isinstance(item, dict) and "source_id" in item}
+            for source_id, ref in source_refs.items():
+                merged.setdefault(source_id, ref)
+            source_refs = merged
+        source_refs = {ref["source_id"]: ref for ref in fill_view_defaults(list(source_refs.values()))}
         # Child coordinator công bố trong lượt của root, để history lượt sau giữ report.
         request_id = row.request_id
         parent_id = row.parent_run_id

@@ -15,6 +15,8 @@ from typing import Any
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from domain.sources import evidence_refs
+
 from persistence.schema import (
     conversation_summaries, conversation_summary_jobs, messages, run_usage, runs, turn_requests,
 )
@@ -60,7 +62,9 @@ def history_turns(conn, org_id: str, conversation_id: str, agent_id: str, *,
                turn_requests.c.enqueue_sequence]
     statement = select(*columns).select_from(
         messages.outerjoin(runs, messages.c.run_id == runs.c.run_id)
-        .join(turn_requests, prior_request == turn_requests.c.request_id)
+        # Tin nhắc nhiều agent (Spec 055 §4, sửa đổi 04/10/2026) mở đầu nhiều request: vào lượt của từng agent một lần.
+        .join(turn_requests, or_(prior_request == turn_requests.c.request_id,
+                                 turn_requests.c.message_id == messages.c.message_id))
     ).where(
         messages.c.org_id == org_id,
         messages.c.conversation_id == conversation_id,
@@ -82,7 +86,8 @@ def history_turns(conn, org_id: str, conversation_id: str, agent_id: str, *,
         if not text:
             continue
         item = HistoryItem(message_id=row.message_id, sequence=row.sequence, author_ref=row.author_ref, text=text,
-                           source_refs=tuple(row.source_refs or ()), private=private)
+                           # SourceRef thuần: bỏ nút báo cáo của agent con và field hiển thị (sửa đổi Spec 050).
+                           source_refs=tuple(evidence_refs(row.source_refs or ())), private=private)
         turn = turns.get(row.turn_request_id) or HistoryTurn(row.turn_request_id, row.requester_id,
                                                               row.enqueue_sequence)
         turns[row.turn_request_id] = HistoryTurn(turn.request_id, turn.requester_id, turn.enqueue_sequence,

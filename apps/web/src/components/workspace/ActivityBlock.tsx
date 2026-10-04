@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentThreadSummary, Message, RunActivityItem, RunView, TaskView } from '../../api/client';
+import type { AgentThreadSummary, Message, RunView, TaskView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
 import { TASK_STATUS_LABEL } from './apiLabels';
 import { useHumanizeRefs, useRefDescription, useRefDisplay } from './identityDisplay';
@@ -8,11 +8,15 @@ import { useHolderLabel } from './AgentThreads';
 import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, Check, ChevronDown, Clock, ShieldCheck, X } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
-import { descendantRuns, formatDuration } from './runTree';
-import { deepestRunning, finishedActivity, itemActivity, planStepLabel, publishActivity } from './liveStatus';
+import { descendantRuns } from './runTree';
+import { deepestRunning, finishedActivity, planStepLabel, publishActivity, useSharedActivity } from './liveStatus';
 import { Spinner, WaitClock } from './InlineAgentThread';
 import { PlanProgress, runTreeKey, useRunPlan } from './PlanCard';
 import { inWindow, type ActivitySpan, type ActivityWindow } from './conversationTimeline';
+import {
+  activityPhrase, capitalize, doneSummary, formatMinutes, isPlainTally, lowerFirst, tallyActions,
+} from './turnSummary';
+import { AgentAvatarBox } from './MessageRow';
 
 export { descendantRuns } from './runTree';
 
@@ -59,34 +63,40 @@ function TurnGlyph({ tone }: { tone: Tone }) {
   return <span aria-hidden="true" className={`w-3 flex-none text-center leading-none ${glyph.className}`}>{glyph.char}</span>;
 }
 
-/** Bước của chính agent gốc tính vào "N bước" (như "N tool uses" của Claude Code): gọi tool, chạy code, giao việc. */
-const STEP_KINDS = new Set<RunActivityItem['kind']>(['tool_call', 'sandbox_exec', 'delegation']);
-
-
 const CLOSED_TASK_STATUSES: TaskView['status'][] = ['completed', 'failed', 'cancelled'];
+const WORKING_THREAD_STATUSES = new Set(['working', 'waiting_parent']);
+
+/** Giờ hiện tại, cập nhật mỗi 30 giây khi `active` (thời lượng "2 phút" của lượt đang chạy). */
+function useNow(active: boolean): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
+}
 
 /**
- * Dòng tóm tắt một lượt của agent gốc (Spec 054 §3c: nằm theo dòng thời gian, ngay dưới mục mới nhất của tiến trình;
- * tạm dừng/chỉ dẫn mới tách thành lượt mới). Phản hồi Project Lead (kiểu Claude Code, U-04/U-05): **một dòng mỗi lượt**
- * thay cho từng câu tiến độ + dòng "… đã xử lý xong" riêng:
+ * Dòng lượt của agent gốc (kiểu Claude Code, phản hồi vòng 2 mục B/C/G). Dòng nói **bằng lời** việc lượt đã làm, dựng từ
+ * dòng hoạt động của lượt (không còn "N bước"):
  *
- *   ● A02 Tình trạng xe · <câu tiến độ mới nhất> · N bước        (đang chạy, sống)
- *   ✓ A02 Tình trạng xe · Xong · N bước · 1m 05s                 (xong)
+ *   ✓ Đã giao 1 việc cho A02 · tra 1 tài liệu · 4 phút ›      (xong — gắn trên câu trả lời của lượt)
+ *   ◌ Đang chờ A02 · 2 phút  /  ◌ đang đọc dữ liệu · 1 phút     (đang chạy — ở dải "đang làm" trên khung soạn)
  *
- * - Dòng chỉ nói về chính agent gốc: câu tiến độ mới nhất của nó (`notes`), không có thì bước của nó đang chạy; khi chỉ
- *   chờ agent con thì "n/N việc xong" — trạng thái của từng con nằm ở dòng "⎿" của dòng việc (U-05: không lặp lại).
- *   Chờ người thì nói chờ ai; chờ provider giữ hiển thị Spec 051.
- * - Mặc định thu gọn; bấm (▸/▾) mở ra từng câu tiến độ, các bước kế hoạch kèm trạng thái (Spec 042), việc đã xong giao
- *   cho người và `details` (bước của agent gốc, tranh luận, sandbox).
- * - `current = false`: lượt của đoạn đã kết thúc (trước chỉ dẫn của người dùng) — dòng tĩnh, không đọc gì.
+ * - Lượt "trò chuyện" (không dùng tool, không giao việc, không đề xuất/duyệt — vd "@A01 cảm ơn") đã xong: không có dòng
+ *   lượt (trả về null), chỉ còn tin của agent.
+ * - `strip`: dạng một dòng của dải "đang làm" trên khung soạn ("A01 đang làm cho QX · chờ A02 · 2 phút").
+ * - Mặc định thu gọn; bấm mở ra từng câu tiến độ, các bước kế hoạch (Spec 042), việc đã xong giao cho người và `details`
+ *   (bước của agent gốc, tranh luận, sandbox).
  *
- * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người (human task,
- * `source_run_id`, mọi run trong cây) chưa xong, và `actions` (phân xử tranh luận, hủy yêu cầu đang chờ). Câu hỏi và
- * phiếu duyệt của agent con nằm ở luồng tin chính, không trong khối.
+ * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người chưa xong và `actions`
+ * (phân xử tranh luận, hủy yêu cầu đang chờ).
  */
 export function ActivityBlock({
   rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, expanded, onToggle, details,
-  actions, current = true, notes = [], window, span, requester, endedAsking, controls,
+  actions, current = true, notes = [], window, span, requester, endedAsking, controls, strip, evidence = false,
 }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
@@ -94,7 +104,7 @@ export function ActivityBlock({
   /** Task viewer được xem; lọc theo `source_run_id` thuộc cây run này. */
   tasks?: TaskView[];
   onOpenTask?: (task: TaskView) => void;
-  /** Spec 037: trao đổi cấp cao nhất (agent gốc giao) của lượt này — chỉ để đếm "n/N việc xong". */
+  /** Spec 037: việc cấp cao nhất (agent gốc giao) của lượt này — "giao N việc cho …", "chờ A02". */
   threads?: AgentThreadSummary[];
   /** Danh tính đang xem (để nói "chờ bạn…"). */
   viewer: string;
@@ -104,20 +114,25 @@ export function ActivityBlock({
   details?: React.ReactNode;
   /** Mục cần người dùng hành động, luôn hiện. */
   actions?: React.ReactNode;
-  /** Spec 054 §3c: false = lượt của đoạn đã kết thúc (tạm dừng rồi có chỉ dẫn mới), chỉ còn tóm tắt tĩnh. */
+  /** Spec 054 §3c: false = lượt của đoạn đã kết thúc (tạm dừng rồi có chỉ dẫn mới / đã hỏi người). */
   current?: boolean;
-  /** Câu tiến độ của agent gốc trong lượt (Spec 054 §3b), cũ → mới: câu mới nhất ở dòng, đủ các câu khi mở ra. */
+  /** Câu tiến độ của agent gốc trong lượt (Spec 054 §3b), cũ → mới: đủ các câu khi mở ra. */
   notes?: Message[];
-  /** Khoảng thời gian của lượt: "N bước" chỉ đếm bước trong khoảng này. */
+  /** Khoảng thời gian của lượt: chỉ đếm việc trong khoảng này. */
   window?: ActivityWindow;
-  /** Tin đầu … mục mới nhất của lượt: thời lượng ở dòng "Xong". */
+  /** Tin đầu … mục mới nhất của lượt: thời lượng ở dòng lượt. */
   span?: ActivitySpan;
   /** Người yêu cầu của lượt: agent hỏi mà không ghi người được hỏi thì là người này. */
   requester?: string;
-  /** Đoạn đã kết thúc bằng câu hỏi người này (phản hồi #13: "đã hỏi …" thay "đã làm đến đây"). */
+  /** Đoạn đã kết thúc bằng câu hỏi người này. */
   endedAsking?: string | null;
-  /** Điều hướng/Dừng của lượt đang chạy (wireframe: ngay trên dòng lượt). */
+  /** Điều hướng/Dừng của lượt đang chạy. */
   controls?: React.ReactNode;
+  /** Dải "đang làm" trên khung soạn: tên agent và người agent đang làm cho (phòng). */
+  strip?: { requesterName?: string | null };
+  /** Bằng chứng ngoài dòng hoạt động rằng lượt đã làm việc (phiếu duyệt, mục tự duyệt, nguồn của câu trả lời…): không
+   * coi là lượt trò chuyện. */
+  evidence?: boolean;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -132,9 +147,6 @@ export function ActivityBlock({
   const humanTasks = tasks.filter((task) => task.assignee_kind === 'user' && task.source_run_id && treeIds.has(task.source_run_id));
   const openTasks = humanTasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status));
   const closedTasks = humanTasks.filter((task) => CLOSED_TASK_STATUSES.includes(task.status));
-  const total = children.length + humanTasks.length;
-  const done = children.filter(({ run }) => run.status === 'succeeded').length
-    + humanTasks.filter((task) => task.status === 'completed').length;
   const tree = [rootRun, ...descendants.map(({ run }) => run)];
   const humanWait = tree.find(isHumanWait);
   // Spec 051: run chờ provider (không có run chờ người): dòng trạng thái hiện "API status: down" + giờ thử lại.
@@ -142,33 +154,43 @@ export function ActivityBlock({
   const approvalRun = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
 
   const name = agentName(rootRun.agent_ref);
-  const progress = total ? t('activity.progress', { done, total }) : '';
   const terminal = ['succeeded', 'failed', 'cancelled'].includes(rootRun.status);
   const waitingThread = threads.find((thread) => thread.status === 'waiting_human');
-  // Spec 054 §3: cây đang chạy (không chờ người/provider) → đọc dòng hoạt động (sống) để biết bước đang chạy, số bước.
+  // Cây đang chạy (không chờ người/provider) → đọc dòng hoạt động (sống) để biết việc đang làm.
   const live = current && !terminal && !humanWait && !providerWait
     && tree.some((run) => ['running', 'queued', 'waiting_children', 'waiting_parent'].includes(run.status));
-  // Lượt đã xong: đọc dòng hoạt động một lần (không sống) để có "N bước"; đã có trong bộ nhớ đệm thì không đọc.
+  // Lượt đã xong (hoặc đoạn đã kết thúc): đọc dòng hoạt động một lần để biết lượt đã làm gì; đã có trong bộ nhớ đệm
+  // (dòng lượt khác của cùng run đã đọc) thì không đọc.
   const cacheKey = `${viewer}:${rootRun.run_id}`;
-  const [missingAtMount] = React.useState(() => !finishedActivity.has(cacheKey));
-  const activity = useRunActivity(rootRun.run_id, viewer, live, live || (current && terminal && missingAtMount));
+  const shared = useSharedActivity(cacheKey);
+  const [missingAtMount] = React.useState(() => shared === undefined);
+  const activity = useRunActivity(rootRun.run_id, viewer, live, live || ((terminal || !current) && missingAtMount));
   const fetched = activity.view?.items;
   React.useEffect(() => {
     if (terminal && fetched) finishedActivity.set(cacheKey, fetched);
-    // Thẻ việc của lượt lấy "N bước" của agent con từ đây (không tự đọc lại cây).
+    // Tin giao việc của lượt lấy "N bước" của agent con từ đây (không tự đọc lại cây).
     if (fetched) publishActivity(cacheKey, fetched);
   }, [terminal, fetched, cacheKey]);
-  const items = fetched ?? (terminal ? finishedActivity.get(cacheKey) : undefined) ?? [];
+  const items = fetched ?? shared ?? (terminal ? finishedActivity.get(cacheKey) : undefined) ?? [];
   const planRun = live && rootRun.has_plan ? rootRun : undefined;
   const { plan } = useRunPlan(current && rootRun.has_plan ? rootRun : undefined, viewer,
     current && rootRun.has_plan ? runTreeKey(rootRun, runs) : '');
+  const now = useNow(current && !terminal);
 
   const own = items.filter((item) => item.run_id === rootRun.run_id && (!window || inWindow(item.started_at, window)));
-  const steps = own.filter((item) => STEP_KINDS.has(item.kind)).length;
-  const stepsLabel = steps ? t('room.steps', { count: steps }) : '';
-  const elapsed = span ? Date.parse(span.to) - Date.parse(span.from) : NaN;
-  const duration = elapsed > 0 ? formatDuration(elapsed) : '';
-  const latestNote = notes.length ? humanize(notes[notes.length - 1].text ?? '').trim() : '';
+  const tally = tallyActions(own);
+  // Việc đã giao (assignment) là bằng chứng chắc chắn hơn dòng hoạt động (chưa đọc được thì vẫn nói được "giao việc").
+  if (threads.length > tally.delegations) {
+    tally.delegations = threads.length;
+    tally.delegatedTo = [...new Set([...tally.delegatedTo, ...threads.map((thread) => thread.to_agent_ref)])];
+  }
+  if (endedAsking) tally.asked = [endedAsking === viewer ? t('turn.you') : agentName(endedAsking)];
+  const named = (ref: string) => (tally.asked.includes(ref) ? ref : agentName(ref));
+  const plain = isPlainTally(tally) && !evidence && humanTasks.length === 0 && !rootRun.has_sandbox
+    && !rootRun.has_plan && !rootRun.has_debate;
+  const summary = doneSummary(tally, t, named);
+  const elapsed = span ? (current && !terminal ? now : Date.parse(span.to)) - Date.parse(span.from) : NaN;
+  const duration = elapsed >= 0 ? formatMinutes(elapsed, t) : '';
   const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 
   /** "Đang chờ bạn trả lời" / "Đang chờ <tên> trả lời" (phản hồi #13). */
@@ -176,41 +198,65 @@ export function ActivityBlock({
     ? t('activity.waitingYouAnswer') : t('activity.waitingAnswer', { name: agentName(person) }));
   let tone: Tone;
   let body: string;
+  let working = false;
   if (!current) {
+    // Đoạn đã kết thúc (đã hỏi người / có chỉ dẫn mới): lượt trò chuyện thì không có dòng.
+    if (plain && !expanded) return null;
     tone = 'idle';
-    body = endedAsking
-      ? join(endedAsking === viewer ? t('activity.askedYou') : t('activity.asked', { name: agentName(endedAsking) }), stepsLabel)
-      : join(t('activity.segmentEndedShort'), stepsLabel);
+    body = join(summary || t('activity.segmentEndedShort'), duration);
   } else if (humanWait) {
     tone = 'waiting';
     const self = humanWait.agent_ref === rootRun.agent_ref;
-    body = waitingThread ? holderLabel(waitingThread)
-      : humanWait.wait_reason === 'approval' ? t('activity.waitApproval', { progress })
+    body = join(waitingThread ? holderLabel(waitingThread)
+      : humanWait.wait_reason === 'approval' ? t('activity.waitApproval', { progress: '' })
       : humanWait.wait_reason === 'input' ? waitingAnswer(humanWait.wait_addressee ?? requester)
       : humanWait.wait_reason === 'access'
-        ? (self ? t('activity.waitAccessShort') : t('activity.waitAccess', { name: agentName(humanWait.agent_ref), progress }))
-      : humanWait.wait_reason === 'paused' ? t('activity.paused', { progress })
-      : t('activity.workingShort');
+        ? (self ? t('activity.waitAccessShort') : t('activity.waitAccess', { name: agentName(humanWait.agent_ref), progress: '' }))
+      : humanWait.wait_reason === 'paused' ? t('activity.paused', { progress: '' })
+      : t('activity.workingShort'), duration);
   } else if (rootRun.status === 'queued') {
     tone = 'idle';
     body = t('activity.queuedShort');
   } else if (rootRun.status === 'succeeded') {
+    // Mục B: lượt trò chuyện xong → chỉ còn tin của agent.
+    if (plain && !expanded) return null;
     tone = 'done';
-    body = join(t('room.done'), stepsLabel, duration);
+    body = join(summary || t('room.done'), duration);
   } else if (rootRun.status === 'failed' || rootRun.status === 'cancelled') {
     tone = 'failed';
-    body = join(rootRun.status === 'failed' ? t('room.failed') : t('activity.cancelled', { progress: '' }), stepsLabel,
-      duration);
+    body = join(capitalize(rootRun.status === 'failed' ? t('room.failed') : t('activity.cancelled', { progress: '' })),
+      lowerFirst(summary), duration);
   } else {
     tone = 'working';
-    const running = [...own].reverse().find((item) => item.status === 'running');
-    // Không có gì cụ thể hơn thì dòng lượt chỉ còn "đang làm" (không lặp "đang xử lý…").
-    const head = latestNote || (running ? itemActivity(running, t)
-      : total ? t('activity.progressShort', { done, total }) : '');
+    working = true;
+    const waitingOn = threads.filter((thread) => WORKING_THREAD_STATUSES.has(thread.status)).map((thread) => thread.to_agent_ref);
+    const childAgents = waitingOn.length ? waitingOn
+      : rootRun.status === 'waiting_children'
+        ? children.filter(({ run }) => !['succeeded', 'failed', 'cancelled'].includes(run.status)).map(({ run }) => run.agent_ref)
+        : [];
+    const names = [...new Set(childAgents)].map(agentName).join(', ');
+    const running = [...own].reverse().find((item) => item.status === 'running' && item.kind !== 'model_step')
+      ?? [...own].reverse().find((item) => item.status === 'running');
     const step = planRun ? planStepLabel(plan, threads, deepestRunning(items, rootRun, runs)?.run_id, runs, t) : null;
-    // Wireframe: "đang làm · 3 bước · đọc quy định nhận ca".
-    body = providerWait ? join(step, latestNote) : join(t('room.running'), step, stepsLabel, head);
+    const doing = rootRun.status === 'waiting_children' && names
+      ? (strip ? t('turn.waitingForShort', { names }) : t('turn.waitingFor', { names }))
+      : strip ? activityPhrase(running, t) : t('turn.doing', { activity: activityPhrase(running, t) });
+    body = providerWait ? join(step, notes.length ? humanize(notes[notes.length - 1].text ?? '').trim() : '')
+      : join(step, strip ? doing : capitalize(doing), duration);
   }
+
+  const lead = strip ? (
+    <>
+      <AgentAvatarBox agentRef={rootRun.agent_ref} size={20} />
+      <span className="flex-none font-semibold text-[var(--foreground)]">{name}</span>
+      {working && (
+        <span className="flex-none">
+          {strip.requesterName ? t('live.workingFor', { name: strip.requesterName }) : t('live.working')}
+        </span>
+      )}
+      <span aria-hidden="true">·</span>
+    </>
+  ) : null;
 
   const taskRow = (task: TaskView) => {
     // Phản hồi #3: người chưa nhận → đồng hồ tĩnh "Đang chờ <tên> nhận"; không có vòng quay cho việc của người.
@@ -249,7 +295,8 @@ export function ActivityBlock({
   );
 
   return (
-    <section aria-label={t('activity.region', { name })} className="text-[length:var(--chat-small)]">
+    <section aria-label={t('activity.region', { name })} className="text-[length:var(--chat-small)]"
+      data-testid={strip ? 'live-turn' : 'turn-line'}>
       <div className="-ml-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <button
           type="button"
@@ -259,8 +306,8 @@ export function ActivityBlock({
           data-tone={tone}
           className="group flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
         >
+          {lead}
           <TurnGlyph tone={tone} />
-          {/* Tên agent ở đầu hàng tin (kiểu Slack); dòng lượt chỉ còn trạng thái. */}
           <span data-testid="activity-title" className="min-w-0 truncate">
             {body && <span className={tone === 'waiting' && waitingThread?.with_ref === viewer
               ? 'font-medium text-[var(--amber)]' : ''}>{body}</span>}

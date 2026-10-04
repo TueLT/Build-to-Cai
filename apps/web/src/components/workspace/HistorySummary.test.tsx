@@ -46,7 +46,7 @@ describe('Tóm tắt hội thoại (Spec 055 §7)', () => {
 
   it('mốc đặt sau mục cuối có tin đã được tóm', () => {
     const entries: TimelineEntry[] = [10, 12, 14].map((sequence) => (
-      { kind: 'message', key: `m${sequence}`, message: message(sequence) }));
+      { kind: 'message', key: `m${sequence}`, time: message(sequence).created_at, message: message(sequence) }));
     expect([...summaryMarkerPositions(entries, [SUMMARY]).keys()]).toEqual(['m12']);
     expect(summaryMarkerPositions(entries, [{ ...SUMMARY, covers_through_sequence: 3 }]).size).toBe(0);
   });

@@ -10,7 +10,12 @@ import { ChevronDown, ChevronRight, SquareTerminal } from 'lucide';
  * "phân tích thăm dò"; mở rộng mới thấy code + output theo từng lần chạy. Code/output bị ẩn khi viewer không còn
  * quyền đọc nguồn (`withheld`). Ảnh/biểu đồ sandbox sinh ra không hiển thị (ngoài phạm vi), chỉ liệt kê tên file.
  */
-export function SandboxPanel({ run, devUser }: { run: RunView; devUser: string }) {
+export function SandboxPanel({ run, devUser, callIds }: {
+  run: RunView;
+  devUser: string;
+  /** Chỉ các lần chạy này (khung luồng: thẻ code nằm trong nhóm bước nơi các lần chạy xảy ra — mục E). */
+  callIds?: readonly string[];
+}) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const [view, setView] = useState<SandboxExecutionsView | null>(null);
@@ -31,7 +36,8 @@ export function SandboxPanel({ run, devUser }: { run: RunView; devUser: string }
   if (error && !view) {
     return <div role="alert" className="text-xs text-[var(--red)]">{t('sandbox.loadError')}</div>;
   }
-  if (!view || view.items.length === 0) return null;
+  const items = (view?.items ?? []).filter((item) => !callIds || callIds.includes(item.call_id));
+  if (!view || items.length === 0) return null;
   const agent = refDisplay(run.agent_ref).label;
 
   return (
@@ -41,7 +47,7 @@ export function SandboxPanel({ run, devUser }: { run: RunView; devUser: string }
         <MorphIcon icon={SquareTerminal} size={16} className="text-[var(--blue)]" />
         <h3 className="text-sm font-bold text-[var(--foreground)]">{t('sandbox.title')}</h3>
         <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px]" title={run.agent_ref}>{agent}</span>
-        <span className="text-[11px] text-[var(--muted-foreground)]">{t('sandbox.count', { count: view.items.length })}</span>
+        <span className="text-[11px] text-[var(--muted-foreground)]">{t('sandbox.count', { count: items.length })}</span>
       </header>
       <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{t('sandbox.exploratory')}</p>
       <button type="button" className="mt-2 flex items-center gap-1 text-xs font-medium text-[var(--blue)]"
@@ -51,7 +57,7 @@ export function SandboxPanel({ run, devUser }: { run: RunView; devUser: string }
       </button>
       {expanded && (
         <ol className="mt-2 space-y-3">
-          {view.items.map((item, index) => {
+          {items.map((item, index) => {
             const output = (item.outputs ?? []).map((part) => part.logs).join('\n');
             return (
               <li key={item.call_id} aria-label={t('sandbox.call', { index: index + 1 })}

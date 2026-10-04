@@ -358,6 +358,24 @@ tools:
 
 Rồi gắn cho agent: `tools: [ticket_export, code_sandbox]`.
 
+**f) Cách hiện nguồn cho người đọc — `source` (sửa đổi Spec 050, 04/10/2026, tùy chọn):** danh sách nguồn của câu trả lời là
+cây hai cấp (báo cáo của từng agent con → dữ liệu, tài liệu, phép tính nó dựa trên). Tiêu đề và loại của nguồn tool lấy từ
+khối `source` của tool; không khai thì tiêu đề là mệnh đề đầu của `description`, loại `data`.
+
+```yaml
+  - tool_id: export_tinh_trang_xe
+    ...
+    source:
+      kind: data                     # data (mặc định) | document (đọc tài liệu) | lookup (describe/schema/tìm file — web ẩn)
+      title: Tình trạng xe           # tên đọc được, không ghi ID
+      name_arg: view                 # arg chọn bảng; tên bảng theo giá trị (giá trị có `.` tra cả phần sau dấu chấm cuối)
+      value_titles: {vehicle_status_asof: Trạng thái xe}
+      scope_args: [filters]          # arg phạm vi đưa vào tiêu đề (giá trị lồng/JSON → giá trị lá; mốc ISO → giờ ngày)
+```
+
+Tiêu đề ví dụ: "Trạng thái xe · KV02 · 06:00 29/09/2026" (mốc lấy từ `data_as_of`/`as_of` tool trả, nếu có). Built-in có
+cách hiện cố định (`code_sandbox` = phép tính, corpus = tài liệu, `read_file`, `memory`) nên không khai `source`.
+
 - **Dữ liệu vào sandbox chỉ là file của run.** Tool khai `result: file` lưu kết quả đầy đủ thành file (không cắt theo trần ký tự của tool, có trần byte riêng `CAI_SANDBOX_MAX_FILE_BYTES`); model chỉ thấy tóm tắt (tên, loại, số dòng, cột, `file_id`) rồi đọc file trong sandbox. Google: dùng `sheets_export` (CSV đầy đủ của một sheet) với `result: file`, thay cho `sheets_read` (tối đa 500 ô). `result: file` chỉ cho tool MCP đọc (R/RX).
 - **Agent nào có sandbox** do `tools` của agent quyết định; không agent nào có mặc định. Chỉ agent dùng model OpenAI (`model_ref` có provider `openai`).
 - **File agent thấy:** file do chính run của agent tạo, và file của agent con đã trả kết quả về. Agent con **không** thấy file của cha hay của agent anh em. Mỗi lượt platform kiểm lại quyền đọc nguồn tạo ra file (requester ∩ agent ∩ task): mất quyền thì file không vào sandbox. Vì vậy vẫn giữ nguyên tắc cô lập: agent sở hữu bảng nào thì khai tool xuất bảng đó (`result: file`) cho chính agent đó.
@@ -635,8 +653,11 @@ rooms:
     name: Phòng vận hành kho
     roles: [ops-manager, reviewer]               # người đang giữ một role này là thành viên
     agents: [sample-orchestrator, stock-analyst, policy-reader]
-    lead: sample-orchestrator                    # tin không nhắc @ đi tới lead
+    lead: sample-orchestrator                    # agent chính của phòng (hiển thị)
 ```
+
+- Việc chỉ bắt đầu khi người gửi **@ một agent** của phòng (sửa đổi Spec 055, 04/10/2026): mỗi agent được @ nhận một yêu
+  cầu riêng; tin không @ agent nào chỉ được lưu và hiện cho mọi người (không giao cho lead).
 
 - Validate: role/agent tồn tại, không khai trùng; `lead` nằm trong `agents`; agent khác lead phải nằm trong `delegates` của
   lead. Không có file thì Template vẫn hợp lệ (digest Template cũ không đổi).

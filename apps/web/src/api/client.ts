@@ -31,7 +31,16 @@ export type ConversationPage = Schemas['ConversationPage'];
 export type FollowUpLink = { follow_up_assignment_id?: string | null };
 export type Message = Schemas['Message'] & FollowUpLink;
 export type MessagePage = Schemas['MessagePage'];
-export type AcceptedRequest = Schemas['AcceptedRequest'];
+/**
+ * Receipt của `POST /conversations/{id}/messages`. Phòng "@-only" (phản hồi vòng 2, mục A — backend đang thêm, chưa có
+ * trong `schema.d.ts`): `status = "posted"` khi tin chỉ được lưu, không thành việc (không @ agent nào) — `request_id`
+ * rỗng; nhắc nhiều agent → mỗi agent một request (`request_ids`). Kiểu cục bộ cho tới khi sinh lại từ contract.
+ */
+export type AcceptedRequest = Omit<Schemas['AcceptedRequest'], 'request_id' | 'status'> & {
+  request_id: string | null;
+  request_ids?: string[];
+  status: 'queued' | 'posted';
+};
 export type RequestView = Schemas['RequestView'] & FollowUpLink;
 export type RequestPage = Schemas['RequestPage'];
 export type RunView = Schemas['RunView'];
@@ -292,10 +301,14 @@ export function createConversation(targetAgentId: string, options: CallOptions):
 
 /**
  * Body của `POST /conversations/{id}/messages`. `follow_up_assignment_id` (wireframe phòng 04/10): nhắn tiếp trong luồng
- * của một việc đã xong — việc mới giao cùng agent (`target_agent_id`), tiếp nối assignment đó. Backend đang thêm field
- * này (chưa có trong `schema.d.ts` sinh từ contract); trước khi có, backend từ chối field lạ (422).
+ * của một việc đã xong — việc mới giao cùng agent (`target_agent_id`), tiếp nối assignment đó. Phòng (mục A): không gửi
+ * `target_agent_id` (agent lấy từ `mentions`), trừ khi nhắn tiếp trong luồng; hội thoại riêng vẫn gửi. Backend đang đổi
+ * `target_agent_id` thành tùy chọn (chưa có trong `schema.d.ts`).
  */
-export type PostMessageBody = Schemas['PostMessageCommand'] & { follow_up_assignment_id?: string };
+export type PostMessageBody = Omit<Schemas['PostMessageCommand'], 'target_agent_id'> & {
+  target_agent_id?: string;
+  follow_up_assignment_id?: string;
+};
 
 export function postMessage(
   conversationId: string,

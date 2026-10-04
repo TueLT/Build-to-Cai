@@ -243,8 +243,13 @@ export function useConversation(
     const current = generation.current;
     const valid = () => current === generation.current;
     const localId = crypto.randomUUID();
+    // Mục A: trong phòng chỉ tin @ agent mới thành việc; không @ agent → tin của người với người (không chấm "đang viết").
+    const inRoom = !creating && conversationRef.current?.kind === 'room';
+    const followUpSend = !creating && !!options?.followUpAssignmentId && !!options.targetAgentId;
+    const expectPosted = inRoom && !followUpSend && !(options?.mentions ?? []).some(ref => ref.startsWith('agent:'));
     setSending(true); setError(null);
     setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString(),
+      ...(expectPosted ? { posted: true } : {}),
       ...(options?.followUpAssignmentId ? { followUpAssignmentId: options.followUpAssignmentId } : {}) }]);
     try {
       // "Giao việc mới" luôn mở chat riêng: tạo conversation mới thay vì gửi vào hội thoại đang mở.
@@ -258,18 +263,24 @@ export function useConversation(
       }
       setConversation(target);
       setTargetAgentId(target.target_agent_id);
-      const followUp = !creating && options?.followUpAssignmentId && options.targetAgentId
-        ? { target_agent_id: options.targetAgentId, follow_up_assignment_id: options.followUpAssignmentId } : null;
+      const followUp = followUpSend
+        ? { target_agent_id: options!.targetAgentId!, follow_up_assignment_id: options!.followUpAssignmentId! } : null;
       const receipt = await postMessage(target.conversation_id, {
-        text, target_agent_id: target.target_agent_id, ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
+        text, ...(inRoom ? {} : { target_agent_id: target.target_agent_id }),
+        ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
         ...(options?.mentions?.length ? { mentions: options.mentions } : {}),
         ...(followUp ?? {}),
       }, { devUser });
       if (!valid()) return;
-      rememberTargetAgent(devUser, target.target_agent_id);
+      if (!inRoom) rememberTargetAgent(devUser, target.target_agent_id);
       if (attachmentRefs.length) setAttachments(items => items.filter(item => !item.fileId || !attachmentRefs.includes(item.fileId)));
-      setOutbox(items => items.map(item => item.localId === localId ?
-        { ...item, requestId: receipt.request_id, messageId: receipt.message_id } : item));
+      // "posted": tin đã lưu, không có việc nào; nhắc nhiều agent → nhiều request.
+      const requestIds = receipt.request_ids?.length ? receipt.request_ids
+        : receipt.request_id ? [receipt.request_id] : [];
+      setOutbox(items => items.map(item => item.localId === localId ? {
+        ...item, requestId: receipt.request_id ?? requestIds[0], requestIds, messageId: receipt.message_id,
+        posted: receipt.status === 'posted',
+      } : item));
       changed.current(); startPolling();
     } catch (cause) {
       if (!valid()) return;

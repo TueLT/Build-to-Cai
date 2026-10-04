@@ -46,10 +46,14 @@ class ConversationNotFound(LookupError):
 
 @dataclass(frozen=True)
 class EnqueueResult:
-    request_id: str
+    """`request_id` = request đầu tiên (None khi tin không tạo request); `request_ids` = mọi request của tin theo thứ tự
+    agent đích (Spec 055 §4, sửa đổi 04/10/2026: một request mỗi agent được nhắc)."""
+
+    request_id: str | None
     message_id: str
     conversation_id: str
     replayed: bool
+    request_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -136,8 +140,9 @@ class TurnQueue:
         idempotency_key: str,
         payload_digest: str,
         text_body: str,
-        target_agent_id: str,
         correlation_id: str,
+        target_agent_id: str | None = None,
+        target_agent_ids: list[str] | None = None,
         attachment_refs: list[str] | None = None,
         addressed_to: list[str] | None = None,
         follow_up_assignment_id: str | None = None,
@@ -146,7 +151,14 @@ class TurnQueue:
 
         `attachment_refs` (Spec 026): file của chính hội thoại đính kèm tin nhắn (service đã kiểm). `addressed_to`
         (Spec 055 §4): ref được @ (service đã kiểm). `follow_up_assignment_id`: việc đã xong của agent mà tin này hỏi tiếp
-        (service đã kiểm; migration 0052)."""
+        (service đã kiểm; migration 0052).
+
+        `target_agent_ids` (Spec 055 §4, sửa đổi 04/10/2026): một request `queued` cho mỗi agent, theo thứ tự, cùng trỏ
+        **một** message (`turn_requests.message_id`); `messages.request_id` = request đầu tiên. Danh sách rỗng = tin chỉ
+        lưu, không request (người nói chuyện trong phòng). Idempotency-Key giữ cả bộ request: gửi lại trả đúng bộ đó.
+        `target_agent_id` (một agent) giữ cho caller cũ."""
+        agents = list(target_agent_ids) if target_agent_ids is not None else (
+            [target_agent_id] if target_agent_id else [])
         with self._engine.begin() as conn:
             # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua.
             locked = conn.execute(
@@ -163,9 +175,8 @@ class TurnQueue:
             enqueue_seq = self._next(
                 conn, turn_requests.c.enqueue_sequence, turn_requests.c.conversation_id, conversation_id
             )
-            message_id, request_id = _new_id("msg"), _new_id("req")
-            # Spec 054 §1: pin chế độ duyệt của requester (org tắt `auto` → `plan_first`) cho cả cây run của request.
-            approval_mode = effective_approval_mode(conn, org_id, requester_id)
+            message_id = _new_id("msg")
+            request_ids = [_new_id("req") for _ in agents]
             conn.execute(
                 insert(messages).values(
                     message_id=message_id,
@@ -173,26 +184,30 @@ class TurnQueue:
                     conversation_id=conversation_id,
                     sequence=message_seq,
                     author_ref=requester_id,
-                    request_id=request_id,
+                    request_id=request_ids[0] if request_ids else None,
                     text=text_body,
                     attachment_refs=list(attachment_refs or []),
                     addressed_to=list(addressed_to or []),
                 )
             )
-            conn.execute(
-                insert(turn_requests).values(
-                    request_id=request_id,
-                    org_id=org_id,
-                    conversation_id=conversation_id,
-                    requester_id=requester_id,
-                    enqueue_sequence=enqueue_seq,
-                    message_id=message_id,
-                    target_agent_id=target_agent_id,
-                    approval_mode=approval_mode,
-                    follow_up_assignment_id=follow_up_assignment_id,
+            # Spec 054 §1: pin chế độ duyệt của requester (org tắt `auto` → `plan_first`) cho cả cây run của request.
+            approval_mode = effective_approval_mode(conn, org_id, requester_id) if agents else None
+            for offset, (request_id, agent_id) in enumerate(zip(request_ids, agents, strict=True)):
+                conn.execute(
+                    insert(turn_requests).values(
+                        request_id=request_id,
+                        org_id=org_id,
+                        conversation_id=conversation_id,
+                        requester_id=requester_id,
+                        enqueue_sequence=enqueue_seq + offset,
+                        message_id=message_id,
+                        target_agent_id=agent_id,
+                        approval_mode=approval_mode,
+                        follow_up_assignment_id=follow_up_assignment_id,
+                    )
                 )
-            )
-            result = EnqueueResult(request_id, message_id, conversation_id, replayed=False)
+            result = EnqueueResult(request_ids[0] if request_ids else None, message_id, conversation_id,
+                                   replayed=False, request_ids=tuple(request_ids))
             conn.execute(
                 insert(idempotency_keys).values(
                     org_id=org_id,
@@ -200,7 +215,8 @@ class TurnQueue:
                     operation=ENQUEUE_OPERATION,
                     idempotency_key=idempotency_key,
                     payload_digest=payload_digest,
-                    result_ref={"request_id": request_id, "message_id": message_id, "conversation_id": conversation_id},
+                    result_ref={"request_id": result.request_id, "request_ids": request_ids,
+                                "message_id": message_id, "conversation_id": conversation_id},
                 )
             )
             audience = {"conversation_id": conversation_id}
@@ -214,17 +230,18 @@ class TurnQueue:
                 audience=audience,
                 correlation_id=correlation_id,
             )
-            append_event(
-                conn,
-                org_id=org_id,
-                aggregate_type="request",
-                aggregate_id=request_id,
-                aggregate_version=0,
-                event_type="request.status_changed",
-                payload={"request_id": request_id, "conversation_id": conversation_id, "status": "queued"},
-                audience=audience,
-                correlation_id=correlation_id,
-            )
+            for request_id in request_ids:
+                append_event(
+                    conn,
+                    org_id=org_id,
+                    aggregate_type="request",
+                    aggregate_id=request_id,
+                    aggregate_version=0,
+                    event_type="request.status_changed",
+                    payload={"request_id": request_id, "conversation_id": conversation_id, "status": "queued"},
+                    audience=audience,
+                    correlation_id=correlation_id,
+                )
         return result
 
     def claim_next(
@@ -511,4 +528,7 @@ class TurnQueue:
         if row.payload_digest != payload_digest:
             raise IdempotencyConflict(key)
         ref = row.result_ref
-        return EnqueueResult(ref["request_id"], ref["message_id"], ref["conversation_id"], replayed=True)
+        # Receipt ghi trước sửa đổi 04/10/2026 chỉ có `request_id`.
+        request_ids = tuple(ref.get("request_ids") or ([ref["request_id"]] if ref.get("request_id") else []))
+        return EnqueueResult(ref.get("request_id"), ref["message_id"], ref["conversation_id"], replayed=True,
+                             request_ids=request_ids)

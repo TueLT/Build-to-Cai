@@ -32,8 +32,19 @@ class SharePointLocator(ContractModel):
     item_id: OpaqueId
 
 
+SourceKind = Literal["document", "data", "agent_report", "calculation", "lookup"]
+
+
 class SourceRef(ContractModel):
-    """Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref."""
+    """Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
+
+    Sửa đổi Spec 050 (04/10/2026) — phần hiển thị cho người đọc (tin cũ: mặc định/None):
+    - `title`: tên đọc được (không chứa ID), None khi không dựng được.
+    - `source_kind`: `document` | `data` | `calculation` | `lookup` (tra cứu cấu trúc, web ẩn) | `agent_report` (báo cáo
+      của agent con: `provider = "agent"`, `source_id = report:<assignment_id>`, kèm `agent_id`, `assignment_id`,
+      `message_id` = kết quả của con để mở luồng việc).
+    - `derived_from`: source_id mà nguồn này dựa trên (phép tính → nguồn đầu vào; báo cáo → nguồn của con). Danh sách
+      `Message.source_refs` phẳng; cấp đầu của cây = ref không nằm trong `derived_from` của ref nào."""
 
     source_id: OpaqueId
     connection_ref: OpaqueId
@@ -44,6 +55,12 @@ class SourceRef(ContractModel):
     citation_ref: OpaqueId
     synthetic: bool
     access_ref: OpaqueId
+    title: str | None = None
+    source_kind: SourceKind | None = None
+    derived_from: list[OpaqueId] = []
+    agent_id: OpaqueId | None = None
+    assignment_id: OpaqueId | None = None
+    message_id: OpaqueId | None = None
 
 
 class ConversationView(ContractModel):
@@ -75,7 +92,8 @@ class RoomMemberView(ContractModel):
 
 class RoomView(ContractModel):
     """Phòng mà viewer là thành viên (Spec 055 §1). `conversation_id` = None khi phòng chưa được mở lần nào
-    (`POST /rooms/{room_id}/open` tạo lười). Tin không nhắc @ đi tới `lead_agent_id`."""
+    (`POST /rooms/{room_id}/open` tạo lười). Sửa đổi 04/10/2026: tin không nhắc agent nào chỉ được lưu (không giao việc);
+    `lead_agent_id` là agent chính của phòng theo Template (hiển thị)."""
 
     room_id: OpaqueId
     name: str
@@ -326,14 +344,19 @@ class AgentThreadView(AgentThreadSummary):
 
 
 class AcceptedRequest(ContractModel):
-    """Receipt 202 sau durable intake; queued request chưa cần có run."""
+    """Receipt 202 sau durable intake; queued request chưa cần có run.
 
-    request_id: OpaqueId
+    Spec 055 §4 (sửa đổi 04/10/2026): một tin tạo một request cho mỗi agent được nhắc (`request_ids`, theo thứ tự nhắc;
+    `request_id` = request đầu tiên). Tin phòng không nhắc agent nào → `status = "posted"`, không có request
+    (`request_id = None`, `request_ids = []`)."""
+
+    request_id: OpaqueId | None = None
+    request_ids: list[OpaqueId] = []
     message_id: OpaqueId
     conversation_id: OpaqueId
     task_id: OpaqueId | None = None
     run_id: OpaqueId | None = None
-    status: Literal["queued"]
+    status: Literal["queued", "posted"]
     correlation_id: OpaqueId
 
 

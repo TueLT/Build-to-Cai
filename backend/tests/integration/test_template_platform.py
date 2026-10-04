@@ -401,7 +401,10 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         viewer = client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
                             headers=headers(REVIEWER))
         assert viewer.status_code == 200, viewer.text
-        assert viewer.json()["kind"] == "metrics" and viewer.json()["source_ref"] == source and len(viewer.json()["rows"]) == 40
+        # Message mang thêm phần hiển thị (sửa đổi Spec 050); SourceRef của viewer khớp phần nguồn.
+        from domain.sources import evidence_refs
+        assert viewer.json()["kind"] == "metrics" and len(viewer.json()["rows"]) == 40
+        assert evidence_refs([viewer.json()["source_ref"]]) == evidence_refs([source])
         assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": "old"},
                           headers=headers(REVIEWER)).status_code == 409
         assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},

@@ -74,7 +74,7 @@ làm gì, luồng chính gọn). Đây là tiêu chí phân xử khi spec chưa 
 | Q2/Q6 | Phòng là view chung; **context làm việc của mỗi agent vẫn hẹp**: tin nhắc @nó, tin của chính nó trong phòng, brief. Không agent nào đọc cả phòng |
 | Q3/Q21 | Người điều hướng một agent đang chạy bằng nút **Điều hướng** trên dòng việc (hoặc trong khung việc); tin chat thường = việc mới |
 | Q5 | Con kẹt thì hỏi **cha** trước; cha trả lời hoặc hỏi tiếp requester |
-| Q7 | Tin không nhắc @ → agent chính (lead) của phòng/hội thoại |
+| Q7 | ~~Tin không nhắc @ → agent chính (lead) của phòng/hội thoại~~ — **thay bởi sửa đổi 04/10/2026** (§Sửa đổi 04/10/2026): việc chỉ bắt đầu khi @ một agent |
 | Q8 | Agent @ agent chỉ trong `delegates` — mỗi lần là một lần giao việc, qua admission và thu hẹp scope như hiện nay |
 | Q9/Q22/Q23 | Agent chính làm **một việc mỗi requester mỗi phòng/hội thoại riêng**, nhiều requester song song; con không giới hạn (trong budget cây). Agent chính bất đồng bộ hoàn toàn: **todo** |
 | Q10.1/Q13 | Phòng khai trong Template (`rooms.yaml`): role, agent, lead; thành viên = người đang giữ role (sống, mất role là mất phòng), vẫn cần `conversation.read`. Hội thoại riêng giữ nguyên |
@@ -164,7 +164,8 @@ Theo wireframe đã duyệt:
   "Chờ · bắt đầu sau việc hiện tại". Request của requester khác chạy song song.
 - **Giao thẳng (Q17/Q26)**: tin có `@<agent>` (một agent của phòng/hội thoại) → `target_agent_id` = agent đó; cần
   `agent.execute` trên agent đó; history của request = history của agent đó (như hội thoại riêng với agent đó hôm nay).
-  Nhắc nhiều agent trong một tin → lỗi 422 `multiple_agent_mentions` ở v1 (mỗi tin một agent).
+  ~~Nhắc nhiều agent trong một tin → lỗi 422 `multiple_agent_mentions` ở v1 (mỗi tin một agent).~~ Sửa đổi 04/10/2026: mỗi
+  agent được nhắc một request (§Sửa đổi 04/10/2026).
 - **Tin của người khác gửi agent đang làm việc cho requester khác (Q10.3)**: lưu như tin phòng thường (không thành chỉ dẫn,
   không tạo request); web của requester hiện **Áp dụng** → gọi route Điều hướng với chữ đó (tác giả chỉ dẫn là requester,
   ghi nguồn tin gốc).
@@ -234,8 +235,8 @@ Theo wireframe đã duyệt:
 ## Ngoài phạm vi
 
 - Agent chính bất đồng bộ hoàn toàn (Q9 b, todo).
-- Nhiều agent trong một tin (`@A02 @A03`) và `@everyone`.
-- Agent tự quyết ai trả lời khi không có @ (Grok) — luôn về lead.
+- `@everyone`. (Nhiều agent trong một tin: đã làm — sửa đổi 04/10/2026.)
+- Agent tự quyết ai trả lời khi không có @ (Grok). Sửa đổi 04/10/2026: không @ agent thì không agent nào nhận việc.
 - Telegram cho phòng; người ngoài org; phòng tạo tay không qua Template.
 - R-02 (lỗi tool của con làm sập cây), R-03, R-05.
 
@@ -340,3 +341,25 @@ Chưa kiểm/còn thiếu:
 - Trưởng xưởng chỉ có `agent.execute` trên A02 → gửi tin cho A01 trong phòng bị 403 (Q34).
 - File đính kèm trong phòng bị từ chối (quyền file theo `created_by`); Dừng không hủy việc giao cho người của run con.
 - TaskPanel mở toàn trang (route cũ) không có thông tin phòng nên ẩn chip "cho …".
+
+## Sửa đổi 04/10/2026 — việc chỉ bắt đầu khi @ một agent (thay Q7)
+
+Project Lead quyết định 04/10/2026, thay Q7 ("tin không nhắc @ → lead") và luật "mỗi tin một agent" của §4:
+
+- **Phòng:** agent nhận việc là các `agent:<id>` trong `mentions` (ở bất kỳ vị trí nào trong chữ). Mỗi agent được nhắc →
+  **một request riêng** (thứ tự nhắc), cùng trỏ **một** tin (`turn_requests.message_id`; `messages.request_id` = request
+  đầu tiên). Mỗi request theo luật hàng chờ theo requester, `agent.execute` trên từng agent (403), agent bị tắt (409),
+  agent ngoài phòng → 422 `agent_not_in_room`. Bỏ 422 `multiple_agent_mentions`.
+- **Không nhắc agent nào và không hỏi tiếp → tin chỉ được lưu và hiện** (người nói chuyện với nhau), không request, không
+  về lead. `@người` vẫn thông báo. Người gửi chỉ cần là thành viên phòng có `conversation.read` (audit kèm digest của tin);
+  tin tạo request vẫn cần `conversation.write` như cũ.
+- `PostMessageCommand.target_agent_id` thành tùy chọn: phòng chỉ dùng cùng `follow_up_assignment_id` (hỏi tiếp trong
+  luồng, luật cũ); hội thoại riêng vẫn bắt buộc (thiếu → 422 `target_agent_required`), có agent được nhắc thì các agent đó
+  là đích như trước.
+- `AcceptedRequest`: `request_id` = request đầu tiên hoặc None, thêm `request_ids` (mọi request, thứ tự nhắc), `status`
+  `"queued"` | `"posted"` (chỉ lưu tin). Idempotency-Key giữ cả bộ: gửi lại trả đúng bộ request đó.
+- History: tin nhắc nhiều agent vào history của **từng** agent đó đúng một lần (join theo `turn_requests.message_id`).
+  Trả lời câu hỏi của agent vẫn qua route trả lời wait (không đổi; không phụ thuộc lead).
+- `rooms.yaml` vẫn khai `lead` (hiển thị, `conversations.target_agent_id` của phòng); không còn là đích mặc định.
+- Test: `tests/integration/test_rooms.py::test_room_message_starts_work_only_for_mentioned_agents`,
+  `test_run_steering_flow.py::test_direct_mention_targets_the_agent_and_needs_agent_execute`, `tests/unit/test_api_schemas.py`.

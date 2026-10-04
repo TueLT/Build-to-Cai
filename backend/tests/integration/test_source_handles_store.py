@@ -10,6 +10,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.message_report import text_with_report
+from domain.sources import SOURCE_REF_FIELDS, evidence_refs
 from harness.runtime.messages import platform_message
 from harness.runtime.source_handles import history_message_cost, source_key
 from persistence.checkpoint import postgres_checkpointer
@@ -115,12 +116,15 @@ def test_handles_shared_by_root_and_child_runs_and_history_budget_skips_with_not
             messages.c.message_id == f"msg:{root.run_id}:final")).mappings().one()
     # Một dãy cho cả cây run (gốc + con), không trùng, không khoảng trống.
     assert handles and numbers == list(range(1, len(numbers) + 1))
-    # Message lưu SourceRef đủ (audit không cần bảng handle), text không chứa handle.
-    assert final["source_refs"] and all(len(item) == 9 for item in final["source_refs"])
-    assert all(source_key(item["source_id"], item["source_version"]) in handles for item in final["source_refs"])
+    # Message lưu SourceRef đủ 9 field (audit không cần bảng handle), text không chứa handle. Sửa đổi Spec 050
+    # (04/10/2026): kèm phần hiển thị và nút báo cáo của agent con (không phải nguồn, không có handle).
+    sources = evidence_refs(final["source_refs"])
+    assert sources and all(set(SOURCE_REF_FIELDS) <= item.keys() for item in sources)
+    assert all(len(item) == 9 for item in sources)
+    assert all(source_key(item["source_id"], item["source_version"]) in handles for item in sources)
 
     # History đưa vào model chữ của tin + report nối dòng (Spec 054 §4).
-    cost = history_message_cost(text_with_report(final["text"], final["report"]), final["source_refs"], dict(handles),
+    cost = history_message_cost(text_with_report(final["text"], final["report"]), sources, dict(handles),
                                 set())
     assert cost > len(final["text"])  # trần đếm cả handle + chú giải
     note = platform_message("history.over_budget", author=ORCH, chars=str(cost))

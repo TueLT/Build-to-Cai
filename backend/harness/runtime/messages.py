@@ -37,6 +37,13 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "access.label.tool": "công cụ “{title}”",
     "access.label.agent": "agent “{title}”",
     "access.and": " và ",
+    # Tiêu đề nguồn cho người đọc (sửa đổi Spec 050, 04/10/2026; `harness.runtime.source_views`). Tên tool/bảng do
+    # Template khai; đây chỉ là chữ chung.
+    "source.title.calculation_on": "Phép tính trên {inputs}",
+    "source.title.calculation": "Phép tính",
+    "source.title.report": "Báo cáo của {agent}",
+    "source.title.report_unnamed": "Báo cáo của agent",
+    "source.title.memory": "Ghi nhớ của agent ({path})",
     # History đưa vào model (B-1): message lượt trước có nguồn không còn đọc được (file đã xóa, mất quyền).
     "history.source_unavailable": "[Nội dung lượt trước đã được lược bỏ vì nguồn của nó không còn truy cập được.]",
     # Spec 050 §8: message lượt trước một mình vượt phần trần history còn lại — bỏ qua (không cắt giữa nội dung).

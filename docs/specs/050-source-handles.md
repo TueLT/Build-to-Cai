@@ -267,3 +267,39 @@ vào văn bản cho người đọc (§4); nhãn tool = `tool_id` + args rút g�
 ## Kết quả review
 
 Chưa review.
+
+## Sửa đổi 04/10/2026 — nguồn của câu trả lời dạng cây hai cấp cho người đọc
+
+Project Lead duyệt 04/10/2026. Hiện trạng: câu trả lời của A01 liệt kê phẳng nguồn của con (1 lần describe, 4 lần
+export, 6 lần chạy code, 1 tài liệu), mọi `title` rỗng, báo cáo của con không phải một nguồn. Mục "Không đổi `SourceRef`,
+API, UI" ở trên **chỉ còn đúng cho view gửi model và SourceRef trong state/kiểm quyền**; `SourceRef` của API thêm phần
+hiển thị (tùy chọn, tương thích ngược):
+
+- `title`: tên đọc được, không chứa ID. Dữ liệu: tên bảng/tool theo Template + giá trị phạm vi trong args của lời gọi + mốc
+  dữ liệu kết quả trả (`data_as_of`/`as_of`, ở gốc hoặc `meta`), ví dụ "Trạng thái xe · KV02 · 06:00 29/09/2026"; tài liệu:
+  tên corpus (mệnh đề đầu của `description`) + mục khi run chỉ đọc một mục; phép tính: "Phép tính trên <tiêu đề đầu vào>";
+  báo cáo: "Báo cáo của <tên agent>"; file đính kèm: tên file. Không dựng được → None.
+- `source_kind`: `document` | `data` | `calculation` (sandbox) | `lookup` (tra cứu cấu trúc, web ẩn) | `agent_report`.
+- `derived_from`: source_id nguồn này dựa trên — phép tính → đầu vào (`sandbox_locator_inputs`); báo cáo → nguồn con đã
+  cite, rồi nguồn khác của con không nằm dưới một phép tính (lineage giữ đủ, không nổi lên cấp đầu).
+- Báo cáo của agent con: `source_id = report:<assignment_id>`, `provider = "agent"` (thêm vào `SourceProvider`), kèm
+  `agent_id`, `assignment_id`, `message_id` (= `msg:<run con>:final`, web mở luồng việc).
+- Tin trả lời của cha: nguồn tự dẫn + một báo cáo mỗi agent con đã làm + mọi nguồn với tới qua `derived_from` (danh sách
+  phẳng; web dựng cây: cấp đầu = ref không nằm trong `derived_from` của ref nào). Tin kết quả của con mang nguồn nó cite
+  (có loại/tiêu đề) — trước đây thường rỗng.
+
+**Cấu hình (Template, không ở core):** `tools.yaml` thêm `source` tùy chọn cho mỗi tool connector
+(`kind: data|document|lookup`, `title`, `name_arg` + `value_titles` = tên bảng theo giá trị arg, `scope_args`); không khai
+→ mệnh đề đầu của `description`, rồi tên mục danh mục connector. Chữ của GSM nằm ở `templates/green_sm_fleet/tools.yaml`.
+
+**Cài đặt:** `harness/runtime/source_views.py` dựng phần hiển thị ở node `complete` (có args lời gọi và metadata kết quả)
+→ `runs.output.source_views` → `PgRunStore._publish_message` ghi vào `messages.source_refs` (lineage còn lại giữ nguyên,
+loại mặc định theo provider). Không migration. Tin cũ, tin chờ duyệt/chờ quyền: không tiêu đề (loại mặc định theo provider).
+
+**Quyền không đổi:** requester ∩ agent ∩ task. Nút báo cáo không có grant: mọi chỗ kiểm `source.read` (đọc tin, history,
+"xem riêng" của phòng, chia sẻ) bỏ qua nó và kiểm các nguồn thật cùng danh sách — người xem đọc được báo cáo khi đọc được
+mọi nguồn của tin (luật ẩn/xem riêng như cũ). History gửi model chỉ nhận SourceRef thuần (`domain.sources.evidence_refs`:
+bỏ nút báo cáo và field hiển thị); handle, citation, `known_source_ids` (R-04) không đổi.
+
+Test: `tests/unit/test_source_views.py`, `tests/integration/test_source_tree_flow.py`, bổ sung
+`test_green_sm_flow.py::test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citations`.

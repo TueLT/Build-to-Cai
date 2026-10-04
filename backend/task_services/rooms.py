@@ -150,11 +150,14 @@ def unreadable_members(conn: Connection, *, org_id: str, conversation_id: str, r
     """Thành viên phòng (khác requester) không đọc được ít nhất một nguồn trong `source_ids`; hội thoại riêng hoặc tin không
     nguồn → []. Policy hiện hành, khớp chính xác như `PlatformServices.authorize`; không audit (không có truy cập nào xảy
     ra). Nguồn `file:` của hội thoại phòng chưa hỗ trợ (đọc file theo chủ hội thoại) nên coi như không đọc được."""
-    from domain.sources import parse_file_source_id, source_resource_id
+    from domain.sources import is_report_source, parse_file_source_id, source_resource_id
     from governance.auth.evaluator import PolicyEvaluator
     from persistence.identity import PgContextResolver
     from template.repository import TemplatePolicyRepository
 
+    # Nút "báo cáo của agent con" không phải nguồn: người xem đọc được nó khi đọc được các nguồn nó dựa trên (cùng danh
+    # sách) — sửa đổi Spec 050, 04/10/2026.
+    source_ids = [source_id for source_id in source_ids if not is_report_source(source_id)]
     if not source_ids:
         return []
     row = conn.execute(select(conversations.c.kind, conversations.c.room_id).where(
@@ -259,7 +262,9 @@ class RoomServices:
                                  resource_type="message", resource_id=message_id)
         if not is_room(conversation):
             raise Conflict("chỉ tin trong phòng mới chia sẻ được")
-        for source in row.source_refs or []:
+        from domain.sources import evidence_refs
+
+        for source in evidence_refs(row.source_refs or []):  # nút báo cáo của agent con không phải nguồn
             platform.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
         digest = proposal_content_digest(action="message.share", recipient_ref=message_id,
                                          canonical_payload={"message_id": message_id, "visibility": "room"})

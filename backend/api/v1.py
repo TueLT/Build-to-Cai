@@ -213,7 +213,8 @@ def post_message(
     caller: Caller,
     services: Services,
 ) -> AcceptedRequest:
-    """Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6)."""
+    """Không bắt client chọn chat hay work: phân loại do backend/runtime quyết (P01.6). Spec 055 §4 (sửa đổi 04/10/2026):
+    mỗi agent được nhắc một request; tin phòng không nhắc agent nào chỉ được lưu (`status = "posted"`)."""
     accepted = services.post_message(
         caller,
         conversation_id=conversation_id,
@@ -225,10 +226,11 @@ def post_message(
         follow_up_assignment_id=body.follow_up_assignment_id,
     )
     return AcceptedRequest(
-        request_id=accepted.request_id,
+        request_id=accepted.request_ids[0] if accepted.request_ids else None,
+        request_ids=list(accepted.request_ids),
         message_id=accepted.message_id,
         conversation_id=accepted.conversation_id,
-        status="queued",
+        status="queued" if accepted.request_ids else "posted",
         correlation_id=accepted.correlation_id,
     )
 

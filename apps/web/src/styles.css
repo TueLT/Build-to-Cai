@@ -286,6 +286,48 @@ a:focus-visible,
 }
 .task-card:hover { border-color: var(--connector); }
 .task-card[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+/* Phòng vòng 2 (phản hồi Project Lead). Mục D: hàng trả lời kiểu Slack dưới tin giao việc — avatar con · trạng thái ·
+   "Xem luồng"; không viền tới khi rê chuột. */
+.thread-reply {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: var(--chat-small);
+  text-align: left;
+  transition: border-color var(--transition), background var(--transition);
+}
+.thread-reply:hover { border-color: var(--border); background: var(--background); }
+.thread-reply[aria-pressed="true"] { border-color: var(--blue); }
+/* Mục F: dòng sự kiện của agent con ở luồng chính — 13px, mờ; chỉ avatar mang màu agent. */
+.child-event {
+  display: flex;
+  min-width: 0;
+  max-width: var(--prose-max);
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: var(--chat-small);
+  color: var(--muted-foreground);
+}
+/* Mục G: dải "đang làm" ngay trên khung soạn (như "đang gõ…" của Slack); mở các bước thì cuộn trong dải. */
+.live-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 4px 20px 2px;
+}
+/* Mục G: bấm câu hỏi được trích trên câu trả lời → cuộn tới câu hỏi và nháy nền. */
+.msg-row.msg-flash { animation: msg-flash 1.6s ease-out; }
+@keyframes msg-flash { from { background: var(--amber-soft); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .msg-row.msg-flash { animation: none; background: var(--amber-soft); } }
 /* Vòng quay chỉ khi agent đang làm; chờ người dùng biểu tượng đồng hồ tĩnh. */
 .spin {
   display: inline-block;

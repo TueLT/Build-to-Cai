@@ -148,7 +148,10 @@ def test_mcp_tool_call_is_gated_audited_cited_and_viewable(flow, engine, mcp_fix
                         headers=headers(DESK_HEAD))
     assert viewer.status_code == 200, viewer.text
     view = viewer.json()
-    assert view["kind"] == "tool" and "TCK-1001" in view["body"] and view["source_ref"] == source
+    # Message mang thêm phần hiển thị (sửa đổi Spec 050); SourceRef của viewer khớp phần nguồn.
+    from domain.sources import evidence_refs
+    assert view["kind"] == "tool" and "TCK-1001" in view["body"]
+    assert evidence_refs([view["source_ref"]]) == evidence_refs([source]) and source["source_kind"] == "data"
     changed = client.get(f"/api/v1/sources/{source['source_id']}", params={"expected_hash": "0" * 64},
                          headers=headers(DESK_HEAD))
     assert changed.status_code == 409

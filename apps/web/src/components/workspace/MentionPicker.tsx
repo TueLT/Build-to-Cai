@@ -11,7 +11,7 @@ const MENTION_QUERY = /(^|\s)@([^\s@]*)$/;
 /**
  * Spec 055 §4 (Q17/Q26): gõ "@" trong khung soạn để nhắc một agent → tin thành việc mới giao thẳng agent đó (backend kiểm
  * agent thuộc hội thoại và `agent.execute`). Chọn agent chèn "@<tên> " và nhớ ref `agent:<id>`; khi gửi, chỉ ref mà
- * "@<tên>" còn trong chữ mới đi kèm (`mentionsFor`). Mỗi tin một agent ở v1 (nhiều hơn → 422 `multiple_agent_mentions`).
+ * "@<tên>" còn trong chữ mới đi kèm (`mentionsFor`). Nhiều agent được @ → mỗi agent một việc (`request_ids`); phòng không @ agent nào → chỉ là tin giữa người (`status = posted`).
  * Phòng (Spec 055 §6): `agents` là agent của phòng, `members` là thành viên phòng (ref `user:<id>`, người được @ nhận
  * thông báo; không tạo việc). Phản hồi #15: agent chính đứng đầu, rồi agent khác, rồi người — mỗi nhóm một tiêu đề; mỗi
  * mục có một dòng vai trò/mô tả thay cho id.

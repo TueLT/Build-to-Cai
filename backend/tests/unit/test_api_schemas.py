@@ -107,7 +107,7 @@ def test_enum_values_match_spec(enum, values):
     assert [member.value for member in enum] == values
 
 
-def test_accepted_request_status_is_queued_only():
+def test_accepted_request_status_is_queued_or_posted():
     body = {
         "request_id": "r1",
         "message_id": "m1",
@@ -116,8 +116,35 @@ def test_accepted_request_status_is_queued_only():
         "correlation_id": "corr",
     }
     assert AcceptedRequest.model_validate(body).run_id is None
+    assert AcceptedRequest.model_validate(body).request_ids == []
     with pytest.raises(ValidationError):
         AcceptedRequest.model_validate({**body, "status": "running"})
+    # Sửa đổi Spec 055 §4 (04/10/2026): một request mỗi agent được @; tin phòng không @ agent → chỉ lưu, không request.
+    many = AcceptedRequest.model_validate({**body, "request_ids": ["r1", "r2"]})
+    assert many.request_ids == ["r1", "r2"]
+    posted = AcceptedRequest.model_validate({**body, "request_id": None, "status": "posted"})
+    assert (posted.request_id, posted.request_ids, posted.status) == (None, [], "posted")
+
+
+def test_post_message_target_agent_is_optional_for_rooms():
+    command = PostMessageCommand.model_validate({"text": "@A02 xem giúp", "mentions": ["agent:a02", "agent:a03"]})
+    assert command.target_agent_id is None and command.mentions == ["agent:a02", "agent:a03"]
+
+
+def test_source_ref_view_has_optional_presentation_fields():
+    from api.schemas.views import SourceRef as SourceRefView
+
+    plain = {"source_id": "s1", "connection_ref": "c", "provider": "mcp", "locator": "mcp://x/1", "source_version": "v",
+             "content_hash": "h", "citation_ref": "s1", "synthetic": False, "access_ref": "tool:x"}
+    old = SourceRefView.model_validate(plain)  # tin cũ không có phần hiển thị
+    assert (old.title, old.source_kind, old.derived_from, old.message_id) == (None, None, [], None)
+    report = SourceRefView.model_validate({**plain, "source_id": "report:asg_1", "provider": "agent",
+                                           "source_kind": "agent_report", "title": "Báo cáo của A02",
+                                           "derived_from": ["s1"], "agent_id": "a02", "assignment_id": "asg_1",
+                                           "message_id": "msg:run_1:final"})
+    assert report.derived_from == ["s1"]
+    with pytest.raises(ValidationError):
+        SourceRefView.model_validate({**plain, "source_kind": "chart"})
 
 
 def test_revise_requires_feedback():
