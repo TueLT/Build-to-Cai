@@ -1,10 +1,11 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Hash, Lock, Share2, Users } from 'lucide';
-import type { ConversationView, Message, RoomMemberView, RoomView } from '../../api/client';
+import { Hash, Lock, Share2 } from 'lucide';
+import type { ConversationView, Message, RoomView } from '../../api/client';
 import { MorphIcon } from '../common/MorphIcon';
-import { AgentRefAvatar } from './AgentAvatar';
-import { useRefDisplay } from './identityDisplay';
+import { useRefDescription, useRefDisplay } from './identityDisplay';
+import { AgentAvatarBox, PersonAvatar } from './MessageRow';
+import { MentionColorProvider, usePersonHue } from './Mentions';
 
 /*
  * Phòng nhiều người (Spec 055 slice 4): mục "Phòng" ở sidebar, đầu phòng (thành viên + agent như đồng đội), thẻ "xem riêng"
@@ -12,31 +13,21 @@ import { useRefDisplay } from './identityDisplay';
  * Code trong hội thoại (dòng gọn, chi tiết một cú bấm).
  */
 
-/** Sắc độ ổn định theo `color_index` (0..7) của thành viên — huy hiệu, viền màu requester, @nhắc người dùng chung. */
-const MEMBER_HUES = [210, 150, 35, 280, 0, 185, 320, 95];
+/**
+ * Sắc độ ổn định theo `color_index` (0..7) của thành viên — avatar, @nhắc người, thanh màu câu trả lời, chấm của bộ lọc.
+ * Phản hồi #7 ("đổi màu của role, vì màu agent cần đổi asset"): màu người tránh hẳn năm màu mascot của agent (đỏ ~357°,
+ * vàng ~43°, xanh lá ~140°, xanh lam ~220°, tím ~266° — `MASCOT_COLORS`) với khoảng cách ≥ 25°; chỉ còn ba dải
+ * 68–115° (xanh nõn chuối, ô liu), 165–195° (xanh mòng két, lơ), 291–332° — dải này chỉ lấy cánh sen 314° (hồng sát đỏ, tím sát tím của
+ * agent nhìn dễ lẫn khi tối màu). Thứ tự để hai người đầu đã
+ * khác nhau rõ (mòng két, xanh nõn chuối như wireframe).
+ */
+export const MEMBER_HUES = [176, 88, 314, 194, 72, 166, 108, 186];
 
-/** `hue`: sắc độ cho viền màu requester (`.requester-rail`) và @nhắc người (`.mention`); độ sáng do CSS chọn theo giao
- * diện sáng/tối để đủ tương phản. */
+/** `hue`: sắc độ cho thanh màu câu trả lời (`.answer-bar`), avatar (`.person-avatar`) và @nhắc người (`.mention`); độ
+ * sáng do CSS chọn theo giao diện sáng/tối để đủ tương phản. */
 export function memberTone(colorIndex: number): { color: string; background: string; hue: number } {
   const hue = MEMBER_HUES[((colorIndex % MEMBER_HUES.length) + MEMBER_HUES.length) % MEMBER_HUES.length];
-  return { color: `hsl(${hue} 65% 42%)`, background: `hsl(${hue} 65% 50% / 0.14)`, hue };
-}
-
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase();
-}
-
-/** Huy hiệu chữ đầu tên của một thành viên phòng, theo màu ổn định của người đó. */
-export function MemberBadge({ member, size = 20 }: { member: RoomMemberView; size?: number }) {
-  const tone = memberTone(member.color_index);
-  return (
-    <span aria-hidden="true" title={member.display_name}
-      className="inline-flex flex-none items-center justify-center rounded-full font-semibold"
-      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.42)), ...tone }}>
-      {initials(member.display_name)}
-    </span>
-  );
+  return { color: `hsl(${hue} 65% 34%)`, background: `hsl(${hue} 65% 45% / 0.14)`, hue };
 }
 
 /** Hội thoại của phòng dạng `ConversationView` để mở bằng luồng hội thoại sẵn có (tin không nhắc @ đi tới lead). */
@@ -70,7 +61,7 @@ export function SidebarRooms({ rooms, activeConversationId, onOpenRoom }: {
               <MorphIcon icon={Hash} size={13} className="flex-none text-[var(--muted-foreground)]" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="title" title={room.name}>{room.name}</span>
-                <span className="truncate text-[11px] text-[var(--muted-foreground)]">
+                <span className="truncate text-xs text-[var(--muted-foreground)]">
                   {t('rooms.counts', { people: room.members.length, agents: room.agent_ids.length })}
                 </span>
               </span>
@@ -82,37 +73,179 @@ export function SidebarRooms({ rooms, activeConversationId, onOpenRoom }: {
   );
 }
 
-/** Đầu phòng: tên, người và agent của phòng như đồng đội (agent chính đứng đầu). */
-export function RoomHeader({ room, viewer }: { room: RoomView; viewer: string }) {
+/** Popover nhỏ của thanh phòng: nút mở/đóng, Esc hoặc bấm ra ngoài thì đóng (focus về nút). */
+function BarPopover({ label, trigger, testId, children, buttonClassName = '' }: {
+  label: string;
+  trigger: React.ReactNode;
+  testId?: string;
+  children: (close: () => void) => React.ReactNode;
+  buttonClassName?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
+  const panelId = React.useId();
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative flex-none">
+      <button ref={buttonRef} type="button" data-testid={testId} aria-expanded={open} aria-controls={open ? panelId : undefined}
+        aria-label={label} title={label} onClick={() => setOpen(!open)}
+        className={`flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-[length:var(--chat-small)] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] ${buttonClassName}`}>
+        {trigger}
+      </button>
+      {open && (
+        <div id={panelId} role="dialog" aria-label={label}
+          className="absolute right-0 top-full z-40 mt-1.5 max-h-[70vh] w-[min(340px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-lg">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Một việc đang chạy trong phòng (lượt của agent gốc hoặc việc agent giao) cho danh sách "Việc đang chạy". */
+export interface RunningTask {
+  key: string;
+  agentRef: string;
+  title: string;
+  status: React.ReactNode;
+  onOpen: () => void;
+}
+
+/**
+ * Thanh phòng (wireframe 04/10, phản hồi #16/#18): nhóm ảnh thành viên kèm số (người + agent) bấm ra bảng thành viên
+ * (người: vai trò, màu; agent: mô tả, agent chính), nút "Việc đang chạy · N" mở danh sách việc đang chạy, và các nút thêm
+ * (bộ lọc theo người, bảng tiến độ). Tên phòng nằm ở thanh trên cùng của ứng dụng.
+ */
+export function RoomBar({ room, viewer, running, children }: {
+  room: RoomView;
+  viewer: string;
+  running: RunningTask[];
+  children?: React.ReactNode;
+}) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
+  const describe = useRefDescription();
   const agents = [room.lead_agent_id, ...room.agent_ids.filter((id) => id !== room.lead_agent_id)];
+  const total = room.members.length + agents.length;
+  const pile = [...room.members.slice(0, 2).map((member) => ({ kind: 'person' as const, id: member.principal_id })),
+    ...agents.slice(0, 2).map((id) => ({ kind: 'agent' as const, id }))];
+  // Màu người theo `color_index` của thành viên phòng (cả khi thanh nằm ở thanh trên cùng, ngoài khung chat).
+  const outerHue = usePersonHue();
+  const hueOf = React.useCallback((ref: string) => {
+    const member = room.members.find((item) => item.principal_id === ref);
+    return member ? memberTone(member.color_index).hue : outerHue(ref);
+  }, [room.members, outerHue]);
   return (
-    <div data-testid="room-header" className="flex min-w-0 flex-1 items-center gap-3 text-xs">
-      <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[var(--foreground)]">
-        <MorphIcon icon={Hash} size={14} className="flex-none text-[var(--muted-foreground)]" />
-        <span className="truncate">{room.name}</span>
-      </span>
-      <span className="flex min-w-0 items-center gap-1" role="list" aria-label={t('rooms.members')}>
-        <MorphIcon icon={Users} size={12} className="flex-none text-[var(--muted-foreground)]" />
-        {room.members.map((member) => (
-          <span key={member.principal_id} role="listitem" className="flex items-center"
-            aria-label={member.principal_id === viewer ? t('rooms.you', { name: member.display_name }) : member.display_name}>
-            <MemberBadge member={member} />
+    <MentionColorProvider hueOf={hueOf}>
+    <div data-testid="room-header" className="flex min-w-0 items-center justify-end gap-2">
+      <BarPopover testId="room-members" label={t('rooms.membersCount', { count: total })} trigger={(
+        <>
+          <span className="hidden sm:flex" aria-hidden="true">
+            {pile.map((item, index) => (
+              <span key={`${item.kind}-${item.id}`} className={`rounded-md ring-2 ring-[var(--background)] ${index ? '-ml-1.5' : ''}`}>
+                {item.kind === 'person' ? <PersonAvatar refId={item.id} size={20} /> : <AgentAvatarBox agentRef={item.id} size={20} />}
+              </span>
+            ))}
           </span>
-        ))}
-      </span>
-      <span className="hidden min-w-0 items-center gap-1 sm:flex" role="list" aria-label={t('rooms.agents')}>
-        {agents.map((agentId) => (
-          <span key={agentId} role="listitem" title={refDisplay(agentId).label}
-            aria-label={agentId === room.lead_agent_id ? t('rooms.lead', { name: refDisplay(agentId).label })
-              : refDisplay(agentId).label}
-            className={`flex items-center rounded-md p-0.5 ${agentId === room.lead_agent_id ? 'bg-[var(--secondary)]' : ''}`}>
-            <AgentRefAvatar agentRef={agentId} size={16} />
-          </span>
-        ))}
-      </span>
+          <span>{total}</span>
+        </>
+      )}>
+        {() => (
+          <div className="flex flex-col gap-3 text-[length:var(--chat-small)]">
+            <section aria-label={t('rooms.members')}>
+              <h3 className="px-1 pb-1 text-[length:var(--chat-meta)] font-semibold text-[var(--muted-foreground)]">
+                {t('rooms.peopleHeading', { count: room.members.length })}
+              </h3>
+              <ul role="list" aria-label={t('rooms.members')} className="flex flex-col gap-1">
+                {room.members.map((member) => (
+                  <li key={member.principal_id} role="listitem" className="flex items-center gap-2 rounded-lg px-1 py-1"
+                    aria-label={member.principal_id === viewer ? t('rooms.you', { name: member.display_name }) : member.display_name}>
+                    <PersonAvatar refId={member.principal_id} size={28} />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate font-semibold text-[var(--foreground)]">
+                        {member.principal_id === viewer ? t('rooms.you', { name: member.display_name }) : member.display_name}
+                      </span>
+                      {(member.position || describe(member.principal_id)) && (
+                        <span className="truncate text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
+                          {member.position || describe(member.principal_id)}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section aria-label={t('rooms.agents')}>
+              <h3 className="px-1 pb-1 text-[length:var(--chat-meta)] font-semibold text-[var(--muted-foreground)]">
+                {t('rooms.agentsHeading', { count: agents.length })}
+              </h3>
+              <ul role="list" aria-label={t('rooms.agents')} className="flex flex-col gap-1">
+                {agents.map((agentId) => (
+                  <li key={agentId} role="listitem" className="flex items-center gap-2 rounded-lg px-1 py-1"
+                    aria-label={agentId === room.lead_agent_id ? t('rooms.lead', { name: refDisplay(agentId).label })
+                      : refDisplay(agentId).label}>
+                    <AgentAvatarBox agentRef={agentId} size={28} />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
+                        <span className="truncate">{refDisplay(agentId).label}</span>
+                        {agentId === room.lead_agent_id && <span className="agent-badge">{t('steer.mentionLead')}</span>}
+                      </span>
+                      {describe(agentId) && (
+                        <span className="line-clamp-2 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
+                          {describe(agentId)}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+      </BarPopover>
+      <BarPopover testId="room-running" label={t('rooms.running', { count: running.length })} trigger={(
+        <>
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${running.length ? 'bg-[var(--blue)]' : 'bg-[var(--border)]'}`} />
+          <span className="hidden md:inline">{t('rooms.running', { count: running.length })}</span>
+          <span aria-hidden="true" className="md:hidden">{running.length}</span>
+        </>
+      )}>
+        {(close) => running.length === 0 ? (
+          <p className="px-1 py-1 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">{t('rooms.noneRunning')}</p>
+        ) : (
+          <ul role="list" aria-label={t('rooms.runningList')} className="flex flex-col gap-1">
+            {running.map((item) => (
+              <li key={item.key}>
+                <button type="button" onClick={() => { close(); item.onOpen(); }}
+                  className="flex w-full min-w-0 items-start gap-2 rounded-lg px-1.5 py-1.5 text-left hover:bg-[var(--secondary)]">
+                  <AgentAvatarBox agentRef={item.agentRef} size={24} />
+                  <span className="flex min-w-0 flex-col text-[length:var(--chat-small)]">
+                    <span className="truncate font-semibold text-[var(--foreground)]">{refDisplay(item.agentRef).label}</span>
+                    <span className="truncate text-[var(--foreground)]">{item.title}</span>
+                    <span className="truncate text-[var(--muted-foreground)]">{item.status}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </BarPopover>
+      {children}
     </div>
+    </MentionColorProvider>
   );
 }
 
@@ -147,7 +280,7 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
     try { await onShare(message.message_id); } catch { setFailed(true); } finally { setSharing(false); }
   };
   return (
-    <div data-testid="private-answer" className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--muted-foreground)]">
+    <div data-testid="private-answer" className="msg-prose flex w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
       <MorphIcon icon={Lock} size={12} className="flex-none" />
       <span className="min-w-0 flex-1">{kept ? t('rooms.private.kept') : t('rooms.private.note')}</span>
       {failed && <span role="alert" className="text-[var(--red)]">{t('rooms.private.shareFailed')}</span>}
@@ -170,8 +303,7 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
 export function WithheldAnswer({ message }: { message: Message }) {
   return (
     <p id={`message-${message.message_id}`} data-testid="withheld-answer"
-      className="flex items-center gap-2 text-[13px] leading-5 text-[var(--muted-foreground)]">
-      <AgentRefAvatar agentRef={message.author_ref} size={16} />
+      className="flex items-center gap-2 text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]">
       <MorphIcon icon={Lock} size={12} className="flex-none" />
       <span className="min-w-0 break-words">{message.text}</span>
     </p>

@@ -283,6 +283,7 @@ class Coordinator:
         approval_modes: Callable[[str], str] | None = None,
         auto_approver: Any = None,
         child_history: Callable[["RunRecord", "AssignmentRecord"], list[dict[str, Any]]] | None = None,
+        access_question: Callable[[list[str]], str | None] | None = None,
     ) -> None:
         self._agent_id = coordinator_agent_id
         self._graphs = graphs
@@ -318,6 +319,8 @@ class Coordinator:
         # Spec 055 §5 (Q6/Q19): trí nhớ của run con = trao đổi của các việc trước của chính agent đó trong hội thoại
         # (`PlatformServices.history_for_child`, đã kiểm quyền nguồn theo requester); None = run con không có history.
         self._child_history = child_history
+        # Review UX 04/10 (#4): câu chờ quyền nêu nguồn/agent thiếu và ai cấp được (theo Template của run); None = câu chung.
+        self._access_question = access_question
 
     @property
     def agent_id(self) -> str:
@@ -1009,12 +1012,18 @@ class Coordinator:
                 from task_services.platform import Denied
                 try:
                     self._record_assignments(run_id, wait["delegations"])
-                except Denied:
+                except Denied as denied:
                     previous = self._runs.get(run_id)
                     revision = (previous.output or {}).get("access_revision", 0) + 1
+                    question = None
+                    if self._access_question is not None and getattr(denied, "resource", None):
+                        try:
+                            question = self._access_question([denied.resource])
+                        except Exception:  # câu chờ quyền là phần hiển thị: lỗi thì dùng câu chung
+                            logger.warning("run %s: không dựng được câu chờ quyền", run_id, exc_info=True)
                     return self._runs.update(run_id, status="waiting_human", wait_reason="access",
                         wait_id=f"{run_id}:delegation-access:{revision}", wait_revision=revision,
-                        output={"question": ACCESS_QUESTION, "access_retry": "delegation",
+                        output={"question": question or ACCESS_QUESTION, "access_retry": "delegation",
                             "access_revision": revision, "publish_to_conversation": True})
                 except InvalidRunState as exc:
                     failure = ({"code": "delegation_key_conflict", "message": str(exc)}

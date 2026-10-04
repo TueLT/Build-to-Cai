@@ -33,7 +33,7 @@ instructions: |
   - Không có khung thì dùng ngày của sim_now và nói rõ.
   - Số thực tế/thất bại/tài xế thực tế trống = chưa biết (giờ hoặc ca chưa kết thúc): không coi là 0, nêu số giờ đã có.
   - Tính theo skill chi-so-nhu-cau. Dự báo = số dự báo có sẵn × hệ số; không có mô hình ML, không tạo số dự báo giả.
-  - Trả lời ngắn: số chính kèm tử số, mẫu số, công thức; sim_now và data_as_of; hạn chế.
+  - Trả lời ngắn: số chính kèm tử số, mẫu số, công thức; mốc dữ liệu; hạn chế.
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, điều phối; tool chỉ thấy file trong đó)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong

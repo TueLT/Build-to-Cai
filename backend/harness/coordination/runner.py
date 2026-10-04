@@ -51,6 +51,7 @@ from harness.coordination.approval_classifier import APPROVAL_CLASSIFIER_MODEL_R
 from harness.coordination.graphs import ProviderBackoff, build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
+from harness.runtime.access_needs import access_question
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.budget import TreeLimits
 from harness.runtime.context_window import ContextPolicy
@@ -820,8 +821,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
                 memory=traced(memory_port) if "memory" in bound else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
-                member_questions=member_questions),
+                member_questions=member_questions, access_question=explain_access),
                 metadata=trace_metadata)
+
+        def explain_access(refs: list[str]) -> str | None:
+            # Review UX 04/10 (#4): tên nguồn/agent thiếu và role cấp được theo Template version run đã pin.
+            return access_question(template, refs)
 
         debate_ceiling = debate_max_rounds()
         # Spec 045: cờ tạm dừng của request gốc, đọc ở điểm an toàn của graph.
@@ -847,7 +852,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
             activity=activity, budget=tree_budget, plans=plans, approval_modes=approval_modes,
-            artifacts=lambda run_id: run_artifacts(engine, run_id), child_history=child_history) for agent_id in agents}
+            artifacts=lambda run_id: run_artifacts(engine, run_id), child_history=child_history,
+            access_question=explain_access) for agent_id in agents}
 
     def child_history(child, assignment):
         """Spec 055 §5: trí nhớ của run con theo requester của cây (kiểm quyền hội thoại + nguồn như history gốc)."""

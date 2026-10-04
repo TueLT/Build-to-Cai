@@ -25,6 +25,18 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Trả lời \"có\" để tiếp tục hoặc \"không\" để dừng."
     ),
     "investigate.declined": "Đã dừng theo xác nhận của bạn: không tiến hành điều tra.",
+    # Chờ quyền nêu thiếu gì và ai cấp được (review UX 04/10 #4, U-03; `harness.runtime.access_needs`). Không có ref nào
+    # đổi được thành tên → câu chung `ACCESS_QUESTION` của graph.
+    "access.question": (
+        "Cần quyền truy cập {sources} để làm tiếp. {granters} Sau khi được cấp, trả lời tại đây để kiểm tra lại; phản "
+        "hồi này không tự cấp quyền."
+    ),
+    "access.granters": "Người giữ vai trò {roles} cấp được quyền này (cấu hình quyền của tổ chức).",
+    "access.default_granter": "Hãy nhờ quản trị viên của tổ chức cấp quyền này.",
+    "access.label.corpus": "tài liệu “{title}”",
+    "access.label.tool": "công cụ “{title}”",
+    "access.label.agent": "agent “{title}”",
+    "access.and": " và ",
     # History đưa vào model (B-1): message lượt trước có nguồn không còn đọc được (file đã xóa, mất quyền).
     "history.source_unavailable": "[Nội dung lượt trước đã được lược bỏ vì nguồn của nó không còn truy cập được.]",
     # Spec 050 §8: message lượt trước một mình vượt phần trần history còn lại — bỏ qua (không cắt giữa nội dung).

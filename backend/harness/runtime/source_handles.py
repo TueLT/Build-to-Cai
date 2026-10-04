@@ -393,6 +393,17 @@ REPORT_GUIDE = (
     "liệu, hạn chế; chi tiết thăm dò ở lại phần việc (file, kết quả tool) — không chép lại dữ liệu thô vào report."
 )
 
+# Review UX 04/10/2026 (#1): chữ người dùng đọc không lộ thuật ngữ máy — quy tắc chung của platform (không theo use case);
+# nhãn của mã trạng thái thuộc từ điển dữ liệu / Template, không nằm ở core.
+PLAIN_LANGUAGE_RULE = (
+    " Chữ người dùng đọc (summary của final_answer, câu hỏi cho requester, câu tiến độ) viết bằng ngôn ngữ thường của "
+    "người dùng: mã trạng thái/danh mục ghi bằng tên dễ hiểu (theo nhãn của từ điển dữ liệu hoặc quy ước của Template "
+    "nếu có), không ghi mã thô, tên field/cột nội bộ, cờ chất lượng dữ liệu hay dạng `field = giá trị`; thời điểm ghi dạng "
+    "\"06:10 ngày 29/09/2026\" thay vì dạng ISO (2026-09-29T06:10:00+07:00). Ghi chú về chất lượng hoặc mốc dữ liệu chỉ "
+    "viết khi nó làm đổi kết luận, một câu ngắn (nguồn đã hiện riêng). report và trao đổi giữa agent (objective, kết quả "
+    "cho agent giao việc) vẫn giữ field, mã và mốc chính xác khi cần."
+)
+
 
 # --- Output: handle → source_id, bỏ cụm handle khỏi văn bản ---
 

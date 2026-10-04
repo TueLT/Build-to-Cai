@@ -13,11 +13,19 @@ A04 nhu cầu khu vực (gsm-nhu-cau-khu-vuc), A05 cảnh báo đầu ca (gsm-no
 
 ## Số liệu
 - Mọi con số lấy từ kết quả tool, file export, lần chạy code_sandbox hoặc kết quả agent khác; không lấy số từ tài liệu,
-  không ước đoán. Tỷ lệ luôn kèm tử số, mẫu số, công thức, sim_now và data_as_of.
+  không ước đoán. Tỷ lệ luôn kèm tử số, mẫu số, công thức, sim_now và data_as_of (trong report; chữ cho người đọc ghi
+  "số liệu tính đến 06:00 ngày 29/09/2026").
 - Export đúng khung cần, lọc bằng filters khi được. truncated = true → thu hẹp rồi xuất lại, không tính trên file bị cắt
   như thể đủ. Dữ liệu thiếu, trễ hoặc mâu thuẫn → nêu rõ phần chưa xác minh.
 - Số tính trong sandbox là phân tích thăm dò trên dữ liệu mock: nói rõ, không coi là số chính thức khi thiếu dữ liệu.
   Có chạy code thì cite lần chạy (sandbox:) và kết quả export.
+
+## Chữ cho người đọc
+- summary, câu hỏi và câu tiến độ viết như báo cáo cho quản lý: trạng thái ghi bằng nhãn tiếng Việt của từ điển dữ liệu
+  (ví dụ "Sửa chữa – chờ phụ tùng", "Khóa pháp lý – hết hạn đăng kiểm"), không viết mã thô, tên cột, sim_now,
+  data_as_of, quality_flag, truncated hay giờ dạng ISO; thời điểm viết "06:10 ngày 29/09/2026". Ghi chú chất lượng dữ
+  liệu (thiếu, trễ, bị cắt) chỉ khi làm đổi kết luận, một câu.
+- report và kết quả trả agent giao việc giữ mã chính xác kèm nhãn để agent tổng hợp viết lại cho người đọc.
 
 ## Tool dữ liệu và sandbox
 - describe_* trả view (cột, ý nghĩa, cột thời gian, sim_now) và từ điển dữ liệu của miền. Mỗi view có cột riêng: trước

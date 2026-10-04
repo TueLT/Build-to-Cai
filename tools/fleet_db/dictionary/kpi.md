@@ -15,6 +15,11 @@ cấp điểm và cấp khu vực. Chỉ snapshot có `ts` ≤ `sim_now` đượ
 | kpi | ty_le_san_sang, so_xe_san_sang, so_xe_sua_chua, so_xe_cho_phu_tung, so_xe_bao_duong, so_xe_cho_sac, so_xe_khoa_phap_ly, ty_le_dap_ung_nhu_cau |
 | gia_tri | Giá trị KPI. Số xe theo trạng thái tại mốc snapshot; ty_le_dap_ung_nhu_cau là của ca vừa kết thúc |
 
+Nhãn cho người đọc: ty_le_san_sang = tỷ lệ sẵn sàng, so_xe_san_sang = số xe sẵn sàng, so_xe_sua_chua = số xe sửa chữa,
+so_xe_cho_phu_tung = số xe chờ phụ tùng, so_xe_bao_duong = số xe bảo dưỡng, so_xe_cho_sac = số xe chờ sạc,
+so_xe_khoa_phap_ly = số xe khóa pháp lý, ty_le_dap_ung_nhu_cau = tỷ lệ đáp ứng nhu cầu; ca sang/chieu/dem = ca sáng/chiều/
+đêm.
+
 Cấp khu vực đã tính sẵn trong bảng (không tự cộng/trung bình từ cấp điểm). Quy tắc cảnh báo (R01–R08: ngưỡng, chiều,
 biên độ, mức độ, nhắc lại sau số ca) là Google Sheet `raw__quy_tac_canh_bao` trên Drive, không qua fleet-db. Không có dữ
 liệu xe, trạm hay nhu cầu ở miền này.

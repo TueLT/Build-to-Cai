@@ -1,4 +1,4 @@
-"""Spec 020: chuẩn hóa tiêu đề hội thoại từ tin nhắn đầu tiên."""
+"""Spec 020: chuẩn hóa tiêu đề hội thoại từ tin nhắn đầu tiên; review UX 04/10 (#17): đối tượng + chủ đề, ≤ 40 ký tự."""
 
 import pytest
 
@@ -25,3 +25,33 @@ def test_long_text_is_cut_with_ellipsis_within_limit():
     assert len(title) <= CONVERSATION_TITLE_MAX
     assert title.endswith("…")
     assert not title[:-1].endswith(" ")
+
+
+# Review UX 04/10 (#17): tiêu đề dẫn bằng đối tượng + chủ đề, bỏ từ chỉ thời gian ở đầu, tối đa 40 ký tự. Dữ liệu FIXTURE.
+@pytest.mark.parametrize(("text", "title"), [
+    ("Sáng nay 29/09 tỷ lệ sẵn sàng của Ba Đình giảm thế nào?", "Ba Đình · tỷ lệ sẵn sàng giảm"),
+    ("Sáng nay Cầu Giấy có bao nhiêu xe chờ phụ tùng?", "Cầu Giấy · xe chờ phụ tùng"),
+    ("Tuần này KV01 có vấn đề gì?", "KV01 · vấn đề"),
+    ("Xe chờ phụ tùng KV01 theo điểm", "KV01 · xe chờ phụ tùng theo điểm"),
+    ("Cho tôi biết tỷ lệ sẵn sàng của Đống Đa lúc 06:10 ngày 29/09/2026 so với hôm qua",
+     "Đống Đa · tỷ lệ sẵn sàng so với hôm qua"),
+    ("Hôm nay, 29/09: gộp 3 việc ưu tiên", "Gộp 3 việc ưu tiên"),
+])
+def test_title_leads_with_subject_and_drops_leading_time_words(text, title):
+    assert conversation_title(text) == title
+
+
+def test_near_duplicate_questions_get_distinct_titles():
+    first = conversation_title("Sáng nay tỷ lệ sẵn sàng của Ba Đình thế nào?")
+    second = conversation_title("Sáng nay tỷ lệ sẵn sàng của Cầu Giấy thế nào?")
+    assert first != second and first.startswith("Ba Đình") and second.startswith("Cầu Giấy")
+
+
+def test_text_of_only_time_words_is_kept():
+    assert conversation_title("Hôm nay") == "Hôm nay"
+
+
+def test_long_subject_title_is_cut_on_a_word_within_limit():
+    title = conversation_title("Sáng nay 29/09, tỷ lệ sẵn sàng ở Cầu Giấy giảm mạnh, tìm nguyên nhân và phương án")
+    assert title.startswith("Cầu Giấy · tỷ lệ sẵn sàng") and title.endswith("…")
+    assert len(title) <= CONVERSATION_TITLE_MAX and not title[:-1].endswith((" ", ","))

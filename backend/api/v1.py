@@ -222,6 +222,7 @@ def post_message(
         idempotency_key=idempotency_key,
         attachment_refs=body.attachment_refs,
         mentions=body.mentions,
+        follow_up_assignment_id=body.follow_up_assignment_id,
     )
     return AcceptedRequest(
         request_id=accepted.request_id,

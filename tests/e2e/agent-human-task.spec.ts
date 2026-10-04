@@ -58,7 +58,7 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
   await expect(dialog).toContainText(`Kết quả hiện trường: done - ${summary}`);
   await expect(dialog.getByRole('region', { name: 'Ứng viên người nhận' })).toContainText('Trưởng nhóm vận hành');
   await submitApproval(dialog);
-  await expect(page.getByText('Đã chuyển việc và gửi thông báo cho người nhận.')).toBeVisible();
+  // Review UX 04/10 (#12): phiếu duyệt đã hiện kết quả effect ("Đã chuyển việc", submitApproval); không còn tin lặp.
   await expect(activity).toContainText(/Đã điều phối \d+ việc/);
 
   // Người nhận effect (ops-lead) có task mới.

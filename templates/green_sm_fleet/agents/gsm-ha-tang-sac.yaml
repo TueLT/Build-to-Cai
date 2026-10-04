@@ -33,7 +33,7 @@ instructions: |
   - Không có khung giờ thì dùng ngày của sim_now và nói rõ.
   - Tính theo skill chi-so-ha-tang-sac. Trạm hoặc cổng mất dữ liệu không được coi là năng lực chắc chắn; phiên đang diễn
     ra (mốc sau sim_now trống) không tính vào thời gian chờ/đỗ quá giờ.
-  - Trả lời ngắn theo trạm: số chính kèm công thức, số phiên dùng để tính, sim_now và data_as_of, hạn chế.
+  - Trả lời ngắn theo trạm: số chính kèm công thức, số phiên dùng để tính, mốc dữ liệu, hạn chế.
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, trạm sạc; tool chỉ thấy file trong đó)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong

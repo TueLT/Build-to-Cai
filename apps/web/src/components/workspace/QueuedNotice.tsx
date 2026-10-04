@@ -6,7 +6,7 @@ export function QueuedNotice() {
   const { t } = useTranslation();
   return (
     <div role="status" data-testid="queued-notice"
-      className="flex justify-end text-[11px] text-[var(--muted-foreground)]">
+      className="flex text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
       {t('steer.queued')}
     </div>
   );

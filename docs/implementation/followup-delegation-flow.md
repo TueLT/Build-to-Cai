@@ -62,6 +62,16 @@ vào history của agent gốc. Chi tiết:
 - **Liên kết việc:** `assignments.reference_assignment_ids` (migration 0048) — `PgAssignmentStore.create` điền việc đã
   xong gần nhất của cùng agent đích trong hội thoại; API trao đổi trả field này, trạng thái `waiting_parent` (holder
   `parent_answer`) và mục `ask_parent`/`answer_child`.
+- **Hỏi tiếp trong việc đã xong (thread của web):** `POST /conversations/{id}/messages` nhận `follow_up_assignment_id`
+  (migration 0052, `turn_requests.follow_up_assignment_id`). Kiểm (`PlatformServices._checked_follow_up`): việc thuộc hội
+  thoại (404 `follow_up_not_found`), giao cho agent và đúng `target_agent_id` (422 `follow_up_agent_mismatch`), đã xong —
+  assignment `completed` hoặc run con succeeded/failed/cancelled (409 `follow_up_not_finished`), người gửi đọc được việc
+  (`conversation.read` có audit; kết quả "xem riêng" của người khác → 403 `follow_up_not_readable`). Request mới là request
+  thường giao thẳng agent đó dưới quyền người gửi (requester ∩ agent ∩ task, không mở rộng quyền). History của run gốc mở đầu
+  bằng trao đổi của việc cũ (`_follow_up_history`: luật như trí nhớ của con — tin giao việc + kết quả + hỏi/đáp, kiểm quyền
+  nguồn; việc trước Spec 055 thiếu tin giao việc thì lấy objective của assignment), rồi tới history thường. Liên kết cho web:
+  `RequestView.follow_up_assignment_id` và `Message.follow_up_assignment_id` trên mọi tin của request đó (`thread_id` vẫn
+  None). Không tạo assignment mới; lần giao việc sau cho cùng agent không mang lượt hỏi tiếp vào trí nhớ của con.
 - **Giới hạn:** protocol `decision` không có `ask_parent`/`answer_child` (envelope `_Decision` không đổi). Kiểm bằng model
   scripted (`tests/unit/test_child_parent_dialogue.py`, `tests/integration/test_child_parent_dialogue_flow.py`), chưa
   kiểm với model thật.

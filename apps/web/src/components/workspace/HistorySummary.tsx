@@ -34,9 +34,9 @@ export function summaryMarkerPositions(entries: TimelineEntry[],
   for (const summary of summaries) {
     let key: string | undefined;
     for (const entry of entries) {
-      // Spec 055 §3: dòng việc/tin giữa agent của các lượt đã tóm cũng đứng trước mốc.
-      // Câu tiến độ của agent gốc nằm trong dòng tóm tắt của đoạn (khối hoạt động): mốc theo câu mới nhất của nó.
-      const message = entry.kind === 'message' || entry.kind === 'plan' || entry.kind === 'task' || entry.kind === 'dialogue'
+      // Spec 055 §3: thẻ việc của các lượt đã tóm cũng đứng trước mốc.
+      // Câu tiến độ của agent gốc nằm trong dòng lượt của đoạn (khối hoạt động): mốc theo câu mới nhất của nó.
+      const message = entry.kind === 'message' || entry.kind === 'plan' || entry.kind === 'task'
         ? entry.message : entry.kind === 'activity' ? entry.notes[entry.notes.length - 1] : undefined;
       if (message && message.sequence <= summary.covers_through_sequence) key = entry.key;
     }
@@ -93,7 +93,7 @@ export function SummarizingNotice({ requests }: { requests: RequestView[] }) {
   const { t } = useTranslation();
   if (!requests.some((request) => request.summarizing)) return null;
   return (
-    <div role="status" data-testid="history-summarizing" className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+    <div role="status" data-testid="history-summarizing" className="flex items-center gap-2 px-5 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
       <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--muted-foreground)]" />
       {t('conversation.summary.summarizing')}
     </div>
@@ -109,8 +109,9 @@ export function withSummaryMarkers(entry: TimelineEntry, node: React.ReactNode,
     <React.Fragment key={`with-summary-${entry.key}`}>
       {node}
       {markers.map((summary) => (
-        <HistorySummaryMarker key={`summary-${summary.agent_id}-${summary.version}`} summary={summary}
-          agentLabel={agentLabel?.(summary.agent_id)} />
+        <div key={`summary-${summary.agent_id}-${summary.version}`} className="px-5 py-1.5">
+          <HistorySummaryMarker summary={summary} agentLabel={agentLabel?.(summary.agent_id)} />
+        </div>
       ))}
     </React.Fragment>
   );

@@ -15,7 +15,7 @@ duyệt.)
 ## 1. Mô hình dữ liệu và lệnh
 
 - Bảng `memory_files` + `memory_file_revisions` per (org_id, agent_id, path) — migration 0051;
-  migration 0052 dọn dữ liệu kho ảo cũ (chỉ giữ path `MEMORY.md`). Cột `path` giữ nguyên để revision
+  migration 0053 dọn dữ liệu kho ảo cũ (chỉ giữ path `MEMORY.md`). Cột `path` giữ nguyên để revision
   citable và sổ lịch sử không đổi hình dạng; không file thứ hai, không thư mục ảo.
 - Tự tạo: `MemoryService.ensure_memory` tạo file với stub khi thiếu — gọi ở đầu run
   (`memory_content`) và ở đường người xem (`read_memory`). Ghi đè lên file chưa có (API PUT) cũng tạo
@@ -83,7 +83,7 @@ node nên không đổi `GRAPH_VERSION`.
   trúc), `test_memory_rbac.py` (nhánh cho phép của RBAC qua policy thật), `test_tool_catalog.py`,
   `test_template_policy.py` (grant `memory` cho mọi agent), `test_native_protocol.py`. Toàn bộ
   `tests/unit` xanh sau thay đổi (1797 passed, 3 skipped).
-- Integration (Postgres cục bộ, migration tới head 0052): `tests/integration/test_agent_memory.py`
+- Integration (Postgres cục bộ, migration tới head 0053): `tests/integration/test_agent_memory.py`
   xanh (4 test: tự tạo, RBAC, reset + audit, revision history).
 - FE: `tsc --noEmit` xanh; `AgentMemoryPanel.test.tsx` xanh (4 test: nạp sẵn, PUT chỉ có content,
   reset, 403).

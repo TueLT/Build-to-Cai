@@ -211,6 +211,10 @@ class Message(ContractModel):
     # trả lời riêng cho <Người>" (không nguồn, report, file).
     visibility: Literal["room", "private"] = "room"
     withheld: bool = False
+    # Hỏi tiếp trong việc đã xong của agent (`PostMessageCommand.follow_up_assignment_id`): mọi tin của request hỏi tiếp
+    # (tin người gửi, câu tiến độ, câu hỏi, kết quả) mang assignment (= `thread_id` của việc gốc) để web hiện trong cùng
+    # thread; `thread_id` của các tin này vẫn None (request mới, run gốc). None = tin thường.
+    follow_up_assignment_id: OpaqueId | None = None
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":
@@ -379,6 +383,9 @@ class RequestView(ContractModel):
     approval_mode: Literal["auto", "plan_first"] | None = None
     # Spec 055 §7: lượt đang chờ tóm tắt hội thoại (vượt ngưỡng cứng, chưa có run); web hiện "Đang tóm tắt hội thoại…".
     summarizing: bool = False
+    # Hỏi tiếp trong việc đã xong của agent (migration 0052): assignment (= `thread_id`) mà request này tiếp nối; None = tin
+    # thường.
+    follow_up_assignment_id: OpaqueId | None = None
 
 
 class RequestPage(ContractModel):

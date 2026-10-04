@@ -23,8 +23,9 @@ class AuthorizedContextModel:
     def decide(self, context):
         try:
             context = self.check(context)
-        except Denied:
-            return HumanRequestOutcome(wait_reason="access", question=ACCESS_QUESTION)
+        except Denied as denied:
+            refs = [denied.resource] if getattr(denied, "resource", None) else []
+            return HumanRequestOutcome(wait_reason="access", question=ACCESS_QUESTION, access_refs=refs)
         return self.model.decide(context)
 
     def check(self, context):

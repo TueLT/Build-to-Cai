@@ -11,8 +11,8 @@ SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
-revision = "0052"
-down_revision = "0051"
+revision = "0053"
+down_revision = "0052"
 branch_labels = None
 depends_on = None
 

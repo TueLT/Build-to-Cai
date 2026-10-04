@@ -37,7 +37,7 @@ export function ContinuesPreviousWork({ thread, className = '' }: { thread: Agen
   const { t } = useTranslation();
   if (!thread.reference_assignment_ids?.length) return null;
   return (
-    <span data-testid="continues-previous" className={`flex flex-none items-center gap-1 text-[10px] text-[var(--muted-foreground)] ${className}`}>
+    <span data-testid="continues-previous" className={`flex flex-none items-center gap-1 text-[length:var(--chat-meta)] text-[var(--muted-foreground)] ${className}`}>
       <MorphIcon icon={Link2} size={11} className="flex-none" />{t('threads.dialogue.continues')}
     </span>
   );

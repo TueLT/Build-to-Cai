@@ -47,6 +47,7 @@ import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
+import { TopbarSlotContext } from './components/workspace/TopbarSlot';
 
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
@@ -291,6 +292,9 @@ function WorkspaceApp({
     signal => listRooms({ devUser, signal }), [devUser], undefined, `rooms:${devUser}`
   );
   const rooms: RoomView[] = roomsResource.data?.items ?? [];
+  // Phản hồi #16/#18: phòng đang mở → tên phòng ở tiêu đề thanh trên cùng; thanh phòng (thành viên, việc đang chạy) vào chỗ
+  // trống cạnh tiêu đề — một hàng đầu trang thay cho hai.
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
   // Agent đích mặc định: agent gửi việc gần nhất → agent ghim đầu tiên → agent điều phối đỉnh tuyến báo cáo; tính lại khi
   // danh bạ/ghim tải xong.
   const defaultAgentId = defaultTargetAgent(directory.agents, directory.members,
@@ -300,6 +304,7 @@ function WorkspaceApp({
   }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultAgentId);
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
+  const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -556,9 +561,12 @@ function WorkspaceApp({
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
 
+      <TopbarSlotContext.Provider value={currentPage === 'conversation' ? topbarSlot : null}>
       <div className="app-body">
         <Topbar
           currentPage={currentPage}
+          title={currentRoom ? `# ${currentRoom.name}` : undefined}
+          slotRef={setTopbarSlot}
           theme={theme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={() => setIsMobileSidebarOpen((value) => !value)}
@@ -659,6 +667,8 @@ function WorkspaceApp({
                     onResumeRequest={(request, text) => void chat.resume(request, text)}
                     onSteerRun={(request, run, text, sourceMessageId) => void chat.steer(request, run, text, sourceMessageId)}
                     onStopRun={(run) => void chat.stopRun(run)}
+                    onFollowUpTask={(thread, text) => void sendMessage(text, {
+                      targetAgentId: thread.to_agent_ref, followUpAssignmentId: thread.thread_id })}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}
@@ -672,7 +682,7 @@ function WorkspaceApp({
                     threads={chat.threads}
                     onOpenThread={openThread}
                     onDecisionAccepted={chat.followDecision}
-                    room={rooms.find((item) => !!conversation && item.conversation_id === conversation.conversation_id)}
+                    room={currentRoom}
                     onShareMessage={shareRoomMessage}
                     onApprovalClosed={() => {
                       tasksResource.reload();
@@ -792,6 +802,7 @@ function WorkspaceApp({
           )}
         </div>
       </div>
+      </TopbarSlotContext.Provider>
 
       <NewTaskModal
         isOpen={isNewTaskModalOpen}

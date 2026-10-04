@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Message, RequestView, RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
+import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { ConversationView } from './ConversationView';
 import { applyTarget, ownActiveRuns } from './steerTargets';
 
@@ -57,8 +58,12 @@ describe('Spec 055 §4: Điều hướng và Dừng', () => {
     const onSteerRun = vi.fn();
     const onStopRun = vi.fn();
     view({ ...TREE, onSteerRun, onStopRun });
+    // Wireframe 04/10: Điều hướng/Dừng của lượt agent gốc nằm ngay trên dòng lượt; danh sách cạnh khung soạn chỉ còn việc
+    // không có chỗ nào khác (run con chưa có thẻ việc).
+    const turn = screen.getByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
+    expect(within(turn).getAllByTestId('task-controls').map((item) => item.dataset.runId)).toEqual(['run-1']);
     const region = screen.getByRole('region', { name: 'Việc đang chạy của bạn' });
-    expect(within(region).getAllByTestId('task-controls').map((item) => item.dataset.runId)).toEqual(['run-1', 'run-2']);
+    expect(within(region).getAllByTestId('task-controls').map((item) => item.dataset.runId)).toEqual(['run-2']);
 
     fireEvent.click(within(row('run-2')).getByRole('button', { name: 'Điều hướng' }));
     const input = within(row('run-2')).getByRole('textbox');
@@ -73,8 +78,9 @@ describe('Spec 055 §4: Điều hướng và Dừng', () => {
     expect(onStopRun).toHaveBeenCalledWith(CHILD);
   });
 
-  it('việc agent giao: Điều hướng/Dừng nằm trên dòng việc của nó (Spec 055 §3), danh sách cạnh khung soạn chỉ còn run gốc', () => {
+  it('việc agent giao: điều hướng/Dừng là khung soạn của khung luồng (wireframe 04/10); không còn danh sách cạnh khung soạn', async () => {
     const onSteerRun = vi.fn();
+    const onStopRun = vi.fn();
     const thread = {
       thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: 'run-1',
       request_id: 'req-1', parent_run_id: 'run-1', child_run_id: 'run-2', from_agent_ref: LEAD, to_agent_ref: ANALYST,
@@ -82,15 +88,23 @@ describe('Spec 055 §4: Điều hướng và Dừng', () => {
       result_preview: null, message_count: 0, created_at: '2026-10-04T00:00:01Z', updated_at: '2026-10-04T00:00:01Z',
       requester_ref: MANAGER, reference_assignment_ids: [],
     } as NonNullable<Props['threads']>[number];
-    view({ ...TREE, threads: [thread], onSteerRun, onStopRun: vi.fn() });
-    const region = screen.getByRole('region', { name: 'Việc đang chạy của bạn' });
-    expect(within(region).getAllByTestId('task-controls').map((item) => item.dataset.runId)).toEqual(['run-1']);
+    stubFetch((url) => (url.includes('/threads/asg-1') ? jsonResponse({ ...thread, objective: 'Doc so lieu kho', items: [] })
+      : url.includes('/runs/run-2') && !url.includes('activity') ? jsonResponse(CHILD) : undefined));
+    view({ ...TREE, threads: [thread], onSteerRun, onStopRun });
+    expect(screen.queryByRole('region', { name: 'Việc đang chạy của bạn' })).toBeNull();
+    // Thẻ việc không có nút; bấm thẻ mở khung luồng.
     const line = screen.getByTestId('task-line');
-    fireEvent.click(within(line).getByRole('button', { name: 'Điều hướng' }));
-    const input = within(line).getByRole('textbox');
+    expect(within(line).queryByRole('button', { name: 'Điều hướng' })).toBeNull();
+    fireEvent.click(within(line).getByRole('button'));
+    const composer = await screen.findByTestId('thread-composer');
+    expect(composer).toHaveAttribute('data-mode', 'steer');
+    const input = within(composer).getByRole('textbox', { name: 'Điều hướng Phân tích mẫu…' });
     fireEvent.change(input, { target: { value: 'Xem bảng dữ liệu đội xe' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSteerRun).toHaveBeenCalledWith(REQUEST, CHILD, 'Xem bảng dữ liệu đội xe', undefined);
+    fireEvent.click(within(composer).getByRole('button', { name: 'Dừng' }));
+    fireEvent.click(within(composer).getByRole('button', { name: 'Xác nhận dừng' }));
+    expect(onStopRun).toHaveBeenCalledWith(CHILD);
   });
 
   it('Esc trong khung chỉ dẫn chỉ đóng khung, không tạm dừng cả yêu cầu', () => {

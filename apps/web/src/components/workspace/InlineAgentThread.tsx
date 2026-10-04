@@ -1,38 +1,33 @@
 /**
- * Dòng việc của agent trong phòng/hội thoại (Spec 055 §3, wireframe đã duyệt; kiểu dòng subagent của Claude Code). Mỗi
- * lần agent giao việc là một dòng đứng đúng lúc giao trong dòng thời gian (không còn nằm trong khối hoạt động cuối):
+ * Thẻ việc (luồng) của agent ở luồng chính (Spec 055 §3; wireframe phòng kiểu Slack đã duyệt 04/10). Mỗi lần agent giao
+ * việc là một thẻ đứng đúng lúc giao, như tin mở luồng của Slack:
  *
- *   ● A01 → @A02 · <objective>
- *     ⎿ đang chạy · <tool hiện tại> · N bước
+ *   ┌ @A02 Tình trạng xe  <brief một dòng>
+ *   └ [A2] ✓ 9 bước · trả lời cuối 11:02 · Xem luồng        (xong)
+ *          ◌ đang làm · đọc trạng thái cổng ST01 · Xem luồng   (đang chạy — vòng quay chỉ khi agent đang làm)
+ *          ◷ Đang chờ bạn trả lời · Xem luồng                   (chờ người — đồng hồ tĩnh)
+ *          ✕ đã dừng · Xem luồng                                (dừng / lỗi)
  *
- * Dòng phụ là trạng thái sống: đang chạy (bước tool đang chạy của run con + số bước tool), "API status: down …" khi run
- * con chờ provider (Spec 051), chờ người thì nói chờ ai, "Xong · <câu đầu kết quả> · thời lượng", lỗi. Bấm dòng mở khung
- * việc (brief, bước, tin). Hội thoại cũ (trước tin giao việc) dựng dòng từ assignment, không cần message. Câu tiến độ và
- * kết quả của con chỉ ở dòng "⎿" này và khung việc, không thành dòng riêng ở luồng chính (U-04). "@A02" là @nhắc theo
- * màu avatar của agent; dòng nằm trong viền màu requester của yêu cầu (thay chip "cho <Người>").
+ * Bấm thẻ mở khung luồng bên phải (brief, các bước "⎿", điều hướng, kết quả của con). Điều hướng, câu tiến độ và kết
+ * quả của con chỉ nằm trong luồng (không thành dòng riêng ở luồng chính). Hội thoại cũ (trước tin giao việc) dựng thẻ từ
+ * assignment, không cần message.
  */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentThreadSummary, Message, RunView } from '../../api/client';
+import { Clock } from 'lucide';
+import type { AgentThreadSummary, RunView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
+import { MorphIcon } from '../common/MorphIcon';
 import { useHolderLabel } from './AgentThreads';
-import { RefAvatar, useHumanizeRefs, useRefDisplay } from './identityDisplay';
+import { useRefDisplay } from './identityDisplay';
 import { AgentRefAvatar } from './AgentAvatar';
 import { isProviderWait, ProviderDownStatus } from './ProviderStatus';
-import { WithRequesterBadges, type RequesterPalette } from './RequesterChips';
-import { addresseeId, Mention, MentionText } from './Mentions';
-import { taskLiveStatus } from './liveStatus';
-import { firstSentence, formatDuration } from './runTree';
+import { Mention } from './Mentions';
+import { taskLiveStatus, toolSteps, useSharedActivity } from './liveStatus';
+import { formatDuration } from './runTree';
 import { ContinuesPreviousWork } from './ParentDialogue';
-
-const DOT: Record<AgentThreadSummary['status'], string> = {
-  working: 'text-[var(--blue)] animate-pulse',
-  waiting_human: 'text-[var(--amber)]',
-  waiting_parent: 'text-[var(--amber)]',
-  done: 'text-[var(--green)]',
-  partial: 'text-[var(--amber)]',
-  failed: 'text-[var(--red)]',
-};
+import { formatClock } from './MessageRow';
+import { followUpState, type FollowUp } from './followUps';
 
 /** Run con đang chạy thật (không chờ người/provider): đọc dòng hoạt động để biết tool hiện tại. */
 function isLive(thread: AgentThreadSummary, child: RunView | undefined): boolean {
@@ -40,14 +35,23 @@ function isLive(thread: AgentThreadSummary, child: RunView | undefined): boolean
     && (!child || ['running', 'queued', 'waiting_children'].includes(child.status));
 }
 
+export function Spinner() {
+  return <span aria-hidden="true" className="spin" />;
+}
+
+export function WaitClock() {
+  return <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--amber)]" />;
+}
+
 /**
- * Dòng phụ "⎿ …" của một việc. `bare`: không có ký tự ⎿ (dùng trong khung việc).
+ * Trạng thái sống của một việc. `variant = 'card'` (thẻ ở luồng chính): xong thì "✓ N bước · trả lời cuối HH:mm";
+ * `'meta'` (dòng "Trạng thái" của khung luồng): "Xong · N bước · thời lượng". Không bao giờ hiện giới hạn bước.
  */
-export function TaskStatusLine({ thread, runs, viewer, bare = false }: {
+export function TaskStatus({ thread, runs, viewer, variant = 'card' }: {
   thread: AgentThreadSummary;
   runs: Record<string, RunView>;
   viewer: string;
-  bare?: boolean;
+  variant?: 'card' | 'meta';
 }) {
   const { t } = useTranslation();
   const holderLabel = useHolderLabel(viewer);
@@ -55,124 +59,124 @@ export function TaskStatusLine({ thread, runs, viewer, bare = false }: {
   const child = thread.child_run_id ? runs[thread.child_run_id] : undefined;
   const live = isLive(thread, child);
   const activity = useRunActivity(thread.root_run_id, viewer, live, live);
-  const prefix = bare ? null : <span aria-hidden="true" className="flex-none select-none">⎿</span>;
+  const shared = useSharedActivity(`${viewer}:${thread.root_run_id}`);
+  const items = activity.view?.items ?? shared ?? [];
+  const steps = thread.child_run_id ? toolSteps(items, thread.child_run_id) : 0;
+  const stepsLabel = steps ? t('room.steps', { count: steps }) : '';
   const duration = formatDuration(Date.parse(thread.updated_at) - Date.parse(thread.created_at));
+  const join = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+  let icon: React.ReactNode = null;
   let body: React.ReactNode;
   let tone = 'text-[var(--muted-foreground)]';
   if (thread.status === 'working' && isProviderWait(child)) {
     body = <ProviderDownStatus run={child!} />;
   } else if (thread.status === 'working') {
-    const status = thread.child_run_id
-      ? taskLiveStatus(activity.view?.items ?? [], thread.child_run_id, t) : null;
-    const parts = [t('room.running')];
-    if (status) {
-      parts.push(child?.status === 'waiting_children' ? t('activity.childDelegating') : status.activity);
-      if (status.steps > 0) parts.push(t('room.steps', { count: status.steps }));
-    }
-    body = parts.join(' · ');
+    const status = thread.child_run_id ? taskLiveStatus(items, thread.child_run_id, t) : null;
+    const doing = child?.status === 'waiting_children' ? t('activity.childDelegating') : status?.activity ?? '';
+    icon = <Spinner />;
+    body = variant === 'meta' ? join(t('room.working'), stepsLabel, doing) : join(t('room.running'), doing);
   } else if (thread.status === 'waiting_parent') {
     // Spec 055 §5: con đang hỏi cha ("A02 đang hỏi A01").
+    icon = <WaitClock />;
     body = t('room.askingParent', { from: refDisplay(thread.to_agent_ref).label, to: refDisplay(thread.from_agent_ref).label });
     tone = 'text-[var(--amber)]';
   } else if (thread.status === 'waiting_human') {
+    icon = <WaitClock />;
     body = holderLabel(thread);
     tone = thread.with_ref === viewer ? 'font-medium text-[var(--amber)]' : 'text-[var(--amber)]';
   } else if (thread.status === 'failed') {
-    body = t('room.failed');
+    icon = <span aria-hidden="true" className="text-[var(--red)]">✕</span>;
+    body = thread.with_state === 'stopped' ? t('room.stopped') : t('room.failed');
     tone = 'text-[var(--red)]';
   } else {
-    const head = firstSentence(thread.result_preview);
-    body = [t(thread.status === 'partial' ? 'room.partial' : 'room.done'), head, duration].filter(Boolean).join(' · ');
+    icon = <span aria-hidden="true" className="text-[var(--green)]">✓</span>;
+    const head = thread.status === 'partial' ? t('room.partial') : variant === 'meta' ? t('room.done') : '';
+    body = variant === 'meta' ? join(head, stepsLabel, duration)
+      : join(head, stepsLabel, t('room.lastReply', { time: formatClock(thread.updated_at) }));
   }
   return (
-    <span data-testid="task-status" data-status={thread.status} className={`flex min-w-0 items-center gap-1.5 text-xs ${tone}`}>
-      {prefix}
+    <span data-testid="task-status" data-status={thread.status}
+      className={`inline-flex min-w-0 items-center gap-1.5 ${tone}`}>
+      {icon}
       <span className="min-w-0 truncate">{body}</span>
     </span>
   );
 }
 
-/**
- * Tin giữa agent của một việc trong phòng (Spec 055 §2–3): "A02 → @A01 · <chữ>" — hỏi/đáp con ↔ cha, điều hướng (câu
- * tiến độ và kết quả của con chỉ ở dòng "⎿" của dòng việc và khung việc — U-04; component vẫn vẽ được chúng). "@A01" là
- * @nhắc theo màu của người nhận (`addressed_to`). Dòng nhẹ; bấm mở khung việc.
- */
-export function AgentDialogueLine({ message, thread, onOpen }: {
-  message: Message;
-  thread: AgentThreadSummary;
-  onOpen: (thread: AgentThreadSummary) => void;
-}) {
+/** Trạng thái sống của lượt tiếp nối (nhắn tiếp trong luồng): vòng quay khi agent đang làm, đồng hồ khi chờ người. */
+export function FollowUpStatus({ followUp, runs, viewer }: { followUp: FollowUp; runs: Record<string, RunView>; viewer: string }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
-  const humanize = useHumanizeRefs();
-  const author = refDisplay(message.author_ref);
-  const addressees = message.addressed_to ?? [];
-  const to = addressees.map((ref) => refDisplay(addresseeId(ref)).label).join(', ');
-  const raw = humanize(message.text ?? '');
-  const text = message.kind === 'result' ? firstSentence(raw, 160) : raw;
-  const verb = message.kind === 'progress' ? '' : t(`room.verb.${message.kind}`, { defaultValue: '' });
+  const state = followUpState(followUp, runs);
+  let icon: React.ReactNode;
+  let body: string;
+  let tone = 'text-[var(--muted-foreground)]';
+  if (state.kind === 'queued') {
+    icon = <Spinner />;
+    body = t('activity.queuedShort');
+  } else if (state.kind === 'working') {
+    icon = <Spinner />;
+    body = t('room.running');
+  } else if (state.kind === 'waiting') {
+    icon = <WaitClock />;
+    tone = 'text-[var(--amber)]';
+    body = state.reason === 'approval' ? t('threads.with.approvalAnyone')
+      : state.reason === 'paused' ? t('activity.paused', { progress: '' })
+      : !state.person || state.person === viewer ? t('activity.waitingYouAnswer')
+      : t('activity.waitingAnswer', { name: refDisplay(state.person).label });
+  } else if (state.kind === 'failed') {
+    icon = <span aria-hidden="true" className="text-[var(--red)]">✕</span>;
+    tone = 'text-[var(--red)]';
+    body = state.stopped ? t('room.stopped') : t('room.failed');
+  } else {
+    icon = <span aria-hidden="true" className="text-[var(--green)]">✓</span>;
+    body = state.at ? t('room.lastReply', { time: formatClock(state.at) }) : t('room.done');
+  }
   return (
-    <button type="button" onClick={() => onOpen(thread)} data-testid="agent-dialogue" data-kind={message.kind}
-      id={`message-${message.message_id}`}
-      aria-label={t('room.dialogueRegion', { from: author.label, to })}
-      className="-ml-2 flex w-[calc(100%+0.5rem)] min-w-0 items-start gap-2 rounded-lg px-2 py-1 text-left text-[13px] leading-5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]">
-      {author.kind === 'user' ? <RefAvatar refId={message.author_ref} size="tiny" />
-        : <AgentRefAvatar agentRef={message.author_ref} size={16} />}
-      <span className="min-w-0 flex-1 break-words">
-        <span data-testid="dialogue-head" className="font-medium text-[var(--foreground)]">
-          {author.label}
-          {addressees.map((ref, index) => (
-            <React.Fragment key={ref}>{index === 0 ? ' → ' : ', '}<Mention refId={ref} /></React.Fragment>
-          ))}
-        </span>
-        {verb && <span> · {verb}</span>}
-        {text && <span>: <MentionText text={text} addressedTo={addressees} /></span>}
-      </span>
-    </button>
+    <span data-testid="follow-up-status" data-state={state.kind} className={`inline-flex min-w-0 items-center gap-1.5 ${tone}`}>
+      {icon}
+      <span className="min-w-0 truncate">{body}</span>
+    </span>
   );
 }
 
-export function TaskLine({ thread, runs, viewer, palette, active = false, controls, onOpen }: {
+/** Thẻ việc ở luồng chính; bấm mở khung luồng. `active`: luồng đang mở bên phải. `followUps`: các lượt nhắn tiếp trong
+ * luồng — thẻ nói "N trao đổi tiếp" + trạng thái lượt mới nhất (tin của chúng không ở luồng chính). */
+export function TaskCard({ thread, runs, viewer, active = false, followUps = [], onOpen }: {
   thread: AgentThreadSummary;
   runs: Record<string, RunView>;
   viewer: string;
-  palette: RequesterPalette;
-  /** Việc đang mở trong khung việc. */
   active?: boolean;
-  /** Spec 055 §4: nút Điều hướng/Dừng khi việc đang chạy cho viewer (ngoài nút mở khung việc). */
-  controls?: React.ReactNode;
+  followUps?: FollowUp[];
   onOpen: (thread: AgentThreadSummary) => void;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const names = { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label };
-  const working = thread.status === 'working' || thread.status === 'waiting_human' || thread.status === 'waiting_parent';
   return (
-    <section aria-label={t('room.taskRegion', names)} data-testid="task-line" data-thread={thread.thread_id}
-      className="text-[13px]">
-      <button
-        type="button"
-        onClick={() => onOpen(thread)}
-        aria-pressed={active}
-        title={thread.objective_preview}
-        className={`-ml-2 flex w-[calc(100%+0.5rem)] min-w-0 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--secondary)] ${active ? 'bg-[var(--secondary)]' : ''}`}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <span aria-hidden="true" className={`flex-none text-[10px] leading-none ${DOT[thread.status]}`}>●</span>
-          <WithRequesterBadges refs={working && thread.requester_ref ? [thread.requester_ref] : []} palette={palette}>
-            <AgentRefAvatar agentRef={thread.to_agent_ref} size={18} />
-          </WithRequesterBadges>
-          <span data-testid="task-head" className="flex-none font-medium text-[var(--foreground)]">
-            {names.from} → <Mention refId={`agent:${thread.to_agent_ref}`} />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">· {thread.objective_preview}</span>
+    <section aria-label={t('room.taskRegion', names)} data-testid="task-line" data-thread={thread.thread_id}>
+      <button type="button" className="task-card" onClick={() => onOpen(thread)} aria-pressed={active}
+        title={thread.objective_preview}>
+        <span data-testid="task-head" className="flex min-w-0 items-baseline gap-2 text-[length:var(--chat-small)]">
+          <span className="flex-none"><Mention refId={`agent:${thread.to_agent_ref}`} /></span>
+          <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">{thread.objective_preview}</span>
           <ContinuesPreviousWork thread={thread} />
         </span>
-        <span className="pl-[26px]">
-          <TaskStatusLine thread={thread} runs={runs} viewer={viewer} />
+        <span className="mt-1 flex min-w-0 items-center gap-2 text-[length:var(--chat-small)]">
+          <AgentRefAvatar agentRef={thread.to_agent_ref} size={16} />
+          <TaskStatus thread={thread} runs={runs} viewer={viewer} />
+          <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
+          <span className="flex-none font-semibold text-[var(--blue)]">{t('room.viewThread')}</span>
         </span>
+        {followUps.length > 0 && (
+          <span data-testid="task-followups" className="mt-1 flex min-w-0 items-center gap-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
+            <span aria-hidden="true" className="select-none font-mono">↳</span>
+            <span className="flex-none">{t('room.followUps', { count: followUps.length })}</span>
+            <span aria-hidden="true">·</span>
+            <FollowUpStatus followUp={followUps[followUps.length - 1]} runs={runs} viewer={viewer} />
+          </span>
+        )}
       </button>
-      {controls && <div className="pl-[26px] pt-1">{controls}</div>}
     </section>
   );
 }

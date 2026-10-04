@@ -202,12 +202,13 @@ def test_conversation_title_is_null_without_creator_text(client):
     assert created["title"] is None
 
 
-def test_conversation_title_is_cut_at_80_characters(client):
+def test_conversation_title_is_cut_at_40_characters(client):
+    """Review UX 04/10 (#17): tối đa 40 ký tự, cắt theo từ."""
     conversation_id = new_conversation(client)
     post_message(client, conversation_id, "rà soát " * 30)
 
     title = titles(client)[conversation_id]
-    assert len(title) == 80
+    assert len(title) <= 40
     assert title.endswith("…")
     assert title.startswith("rà soát rà soát")
 

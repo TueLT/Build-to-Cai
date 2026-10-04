@@ -56,6 +56,10 @@ interface TopbarProps {
   onMarkNotificationRead: (notificationId: string) => void;
   onOpenNotificationTarget: (notification: NotificationView) => void;
   onViewAllTasks?: () => void;
+  /** Tiêu đề thay cho tên trang (phòng đang mở: "# <tên phòng>"). */
+  title?: string;
+  /** Chỗ trống cạnh tiêu đề cho thanh của màn đang mở (phòng: thành viên, việc đang chạy) — xem `TopbarSlot`. */
+  slotRef?: (element: HTMLElement | null) => void;
 }
 
 export const Topbar: React.FC<TopbarProps> = ({
@@ -73,6 +77,8 @@ export const Topbar: React.FC<TopbarProps> = ({
   onMarkNotificationRead,
   onOpenNotificationTarget,
   onViewAllTasks,
+  title,
+  slotRef,
 }) => {
   const { t, i18n } = useTranslation();
   // Dòng thông báo có thể chứa id agent (tiêu đề phiếu do platform dựng): hiện tên hiển thị.
@@ -148,7 +154,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     telegram: 'Telegram',
   };
 
-  const pageTitle = t(`topbar.titles.${currentPage}`, {
+  const pageTitle = title ?? t(`topbar.titles.${currentPage}`, {
     defaultValue: pageTitles[currentPage],
   });
 
@@ -173,6 +179,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       <div className="breadcrumb">
         <h1 className="block truncate font-bold text-[var(--foreground)]">{pageTitle}</h1>
       </div>
+      {slotRef && <div ref={slotRef} data-testid="topbar-slot" className="flex min-w-0 flex-none items-center gap-2 empty:hidden" />}
 
       {/* Actions */}
       <div className="top-actions ml-auto flex items-center gap-2">

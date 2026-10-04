@@ -4,7 +4,7 @@ import { Navigation } from 'lucide';
 import type { RunView } from '../../api/client';
 import { MorphIcon } from '../common/MorphIcon';
 import { AgentRefAvatar } from './AgentAvatar';
-import { useRefDisplay } from './identityDisplay';
+import { useRefDescription, useRefDisplay } from './identityDisplay';
 import { SteerComposer } from './SteerComposer';
 import { StopButton } from './StopButton';
 import type { SteerTarget } from './steerTargets';
@@ -21,6 +21,7 @@ export function TaskControls({ target, disabled = false, bare = false, onSteer, 
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
+  const describe = useRefDescription();
   const [steering, setSteering] = useState(false);
   const { run } = target;
   const name = refDisplay(run.agent_ref).label;
@@ -33,7 +34,7 @@ export function TaskControls({ target, disabled = false, bare = false, onSteer, 
         {!bare && (
           <>
             <AgentRefAvatar agentRef={run.agent_ref} size={16} />
-            <span className="font-medium text-[var(--foreground)]" title={run.agent_ref}>{name}</span>
+            <span className="font-medium text-[var(--foreground)]" title={describe(run.agent_ref) || name}>{name}</span>
             <span className="text-[var(--muted-foreground)]">· {state}</span>
           </>
         )}
@@ -69,7 +70,7 @@ export function ActiveTaskControls({ targets, disabled = false, onSteer, onStop 
   if (!targets.length) return null;
   return (
     <section aria-label={t('steer.region')}
-      className="mx-auto flex w-full max-w-3xl flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3 py-2">
+      className="flex w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2">
       {targets.map((target) => (
         <TaskControls key={target.run.run_id} target={target} disabled={disabled} onSteer={onSteer} onStop={onStop} />
       ))}

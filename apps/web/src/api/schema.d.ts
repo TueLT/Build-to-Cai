@@ -2980,6 +2980,8 @@ export interface components {
        */
       created_at: string;
       decision?: components["schemas"]["MessageDecisionView"] | null;
+      /** Follow Up Assignment Id */
+      follow_up_assignment_id?: string | null;
       /**
        * Kind
        * @default message
@@ -3688,6 +3690,8 @@ export interface components {
     PostMessageCommand: {
       /** Attachment Refs */
       attachment_refs?: string[];
+      /** Follow Up Assignment Id */
+      follow_up_assignment_id?: string | null;
       /** Mentions */
       mentions?: string[];
       /** Target Agent Id */
@@ -3772,6 +3776,8 @@ export interface components {
       enqueue_sequence: number;
       /** Failure Code */
       failure_code?: string | null;
+      /** Follow Up Assignment Id */
+      follow_up_assignment_id?: string | null;
       /** Next Attempt At */
       next_attempt_at?: string | null;
       /** Pause State */

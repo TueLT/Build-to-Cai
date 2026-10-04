@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import Engine, func, insert, select, update
+from sqlalchemy import Engine, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.message_report import message_report
@@ -29,6 +29,25 @@ def _run_values(fields: dict[str, Any]) -> dict[str, Any]:
 def _run_record(row: Any) -> RunRecord:
     data = {_RUN_COLUMN_TO_FIELD.get(k, k): v for k, v in row._mapping.items()}
     return RunRecord.model_validate({k: data[k] for k in RunRecord.model_fields if k in data})
+
+
+def _has_effect_card(conn, row) -> bool:
+    """Run đã có thẻ cho effect trong hội thoại: tin chờ duyệt (`msg:<run>:proposal:…`, phiếu hiện quyết định) hoặc mục
+    "Đã tự duyệt" (`msg:<run>:auto_approval:…`, Spec 054 §7)."""
+    prefixes = (f"msg:{row.run_id}:proposal:", f"msg:{row.run_id}:auto_approval:")
+    return conn.execute(select(messages.c.message_id).where(
+        messages.c.org_id == row.org_id, messages.c.run_id == row.run_id,
+        or_(*[messages.c.message_id.startswith(prefix, autoescape=True) for prefix in prefixes])
+    ).limit(1)).first() is not None
+
+
+def _repeated_access_wait(conn, row, request_id: str, body: str) -> bool:
+    """Request đã có tin chờ quyền (`msg:<run>:wait:<run>:access:<n>` hoặc `…:delegation-access:<n>`) cùng chữ."""
+    return conn.execute(select(messages.c.message_id).where(
+        messages.c.org_id == row.org_id, messages.c.conversation_id == row.conversation_id,
+        messages.c.request_id == request_id, messages.c.text == body,
+        messages.c.message_id.contains(":wait:", autoescape=True),
+        messages.c.message_id.contains("access:", autoescape=True)).limit(1)).first() is not None
 
 
 def _assignment_record(row: Any) -> AssignmentRecord:
@@ -102,8 +121,8 @@ class PgRunStore:
             close_for_ended_parent(conn, row)
         return row
 
-    @staticmethod
-    def _publish_message(conn, row) -> None:
+    @classmethod
+    def _publish_message(cls, conn, row) -> None:
         """Message hiển thị và trạng thái run commit cùng transaction; replay không ghi trùng.
 
         Chỉ root hoặc coordinator con được harness đánh dấu; leaf specialist giữ nội bộ.
@@ -119,6 +138,11 @@ class PgRunStore:
             report = message_report(output.get("report"))
             # Kết quả effect là key trung tính; văn bản lấy từ catalog thông báo (Spec 009 §5).
             if output.get("effect") == "applied":
+                # Review UX 04/10 (#12): phiếu duyệt / mục "Đã tự duyệt" của chính run này đã hiện kết quả effect →
+                # không thêm câu "Đã chuyển việc…" lặp lại; chỉ còn câu này khi run không có thẻ nào cho effect.
+                if _has_effect_card(conn, row):
+                    cls._routine_alert(conn, row)
+                    return
                 body = platform_message("effect.applied")
             elif output.get("effect") == "not_applied" and output.get("reason") == "rejected":
                 body = platform_message("effect.rejected")
@@ -210,6 +234,11 @@ class PgRunStore:
             parent = conn.execute(select(runs.c.request_id, runs.c.parent_run_id).where(
                 runs.c.org_id == row.org_id, runs.c.run_id == parent_id)).one()
             request_id, parent_id = parent.request_id, parent.parent_run_id
+        if (row.status == "waiting_human" and row.wait_reason == "access" and request_id is not None
+                and _repeated_access_wait(conn, row, request_id, body)):
+            # Review UX 04/10 (#4): cùng request đã có đúng câu chờ quyền này (run con giao lại, chờ lại sau khi trả lời
+            # mà quyền chưa đổi) → không đăng tin/thông báo thứ hai; run vẫn chờ như cũ.
+            return
         # Spec 037: kết quả cuối của run con thuộc việc của nó (assignment); câu hỏi/duyệt của run con vẫn ở hội thoại
         # chính để người trả lời. Message vẫn trong dãy của hội thoại này; history của model lọc bỏ. Spec 055 §2: kết quả
         # là tin "con → @cha" (`addressed_to` = agent cha); hỏi/đáp con ↔ cha (§5) giữ người nhận đã tính ở trên.
@@ -259,6 +288,11 @@ class PgRunStore:
                 payload={"notification_id": notification_id, "sequence": sequence},
                 audience={"user_ids": [row.initiator_id]}, correlation_id=row.run_id)
         # Alert chỉ phát khi output đã lưu thành công, cùng transaction với message.
+        cls._routine_alert(conn, row)
+
+    @staticmethod
+    def _routine_alert(conn, row) -> None:
+        """Run gốc của một lần chạy routine đã xong → thông báo cho người tạo routine (cùng transaction với kết quả)."""
         if row.status == "succeeded" and row.parent_run_id is None:
             occurrence = conn.execute(select(routines.c.creator_id).join(routine_occurrences,
                 (routine_occurrences.c.org_id == routines.c.org_id) &

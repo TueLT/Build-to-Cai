@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Check, Copy, Download } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 
-const BUTTON = 'grid h-7 w-7 place-items-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]';
-
-/** Hàng nút dưới câu trả lời của agent: chép nguyên văn markdown, tải về dạng `.md`. */
-export function AnswerActions({ text, fileName }: { text: string; fileName: string }) {
+/** Nút chép nguyên văn markdown và tải về dạng `.md` của câu trả lời — nằm trong thanh thao tác hiện khi rê chuột/focus
+ * vào hàng tin (phản hồi #10), không cố định dưới mỗi tin. */
+export function AnswerActions({ text, fileName }: { text: string; fileName?: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = React.useState(false);
   React.useEffect(() => {
@@ -27,21 +26,25 @@ export function AnswerActions({ text, fileName }: { text: string; fileName: stri
     const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = fileName;
+    link.download = fileName ?? 'cai.md';
     link.click();
     URL.revokeObjectURL(url);
   };
 
   const copyLabel = copied ? t('conversation.answerCopied') : t('conversation.copyAnswer');
   return (
-    <div className="-ml-1.5 flex items-center gap-0.5" data-testid="answer-actions">
-      <button type="button" className={BUTTON} onClick={() => void copy()} aria-label={copyLabel} title={copyLabel}>
-        <MorphIcon icon={copied ? Check : Copy} size={14} />
+    <span className="contents" data-testid="answer-actions">
+      <button type="button" className="msg-tool" onClick={() => void copy()} aria-label={copyLabel} title={copyLabel}>
+        <MorphIcon icon={copied ? Check : Copy} size={13} />
+        <span aria-hidden="true">{copied ? t('chat.copied') : t('chat.copy')}</span>
       </button>
-      <button type="button" className={BUTTON} onClick={download}
-        aria-label={t('conversation.downloadAnswer')} title={t('conversation.downloadAnswer')}>
-        <MorphIcon icon={Download} size={14} />
-      </button>
-    </div>
+      {fileName && (
+        <button type="button" className="msg-tool" onClick={download}
+          aria-label={t('conversation.downloadAnswer')} title={t('conversation.downloadAnswer')}>
+          <MorphIcon icon={Download} size={13} />
+          <span aria-hidden="true">{t('chat.download')}</span>
+        </button>
+      )}
+    </span>
   );
 }

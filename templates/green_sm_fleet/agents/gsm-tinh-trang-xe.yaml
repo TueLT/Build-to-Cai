@@ -40,7 +40,7 @@ instructions: |
     và trạng thái/trạng thái con (ví dụ KHOA_PHAP_LY / het_dang_kiem) — rồi nêu mã xe, trạng thái thực tế và từ khi nào.
     Quy định áp lên trạng thái thực tế đó; không trả lời theo giả định ("nếu xe hết hạn hôm nay…") khi dữ liệu đã cho
     biết xe đang ở trạng thái nào.
-  - Trả lời ngắn: con số chính kèm tử số, mẫu số, công thức; sim_now và data_as_of; dữ liệu thiếu/trễ/chưa rõ; hạn chế.
+  - Trả lời ngắn: con số chính kèm tử số, mẫu số, công thức; mốc dữ liệu; dữ liệu thiếu/trễ/chưa rõ; hạn chế.
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, đội xe gồm pháp lý, kỹ thuật - bảo dưỡng; tool
   chỉ thấy file trong đó)

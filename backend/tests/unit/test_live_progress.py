@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import test_harness_topology as topo
 from domain.message_report import message_report, report_lines, text_with_report
 from harness.runtime.native_protocol import PROGRESS_RULE, native_rules
+from harness.runtime.source_handles import PLAIN_LANGUAGE_RULE
 from harness.runtime.planning import plan_question
 from harness.runtime.progress import (
     ACTIVITY_LABEL_CHARS, PROGRESS_NOTE_CHARS, clean_note, fallback_note, first_sentence, model_text_capture,
@@ -159,6 +160,19 @@ def test_native_rules_have_generic_progress_rule():
                            scope_ref="s")
     rules = native_rules(context)
     assert PROGRESS_RULE in rules and "câu đầu nêu kết luận" in rules
+
+
+def test_native_rules_ask_for_plain_language_for_the_requester():
+    """Review UX 04/10 (#1): chữ người dùng đọc không có mã thô, tên field, cờ chất lượng, dạng ISO; report và trao đổi
+    giữa agent vẫn giữ field chính xác. Quy tắc chung của platform (không nêu mã của một use case)."""
+    context = ModelContext(run_id="FIXTURE_run", agent_id=topo.COORDINATOR, phase="act", objective="FIXTURE",
+                           scope_ref="s")
+    rules = native_rules(context)
+    assert PLAIN_LANGUAGE_RULE in rules
+    for phrase in ("không ghi mã thô", "tên field/cột nội bộ", "cờ chất lượng", "06:10 ngày 29/09/2026",
+                   "chỉ viết khi nó làm đổi kết luận", "vẫn giữ field, mã và mốc chính xác"):
+        assert phrase in PLAIN_LANGUAGE_RULE, phrase
+    assert not any(code in PLAIN_LANGUAGE_RULE for code in ("sim_now", "data_as_of", "SUA_CHUA", "quality_flag"))
 
 
 # --- Report tách khỏi chữ ---

@@ -280,11 +280,11 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
     : Math.max(now, started);
   const elapsed = formatElapsed(ended - started);
   const lastStep = [...allItems].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);
-  const budget = lastStep?.tree_budget
-    ? t('timeline.budget', { used: lastStep.tree_steps_used, total: lastStep.tree_budget }) : null;
-  // Spec 036: token của cả cây (lúc bắt đầu bước gần nhất) / trần token của cây.
-  const tokens = lastStep?.tree_token_budget && lastStep.tree_tokens_used != null
-    ? t('timeline.tokens', { used: formatTokens(lastStep.tree_tokens_used), total: formatTokens(lastStep.tree_token_budget) })
+  // Phản hồi #13: "6 bước", không bao giờ hiện trần bước ("6/48") — trần là chi tiết vận hành, không phải tiến độ.
+  const treeSteps = lastStep?.tree_steps_used ? t('room.steps', { count: lastStep.tree_steps_used }) : null;
+  // Spec 036: token của cả cây (lúc bắt đầu bước gần nhất) — chỉ số đã dùng, ở tooltip.
+  const tokens = lastStep?.tree_tokens_used != null && lastStep.tree_token_budget
+    ? t('timeline.tokens', { used: formatTokens(lastStep.tree_tokens_used) })
     : null;
   const action = currentAction(items, runs, name, t);
   const providerRun = terminal ? undefined
@@ -292,8 +292,8 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const stepCount = items.filter((item) => item.kind === 'model_step').length;
   // Hội thoại không hiện giờ/thời lượng trên giao diện: dòng tóm tắt chỉ có việc và số bước; thời lượng và token ở tooltip.
   const summary = terminal
-    ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), t('timeline.stepCount', { count: stepCount }), budget]
-    : [name(action.agentRef ?? rootRun.agent_ref), action.text, budget];
+    ? [t(expanded ? 'timeline.hideSteps' : 'timeline.showSteps'), treeSteps ?? t('room.steps', { count: stepCount })]
+    : [name(action.agentRef ?? rootRun.agent_ref), action.text, treeSteps];
   const summaryTitle = [elapsed, tokens].filter(Boolean).join(' · ');
 
   const threadByChildRun = new Map(threads.flatMap((thread) => (thread.child_run_id ? [[thread.child_run_id, thread] as const] : [])));
