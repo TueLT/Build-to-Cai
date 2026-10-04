@@ -43,7 +43,7 @@ from harness.coordination.graphs import (
 from harness.runtime.budget import reason_text
 from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
-from harness.runtime.messages import platform_message
+from harness.runtime.messages import platform_message, requester_guidance
 from harness.runtime.types import (
     DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ArtifactRef, ChildResult, DecisionInput,
     DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, PartialResult, Proposal, Report,
@@ -1084,6 +1084,7 @@ class Coordinator:
             if run.status == "succeeded" else None,
             # Spec 052 B3: file của cây con kèm lời gọi + mốc, do platform dựng từ `run_files`.
             artifacts=self._child_artifacts(run.run_id),
+            requester_guidance=requester_guidance(values.get("history", [])),
         ))
 
     def _child_artifacts(self, run_id: str) -> list[ArtifactRef]:

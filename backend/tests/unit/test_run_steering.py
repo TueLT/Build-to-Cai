@@ -169,3 +169,16 @@ def test_stop_waiting_closes_a_paused_child_and_parent_continues_after_the_rest(
     by_agent = {result.agent_id: result for result in synthesize.child_results.values()}
     assert by_agent[topo.SHAREPOINT].partial.reason == "stopped_by_user"
     assert calls_of(h, topo.SHAREPOINT) == []
+
+
+def test_requester_guidance_recovers_guidance_text_from_run_history():
+    """Retest 04/10: chỉ dẫn requester gửi cho run con đi kèm kết quả con lên run cha (`ChildResult.requester_guidance`)."""
+    from harness.runtime.messages import platform_message, requester_guidance
+
+    history = [
+        {"author_ref": "agent:a01", "text": "Việc được giao"},
+        {"author_ref": "user-1", "text": platform_message("run.guidance", text="Tách theo từng điểm.")},
+        {"author_ref": "user-1", "text": platform_message("run.guidance", text="  ")},
+    ]
+    assert requester_guidance(history) == ["Tách theo từng điểm."]
+    assert requester_guidance([]) == []

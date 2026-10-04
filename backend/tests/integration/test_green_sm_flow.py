@@ -296,7 +296,8 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     history = client.get(f"/api/v1/conversations/{cid}/messages", headers=headers(MANAGER)).json()["items"]
     final = [m for m in history if m["run_id"] == root][-1]
     cited = {ref["source_id"] for ref in final["source_refs"] if ref["provider"] == "sandbox"}
-    assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}"}
+    # Retest 04/10: tin mang cả nguồn chính A01 cite trong report (lần chạy code của A01), không chỉ nguồn của con.
+    assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}", f"sandbox:{script.calls[A01]}"}
     with engine.connect() as conn:
         output = conn.execute(select(runs.c.output).where(runs.c.run_id == root)).scalar_one()
     observation = output["report"]["observations"][0]
@@ -487,4 +488,5 @@ def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citati
     history = client.get(f"/api/v1/conversations/{cid}/messages", headers=headers(MANAGER)).json()["items"]
     final = [m for m in history if m["run_id"] == root][-1]
     cited = {ref["source_id"] for ref in final["source_refs"] if ref["provider"] == "sandbox"}
-    assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}"}
+    # Retest 04/10: tin mang cả nguồn chính A01 cite trong report (lần chạy code của A01), không chỉ nguồn của con.
+    assert cited == {f"sandbox:{script.calls[A02]}", f"sandbox:{script.calls[A03]}", f"sandbox:{script.calls[A01]}"}

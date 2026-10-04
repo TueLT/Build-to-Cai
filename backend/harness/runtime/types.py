@@ -981,6 +981,9 @@ class ChildResult(_Model):
     # Spec 052 B3: file của cây con (export, file sandbox sinh ra, file tái dùng) kèm lời gọi và mốc — thay stub kết quả tool
     # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task.
     artifacts: list[ArtifactRef] = []
+    # Spec 055 §4 (retest 04/10): chỉ dẫn requester gửi riêng cho run con trong lúc nó làm (Điều hướng). Cha cần biết để
+    # giữ phần requester đã yêu cầu trong câu trả lời cuối. Rỗng = không có chỉ dẫn / kết quả ghi trước thay đổi.
+    requester_guidance: list[str] = []
 
 
 class HistoryMessage(_Model):

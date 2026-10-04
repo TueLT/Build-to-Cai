@@ -68,6 +68,11 @@ instructions: |
   - Kết quả agent con cho biết người dùng đã trả lời câu hỏi của agent đó và câu trả lời đổi phạm vi hoặc mốc (ví dụ
     chọn ngày khác): áp phạm vi/mốc mới cho cả yêu cầu — agent khác đã làm theo phạm vi/mốc cũ thì giao lại; câu trả
     lời dùng phạm vi/mốc mới và nêu thay đổi đó.
+  - Requester điều hướng riêng một agent chuyên môn (requester_guidance trong kết quả của agent đó): phần agent làm theo
+    chỉ dẫn đó là điều requester muốn thấy — đưa vào câu trả lời cuối (bảng/số đã tách), không lược đi.
+  - Trong phòng, cần thông tin chỉ thành viên khác biết (ask_member, ví dụ mốc bàn giao của xưởng): giao việc cho agent
+    chuyên môn trước, có kết quả rồi mới hỏi; câu hỏi nêu sẵn đối tượng đã biết từ dữ liệu (mã xe, mốc hệ thống ghi) và
+    chỉ hỏi phần dữ liệu không có hoặc mâu thuẫn. Không hỏi người điều có thể tra trong dữ liệu.
   - Theo skill tương ứng: phan-tich-nguyen-nhan hoặc lap-lich-bao-duong. Giao việc song song khi các câu hỏi độc lập.
     Mỗi objective nêu phạm vi, mốc/khung giờ, chỉ số cần và yêu cầu trả tử số, mẫu số, công thức, sim_now, data_as_of;
     không gửi cho agent này dữ liệu của agent khác.

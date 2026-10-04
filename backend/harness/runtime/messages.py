@@ -6,6 +6,7 @@ không hardcode câu chữ của một kịch bản. Template có thể override
 """
 
 from collections.abc import Mapping
+from typing import Any
 
 PLATFORM_MESSAGES: dict[str, str] = {
     "effect.applied": "Đã chuyển việc và gửi thông báo cho người nhận.",
@@ -364,3 +365,15 @@ PLATFORM_MESSAGES: dict[str, str] = {
 def platform_message(key: str, overrides: Mapping[str, str] | None = None, **params: str) -> str:
     template = (overrides or {}).get(key) or PLATFORM_MESSAGES[key]
     return template.format(**params) if params else template
+
+
+def requester_guidance(history: list[Any]) -> list[str]:
+    """Chữ các chỉ dẫn requester đã gửi riêng cho một run (Spec 055 §4), lấy lại từ history của run: dòng `run.guidance`
+    bỏ phần mở đầu của platform. Dùng để chuyển chỉ dẫn lên run cha cùng kết quả con."""
+    prefix = PLATFORM_MESSAGES["run.guidance"].split("{text}", 1)[0]
+    out = []
+    for item in history or []:
+        text = str((item or {}).get("text") or "") if isinstance(item, dict) else ""
+        if text.startswith(prefix) and text[len(prefix):].strip():
+            out.append(text[len(prefix):].strip())
+    return out

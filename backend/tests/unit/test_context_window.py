@@ -564,3 +564,14 @@ def test_usage_report_shows_cache_ratio_and_budget_tokens():
 
 def test_step_usage_defaults_keep_spec036_behaviour():
     assert StepUsage(input_tokens=5, output_tokens=1).weighted(0.1) == 6
+
+
+def test_root_answer_carries_own_cited_sources():
+    """Retest 04/10: run gốc trả lời thẳng (không giao việc), chỉ cite trong report → tin vẫn có SourceRef của nguồn đã cite
+    (không kèm nguồn không cite)."""
+    from harness.coordination.graphs import own_cited_source_refs
+
+    state = {"tool_results": [tool_result("a").model_dump(mode="json"), tool_result("b").model_dump(mode="json")],
+             "knowledge_results": [corpus("FIXTURE_corpus", sections=1).model_dump(mode="json")]}
+    refs = own_cited_source_refs(state, ["mcp:fixture_lookup:b", "FIXTURE_corpus", "mcp:unknown:x"])
+    assert [ref.source_id for ref in refs] == ["mcp:fixture_lookup:b", "FIXTURE_corpus"]

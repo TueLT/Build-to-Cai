@@ -221,3 +221,15 @@ def test_message_kinds_of_agent_dialogue_spec_055():
     assert published_message_kind(f"msg:{run}:guidance:1", run) == "guidance"
     assert published_message_kind(f"msg:{run}:delegation:asg_1", "run_khac") == "message"
     assert agent_ref("stock-analyst") == "agent:stock-analyst"
+
+
+def test_tool_activity_label_hides_opaque_ids():
+    """Retest 04/10: ID máy (vd ID file Drive) không hiện trong dòng trạng thái; đối số đọc được vẫn hiện."""
+    from harness.runtime.progress import tool_activity_label
+
+    drive = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.sheets_outline",
+                                 "args": {"file_id": "1mvag9iJSDa1rbKVoojC_z2VT5r24vSu4H_v-DV1g?sk"}})
+    assert "1mvag9" not in drive and "sheets_outline" in drive
+    search = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.drive_search",
+                                  "args": {"query": "FIXTURE danh mục điểm"}})
+    assert "FIXTURE danh mục điểm" in search

@@ -916,6 +916,21 @@ def known_source_ids(state: dict[str, Any]) -> set[str]:
     return collect_source_ids(_all_results(state))
 
 
+def own_cited_source_refs(state: dict[str, Any], ids: Sequence[str]) -> list[Any]:
+    """SourceRef đầy đủ của các nguồn trong `ids` do chính run trả về (tool, truy xuất, metrics). Retest 04/10: run gốc trả
+    lời thẳng (không giao việc) chỉ cite trong report thì tin nhắn vẫn phải mang nguồn để "Chi tiết & nguồn" và kiểm quyền
+    history lượt sau có lineage; nguồn của nhánh con đã đi theo kết quả con."""
+    own = _own_results(state)
+    refs: dict[str, Any] = {}
+    for metrics in own.metrics_results:
+        for ref in metrics.source_refs:
+            refs.setdefault(ref.source_id, ref)
+    for result in [*own.knowledge_results, *own.tool_results]:
+        for item in result.evidence:
+            refs.setdefault(item.source_ref.source_id, item.source_ref)
+    return [refs[item] for item in dict.fromkeys(ids) if item in refs]
+
+
 def cited_source_ids(report: Report | None, source_refs: Sequence[Any] = ()) -> list[str]:
     """Source ID mà output cite (observation, giả thuyết, source_refs của report/final)."""
     ids: list[str] = []
@@ -2313,8 +2328,13 @@ def build_agent_graph(
             base = report or Report()
             report = base.model_copy(update={"limitations": list(dict.fromkeys([*base.limitations, note]))})
         report_json = report.model_dump(mode="json") if report else None
+        sources = list(outcome.source_refs)
+        if state.get("is_root"):
+            declared = {source.source_id for source in sources}
+            sources += [ref for ref in own_cited_source_refs(state, cited_source_ids(report))
+                        if ref.source_id not in declared]
         result: dict[str, Any] = {"summary": outcome.summary, "report": report_json,
-                                  "source_refs": [source.model_dump(mode="json") for source in outcome.source_refs]}
+                                  "source_refs": [source.model_dump(mode="json") for source in sources]}
         if stopped is not None:
             result["partial"] = stopped.model_dump(mode="json")
         if not state.get("is_root"):
