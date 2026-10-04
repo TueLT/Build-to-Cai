@@ -80,7 +80,7 @@ from api.schemas.configuration import (
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     AgentPinsView, UpdateAgentPinsCommand,
     AgentActivityView,
-    MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
+    MemoryFileContent, MemoryResetReceipt, MemoryView, MemoryWriteCommand,
     UserPreferencesView, UpdateUserPreferencesCommand,
 )
 from api.schemas.views import (
@@ -1067,40 +1067,40 @@ def apply_configuration_revision(
         processing_status="applied", correlation_id=uuid4().hex)
 
 
-# --- Memory bền của agent (F16): cần `memory.read`/`memory.write` trên agent; trong run agent
-# dùng tool `memory` với grant sinh từ binding, đây là đường xem/sửa của con người ---
+# --- Memory bền của agent (F16): một file duy nhất, tự tạo; cần `memory.read`/`memory.write` trên
+# agent; trong run agent dùng tool `memory` với grant sinh từ binding mặc định, đây là đường xem/sửa
+# của con người ---
 
 
-@router.get("/agents/{agent_id}/memory", response_model=MemoryPage, responses=_READ_ERRORS, tags=["agents"])
-def list_agent_memory(agent_id: OpaqueId, caller: Caller, services: Services) -> MemoryPage:
-    """Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung."""
-    return MemoryPage.model_validate(MemoryServices(services).list(caller, agent_id))
+@router.get("/agents/{agent_id}/memory", response_model=MemoryView, responses=_READ_ERRORS, tags=["agents"])
+def get_agent_memory(agent_id: OpaqueId, caller: Caller, services: Services) -> MemoryView:
+    """Memory của agent (một file `/memories/MEMORY.md`, tự tạo nếu thiếu): revision, kích thước; không kèm nội dung."""
+    return MemoryView.model_validate(MemoryServices(services).view(caller, agent_id))
 
 
 @router.get("/agents/{agent_id}/memory/content", response_model=MemoryFileContent,
             responses=_READ_ERRORS, tags=["agents"])
-def get_agent_memory_content(agent_id: OpaqueId, caller: Caller, services: Services,
-                             path: Annotated[str, Query(min_length=1)]) -> MemoryFileContent:
-    """Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`)."""
-    return MemoryFileContent.model_validate(MemoryServices(services).content(caller, agent_id, path))
+def get_agent_memory_content(agent_id: OpaqueId, caller: Caller, services: Services) -> MemoryFileContent:
+    """Nội dung memory của agent (path hằng `/memories/MEMORY.md`)."""
+    return MemoryFileContent.model_validate(MemoryServices(services).content(caller, agent_id))
 
 
 @router.put("/agents/{agent_id}/memory/content", response_model=MemoryFileContent,
             responses=_MUTATION_ERRORS, tags=["agents"])
 def write_agent_memory_content(agent_id: OpaqueId, body: MemoryWriteCommand, idempotency_key: IdempotencyKey,
                                caller: Caller, services: Services) -> MemoryFileContent:
-    """Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong
+    """Ghi đè nguyên memory (tương đương replace toàn phần của tool); lịch sử giữ trong
     `memory_file_revisions`."""
     return MemoryFileContent.model_validate(
-        MemoryServices(services).write(caller, agent_id, body.path, body.content))
+        MemoryServices(services).write(caller, agent_id, body.content))
 
 
-@router.delete("/agents/{agent_id}/memory/content", response_model=MemoryDeletedReceipt,
+@router.delete("/agents/{agent_id}/memory/content", response_model=MemoryResetReceipt,
                responses=_MUTATION_ERRORS, tags=["agents"])
-def delete_agent_memory_content(agent_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
-                                services: Services, path: Annotated[str, Query(min_length=1)]) -> MemoryDeletedReceipt:
-    """Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa."""
-    return MemoryDeletedReceipt.model_validate(MemoryServices(services).delete(caller, agent_id, path))
+def reset_agent_memory_content(agent_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
+                               services: Services) -> MemoryResetReceipt:
+    """Reset memory về stub: xóa rồi tự tạo lại (file không bao giờ biến mất); trả revision của stub mới."""
+    return MemoryResetReceipt.model_validate(MemoryServices(services).reset(caller, agent_id))
 
 
 # --- Routines (Spec 007) ---

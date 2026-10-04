@@ -1,8 +1,8 @@
-"""Persistent memory của agent (F16): kho file ảo `/memories` theo (org, agent), clone cơ chế
-memory tool + auto memory của Claude.
+"""Persistent memory của agent (F16): một file duy nhất `/memories/MEMORY.md` theo (org, agent),
+tự tạo, nơi lưu thông tin quan trọng và chỉ dẫn mà người dùng yêu cầu lưu giữa các run.
 
-- `model`: lệnh, quy tắc path, trần cấu hình.
+- `model`: ba lệnh (view/append/replace, không cần path), trần cấu hình.
 - `store`: DB (`memory_files`, `memory_file_revisions`).
-- `service`: ngữ nghĩa sáu lệnh + trần + chỉ mục `MEMORY.md`.
+- `service`: tự tạo (`ensure_memory`), ngữ nghĩa ba lệnh, trần, khối context (`memory_prompt_block`).
 - `port`: gate quyền cho graph (`source.read` trên resource `memory`, có audit).
 """

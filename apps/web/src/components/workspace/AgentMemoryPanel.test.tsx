@@ -3,133 +3,83 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
-/** Test panel Memory (Spec 054): dữ liệu tổng hợp theo contract `/api/v1/agents/{id}/memory*`, không gọi API thật. */
+/** Test panel Memory (F16): một file duy nhất, tự tạo — dữ liệu tổng hợp theo contract
+ * `/api/v1/agents/{id}/memory*`, không gọi API thật. */
 const USER = 'user-sample-admin';
 const AGENT = 'sample-orchestrator';
+const PATH = '/memories/MEMORY.md';
 
-const LIST = {
-  agent_id: AGENT,
-  items: [
-    { path: '/memories/MEMORY.md', revision: 3, size_bytes: 2600, updated_at: '2026-10-03T00:00:00+00:00' },
-    { path: '/memories/feedback/testing.md', revision: 1, size_bytes: 120, updated_at: '2026-10-03T00:00:00+00:00' },
-  ],
-  limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 },
+const VIEW = {
+  agent_id: AGENT, path: PATH, revision: 3, size_bytes: 2600,
+  updated_at: '2026-10-03T00:00:00+00:00',
+  limits: { memory_path: PATH, max_lines: 200, max_chars: 25600 },
 };
 
 const CONTENT = {
-  agent_id: AGENT, path: '/memories/MEMORY.md', content: '- tiến độ rà soát kho', revision: 3,
-  size_bytes: 26, updated_at: '2026-10-03T00:00:00+00:00',
+  agent_id: AGENT, path: PATH, content: '- user yêu cầu lưu: quy trình xuất kho', revision: 3,
+  size_bytes: 40, updated_at: '2026-10-03T00:00:00+00:00',
 };
 
 describe('AgentMemoryPanel', () => {
-  it('hiện danh sách file và mở nội dung để sửa', async () => {
+  it('một file duy nhất: nạp sẵn nội dung để sửa', async () => {
     const stub = stubFetch((url, init) => {
-      if (url.includes('/memory') && (!init?.method || init.method === 'GET') && url.endsWith('/memory')) {
-        return jsonResponse(LIST);
-      }
+      if (url.endsWith('/memory') && (!init?.method || init.method === 'GET')) return jsonResponse(VIEW);
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
     render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
-    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
-    expect(screen.getByText(/MEMORY\.md/)).toBeTruthy();
-    fireEvent.click(screen.getAllByTestId('agent-memory-file')[0]);
     const editor = await waitFor(() => screen.getByTestId('agent-memory-editor'));
     expect(editor).toBeTruthy();
-    await waitFor(() => {
-      const textarea = screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement;
-      expect(textarea.value).toBe(CONTENT.content);
+    expect(screen.getByText(/MEMORY\.md/)).toBeTruthy();
+    const textarea = await waitFor(() => {
+      const el = screen.getByLabelText(/Nội dung memory/) as HTMLTextAreaElement;
+      expect(el.value).toBe(CONTENT.content);
+      return el;
     });
+    expect(textarea.value).toBe(CONTENT.content);
     expect(stub.callsTo('/memory/content')[0].headers['X-Dev-User']).toBe(USER);
   });
 
-  it('lưu ghi đè bằng PUT với path + content', async () => {
-    stubFetch((url, init) => {
-      if (url.endsWith('/memory')) return jsonResponse(LIST);
+  it('lưu ghi đè bằng PUT chỉ với content (path do platform quản)', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/memory')) return jsonResponse(VIEW);
       if (url.includes('/memory/content') && init?.method === 'PUT') return jsonResponse({ ...CONTENT, revision: 4 });
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
     render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
-    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
-    fireEvent.click(screen.getAllByTestId('agent-memory-file')[0]);
-    const textarea = await waitFor(() => screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement);
+    const textarea = await waitFor(() => screen.getByLabelText(/Nội dung memory/) as HTMLTextAreaElement);
     fireEvent.change(textarea, { target: { value: '- bản sửa của người' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã lưu'));
-  });
-
-  it('xóa file gọi DELETE và làm mới danh sách', async () => {
-    let deleted = false;
-    stubFetch((url, init) => {
-      if (url.endsWith('/memory')) return jsonResponse(deleted ? { ...LIST, items: [] } : LIST);
-      if (url.includes('/memory/content') && init?.method === 'DELETE') {
-        deleted = true;
-        return jsonResponse({ agent_id: AGENT, deleted: ['/memories/MEMORY.md'] });
-      }
-      if (url.includes('/memory/content')) return jsonResponse(CONTENT);
-      return undefined;
-    });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
-    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
-    fireEvent.click(screen.getAllByTestId('agent-memory-file')[0]);
-    await waitFor(() => expect(screen.getByTestId('agent-memory-editor')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã xóa'));
-    await waitFor(() => expect(screen.getByTestId('agent-memory-empty')).toBeTruthy());
-  });
-
-  it('tạo file mới từ UI: PUT path chuẩn hóa /memories/… rồi mở editor rỗng', async () => {
-    let createdPath: string | null = null;
-    const stub = stubFetch((url, init) => {
-      if (url.endsWith('/memory')) {
-        const items = createdPath
-          ? [...LIST.items, { path: createdPath, revision: 1, size_bytes: 0,
-                              updated_at: '2026-10-04T00:00:00+00:00' }]
-          : LIST.items;
-        return jsonResponse({ ...LIST, items });
-      }
-      if (url.includes('/memory/content') && init?.method === 'PUT') {
-        const body = JSON.parse(String(init.body));
-        createdPath = body.path;
-        return jsonResponse({ agent_id: AGENT, path: body.path, content: body.content, revision: 1,
-                              size_bytes: 0, updated_at: '2026-10-04T00:00:00+00:00' });
-      }
-      if (url.includes('/memory/content')) return jsonResponse(CONTENT);
-      return undefined;
-    });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
-    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
-    const input = screen.getByLabelText(/Tạo file memory mới/) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: 'notes/testing.md' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo file' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã tạo file memory.'));
-    // PUT gửi đúng path đã chuẩn hóa + nội dung rỗng.
     const put = stub.callsTo('/memory/content').find((call) => call.method === 'PUT');
-    expect(put?.body).toEqual({ path: '/memories/notes/testing.md', content: '' });
-    const textarea = screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement;
-    expect(textarea.value).toBe('');
-    // List được tải lại: file mới vào danh sách.
-    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(3));
+    expect(put?.body).toEqual({ content: '- bản sửa của người' });
   });
 
-  it('tạo file đã tồn tại thì chỉ mở để sửa, không ghi đè', async () => {
+  it('reset gọi DELETE rồi nạp lại stub', async () => {
+    let reset = false;
     stubFetch((url, init) => {
-      if (url.endsWith('/memory')) return jsonResponse(LIST);
-      if (url.includes('/memory/content') && init?.method === 'PUT') {
-        throw new Error('không được PUT khi file đã có');
+      if (url.endsWith('/memory')) return jsonResponse(reset ? { ...VIEW, revision: 4, size_bytes: 90 } : VIEW);
+      if (url.includes('/memory/content') && init?.method === 'DELETE') {
+        reset = true;
+        return jsonResponse({ agent_id: AGENT, path: PATH, revision: 4 });
       }
-      if (url.includes('/memory/content')) return jsonResponse(CONTENT);
+      if (url.includes('/memory/content')) {
+        return jsonResponse(reset
+          ? { ...CONTENT, content: '# Persistent memory\n\n(Chưa có ghi chú nào…)', revision: 4, size_bytes: 90 }
+          : CONTENT);
+      }
       return undefined;
     });
     render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
-    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
-    const input = screen.getByLabelText(/Tạo file memory mới/) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '/memories/MEMORY.md' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo file' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('đang mở để sửa'));
-    const textarea = await waitFor(() => screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement);
-    expect(textarea.value).toBe(CONTENT.content);
+    await waitFor(() => {
+      const el = screen.getByLabelText(/Nội dung memory/) as HTMLTextAreaElement;
+      expect(el.value).toBe(CONTENT.content);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã reset'));
+    await waitFor(() => expect((screen.getByLabelText(/Nội dung memory/) as HTMLTextAreaElement).value)
+      .toContain('Persistent memory'));
   });
 
   it('không có memory.read (403) thì hiện thông báo lịch sự', async () => {

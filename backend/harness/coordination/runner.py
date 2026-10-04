@@ -709,7 +709,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     attachments = PgRunAttachments(engine)
     preview_rows = upload_table_preview_rows()
     reader = file_reader(guard, attachments)
-    # F16: memory bền của agent — port tool cho graph + service cho chỉ mục đầu run (trần theo env).
+    # F16: memory bền của agent (một file/agent) — port tool cho graph + service cho khối context đầu run (trần theo env).
     memory_settings = MemorySettings.from_env()
     memory_service = MemoryService(memory_settings)
     memory_port = memory_tool_port(engine, guard, memory_service, memory_settings)
@@ -781,22 +781,18 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             disabled = (frozenset(a.agent_id for a in registry.agents().values() if a.disabled)
                         | disabled_agent_ids(conn, snapshot.template.org_id))
         model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
-        # F16: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
-        memory_agents = frozenset(agent.agent_id for agent in registry.agents().values()
-                                  if "memory" in effective_tools(agent))
-
-        def memory_index_for(agent_id: str, scope_ref: str) -> str:
-            if agent_id not in memory_agents:
-                return ""
+        # F16: memory của agent (một file/agent, tự tạo) nạp một lần đầu run vào instructions. Memory là
+        # binding mặc định của mọi agent nên không lọc theo binding; scope không trỏ tới run thì không có khối.
+        def memory_block_for(agent_id: str, scope_ref: str) -> str:
             with engine.connect() as conn:
                 org_row = conn.execute(select(runs.c.org_id)
                                        .where(runs.c.execution_scope_ref == scope_ref)).first()
             if org_row is None:
                 return ""
-            index = memory_service.index_content(engine, org_row.org_id, agent_id)
-            return memory_prompt_block(index, memory_settings) if index else ""
+            content = memory_service.memory_content(engine, org_row.org_id, agent_id)
+            return memory_prompt_block(content, memory_settings) if content else ""
 
-        model = MemoryContextModel(model, memory_index_for)
+        model = MemoryContextModel(model, memory_block_for)
         evidence_rules = evidence_rules_for(template)
         context_loader = sources.context_loader()
         investigate_gate = template.rules.investigate_gate

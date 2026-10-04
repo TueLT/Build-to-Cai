@@ -4688,13 +4688,50 @@
       },
       "CreateRoleCommand": {
         "additionalProperties": false,
-        "description": "Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).",
+        "description": "Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).\n\nGán (tùy chọn, gộp trong cùng lần lưu version): `people` = principal giữ role; `agents` = agent\ncó `supervisor_role` = role này (agent chỉ có một role giám sát nên gán là chuyển role giám sát);\n`agent_moves` = agent bị gỡ khỏi role này cần chuyển tới role đích (tránh agent mất người giám\nsát). Không gửi (`None`) = không đụng gán hiện có.",
         "properties": {
+          "agent_moves": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Agent Moves",
+            "type": "object"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents"
+          },
           "expected_template_version": {
             "description": "Version caller đang thấy; lệch → 409",
             "minimum": 1.0,
             "title": "Expected Template Version",
             "type": "integer"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People"
           },
           "permissions": {
             "items": {
@@ -6081,29 +6118,6 @@
         "title": "MemberView",
         "type": "object"
       },
-      "MemoryDeletedReceipt": {
-        "additionalProperties": false,
-        "properties": {
-          "agent_id": {
-            "minLength": 1,
-            "title": "Agent Id",
-            "type": "string"
-          },
-          "deleted": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Deleted",
-            "type": "array"
-          }
-        },
-        "required": [
-          "agent_id",
-          "deleted"
-        ],
-        "title": "MemoryDeletedReceipt",
-        "type": "object"
-      },
       "MemoryFileContent": {
         "additionalProperties": false,
         "properties": {
@@ -6151,10 +6165,69 @@
         "title": "MemoryFileContent",
         "type": "object"
       },
-      "MemoryFileView": {
+      "MemoryLimitsView": {
         "additionalProperties": false,
-        "description": "Một file trong kho `/memories` của agent (không kèm nội dung).",
+        "description": "Trần đọc khối memory nạp vào context để FE hiển thị cảnh báo.",
         "properties": {
+          "max_chars": {
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "max_lines": {
+            "title": "Max Lines",
+            "type": "integer"
+          },
+          "memory_path": {
+            "title": "Memory Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_path",
+          "max_lines",
+          "max_chars"
+        ],
+        "title": "MemoryLimitsView",
+        "type": "object"
+      },
+      "MemoryResetReceipt": {
+        "additionalProperties": false,
+        "description": "Reset về stub: xóa rồi tự tạo lại; revision của stub mới.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "path",
+          "revision"
+        ],
+        "title": "MemoryResetReceipt",
+        "type": "object"
+      },
+      "MemoryView": {
+        "additionalProperties": false,
+        "description": "Memory duy nhất của agent (không kèm nội dung); file tự tạo nên luôn tồn tại.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/MemoryLimitsView"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -6181,83 +6254,26 @@
           }
         },
         "required": [
+          "agent_id",
           "path",
           "revision",
-          "size_bytes"
-        ],
-        "title": "MemoryFileView",
-        "type": "object"
-      },
-      "MemoryLimitsView": {
-        "additionalProperties": false,
-        "description": "Trần đọc chỉ mục `MEMORY.md` để FE hiển thị cảnh báo.",
-        "properties": {
-          "index_path": {
-            "title": "Index Path",
-            "type": "string"
-          },
-          "max_chars": {
-            "title": "Max Chars",
-            "type": "integer"
-          },
-          "max_lines": {
-            "title": "Max Lines",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "index_path",
-          "max_lines",
-          "max_chars"
-        ],
-        "title": "MemoryLimitsView",
-        "type": "object"
-      },
-      "MemoryPage": {
-        "additionalProperties": false,
-        "properties": {
-          "agent_id": {
-            "minLength": 1,
-            "title": "Agent Id",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MemoryFileView"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "limits": {
-            "$ref": "#/components/schemas/MemoryLimitsView"
-          }
-        },
-        "required": [
-          "agent_id",
-          "items",
+          "size_bytes",
           "limits"
         ],
-        "title": "MemoryPage",
+        "title": "MemoryView",
         "type": "object"
       },
       "MemoryWriteCommand": {
         "additionalProperties": false,
-        "description": "Ghi đè một file memory từ FE (tương đương lệnh create của tool); path phải nằm trong `/memories`.",
+        "description": "Ghi đè nguyên memory từ FE (tương đương replace toàn phần); path do platform quản, không nhận.",
         "properties": {
           "content": {
             "maxLength": 200000,
             "title": "Content",
             "type": "string"
-          },
-          "path": {
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Path",
-            "type": "string"
           }
         },
         "required": [
-          "path",
           "content"
         ],
         "title": "MemoryWriteCommand",
@@ -8560,10 +8576,46 @@
         "title": "ResumeRequestCommand",
         "type": "object"
       },
+      "RoleAssigneeView": {
+        "additionalProperties": false,
+        "description": "Một người/agent đang gắn với role (chỉ hiển thị + chọn khi gán; `id` là principal/member ID).",
+        "properties": {
+          "display_name": {
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "RoleAssigneeView",
+        "type": "object"
+      },
       "RoleConfigView": {
         "additionalProperties": false,
-        "description": "Toàn bộ role của org theo Template version hiện hành.\n\n`can_manage` cho FE biết caller có `role.manage` (hiện chế độ sửa) hay chỉ `admin.view`\n(chỉ đọc). Route ẩn/hiện tab vẫn theo `admin.view` như các tab khác.",
+        "description": "Toàn bộ role của org theo Template version hiện hành.\n\n`can_manage` cho FE biết caller có `role.manage` (hiện chế độ sửa) hay chỉ `admin.view`\n(chỉ đọc). `available_people`/`available_agents` là danh sách gán được của org (người active,\nagent của Template) để FE dựng dropdown gán. Route ẩn/hiện tab vẫn theo `admin.view`.",
         "properties": {
+          "available_agents": {
+            "items": {
+              "$ref": "#/components/schemas/RoleAssigneeView"
+            },
+            "title": "Available Agents",
+            "type": "array"
+          },
+          "available_people": {
+            "items": {
+              "$ref": "#/components/schemas/RoleAssigneeView"
+            },
+            "title": "Available People",
+            "type": "array"
+          },
           "can_manage": {
             "title": "Can Manage",
             "type": "boolean"
@@ -8616,8 +8668,22 @@
       },
       "RoleView": {
         "additionalProperties": false,
-        "description": "Role của Template hiện hành; `updated_at` là thời điểm ghi version chứa nội dung này.",
+        "description": "Role của Template hiện hành; `updated_at` là thời điểm ghi version chứa nội dung này.\n\n`people` là người đang giữ role (role_memberships của version hiện hành); `agents` là agent có\n`supervisor_role` = role này — người giữ role chạy được đúng các agent đó (`agent.execute`).",
         "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/RoleAssigneeView"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/RoleAssigneeView"
+            },
+            "title": "People",
+            "type": "array"
+          },
           "permissions": {
             "items": {
               "$ref": "#/components/schemas/RolePermissionView"
@@ -11248,13 +11314,50 @@
       },
       "UpdateRoleCommand": {
         "additionalProperties": false,
-        "description": "Sửa role: replace toàn bộ trường khai được. `role_id` không đổi (đường dẫn là định danh).",
+        "description": "Sửa role: replace toàn bộ trường khai được. `role_id` không đổi (đường dẫn là định danh).\n\n`people`/`agents` là tập cuối sau lưu; `None` = giữ nguyên gán hiện có (tương thích client cũ —\nkhông bao giờ vô tình gỡ hết người). `agent_moves` chỉ định role đích cho agent bị gỡ.",
         "properties": {
+          "agent_moves": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Agent Moves",
+            "type": "object"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents"
+          },
           "expected_template_version": {
             "description": "Version caller đang thấy; lệch → 409",
             "minimum": 1.0,
             "title": "Expected Template Version",
             "type": "integer"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People"
           },
           "permissions": {
             "items": {
@@ -14321,8 +14424,8 @@
     },
     "/api/v1/agents/{agent_id}/memory": {
       "get": {
-        "description": "Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung.",
-        "operationId": "list_agent_memory",
+        "description": "Memory của agent (một file `/memories/MEMORY.md`, tự tạo nếu thiếu): revision, kích thước; không kèm nội dung.",
+        "operationId": "get_agent_memory",
         "parameters": [
           {
             "in": "path",
@@ -14356,7 +14459,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryPage"
+                  "$ref": "#/components/schemas/MemoryView"
                 }
               }
             },
@@ -14413,7 +14516,7 @@
             "description": "Not Implemented"
           }
         },
-        "summary": "List Agent Memory",
+        "summary": "Get Agent Memory",
         "tags": [
           "agents"
         ]
@@ -14421,8 +14524,8 @@
     },
     "/api/v1/agents/{agent_id}/memory/content": {
       "delete": {
-        "description": "Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa.",
-        "operationId": "delete_agent_memory_content",
+        "description": "Reset memory về stub: xóa rồi tự tạo lại (file không bao giờ biến mất); trả revision của stub mới.",
+        "operationId": "reset_agent_memory_content",
         "parameters": [
           {
             "in": "path",
@@ -14431,16 +14534,6 @@
             "schema": {
               "minLength": 1,
               "title": "Agent Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "path",
-            "required": true,
-            "schema": {
-              "minLength": 1,
-              "title": "Path",
               "type": "string"
             }
           },
@@ -14476,7 +14569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryDeletedReceipt"
+                  "$ref": "#/components/schemas/MemoryResetReceipt"
                 }
               }
             },
@@ -14543,13 +14636,13 @@
             "description": "Not Implemented"
           }
         },
-        "summary": "Delete Agent Memory Content",
+        "summary": "Reset Agent Memory Content",
         "tags": [
           "agents"
         ]
       },
       "get": {
-        "description": "Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`).",
+        "description": "Nội dung memory của agent (path hằng `/memories/MEMORY.md`).",
         "operationId": "get_agent_memory_content",
         "parameters": [
           {
@@ -14559,16 +14652,6 @@
             "schema": {
               "minLength": 1,
               "title": "Agent Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "path",
-            "required": true,
-            "schema": {
-              "minLength": 1,
-              "title": "Path",
               "type": "string"
             }
           },
@@ -14657,7 +14740,7 @@
         ]
       },
       "put": {
-        "description": "Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong\n`memory_file_revisions`.",
+        "description": "Ghi đè nguyên memory (tương đương replace toàn phần của tool); lịch sử giữ trong\n`memory_file_revisions`.",
         "operationId": "write_agent_memory_content",
         "parameters": [
           {

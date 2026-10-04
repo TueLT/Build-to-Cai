@@ -56,7 +56,7 @@ def _admin_view(evaluator, user, org, resource_org=None):
 def test_admin_view_is_a_read_action_on_admin_resource():
     spec = ACTION_REGISTRY[Action.ADMIN_VIEW]
     assert (spec.resource_type, spec.kind) == (ResourceType.ADMIN, ActionKind.READ)
-    assert DERIVATION_VERSION == 12  # 12: org:<org_id> nhận role.manage (Spec 056)
+    assert DERIVATION_VERSION == 13  # 13: `memory` là binding mặc định của mọi agent (F16)
 
 
 @pytest.mark.parametrize(("name", "org", "admin", "others"), [

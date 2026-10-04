@@ -1,9 +1,10 @@
 """Route memory của agent (F16): RBAC positive-path qua HTTP thật trên Template `_sample`.
 
 Route-coverage (`route_authorization.py`) chỉ chốt 403 cho member không role; file này kiểm chiều
-cho phép — user có `memory.write` tạo được `MEMORY.md` từ PUT (action effect, service tự tính
-payload_digest), user chỉ có `memory.read` đọc được, member không role vẫn 403, và mọi decision
-(allow lẫn deny) được ghi audit. Dữ liệu tổng hợp; kho memory của org được dọn trước mỗi test.
+cho phép — memory là **một file duy nhất, tự tạo** (GET tự tạo nếu thiếu, PUT ghi đè nguyên file —
+action effect, service tự tính payload_digest, DELETE reset về stub), user chỉ có `memory.read` đọc
+được, member không role vẫn 403, và mọi decision (allow lẫn deny) được ghi audit. Dữ liệu tổng hợp;
+kho memory của org được dọn trước mỗi test.
 """
 
 import uuid
@@ -25,7 +26,7 @@ ORG = "org-sample"
 MANAGER, ADMIN, DIRECTOR, NO_ROLE = ("user-sample-manager", "user-sample-admin", "user-sample-director",
                                      "user-sample-no-role")
 ORCH = "sample-orchestrator"
-INDEX = "/memories/MEMORY.md"
+MEMORY_PATH = "/memories/MEMORY.md"
 
 
 def seed(engine):
@@ -55,40 +56,53 @@ def memory_api(engine, monkeypatch):
         yield client, engine, headers
 
 
-def test_admin_creates_index_manager_reads_and_writes_denied_without_grant(memory_api):
+def test_memory_is_single_file_auto_created_and_editable(memory_api):
     client, engine, headers = memory_api
-    # Admin (org-admin: memory.read + memory.write) tạo MEMORY.md — chính là luồng "tạo trên UI".
-    created = client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN),
-                         json={"path": INDEX, "content": "- chỉ mục khởi tạo"})
-    assert created.status_code == 200, created.text
-    assert created.json()["revision"] >= 1 and created.json()["path"] == INDEX
-    listed = client.get(f"/api/v1/agents/{ORCH}/memory", headers=headers(ADMIN))
-    assert listed.status_code == 200
-    page = listed.json()
-    assert [item["path"] for item in page["items"]] == [INDEX]
-    assert page["limits"]["index_path"] == INDEX
+    # GET đầu tiên tự tạo file với stub — người dùng không phải tạo.
+    view = client.get(f"/api/v1/agents/{ORCH}/memory", headers=headers(ADMIN))
+    assert view.status_code == 200, view.text
+    page = view.json()
+    assert page["path"] == MEMORY_PATH and page["revision"] >= 1
+    assert page["limits"]["memory_path"] == MEMORY_PATH
+    read = client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN))
+    assert read.status_code == 200
+    assert "Persistent memory" in read.json()["content"]  # stub
     # Manager (ops-manager: memory.read + memory.write theo Template) đọc và sửa được.
-    read = client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(MANAGER),
-                      params={"path": INDEX})
-    assert read.status_code == 200 and read.json()["content"] == "- chỉ mục khởi tạo"
+    read = client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(MANAGER))
+    assert read.status_code == 200
     updated = client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(MANAGER),
-                         json={"path": INDEX, "content": "- bản sửa của manager"})
-    assert updated.status_code == 200 and updated.json()["revision"] == created.json()["revision"] + 1
+                         json={"content": "- bản sửa của manager"})
+    assert updated.status_code == 200
+    assert updated.json()["path"] == MEMORY_PATH and updated.json()["revision"] == read.json()["revision"] + 1
+    # GET sau PUT trả đúng nội dung mới; vẫn đúng một file trong kho.
+    assert client.get(f"/api/v1/agents/{ORCH}/memory/content",
+                      headers=headers(MANAGER)).json()["content"] == "- bản sửa của manager"
+    with engine.connect() as conn:
+        rows = conn.execute(select(memory_files.c.path)
+                            .where(memory_files.c.org_id == ORG, memory_files.c.agent_id == ORCH)).all()
+    assert [row.path for row in rows] == [MEMORY_PATH]
+
+
+def test_director_and_no_role_are_denied(memory_api):
+    client, engine, headers = memory_api
     # Director (area-director: chỉ agent.read) thiếu cả hai action → 403, không lộ dữ liệu.
     assert client.get(f"/api/v1/agents/{ORCH}/memory", headers=headers(DIRECTOR)).status_code == 403
     assert client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(DIRECTOR),
-                      json={"path": INDEX, "content": "x"}).status_code == 403
-    assert client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(NO_ROLE),
-                      params={"path": INDEX}).status_code == 403
-    # Path sai hình dạng (traversal) → 404 nghiệp vụ, không 500.
-    assert client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN),
-                      params={"path": "/memories/../x"}).status_code == 404
-    # Admin xóa; đọc lại 404.
-    removed = client.delete(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN),
-                            params={"path": INDEX})
-    assert removed.status_code == 200 and removed.json()["deleted"] == [INDEX]
-    assert client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN),
-                      params={"path": INDEX}).status_code == 404
+                      json={"content": "x"}).status_code == 403
+    assert client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(NO_ROLE)).status_code == 403
+
+
+def test_reset_recreates_stub_and_every_decision_is_audited(memory_api):
+    client, engine, headers = memory_api
+    assert client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN),
+                      json={"content": "- dữ liệu cần reset"}).status_code == 200
+    reset = client.delete(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN))
+    assert reset.status_code == 200
+    receipt = reset.json()
+    assert receipt["path"] == MEMORY_PATH and receipt["revision"] >= 3
+    # Sau reset file vẫn tồn tại với stub (file không bao giờ biến mất).
+    content = client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN)).json()
+    assert "Persistent memory" in content["content"] and "dữ liệu cần reset" not in content["content"]
     # Mọi decision (allow lẫn deny) của route memory được ghi audit.
     with engine.connect() as conn:
         rows = conn.execute(
@@ -105,13 +119,13 @@ def test_write_by_grant_keeps_revision_history_for_audit(memory_api):
     client, engine, headers = memory_api
     for content in ("- v1", "- v2"):
         response = client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(ADMIN),
-                              json={"path": INDEX, "content": content})
+                              json={"content": content})
         assert response.status_code == 200
     with engine.connect() as conn:
         rows = conn.execute(
             select(memory_file_revisions.c.revision, memory_file_revisions.c.operation,
                    memory_file_revisions.c.edited_by)
-            .where(memory_file_revisions.c.org_id == ORG, memory_file_revisions.c.path == INDEX)
+            .where(memory_file_revisions.c.org_id == ORG, memory_file_revisions.c.path == MEMORY_PATH)
             .order_by(memory_file_revisions.c.revision)).all()
     assert [(row.revision, row.operation, row.edited_by) for row in rows] == [
         (1, "create", ADMIN), (2, "create", ADMIN)]

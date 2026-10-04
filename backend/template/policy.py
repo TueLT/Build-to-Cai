@@ -74,7 +74,9 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
 # 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, F16).
 # 12: resource `org:<org_id>` nhận `role.manage` (quản trị role của org, Spec 056).
-DERIVATION_VERSION = 12
+# 13: `memory` là binding mặc định của mọi agent (F16 — một file/agent, tự tạo): grant `source.read`
+#     trên `memory` sinh cho mọi agent không phụ thuộc khai `tools` của Template.
+DERIVATION_VERSION = 13
 
 
 @dataclass(frozen=True)
@@ -159,7 +161,8 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
     `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
     `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `code_sandbox` (Spec 024) → `source.read` trên
     `code_sandbox` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `memory` (F16) → `source.read` trên
-    `memory` (đọc nội dung kho `/memories`, nguồn `memory:<path>@<revision>`). `effects` (effect của Template): tool ghi
+    `memory` cho **mọi agent** (binding mặc định của platform; nguồn `memory:<path>@<revision>`, một file/agent).
+    `effects` (effect của Template): tool ghi
     của effect `kind: tool` agent khai cũng cần `tool.execute` + `source.read` (Spec 022).
     """
     uses: set[tuple[Action, str]] = set()
@@ -167,8 +170,9 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "read_metrics"))
     if "code_sandbox" in agent.tools:
         uses.add((Action.SOURCE_READ, "code_sandbox"))
-    if "memory" in agent.tools:
-        uses.add((Action.SOURCE_READ, "memory"))
+    # F16: `memory` là binding mặc định của platform cho mọi agent (kho riêng của chính agent, một
+    # file/agent, tự tạo) → grant `source.read` trên `memory` sinh cho mọi agent, không phụ thuộc `tools`.
+    uses.add((Action.SOURCE_READ, "memory"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))

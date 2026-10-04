@@ -97,21 +97,15 @@ class _FileQueryDecision(BaseModel):
 
 
 class _MemoryQueryDecision(BaseModel):
-    """Một lệnh trên kho memory của agent (F16); structured output strict nên field tùy chọn là nullable."""
+    """Một lệnh trên memory của agent (F16, một file duy nhất); structured output strict nên field tùy chọn là nullable."""
 
     model_config = ConfigDict(extra="forbid")
 
-    command: Literal["view", "create", "str_replace", "insert", "delete", "rename"]
-    path: str | None = Field(
-        description="Path bên dưới /memories (vd /memories/MEMORY.md); không dùng cho rename.")
+    command: Literal["view", "append", "replace"]
     view_range: list[int] | None = Field(description="view: [dòng_đầu, dòng_cuối] từ 1, dòng_cuối -1 = đến hết.")
-    file_text: str | None = Field(description="create: nội dung file.")
-    old_str: str | None = Field(description="str_replace: văn bản cần thay, đúng một lần trong file.")
-    new_str: str | None = Field(description="str_replace: thay thế; null = xóa old_str.")
-    insert_line: int | None = Field(description="insert: chèn sau dòng này (1 là dòng đầu), 0 = đầu file.")
-    insert_text: str | None = Field(description="insert: nội dung chèn.")
-    old_path: str | None = Field(description="rename: path hiện tại.")
-    new_path: str | None = Field(description="rename: path đích mới.")
+    text: str | None = Field(description="append: nội dung nối vào cuối memory.")
+    old_str: str | None = Field(description="replace: văn bản cần thay, đúng một lần trong memory.")
+    new_str: str | None = Field(description="replace: thay thế; null = xóa old_str.")
 
 
 class _EffectField(BaseModel):
@@ -240,8 +234,7 @@ class _Decision(BaseModel):
                     "từ đầu/trần mặc định); ngược lại null.")
     memory_query: _MemoryQueryDecision | None = Field(
         default=None,
-        description="Chỉ khi tool=memory: một lệnh trên kho memory của agent (view/create/str_replace/insert/delete/"
-                    "rename); ngược lại null.")
+        description="Chỉ khi tool=memory: một lệnh trên memory của agent (view/append/replace); ngược lại null.")
     wait_reason: Literal["approval", "access", "input"] | None = Field(
         description="human_request: bắt buộc. input = hỏi requester (câu hỏi đặt trong summary, không được rỗng); "
                     "approval = đề xuất effect (bắt buộc có proposal). Outcome khác: null.")
@@ -1061,15 +1054,11 @@ def _tool_request(decision: _Decision) -> dict[str, Any]:
                                           ("limit", query.limit)) if value is not None}
     if decision.tool == "memory":
         request["memory_query"] = None if decision.memory_query is None else {
-            key: value for key, value in (("command", decision.memory_query.command), ("path", decision.memory_query.path),
+            key: value for key, value in (("command", decision.memory_query.command),
                                           ("view_range", decision.memory_query.view_range),
-                                          ("file_text", decision.memory_query.file_text),
+                                          ("text", decision.memory_query.text),
                                           ("old_str", decision.memory_query.old_str),
-                                          ("new_str", decision.memory_query.new_str),
-                                          ("insert_line", decision.memory_query.insert_line),
-                                          ("insert_text", decision.memory_query.insert_text),
-                                          ("old_path", decision.memory_query.old_path),
-                                          ("new_path", decision.memory_query.new_path)) if value is not None}
+                                          ("new_str", decision.memory_query.new_str)) if value is not None}
     return request
 
 

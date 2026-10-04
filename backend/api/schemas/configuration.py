@@ -466,29 +466,25 @@ class AgentPinsView(ContractModel):
     max_pins: int
 
 
-# --- Memory bền của agent (Spec 054) ---
-
-
-class MemoryFileView(ContractModel):
-    """Một file trong kho `/memories` của agent (không kèm nội dung)."""
-
-    path: str
-    revision: int
-    size_bytes: int
-    updated_at: UtcDatetime | None = None
+# --- Memory bền của agent (F16): một file duy nhất, tự tạo ---
 
 
 class MemoryLimitsView(ContractModel):
-    """Trần đọc chỉ mục `MEMORY.md` để FE hiển thị cảnh báo."""
+    """Trần đọc khối memory nạp vào context để FE hiển thị cảnh báo."""
 
-    index_path: str
+    memory_path: str
     max_lines: int
     max_chars: int
 
 
-class MemoryPage(ContractModel):
+class MemoryView(ContractModel):
+    """Memory duy nhất của agent (không kèm nội dung); file tự tạo nên luôn tồn tại."""
+
     agent_id: OpaqueId
-    items: list[MemoryFileView]
+    path: str
+    revision: int
+    size_bytes: int
+    updated_at: UtcDatetime | None = None
     limits: MemoryLimitsView
 
 
@@ -502,15 +498,17 @@ class MemoryFileContent(ContractModel):
 
 
 class MemoryWriteCommand(CommandModel):
-    """Ghi đè một file memory từ FE (tương đương lệnh create của tool); path phải nằm trong `/memories`."""
+    """Ghi đè nguyên memory từ FE (tương đương replace toàn phần); path do platform quản, không nhận."""
 
-    path: str = Field(min_length=1, max_length=512)
     content: str = Field(max_length=200_000)
 
 
-class MemoryDeletedReceipt(ContractModel):
+class MemoryResetReceipt(ContractModel):
+    """Reset về stub: xóa rồi tự tạo lại; revision của stub mới."""
+
     agent_id: OpaqueId
-    deleted: list[str]
+    path: str
+    revision: int
 
 
 class AgentActivityItem(ContractModel):
