@@ -26,6 +26,7 @@ describe('AgentsView', () => {
       }
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     const onSaved = vi.fn();
@@ -54,6 +55,7 @@ describe('AgentsView', () => {
       }
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
@@ -76,6 +78,7 @@ describe('AgentsView', () => {
       }
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
@@ -102,6 +105,7 @@ describe('AgentsView', () => {
       }
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
@@ -135,6 +139,7 @@ describe('AgentsView', () => {
       }
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
@@ -158,6 +163,7 @@ describe('AgentsView', () => {
       }
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
@@ -204,6 +210,7 @@ describe('AgentsView', () => {
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
       if (url.includes('/api/v1/agents/kho-moi/configuration')) return jsonResponse({ ...CONFIG, agent_id: 'kho-moi' });
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     const onSaved = vi.fn();
@@ -241,6 +248,7 @@ describe('AgentsView', () => {
       if (url.includes('/creation-options')) return errorResponse(403, 'forbidden', 'Không đủ quyền');
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(disabled);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [{ ...AGENT, disabled: true }], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);

@@ -854,6 +854,7 @@ export const en: Translations = {
     sectionProfile: 'Profile',
     sectionBehavior: 'Behavior',
     sectionCapabilities: 'Capabilities',
+    memory: 'Memory',
     description: 'Description',
     noDelegates: 'Delegates to',
     noOtherAgents: 'No other agents to delegate to.',

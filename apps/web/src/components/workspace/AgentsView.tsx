@@ -6,6 +6,7 @@ import { ApiError, getAgentConfiguration, getAgentCreationOptions, listAgents, s
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { AgentCreateForm } from './AgentCreateForm';
+import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
@@ -320,5 +321,11 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         <button className="btn primary" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
       </StickyActionBar>
     </form>}
+    {/* Memory bền của agent (F16): mục riêng ngoài form (panel có form riêng), hiện sau khi cấu hình tải xong;
+      thiếu memory.read thì panel tự hiện thông báo 403 lịch sự, không ảnh hưởng form. */}
+    {view && <section className={sectionClass} aria-label={t('agents.memory')}>
+      <h3 className={sectionHeadingClass}>{t('agents.memory')}</h3>
+      <AgentMemoryPanel agentId={agentId} devUser={devUser} />
+    </section>}
   </div>;
 }

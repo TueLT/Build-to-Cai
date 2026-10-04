@@ -858,6 +858,7 @@ export const vi = {
     sectionProfile: 'Hồ sơ',
     sectionBehavior: 'Hành vi',
     sectionCapabilities: 'Năng lực',
+    memory: 'Memory',
     description: 'Mô tả',
     noDelegates: 'Giao việc cho',
     noOtherAgents: 'Không còn agent nào khác để giao việc.',
