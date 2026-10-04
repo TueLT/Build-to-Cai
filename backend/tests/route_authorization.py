@@ -152,6 +152,16 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions", _CONFIGURATION),
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions/0/apply", {"expected_version": 0}),
+    # F16: memory của agent — cần `memory.read`/`memory.write` trên agent (Template role khai);
+    # không-role thì 403 như mặc định.
+    ("GET", f"{V1}/agents/{{agent_id}}/memory"): Expectation(403, f"{V1}/agents/{{agent_id}}/memory"),
+    ("GET", f"{V1}/agents/{{agent_id}}/memory/content"): Expectation(
+        403, f"{V1}/agents/{{agent_id}}/memory/content", params={"path": "/memories/MEMORY.md"}),
+    ("PUT", f"{V1}/agents/{{agent_id}}/memory/content"): Expectation(
+        403, f"{V1}/agents/{{agent_id}}/memory/content",
+        {"path": "/memories/MEMORY.md", "content": "Ghi đè (tổng hợp)"}),
+    ("DELETE", f"{V1}/agents/{{agent_id}}/memory/content"): Expectation(
+        403, f"{V1}/agents/{{agent_id}}/memory/content", params={"path": "/memories/MEMORY.md"}),
     # --- Thiết lập model của org (Spec 033): `agent.configure` trên mọi agent của org ---
     # Spec 040: agent ghim — danh sách của chính mình (owner rule S2 preference.*); ghim cần agent.execute.
     ("GET", f"{V1}/agent-pins"): Expectation(200, f"{V1}/agent-pins", reason=(
@@ -189,6 +199,16 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(
         403, f"{V1}/admin/template-versions/diff", params={"from_version": 1, "to_version": 1}),
+
+    # --- Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage trên org của viewer; demo only ---
+    ("GET", f"{V1}/admin/roles"): Expectation(403, f"{V1}/admin/roles"),
+    ("POST", f"{V1}/admin/roles"): Expectation(
+        403, f"{V1}/admin/roles",
+        {"role_id": "role-moi", "title": "Role mẫu", "expected_template_version": 1}),
+    ("PUT", f"{V1}/admin/roles/{{role_id}}"): Expectation(
+        403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
+    ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
+        403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

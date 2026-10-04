@@ -1,5 +1,5 @@
 # Role mặc định cho D07 (ai hỏi A01, ai xem bằng chứng, ai phê duyệt) — ĐỀ XUẤT để quan sát, chờ team AI/Project Lead
-# chốt. Người thật không nằm ở đây; người tổng hợp gắn vào role qua people file (configs/environments/local/people.yaml).
+# chốt. Người thật không nằm ở đây; người tổng hợp gắn vào role qua people file (configs/environments/local/people-green-sm.yaml).
 #
 # - Quyền đọc corpus sinh từ `readers` (corpora.yaml). Quyền dùng tool (export/describe của fleet-db, code_sandbox) sinh
 #   từ agent.execute trên agent bind tool (Spec 016): hỏi A01 được thì dùng được tool của A02–A04 qua giao việc, nên role
@@ -67,6 +67,7 @@ roles:
       - {action: admin.view, resource: org:org-green-sm}
       - {action: connector.manage, resource: org:org-green-sm}
       - {action: agent.create, resource: org:org-green-sm}
+      - {action: role.manage, resource: org:org-green-sm}
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.configure, resource: agent:gsm-quan-ly-doi-xe}
@@ -87,6 +88,17 @@ roles:
       - {action: agent.read, resource: agent:gsm-noti-bot}
       - {action: agent.configure, resource: agent:gsm-noti-bot}
       - {action: task.read, resource: agent:gsm-noti-bot}
+      # Memory của agent (Spec 054): tài khoản mẫu xem và sửa được kho memory của mọi agent để thử mọi màn hình.
+      - {action: memory.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: memory.write, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: memory.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: memory.write, resource: agent:gsm-tinh-trang-xe}
+      - {action: memory.read, resource: agent:gsm-ha-tang-sac}
+      - {action: memory.write, resource: agent:gsm-ha-tang-sac}
+      - {action: memory.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: memory.write, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: memory.read, resource: agent:gsm-noti-bot}
+      - {action: memory.write, resource: agent:gsm-noti-bot}
       - {action: task.create, resource: role:quan-ly-doi-xe}
       - {action: notification.create, resource: role:quan-ly-doi-xe}
       - {action: task.create, resource: role:giam-doc-van-hanh}

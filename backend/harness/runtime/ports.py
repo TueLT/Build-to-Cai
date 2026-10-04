@@ -11,6 +11,7 @@ from harness.runtime.types import (
     FileQuery,
     KnowledgeQuery,
     KnowledgeResult,
+    MemoryCommand,
     MetricQuery,
     MetricsResult,
     ModelContext,
@@ -105,6 +106,14 @@ class FileReadPort(Protocol):
     không phải văn bản → kết quả `status=error`; requester mất quyền đọc hội thoại → `status=denied` (run chờ quyền)."""
 
     def read_file(self, query: FileQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class MemoryPort(Protocol):
+    """Built-in `memory` (F16): một lệnh trên kho `/memories` của (org, agent). Lỗi lệnh (path sai, thiếu file,
+    vượt trần) → kết quả `status=error` kèm thông điệp cho model sửa; mất quyền → `status=denied` (run chờ quyền)."""
+
+    def run(self, command: MemoryCommand, *, run_id: str, agent_id: str, scope_ref: str,
+            call_id: str) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

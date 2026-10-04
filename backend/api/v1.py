@@ -48,6 +48,7 @@ from task_services.sandbox import SandboxServices
 from task_services.run_activity import RunActivityServices
 from task_services.files import FileServices, too_large
 from task_services.agent_threads import AgentThreadServices
+from task_services.memory import MemoryServices
 from task_services.rooms import RoomServices
 
 from api.schemas.commands import (
@@ -79,6 +80,7 @@ from api.schemas.configuration import (
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     AgentPinsView, UpdateAgentPinsCommand,
     AgentActivityView,
+    MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
     UserPreferencesView, UpdateUserPreferencesCommand,
 )
 from api.schemas.views import (
@@ -1064,6 +1066,42 @@ def apply_configuration_revision(
         raise Conflict("Revision không còn là cấu hình hiện hành.")
     return ConfigurationApplyReceipt(agent_id=agent_id, revision=revision,
         processing_status="applied", correlation_id=uuid4().hex)
+
+
+# --- Memory bền của agent (F16): cần `memory.read`/`memory.write` trên agent; trong run agent
+# dùng tool `memory` với grant sinh từ binding, đây là đường xem/sửa của con người ---
+
+
+@router.get("/agents/{agent_id}/memory", response_model=MemoryPage, responses=_READ_ERRORS, tags=["agents"])
+def list_agent_memory(agent_id: OpaqueId, caller: Caller, services: Services) -> MemoryPage:
+    """Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung."""
+    return MemoryPage.model_validate(MemoryServices(services).list(caller, agent_id))
+
+
+@router.get("/agents/{agent_id}/memory/content", response_model=MemoryFileContent,
+            responses=_READ_ERRORS, tags=["agents"])
+def get_agent_memory_content(agent_id: OpaqueId, caller: Caller, services: Services,
+                             path: Annotated[str, Query(min_length=1)]) -> MemoryFileContent:
+    """Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`)."""
+    return MemoryFileContent.model_validate(MemoryServices(services).content(caller, agent_id, path))
+
+
+@router.put("/agents/{agent_id}/memory/content", response_model=MemoryFileContent,
+            responses=_MUTATION_ERRORS, tags=["agents"])
+def write_agent_memory_content(agent_id: OpaqueId, body: MemoryWriteCommand, idempotency_key: IdempotencyKey,
+                               caller: Caller, services: Services) -> MemoryFileContent:
+    """Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong
+    `memory_file_revisions`."""
+    return MemoryFileContent.model_validate(
+        MemoryServices(services).write(caller, agent_id, body.path, body.content))
+
+
+@router.delete("/agents/{agent_id}/memory/content", response_model=MemoryDeletedReceipt,
+               responses=_MUTATION_ERRORS, tags=["agents"])
+def delete_agent_memory_content(agent_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
+                                services: Services, path: Annotated[str, Query(min_length=1)]) -> MemoryDeletedReceipt:
+    """Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa."""
+    return MemoryDeletedReceipt.model_validate(MemoryServices(services).delete(caller, agent_id, path))
 
 
 # --- Routines (Spec 007) ---

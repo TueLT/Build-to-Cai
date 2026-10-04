@@ -14,6 +14,7 @@ import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
 import { AGENT_STATUS_VIEW, agentMascotColor, type DiagramAgentStatus } from './MultiAgentArchitectureDiagram';
 import { RefName } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
+import { AgentMemoryPanel } from './AgentMemoryPanel';
 
 /** Trạng thái agent suy từ task thật mà agent là assignee: có task chạy → working, chờ/chưa nhận → waiting. */
 export function agentStatusFromTasks(agentId: string, tasks: TaskView[]): DiagramAgentStatus {
@@ -57,7 +58,7 @@ export function RegistryAgentProfile({
   onOpenConversation?: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'profile' | 'work' | 'routines'>('profile');
+  const [tab, setTab] = useState<'profile' | 'work' | 'routines' | 'memory'>('profile');
   const directory = useDirectory();
   const hierarchy = useAgentHierarchy(devUser);
   const config = useApiResource(
@@ -106,7 +107,7 @@ export function RegistryAgentProfile({
       </div>
 
       <div className="tabs mb-4" role="tablist">
-        {(['profile', 'work', 'routines'] as const).map((item) => (
+        {(['profile', 'work', 'routines', 'memory'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={tab === item}
             onClick={() => setTab(item)} className={`tab ${tab === item ? 'active' : ''}`}>
             {item === 'work' ? `${t('inspector.work')} (${agentTasks.length})` : t(`inspector.${item}`)}
@@ -226,6 +227,10 @@ export function RegistryAgentProfile({
           <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
         </TabPanel>
       )}
+      {/* Memory bền của agent (F16): kho /memories — xem/sửa cho người có memory.read/write. */}
+      <TabPanel active={tab === 'memory'}>
+        <AgentMemoryPanel agentId={agentId} devUser={devUser} />
+      </TabPanel>
     </aside>
   );
 }

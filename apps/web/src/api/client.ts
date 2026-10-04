@@ -628,6 +628,25 @@ export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/a
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
   request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
+// --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
+export type AgentMemoryPage = Schemas['MemoryPage'];
+export type AgentMemoryFileView = Schemas['MemoryFileView'];
+export type AgentMemoryContent = Schemas['MemoryFileContent'];
+/** Danh sách file memory của agent (path, revision, kích thước); 403 nếu không có memory.read. */
+export const getAgentMemory = (agentId: string, options: CallOptions) =>
+  request<AgentMemoryPage>(`/agents/${encodeURIComponent(agentId)}/memory`, options);
+export const getAgentMemoryContent = (agentId: string, path: string, options: CallOptions) =>
+  request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, query: { path } });
+/** Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử đầy đủ giữ phía backend. */
+export const saveAgentMemoryContent = (agentId: string, path: string, content: string, options: CallOptions) =>
+  request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, method: 'PUT', body: { path, content } });
+/** Xóa một file (hoặc nhánh thư mục ảo); trả danh sách path đã xóa. */
+export const deleteAgentMemoryContent = (agentId: string, path: string, options: CallOptions) =>
+  request<Schemas['MemoryDeletedReceipt']>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, method: 'DELETE', query: { path } });
+
 // --- Preference của người dùng (Spec 054 §1): chế độ duyệt `auto` | `plan_first`, áp cho request kế tiếp ---
 export type UserPreferencesView = Schemas['UserPreferencesView'];
 export type ApprovalMode = UserPreferencesView['approval_mode'];
@@ -741,6 +760,28 @@ export const listAdminTemplateVersions = (options: CallOptions & { query?: Admin
   adminList<AdminTemplateVersionPage>('template-versions', options);
 export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, options: CallOptions) =>
   request<AdminTemplateDiffView>('/admin/template-versions/diff', { ...options, query: { from_version: fromVersion, to_version: toVersion } });
+
+// --- Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage, mỗi lưu = Template version mới ---
+
+export type RoleConfigView = Schemas['RoleConfigView'];
+export type RoleView = Schemas['RoleView'];
+export type RolePermissionView = Schemas['RolePermissionView'];
+/** Action gán được theo role (enum phía server); FE dùng để so cây dropdown. */
+export type RoleAction = RolePermissionView['action'];
+export type RoleWriteReceipt = Schemas['RoleWriteReceipt'];
+export type CreateRoleCommand = Schemas['CreateRoleCommand'];
+export type UpdateRoleCommand = Schemas['UpdateRoleCommand'];
+
+/** Role + permission theo Template version hiện hành; `can_manage` để bật chế độ sửa. */
+export const getAdminRoles = (options: CallOptions) => request<RoleConfigView>('/admin/roles', options);
+export const createAdminRole = (body: CreateRoleCommand, options: CallOptions) =>
+  request<RoleWriteReceipt>('/admin/roles', { ...options, method: 'POST', body });
+export const updateAdminRole = (roleId: string, body: UpdateRoleCommand, options: CallOptions) =>
+  request<RoleWriteReceipt>(`/admin/roles/${encodeURIComponent(roleId)}`, { ...options, method: 'PUT', body });
+export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number, options: CallOptions) =>
+  request<RoleWriteReceipt>(`/admin/roles/${encodeURIComponent(roleId)}`, {
+    ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
+  });
 
 // --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
 

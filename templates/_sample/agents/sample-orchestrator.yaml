@@ -6,7 +6,8 @@ supervisor_role: ops-manager
 reports_to: null
 model_ref: model-coordinator
 delegates: [stock-analyst, policy-reader]
-tools: []
+# Memory bền (Spec 054): điều phối ghi tiến độ/điều đã học giữa các phần việc vào kho của chính mình.
+tools: [memory]
 corpora: []
 # Chỉ agent khai effect mới được đề xuất và giao việc tới role nhận của effect.
 effects: [assign_task]

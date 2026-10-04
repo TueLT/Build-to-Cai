@@ -34,6 +34,7 @@ from harness.runtime.openai_model import (
     TURN_REF_PREFIX,
     _DisputedPointDecision,
     _FileQueryDecision,
+    _MemoryQueryDecision,
     _MetricQueryDecision,
     _PlanStepDecision,
     _ProposalDecision,
@@ -367,6 +368,15 @@ def _file_query(args: _FileQueryDecision) -> dict[str, Any]:
             if value is not None}
 
 
+_MEMORY_QUERY_FIELDS = ("path", "view_range", "file_text", "old_str", "new_str", "insert_line", "insert_text",
+                        "old_path", "new_path")
+
+
+def _memory_query(args: _MemoryQueryDecision) -> dict[str, Any]:
+    return {"command": args.command,
+            **{key: value for key in _MEMORY_QUERY_FIELDS if (value := getattr(args, key)) is not None}}
+
+
 def _proposal_args(proposal: Mapping[str, Any]) -> dict[str, Any]:
     payload = proposal["payload"]
     report = _report_args(payload) or {}
@@ -458,6 +468,13 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
         "đầu/trần mặc định).", _FileQueryDecision, "read_file", _file_query,
         lambda query: {"file_id": query["file_id"], "offset": query.get("offset"), "limit": query.get("limit")},
         "file_query"),
+    "memory": lambda: _tool_function(
+        "memory", "Một lệnh trên kho memory bền của chính agent (/memories): view (file hoặc thư mục), create, "
+        "str_replace, insert, delete, rename. Kiểm tra chỉ mục MEMORY.md trước khi làm việc; ghi tiến độ và điều đáng "
+        "nhớ khi làm.", _MemoryQueryDecision, "memory", _memory_query,
+        lambda query: {"command": query["command"],
+                       **{key: query[key] for key in _MEMORY_QUERY_FIELDS if key in query}},
+        "memory_query"),
 }
 
 

@@ -182,7 +182,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
-    assert view["tool_catalog"] == ["read_metrics"] and view["skill_catalog"] == ["stock-review"]
+    assert view["tool_catalog"] == ["read_metrics", "memory"] and view["skill_catalog"] == ["stock-review"]
     assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["read_metrics"])
 
     before = current_version(engine)

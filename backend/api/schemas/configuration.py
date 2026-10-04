@@ -466,6 +466,53 @@ class AgentPinsView(ContractModel):
     max_pins: int
 
 
+# --- Memory bền của agent (Spec 054) ---
+
+
+class MemoryFileView(ContractModel):
+    """Một file trong kho `/memories` của agent (không kèm nội dung)."""
+
+    path: str
+    revision: int
+    size_bytes: int
+    updated_at: UtcDatetime | None = None
+
+
+class MemoryLimitsView(ContractModel):
+    """Trần đọc chỉ mục `MEMORY.md` để FE hiển thị cảnh báo."""
+
+    index_path: str
+    max_lines: int
+    max_chars: int
+
+
+class MemoryPage(ContractModel):
+    agent_id: OpaqueId
+    items: list[MemoryFileView]
+    limits: MemoryLimitsView
+
+
+class MemoryFileContent(ContractModel):
+    agent_id: OpaqueId
+    path: str
+    content: str
+    revision: int
+    size_bytes: int
+    updated_at: UtcDatetime | None = None
+
+
+class MemoryWriteCommand(CommandModel):
+    """Ghi đè một file memory từ FE (tương đương lệnh create của tool); path phải nằm trong `/memories`."""
+
+    path: str = Field(min_length=1, max_length=512)
+    content: str = Field(max_length=200_000)
+
+
+class MemoryDeletedReceipt(ContractModel):
+    agent_id: OpaqueId
+    deleted: list[str]
+
+
 class AgentActivityItem(ContractModel):
     """Một agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con).
 

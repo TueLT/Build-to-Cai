@@ -21,7 +21,7 @@ mock data là giả định của team AI, dùng để so sánh khi quan sát; k
 | Sandbox chạy code (OpenAI Code Interpreter) | built-in `code_sandbox` (platform core §24) |
 | Công cụ quan sát | `tools/fleet_db/observe.py` (`npm run fleet:db:observe`) → `.local/observations/` (gitignored) |
 | Template | `templates/green_sm_fleet/` (agent, role, tool, corpus, skill, effect, trigger) |
-| Người mẫu (tổng hợp) | `configs/environments/local/people.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (org-admin), `user-fleet-no-role`; chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
+| Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (mọi role: giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin — tài khoản demo kiểm thử mọi màn hình), `user-fleet-no-role`; chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
 | Connector | mục `fleet-db` trong `configs/environments/local/mcp-directory.yaml` (cổng 8768, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`, tier R, timeout 60 giây) |
 | Model | `configs/models.json`: `model-gsm-orchestrator` (A01, `gpt-5.6-terra`), `model-gsm-specialist` (A02–A04, `gpt-5.6-luna`), `model-gsm-notify` (A05, `gpt-5.6-luna`) — Project Lead chọn |
 
@@ -118,7 +118,7 @@ npm run mcp:fleet-db                    # terminal riêng (hoặc để dev:all 
 # 2. Template (server fleet-db phải đang chạy để discover; sandbox bật mặc định ở CAI_ENV=local)
 npm run db:migrate
 npm run template:validate -- templates/green_sm_fleet
-npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people.yaml
+npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people-green-sm.yaml
 
 # 3. Chạy platform (API + worker + web; mcp:fleet-db chạy kèm khi .env có CAI_FLEET_DB_MCP_SHARED_TOKEN)
 npm run dev:all                         # đăng nhập web bằng "Quản lý phụ trách đội xe"
@@ -130,7 +130,7 @@ npm run fleet:db:observe -- --trigger canh-bao-dau-ca-sang --label a05
 ```
 
 Seed lại sau khi sửa Template: `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people
-configs/environments/local/people.yaml --force-new-version` (export trước nếu đã sửa agent qua UI).
+configs/environments/local/people-green-sm.yaml --force-new-version` (export trước nếu đã sửa agent qua UI).
 
 Gợi ý câu hỏi quan sát (câu hỏi của quản lý, không kèm đáp án): sau cảnh báo đầu ca sáng, hỏi vì sao tỷ lệ sẵn sàng ở
 một khu vực/điểm thấp; hỏi vì sao tỷ lệ đáp ứng ở một điểm thấp trong ca đêm; yêu cầu lập lịch bảo dưỡng/đăng kiểm cho

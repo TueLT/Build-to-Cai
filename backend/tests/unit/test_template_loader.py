@@ -52,7 +52,7 @@ def test_sample_shapes_differ_as_spec_table():
     a, b = (load_template_dir(TEMPLATES / name) for name in SAMPLES)
     assert [x.strategy for x in a.corpora] == ["full_context"]
     assert sorted(x.strategy for x in b.corpora) == ["full_context", "indexed"]
-    assert {t.tool_id for t in a.tools} == {"read_metrics"} and a.triggers and not a.rules.investigate_gate
+    assert {t.tool_id for t in a.tools} == {"memory", "read_metrics"} and a.triggers and not a.rules.investigate_gate
     assert not any(t.tool_id == "read_metrics" for t in b.tools) and not b.triggers and b.rules.investigate_gate
     assert a.effects[0].recipient_role == "reviewer" and b.effects[0].recipient_role == "ops-lead"
     nested = {x.member_id: x for x in b.agents}
@@ -139,14 +139,14 @@ CASES = [
     ("_sample_b", "agents/triage-lead.yaml", _set(delegates=["kb-researcher", "desk-orchestrator"]),
      "agents/desk-orchestrator.yaml: delegates: vòng delegate: desk-orchestrator → triage-lead → desk-orchestrator"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "role:ghost"}),
-     "roles.yaml: roles[1].permissions[8].resource: role 'ghost' không tồn tại"),
+     "roles.yaml: roles[1].permissions[10].resource: role 'ghost' không tồn tại"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "knowledge.retrieve", "resource": "role:reviewer"}),
-     "roles.yaml: roles[1].permissions[8].resource: action knowledge.retrieve không áp dụng cho resource role:"),
+     "roles.yaml: roles[1].permissions[10].resource: action knowledge.retrieve không áp dụng cho resource role:"),
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "*"}),
-     "roles.yaml: roles[1].permissions[8].resource: String should match pattern"),
+     "roles.yaml: roles[1].permissions[10].resource: String should match pattern"),
     # Spec 016 §4: quyền dùng tool không khai theo role (sinh từ agent.execute trên agent bind tool).
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "tool.execute", "resource": "tool:read_metrics"}),
-     "roles.yaml: roles[1].permissions[8].resource: tool.execute không khai theo role"),
+     "roles.yaml: roles[1].permissions[10].resource: tool.execute không khai theo role"),
     ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(readers=["ops-manager", "ghost"]),
      "corpora.yaml: corpora[0].readers[1]: role 'ghost' không tồn tại"),
     ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(max_tokens=10),

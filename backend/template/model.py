@@ -37,6 +37,8 @@ TOOL_STATUSES: dict[str, frozenset[str]] = {
     "read_metrics": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
     "retrieve_evidence": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
     "read_file": frozenset({"ok", "error"}),
+    # F16: kết quả lệnh memory (denied không bao giờ vào context).
+    "memory": frozenset({"ok", "error"}),
 }
 # Tool ID platform dành riêng, Template không khai được (Spec 026: kết quả "file đính kèm" trong context).
 RESERVED_TOOL_IDS = frozenset({"attachment"})
@@ -296,6 +298,8 @@ class ToolBinding(_Model):
             raise ValueError("code_sandbox là sandbox của platform, không khai connector/params")
         if self.tool_id == "read_file" and (self.connector is not None or self.params):
             raise ValueError("read_file đọc file đính kèm hội thoại của platform, không khai connector/params")
+        if self.tool_id == "memory" and (self.connector is not None or self.params):
+            raise ValueError("memory là kho của platform theo (org, agent), không khai connector/params")
         if self.tool_id in RESERVED_TOOL_IDS:
             raise ValueError(f"tool_id '{self.tool_id}' là tên dành riêng của platform")
         if self.tool_id == "read_metrics" and not self.connector:

@@ -59,6 +59,7 @@ from harness.runtime.context_access import AuthorizedContextModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
+from harness.runtime.memory_context import MemoryContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.planning import PlanPolicy
 from harness.runtime.provider_errors import TransientPolicy, model_client
@@ -75,6 +76,9 @@ from integrations.mcp_gateway import McpToolGateway
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from knowledge.retrieval import RetrievalPipeline, openai_reranker
+from memory.model import MemorySettings
+from memory.port import memory_tool_port
+from memory.service import MemoryService, memory_prompt_block
 from observability.factory import tracer_from_env
 from observability.tracing import NOOP_TRACER, AnyTracer
 from persistence.answer_stream import PgAnswerStream
@@ -706,6 +710,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     attachments = PgRunAttachments(engine)
     preview_rows = upload_table_preview_rows()
     reader = file_reader(guard, attachments)
+    # F16: memory bền của agent — port tool cho graph + service cho chỉ mục đầu run (trần theo env).
+    memory_settings = MemorySettings.from_env()
+    memory_service = MemoryService(memory_settings)
+    memory_port = memory_tool_port(engine, guard, memory_service, memory_settings)
 
     def delegate_permits(run_id: str, target_agent_id: str) -> bool:
         """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
@@ -774,6 +782,22 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             disabled = (frozenset(a.agent_id for a in registry.agents().values() if a.disabled)
                         | disabled_agent_ids(conn, snapshot.template.org_id))
         model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
+        # F16: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
+        memory_agents = frozenset(agent.agent_id for agent in registry.agents().values()
+                                  if "memory" in effective_tools(agent))
+
+        def memory_index_for(agent_id: str, scope_ref: str) -> str:
+            if agent_id not in memory_agents:
+                return ""
+            with engine.connect() as conn:
+                org_row = conn.execute(select(runs.c.org_id)
+                                       .where(runs.c.execution_scope_ref == scope_ref)).first()
+            if org_row is None:
+                return ""
+            index = memory_service.index_content(engine, org_row.org_id, agent_id)
+            return memory_prompt_block(index, memory_settings) if index else ""
+
+        model = MemoryContextModel(model, memory_index_for)
         evidence_rules = evidence_rules_for(template)
         context_loader = sources.context_loader()
         investigate_gate = template.rules.investigate_gate
@@ -799,6 +823,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
+                memory=traced(memory_port) if "memory" in bound else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
                 member_questions=member_questions, access_question=explain_access),
                 metadata=trace_metadata)

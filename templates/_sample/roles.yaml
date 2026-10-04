@@ -23,6 +23,9 @@ roles:
       - {action: notification.create, resource: role:reviewer}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
       - {action: agent.create, resource: org:org-sample}
+      # Memory của agent (F16): người yêu cầu điều phối xem được kho memory của nó.
+      - {action: memory.read, resource: agent:sample-orchestrator}
+      - {action: memory.write, resource: agent:sample-orchestrator}
 
   - role_id: reviewer
     title: Chuyên viên rà soát tồn kho
@@ -44,6 +47,7 @@ roles:
       - {action: admin.view, resource: org:org-sample}
       - {action: connector.manage, resource: org:org-sample}
       - {action: agent.create, resource: org:org-sample}
+      - {action: role.manage, resource: org:org-sample}
       - {action: agent.execute, resource: agent:sample-orchestrator}
       - {action: agent.read, resource: agent:sample-orchestrator}
       - {action: agent.configure, resource: agent:sample-orchestrator}
@@ -58,6 +62,13 @@ roles:
       - {action: task.read, resource: agent:policy-reader}
       - {action: task.create, resource: role:area-director}
       - {action: notification.create, resource: role:area-director}
+      # Memory của agent (Spec 054): tài khoản mẫu xem và sửa được kho memory của mọi agent để thử mọi màn hình.
+      - {action: memory.read, resource: agent:sample-orchestrator}
+      - {action: memory.write, resource: agent:sample-orchestrator}
+      - {action: memory.read, resource: agent:stock-analyst}
+      - {action: memory.write, resource: agent:stock-analyst}
+      - {action: memory.read, resource: agent:policy-reader}
+      - {action: memory.write, resource: agent:policy-reader}
       - {action: task.create, resource: role:ops-manager}
       - {action: notification.create, resource: role:ops-manager}
       - {action: task.create, resource: role:reviewer}

@@ -23,7 +23,8 @@ from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy
 from tests.fleet_support import FLEET_TEMPLATE, REPO, fleet_db_session
 
-PEOPLE = REPO / "configs" / "environments" / "local" / "people.yaml"
+# Người của org-green-sm ở file riêng (kịch bản đội xe); people.yaml dùng chung chỉ chứa người mẫu không kịch bản.
+FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
 MANAGER, DIRECTOR, ADMIN, NO_ROLE = "user-fleet-manager", "user-fleet-director", "user-fleet-admin", "user-fleet-no-role"
@@ -265,10 +266,12 @@ def test_effects_skills_and_shift_start_triggers(loaded):
 
 def test_default_roles_d07(loaded):
     template = loaded[0]
-    profiles = bind_people(load_people_file(PEOPLE), template)
+    profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
-        DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), ADMIN: ("org-admin",), NO_ROLE: (),
+        DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), NO_ROLE: (),
         "user-fleet-workshop": ("truong-xuong",),
+        # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056).
+        ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "truong-xuong", "org-admin"),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
@@ -383,6 +386,7 @@ def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
     assert (room.id, room.name, room.lead) == ("dieu-hanh-doi-xe", "Điều hành đội xe", A01)
     assert room.roles == ("quan-ly-doi-xe", "truong-xuong") and room.agents == (A01, A02, A03, A04)
     assert set(room.agents) - {room.lead} <= set(agents(template)[A01].delegates)
-    profiles = bind_people(load_people_file(PEOPLE), template)
+    profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
     holders = {p.principal_id for p in profiles if p.kind == "user" and set(p.role_ids) & set(room.roles)}
-    assert holders == {MANAGER, "user-fleet-workshop"}
+    # user-fleet-admin giữ mọi role (tài khoản demo) nên cũng thuộc phòng với hai role trên.
+    assert holders == {MANAGER, "user-fleet-workshop", ADMIN}
